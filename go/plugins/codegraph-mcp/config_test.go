@@ -25,6 +25,10 @@ func TestNewConfigFromEnvDefaults(t *testing.T) {
 	if cfg.DataDir == "" {
 		t.Fatalf("DataDir is empty")
 	}
+	wantDataDir := filepath.Join(mustUserHomeDir(t), ".tastecode", "plugins", "codegraph-mcp")
+	if cfg.DataDir != wantDataDir {
+		t.Fatalf("DataDir = %q, want %q", cfg.DataDir, wantDataDir)
+	}
 	if cfg.ReposDir == "" || filepath.Base(cfg.ReposDir) != "repositories" {
 		t.Fatalf("ReposDir = %q, want default repositories folder", cfg.ReposDir)
 	}
@@ -79,4 +83,16 @@ func TestNewConfigFromEnvCustomValues(t *testing.T) {
 	if cfg.MaxFileBytes != 2048 || cfg.IndexConcurrency != 4 || cfg.QueryTimeout != 3*time.Second || cfg.LogLevel != "debug" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
+}
+
+func mustUserHomeDir(t *testing.T) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("UserHomeDir returned error: %v", err)
+	}
+	if home == "" {
+		t.Fatalf("UserHomeDir returned empty path")
+	}
+	return home
 }

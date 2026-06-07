@@ -28,7 +28,7 @@ go build -o plugins/codegraph-mcp/bin/codegraph-mcp ./plugins/codegraph-mcp
 
 ## Environment
 
-- `CODEGRAPH_DATA_DIR`: registry and shard location. Defaults to the user config dir under `codegraph-mcp`.
+- `CODEGRAPH_DATA_DIR`: registry and shard location. Defaults to `~/.tastecode/plugins/codegraph-mcp`.
 - `CODEGRAPH_REPOS_DIR`: central folder where users/agents can copy repositories. Defaults to `$CODEGRAPH_DATA_DIR/repositories`.
 - `CODEGRAPH_ALLOWED_ROOTS`: optional path-list allowlist. `CODEGRAPH_REPOS_DIR` is always appended so managed repos are accepted.
 - `CODEGRAPH_MAX_FILE_BYTES`: default `1000000`
@@ -38,7 +38,7 @@ go build -o plugins/codegraph-mcp/bin/codegraph-mcp ./plugins/codegraph-mcp
 
 ## Managed repositories
 
-CodeGraph MCP owns a central repository folder inside the plugin data directory. Users or agents can add repositories by copying/importing them into category folders:
+CodeGraph MCP owns a central repository folder inside the plugin data directory (`~/.tastecode/plugins/codegraph-mcp/repositories` by default). Users or agents can add repositories by copying/importing them into category folders:
 
 ```text
 $CODEGRAPH_REPOS_DIR/

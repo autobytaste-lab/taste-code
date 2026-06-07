@@ -11,7 +11,7 @@ import (
 func NewConfigFromEnv(version string) (Config, error) {
 	dataDir := strings.TrimSpace(os.Getenv("CODEGRAPH_DATA_DIR"))
 	if dataDir == "" {
-		base, err := os.UserConfigDir()
+		base, err := tastecodePluginsDir()
 		if err != nil {
 			return Config{}, err
 		}
@@ -85,4 +85,16 @@ func splitPathList(raw string) []string {
 		}
 	}
 	return out
+}
+
+func tastecodePluginsDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".tastecode", "plugins"), nil
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "tastecode", "plugins"), nil
 }

@@ -522,9 +522,39 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
     if (byLocal != 0) {
       return byLocal;
     }
+    final byLocalId = _compareLocalChatIdsDesc(a.chatId, b.chatId);
+    if (byLocalId != 0) {
+      return byLocalId;
+    }
     return b.chatId.compareTo(a.chatId);
   });
   return sorted;
+}
+
+int _compareLocalChatIdsDesc(String a, String b) {
+  final parsedA = _parseLocalChatId(a);
+  final parsedB = _parseLocalChatId(b);
+  if (parsedA == null || parsedB == null) {
+    return 0;
+  }
+  final byTimestamp = parsedB.timestamp.compareTo(parsedA.timestamp);
+  if (byTimestamp != 0) {
+    return byTimestamp;
+  }
+  return parsedB.sequence.compareTo(parsedA.sequence);
+}
+
+({int timestamp, int sequence})? _parseLocalChatId(String value) {
+  final match = RegExp(r'^local-(\d+)-(\d+)$').firstMatch(value.trim());
+  if (match == null) {
+    return null;
+  }
+  final timestamp = int.tryParse(match.group(1) ?? '');
+  final sequence = int.tryParse(match.group(2) ?? '');
+  if (timestamp == null || sequence == null) {
+    return null;
+  }
+  return (timestamp: timestamp, sequence: sequence);
 }
 
 int _localChatSortRank(ProjectChatHistoryItem item) {

@@ -59,6 +59,29 @@ void main() {
       expect(merged.single.active, isTrue);
     });
 
+    test('orders rapid local new chats by numeric id when timestamps tie', () {
+      final first = historyItem(
+        chatId: 'local-1770000000000000-9',
+        title: 'First rapid chat',
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final second = historyItem(
+        chatId: 'local-1770000000000000-10',
+        title: 'Second rapid chat',
+        createdAt: DateTime(2026, 1, 1),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [first, second],
+        saved: const [],
+      );
+
+      expect(merged.map((item) => item.chatId), [
+        'local-1770000000000000-10',
+        'local-1770000000000000-9',
+      ]);
+    });
+
     test('dedupes saved history aliases of local chats', () {
       final local = historyItem(
         chatId: 'chat-123',

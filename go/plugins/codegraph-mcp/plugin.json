@@ -16,7 +16,7 @@
         "CODEGRAPH_DATA_DIR": {
           "secret": false,
           "required": false,
-          "value": "${HOME}/.config/codegraph-mcp",
+          "value": "${HOME}/.tastecode/plugins/codegraph-mcp",
           "prompt": "Directory used for the registry database and per-repo graph shards."
         },
         "CODEGRAPH_ALLOWED_ROOTS": {
