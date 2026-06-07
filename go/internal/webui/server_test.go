@@ -863,6 +863,77 @@ func TestPairingEndpointAdvertisesCloudflarePublicURL(t *testing.T) {
 	}
 }
 
+// TestOpenClawManifestIsDiscoverableWithoutPairingToken verifies OpenClaw can discover the
+// control contract before it has paired with the runtime.
+func TestOpenClawManifestIsDiscoverableWithoutPairingToken(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:             noopSubmit,
+		CWD:                t.TempDir(),
+		RequirePairingAuth: true,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/openclaw/manifest", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("manifest status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	if body["kind"] != openClawControlKind || body["status"] != "available" {
+		t.Fatalf("unexpected manifest: %+v", body)
+	}
+}
+
+// TestOpenClawControlRequiresPairingToken verifies OpenClaw control uses the same public
+// runtime auth gate as the rest of the TasteCode API.
+func TestOpenClawControlRequiresPairingToken(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:             noopSubmit,
+		CWD:                t.TempDir(),
+		RequirePairingAuth: true,
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/openclaw/control", strings.NewReader(`{"action":"status"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("control without token status = %d body=%s, want 401", rec.Code, rec.Body.String())
+	}
+}
+
+// TestOpenClawControlPromptUsesTurnStream verifies the OpenClaw prompt action is a thin
+// compatibility layer over the existing /api/turn stream.
+func TestOpenClawControlPromptUsesTurnStream(t *testing.T) {
+	var seenInput string
+	handler := NewHandler(Config{
+		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			seenInput = input
+			emit(tui.BubbleREPLStreamEvent{Text: "streamed"})
+			return tui.BubbleREPLSubmitResult{Output: "done"}, nil
+		},
+		CWD: t.TempDir(),
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/openclaw/control", strings.NewReader(`{"action":"prompt","input":"hello from openclaw"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("prompt status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if seenInput != "hello from openclaw" {
+		t.Fatalf("seen input = %q", seenInput)
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "application/x-ndjson") {
+		t.Fatalf("content type = %q", got)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `"type":"text"`) || !strings.Contains(body, `"type":"done"`) {
+		t.Fatalf("turn stream missing text/done events: %s", body)
+	}
+}
+
 // TestCloudflareForwardedAPIRequiresPairingToken verifies the behavior covered by cloudflare
 // forwarded api requires pairing token.
 func TestCloudflareForwardedAPIRequiresPairingToken(t *testing.T) {

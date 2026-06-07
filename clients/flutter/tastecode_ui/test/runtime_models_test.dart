@@ -9684,6 +9684,50 @@ diff --git a/README.md b/README.md
     expect(report, contains(longAgentSummary));
     expect(report, isNot(contains('...')));
   });
+
+  group('tool call detail presentation', () {
+    test('only bash tool calls use terminal-style expanded details', () {
+      final bashTool = RuntimeTool(
+        id: 'bash-1',
+        name: 'bash',
+        input: 'echo hello',
+        output: '{"stdout":"hello\n","exitCode":0}',
+        isError: false,
+        running: false,
+      );
+      final genericRunTool = RuntimeTool(
+        id: 'run-1',
+        name: 'run',
+        input: '{"command":"echo hello"}',
+        output: '{"stdout":"hello\n","exitCode":0}',
+        isError: false,
+        running: false,
+      );
+
+      expect(isBashToolCall(bashTool), isTrue);
+      expect(isExecutionTool(bashTool), isTrue);
+      expect(isBashToolCall(genericRunTool), isFalse);
+      expect(isExecutionTool(genericRunTool), isTrue);
+    });
+
+    test('expanded non-bash details use plain labels and values', () {
+      final tool = RuntimeTool(
+        id: 'search-1',
+        name: 'grep_search',
+        input: '{"query":"needle","path":"/tmp/example"}',
+        output: '{"stdout":"found match\n","exitCode":0}',
+        isError: false,
+        running: false,
+      );
+
+      final details = humanReadableToolDetails(tool);
+
+      expect(details.map((detail) => detail.label), contains('Searched for'));
+      expect(details.map((detail) => detail.label), contains('Result'));
+      expect(details.any((detail) => detail.value.contains('stdout')), isFalse);
+      expect(details.any((detail) => detail.value.contains('output')), isTrue);
+    });
+  });
 }
 
 Future<void> _runTestGit(String cwd, List<String> args) async {

@@ -181,7 +181,7 @@ class _ToolRowState extends State<_ToolRow> {
             ),
             if (_expanded) ...[
               const SizedBox(height: 8),
-              if (simplifyToolName(tool.name) == 'terminal')
+              if (isBashToolCall(tool))
                 _RunToolShellDetail(tool: tool)
               else
                 _CompactToolDetail(
