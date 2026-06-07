@@ -1205,6 +1205,7 @@ class ChatAttachment {
     required this.name,
     required this.isImage,
     this.temporary = false,
+    this.previewPath = '',
     ChatAttachmentType? type,
     this.pluginId = '',
     this.version = '',
@@ -1261,14 +1262,19 @@ class ChatAttachment {
       );
     }
     final path = _string(json['path']).trim();
+    final previewPath = _string(
+      json['previewPath'] ?? json['preview_path'] ?? json['sourcePath'],
+    ).trim();
     final image = rawType == 'image' ||
         _bool(json['isImage']) ||
-        isImageAttachmentPath(path);
+        isImageAttachmentPath(path) ||
+        isImageAttachmentPath(previewPath);
     return ChatAttachment(
       path: path,
       name: _string(json['name'], fallback: _basename(path)).trim(),
       isImage: image,
       temporary: _bool(json['temporary']),
+      previewPath: previewPath,
       type: image ? ChatAttachmentType.image : ChatAttachmentType.file,
     );
   }
@@ -1277,6 +1283,7 @@ class ChatAttachment {
   final String name;
   final bool isImage;
   final bool temporary;
+  final String previewPath;
   final ChatAttachmentType type;
   final String pluginId;
   final String version;
@@ -1531,6 +1538,7 @@ Future<ChatAttachment> createTemporaryChatAttachmentFromPath(
     name: originalName.trim().isEmpty ? safeName : originalName,
     isImage: isImageAttachmentPath(originalName),
     temporary: true,
+    previewPath: source.path,
   );
 }
 
