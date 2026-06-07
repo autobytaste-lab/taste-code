@@ -1685,7 +1685,11 @@ func (m bubbleREPLModel) renderHistoryLines() []string {
 		case "user":
 			lines = append(lines, renderUserBlock(entry, max(20, m.width-4), m.width)...)
 		case "assistant":
-			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
+			block := renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)
+			if i+1 < len(m.history) && m.history[i+1].Role == "tool" {
+				block = trimTrailingBlankLines(block)
+			}
+			lines = append(lines, block...)
 		case "tool":
 			j := i + 1
 			for j < len(m.history) && m.history[j].Role == "tool" && sameToolLoop(m.history[i], m.history[j]) {
@@ -1823,7 +1827,7 @@ func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 
 // renderActiveMainContentStatusLine implements the render active main content status line operation.
 func renderActiveMainContentStatusLine(phase string, frame int, suffix string, width int) string {
-	label := "  " + animatedPhaseLabel(phase, frame)
+	label := animatedPhaseLabel(phase, frame)
 	labelWidth := visibleRuneLen(label)
 	if suffix == "" {
 		// Keep the phase label intact even when Bubble Tea reports a very narrow

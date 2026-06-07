@@ -848,6 +848,8 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 			lines = append(lines, errorStyle.Render(rendered))
 		} else if askWaiting {
 			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
+		} else if styled := renderRunningFileToolActionLine(entry, rendered); styled != "" {
+			lines = append(lines, styled)
 		} else if isFileChangeTool(name) {
 			lines = append(lines, renderToolDiffLine(rendered, !showOutput, width))
 		} else if isBashToolName(rawName) {
@@ -864,6 +866,37 @@ func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, 
 	}
 	lines = append(lines, "")
 	return lines
+}
+
+// renderRunningFileToolActionLine colors the file name in live file-tool action sentences such
+// as "Editing bubble_repl_test.go" while leaving stored history text plain.
+func renderRunningFileToolActionLine(entry bubbleEntry, line string) string {
+	if !entry.Running || entry.IsError || !isFileChangeTool(entry.ToolName) {
+		return ""
+	}
+	summary := FormatLiveToolAction(BubbleREPLToolBlock{Name: entry.ToolName, Input: entry.ToolInput, Running: true})
+	if !summary.Known || strings.TrimSpace(summary.Action) == "" || strings.TrimSpace(line) != summary.Action {
+		return ""
+	}
+	return colorLiveToolActionFilename(line)
+}
+
+// colorLiveToolActionFilename colors only the final filename/path token in a live file action.
+func colorLiveToolActionFilename(line string) string {
+	trimmedRight := strings.TrimRight(line, " \t")
+	trailing := line[len(trimmedRight):]
+	tokenStart := strings.LastIndexAny(trimmedRight, " \t") + 1
+	if tokenStart <= 0 || tokenStart >= len(trimmedRight) {
+		return toolStyle.Render(line)
+	}
+	filenameStart := tokenStart
+	if slash := strings.LastIndexAny(trimmedRight[tokenStart:], "/\\"); slash >= 0 {
+		filenameStart = tokenStart + slash + 1
+	}
+	if filenameStart >= len(trimmedRight) {
+		return toolStyle.Render(line)
+	}
+	return toolStyle.Render(trimmedRight[:filenameStart]) + changedFileSummaryLineStyle.Render(trimmedRight[filenameStart:]) + toolStyle.Render(trailing)
 }
 
 // isBashToolName implements the is bash tool name operation.
@@ -1376,7 +1409,7 @@ func animatedPhaseLabel(phase string, frame int) string {
 		phase = "Thinking"
 	}
 	label := revealText(phase, frame, runningRevealPalette())
-	if strings.EqualFold(phase, "Thinking") {
+	if strings.EqualFold(phase, "Thinking") || strings.EqualFold(phase, "Running") {
 		return revealText("*", frame, runningRevealPalette()) + " " + label
 	}
 	return label
