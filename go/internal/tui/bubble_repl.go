@@ -280,6 +280,11 @@ type bubbleHistoryRenderCache struct {
 	Lines          []string
 }
 
+const (
+	bubbleHistoryTailRenderEntrySeed = 16
+	bubbleHistoryTailRenderMaxPasses = 8
+)
+
 type bubbleRightPanelTab int
 
 const (
@@ -1620,11 +1625,18 @@ func pixelRobotTigerLogo() string {
 
 // bubbleREPLModel.historyView implements the history view operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) historyView() string {
-	lines := m.historyLines()
 	visible := m.visibleHistoryLines()
 	if visible < 1 {
 		visible = 1
 	}
+	if m.canRenderHistoryTailFast() {
+		lines := m.renderHistoryTailLines(visible)
+		if len(lines) <= visible {
+			return strings.Join(lines, "\n")
+		}
+		return strings.Join(lines[len(lines)-visible:], "\n")
+	}
+	lines := m.historyLines()
 	if len(lines) <= visible {
 		return strings.Join(lines, "\n")
 	}
@@ -1654,9 +1666,10 @@ func (m *bubbleREPLModel) invalidateHistoryRenderCache() {
 // bubbleREPLModel.historyLines implements the history lines operation for the bubbleREPLModel
 // receiver.
 func (m *bubbleREPLModel) historyLines() []string {
+	frameKey := m.historyRenderFrameKey()
 	if m.historyRenderCache.Valid &&
 		m.historyRenderCache.Width == m.width &&
-		m.historyRenderCache.Frame == m.frame &&
+		m.historyRenderCache.Frame == frameKey &&
 		m.historyRenderCache.ShowToolOutput == m.showToolOutput &&
 		m.historyRenderCache.Busy == m.busy &&
 		m.historyRenderCache.HistoryVersion == m.historyVersion {
@@ -1666,13 +1679,83 @@ func (m *bubbleREPLModel) historyLines() []string {
 	m.historyRenderCache = bubbleHistoryRenderCache{
 		Valid:          true,
 		Width:          m.width,
-		Frame:          m.frame,
+		Frame:          frameKey,
 		ShowToolOutput: m.showToolOutput,
 		Busy:           m.busy,
 		HistoryVersion: m.historyVersion,
 		Lines:          lines,
 	}
 	return lines
+}
+
+// bubbleREPLModel.historyRenderFrameKey returns the animation frame value that affects the
+// rendered history. Completed/static transcript entries do not depend on animation frames;
+// keeping a stable key prevents every spinner tick from rerendering long conversations.
+func (m bubbleREPLModel) historyRenderFrameKey() int {
+	if m.busy || m.historyHasActiveAnimations() {
+		return m.frame
+	}
+	return 0
+}
+
+// bubbleREPLModel.historyHasActiveAnimations reports whether any history entry depends on the
+// current animation frame.
+func (m bubbleREPLModel) historyHasActiveAnimations() bool {
+	for _, entry := range m.history {
+		if entry.Running || (entry.Streaming && entry.Finish == "") {
+			return true
+		}
+	}
+	return false
+}
+
+// bubbleREPLModel.canRenderHistoryTailFast reports whether the current viewport can skip
+// rendering old off-screen transcript entries. This is the hot path for long conversations while
+// streaming at the bottom of the TUI.
+func (m bubbleREPLModel) canRenderHistoryTailFast() bool {
+	return m.followTail && len(m.history) > bubbleHistoryTailRenderEntrySeed
+}
+
+// bubbleREPLModel.renderHistoryTailLines renders enough trailing history entries to fill the
+// visible viewport without walking the entire transcript. If the initial tail is still too short,
+// it widens geometrically and falls back to the full renderer only for unusually tall entries.
+func (m bubbleREPLModel) renderHistoryTailLines(visible int) []string {
+	if visible < 1 {
+		visible = 1
+	}
+	if len(m.history) == 0 {
+		return m.renderHistoryLines()
+	}
+	take := min(len(m.history), max(bubbleHistoryTailRenderEntrySeed, visible/2))
+	for pass := 0; pass < bubbleHistoryTailRenderMaxPasses; pass++ {
+		lines := m.renderHistoryLinesFrom(max(0, len(m.history)-take))
+		if len(lines) >= visible || take >= len(m.history) {
+			return lines
+		}
+		take *= 2
+		if take > len(m.history) {
+			take = len(m.history)
+		}
+	}
+	return m.renderHistoryLines()
+}
+
+// bubbleREPLModel.renderHistoryLinesFrom renders the transcript starting at a history index.
+func (m bubbleREPLModel) renderHistoryLinesFrom(start int) []string {
+	if start <= 0 {
+		return m.renderHistoryLines()
+	}
+	if start > len(m.history) {
+		start = len(m.history)
+	}
+	tail := m
+	tail.history = m.history[start:]
+	if m.turnSummaryIndex >= start {
+		tail.turnSummaryIndex = m.turnSummaryIndex - start
+	} else {
+		tail.turnSummaryIndex = -1
+	}
+	return tail.renderHistoryLines()
 }
 
 // bubbleREPLModel.renderHistoryLines renders the full conversation transcript.
@@ -3340,6 +3423,9 @@ func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finis
 
 // bubbleREPLModel.scrollBy implements the scroll by operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollBy(delta int) {
+	if m.followTail && delta < 0 {
+		m.scrollToBottom()
+	}
 	m.scroll += delta
 	m.clampScroll()
 	m.followTail = m.isScrolledToBottom()
@@ -3350,7 +3436,9 @@ func (m *bubbleREPLModel) scrollBy(delta int) {
 func (m *bubbleREPLModel) scrollAfterHistoryChange() {
 	m.invalidateHistoryRenderCache()
 	if m.followTail {
-		m.scrollToBottom()
+		// Keep the live bottom view cheap for long conversations. Computing the exact
+		// bottom scroll offset renders the whole transcript; defer that work until the
+		// user explicitly scrolls away from the tail.
 		return
 	}
 	m.clampScroll()

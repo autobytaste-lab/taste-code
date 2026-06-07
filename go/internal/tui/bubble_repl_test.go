@@ -56,6 +56,53 @@ func TestMergeAssistantStreamAndFinalOutputExtendsContainedFinalPayloadSuffix(t 
 	}
 }
 
+func TestBubbleREPLLongHistoryTailViewSkipsOldTranscript(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 24
+	model.followTail = true
+	for i := 0; i < 120; i++ {
+		model.history = append(model.history,
+			bubbleEntry{Role: "user", Content: fmt.Sprintf("old prompt %03d", i)},
+			bubbleEntry{Role: "assistant", Content: fmt.Sprintf("old answer %03d", i)},
+		)
+	}
+	model.history = append(model.history, bubbleEntry{Role: "assistant", Content: "latest live answer", Streaming: true})
+	model.busy = true
+
+	view := stripANSI(model.historyView())
+	if !strings.Contains(view, "latest live answer") {
+		t.Fatalf("tail view should include latest answer:\n%s", view)
+	}
+	if strings.Contains(view, "old prompt 000") || strings.Contains(view, "old answer 000") {
+		t.Fatalf("tail view should not render oldest off-screen transcript:\n%s", view)
+	}
+}
+
+func TestBubbleREPLStaticHistoryCacheSurvivesAnimationFrame(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.width = 100
+	model.height = 24
+	model.history = []bubbleEntry{
+		{Role: "user", Content: "hello"},
+		{Role: "assistant", Content: "done"},
+	}
+
+	first := model.historyLines()
+	if !model.historyRenderCache.Valid {
+		t.Fatal("history render should populate cache")
+	}
+	model.frame += 10
+	second := model.historyLines()
+	if &first[0] != &second[0] {
+		t.Fatal("static history should reuse cached rendered lines across animation frames")
+	}
+}
+
 // TestBubbleREPLSubmitsInputAndRendersResponse verifies the behavior covered by bubble repl
 // submits input and renders response.
 func TestBubbleREPLSubmitsInputAndRendersResponse(t *testing.T) {

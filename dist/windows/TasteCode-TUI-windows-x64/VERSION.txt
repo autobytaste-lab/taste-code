@@ -1,4 +1,4 @@
 ﻿TasteCode terminal UI
-Version: 0.1.2-91-ga210e7f5-dirty
+Version: 0.1.2-98-ga0dea0de-dirty
 Architecture: windows/x64
 Executable: tastecode.exe
