@@ -518,8 +518,8 @@ func TestBubbleREPLActivePhaseRendersAboveFooter(t *testing.T) {
 	view := model.View()
 	phase := stripANSI(model.activeMainContentStatus())
 	footer := stripANSI(model.footer())
-	if !strings.Contains(phase, "Thinking") {
-		t.Fatalf("active main content status should show thinking: %q", phase)
+	if phase != "* Thinking" {
+		t.Fatalf("active main content status should show thinking without assistant bullet: %q", phase)
 	}
 	if strings.Contains(footer, "Thinking") {
 		t.Fatalf("footer should not duplicate the live thinking spinner:\n%s", footer)
@@ -543,6 +543,17 @@ func TestBubbleREPLRunningRevealPalette(t *testing.T) {
 	}
 	if got := fmt.Sprint(palette[len(palette)/2]); got != "#FFFFFF" {
 		t.Fatalf("reveal highlight color = %q, want #FFFFFF", got)
+	}
+}
+
+// TestAnimatedPhaseLabelAddsStarForThinkingAndRunning verifies the behavior covered by
+// animated phase label adds star for thinking and running.
+func TestAnimatedPhaseLabelAddsStarForThinkingAndRunning(t *testing.T) {
+	if got := stripANSI(animatedPhaseLabel("Thinking", 3)); got != "* Thinking" {
+		t.Fatalf("thinking label = %q, want * Thinking", got)
+	}
+	if got := stripANSI(animatedPhaseLabel("Running", 3)); got != "* Running" {
+		t.Fatalf("running label = %q, want * Running", got)
 	}
 }
 
@@ -707,6 +718,49 @@ func TestBubbleREPLKeepsAssistantSentenceTogetherAcrossToolCall(t *testing.T) {
 	plain := stripANSI(model.View())
 	if !strings.Contains(plain, "● I'll inspect the file and then explain the result.") {
 		t.Fatalf("view should show complete assistant sentence before tool section:\n%s", plain)
+	}
+	plainLines := strings.Split(plain, "\n")
+	assistantLine := -1
+	for i, line := range plainLines {
+		if strings.Contains(line, "● I'll inspect the file and then explain the result.") {
+			assistantLine = i
+			break
+		}
+	}
+	if assistantLine < 0 || assistantLine+1 >= len(plainLines) {
+		t.Fatalf("assistant line not found before tool block:\n%s", plain)
+	}
+	if strings.TrimSpace(plainLines[assistantLine+1]) == "" {
+		t.Fatalf("assistant and following tool block should not be separated by a blank line:\n%s", plain)
+	}
+	if !strings.Contains(plainLines[assistantLine+1], "◆ Tools") {
+		t.Fatalf("tool block should follow assistant message on the next line, got %q:\n%s", plainLines[assistantLine+1], plain)
+	}
+}
+
+func TestBubbleREPLColorsLiveEditFilename(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(termenv.Ascii)
+	entry := bubbleEntry{
+		Role:      "tool",
+		ToolName:  "edit_file",
+		ToolInput: `{"path":"go/internal/tui/bubble_repl_test.go"}`,
+		Content:   "Editing go/internal/tui/bubble_repl_test.go",
+		Running:   true,
+	}
+
+	lines := renderToolBlockRowWithFrame(entry, 120, true, 0, 1, 1)
+	view := strings.Join(lines, "\n")
+	plain := stripANSI(view)
+	if !strings.Contains(plain, "Editing go/internal/tui/bubble_repl_test.go") {
+		t.Fatalf("plain view should contain edit action:\n%s", plain)
+	}
+	if !strings.Contains(view, "\x1b[") {
+		t.Fatalf("rendered edit action should contain ANSI color:\n%s", view)
+	}
+	styledName := changedFileSummaryLineStyle.Render("bubble_repl_test.go")
+	if !strings.Contains(view, styledName) {
+		t.Fatalf("rendered edit action should color filename %q:\n%s", styledName, view)
 	}
 }
 

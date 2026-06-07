@@ -124,7 +124,7 @@ func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []st
 	if content == "" {
 		if entry.Streaming && entry.Finish == "" {
 			return []string{
-				assistantBullet(entry, frame) + " " + animatedPhaseLabel("Thinking", frame),
+				animatedPhaseLabel("Thinking", frame),
 				"",
 			}
 		}
