@@ -1926,6 +1926,7 @@ func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []ty
 	results := make([]types.ConversationMessage, 0, len(toolUses))
 	for i := 0; i < len(toolUses); {
 		if !r.canExecuteToolUseInParallel(toolUses[i]) {
+			emitToolUseStart(streamCallback, toolUses[i])
 			result, err := r.executeTool(ctx, toolUses[i], abortSignal)
 			if err != nil {
 				return nil, fmt.Errorf("execute tool %s: %w", toolUses[i].ToolName, err)
@@ -1955,6 +1956,7 @@ func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []ty
 // parallel operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
 	if len(toolUses) == 1 {
+		emitToolUseStart(streamCallback, toolUses[0])
 		result, err := r.executeTool(ctx, toolUses[0], abortSignal)
 		if err != nil {
 			return nil, fmt.Errorf("execute tool %s: %w", toolUses[0].ToolName, err)
@@ -1967,6 +1969,7 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 	if limit <= 1 {
 		results := make([]types.ConversationMessage, 0, len(toolUses))
 		for _, toolUse := range toolUses {
+			emitToolUseStart(streamCallback, toolUse)
 			result, err := r.executeTool(ctx, toolUse, abortSignal)
 			if err != nil {
 				return nil, fmt.Errorf("execute tool %s: %w", toolUse.ToolName, err)
@@ -1988,6 +1991,9 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 	sem := make(chan struct{}, limit)
 	out := make(chan toolResult, len(toolUses))
 	var wg sync.WaitGroup
+	for _, toolUse := range toolUses {
+		emitToolUseStart(streamCallback, toolUse)
+	}
 	for i, toolUse := range toolUses {
 		i, toolUse := i, toolUse
 		wg.Add(1)
@@ -2053,6 +2059,13 @@ func isParallelReadOnlyTool(toolName string) bool {
 	default:
 		return false
 	}
+}
+
+func emitToolUseStart(streamCallback func(types.AssistantEvent), toolUse types.AssistantEvent) {
+	if streamCallback == nil {
+		return
+	}
+	streamCallback(types.NewToolUseEvent(toolUse.ToolUseID, toolUse.ToolName, toolUse.ToolInput))
 }
 
 // emitToolResult implements the emit tool result operation.

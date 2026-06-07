@@ -273,6 +273,12 @@ func collapsedToolStatus(entry bubbleEntry) string {
 // row. It avoids duplicating the header detail and keeps screenshots/read/search/team outputs
 // discoverable while preserving the detailed ctrl+o view.
 func collapsedToolPreviewText(entry bubbleEntry, frame int, width int) string {
+	if entry.Running {
+		summary := FormatLiveToolAction(BubbleREPLToolBlock{Name: entry.ToolName, Input: entry.ToolInput, Running: true})
+		if summary.Known && strings.TrimSpace(summary.Action) != "" {
+			return fitLine(summary.Action, max(1, width))
+		}
+	}
 	if isBashToolName(entry.ToolName) && !entry.Running {
 		if _, ok := parseJSONMap(entry.Content); !ok {
 			return ""
