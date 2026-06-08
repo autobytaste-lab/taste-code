@@ -106,7 +106,10 @@ CREATE TABLE IF NOT EXISTS parser_diagnostics (
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(kind, name, qualified_name, path, language, signature);
 CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(kind, title, qualified_name, path, text_excerpt, doc_type);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+	return applyUnifiedSchema(s.db)
 }
 
 func (s *Shard) Replace(graph GraphData) error {

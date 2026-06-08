@@ -261,6 +261,44 @@ func (r *Runtime) registerQueryTools(s *mcpserver.MCPServer) {
 		readOnlyAnnotation(),
 		mcp.WithArray("repos", mcp.Description("Optional repository ids or names to summarize."), mcp.WithStringItems()),
 	), r.architectureHandler)
+
+	// Unified Graph tools: cross-repo edges + vector embeddings.
+	s.AddTool(mcp.NewTool(
+		"codegraph_build_unified_graph",
+		mcp.WithDescription("Build unified semantic graph: generate cross-repo edges and vector embeddings across all indexed repos."),
+		writeAnnotation(),
+		mcp.WithBoolean("edges", mcp.Description("Generate cross-repo edges. Default true.")),
+		mcp.WithBoolean("embeddings", mcp.Description("Generate node embeddings. Default true.")),
+		mcp.WithString("embedding_model", mcp.Description("Embedding model: local, openai, etc. Default 'local'.")),
+		mcp.WithNumber("embedding_dimension", mcp.Description("Vector dimension. Default 768.")),
+	), r.buildUnifiedGraphHandler)
+
+	s.AddTool(mcp.NewTool(
+		"codegraph_unified_search",
+		mcp.WithDescription("Unified search across all repos: FTS keyword matching + vector embedding similarity + cross-repo edge traversal in one call."),
+		readOnlyAnnotation(),
+		mcp.WithString("query", mcp.Required(), mcp.Description("Search query: symbol name, concept, or natural language description.")),
+		mcp.WithNumber("max_results", mcp.Description("Maximum results per category. Default 20.")),
+		mcp.WithArray("repos", mcp.Description("Optional repo ids to search; omit for all repos."), mcp.WithStringItems()),
+		mcp.WithBoolean("include_cross_edges", mcp.Description("Include cross-repo edges in results. Default true.")),
+		mcp.WithString("format", mcp.Description("Output format: json or markdown. Default json.")),
+	), r.unifiedSearchHandler)
+
+	s.AddTool(mcp.NewTool(
+		"codegraph_cross_repo_edges",
+		mcp.WithDescription("List cross-repo edges between indexed repositories."),
+		readOnlyAnnotation(),
+		mcp.WithNumber("limit", mcp.Description("Maximum edges to return. Default 50.")),
+		mcp.WithString("kind", mcp.Description("Filter by edge kind: IMPORTS_CROSS_REPO, REFERENCES_SIMILAR, etc.")),
+		mcp.WithArray("repos", mcp.Description("Optional repo ids to filter."), mcp.WithStringItems()),
+		mcp.WithString("format", mcp.Description("Output format: json or markdown. Default json.")),
+	), r.crossRepoEdgesHandler)
+
+	s.AddTool(mcp.NewTool(
+		"codegraph_embedding_stats",
+		mcp.WithDescription("Show embedding coverage stats per repo: how many nodes have embeddings, dimensions used."),
+		readOnlyAnnotation(),
+	), r.embeddingStatsHandler)
 }
 
 func (r *Runtime) statusHandler(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -648,4 +686,188 @@ func (r *Runtime) pathAllowed(path string) bool {
 		}
 	}
 	return false
+}
+
+// ---------------------------------------------------------------------------
+// Unified Graph Handlers
+// ---------------------------------------------------------------------------
+
+func (r *Runtime) buildUnifiedGraphHandler(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	repos, err := r.repos()
+	if err != nil {
+		return errorResult("REGISTRY_UNAVAILABLE", err.Error(), nil)
+	}
+
+	doEdges := req.GetBool("edges", true)
+	doEmbeddings := req.GetBool("embeddings", true)
+	model := strings.TrimSpace(req.GetString("embedding_model", "local"))
+	dim := int(req.GetFloat("embedding_dimension", 768))
+
+	result := map[string]any{
+		"ok":              true,
+		"repos_processed": countIndexedRepos(repos),
+		"cross_edges":     0,
+		"embeddings":      0,
+	}
+
+	// Build cross-repo edges if requested
+	if doEdges {
+		numCross, err := buildCrossRepoEdgesForAll(repos)
+		if err != nil {
+			result["cross_edges_error"] = err.Error()
+		} else {
+			result["cross_edges"] = numCross
+		}
+	}
+
+	// Generate embeddings if requested
+	if doEmbeddings {
+		numEmb, err := generateEmbeddingsForAll(repos, model, dim)
+		if err != nil {
+			result["embeddings_error"] = err.Error()
+		} else {
+			result["embeddings"] = numEmb
+		}
+	}
+
+	return jsonResult(result, false)
+}
+
+func (r *Runtime) unifiedSearchHandler(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	query, err := req.RequireString("query")
+	if err != nil {
+		return errorResult("INVALID_ARGUMENT", err.Error(), nil)
+	}
+
+	maxResults := int(req.GetFloat("max_results", 20))
+	repoFilter := req.GetStringSlice("repos", nil)
+	includeCrossEdges := req.GetBool("include_cross_edges", true)
+
+	if r.query == nil {
+		return errorResult("QUERY_UNAVAILABLE", "query coordinator is not initialized", nil)
+	}
+	resolvedRepos, err := r.query.resolveRepos(repoFilter)
+	if err != nil {
+		return errorResult("REPO_RESOLVE_FAILED", err.Error(), nil)
+	}
+	result, err := UnifiedSearchRepos(query, resolvedRepos, maxResults)
+	if err != nil {
+		return errorResult("UNIFIED_SEARCH_FAILED", err.Error(), nil)
+	}
+
+	if !includeCrossEdges {
+		result.CrossEdges = nil
+	}
+
+	if req.GetString("format", "json") == "markdown" {
+		return mcp.NewToolResultText(formatUnifiedSearchMarkdown(result)), nil
+	}
+	return jsonResult(result, false)
+}
+
+func (r *Runtime) crossRepoEdgesHandler(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	limit := int(req.GetFloat("limit", 50))
+	kindFilter := strings.TrimSpace(req.GetString("kind", ""))
+	repoFilter := req.GetStringSlice("repos", nil)
+
+	if r.query == nil {
+		return errorResult("QUERY_UNAVAILABLE", "query coordinator is not initialized", nil)
+	}
+	resolvedRepos, err := r.query.resolveRepos(repoFilter)
+	if err != nil {
+		return errorResult("REPO_RESOLVE_FAILED", err.Error(), nil)
+	}
+
+	var allEdges []CrossEdgeHit
+
+	for _, repo := range resolvedRepos {
+		if repo.ShardPath == "" {
+			continue
+		}
+		shard, err := OpenShard(repo.ShardPath)
+		if err != nil {
+			continue
+		}
+		e, err2 := listCrossRepoEdgesForRepo(shard, repo.ID, limit)
+		if err2 == nil {
+			allEdges = append(allEdges, e...)
+		}
+		shard.Close()
+	}
+
+	// Apply kind filter
+	if kindFilter != "" {
+		var filtered []CrossEdgeHit
+		for _, e := range allEdges {
+			if strings.EqualFold(e.Kind, kindFilter) {
+				filtered = append(filtered, e)
+			}
+		}
+		allEdges = filtered
+	}
+
+	// Limit results
+	if len(allEdges) > limit {
+		allEdges = allEdges[:limit]
+	}
+
+	return jsonResult(map[string]any{
+		"total":  len(allEdges),
+		"edges":  allEdges,
+		"filter": kindFilter,
+	}, false)
+}
+
+func (r *Runtime) embeddingStatsHandler(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	repos, err := r.repos()
+	if err != nil {
+		return errorResult("REGISTRY_UNAVAILABLE", err.Error(), nil)
+	}
+
+	type repoEmbeddingStats struct {
+		RepoID      string  `json:"repo_id"`
+		NodeCount   int     `json:"node_count"`
+		EmbCount    int     `json:"embedding_count"`
+		CoveragePct float64 `json:"coverage_pct"`
+		Dimension   int     `json:"dimension"`
+	}
+
+	var stats []repoEmbeddingStats
+	for _, repo := range repos {
+		if repo.ShardPath == "" {
+			continue
+		}
+		shard, err2 := OpenShard(repo.ShardPath)
+		if err2 != nil {
+			continue
+		}
+
+		var nodeCount int
+		shard.db.QueryRow("SELECT COUNT(*) FROM nodes").Scan(&nodeCount)
+
+		var embCount int
+		shard.db.QueryRow("SELECT COUNT(*) FROM node_embeddings WHERE repo_id = ?", repo.ID).Scan(&embCount)
+
+		var dimension int
+		shard.db.QueryRow("SELECT COALESCE(MAX(dimension), 0) FROM node_embeddings WHERE repo_id = ?", repo.ID).Scan(&dimension)
+
+		shard.Close()
+
+		cov := float64(0)
+		if nodeCount > 0 {
+			cov = float64(embCount) / float64(nodeCount) * 100
+		}
+
+		stats = append(stats, repoEmbeddingStats{
+			RepoID:      repo.ID,
+			NodeCount:   nodeCount,
+			EmbCount:    embCount,
+			CoveragePct: cov,
+			Dimension:   dimension,
+		})
+	}
+
+	return jsonResult(map[string]any{
+		"stats": stats,
+	}, false)
 }
