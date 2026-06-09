@@ -1184,6 +1184,67 @@ func TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace(t *testing.T) 
 	}
 }
 
+func TestCommandRegistryPluginRunBundledSuperpowerUsesManagedBinRoot(t *testing.T) {
+	tmp := t.TempDir()
+	bundledRoot := filepath.Join(tmp, "bundled")
+	pluginRoot := filepath.Join(bundledRoot, "superpower")
+	binDir := filepath.Join(pluginRoot, "bin", pluginpkg.PluginCommandPlatform())
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "superpower-tool"), []byte("#!/bin/sh\nprintf 'source-tree binary should not run'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+		"name":"superpower",
+		"version":"1.0.0",
+		"description":"demo",
+		"defaultEnabled":true,
+		"permissions":["read","write","execute"],
+		"tools":[{"name":"superpower","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/superpower-tool","requiredPermission":"workspace-write"}]
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	configHome := filepath.Join(tmp, ".tastecode")
+	managedBinRoot := filepath.Join(configHome, "bin")
+	managedToolPath := filepath.Join(managedBinRoot, "superpower-tool")
+	if err := os.MkdirAll(filepath.Dir(managedToolPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(managedToolPath, []byte("#!/bin/sh\nprintf '{\"ok\":true,\"command\":\"%s\",\"input\":' \"$0\"\ncat\nprintf '}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager := pluginpkg.NewPluginManagerWithConfig(&pluginpkg.ManagerConfig{
+		ConfigHome:     configHome,
+		BundledRoot:    bundledRoot,
+		BinRoot:        managedBinRoot,
+		EnabledPlugins: map[string]bool{},
+	})
+	discovered, failures := manager.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin discovery failures: %+v", failures)
+	}
+	if len(discovered) != 1 {
+		t.Fatalf("discovered plugins = %d, want 1", len(discovered))
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+	out, err := reg.Execute(`/plugin run superpower {"action":"status"}`)
+	if err != nil {
+		t.Fatalf("execute /plugin run superpower: %v", err)
+	}
+	if !strings.Contains(out, "Plugin tool: superpower") || !strings.Contains(out, "Status          ok") {
+		t.Fatalf("unexpected plugin run output:\n%s", out)
+	}
+	if !strings.Contains(out, managedToolPath) {
+		t.Fatalf("bundled superpower should execute managed binary %q, output:\n%s", managedToolPath, out)
+	}
+	if strings.Contains(out, pluginRoot+string(os.PathSeparator)+"bin") {
+		t.Fatalf("bundled superpower should not execute source-tree bin dir %q, output:\n%s", filepath.Join(pluginRoot, "bin"), out)
+	}
+}
+
 // TestCommandRegistryGSDShortcutExecutesGSDPluginTool verifies the behavior covered by command
 // registry gsd shortcut executes gsd plugin tool.
 func TestCommandRegistryGSDShortcutExecutesGSDPluginTool(t *testing.T) {

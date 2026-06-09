@@ -45,15 +45,28 @@ class _ToolRowState extends State<_ToolRow> {
     final statusColor = neutralToolDisplay
         ? palette.toolDoneText
         : failed
-            ? tcToolDoneText
+            ? tcRed
             : tool.running
                 ? tcToolRunningText
                 : tcGreen;
+    final changeTitleColor = neutralToolDisplay
+        ? palette.yellow
+        : summary.color == tcMuted
+            ? tcToolDoneText
+            : summary.color;
     final titleColor = neutralToolDisplay
-        ? (tool.running ? palette.toolRunningText : palette.toolDoneText)
+        ? (tool.running
+            ? palette.toolRunningText
+            : isFileChangeTool(tool)
+                ? changeTitleColor
+                : palette.toolDoneText)
         : tool.running
             ? tcToolRunningText
-            : tcToolDoneText;
+            : failed
+                ? tcRed
+                : isFileChangeTool(tool)
+                    ? changeTitleColor
+                    : tcToolDoneText;
     final success = toolLineSucceeded(tool);
     final hasDetails =
         tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
@@ -101,7 +114,7 @@ class _ToolRowState extends State<_ToolRow> {
                               title: summary.title,
                               link: changeArtifactLink,
                               titleColor: titleColor,
-                              fileColor: tcChatAccentBlue,
+                              fileColor: changeTitleColor,
                               fontSize: responsiveToolCallFontSize(context),
                               onShowArtifactInReview:
                                   widget.onShowArtifactInReview,

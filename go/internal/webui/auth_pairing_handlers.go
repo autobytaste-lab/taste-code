@@ -139,6 +139,20 @@ func (s *Server) handleAuthProviders(w http.ResponseWriter, r *http.Request) {
 	if os.Getenv("TASTECODE_DEV_AUTH") == "1" {
 		providers = append(providers, map[string]any{"id": gatewaypkg.AuthProviderDev, "label": "Development", "type": "local", "loginUrl": "/api/auth/dev/login", "enabled": s.cfg.GatewayAuth != nil})
 	}
+	if adminPasswordFromEnv() != "" {
+		admUser := adminUserFromEnv()
+		label := "Admin"
+		if admUser != "" {
+			label = admUser
+		}
+		providers = append(providers, map[string]any{
+			"id":       "admin-password",
+			"label":    label,
+			"type":     "password",
+			"loginUrl": "/api/auth/admin/login",
+			"enabled":  true,
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
 }
 
@@ -250,7 +264,61 @@ func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 	s.issueRuntimeLogin(w, r, input)
 }
 
-// Server.handleDevLogin implements the handle dev login operation for the Server receiver.
+// Server.handleAdminLogin implements the handle admin login operation for the Server receiver.
+// It accepts admin username/password credentials and, on success, creates an in-memory
+// pairing token (without requiring GatewayAuth). This allows the web UI to authenticate
+// with a simple password when the runtime is behind a public tunnel.
+func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	adminPass := adminPasswordFromEnv()
+	if adminPass == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	if strings.TrimSpace(req.Password) != adminPass {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
+		return
+	}
+	admUser := strings.TrimSpace(adminUserFromEnv())
+	if admUser != "" && strings.TrimSpace(req.Username) != admUser {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
+		return
+	}
+	// Generate an in-memory pairing token with a 30-day TTL.
+	s.pairingMu.Lock()
+	now := time.Now()
+	token := randomURLToken(24)
+	s.pairedTokens[token] = now.Add(pairedRuntimeTokenTTL)
+	s.savePairedTokensLocked(now)
+	s.pairingMu.Unlock()
+	displayName := firstNonEmpty(admUser, strings.TrimSpace(req.Username), "Admin")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token":       token,
+		"expiresAt":   now.Add(pairedRuntimeTokenTTL).UTC().Format(time.RFC3339),
+		"displayName": displayName,
+	})
+}
+
+// adminPasswordFromEnv implements the admin password from env operation.
+func adminPasswordFromEnv() string {
+	return strings.TrimSpace(os.Getenv("TASTECODE_ADMIN_PASSWORD"))
+}
+
+// adminUserFromEnv implements the admin user from env operation.
+func adminUserFromEnv() string {
+	return strings.TrimSpace(os.Getenv("TASTECODE_ADMIN_USER"))
+}
 func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)

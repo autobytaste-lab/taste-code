@@ -29,7 +29,12 @@ APP_DIR="$SCRIPT_DIR/clients/flutter/tastecode_ui"
 # Runtime API that the Flutter app talks to. These mirror client.sh defaults.
 API_HOST="${TASTECODE_WEB_HOST:-192.168.100.214}"
 API_PORT="${TASTECODE_WEB_PORT:-8765}"
-API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${API_PORT}}"
+DEFAULT_API_BASE="http://${API_HOST}:${API_PORT}"
+# When building for a Cloudflare-tunneled deployment, default to the backend domain.
+if truthy "${TASTECODE_WEB_TUNNEL:-}" || truthy "${TASTECODE_WEB_PUBLIC:-}" || truthy "${TASTECODE_USE_BACKEND_DOMAIN:-}"; then
+  DEFAULT_API_BASE="https://backend.autobytaste.uk"
+fi
+API_BASE="${TASTECODE_API_BASE:-${DEFAULT_API_BASE}}"
 
 # HTTP address for serving the Flutter web app itself.
 WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-0.0.0.0}"

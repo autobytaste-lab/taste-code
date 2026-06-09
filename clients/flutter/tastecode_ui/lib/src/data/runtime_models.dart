@@ -19,6 +19,7 @@ import 'file_entry.dart';
 import 'mobile_runtime_models.dart';
 import 'runtime_pairing.dart';
 import 'todo_models.dart';
+import 'secure_context.dart';
 import '../generated/proto/tastecode/ui/v1/chat.pbgrpc.dart' as chatpb;
 import '../generated/proto/tastecode/ui/v1/brain_config.pbgrpc.dart' as brainpb;
 import '../generated/proto/tastecode/ui/v1/turn.pbgrpc.dart' as turnpb;

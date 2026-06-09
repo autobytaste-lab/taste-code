@@ -151,6 +151,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		SetPermissionMode: options.SetPermissionMode,
 		PublicBaseURL:     publicBaseURL,
 		StartPublicTunnel: startPublicTunnel,
+		FlutterWebBuildDir: filepath.Join(options.UIConfig.CWD, "clients", "flutter", "tastecode_ui", "build", "web"),
 	})
 }
 

@@ -41,11 +41,33 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
         return;
       }
       _markServerOffline(error);
+      // Show admin login dialog for 401 auth errors (with proper error handling).
+      _tryAdminLoginOnAuthError(error);
       _setHomeState(() {
         _status = 'runtime offline';
         _messages
             .add(ChatMessage.assistant('Runtime connection failed: $error'));
       });
+    }
+  }
+
+  Future<void> _tryAdminLoginOnAuthError(Object error) async {
+    // Avoid showing multiple dialogs.
+    if (_adminLoginAttempted) return;
+    // Check if this is a 401 auth error and password login is available.
+    final is401 = error is TasteCodeApiException && error.statusCode == 401;
+    if (!is401) return;
+    _adminLoginAttempted = true;
+    if (!mounted) return;
+    try {
+      await _showAdminLoginDialog();
+    } catch (dialogError) {
+      // If the dialog fails to show, reset so another path can retry.
+      _adminLoginAttempted = false;
+      _reportTasteCodeUIError(
+        kind: 'admin-login-dialog',
+        message: 'Failed to show admin login dialog: $dialogError',
+      );
     }
   }
 
@@ -404,6 +426,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
+      _tryAdminLoginOnAuthError(error);
       _markServerOffline(error);
     }
   }
@@ -412,6 +435,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     if (!mounted) {
       return;
     }
+    _adminLoginAttempted = false;
     final detail = session == null
         ? 'Runtime connected at ${_api.baseUrl}'
         : 'Runtime connected at ${_api.baseUrl}\n${session.model} via ${session.provider}';

@@ -355,7 +355,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     });
     _syncTurnElapsedTimer();
     _startWorkforceSubscription(chat);
-    _scrollToBottomIfActive(chat);
+    if (_chatIsActive(chat)) {
+      _conversationAutoScrollAttached = true;
+      _scrollToBottom(immediate: false);
+    }
 
     final done = Completer<void>();
     StreamSubscription<RuntimeEvent>? subscription;
@@ -604,6 +607,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         _markServerOnline(session);
         return;
       } catch (error) {
+        _tryAdminLoginOnAuthError(error);
         _markServerOffline(error);
         await Future<void>.delayed(const Duration(seconds: 1));
       }

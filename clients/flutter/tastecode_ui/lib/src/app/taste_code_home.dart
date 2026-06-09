@@ -159,6 +159,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;
+  bool _conversationAutoScrollAttached = true;
+  bool _showScrollToBottomButton = false;
+  bool _scrollToBottomScheduled = false;
   Timer? _autoDiffRefreshTimer;
   Timer? _gitStatusRefreshTimer;
   Timer? _gitStatusRefreshDebounceTimer;
@@ -170,6 +173,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _workforceReconnectTimers = <String, Timer>{};
   final _workforceSnapshotHydrationScopes = <String>{};
   final _pendingAssistantText = <String, StringBuffer>{};
+  final _pendingAssistantTextFirstWriteAt = <String, DateTime>{};
+  static const _heldTextForceFlushTimeout = Duration(milliseconds: 500);
   io.Directory? _uploadRoot;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
@@ -191,6 +196,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
   bool _serverOnline = false;
   String _serverStatusDetail = 'Checking runtime';
+  bool _adminLoginAttempted = false;
   bool _voiceRecording = false;
   bool _voiceTranscribing = false;
 
@@ -208,6 +214,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           : ConversationDetailCachePolicy.forDesktop(),
     );
     _chatPerformanceProbe = ChatPerformanceProbe();
+    _scrollController.addListener(_handleConversationScroll);
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
     _loadSession();
@@ -308,6 +315,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     }
     _inputController.dispose();
     _sidebarSearchController.dispose();
+    _scrollController.removeListener(_handleConversationScroll);
     _scrollController.dispose();
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();

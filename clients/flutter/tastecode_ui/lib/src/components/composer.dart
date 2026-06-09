@@ -21,15 +21,51 @@ List<BoxShadow> _tcRaisedSoftShadows(
 }
 
 BoxDecoration _tcNeoKeyDecoration({
+  required TasteCodePalette palette,
   bool selected = false,
   Color? selectedColor,
+  Color? selectedBackground,
   BoxShape shape = BoxShape.circle,
   double radius = 999,
 }) {
+  if (palette.darkPanels) {
+    final accent = selectedColor ?? palette.yellow;
+    final fill = selected
+        ? selectedBackground ??
+            Color.alphaBlend(
+              accent.withValues(alpha: 0.16),
+              palette.softGrey,
+            )
+        : const Color(0xff11151f);
+    return BoxDecoration(
+      color: fill,
+      shape: shape,
+      borderRadius:
+          shape == BoxShape.rectangle ? BorderRadius.circular(radius) : null,
+      border: Border.all(
+        color: selected
+            ? accent.withValues(alpha: 0.34)
+            : palette.line.withValues(alpha: 0.72),
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.38),
+          blurRadius: 12,
+          offset: const Offset(0, 5),
+        ),
+        BoxShadow(
+          color: Colors.white.withValues(alpha: 0.04),
+          blurRadius: 8,
+          offset: const Offset(-2, -2),
+        ),
+      ],
+    );
+  }
   final borderColor =
       selected ? const Color(0xffc4cbd4) : const Color(0xd8ffffff);
   return BoxDecoration(
-    color: selected ? const Color(0xffe7ebf0) : tcLightSoftGrey,
+    color: selectedBackground ??
+        (selected ? const Color(0xffe7ebf0) : tcLightSoftGrey),
     shape: shape,
     borderRadius:
         shape == BoxShape.rectangle ? BorderRadius.circular(radius) : null,
@@ -215,33 +251,32 @@ class _Composer extends StatelessWidget {
                 },
               ),
               ClipRRect(
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(18),
                 child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: palette.sidebarBackground,
-                      borderRadius: BorderRadius.circular(24),
-                      border: dropActive || palette.darkPanels
-                          ? Border.all(
-                              color: dropActive
-                                  ? palette.selectedBorder
-                                  : palette.line,
-                              width: dropActive ? 1.6 : 1,
-                            )
-                          : null,
-                      boxShadow: palette.darkPanels
-                          ? [
-                              const BoxShadow(
-                                color: Color(0x99000000),
-                                blurRadius: 18,
-                                offset: Offset(0, 8),
-                              ),
-                            ]
-                          : _tcRaisedSoftShadows(blur: 24),
+                      color: palette.elevatedPanel.withValues(
+                        alpha: palette.darkPanels ? 0.96 : 0.98,
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color:
+                            dropActive ? palette.selectedBorder : palette.line,
+                        width: dropActive ? 1.5 : 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: palette.shadow.withValues(
+                            alpha: palette.darkPanels ? 0.34 : 1,
+                          ),
+                          blurRadius: palette.darkPanels ? 18 : 22,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 14, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 14, 11),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -428,34 +463,31 @@ class _Composer extends StatelessWidget {
             },
           ),
           ClipRRect(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(16),
             child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: palette.sidebarBackground,
-                  borderRadius: BorderRadius.circular(30),
-                  border: dropActive || palette.darkPanels
-                      ? Border.all(
-                          color: dropActive
-                              ? palette.selectedBorder
-                              : palette.line,
-                          width: dropActive ? 1.6 : 1,
-                        )
-                      : null,
-                  boxShadow: palette.darkPanels
-                      ? [
-                          const BoxShadow(
-                            color: Color(0x99000000),
-                            blurRadius: 18,
-                            offset: Offset(0, 8),
-                          ),
-                        ]
-                      : _tcRaisedSoftShadows(
-                          blur: 22, offset: const Offset(6, 7)),
+                  color: palette.elevatedPanel.withValues(
+                    alpha: palette.darkPanels ? 0.96 : 0.98,
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: dropActive ? palette.selectedBorder : palette.line,
+                    width: dropActive ? 1.5 : 1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: palette.shadow.withValues(
+                        alpha: palette.darkPanels ? 0.34 : 1,
+                      ),
+                      blurRadius: palette.darkPanels ? 16 : 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(6, 7, 6, 7),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -480,7 +512,7 @@ class _Composer extends StatelessWidget {
                             onRefreshSkills: onRefreshSkills,
                             onAddSkill: onAddSkillToChat,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 3),
                           _MobileComposerIconButton(
                             tooltip: voiceTranscribing
                                 ? 'Transcribing voice audio'
@@ -497,7 +529,7 @@ class _Composer extends StatelessWidget {
                             selectedBackground: const Color(0xffe7ebf0),
                             onTap: voiceTranscribing ? null : onPickVoiceAudio,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 3),
                           Expanded(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -511,8 +543,7 @@ class _Composer extends StatelessWidget {
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 2,
+                                  horizontal: 8,
                                 ),
                                 child: _ComposerTextInput(
                                   controller: controller,
@@ -524,7 +555,7 @@ class _Composer extends StatelessWidget {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 3),
                           if (busy)
                             _MobileComposerIconButton(
                               tooltip: 'Stop current turn',
@@ -536,19 +567,19 @@ class _Composer extends StatelessWidget {
                             )
                           else if (hasContextProgress)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.only(bottom: 3),
                               child: _ComposerContextProgress(
                                 contextWindow: contextWindow,
                               ),
                             ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 3),
                           _MobileComposerSendButton(
                             busy: busy,
                             onSubmit: onSubmit,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Row(
                         children: [
                           Expanded(
@@ -556,19 +587,19 @@ class _Composer extends StatelessWidget {
                               onInsertQuickPrompt: onInsertQuickPrompt,
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           _WorkflowModeMenu(
                             value: uiMode,
                             onSelected: onSelectUIMode,
                             compact: true,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           _PermissionModeMenu(
                             value: permissionMode,
                             onSelected: onSelectPermissionMode,
                             compact: true,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           _TurnEconomyModeMenu(
                             value: turnEconomyMode,
                             onSelected: onSelectTurnEconomyMode,

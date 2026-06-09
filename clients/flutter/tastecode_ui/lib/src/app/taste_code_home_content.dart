@@ -92,10 +92,12 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.revision,
     required this.activeTurnRevision,
     required this.scrollController,
+    required this.showScrollToBottomButton,
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onAnswerAsk,
     required this.onStopTurn,
+    required this.onScrollToBottom,
     required this.onRightPanelCommand,
     required this.onOpenArtifact,
     required this.turnChangeControlsForMessage,
@@ -109,10 +111,12 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final ValueListenable<int> revision;
   final ValueListenable<int> activeTurnRevision;
   final ScrollController scrollController;
+  final bool showScrollToBottomButton;
   final String workspacePath;
   final String runtimeBaseUrl;
   final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
   final VoidCallback onStopTurn;
+  final VoidCallback onScrollToBottom;
   final ValueChanged<RightPanelCommand> onRightPanelCommand;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
@@ -146,87 +150,158 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     final palette = context.tcPalette;
     return Container(
       color: palette.conversationBackground,
-      child: ValueListenableBuilder<int>(
-        valueListenable: revision,
-        builder: (context, _, __) {
-          return Column(
-            children: [
-              Expanded(
-                child: ListView.builder(
-                  controller: scrollController,
-                  padding: EdgeInsets.fromLTRB(
-                    isMobileLayout(context) ? 14 : 24,
-                    isMobileLayout(context) ? 16 : 26,
-                    isMobileLayout(context) ? 14 : 24,
-                    isMobileLayout(context) ? 12 : 18,
-                  ),
-                  itemCount: messages.length,
-                  itemBuilder: (context, index) {
-                    final message = messages[index];
-                    final isLatestAssistant =
-                        message.role == MessageRole.assistant &&
-                            index == messages.length - 1;
-                    Widget buildRow() {
-                      return _ConversationEntrance(
-                        key: ValueKey(
-                          '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 850),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _MessageView(
-                                  message: message,
-                                  messageIndex: index,
-                                  performanceProbe: performanceProbe,
-                                  onAnswerAsk: onAnswerAsk,
-                                  onStopTurn: onStopTurn,
-                                  workspacePath: workspacePath,
-                                  runtimeBaseUrl: runtimeBaseUrl,
-                                  onShowArtifactInReview: (path) =>
-                                      onRightPanelCommand(
-                                    RightPanelCommand.openArtifact(path: path),
-                                  ),
-                                  onOpenBrowserTarget: (target) =>
-                                      onRightPanelCommand(
-                                    isHttpUrl(target)
-                                        ? RightPanelCommand.openUrl(url: target)
-                                        : RightPanelCommand.openArtifact(
-                                            path: target,
-                                            preferredSurface: 'browser',
-                                          ),
-                                  ),
-                                  onOpenArtifact: onOpenArtifact,
-                                  turnChangeControls:
-                                      turnChangeControlsForMessage(message),
-                                  isLatestAssistant: isLatestAssistant,
-                                  deferLatestAssistantRichContent:
-                                      deferLatestAssistantRichContent &&
-                                          isLatestAssistant &&
-                                          !message.turnDone,
-                                ),
-                              ],
+      child: Stack(
+        children: [
+          ValueListenableBuilder<int>(
+            valueListenable: revision,
+            builder: (context, _, __) {
+              return Column(
+                children: [
+                  Expanded(
+                    child: ListView.builder(
+                      controller: scrollController,
+                      padding: EdgeInsets.fromLTRB(
+                        isMobileLayout(context) ? 14 : 24,
+                        isMobileLayout(context) ? 16 : 26,
+                        isMobileLayout(context) ? 14 : 24,
+                        isMobileLayout(context) ? 76 : 88,
+                      ),
+                      itemCount: messages.length,
+                      itemBuilder: (context, index) {
+                        final message = messages[index];
+                        final isLatestAssistant =
+                            message.role == MessageRole.assistant &&
+                                index == messages.length - 1;
+                        Widget buildRow() {
+                          return _ConversationEntrance(
+                            key: ValueKey(
+                              '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
                             ),
-                          ),
-                        ),
-                      );
-                    }
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 850),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _MessageView(
+                                      message: message,
+                                      messageIndex: index,
+                                      performanceProbe: performanceProbe,
+                                      onAnswerAsk: onAnswerAsk,
+                                      onStopTurn: onStopTurn,
+                                      workspacePath: workspacePath,
+                                      runtimeBaseUrl: runtimeBaseUrl,
+                                      onShowArtifactInReview: (path) =>
+                                          onRightPanelCommand(
+                                        RightPanelCommand.openArtifact(
+                                            path: path),
+                                      ),
+                                      onOpenBrowserTarget: (target) =>
+                                          onRightPanelCommand(
+                                        isHttpUrl(target)
+                                            ? RightPanelCommand.openUrl(
+                                                url: target)
+                                            : RightPanelCommand.openArtifact(
+                                                path: target,
+                                                preferredSurface: 'browser',
+                                              ),
+                                      ),
+                                      onOpenArtifact: onOpenArtifact,
+                                      turnChangeControls:
+                                          turnChangeControlsForMessage(message),
+                                      isLatestAssistant: isLatestAssistant,
+                                      deferLatestAssistantRichContent:
+                                          deferLatestAssistantRichContent &&
+                                              isLatestAssistant &&
+                                              !message.turnDone,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }
 
-                    if (isLatestAssistant && !message.turnDone) {
-                      return ActiveTurnRevisionBuilder(
-                        revision: activeTurnRevision,
-                        childBuilder: (_) => buildRow(),
-                      );
-                    }
-                    return RepaintBoundary(child: buildRow());
-                  },
+                        if (isLatestAssistant && !message.turnDone) {
+                          return ActiveTurnRevisionBuilder(
+                            revision: activeTurnRevision,
+                            childBuilder: (_) => buildRow(),
+                          );
+                        }
+                        return RepaintBoundary(child: buildRow());
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: isMobileLayout(context) ? 14 : 18,
+            child: IgnorePointer(
+              ignoring: !showScrollToBottomButton,
+              child: AnimatedOpacity(
+                opacity: showScrollToBottomButton ? 1 : 0,
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOutCubic,
+                child: Center(
+                  child: _ScrollToBottomButton(onPressed: onScrollToBottom),
                 ),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScrollToBottomButton extends StatelessWidget {
+  const _ScrollToBottomButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Tooltip(
+      message: 'Jump to latest message',
+      child: Material(
+        color: palette.elevatedPanel,
+        elevation: palette.darkPanels ? 0 : 8,
+        shadowColor: palette.shadow,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onPressed,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: palette.line),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.keyboard_arrow_down,
+                    size: 18, color: palette.neutralActive),
+                const SizedBox(width: 4),
+                Text(
+                  'Latest',
+                  style: TextStyle(
+                    color: palette.neutralActive,
+                    fontSize: 12,
+                    fontWeight: tcAppStrongFontWeight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -30,6 +30,7 @@ FIRECRAWL_MODE="${TASTECODE_FIRECRAWL_MODE:-}"
 FIRECRAWL_API_URL="${FIRECRAWL_API_URL:-}"
 FIRECRAWL_API_KEY_FILE="${FIRECRAWL_API_KEY_FILE:-$ROOT_DIR/.tastecode/firecrawl-api-key}"
 FIRECRAWL_LOCAL_DEFAULT_API_URL="http://localhost:3002"
+PUBLIC_BASE_URL="${TASTECODE_PUBLIC_BASE_URL:-}"
 
 load_env_file() {
   local env_file="$1"
@@ -105,6 +106,8 @@ Environment:
   FIRECRAWL_API_URL        Local Firecrawl API URL used only with --firecrawl/TASTECODE_FIRECRAWL_MODE, default http://localhost:3002
   FIRECRAWL_API_KEY        Local/hosted Firecrawl key for firecrawl-mcp
   FIRECRAWL_API_KEY_FILE   Auto-generated local key file, default .tastecode/firecrawl-api-key
+  TASTECODE_PUBLIC_BASE_URL  Public domain for the backend API, e.g. https://backend.autobytaste.uk
+  TASTECODE_CLOUDFLARE_URL   Alternative public domain for the backend API (Cloudflare-tunneled)
 EOF
 }
 
@@ -156,6 +159,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --port=*)
       WEB_PORT="${1#--port=}"
+      shift
+      ;;
+    --public-url)
+      if [[ $# -lt 2 ]]; then
+        echo "server.sh: --public-url requires a value" >&2
+        exit 1
+      fi
+      PUBLIC_BASE_URL="$2"
+      shift 2
+      ;;
+    --public-url=*)
+      PUBLIC_BASE_URL="${1#--public-url=}"
       shift
       ;;
     --help|-h)
@@ -582,6 +597,9 @@ start_firecrawl_if_enabled
 
 export TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="$ROOT_DIR/.tastecode/badger-sessions-web"
 runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
+if [[ -n "$PUBLIC_BASE_URL" ]]; then
+  runtime_args+=(--public-url "$PUBLIC_BASE_URL")
+fi
 if [[ "$MONITOR_MODE" != "off" ]]; then
   monitor_display_host="$(local_check_host "$MONITOR_HOST")"
   echo "Runtime monitor: http://${monitor_display_host}:${MONITOR_PORT}/admin/monitor"

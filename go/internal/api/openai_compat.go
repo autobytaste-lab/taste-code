@@ -724,6 +724,11 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	for _, choice := range chunk.Choices {
 		delta := choice.Delta
 
+		// Handle reasoning content (provider thinking/reasoning)
+		if delta.ReasoningContent != "" {
+			events <- types.NewReasoningDeltaEvent(delta.ReasoningContent)
+		}
+
 		// Handle text content
 		if delta.Content != "" {
 			if !p.state.textStarted {
@@ -1051,9 +1056,10 @@ type chunkChoice struct {
 }
 
 type chunkDelta struct {
-	Role      string          `json:"role,omitempty"`
-	Content   string          `json:"content,omitempty"`
-	ToolCalls []deltaToolCall `json:"tool_calls"`
+	Role             string          `json:"role,omitempty"`
+	Content          string          `json:"content,omitempty"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []deltaToolCall `json:"tool_calls"`
 }
 
 type deltaToolCall struct {

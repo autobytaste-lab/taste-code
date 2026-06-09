@@ -42,7 +42,7 @@ class _ComposerTextInput extends StatelessWidget {
         palette.darkPanels ? palette.text : palette.neutralActive;
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
           color: plainTextColor,
-          fontSize: mobileLayout ? 15 : null,
+          fontSize: mobileLayout ? 14 : null,
           fontWeight: tcAppFontWeight,
         );
     return Shortcuts(
@@ -67,13 +67,24 @@ class _ComposerTextInput extends StatelessWidget {
           children: [
             if (skillPrefixMode) ...[
               Padding(
-                padding: EdgeInsets.only(top: mobileLayout ? 9 : 0),
-                child: Text(
-                  skillPrefixLabel,
-                  style: TextStyle(
-                    color: skillPrefixColor,
-                    fontSize: 12,
-                    fontWeight: tcAppStrongFontWeight,
+                padding: EdgeInsets.only(top: mobileLayout ? 7 : 0),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: skillPrefixColor.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: skillPrefixColor.withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: Text(
+                    skillPrefixLabel,
+                    style: TextStyle(
+                      color: skillPrefixColor,
+                      fontSize: 11,
+                      fontWeight: tcAppStrongFontWeight,
+                    ),
                   ),
                 ),
               ),
@@ -112,7 +123,7 @@ class _ComposerTextInput extends StatelessWidget {
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
-                    vertical: mobileLayout ? 10 : 2,
+                    vertical: mobileLayout ? 6 : 2,
                   ),
                 ),
                 onSubmitted: (_) => onSubmit(),
@@ -157,9 +168,9 @@ class _MobileQuickActionScroller extends StatelessWidget {
               borderRadius: BorderRadius.circular(999),
               onTap: () => onInsertQuickPrompt(action.$2),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: _tcNeoKeyDecoration(
+                  palette: context.tcPalette,
                   shape: BoxShape.rectangle,
                   radius: 999,
                 ),
@@ -167,7 +178,7 @@ class _MobileQuickActionScroller extends StatelessWidget {
                   action.$1,
                   style: TextStyle(
                     color: context.tcPalette.muted,
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: tcAppFontWeight,
                   ),
                 ),
@@ -214,7 +225,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
-    final selectedColor = palette.text;
+    final selectedColor = palette.darkPanels ? palette.green : palette.text;
     return PopupMenuButton<_SkillPickerAction>(
       tooltip: busy
           ? 'Attach files, plugins, or skills to the next queued message'
@@ -356,16 +367,17 @@ class _MobileAttachSkillMenu extends StatelessWidget {
             ),
       ],
       child: Container(
-        width: 38,
-        height: 38,
+        width: 28,
+        height: 28,
         decoration: _tcNeoKeyDecoration(
+          palette: palette,
           selected: selected,
           selectedColor: selectedColor,
         ),
         child: Icon(
           activeSkills.isNotEmpty ? Icons.extension_outlined : Icons.add,
-          color: selected ? context.tcPalette.text : context.tcPalette.muted,
-          size: 20,
+          color: selected ? selectedColor : palette.muted,
+          size: 15,
         ),
       ),
     );
@@ -397,16 +409,18 @@ class _MobileComposerIconButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: onTap,
         child: Container(
-          width: 38,
-          height: 38,
+          width: 28,
+          height: 28,
           decoration: _tcNeoKeyDecoration(
+            palette: context.tcPalette,
             selected: selected,
             selectedColor: selectedColor,
+            selectedBackground: selectedBackground,
           ),
           child: Icon(
             icon,
-            color: selected ? context.tcPalette.text : context.tcPalette.muted,
-            size: 20,
+            color: selected ? selectedColor : context.tcPalette.muted,
+            size: 15,
           ),
         ),
       ),
@@ -431,16 +445,21 @@ class _MobileComposerSendButton extends StatelessWidget {
         onTap: onSubmit,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 40,
-          height: 40,
+          width: 30,
+          height: 30,
           decoration: _tcNeoKeyDecoration(
+            palette: context.tcPalette,
             selected: true,
-            selectedColor: context.tcPalette.text,
+            selectedColor: context.tcPalette.darkPanels
+                ? context.tcPalette.yellow
+                : context.tcPalette.text,
           ),
           child: Icon(
             busy ? Icons.playlist_add : Icons.arrow_upward,
-            size: 21,
-            color: context.tcPalette.text,
+            size: 17,
+            color: context.tcPalette.darkPanels
+                ? context.tcPalette.yellow
+                : context.tcPalette.text,
           ),
         ),
       ),

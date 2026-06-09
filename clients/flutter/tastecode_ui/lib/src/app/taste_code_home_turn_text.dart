@@ -25,6 +25,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       chat.id,
       () => StringBuffer(),
     );
+    if (buffer.isEmpty) {
+      _pendingAssistantTextFirstWriteAt[chat.id] = DateTime.now();
+    }
     buffer.write(text);
     _scheduleAssistantTextFlush();
   }
@@ -81,22 +84,42 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       final text = entry.value.toString();
       if (text.isEmpty) {
         _pendingAssistantText.remove(entry.key);
+        _pendingAssistantTextFirstWriteAt.remove(entry.key);
         continue;
       }
       final split = assistantStreamingTextBufferSplit(text, force: force);
       if (split.releasableText.isEmpty) {
+        // If held text has been waiting longer than the force-flush
+        // timeout, release it immediately even without a sentence
+        // boundary so the turn doesn't appear stuck.  This is
+        // especially important for local LLM providers that stream
+        // slowly or produce tokens in patterns that delay
+        // sentence-boundary detection.
+        final firstWriteAt = _pendingAssistantTextFirstWriteAt[entry.key];
+        final heldDuration = firstWriteAt != null
+            ? DateTime.now().difference(firstWriteAt)
+            : Duration.zero;
+        if (heldDuration > _TasteCodeHomeState._heldTextForceFlushTimeout) {
+          final forced = assistantStreamingTextBufferSplit(text, force: true);
+          entries.add(MapEntry(entry.key, forced.releasableText));
+          _pendingAssistantText.remove(entry.key);
+          _pendingAssistantTextFirstWriteAt.remove(entry.key);
+        }
         continue;
       }
       entries.add(MapEntry(entry.key, split.releasableText));
       if (split.heldText.isEmpty) {
         _pendingAssistantText.remove(entry.key);
+        _pendingAssistantTextFirstWriteAt.remove(entry.key);
       } else {
         _pendingAssistantText[entry.key] = StringBuffer()
           ..write(split.heldText);
       }
     }
     if (entries.isEmpty) {
-      if (skippedNonTarget) {
+      final hasHeldText = _pendingAssistantText.values
+          .any((buf) => buf.isNotEmpty);
+      if (skippedNonTarget || hasHeldText) {
         _scheduleAssistantTextFlush();
       }
       return;
@@ -150,7 +173,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (shouldScrollActive) {
       _scrollToBottomForStreamingOutput();
     }
-    if (skippedNonTarget) {
+    final hasHeldTextRemaining = _pendingAssistantText.values
+        .any((buf) => buf.isNotEmpty);
+    if (skippedNonTarget || hasHeldTextRemaining) {
       _scheduleAssistantTextFlush();
     }
   }
@@ -331,10 +356,60 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       throttled: false,
     );
 
-    // Do not automatically move the chat viewport when messages, streaming
-    // output, hydration, or background updates arrive. Keeping this method as
-    // the central no-op preserves existing call sites while allowing users to
-    // control the conversation scroll position manually.
+    if (!_conversationAutoScrollAttached && !_isScrollNearBottom()) {
+      _chatPerformanceProbe.recordScrollToBottom(
+        immediate: immediate,
+        scheduledAlready: true,
+        throttled: true,
+      );
+      return;
+    }
+    _scheduleScrollToBottom(immediate: immediate);
+  }
+
+  void _jumpToLatestMessage() {
+    _conversationAutoScrollAttached = true;
+    if (_showScrollToBottomButton && mounted) {
+      _setHomeState(() {
+        _showScrollToBottomButton = false;
+      });
+    }
+    _scheduleScrollToBottom(immediate: false);
+  }
+
+  void _scheduleScrollToBottom({required bool immediate}) {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+    if (_scrollToBottomScheduled && !immediate) {
+      _chatPerformanceProbe.recordScrollToBottom(
+        immediate: false,
+        scheduledAlready: true,
+        throttled: false,
+      );
+      return;
+    }
+    _scrollToBottomScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToBottomScheduled = false;
+      if (!mounted || !_scrollController.hasClients) {
+        return;
+      }
+      final target = _scrollController.position.maxScrollExtent;
+      if (immediate) {
+        _scrollController.jumpTo(target);
+        _syncConversationScrollIntent();
+        return;
+      }
+      unawaited(_scrollController
+          .animateTo(
+            target,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+          .then((_) => _syncConversationScrollIntent())
+          .catchError((_) => null));
+    });
   }
 
   bool _isScrollNearBottom() {
@@ -344,5 +419,28 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     final position = _scrollController.position;
     final distanceFromBottom = position.maxScrollExtent - position.pixels;
     return distanceFromBottom <= 220;
+  }
+
+  void _handleConversationScroll() {
+    _syncConversationScrollIntent();
+  }
+
+  void _syncConversationScrollIntent() {
+    if (!_scrollController.hasClients || !mounted) {
+      return;
+    }
+    final nearBottom = _isScrollNearBottom();
+    final showJumpButton = !nearBottom && _messages.isNotEmpty;
+    if (nearBottom) {
+      _conversationAutoScrollAttached = true;
+    } else if (_scrollController.position.userScrollDirection !=
+        ScrollDirection.idle) {
+      _conversationAutoScrollAttached = false;
+    }
+    if (_showScrollToBottomButton != showJumpButton) {
+      _setHomeState(() {
+        _showScrollToBottomButton = showJumpButton;
+      });
+    }
   }
 }

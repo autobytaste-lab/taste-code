@@ -943,7 +943,7 @@ class ChatMessage {
   }
 
   void appendReasoning(String value) {
-    if (value.isEmpty) {
+    if (value.trim().isEmpty) {
       return;
     }
     _reasoningBuffer.write(value);

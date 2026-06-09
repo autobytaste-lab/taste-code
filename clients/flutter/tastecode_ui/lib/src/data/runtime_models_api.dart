@@ -247,6 +247,26 @@ class RuntimeAuthExchangeResult {
   final RuntimeAuthIdentity identity;
 }
 
+class RuntimeAdminLoginResult {
+  RuntimeAdminLoginResult({
+    required this.token,
+    required this.expiresAt,
+    required this.displayName,
+  });
+
+  factory RuntimeAdminLoginResult.fromJson(Map<String, dynamic> json) {
+    return RuntimeAdminLoginResult(
+      token: _string(json['token']),
+      expiresAt: _string(json['expiresAt'] ?? json['expires_at']),
+      displayName: _string(json['displayName'] ?? json['display_name']),
+    );
+  }
+
+  final String token;
+  final String expiresAt;
+  final String displayName;
+}
+
 class VoiceTranscription {
   const VoiceTranscription({
     required this.text,
@@ -391,6 +411,27 @@ class TasteCodeApi implements RuntimeApiClient {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeAuthLoginResult.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeAdminLoginResult> loginWithAdminPassword({
+    required String username,
+    required String password,
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/api/auth/admin/login'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'username': username.trim(),
+            'password': password,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAdminLoginResult.fromJson(
+        _jsonMap(jsonDecode(response.body)));
   }
 
   Future<RuntimeAuthExchangeResult> exchangeClerkToken(String token) async {
@@ -1703,7 +1744,23 @@ class TasteCodeApi implements RuntimeApiClient {
 
   Uri terminalWebSocketUri(String terminalId) {
     final uri = _uri('/api/terminals/${Uri.encodeComponent(terminalId)}/ws');
+    // When baseUrl is empty (relative URL in a browser), detect the current page
+    // protocol so HTTPS pages get wss:// and HTTP pages get ws://.
+    if (uri.scheme.isEmpty || uri.scheme == 'http' || uri.scheme == 'https') {
+      final secureScheme = _isSecureContext() ? 'wss' : 'ws';
+      return uri.replace(scheme: secureScheme);
+    }
     return uri.replace(scheme: uri.scheme == 'https' ? 'wss' : 'ws');
+  }
+
+  bool _isSecureContext() {
+    // On native (macOS/desktop/Android/iOS), there is no browser context,
+    // so WebSocket connections use ws:// (or wss:// if the base URL is https).
+    if (!kIsWeb) return false;
+    // In a browser, check if the current page is served over HTTPS.
+    // This handles the case where baseUrl is empty (relative URL) and
+    // requests route through Cloudflare → tunnel → localhost.
+    return isSecureContext();
   }
 
   Future<TerminalEvent> runTerminalCommand(

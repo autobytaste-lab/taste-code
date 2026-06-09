@@ -281,15 +281,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
                     ),
                   )
                 else ...[
-                  for (final item in visibleHistory)
-                    _ProjectHistoryRow(
-                      key: ValueKey(
-                        'project-history-${canonicalProjectChatHistoryId(item.chatId)}',
-                      ),
-                      item: item,
-                      onTap: widget.onOpenHistory,
-                      onArchive: widget.onArchiveHistory,
-                    ),
+                  ..._buildGroupedHistoryRows(context, visibleHistory),
                   if (canToggleHistory)
                     Align(
                       alignment: Alignment.centerLeft,
@@ -327,6 +319,73 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
       ),
     );
   }
+
+  List<Widget> _buildGroupedHistoryRows(
+    BuildContext context,
+    List<ProjectChatHistoryItem> items,
+  ) {
+    final rows = <Widget>[];
+    var lastGroup = '';
+    for (final item in items) {
+      final group = _projectHistoryDateGroup(item.updatedAt);
+      if (group != lastGroup) {
+        rows.add(_ProjectHistoryGroupLabel(label: group));
+        lastGroup = group;
+      }
+      rows.add(
+        _ProjectHistoryRow(
+          key: ValueKey(
+            'project-history-${canonicalProjectChatHistoryId(item.chatId)}',
+          ),
+          item: item,
+          onTap: widget.onOpenHistory,
+          onArchive: widget.onArchiveHistory,
+        ),
+      );
+    }
+    return rows;
+  }
+}
+
+class _ProjectHistoryGroupLabel extends StatelessWidget {
+  const _ProjectHistoryGroupLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(6, 9, 4, 3),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: context.tcPalette.neutralTertiary,
+            fontSize: 10.5,
+            fontWeight: tcAppStrongFontWeight,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _projectHistoryDateGroup(DateTime updatedAt) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(updatedAt.year, updatedAt.month, updatedAt.day);
+  final diff = today.difference(day).inDays;
+  if (diff <= 0) {
+    return 'Today';
+  }
+  if (diff == 1) {
+    return 'Yesterday';
+  }
+  if (diff < 7) {
+    return 'Previous 7 days';
+  }
+  return 'Older';
 }
 
 class _ProjectHistoryRow extends StatefulWidget {

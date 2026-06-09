@@ -99,6 +99,7 @@ type Config struct {
 	RuntimeStore            *runtimepkg.RuntimeSQLiteStore
 	MCPManager              *mcppkg.McpServerManager
 	PluginManager           *pluginpkg.PluginManager
+	FlutterWebBuildDir      string
 	ProviderChoices         func() []ProviderChoice
 	ProviderModels          func(context.Context) ([]string, error)
 	SwitchProvider          func(ProviderSwitchRequest) (ProviderSwitchResult, error)

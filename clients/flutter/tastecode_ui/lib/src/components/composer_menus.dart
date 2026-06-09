@@ -301,8 +301,8 @@ class _WorkflowModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 26,
-              height: 26,
+              width: 24,
+              height: 24,
               decoration: BoxDecoration(
                 color: context.tcPalette.darkPanels
                     ? Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface)
@@ -311,7 +311,7 @@ class _WorkflowModeMenu extends StatelessWidget {
                 border: Border.all(color: context.tcPalette.line),
               ),
               child: Icon(tasteCodeUIModeIcon(value),
-                  color: controlColor, size: 14),
+                  color: controlColor, size: 13),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -435,8 +435,8 @@ class _PermissionModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 26,
-              height: 26,
+              width: 24,
+              height: 24,
               decoration: BoxDecoration(
                 color: context.tcPalette.darkPanels
                     ? Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface)
@@ -445,7 +445,7 @@ class _PermissionModeMenu extends StatelessWidget {
                 border: Border.all(color: context.tcPalette.line),
               ),
               child: Icon(permissionModeIcon(normalized),
-                  color: controlColor, size: 14),
+                  color: controlColor, size: 13),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -530,8 +530,8 @@ class _TurnEconomyModeMenu extends StatelessWidget {
       }).toList(),
       child: compact
           ? Container(
-              width: 26,
-              height: 26,
+              width: 24,
+              height: 24,
               decoration: BoxDecoration(
                 color: context.tcPalette.darkPanels
                     ? Color.alphaBlend(color.withValues(alpha: 0.10), tcSurface)
@@ -542,7 +542,7 @@ class _TurnEconomyModeMenu extends StatelessWidget {
               child: Icon(
                 turnEconomyModeIcon(normalized),
                 color: controlColor,
-                size: 14,
+                size: 13,
               ),
             )
           : Row(

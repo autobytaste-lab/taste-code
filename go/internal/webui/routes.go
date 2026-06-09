@@ -1,7 +1,12 @@
 package webui
 
 import (
+	"bytes"
+	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -25,7 +30,111 @@ func (s *Server) routes() http.Handler {
 	s.registerRuntimeRoutes(mux)
 	s.registerTerminalRoutes(mux)
 	s.registerAdminRoutes(mux)
-	return mux
+	return s.withFlutterWebFallback(mux)
+}
+
+// withFlutterWebFallback wraps the API mux and serves the Flutter web build
+// output as static files for any non-API request (SPA fallback to index.html).
+// If the build directory is not configured or does not exist, the fallback
+// returns a simple informational 200 response.
+func (s *Server) withFlutterWebFallback(apiMux *http.ServeMux) http.Handler {
+	buildDir := strings.TrimSpace(s.cfg.FlutterWebBuildDir)
+	fsys := loadFlutterWebBuildDir(buildDir)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Let all /api/ and known non-API paths (e.g. /callback) through to the mux.
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/callback") {
+			apiMux.ServeHTTP(w, r)
+			return
+		}
+		// If the Flutter web build is available, serve it.
+		if fsys != nil {
+			serveFlutterWebBuild(w, r, fsys)
+			return
+		}
+		// Nothing to serve — let the API mux handle it (returns 404 for unmatched routes).
+		apiMux.ServeHTTP(w, r)
+	})
+}
+
+// loadFlutterWebBuildDir returns a filesystem rooted at buildDir if it contains index.html.
+func loadFlutterWebBuildDir(buildDir string) fs.FS {
+	if buildDir == "" {
+		return nil
+	}
+	info, err := os.Stat(filepath.Join(buildDir, "index.html"))
+	if err != nil || info.IsDir() {
+		return nil
+	}
+	return os.DirFS(buildDir)
+}
+
+// serveFlutterWebBuild serves static files from the Flutter web build directory.
+// It serves index.html as the SPA fallback for paths that don't match a file.
+func serveFlutterWebBuild(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
+	// Clean the path and default to index.html for root.
+	path := strings.TrimPrefix(r.URL.Path, "/")
+	if path == "" {
+		path = "index.html"
+	}
+	// Try to open the requested path.
+	f, err := fsys.Open(path)
+	if err != nil {
+		// SPA fallback: serve index.html for client-side routing.
+		f, err = fsys.Open("index.html")
+		if err != nil {
+			http.Error(w, "Flutter web app not available", http.StatusServiceUnavailable)
+			return
+		}
+		path = "index.html"
+	}
+	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil {
+		http.Error(w, "Flutter web app not available", http.StatusServiceUnavailable)
+		return
+	}
+	// Read file content into memory so we can serve it with io.ReadSeeker support.
+	data, err := io.ReadAll(f)
+	if err != nil {
+		http.Error(w, "Flutter web app not available", http.StatusServiceUnavailable)
+		return
+	}
+	// Detect content type from the original extension to ensure correct MIME types.
+	contentType := detectMimeType(path)
+	if contentType != "" {
+		w.Header().Set("Content-Type", contentType)
+	}
+	http.ServeContent(w, r, path, stat.ModTime(), bytes.NewReader(data))
+}
+
+// detectMimeType returns a MIME type for common Flutter web build file extensions.
+func detectMimeType(path string) string {
+	switch {
+	case strings.HasSuffix(path, ".html"):
+		return "text/html; charset=utf-8"
+	case strings.HasSuffix(path, ".js"):
+		return "application/javascript"
+	case strings.HasSuffix(path, ".wasm"):
+		return "application/wasm"
+	case strings.HasSuffix(path, ".json"):
+		return "application/json"
+	case strings.HasSuffix(path, ".css"):
+		return "text/css; charset=utf-8"
+	case strings.HasSuffix(path, ".png"):
+		return "image/png"
+	case strings.HasSuffix(path, ".jpg"), strings.HasSuffix(path, ".jpeg"):
+		return "image/jpeg"
+	case strings.HasSuffix(path, ".svg"):
+		return "image/svg+xml"
+	case strings.HasSuffix(path, ".ico"):
+		return "image/x-icon"
+	case strings.HasSuffix(path, ".map"):
+		return "application/json"
+	case strings.HasSuffix(path, ".dart"):
+		return "text/plain; charset=utf-8"
+	default:
+		return ""
+	}
 }
 
 // Server.registerOpenClawRoutes implements OpenClaw control/discovery routes.
@@ -54,6 +163,7 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/tailscale/login", s.handleTailscaleLogin)
 	mux.HandleFunc("/api/auth/clerk/exchange", s.handleClerkExchange)
 	mux.HandleFunc("/api/auth/dev/login", s.handleDevLogin)
+	mux.HandleFunc("/api/auth/admin/login", s.handleAdminLogin)
 }
 
 // Server.registerSettingsRoutes implements the register settings routes operation for the

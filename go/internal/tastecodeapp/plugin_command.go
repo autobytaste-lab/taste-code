@@ -88,8 +88,16 @@ func runPluginEnableDisable(manager *plugin.PluginManager, stdout io.Writer, act
 
 func defaultPluginManagerConfig() *plugin.ManagerConfig {
 	configHome := filepath.Join(".", ".tastecode")
-	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		configHome = filepath.Join(home, ".tastecode")
+	if cwd, err := os.Getwd(); err == nil && strings.TrimSpace(cwd) != "" {
+		workspaceConfigHome := filepath.Join(cwd, ".tastecode")
+		if info, statErr := os.Stat(workspaceConfigHome); statErr == nil && info.IsDir() {
+			configHome = workspaceConfigHome
+		}
+	}
+	if configHome == filepath.Join(".", ".tastecode") {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			configHome = filepath.Join(home, ".tastecode")
+		}
 	}
 	return &plugin.ManagerConfig{
 		ConfigHome:     configHome,

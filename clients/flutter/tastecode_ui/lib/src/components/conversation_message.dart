@@ -115,7 +115,7 @@ class _MessageView extends StatelessWidget {
             builder: (context, constraints) {
               final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
               final maxBubbleWidth = math.min(
-                620.0,
+                640.0,
                 math.max(180.0, constraints.maxWidth - copyButtonWidth),
               );
               return Align(
@@ -135,10 +135,15 @@ class _MessageView extends StatelessWidget {
                       constraints: BoxConstraints(maxWidth: maxBubbleWidth),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
+                            horizontal: 15, vertical: 10),
                         decoration: BoxDecoration(
                           color: context.tcPalette.userPromptBackground,
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: context.tcPalette.line.withValues(
+                              alpha: context.tcPalette.darkPanels ? 0.48 : 0,
+                            ),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,7 +222,9 @@ class _MessageView extends StatelessWidget {
             suppressAssistantText: false,
             renderReasoningBlocks: message.reasoningText.trim().isNotEmpty,
             showAssistantTextInTurnSummary: false,
-            allowExpandedToolDetails: !clearOldActivityForFinalOutput,
+            allowExpandedToolDetails:
+                !message.usesLMStudioConversationDisplay &&
+                    !clearOldActivityForFinalOutput,
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
@@ -251,10 +258,7 @@ class _MessageView extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 18),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: context.tcPalette.line)),
-          ),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -81,7 +81,7 @@ List<Widget> _buildConversationElementWidgets(
       toolBuffer.clear();
       return;
     }
-    addGap(height: lastContentBlockKind == 'text' ? 0 : 12);
+    addGap(height: (lastContentBlockKind == 'text' || lastContentBlockKind == 'reasoning') ? 0 : 12);
     addAnimatedBlock(
       _TurnActivitySummary(
         display: display,
@@ -91,7 +91,7 @@ List<Widget> _buildConversationElementWidgets(
         assistantText: assistantText,
         assistantPreviewText:
             showAssistantPreview ? assistantTurnSummaryText : '',
-        allowExpandedDetails: allowExpandedToolDetails,
+        allowExpandedDetails: allowExpandedToolDetails && !dedupeRepeatedText,
         workspacePath: workspacePath,
         runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,
@@ -205,7 +205,6 @@ List<Widget> _buildConversationElementWidgets(
         addAssistantTextBlock(text, blockIndex);
         break;
       case ConversationElementKind.reasoning:
-        flushPendingStreamingText();
         if (!renderReasoningBlocks) {
           flushTools();
           break;
@@ -214,6 +213,7 @@ List<Widget> _buildConversationElementWidgets(
         if (reasoning.isEmpty) {
           break;
         }
+        flushPendingStreamingText();
         flushTools();
         addGap();
         addAnimatedBlock(
@@ -2157,6 +2157,9 @@ class _StreamingAssistantWordRevealText extends StatelessWidget {
     final tokens = _streamingRevealTokens(text);
     if (tokens.isEmpty) {
       return const SizedBox.shrink();
+    }
+    if (revealFromIndex <= 0) {
+      return Text(text, style: style, softWrap: true);
     }
     final animatedTokenIndexes = <int>{};
     for (var index = tokens.length - 1;

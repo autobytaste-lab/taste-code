@@ -316,6 +316,85 @@ func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testi
 	}
 }
 
+func TestPluginManagerBundledDiscoveryUsesManagedBinRoot(t *testing.T) {
+	dir := t.TempDir()
+	bundledRoot := filepath.Join(dir, "bundled")
+	pluginRoot := filepath.Join(bundledRoot, "superpower")
+	binDir := filepath.Join(pluginRoot, "bin", PluginCommandPlatform())
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "superpower-tool"), []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(`{
+		"name":"superpower",
+		"version":"1.0.0",
+		"description":"demo",
+		"defaultEnabled":true,
+		"permissions":["read","write","execute"],
+		"tools":[{"name":"superpower","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/superpower-tool","requiredPermission":"workspace-write"}],
+		"mcpServers":{"skills":{"transport":"stdio","command":"./bin/${platform}/superpower-tool","smokeTests":[{"name":"status","tool":"superpower_status","expect":{"success":true}}]}}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	managedBinRoot := filepath.Join(dir, ".tastecode", "bin")
+	sourceToolPath := filepath.Join(pluginRoot, "bin", PluginCommandPlatform(), "superpower-tool")
+	pm := NewPluginManagerWithConfig(&ManagerConfig{
+		ConfigHome:     filepath.Join(dir, ".tastecode"),
+		BundledRoot:    bundledRoot,
+		BinRoot:        managedBinRoot,
+		EnabledPlugins: map[string]bool{},
+	})
+	discovered, failures := pm.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected failures: %+v", failures)
+	}
+	if len(discovered) != 1 || len(discovered[0].Tools) != 1 {
+		t.Fatalf("unexpected discovery: %+v", discovered)
+	}
+
+	// When the managed binary does not exist, fall back to source path.
+	got := discovered[0].Tools[0].Command
+	if got != sourceToolPath {
+		t.Fatalf("uninstalled bundled tool command = %q, want source path %q", got, sourceToolPath)
+	}
+
+	// After copying the managed binary into BinRoot, a fresh discovery should prefer it.
+	if err := os.MkdirAll(managedBinRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFile(filepath.Join(binDir, "superpower-tool"), filepath.Join(managedBinRoot, "superpower-tool")); err != nil {
+		t.Fatal(err)
+	}
+
+	managedToolPath := filepath.Join(managedBinRoot, "superpower-tool")
+	pm2 := NewPluginManagerWithConfig(&ManagerConfig{
+		ConfigHome:     filepath.Join(dir, ".tastecode"),
+		BundledRoot:    bundledRoot,
+		BinRoot:        managedBinRoot,
+		EnabledPlugins: map[string]bool{},
+	})
+	discovered2, failures2 := pm2.DiscoverConfigured()
+	if len(failures2) != 0 {
+		t.Fatalf("unexpected failures on re-discovery: %+v", failures2)
+	}
+	if len(discovered2) != 1 || len(discovered2[0].Tools) != 1 {
+		t.Fatalf("unexpected discovery after install: %+v", discovered2)
+	}
+
+	got2 := discovered2[0].Tools[0].Command
+	if got2 != managedToolPath {
+		t.Fatalf("installed bundled tool command = %q, want managed binary %q", got2, managedToolPath)
+	}
+
+	configs := pm2.EnabledMCPServerConfigs()
+	if len(configs) != 1 || configs[0].Command != managedToolPath {
+		t.Fatalf("bundled MCP command = %+v, want %q", configs, managedToolPath)
+	}
+}
+
 // TestFindManifestPath verifies the behavior covered by find manifest path.
 func TestFindManifestPath(t *testing.T) {
 	dir := t.TempDir()
@@ -1657,7 +1736,7 @@ func TestBundledSSHOpenSSHPluginDiscovery(t *testing.T) {
 		t.Fatalf("plugin tools = %#v; want one direct tool", sshPlugin.Tools)
 	}
 	tool := sshPlugin.Tools[0]
-	if tool.Name != "ssh_openssh" || tool.Command != "./bin/ssh-openssh-tool" || tool.Root != pluginRoot {
+	if tool.Name != "ssh_openssh" || tool.Command != filepath.Join(pluginRoot, "bin", "ssh-openssh-tool") || tool.Root != pluginRoot {
 		t.Fatalf("unexpected SSH OpenSSH tool: %+v", tool)
 	}
 	if tool.Permission != DangerFullAccess {
@@ -1756,6 +1835,9 @@ func TestPluginManagerInstallCopiesBinCommandsToManagedRoot(t *testing.T) {
 	}
 
 	cfg := NewManagerConfig(filepath.Join(root, ".tastecode"))
+	if cfg.BinRoot != filepath.Join(cfg.ConfigHome, "bin") {
+		t.Fatalf("default plugin bin root = %q, want ~/.tastecode/bin-style path", cfg.BinRoot)
+	}
 	mgr := NewPluginManagerWithConfig(cfg)
 	installed, err := mgr.InstallFromPath(source)
 	if err != nil {
@@ -1792,7 +1874,10 @@ func TestPluginManagerUninstallRemovesManagedRootBinaries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "bin", "demo-tool"), []byte("#!/bin/sh\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"name":"demo","version":"1.0.0","description":"demo","permissions":["execute"],"tools":[{"name":"demo_tool","description":"demo","inputSchema":{"type":"object"},"command":"./bin/demo-tool"}]}`
+	if err := os.WriteFile(filepath.Join(source, "bin", "demo-mcp"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"demo","version":"1.0.0","description":"demo","permissions":["execute"],"tools":[{"name":"demo_tool","description":"demo","inputSchema":{"type":"object"},"command":"./bin/demo-tool"}],"mcpServers":{"demo":{"transport":"stdio","command":"./bin/demo-mcp","smokeTests":[{"name":"list tools","tool":"__list_tools","expect":{"success":true}}]}}}`
 	if err := os.WriteFile(filepath.Join(source, "plugin.json"), []byte(manifest), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1803,14 +1888,21 @@ func TestPluginManagerUninstallRemovesManagedRootBinaries(t *testing.T) {
 		t.Fatalf("InstallFromPath: %v", err)
 	}
 	managed := filepath.Join(cfg.BinRoot, "demo-tool")
+	managedMCP := filepath.Join(cfg.BinRoot, "demo-mcp")
 	if _, err := os.Stat(managed); err != nil {
 		t.Fatalf("managed binary missing before uninstall: %v", err)
+	}
+	if _, err := os.Stat(managedMCP); err != nil {
+		t.Fatalf("managed MCP binary missing before uninstall: %v", err)
 	}
 	if _, err := mgr.Uninstall("demo"); err != nil {
 		t.Fatalf("Uninstall: %v", err)
 	}
 	if _, err := os.Stat(managed); !os.IsNotExist(err) {
 		t.Fatalf("managed binary should be removed, stat err=%v", err)
+	}
+	if _, err := os.Stat(managedMCP); !os.IsNotExist(err) {
+		t.Fatalf("managed MCP binary should be removed, stat err=%v", err)
 	}
 }
 
@@ -1845,4 +1937,12 @@ func TestPluginMcpServerSpecParsesDeclaredTools(t *testing.T) {
 	if err := ValidatePluginMcpServers("demo@bundled", manifest.McpServers); err != nil {
 		t.Fatalf("ValidatePluginMcpServers rejected declared tools: %v", err)
 	}
+}
+
+func copyFile(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0755)
 }

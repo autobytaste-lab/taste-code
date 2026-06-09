@@ -1,4 +1,5 @@
 tmp/
+.tmp/
 dist/
 .tastecode-todos.json
 .sandbox-home/.cargo/.global-cache
@@ -18,6 +19,16 @@ archive/
 .clawhip/
 status-help.txt
 reference/claurst
+
+# Compiled binaries and shared libraries
+*.exe
+*.dll
+*.dylib
+*.so
+*.o
+*.class
+*.jar
+*.dmg
 
 # Flutter/Dart generated files and local environment
 .dart_tool/
@@ -61,3 +72,6 @@ go/.superpowers/
 # CodeGraph MCP local runtime artifacts
 go/plugins/codegraph-mcp/data/
 go/plugins/codegraph-mcp/repositories/
+
+# Go compiled binary (built in-place)
+go/cmd/tastecode/tastecode

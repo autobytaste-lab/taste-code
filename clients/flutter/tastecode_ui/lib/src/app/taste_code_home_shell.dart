@@ -439,7 +439,9 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                     if (showRight)
                       rightPanelExpanded
                           ? Expanded(child: reviewPanel)
-                          : SizedBox(
+                          : AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
                               width: rightPanelWidth,
                               child: reviewPanel,
                             ),

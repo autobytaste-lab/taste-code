@@ -70,3 +70,33 @@ func TestRunPluginCommandInstallAndList(t *testing.T) {
 		t.Fatalf("expected listed plugin id, got %s", listOut.String())
 	}
 }
+
+func TestDefaultPluginManagerConfigPrefersWorkspaceTastecode(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := t.TempDir()
+	workspaceConfigHomeRaw := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(workspaceConfigHomeRaw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	workspaceConfigHome, err := filepath.EvalSymlinks(workspaceConfigHomeRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(workspace); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(origWd)
+
+	cfg := defaultPluginManagerConfig()
+	if cfg.ConfigHome != workspaceConfigHome {
+		t.Fatalf("ConfigHome = %q, want workspace .tastecode %q", cfg.ConfigHome, workspaceConfigHome)
+	}
+	if cfg.BinRoot != filepath.Join(workspaceConfigHome, "bin") {
+		t.Fatalf("BinRoot = %q", cfg.BinRoot)
+	}
+}

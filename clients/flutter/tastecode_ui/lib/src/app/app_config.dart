@@ -1,6 +1,6 @@
 const defaultApiBaseUrl = String.fromEnvironment(
   'TASTECODE_API_BASE',
-  defaultValue: 'http://127.0.0.1:8765',
+  defaultValue: '',
 );
 
 const tasteCodeAppVersion = String.fromEnvironment(

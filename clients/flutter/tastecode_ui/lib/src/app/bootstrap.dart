@@ -13,9 +13,32 @@ Future<void> bootstrapTasteCodeApp() async {
     final bundledUrl = pairedUrl.trim().isEmpty
         ? await _startBundledRuntimeIfAvailable()
         : null;
-    final baseUrl = pairedUrl.trim().isEmpty
-        ? (bundledUrl ?? defaultApiBaseUrl)
-        : pairedUrl;
+    String baseUrl;
+    // On web, a remembered localhost/Tailscale pairing URL is unreachable
+    // from the browser (it points to the server's machine, not the client's).
+    // Fall back to the backend domain so API calls route through Cloudflare.
+    final _pairedUrlTrimmed = pairedUrl.trim();
+    final _isLocalPairing = kIsWeb && _pairedUrlTrimmed.isNotEmpty && (
+      _pairedUrlTrimmed.startsWith('http://127.') ||
+      _pairedUrlTrimmed.startsWith('http://localhost') ||
+      _pairedUrlTrimmed.startsWith('http://0.0.0.0') ||
+      _pairedUrlTrimmed.startsWith('http://[::1]') ||
+      _pairedUrlTrimmed.startsWith('http://192.168.') ||
+      _pairedUrlTrimmed.startsWith('http://10.')
+    );
+    if (_isLocalPairing) {
+      baseUrl = 'https://backend.autobytaste.uk';
+    } else if (pairedUrl.trim().isNotEmpty) {
+      baseUrl = pairedUrl;
+    } else if (bundledUrl != null) {
+      baseUrl = bundledUrl;
+    } else if (kIsWeb && defaultApiBaseUrl.isEmpty) {
+      // When running in a browser with no explicit API base, use the backend
+      // domain so API calls go directly via backend.autobytaste.uk.
+      baseUrl = 'https://backend.autobytaste.uk';
+    } else {
+      baseUrl = defaultApiBaseUrl;
+    }
     final api = TasteCodeApi(
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,

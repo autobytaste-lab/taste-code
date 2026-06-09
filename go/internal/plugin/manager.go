@@ -386,7 +386,7 @@ func (pm *PluginManager) EnabledMCPServerConfigs() []mcp.ServerConfig {
 		sort.Strings(names)
 		for _, name := range names {
 			cfg := MCPServerConfigFromPluginSpec(PluginMcpRuntimeServerName(rp.Metadata.ID, name), rp.McpServers[name])
-			pm.resolvePluginRelativeMCPServerConfig(&cfg, rp.Metadata.Root)
+			pm.resolvePluginRelativeMCPServerConfigForKind(&cfg, rp.Metadata.Root, rp.Metadata.Kind)
 			cfg.ProviderID = rp.Metadata.ID + ":" + name
 			cfg.DisplayName = pluginProviderDisplayName(rp.Metadata.Name, name)
 			configs = append(configs, cfg)
@@ -509,10 +509,14 @@ func resolvePluginEnvValue(pluginRoot, value string) string {
 // resolvePluginRelativeMCPServerConfig implements the resolve plugin relative mcp server
 // config operation.
 func (pm *PluginManager) resolvePluginRelativeMCPServerConfig(cfg *mcp.ServerConfig, pluginRoot string) {
+	pm.resolvePluginRelativeMCPServerConfigForKind(cfg, pluginRoot, External)
+}
+
+func (pm *PluginManager) resolvePluginRelativeMCPServerConfigForKind(cfg *mcp.ServerConfig, pluginRoot string, kind PluginKind) {
 	if cfg == nil || strings.TrimSpace(pluginRoot) == "" {
 		return
 	}
-	cfg.Command = resolvePluginRelativePathEntryWithBinRoot(pluginRoot, cfg.Command, pm.pluginBinRoot())
+	cfg.Command = resolvePluginRelativePathEntryWithBinRoot(pluginRoot, cfg.Command, pm.pluginBinRootForKind(kind))
 	cfg.HeadersHelper = resolvePluginRelativeShellCommand(pluginRoot, cfg.HeadersHelper)
 }
 
@@ -529,9 +533,14 @@ func resolvePluginRelativePathEntryWithBinRoot(pluginRoot, entry, binRoot string
 	if filepath.IsAbs(entry) {
 		return entry
 	}
-	if pluginBinRel, ok := pluginBinRelativePath(entry); ok {
+	if pluginBinRel, ok := pluginBinManagedRelativePath(entry); ok {
 		if strings.TrimSpace(binRoot) != "" {
-			return filepath.Join(binRoot, pluginBinRel)
+			managedPath := filepath.Join(binRoot, pluginBinRel)
+			if _, err := os.Stat(managedPath); err == nil {
+				return managedPath
+			}
+			sourceRel, _ := pluginBinSourceRelativePath(entry)
+			return filepath.Join(pluginRoot, "bin", sourceRel)
 		}
 	}
 	return filepath.Join(pluginRoot, entry)
@@ -1069,11 +1078,17 @@ func resolveEntryWithBinRoot(root, entry, binRoot string) string {
 	if filepath.IsAbs(entry) {
 		return entry
 	}
-	if pluginBinRel, ok := pluginBinRelativePath(entry); ok {
+	if pluginBinRel, ok := pluginBinManagedRelativePath(entry); ok {
 		if strings.TrimSpace(binRoot) != "" {
-			return filepath.Join(binRoot, pluginBinRel)
+			managedPath := filepath.Join(binRoot, pluginBinRel)
+			if _, err := os.Stat(managedPath); err == nil {
+				return managedPath
+			}
+			sourceRel, _ := pluginBinSourceRelativePath(entry)
+			return filepath.Join(root, "bin", sourceRel)
 		}
-		return entry
+		sourceRel, _ := pluginBinSourceRelativePath(entry)
+		return filepath.Join(root, "bin", sourceRel)
 	}
 	if strings.HasPrefix(entry, "./") {
 		return entry
@@ -1253,7 +1268,15 @@ func (pm *PluginManager) pluginBinRoot() string {
 	return ""
 }
 
+func (pm *PluginManager) pluginBinRootForKind(kind PluginKind) string {
+	return pm.pluginBinRoot()
+}
+
 func pluginBinRelativePath(entry string) (string, bool) {
+	return pluginBinSourceRelativePath(entry)
+}
+
+func pluginBinSourceRelativePath(entry string) (string, bool) {
 	entry = filepath.ToSlash(ExpandPluginCommandPlaceholders(strings.TrimSpace(entry)))
 	for strings.HasPrefix(entry, "./") {
 		entry = strings.TrimPrefix(entry, "./")
@@ -1271,6 +1294,18 @@ func pluginBinRelativePath(entry string) (string, bool) {
 	return filepath.FromSlash(rel), true
 }
 
+func pluginBinManagedRelativePath(entry string) (string, bool) {
+	rel, ok := pluginBinSourceRelativePath(entry)
+	if !ok {
+		return "", false
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) == 2 && parts[0] == PluginCommandPlatform() {
+		return filepath.FromSlash(parts[1]), true
+	}
+	return rel, true
+}
+
 func (pm *PluginManager) copyPluginBinariesToManagedRoot(manifest PluginManifest, sourceRoot string) error {
 	binRoot := pm.pluginBinRoot()
 	if strings.TrimSpace(binRoot) == "" {
@@ -1278,15 +1313,16 @@ func (pm *PluginManager) copyPluginBinariesToManagedRoot(manifest PluginManifest
 	}
 	seen := map[string]struct{}{}
 	add := func(command string) error {
-		rel, ok := pluginBinRelativePath(command)
+		sourceRel, ok := pluginBinSourceRelativePath(command)
 		if !ok {
 			return nil
 		}
-		if _, ok := seen[rel]; ok {
+		managedRel, _ := pluginBinManagedRelativePath(command)
+		if _, ok := seen[managedRel]; ok {
 			return nil
 		}
-		seen[rel] = struct{}{}
-		source := filepath.Join(sourceRoot, "bin", rel)
+		seen[managedRel] = struct{}{}
+		source := filepath.Join(sourceRoot, "bin", sourceRel)
 		info, err := os.Stat(source)
 		if err != nil {
 			return fmt.Errorf("stat plugin binary %s: %w", source, err)
@@ -1294,7 +1330,7 @@ func (pm *PluginManager) copyPluginBinariesToManagedRoot(manifest PluginManifest
 		if info.IsDir() || !info.Mode().IsRegular() {
 			return fmt.Errorf("plugin binary must be a regular file: %s", source)
 		}
-		target := filepath.Join(binRoot, rel)
+		target := filepath.Join(binRoot, managedRel)
 		if err := os.RemoveAll(target); err != nil {
 			return fmt.Errorf("replace managed plugin binary: %w", err)
 		}
@@ -1322,17 +1358,29 @@ func (pm *PluginManager) removeManagedPluginBinaries(rp *RegisteredPlugin) error
 		return nil
 	}
 	seen := map[string]struct{}{}
-	for _, tool := range rp.Tools {
-		rel, ok := managedPluginBinaryRelativePath(binRoot, tool.Command)
+	remove := func(command string) error {
+		rel, ok := managedPluginBinaryRelativePath(binRoot, command)
 		if !ok {
-			continue
+			return nil
 		}
 		if _, ok := seen[rel]; ok {
-			continue
+			return nil
 		}
 		seen[rel] = struct{}{}
 		if err := os.Remove(filepath.Join(binRoot, rel)); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("remove managed plugin binary: %w", err)
+		}
+		return nil
+	}
+	for _, tool := range rp.Tools {
+		if err := remove(tool.Command); err != nil {
+			return err
+		}
+	}
+	for _, server := range rp.McpServers {
+		command := resolveEntryWithBinRoot(rp.Metadata.Root, server.Command, binRoot)
+		if err := remove(command); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1622,8 +1670,9 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 	}
 
 	tools := make([]*PluginTool, 0, len(manifest.Tools))
+	binRoot := pm.pluginBinRootForKind(kind)
 	for _, tm := range manifest.Tools {
-		cmd := resolveEntryWithBinRoot(dir, tm.Command, pm.pluginBinRoot())
+		cmd := resolveEntryWithBinRoot(dir, tm.Command, binRoot)
 		tools = append(tools, &PluginTool{
 			PluginID:    id,
 			PluginName:  manifest.Name,
@@ -1634,7 +1683,7 @@ func (pm *PluginManager) loadPluginDirectoryLocked(dir string, kind PluginKind) 
 			Args:        tm.Args,
 			Permission:  tm.RequiredPermission,
 			Root:        dir,
-			BinRoot:     pm.pluginBinRoot(),
+			BinRoot:     binRoot,
 		})
 	}
 

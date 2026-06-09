@@ -400,8 +400,11 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 		return
 	}
 	if sawDataFrame && !stopReasonEmitted {
-		flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
-		events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
+		extracted := maybeExtractToolCallsFromText(events, currentText.String(), toolCalls, emittedToolCalls)
+		if !extracted {
+			flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
+			events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
+		}
 	}
 }
 

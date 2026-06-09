@@ -3373,6 +3373,9 @@ func TestHandleInitCommand_GoProject(t *testing.T) {
 func writeReplConfig(t *testing.T, dir string, baseURL string) {
 	t.Helper()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(dir, "user", ".tastecode"))
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BACKEND", "jsonl")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", "")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH", filepath.Join(dir, ".tastecode", "sessions.sqlite"))
 	tasteDir := filepath.Join(dir, ".tastecode")
 	if err := os.MkdirAll(tasteDir, 0755); err != nil {
 		t.Fatal(err)
@@ -3681,10 +3684,21 @@ func TestResumeSession_WithCommands(t *testing.T) {
 func TestResumeSession_LoadsSQLiteConfiguredSessionByID(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
-	origWd, _ := os.Getwd()
-	os.Chdir(tmpDir)
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BACKEND", "")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", "")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH", "")
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
 	defer os.Chdir(origWd)
-	cwd, _ := os.Getwd()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0o755); err != nil {
 		t.Fatalf("mkdir .tastecode: %v", err)
 	}
@@ -3938,10 +3952,21 @@ func TestExportSession_ExportLast(t *testing.T) {
 func TestExportSession_ExportsSQLiteSessionAsJSONL(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
-	origWd, _ := os.Getwd()
-	os.Chdir(tmpDir)
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BACKEND", "")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", "")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH", "")
+	origWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(tmpDir); err != nil {
+		t.Fatal(err)
+	}
 	defer os.Chdir(origWd)
-	cwd, _ := os.Getwd()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(filepath.Join(cwd, ".tastecode"), 0o755); err != nil {
 		t.Fatalf("mkdir .tastecode: %v", err)
 	}

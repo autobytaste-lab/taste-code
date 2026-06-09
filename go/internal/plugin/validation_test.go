@@ -49,7 +49,7 @@ func TestPluginManagerResolvesPlatformCommandPlaceholders(t *testing.T) {
 	if len(registered.Tools) != 1 {
 		t.Fatalf("tool count = %d", len(registered.Tools))
 	}
-	wantCommand := "./bin/" + PluginCommandPlatform() + "/demo-tool"
+	wantCommand := toolPath
 	if registered.Tools[0].Command != wantCommand {
 		t.Fatalf("command = %q, want %q", registered.Tools[0].Command, wantCommand)
 	}

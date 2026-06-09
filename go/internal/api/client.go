@@ -2481,14 +2481,20 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		return
 	}
 	if sawDataFrame && !stopReasonEmitted {
-		events <- types.NewMessageDeltaEvent(
-			"end_turn",
-			types.TokenUsage{
-				InputTokens:  uint32FromNonNegativeInt(totalPromptTokens),
-				OutputTokens: uint32FromNonNegativeInt(totalCompletionTokens),
-				TotalTokens:  uint32FromNonNegativeInt(totalPromptTokens + totalCompletionTokens),
-			},
-		)
+		// Fallback: try to extract embedded tool calls from the accumulated text.
+		// Some local providers (Ollama, llama.cpp, etc.) stream tool calls as
+		// text within the content rather than in structured delta.tool_calls.
+		extracted := maybeExtractToolCallsFromText(events, currentText.String(), toolCalls, emittedToolCalls)
+		if !extracted {
+			events <- types.NewMessageDeltaEvent(
+				"end_turn",
+				types.TokenUsage{
+					InputTokens:  uint32FromNonNegativeInt(totalPromptTokens),
+					OutputTokens: uint32FromNonNegativeInt(totalCompletionTokens),
+					TotalTokens:  uint32FromNonNegativeInt(totalPromptTokens + totalCompletionTokens),
+				},
+			)
+		}
 	}
 }
 
@@ -2516,6 +2522,11 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 	}
 
 	for _, choice := range event.Choices {
+		// Handle reasoning content (provider thinking/reasoning)
+		if choice.Delta.ReasoningContent != "" {
+			events <- types.NewReasoningDeltaEvent(choice.Delta.ReasoningContent)
+		}
+
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
 			events <- types.NewTextDeltaEvent(content)
 			currentText.WriteString(content)
@@ -3097,8 +3108,9 @@ func isAllowedMountsKey(key string) bool {
 type openAICompatibleStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Role      string          `json:"role,omitempty"`
-			Content   json.RawMessage `json:"content,omitempty"`
+			Role             string          `json:"role,omitempty"`
+			Content          json.RawMessage `json:"content,omitempty"`
+			ReasoningContent string          `json:"reasoning_content,omitempty"`
 			ToolCalls []struct {
 				Index    uint32 `json:"index,omitempty"`
 				ID       string `json:"id,omitempty"`
@@ -3140,6 +3152,296 @@ func textFromOpenAIContent(raw json.RawMessage) string {
 		return b.String()
 	}
 	return ""
+}
+
+// extractedToolCall represents a tool call parsed from text content.
+type extractedToolCall struct {
+	id   string
+	name string
+	args string
+}
+
+// maybeExtractToolCallsFromText checks if the accumulated text contains embedded
+// tool call JSON (common with local providers that don't use structured tool_calls
+// streaming) and extracts them as proper tool_use events.
+func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text string, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+
+	var extracted []extractedToolCall
+
+	// Try to find tool_calls JSON array embedded in the text.
+	// Pattern: {"tool_calls": [{"id": "...", "type": "function", "function": {...}}]}
+	if idx := strings.Index(text, `"tool_calls"`); idx >= 0 {
+		// Extract from the opening brace before "tool_calls"
+		start := strings.LastIndex(text[:idx], "{")
+		if start >= 0 {
+			// Find the matching closing brace
+			depth := 0
+			end := -1
+			for i := start; i < len(text); i++ {
+				switch text[i] {
+				case '{':
+					depth++
+				case '}':
+					depth--
+					if depth == 0 {
+						end = i + 1
+						break
+					}
+				}
+			}
+			if end > start {
+				candidate := strings.TrimSpace(text[start:end])
+				var wrapper struct {
+					ToolCalls []struct {
+						ID       string `json:"id"`
+						Type     string `json:"type"`
+						Function struct {
+							Name      string `json:"name"`
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				}
+				if err := json.Unmarshal([]byte(candidate), &wrapper); err == nil && len(wrapper.ToolCalls) > 0 {
+					for _, tc := range wrapper.ToolCalls {
+						id := tc.ID
+						if id == "" {
+							id = fmt.Sprintf("extracted_%d", len(extracted))
+						}
+						args := tc.Function.Arguments
+						if strings.TrimSpace(args) == "" {
+							args = "{}"
+						}
+						extracted = append(extracted, extractedToolCall{id: id, name: tc.Function.Name, args: args})
+					}
+				}
+			}
+		}
+	}
+
+	// If no tool_calls wrapper found, try to find direct function call JSON patterns
+	// Pattern: {"name": "...", "arguments": {...}} or <tool_call>{"name": "...", "arguments": {...}}</tool_call>
+	if len(extracted) == 0 {
+		candidates := findToolCallJSONCandidates(text)
+		for _, candidate := range candidates {
+			var fn struct {
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments"`
+			}
+			if err := json.Unmarshal([]byte(candidate), &fn); err == nil && fn.Name != "" {
+				args := string(fn.Arguments)
+				if strings.TrimSpace(args) == "" {
+					args = "{}"
+				}
+				extracted = append(extracted, extractedToolCall{
+					id:   fmt.Sprintf("extracted_%d", len(extracted)),
+					name: fn.Name,
+					args: args,
+				})
+			}
+		}
+	}
+
+	// If still nothing found, try XML attribute format used by some local providers:
+	// <tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
+	if len(extracted) == 0 {
+		extracted = extractXMLAttributeToolCalls(text)
+	}
+
+	if len(extracted) == 0 {
+		return false
+	}
+
+	// Emit the extracted tool calls
+	for _, tc := range extracted {
+		index := uint32(len(toolCalls))
+		state := &openAICompatibleToolCallState{
+			id:   tc.id,
+			name: tc.name,
+		}
+		state.arguments.WriteString(tc.args)
+		toolCalls[index] = state
+	}
+
+	flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
+	return true
+}
+
+// findToolCallJSONCandidates finds JSON objects that look like tool/function calls
+// embedded within text content. Handles formats like:
+// - {"name":"...","arguments":{...}}
+// - <tool_call>{"name":"...","arguments":{...}}</tool_call>
+func findToolCallJSONCandidates(text string) []string {
+	var candidates []string
+
+	// Look for JSON objects containing "name" and "arguments" keys
+	searchStart := 0
+	for {
+		idx := strings.Index(text[searchStart:], `"name"`)
+		if idx < 0 {
+			break
+		}
+		idx += searchStart
+
+		// Find the opening brace before this "name"
+		start := strings.LastIndex(text[:idx], "{")
+		if start < 0 {
+			searchStart = idx + len(`"name"`)
+			continue
+		}
+
+		// Check if there's an "arguments" key within the same object
+		argsIdx := strings.Index(text[idx:], `"arguments"`)
+		if argsIdx < 0 || argsIdx > 2000 {
+			searchStart = idx + len(`"name"`)
+			continue
+		}
+
+		// Try to extract the full JSON object
+		depth := 0
+		end := -1
+		for i := start; i < len(text); i++ {
+			switch text[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					end = i + 1
+					break
+				}
+			}
+		}
+		if end > start && end < len(text) {
+			candidate := strings.TrimSpace(text[start:end])
+			if json.Valid([]byte(candidate)) {
+				candidates = append(candidates, candidate)
+			}
+		}
+		searchStart = end
+		if searchStart < 0 {
+			searchStart = idx + len(`"name"`)
+		}
+	}
+
+	return candidates
+}
+
+// extractXMLAttributeToolCalls extracts tool calls from the XML attribute format
+// used by some local providers:
+//
+//	<tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
+//
+// Each <parameter=KEY>VALUE</parameter=KEY> pair becomes a key-value entry
+// in the JSON-encoded arguments object.
+func extractXMLAttributeToolCalls(text string) []extractedToolCall {
+	var results []extractedToolCall
+	searchStart := 0
+
+	for {
+		openTag := "<tool_call>"
+		idx := strings.Index(text[searchStart:], openTag)
+		if idx < 0 {
+			break
+		}
+		idx += searchStart
+
+		closeTag := "</tool_call>"
+		end := strings.Index(text[idx+len(openTag):], closeTag)
+		if end < 0 {
+			break
+		}
+		end += idx + len(openTag)
+
+		content := text[idx+len(openTag) : end]
+
+		// Find function tag: <function=NAME>...</function=NAME>
+		fnPrefix := "<function="
+		fnStart := strings.Index(content, fnPrefix)
+		if fnStart < 0 {
+			searchStart = end + len(closeTag)
+			continue
+		}
+		fnStart += len(fnPrefix)
+
+		// Find end of function tag name (closing >)
+		fnTagEnd := strings.Index(content[fnStart:], ">")
+		if fnTagEnd < 0 {
+			searchStart = end + len(closeTag)
+			continue
+		}
+		toolName := content[fnStart : fnStart+fnTagEnd]
+
+		// Find the matching close tag: </function=NAME> or </function>
+		fnCloseExact := "</function=" + toolName + ">"
+		fnBodyStart := fnStart + fnTagEnd + 1
+		fnBodyEnd := strings.Index(content[fnBodyStart:], fnCloseExact)
+		if fnBodyEnd < 0 {
+			fnBodyEnd = strings.Index(content[fnBodyStart:], "</function>")
+		}
+
+		var fnContent string
+		if fnBodyEnd >= 0 {
+			fnContent = content[fnBodyStart : fnBodyStart+fnBodyEnd]
+		} else {
+			fnContent = content[fnBodyStart:]
+		}
+
+		// Parse parameters: <parameter=KEY>VALUE</parameter=KEY>
+		params := make(map[string]string)
+		paramSearch := 0
+		for {
+			paramPrefix := "<parameter="
+			pIdx := strings.Index(fnContent[paramSearch:], paramPrefix)
+			if pIdx < 0 {
+				break
+			}
+			pIdx += paramSearch + len(paramPrefix)
+
+			// Find closing > of the opening tag
+			pTagEnd := strings.Index(fnContent[pIdx:], ">")
+			if pTagEnd < 0 {
+				break
+			}
+			key := fnContent[pIdx : pIdx+pTagEnd]
+
+			// Value starts after the opening tag's >
+			valStart := pIdx + pTagEnd + 1
+
+			// Find close tag: </parameter=KEY> or </parameter>
+			pCloseExact := "</parameter=" + key + ">"
+			pCloseIdx := strings.Index(fnContent[valStart:], pCloseExact)
+			if pCloseIdx >= 0 {
+				params[key] = strings.TrimSpace(fnContent[valStart : valStart+pCloseIdx])
+				paramSearch = valStart + pCloseIdx + len(pCloseExact)
+			} else {
+				pCloseIdx = strings.Index(fnContent[valStart:], "</parameter>")
+				if pCloseIdx >= 0 {
+					params[key] = strings.TrimSpace(fnContent[valStart : valStart+pCloseIdx])
+					paramSearch = valStart + pCloseIdx + len("</parameter>")
+				} else {
+					// No close tag found; take rest as value
+					params[key] = strings.TrimSpace(fnContent[valStart:])
+					break
+				}
+			}
+		}
+
+		if toolName != "" {
+			argsJSON, _ := json.Marshal(params)
+			results = append(results, extractedToolCall{
+				id:   fmt.Sprintf("extracted_xml_%d", len(results)),
+				name: toolName,
+				args: string(argsJSON),
+			})
+		}
+
+		searchStart = end + len(closeTag)
+	}
+
+	return results
 }
 
 // --- HTTP request helpers ---
