@@ -141,25 +141,16 @@ func TestClientBuildsNativeLMStudioChatRequestIncludesAllMessages(t *testing.T) 
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("unmarshal body: %v", err)
 	}
-	input, ok := req["input"].([]interface{})
-	if !ok || len(input) != 3 {
-		t.Fatalf("input should be an array with all messages; got %#v; body=%s", input, body)
-	}
-	item0, _ := input[0].(map[string]interface{})
-	if item0["content"] != "first question" {
-		t.Fatalf("first message content = %#v; want 'first question'", item0["content"])
-	}
-	item1, _ := input[1].(map[string]interface{})
-	if item1["content"] != "first answer" {
-		t.Fatalf("second message content = %#v; want 'first answer'", item1["content"])
-	}
-	item2, _ := input[2].(map[string]interface{})
-	if item2["content"] != "next question" {
-		t.Fatalf("third message content = %#v; want 'next question'", item2["content"])
+	// Multi-turn conversations send only the latest user text as `input` so that native LM Studio
+	// prompt templates can find "User:" lines. The prior transcript is placed in system_prompt.
+	input, ok := req["input"].(string)
+	if !ok || input != "next question" {
+		t.Fatalf("input should be the latest user text; got %#v; body=%s", input, body)
 	}
 	systemPrompt, _ := req["system_prompt"].(string)
-	if systemPrompt != "You are helpful" {
-		t.Fatalf("system_prompt should only contain base prompt, not prior context: %#v", systemPrompt)
+	wantSystemPrompt := "You are helpful\n\nPrior conversation context:\nUser: first question\n\nAssistant: first answer"
+	if systemPrompt != wantSystemPrompt {
+		t.Fatalf("system_prompt = %#v; want %#v; body=%s", systemPrompt, wantSystemPrompt, body)
 	}
 }
 

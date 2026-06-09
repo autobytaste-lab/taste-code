@@ -941,7 +941,7 @@ bool _toolStatusIsFailure(String status) {
 
 String successStatusMeta(String statusText) {
   var text = statusText.trim();
-  if (text == 'success') {
+  if (text == 'success' || text == 'succeeded' || text == 'successful') {
     return '';
   }
   if (text.startsWith('success · ')) {

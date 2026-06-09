@@ -64,6 +64,19 @@ func lmStudioBaseURLEnvValue() string {
 func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
 	wireModel := stripRoutingPrefix(model)
 	input := lmStudioChatInput(messages)
+
+	// After context compaction or multi-turn conversations where the last message is a user
+	// query, native LM Studio prompt templates expect `input` to be just that latest user text.
+	// Sending the full transcript as an array of messages can cause "No user query found in
+	// messages" errors because each item has type="message"/"content" rather than role-based
+	// fields the template expects. By sending only the latest user text as `input` and putting
+	// all prior messages into system_prompt, the jinja template can correctly find "User:" lines.
+	if len(messages) > 1 {
+		if latestText, ok := lmStudioLatestUserTextInput(messages); ok {
+			input = latestText
+		}
+	}
+
 	payload := map[string]interface{}{
 		"model":             wireModel,
 		"input":             input,
