@@ -157,6 +157,7 @@ type SearchHit struct {
 	LineStart     int     `json:"line_start,omitempty"`
 	LineEnd       int     `json:"line_end,omitempty"`
 	Excerpt       string  `json:"excerpt,omitempty"`
+	Code          string  `json:"code,omitempty"`
 	Score         float64 `json:"score"`
 }
 

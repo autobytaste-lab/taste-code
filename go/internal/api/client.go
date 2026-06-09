@@ -2525,6 +2525,9 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		// Handle reasoning content (provider thinking/reasoning)
 		if choice.Delta.ReasoningContent != "" {
 			events <- types.NewReasoningDeltaEvent(choice.Delta.ReasoningContent)
+			// Also write to currentText so maybeExtractToolCallsFromText can find
+			// tool call markers (e.g. ``) embedded inside reasoning/thinking blocks.
+			currentText.WriteString(choice.Delta.ReasoningContent)
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {

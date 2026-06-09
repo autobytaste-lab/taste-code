@@ -492,7 +492,8 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       );
-    } else if (_assistantTextLooksMarkdown(renderText)) {
+    } else if (_assistantTextLooksMarkdown(renderText) ||
+        _assistantTextLooksMarkdown(text)) {
       body = _StreamingAssistantMarkdownBlock(
         text: renderText,
         baseStyle: style,

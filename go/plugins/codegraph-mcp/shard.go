@@ -202,11 +202,12 @@ func (s *Shard) Search(query string, opts SearchOptions) ([]SearchHit, error) {
 	ftsQuery := normalizeFTSQuery(query)
 	hits := make([]SearchHit, 0, limit)
 	nodeRows, err := s.db.Query(`
-SELECT kind, name, qualified_name, path, language, 0, 0, signature, bm25(nodes_fts) AS score
-FROM nodes_fts
-WHERE nodes_fts MATCH ?
-ORDER BY score
-LIMIT ?`, ftsQuery, limit)
+SELECT kind, name, qualified_name, path, language, line_start, line_end, signature, score
+FROM nodes
+INNER JOIN (
+	SELECT rowid AS id, bm25(nodes_fts) AS score FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY score LIMIT ?
+) fts ON nodes.id = fts.id
+ORDER BY score`, ftsQuery, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -216,6 +217,7 @@ LIMIT ?`, ftsQuery, limit)
 		if err := nodeRows.Scan(&hit.Kind, &hit.Name, &hit.QualifiedName, &hit.Path, &hit.Language, &hit.LineStart, &hit.LineEnd, &hit.Excerpt, &hit.Score); err != nil {
 			return nil, err
 		}
+		hit.Code = s.readSourceSnippet(hit.Path, hit.LineStart, hit.LineEnd)
 		hits = append(hits, hit)
 	}
 	if err := nodeRows.Err(); err != nil {
@@ -226,11 +228,12 @@ LIMIT ?`, ftsQuery, limit)
 	}
 
 	docRows, err := s.db.Query(`
-SELECT kind, title, qualified_name, path, '', 0, 0, text_excerpt, bm25(docs_fts) AS score
-FROM docs_fts
-WHERE docs_fts MATCH ?
-ORDER BY score
-LIMIT ?`, ftsQuery, limit-len(hits))
+SELECT kind, title, qualified_name, path, '', line_start, line_end, text_excerpt, score
+FROM documents
+INNER JOIN (
+	SELECT rowid AS id, bm25(docs_fts) AS score FROM docs_fts WHERE docs_fts MATCH ? ORDER BY score LIMIT ?
+) fts ON documents.id = fts.id
+ORDER BY score`, ftsQuery, limit-len(hits))
 	if err != nil {
 		return nil, err
 	}
@@ -240,12 +243,42 @@ LIMIT ?`, ftsQuery, limit-len(hits))
 		if err := docRows.Scan(&hit.Kind, &hit.Name, &hit.QualifiedName, &hit.Path, &hit.Language, &hit.LineStart, &hit.LineEnd, &hit.Excerpt, &hit.Score); err != nil {
 			return nil, err
 		}
+		hit.Code = s.readSourceSnippet(hit.Path, hit.LineStart, hit.LineEnd)
 		hits = append(hits, hit)
 	}
 	if err := docRows.Err(); err != nil {
 		return nil, err
 	}
 	return hits, nil
+}
+
+func (s *Shard) readSourceSnippet(path string, lineStart, lineEnd int) string {
+	path = strings.TrimSpace(path)
+	if path == "" || lineStart <= 0 {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(string(data), "\n")
+	start := lineStart - 1
+	end := lineEnd
+	if end <= start {
+		end = start + 5
+	}
+	if start >= len(lines) {
+		return ""
+	}
+	if end > len(lines) {
+		end = len(lines)
+	}
+	snippet := strings.Join(lines[start:end], "\n")
+	const maxSnippetLen = 2048
+	if len(snippet) > maxSnippetLen {
+		snippet = snippet[:maxSnippetLen] + "..."
+	}
+	return snippet
 }
 
 func normalizeFTSQuery(query string) string {

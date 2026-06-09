@@ -136,6 +136,14 @@ func languageForPath(path string) string {
 		return "terminal-script"
 	case ".md", ".mdx":
 		return "markdown"
+	case ".html", ".htm", ".shtml":
+		return "html"
+	case ".css", ".scss", ".sass", ".less", ".styl":
+		return "css"
+	case ".vue":
+		return "vue"
+	case ".svelte":
+		return "svelte"
 	default:
 		switch filepath.Base(lower) {
 		case "bashrc", ".bashrc", "zshrc", ".zshrc", "profile", ".profile", "bash_profile", ".bash_profile", "zprofile", ".zprofile", "makefile":

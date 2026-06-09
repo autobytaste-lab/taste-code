@@ -149,7 +149,7 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Auth:                "api_key",
 			ConversationDisplay: openAIConversationDisplay,
 			Enabled:             openAIEnabled,
-			Available:           openAIEnabled && openAIKeyReady,
+			Available:           openAIEnabled,
 			Active:              activeID == "openai",
 			Detail:              openAIDetail,
 		},
@@ -193,15 +193,16 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 
 // providerChoiceEnabled reports whether the provider is enabled in config. Before a provider
 // registry exists, built-ins stay enabled for compatibility. Once Brain provider settings exist,
-// missing built-in entries are treated as disabled because the Brain page shows those templates as
-// disabled unless they are explicitly saved.
+// missing built-in entries remain enabled so they are still selectable from the switcher menu;
+// the Brain page itself can override individual providers via explicit saved settings.
 func providerChoiceEnabled(cfg *config.RuntimeConfig, id string) bool {
 	if cfg == nil || len(cfg.FeatureConfig.Providers) == 0 {
 		return true
 	}
 	endpoint, ok := cfg.FeatureConfig.Providers[id]
 	if !ok {
-		return false
+		// Built-in providers stay enabled for selection even when absent from the custom registry.
+		return true
 	}
 	if endpoint.Enabled == nil {
 		return true

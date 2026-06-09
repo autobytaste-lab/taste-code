@@ -20,6 +20,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:xterm/xterm.dart';
 
 import 'app/app_config.dart';
+import 'app/browser_visibility.dart' as browser;
 import 'app/toast.dart';
 import 'auth/auth_controller.dart';
 import 'auth/auth_shell.dart';

@@ -38,7 +38,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-func TestReplProviderChoicesDisableMissingBuiltinsWhenProviderRegistryExists(t *testing.T) {
+func TestReplProviderChoicesKeepBuiltinsEnabledWhenProviderRegistryExists(t *testing.T) {
 	cfg := &config.RuntimeConfig{}
 	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
 		"deepseek": {
@@ -54,10 +54,11 @@ func TestReplProviderChoicesDisableMissingBuiltinsWhenProviderRegistryExists(t *
 		byID[choice.ID] = choice
 	}
 
+	// Built-in providers stay enabled so they are still selectable from the switcher menu.
 	for _, id := range []string{"local", "vmlx", "openai"} {
 		choice := byID[id]
-		if choice.Enabled || choice.Available {
-			t.Fatalf("%s should be disabled when absent from provider registry: %+v", id, choice)
+		if !choice.Enabled || !choice.Available {
+			t.Fatalf("%s should remain enabled when absent from provider registry: %+v", id, choice)
 		}
 	}
 	deepseek := byID["deepseek"]

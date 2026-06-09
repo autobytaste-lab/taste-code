@@ -779,8 +779,47 @@ class _LMStudioReasoningBlock extends StatefulWidget {
       _LMStudioReasoningBlockState();
 }
 
-class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
+class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
+    with SingleTickerProviderStateMixin {
   bool _expanded = false;
+  late AnimationController _controller;
+  late Animation<double> _dotScale;
+  late Animation<double> _ringOpacity;
+  late Animation<double> _ringScale;
+
+  @override
+  void initState() {
+    super.initState();
+    // Auto-fold when not streaming (thinking is complete)
+    if (!widget.streaming) {
+      _expanded = false;
+    }
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1800),
+      vsync: this,
+    )..repeat();
+
+    // Pulsing dot animation (scale 0.85-1.1)
+    _dotScale = Tween<double>(begin: 0.85, end: 1.1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+
+    // Ring opacity: fades from 0.6 to 0
+    _ringOpacity = Tween<double>(begin: 0.6, end: 0.0).animate(
+      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
+    );
+
+    // Ring scale: expands from 0.5 to 1.2 while fading out
+    _ringScale = Tween<double>(begin: 0.5, end: 1.2).animate(
+      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -788,71 +827,171 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock> {
     if (text.isEmpty) {
       return const SizedBox.shrink();
     }
+
     final toolCallFontSize = responsiveToolCallFontSize(context);
     final compactText = text.replaceAll(RegExp(r'\s*\n+\s*'), ' ');
-    const reasoningBodyColor = Color(0xffaeb9c2);
-    final reasoningTextStyle = TextStyle(
-      color: reasoningBodyColor,
-      fontSize: toolCallFontSize,
-      fontWeight: tcAppFontWeight,
-    );
+
+    // WeKnora-inspired green accent colors
+    const brandGreen = Color(0xFF07C05F);
+    const cardBgColor = Color(0xFFF6F8FA);
+    const darkCardBgColor = Color(0xFF1E2329);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
       constraints: const BoxConstraints(maxWidth: 760),
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: isDark ? darkCardBgColor : cardBgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isDark
+              ? const Color(0xFF3A3F47).withAlpha(128)
+              : const Color(0xFFE5E7EB).withAlpha(128),
+          width: 0.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: brandGreen.withAlpha(20), // rgba(7, 192, 95, 0.08)
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Header - clickable to toggle expand/collapse
           InkWell(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+            borderRadius: BorderRadius.circular(8),
             onTap: () {
-              setState(() {
-                _expanded = !_expanded;
-              });
+              if (!widget.streaming) {
+                setState(() {
+                  _expanded = !_expanded;
+                });
+              }
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               child: Row(
                 children: [
-                  if (widget.streaming)
-                    _LMStudioReasoningShimmerText(
-                      text: 'Reasoning',
-                      style: reasoningTextStyle,
-                    ),
-                  if (widget.streaming && !_expanded) const SizedBox(width: 8),
-                  if (!_expanded)
-                    Expanded(
-                      child: Text(
-                        compactText,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: reasoningTextStyle.copyWith(height: 1.42),
+                  // Status indicator area
+                  if (widget.streaming) ...[
+                    // Animated pulsing dot + ring (WeKnora style)
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Pulsing dot
+                          ScaleTransition(
+                            scale: _dotScale,
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(
+                                color: brandGreen,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                          // Expanding ring that fades out
+                          ScaleTransition(
+                            scale: _ringScale,
+                            child: FadeTransition(
+                              opacity: _ringOpacity,
+                              child: Container(
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: brandGreen,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    )
-                  else
-                    const Spacer(),
-                  const SizedBox(width: 6),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up
-                        : Icons.keyboard_arrow_down,
-                    size: 15,
-                    color: context.tcPalette.muted,
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    // "Thinking..." text while streaming
+                    Text(
+                      'Thinking',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.white70
+                            : const Color(0xFF374151),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ] else ...[
+                    // Completed state - lightbulb icon + "Deep Thought Completed"
+                    const Icon(
+                      Icons.lightbulb,
+                      size: 16,
+                      color: brandGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Deep Thought Completed',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.white70
+                            : const Color(0xFF374151),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  // Toggle chevron (only show when not streaming)
+                  if (!widget.streaming) ...[
+                    const SizedBox(width: 6),
+                    Icon(
+                      _expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 14,
+                      color: brandGreen,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
+          // Expandable content area
           AnimatedSize(
-            duration: const Duration(milliseconds: 160),
+            duration: const Duration(milliseconds: 250),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: _expanded
-                ? Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 0, 10, 9),
-                    child: SelectableText(
-                      text,
-                      style: reasoningTextStyle.copyWith(
-                        height: 1.42,
+            child: _expanded || widget.streaming
+                ? Container(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(
+                          color: isDark
+                              ? const Color(0xFF3A3F47)
+                              : const Color(0xFFE5E7EB),
+                        ),
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                      child: SelectableText(
+                        text,
+                        style: TextStyle(
+                          fontSize: toolCallFontSize,
+                          height: 1.6,
+                          color: isDark
+                              ? Colors.white70
+                              : const Color(0xFF6B7280),
+                        ),
                       ),
                     ),
                   )

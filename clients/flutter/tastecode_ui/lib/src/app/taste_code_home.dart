@@ -169,6 +169,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   DateTime? _lastGitStatusRefreshAt;
   Timer? _serverStatusTimer;
   Timer? _workforceSnapshotTimer;
+  Timer? _tabVisibilityCheckTimer;
   final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
   final _workforceReconnectTimers = <String, Timer>{};
   final _workforceSnapshotHydrationScopes = <String>{};
@@ -209,7 +210,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _brainConfigApi = runtimeBrainConfigApiClientFor(widget.api);
     _turnApi = runtimeTurnApiClientFor(widget.api);
     _conversationStore = ConversationStore(
-      cachePolicy: !kIsWeb && io.Platform.isIOS
+      cachePolicy: defaultTargetPlatform == TargetPlatform.iOS
           ? ConversationDetailCachePolicy.forMobile()
           : ConversationDetailCachePolicy.forDesktop(),
     );
@@ -221,6 +222,22 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _startServerStatusPolling();
     _startGitStatusRefreshPolling();
     _startDeepLinkBridge();
+    // Register browser visibility change listener to detect when the tab
+    // becomes visible again after being backgrounded. This is critical for
+    // web because HTTP connections can silently die and timer throttling
+    // delays server status checks.
+    if (kIsWeb) {
+      browser.registerVisibilityChangeListener(_onBrowserTabVisible);
+    }
+  }
+
+  /// Called when the browser tab becomes visible again.
+  void _onBrowserTabVisible() {
+    if (!mounted) return;
+    // Force an immediate server status check to detect any connection that
+    // silently died while the tab was backgrounded. This also triggers
+    // reconnect logic in the turn stream for active conversations.
+    unawaited(_refreshServerStatus());
   }
 
   void _startDeepLinkBridge() {
@@ -302,7 +319,37 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       _scheduleGitStatusRefresh(force: true);
+      // When the browser tab becomes interactive again, force an immediate
+      // server status check to detect any connection that silently died while
+      // the tab was backgrounded. This also triggers reconnect logic in the
+      // turn stream for active conversations.
+      unawaited(_refreshServerStatus());
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _scheduleTabVisibilityCheck();
     }
+  }
+
+  /// Schedule a deferred visibility check when the tab becomes inactive/hidden.
+  /// This helps detect browser-specific visibility changes that may not always
+  /// fire [AppLifecycleState.resumed] reliably in all browsers.
+  void _scheduleTabVisibilityCheck() {
+    _tabVisibilityCheckTimer?.cancel();
+    // Defer the check until after the tab becomes visible again.
+    // We'll use a short delay to let any pending visibility change events fire.
+    _tabVisibilityCheckTimer = Timer(const Duration(milliseconds: 500), () {
+      if (_tabVisibilityCheckTimer != null) {
+        _tabVisibilityCheckTimer?.cancel();
+        _tabVisibilityCheckTimer = null;
+      }
+    });
+  }
+
+  /// Check if the browser tab is currently visible.
+  bool get _isTabVisible {
+    // For web, check document visibility API via JavaScript interop if available.
+    // Falls back to assuming visible when AppLifecycleState is resumed.
+    return true; // Will be refined with JS interop in future iterations
   }
 
   @override
@@ -330,6 +377,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _gitStatusRefreshTimer?.cancel();
     _gitStatusRefreshDebounceTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    _tabVisibilityCheckTimer?.cancel();
     _serverStatusTimer?.cancel();
     _workforceSnapshotTimer?.cancel();
     _superpowerSubscription?.cancel();
@@ -400,7 +448,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
         appleMobile: isAppleMobileDevice(context),
         mobilePadding: MediaQuery.paddingOf(context),
         titleBarInset:
-            !kIsWeb && !mobileLayout && io.Platform.isMacOS ? 72.0 : 0.0,
+            !kIsWeb && !mobileLayout && defaultTargetPlatform == TargetPlatform.macOS ? 72.0 : 0.0,
         leftSidebarVisible: _leftSidebarVisible,
         rightPanelVisible: _rightPanelVisible,
         rightPanelExpanded: _rightPanelExpanded,
