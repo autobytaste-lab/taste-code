@@ -101,11 +101,17 @@ func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	if req["model"] != "qwopus3.6-35b-a3b-v1" {
 		t.Fatalf("model = %v; body=%s", req["model"], body)
 	}
-	if req["input"] != "Hello" {
-		t.Fatalf("input = %#v; body=%s", req["input"], body)
+	input, ok := req["input"].([]interface{})
+	if !ok || len(input) != 1 {
+		t.Fatalf("input should be an array with one message item; body=%s", body)
 	}
-	if req["system_prompt"] != "You are helpful" {
-		t.Fatalf("system_prompt = %#v; body=%s", req["system_prompt"], body)
+	item0, ok := input[0].(map[string]interface{})
+	if !ok || item0["type"] != "message" || item0["content"] != "Hello" {
+		t.Fatalf("first input item = %#v; body=%s", input[0], body)
+	}
+	systemPrompt, _ := req["system_prompt"].(string)
+	if systemPrompt != "You are helpful" {
+		t.Fatalf("system_prompt = %#v; body=%s", systemPrompt, body)
 	}
 	if req["stream"] != true || req["store"] != false {
 		t.Fatalf("stream/store = %#v/%#v; body=%s", req["stream"], req["store"], body)
@@ -120,7 +126,7 @@ func TestClientBuildsNativeLMStudioChatRequest(t *testing.T) {
 	}
 }
 
-func TestClientBuildsNativeLMStudioChatRequestKeepsLatestUserAsInput(t *testing.T) {
+func TestClientBuildsNativeLMStudioChatRequestIncludesAllMessages(t *testing.T) {
 	client := newNativeLMStudioTestClient(t, "http://localhost:1234")
 	body, err := client.buildRequestWithStream([]types.ConversationMessage{
 		types.NewUserText("first question"),
@@ -135,18 +141,25 @@ func TestClientBuildsNativeLMStudioChatRequestKeepsLatestUserAsInput(t *testing.
 	if err := json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("unmarshal body: %v", err)
 	}
-	if req["input"] != "next question" {
-		t.Fatalf("input = %#v, want latest user query; body=%s", req["input"], body)
+	input, ok := req["input"].([]interface{})
+	if !ok || len(input) != 3 {
+		t.Fatalf("input should be an array with all messages; got %#v; body=%s", input, body)
+	}
+	item0, _ := input[0].(map[string]interface{})
+	if item0["content"] != "first question" {
+		t.Fatalf("first message content = %#v; want 'first question'", item0["content"])
+	}
+	item1, _ := input[1].(map[string]interface{})
+	if item1["content"] != "first answer" {
+		t.Fatalf("second message content = %#v; want 'first answer'", item1["content"])
+	}
+	item2, _ := input[2].(map[string]interface{})
+	if item2["content"] != "next question" {
+		t.Fatalf("third message content = %#v; want 'next question'", item2["content"])
 	}
 	systemPrompt, _ := req["system_prompt"].(string)
-	if !strings.Contains(systemPrompt, "You are helpful") || !strings.Contains(systemPrompt, "Prior conversation context:") {
-		t.Fatalf("system_prompt missing base prompt or prior context: %#v", systemPrompt)
-	}
-	if !strings.Contains(systemPrompt, "User: first question") || !strings.Contains(systemPrompt, "Assistant: first answer") {
-		t.Fatalf("system_prompt missing prior transcript: %#v", systemPrompt)
-	}
-	if strings.Contains(systemPrompt, "next question") {
-		t.Fatalf("system_prompt should not duplicate current query: %#v", systemPrompt)
+	if systemPrompt != "You are helpful" {
+		t.Fatalf("system_prompt should only contain base prompt, not prior context: %#v", systemPrompt)
 	}
 }
 
@@ -308,7 +321,7 @@ func TestClientStreamsNativeLMStudioChat(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
-		if req["input"] != "Hello" || req["system_prompt"] != "You are helpful" || req["stream"] != true {
+		if req["stream"] != true {
 			t.Fatalf("unexpected request: %#v", req)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")

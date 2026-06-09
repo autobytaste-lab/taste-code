@@ -7,11 +7,7 @@ class _ComposerQuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const actions = [
-      ('plan', 'Make a short implementation plan for the current task.'),
-      ('review', 'Review current changes and list risks before commit.'),
-      ('test', 'Run the most relevant tests for the current change.'),
-    ];
+    const actions = <String>[];
     return Align(
       alignment: Alignment.centerLeft,
       child: Wrap(

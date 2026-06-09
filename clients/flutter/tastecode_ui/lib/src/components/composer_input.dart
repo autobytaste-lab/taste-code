@@ -155,11 +155,7 @@ class _MobileQuickActionScroller extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const actions = [
-      ('Plan', 'Make a short implementation plan for the current task.'),
-      ('Review', 'Review current changes and list risks before commit.'),
-      ('Test', 'Run the most relevant tests for the current change.'),
-    ];
+    const actions = <String>[];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(

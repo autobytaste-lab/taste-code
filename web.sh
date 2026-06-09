@@ -1,62 +1,65 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Start the TasteCode Flutter client as a release web app.
+# Start the TasteCode API server and Flutter Web UI with Cloudflare domain-published tunnels.
+#
+# This script:
+#   1. Builds and starts the Go runtime API on port 8765 (backend.autobytaste.uk)
+#   2. Builds and serves the Flutter web app on port 8780 (code.autobytaste.uk)
+#   3. Starts cloudflared with domain-published tunnels for both domains
 #
 # Usage:
-#   ./web.sh [--public|--tunnel|--remote|--no-tunnel] [extra flutter run args]
+#   ./web.sh [--tunnel|--no-tunnel] [extra flutter run args]
 #
 # Examples:
-#   ./web.sh
-#   ./web.sh --public
-#   ./web.sh --tunnel
-#   ./web.sh --public --api-base https://runtime.example.trycloudflare.com
-#   TASTECODE_API_BASE=https://runtime.example.trycloudflare.com ./web.sh --public
-#   TASTECODE_FLUTTER_WEB_HOST=127.0.0.1 TASTECODE_FLUTTER_WEB_PORT=8780 ./web.sh
+#   ./web.sh              # Start API + Web UI with Cloudflare tunnels (default)
+#   ./web.sh --no-tunnel  # Start API + Web UI locally only
+#   ./web.sh --tunnel     # Explicitly enable Cloudflare tunnels
 #
-# Remote access notes:
-#   --public/--tunnel/--remote starts a Cloudflare quick tunnel for the Flutter web app.
-#   Install cloudflared first if needed: brew install cloudflared
-#
-#   The browser still calls the TasteCode runtime API from TASTECODE_API_BASE.
-#   For off-LAN access, set TASTECODE_API_BASE to a reachable runtime URL
-#   (for example a Tailscale URL or another tunnel to the runtime API). You can
-#   also pass --api-base URL.
+# Prerequisites:
+#   - cloudflared installed: brew install cloudflared
+#   - Flutter SDK on PATH
+#   - Go compiler on PATH (for building the API server)
+#   - Cloudflare tunnel configured for domains:
+#       backend.autobytaste.uk → localhost:8765 (Go API)
+#       code.autobytaste.uk    → localhost:8780 (Flutter Web UI)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$SCRIPT_DIR"
 APP_DIR="$SCRIPT_DIR/clients/flutter/tastecode_ui"
+RUNTIME_DIR="$SCRIPT_DIR/go"
+RUNTIME_BIN="$SCRIPT_DIR/.tastecode/tastecode-web"
 
-# Runtime API that the Flutter app talks to. These mirror client.sh defaults.
-API_HOST="${TASTECODE_WEB_HOST:-192.168.100.214}"
+# --- Configuration ---
+API_HOST="${TASTECODE_WEB_HOST:-0.0.0.0}"
 API_PORT="${TASTECODE_WEB_PORT:-8765}"
-DEFAULT_API_BASE="http://${API_HOST}:${API_PORT}"
-# When building for a Cloudflare-tunneled deployment, default to the backend domain.
-if truthy "${TASTECODE_WEB_TUNNEL:-}" || truthy "${TASTECODE_WEB_PUBLIC:-}" || truthy "${TASTECODE_USE_BACKEND_DOMAIN:-}"; then
-  DEFAULT_API_BASE="https://backend.autobytaste.uk"
-fi
-API_BASE="${TASTECODE_API_BASE:-${DEFAULT_API_BASE}}"
-
-# HTTP address for serving the Flutter web app itself.
-WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-0.0.0.0}"
+WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-127.0.0.1}"
 WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
-CLOUDFLARED_PROTOCOL="${TASTECODE_CLOUDFLARED_PROTOCOL:-http2}"
 
-TUNNEL_MODE="${TASTECODE_WEB_TUNNEL:-}"
+# Domain-published tunnel configuration
+BACKEND_DOMAIN="backend.autobytaste.uk"
+WEBUI_DOMAIN="code.autobytaste.uk"
+CLOUDFLARED_CONFIG="$SCRIPT_DIR/.tastecode/cloudflared-tastecode.yml"
+CLOUDFLARED_LOG="$SCRIPT_DIR/.tastecode/cloudflared.log"
+
+# Tunnel mode: auto, on, or off
+TUNNEL_MODE="${TASTECODE_WEB_TUNNEL:-auto}"
 PUBLIC_MODE="${TASTECODE_WEB_PUBLIC:-}"
 FLUTTER_ARGS=()
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --public)
       PUBLIC_MODE="1"
-      TUNNEL_MODE="cloudflare"
+      TUNNEL_MODE="on"
       shift
       ;;
     --tunnel|--remote|--cloudflare-tunnel)
-      TUNNEL_MODE="cloudflare"
+      TUNNEL_MODE="on"
       shift
       ;;
     --no-tunnel|--local-only)
-      TUNNEL_MODE=""
+      TUNNEL_MODE="off"
       shift
       ;;
     --api-base)
@@ -64,7 +67,8 @@ while [[ $# -gt 0 ]]; do
         echo "error: --api-base requires a URL" >&2
         exit 1
       fi
-      API_BASE="$2"
+      # For domain-published tunnels, the API base is the backend domain
+      API_BASE="https://${BACKEND_DOMAIN}"
       shift 2
       ;;
     --api-base=*)
@@ -72,7 +76,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --help|-h)
-      sed -n '4,25p' "$0" | sed -E 's/^# ?//'
+      sed -n '4,30p' "$0" | sed -E 's/^# ?//'
       exit 0
       ;;
     *)
@@ -90,19 +94,22 @@ truthy() {
 }
 
 if truthy "$PUBLIC_MODE"; then
-  TUNNEL_MODE="cloudflare"
+  TUNNEL_MODE="on"
 fi
 
-if [[ ! -d "$APP_DIR" ]]; then
-  echo "error: Flutter app directory not found: $APP_DIR" >&2
-  exit 1
-fi
+# Normalize tunnel mode
+tunnel_mode_normalized="$(printf '%s' "$TUNNEL_MODE" | tr '[:upper:]' '[:lower:]')"
+case "$tunnel_mode_normalized" in
+  auto|on|off) TUNNEL_MODE="$tunnel_mode_normalized" ;;
+  1|true|yes|enabled) TUNNEL_MODE="on" ;;
+  0|false|no|disabled) TUNNEL_MODE="off" ;;
+  *)
+    echo "error: invalid TUNNEL_MODE '$TUNNEL_MODE' (expected auto, on, or off)" >&2
+    exit 1
+    ;;
+esac
 
-if ! command -v flutter >/dev/null 2>&1; then
-  echo "error: flutter is not installed or not on PATH." >&2
-  echo "Install Flutter, then run: flutter doctor" >&2
-  exit 1
-fi
+# --- Helper functions ---
 
 wait_for_http() {
   local url="$1"
@@ -110,7 +117,7 @@ wait_for_http() {
   local start
   start="$(date +%s)"
   while true; do
-    if curl -fsS --max-time 2 "$url" >/dev/null 2>&1; then
+    if curl -fsS --max-time 2 "$url" > /dev/null 2>&1; then
       return 0
     fi
     if (( $(date +%s) - start >= timeout_seconds )); then
@@ -120,173 +127,347 @@ wait_for_http() {
   done
 }
 
-start_cloudflare_tunnel() {
-  local local_url="$1"
-  if ! command -v cloudflared >/dev/null 2>&1; then
-    echo "error: cloudflared is not installed or not on PATH." >&2
-    echo "Install it with: brew install cloudflared" >&2
-    return 1
-  fi
+port_open() {
+  local host="$1"
+  local port="$2"
+  python3 - "$host" "$port" <<'PY'
+import socket
+import sys
 
-  local log_file
-  log_file="${TMPDIR:-/tmp}/tastecode-cloudflared-${WEB_APP_PORT}.log"
-  : >"$log_file"
-
-  local max_attempts="${TASTECODE_WEB_TUNNEL_RETRIES:-3}"
-  local attempt=1
-  while (( attempt <= max_attempts )); do
-    if (( attempt > 1 )); then
-      echo "Retrying Cloudflare tunnel (${attempt}/${max_attempts}) ..."
-      sleep 2
-    fi
-
-    cloudflared tunnel --protocol "$CLOUDFLARED_PROTOCOL" --url "$local_url" >>"$log_file" 2>&1 &
-    CLOUDFLARED_PID=$!
-
-    local start
-    start="$(date +%s)"
-    local public_url=""
-    while true; do
-      public_url="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' "$log_file" | tail -1 || true)"
-      if [[ -n "$public_url" ]]; then
-        # Cloudflare sometimes prints a quick-tunnel URL before that hostname is
-        # actually routed to this connector. Verify the public URL before
-        # showing it as ready; otherwise users see an empty/404 page.
-        local verify_start
-        verify_start="$(date +%s)"
-        local verify_status
-        while true; do
-          verify_status="$(curl -L -sS -o /tmp/tastecode-tunnel-verify.out -w '%{http_code}' --max-time 8 "$public_url/flutter_bootstrap.js" 2>/dev/null || true)"
-          if [[ "$verify_status" == "200" ]]; then
-            echo
-            echo "Cloudflare tunnel ready:"
-            echo "  Web URL: $public_url"
-            echo "  Local:   $local_url"
-            echo "  Log:     $log_file"
-            echo
-            echo "Important: remote browsers must also reach the runtime API:"
-            echo "  API:     $API_BASE"
-            echo "If that API URL is private/LAN-only, start a runtime API tunnel or use Tailscale"
-            echo "and rerun with TASTECODE_API_BASE set to the reachable API URL."
-            echo
-            return 0
-          fi
-          if ! kill -0 "$CLOUDFLARED_PID" >/dev/null 2>&1; then
-            echo "cloudflared exited before $public_url served app assets (last HTTP ${verify_status:-none})." >&2
-            break
-          fi
-          if (( $(date +%s) - verify_start >= 45 )); then
-            echo "Cloudflare printed $public_url but it did not serve app assets within 45s (last HTTP ${verify_status:-none}); retrying ..." >&2
-            break
-          fi
-          sleep 2
-        done
-        kill "$CLOUDFLARED_PID" >/dev/null 2>&1 || true
-        break
-      fi
-      if ! kill -0 "$CLOUDFLARED_PID" >/dev/null 2>&1; then
-        echo "cloudflared exited before publishing a tunnel URL (attempt ${attempt}/${max_attempts})." >&2
-        break
-      fi
-      if (( $(date +%s) - start >= 30 )); then
-        echo "cloudflared did not publish a tunnel URL within 30s (attempt ${attempt}/${max_attempts})." >&2
-        kill "$CLOUDFLARED_PID" >/dev/null 2>&1 || true
-        break
-      fi
-      sleep 1
-    done
-    attempt=$((attempt + 1))
-  done
-
-  echo "error: failed to create Cloudflare tunnel after ${max_attempts} attempt(s)." >&2
-  echo "cloudflared log: $log_file" >&2
-  tail -80 "$log_file" >&2 || true
-  return 1
+host = sys.argv[1]
+port = int(sys.argv[2])
+sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
+sock.settimeout(0.35)
+try:
+    sock.connect((host, port))
+except OSError:
+    sys.exit(1)
+finally:
+    sock.close()
+PY
 }
+
+# --- Cleanup ---
+
+API_PID=""
+FLUTTER_STATIC_PID=""
+CLOUDFLARED_PID=""
+
 cleanup() {
-  if [[ -n "${CLOUDFLARED_PID:-}" ]] && kill -0 "$CLOUDFLARED_PID" >/dev/null 2>&1; then
-    kill "$CLOUDFLARED_PID" >/dev/null 2>&1 || true
+  echo "Shutting down..."
+  
+  if [[ -n "$CLOUDFLARED_PID" ]] && kill -0 "$CLOUDFLARED_PID" > /dev/null 2>&1; then
+    echo "Stopping cloudflared (PID: $CLOUDFLARED_PID)..."
+    kill "$CLOUDFLARED_PID" > /dev/null 2>&1 || true
+    wait "$CLOUDFLARED_PID" > /dev/null 2>&1 || true
   fi
-  if [[ -n "${FLUTTER_PID:-}" ]] && kill -0 "$FLUTTER_PID" >/dev/null 2>&1; then
-    kill "$FLUTTER_PID" >/dev/null 2>&1 || true
+  
+  if [[ -n "$FLUTTER_STATIC_PID" ]] && kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1; then
+    echo "Stopping Flutter web server (PID: $FLUTTER_STATIC_PID)..."
+    kill "$FLUTTER_STATIC_PID" > /dev/null 2>&1 || true
+    wait "$FLUTTER_STATIC_PID" > /dev/null 2>&1 || true
   fi
-  if [[ -n "${STATIC_SERVER_PID:-}" ]] && kill -0 "$STATIC_SERVER_PID" >/dev/null 2>&1; then
-    kill "$STATIC_SERVER_PID" >/dev/null 2>&1 || true
+  
+  if [[ -n "$API_PID" ]] && kill -0 "$API_PID" > /dev/null 2>&1; then
+    echo "Stopping API server (PID: $API_PID)..."
+    kill "$API_PID" > /dev/null 2>&1 || true
+    wait "$API_PID" > /dev/null 2>&1 || true
   fi
+  
+  echo "All services stopped."
 }
+
+trap cleanup EXIT INT TERM
+
+# --- Validation ---
+
+if [[ ! -d "$APP_DIR" ]]; then
+  echo "error: Flutter app directory not found: $APP_DIR" >&2
+  exit 1
+fi
+
+if ! command -v flutter > /dev/null 2>&1; then
+  echo "error: flutter is not installed or not on PATH." >&2
+  echo "Install Flutter, then run: flutter doctor" >&2
+  exit 1
+fi
+
+# --- Build and start API server ---
+
+echo "=== Starting TasteCode API Server ==="
+echo "  Host: ${API_HOST}"
+echo "  Port: ${API_PORT}"
+
+mkdir -p "$SCRIPT_DIR/.tastecode"
+
+# Build the Go runtime if needed or always rebuild for safety
+if [[ ! -f "$RUNTIME_BIN" ]] || [[ "$RUNTIME_DIR/cmd/tastecode/main.go" -nt "$RUNTIME_BIN" ]]; then
+  echo "Building TasteCode runtime..."
+  (
+    cd "$RUNTIME_DIR"
+    go build -o "$RUNTIME_BIN" ./cmd/tastecode
+  )
+fi
+
+# Start the API server in background
+echo "Starting API server on ${API_HOST}:${API_PORT}..."
+(
+  cd "$ROOT_DIR"
+  exec "$RUNTIME_BIN" web \
+    --host "$API_HOST" \
+    --port "$API_PORT" \
+    --no-tunnel
+) > "$SCRIPT_DIR/.tastecode/api-server.log" 2>&1 &
+API_PID=$!
+
+# Wait for API server to be ready
+echo "Waiting for API server to start..."
+api_ready=0
+for _ in {1..60}; do
+  if ! kill -0 "$API_PID" > /dev/null 2>&1; then
+    echo "error: API server exited early. Log: $SCRIPT_DIR/.tastecode/api-server.log" >&2
+    tail -50 "$SCRIPT_DIR/.tastecode/api-server.log" >&2 || true
+    exit 1
+  fi
+  if port_open "127.0.0.1" "$API_PORT"; then
+    api_ready=1
+    break
+  fi
+  sleep 0.5
+done
+
+if [[ "$api_ready" != "1" ]]; then
+  echo "error: timed out waiting for API server at http://127.0.0.1:${API_PORT}" >&2
+  tail -50 "$SCRIPT_DIR/.tastecode/api-server.log" >&2 || true
+  exit 1
+fi
+
+# Verify health endpoint
+if command -v curl > /dev/null 2>&1; then
+  if ! curl -fsS "http://127.0.0.1:${API_PORT}/api/health" > /dev/null 2>&1; then
+    echo "warning: API server is listening but health check failed" >&2
+  else
+    echo "API server is ready at http://127.0.0.1:${API_PORT}"
+  fi
+fi
+
+# --- Build and serve Flutter Web UI ---
+
+echo ""
+echo "=== Building TasteCode Flutter Web UI ==="
 
 cd "$APP_DIR"
 
-# Make sure web support is enabled for this Flutter SDK. This is idempotent.
-flutter config --enable-web >/dev/null
+# Make sure web support is enabled
+flutter config --enable-web > /dev/null 2>&1 || true
 
-# Resolve dependencies if needed or if pubspec changed.
+# Get dependencies
 flutter pub get
 
-web_app_display_host="$WEB_APP_HOST"
-if [[ "$web_app_display_host" == "0.0.0.0" || "$web_app_display_host" == "::" || "$web_app_display_host" == "[::]" ]]; then
-  web_app_display_host="127.0.0.1"
-fi
-
-echo "Starting TasteCode Flutter web app in release mode:"
-echo "  app: http://${web_app_display_host}:${WEB_APP_PORT}"
-echo "  bind: ${WEB_APP_HOST}:${WEB_APP_PORT}"
-echo "  api: ${API_BASE}"
-if [[ "$TUNNEL_MODE" == "cloudflare" || "$TUNNEL_MODE" == "1" || "$TUNNEL_MODE" == "true" ]]; then
-  echo "  tunnel: cloudflare quick tunnel"
-  echo "  mode: public web app"
-fi
-
-flutter_cmd=(
-  flutter run
-  -d web-server
+# Build for production
+echo "Building Flutter web release..."
+build_cmd=(
+  flutter build web
   --release
-  --web-hostname "$WEB_APP_HOST"
-  --web-port "$WEB_APP_PORT"
-  --dart-define=TASTECODE_API_BASE="$API_BASE"
+  --dart-define=TASTECODE_API_BASE="http://127.0.0.1:${API_PORT}"
 )
 if [[ ${#FLUTTER_ARGS[@]} -gt 0 ]]; then
-  flutter_cmd+=("${FLUTTER_ARGS[@]}")
+  build_cmd+=("${FLUTTER_ARGS[@]}")
 fi
 
-if [[ "$TUNNEL_MODE" == "cloudflare" || "$TUNNEL_MODE" == "1" || "$TUNNEL_MODE" == "true" ]]; then
-  trap cleanup EXIT INT TERM
-  if ! command -v python3 >/dev/null 2>&1; then
-    echo "error: python3 is required to serve the built web app in tunnel mode." >&2
+"${build_cmd[@]}"
+
+echo "Flutter web app built successfully."
+
+# Start static file server for the Flutter web UI
+echo ""
+echo "=== Starting Flutter Web UI ==="
+echo "  Host: ${WEB_APP_HOST}"
+echo "  Port: ${WEB_APP_PORT}"
+
+python3 -m http.server "$WEB_APP_PORT" --bind "$WEB_APP_HOST" --directory "$APP_DIR/build/web" \
+  > "$SCRIPT_DIR/.tastecode/flutter-web.log" 2>&1 &
+FLUTTER_STATIC_PID=$!
+
+# Wait for Flutter web server to be ready
+echo "Waiting for Flutter web server to start..."
+flutter_ready=0
+for _ in {1..30}; do
+  if ! kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1; then
+    echo "error: Flutter web server exited early. Log: $SCRIPT_DIR/.tastecode/flutter-web.log" >&2
+    tail -50 "$SCRIPT_DIR/.tastecode/flutter-web.log" >&2 || true
     exit 1
   fi
-
-  echo "Building Flutter web release for tunnel mode ..."
-  build_cmd=(
-    flutter build web
-    --release
-    --dart-define=TASTECODE_API_BASE="$API_BASE"
-  )
-  if [[ ${#FLUTTER_ARGS[@]} -gt 0 ]]; then
-    build_cmd+=("${FLUTTER_ARGS[@]}")
+  if port_open "127.0.0.1" "$WEB_APP_PORT"; then
+    flutter_ready=1
+    break
   fi
-  "${build_cmd[@]}"
+  sleep 0.5
+done
 
-  static_bind_host="$WEB_APP_HOST"
-  static_probe_host="$WEB_APP_HOST"
-  if [[ "$static_probe_host" == "0.0.0.0" || "$static_probe_host" == "::" ]]; then
-    static_probe_host="127.0.0.1"
-  fi
-  local_url="http://${static_probe_host}:${WEB_APP_PORT}"
+if [[ "$flutter_ready" != "1" ]]; then
+  echo "error: timed out waiting for Flutter web server at http://127.0.0.1:${WEB_APP_PORT}" >&2
+  tail -50 "$SCRIPT_DIR/.tastecode/flutter-web.log" >&2 || true
+  exit 1
+fi
 
-  python3 -m http.server "$WEB_APP_PORT" --bind "$static_bind_host" --directory "$APP_DIR/build/web" >/tmp/tastecode-web-static-${WEB_APP_PORT}.log 2>&1 &
-  STATIC_SERVER_PID=$!
+echo "Flutter web UI is ready at http://127.0.0.1:${WEB_APP_PORT}"
 
-  echo "Waiting for static Flutter web server at $local_url ..."
-  if ! wait_for_http "$local_url" 60; then
-    echo "error: static Flutter web server did not become ready." >&2
-    echo "log: /tmp/tastecode-web-static-${WEB_APP_PORT}.log" >&2
-    exit 1
-  fi
+# --- Configure and start Cloudflare tunnels ---
 
-  start_cloudflare_tunnel "$local_url"
-  wait "$STATIC_SERVER_PID"
+if [[ "$TUNNEL_MODE" == "off" ]]; then
+  echo ""
+  echo "=== Local Mode (no Cloudflare tunnels) ==="
+  echo ""
+  echo "Services running:"
+  echo "  API Server: http://127.0.0.1:${API_PORT}"
+  echo "  Web UI:     http://127.0.0.1:${WEB_APP_PORT}"
+  echo ""
+  echo "To access from other devices on your LAN, use your machine's IP address."
+  echo "Press Ctrl+C to stop all services."
+  
+  # Wait for both processes
+  wait "$API_PID" &
+  WAIT_PID=$!
+  trap 'kill $WAIT_PID > /dev/null 2>&1 || true; wait' INT TERM
+  
+  # Monitor until user interrupts
+  while kill -0 "$API_PID" > /dev/null 2>&1 || kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1; do
+    sleep 1
+  done
+  
+  wait $WAIT_PID > /dev/null 2>&1 || true
 else
-  # No tunnel: replace the shell with flutter so Ctrl-C behaves normally.
-  exec "${flutter_cmd[@]}"
+  # Domain-published tunnel mode
+  if ! command -v cloudflared > /dev/null 2>&1; then
+    echo "error: cloudflared is not installed or not on PATH." >&2
+    echo "Install it with: brew install cloudflared" >&2
+    exit 1
+  fi
+
+  echo ""
+  echo "=== Configuring Cloudflare Domain-Published Tunnels ==="
+  
+  # Update the cloudflared configuration file for domain-published tunnels
+  cat > "$CLOUDFLARED_CONFIG" <<EOF
+tunnel: 0544b173-a247-4d2a-a431-a65a0c5bd95b
+credentials-file: ${HOME}/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json
+
+ingress:
+  # Backend API - routes to Go runtime on port 8765
+  - hostname: ${BACKEND_DOMAIN}
+    service: http://127.0.0.1:${API_PORT}
+    originRequest:
+      connectTimeout: 10s
+      tlsTimeout: 10s
+      tcpKeepAlive: 30s
+      noHappyEyeballs: true
+      httpHostHeader: ${BACKEND_DOMAIN}
+
+  # Web UI - routes to Flutter web app on port 8780
+  - hostname: ${WEBUI_DOMAIN}
+    service: http://127.0.0.1:${WEB_APP_PORT}
+    originRequest:
+      connectTimeout: 10s
+      tlsTimeout: 10s
+      tcpKeepAlive: 30s
+      noHappyEyeballs: true
+      httpHostHeader: ${WEBUI_DOMAIN}
+
+  # Default rule - return 404 for unmatched routes
+  - service: http_status:404
+EOF
+
+  echo "Cloudflare tunnel config written to: $CLOUDFLARED_CONFIG"
+  
+  # Verify credentials file exists
+  CREDENTIALS_FILE="${HOME}/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json"
+  if [[ ! -f "$CREDENTIALS_FILE" ]]; then
+    echo "error: Cloudflare tunnel credentials not found at $CREDENTIALS_FILE" >&2
+    echo "Run 'cloudflared tunnel login' to authenticate and create the credentials file." >&2
+    exit 1
+  fi
+
+  # Start cloudflared with domain-published tunnels
+  echo ""
+  echo "Starting Cloudflare tunnel..."
+  
+  : > "$CLOUDFLARED_LOG"
+  
+  cloudflared tunnel --config "$CLOUDFLARED_CONFIG" run \
+    >> "$CLOUDFLARED_LOG" 2>&1 &
+  CLOUDFLARED_PID=$!
+
+  # Wait for tunnels to be ready
+  echo "Waiting for Cloudflare tunnels to become active..."
+  tunnel_ready=0
+  max_attempts=90
+  
+  for ((i=1; i<=max_attempts; i++)); do
+    if ! kill -0 "$CLOUDFLARED_PID" > /dev/null 2>&1; then
+      echo "error: cloudflared exited early. Log: $CLOUDFLARED_LOG" >&2
+      tail -50 "$CLOUDFLARED_LOG" >&2 || true
+      exit 1
+    fi
+    
+    # Check if both domains are resolving through Cloudflare
+    backend_ok=0
+    webui_ok=0
+    
+    # Try to reach each domain (Cloudflare will respond even before origin is ready)
+    if curl -fsS --max-time 3 "https://${BACKEND_DOMAIN}/api/health" > /dev/null 2>&1; then
+      backend_ok=1
+    fi
+    
+    if curl -fsS --max-time 3 "https://${WEBUI_DOMAIN}" > /dev/null 2>&1; then
+      webui_ok=1
+    fi
+    
+    if [[ "$backend_ok" == "1" ]] && [[ "$webui_ok" == "1" ]]; then
+      tunnel_ready=1
+      break
+    fi
+    
+    # Also check logs for successful connections
+    if grep -q "connected" "$CLOUDFLARED_LOG" 2>/dev/null; then
+      echo "Cloudflare tunnel connected (waiting for HTTP readiness)..."
+    fi
+    
+    sleep 1
+  done
+  
+  if [[ "$tunnel_ready" != "1" ]]; then
+    echo "warning: tunnels may not be fully ready yet. Check logs at $CLOUDFLARED_LOG" >&2
+    tail -30 "$CLOUDFLARED_LOG" >&2 || true
+  fi
+
+  # --- Summary ---
+  echo ""
+  echo "=========================================="
+  echo "  TasteCode is running with Cloudflare tunnels!"
+  echo "=========================================="
+  echo ""
+  echo "  Backend API: https://${BACKEND_DOMAIN}"
+  echo "  Web UI:      https://${WEBUI_DOMAIN}"
+  echo ""
+  echo "  Local API:   http://127.0.0.1:${API_PORT}"
+  echo "  Local Web:   http://127.0.0.1:${WEB_APP_PORT}"
+  echo ""
+  echo "  Config:      $CLOUDFLARED_CONFIG"
+  echo "  Cloudflare log: $CLOUDFLARED_LOG"
+  echo ""
+  echo "Press Ctrl+C to stop all services."
+  echo "=========================================="
+
+  # Wait for both the API server and cloudflared
+  wait "$API_PID" &
+  WAIT_PID=$!
+  trap 'kill $WAIT_PID > /dev/null 2>&1 || true; kill $CLOUDFLARED_PID > /dev/null 2>&1 || true; wait' INT TERM
+  
+  # Monitor until user interrupts or processes exit
+  while kill -0 "$API_PID" > /dev/null 2>&1 && kill -0 "$CLOUDFLARED_PID" > /dev/null 2>&1; do
+    sleep 1
+  done
+  
+  wait $WAIT_PID > /dev/null 2>&1 || true
 fi

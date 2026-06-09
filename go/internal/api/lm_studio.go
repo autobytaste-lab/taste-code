@@ -112,14 +112,15 @@ func normalizeLMStudioReasoning(value string) string {
 
 // lmStudioChatInput implements the lm studio chat input operation.
 func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
-	if text, ok := lmStudioLatestUserTextInput(messages); ok {
-		return text
-	}
 	items := make([]map[string]interface{}, 0, len(messages)+1)
-	if transcript := lmStudioTranscript(messages); strings.TrimSpace(transcript) != "" {
+	for _, msg := range messages {
+		text := lmStudioTextForMessage(msg)
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
 		items = append(items, map[string]interface{}{
 			"type":    "message",
-			"content": transcript,
+			"content": text,
 		})
 	}
 	items = append(items, lmStudioImageInputs(messages)...)
