@@ -2903,7 +2903,7 @@ Selected browser element context:
     );
 
     expect(terminalToolDisplayOutput(tool), 'ok');
-    expect(toolLineStatusText(tool), 'success');
+    expect(toolLineStatusText(tool), '');
   });
 
   test('terminalToolDisplayOutput preserves non-terminal output', () {
@@ -4938,7 +4938,7 @@ Selected browser element context:
     final preview = toolOutputPreview(tool);
     final details = formatToolFriendlyDetails(tool);
 
-    expect(toolLineStatusText(tool), 'success');
+    expect(toolLineStatusText(tool), '');
     expect(toolLineFailed(tool), isFalse);
     expect(toolLineSucceeded(tool), isTrue);
     expect(preview, contains('stdout 2 lines'));
@@ -5196,7 +5196,7 @@ Selected browser element context:
     expect(merged.input, previousTimeout.input);
     expect(merged.output, contains('internal/webui'));
     expect(merged.isError, isFalse);
-    expect(toolLineStatusText(merged), 'success');
+    expect(toolLineStatusText(merged), '');
     expect(toolLineFailed(merged), isFalse);
     expect(toolLineSucceeded(merged), isTrue);
   });

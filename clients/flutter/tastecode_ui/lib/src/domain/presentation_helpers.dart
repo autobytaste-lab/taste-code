@@ -880,7 +880,12 @@ String _titleCase(String value) {
 }
 
 String toolLineStatusText(RuntimeTool tool) {
-  final meta = toolStatusMeta(tool).trim();
+  var meta = toolStatusMeta(tool).trim();
+  if (meta == 'success') {
+    meta = '';
+  } else if (meta.startsWith('success · ')) {
+    meta = meta.substring('success · '.length).trim();
+  }
   if (meta.isNotEmpty) {
     return meta;
   }
@@ -889,9 +894,6 @@ String toolLineStatusText(RuntimeTool tool) {
   }
   if (tool.isError) {
     return 'error';
-  }
-  if (toolLineSucceeded(tool)) {
-    return 'success';
   }
   return '';
 }

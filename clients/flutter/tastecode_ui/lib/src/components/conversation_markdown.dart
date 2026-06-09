@@ -1238,8 +1238,12 @@ class _AssistantMarkdownBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final trimmedText = text.trim();
+    if (trimmedText.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return MarkdownBody(
-      data: _cachedLinkifiedMarkdown(text),
+      data: _cachedLinkifiedMarkdown(trimmedText),
       selectable: selectable,
       softLineBreak: true,
       fitContent: false,
@@ -2126,11 +2130,12 @@ class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.text.isEmpty) {
+    final trimmed = widget.text.trim();
+    if (trimmed.isEmpty) {
       return const SizedBox.shrink();
     }
     return _StreamingAssistantWordRevealText(
-      text: widget.text,
+      text: trimmed,
       style: widget.style,
       revealFromIndex: _newTextStart,
       generation: _generation,

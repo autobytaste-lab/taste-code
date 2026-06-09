@@ -2616,6 +2616,9 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		text := textFromUntypedProviderContent(frame["delta"])
 		if text != "" {
 			events <- types.NewReasoningDeltaEvent(text)
+			// Also write to currentText so maybeExtractToolCallsFromText can find
+			// tool call markers (e.g. <tool_call>) embedded inside reasoning/thinking blocks.
+			currentText.WriteString(text)
 		}
 	case "response.output_text.done", "response.text.done":
 		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["text"]))

@@ -47,6 +47,7 @@ class _ComposerTextInput extends StatelessWidget {
         );
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.enter, meta: true): ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.enter, control: true):
             ActivateIntent(),
