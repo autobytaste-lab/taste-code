@@ -69,7 +69,10 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (reusable != null) {
       _removeDuplicateEmptyChats(reusable);
       reusable.context = freshChatRuntimeContext(_session);
-      reusable.modelRoute = _currentGlobalModelRoute();
+      // Only update modelRoute if the chat doesn't already have one set.
+      if (reusable.modelRoute.isEmpty) {
+        reusable.modelRoute = _currentGlobalModelRoute();
+      }
       if (activate || _activeChatId.isEmpty) {
         _activeChatId = reusable.id;
         _conversationStore.activateHydrated(reusable);

@@ -304,8 +304,13 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     required bool includeOpenChats,
   }) {
     for (final chat in _chats) {
+      // Only sync truly empty reusable chats or non-busy open chats that don't
+      // already have a model route set. This prevents overwriting a user's
+      // explicit model selection when providers are reloaded or settings change.
       if (chat.isReusableEmptyChat || (includeOpenChats && !chat.busy)) {
-        chat.modelRoute = route;
+        if (chat.modelRoute.isEmpty) {
+          chat.modelRoute = route;
+        }
       }
     }
   }
