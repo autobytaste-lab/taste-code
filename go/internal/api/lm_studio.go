@@ -399,11 +399,23 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 		emitLMStudioChatResult(events, &currentText, &currentReasoning, payload, &stopReasonEmitted, toolCalls, emittedToolCalls)
 		return
 	}
-	if sawDataFrame && !stopReasonEmitted {
-		extracted := maybeExtractToolCallsFromText(events, currentText.String(), toolCalls, emittedToolCalls)
+	if sawDataFrame {
+		// Always check for text-embedded tool calls, even when
+		// stopReasonEmitted is true. Some local providers embed tool
+		// call markers (e.g. <tool_call>) in content/reasoning text
+		// instead of using structured tool call events.
+		// Include both text and reasoning content so markers hidden
+		// inside thinking/reasoning blocks are found.
+		combinedText := currentText.String()
+		if reasoning := currentReasoning.String(); reasoning != "" {
+			combinedText = combinedText + reasoning
+		}
+		extracted := maybeExtractToolCallsFromText(events, combinedText, toolCalls, emittedToolCalls)
 		if !extracted {
 			flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
-			events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
+			if !stopReasonEmitted {
+				events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
+			}
 		}
 	}
 }

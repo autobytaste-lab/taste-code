@@ -2480,12 +2480,13 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		}
 		return
 	}
-	if sawDataFrame && !stopReasonEmitted {
-		// Fallback: try to extract embedded tool calls from the accumulated text.
-		// Some local providers (Ollama, llama.cpp, etc.) stream tool calls as
-		// text within the content rather than in structured delta.tool_calls.
+	if sawDataFrame {
+		// Always check for text-embedded tool calls, even when
+		// stopReasonEmitted is true. Some local providers embed tool
+		// call markers (e.g. <tool_call>) in content/reasoning text
+		// instead of using structured delta.tool_calls.
 		extracted := maybeExtractToolCallsFromText(events, currentText.String(), toolCalls, emittedToolCalls)
-		if !extracted {
+		if !extracted && !stopReasonEmitted {
 			events <- types.NewMessageDeltaEvent(
 				"end_turn",
 				types.TokenUsage{
@@ -2555,8 +2556,20 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 
 		if choice.FinishReason == "tool_calls" {
 			flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
-		}
-		if choice.FinishReason != "" {
+			events <- types.NewMessageDeltaEvent(
+				normalizeFinishReason(choice.FinishReason),
+				openAIUsageToTokenUsage(&event.Usage),
+			)
+			*stopReasonEmitted = true
+		} else if choice.FinishReason == "stop" && len(choice.Delta.ToolCalls) == 0 {
+			// Defer end_turn emission for "stop" finish_reason when no
+			// structured tool_calls were received in the delta. Some local
+			// providers embed tool call markers (e.g. <tool_call>) in
+			// content/reasoning text instead of sending structured
+			// delta.tool_calls. The fallback after the SSE loop checks
+			// the accumulated text for these markers and emits the
+			// appropriate stop reason or tool_use events.
+		} else if choice.FinishReason != "" {
 			events <- types.NewMessageDeltaEvent(
 				normalizeFinishReason(choice.FinishReason),
 				openAIUsageToTokenUsage(&event.Usage),
