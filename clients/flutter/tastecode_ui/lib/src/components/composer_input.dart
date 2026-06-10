@@ -45,6 +45,23 @@ class _ComposerTextInput extends StatelessWidget {
           fontSize: mobileLayout ? 14 : null,
           fontWeight: tcAppFontWeight,
         );
+
+    // Open WebUI-inspired container decoration: subtle transparency, rounded-3xl, state-based borders
+    BoxDecoration inputDecoration() {
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(24), // rounded-3xl equivalent
+        border: Border.all(
+          color: palette.darkPanels
+              ? Colors.white.withValues(alpha: 0.04)
+              : Colors.black.withValues(alpha: 0.04),
+          width: 1,
+        ),
+        color: palette.darkPanels
+            ? const Color(0xFF6B7280).withValues(alpha: 0.05) // gray-500/5
+            : Colors.white.withValues(alpha: 0.05), // white/5
+      );
+    }
+
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -92,53 +109,56 @@ class _ComposerTextInput extends StatelessWidget {
               const SizedBox(width: 8),
             ],
             Expanded(
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                minLines: mobileLayout ? 3 : 2,
-                maxLines: mobileLayout ? 10 : 8,
-                keyboardType: TextInputType.multiline,
-                textInputAction: mobileLayout
-                    ? TextInputAction.send
-                    : TextInputAction.newline,
-                style: inputStyle,
-                decoration: InputDecoration(
-                  hintText: planMode
-                      ? 'Describe what to research and plan before coding'
-                      : superpowerMode
-                          ? 'Describe what Superpower should help with'
-                          : pluginMcpMode
-                              ? 'Describe the plugin or MCP integration'
-                              : featureManagerMode
-                                  ? 'Describe the feature, acceptance criteria, or release scope'
-                                  : mcpConnectMode
-                                      ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
-                                      : mobileLayout
-                                          ? 'Ask TasteCode'
-                                          : 'Ask for follow-up changes or drop files',
-                  hintStyle: TextStyle(
-                    color: palette.darkPanels
-                        ? palette.muted
-                        : palette.neutralTertiary,
+              child: Container(
+                decoration: inputDecoration(),
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  minLines: mobileLayout ? 3 : 2,
+                  maxLines: mobileLayout ? 10 : 8,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: mobileLayout
+                      ? TextInputAction.send
+                      : TextInputAction.newline,
+                  style: inputStyle,
+                  decoration: InputDecoration(
+                    hintText: planMode
+                        ? 'Describe what to research and plan before coding'
+                        : superpowerMode
+                            ? 'Describe what Superpower should help with'
+                            : pluginMcpMode
+                                ? 'Describe the plugin or MCP integration'
+                                : featureManagerMode
+                                    ? 'Describe the feature, acceptance criteria, or release scope'
+                                    : mcpConnectMode
+                                        ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
+                                        : mobileLayout
+                                            ? 'Ask TasteCode'
+                                            : 'Ask for follow-up changes or drop files',
+                    hintStyle: TextStyle(
+                      color: palette.darkPanels
+                          ? palette.muted
+                          : palette.neutralTertiary,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      vertical: mobileLayout ? 6 : 2,
+                    ),
                   ),
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    vertical: mobileLayout ? 6 : 2,
-                  ),
+                  onSubmitted: (_) => onSubmit(),
+                  onChanged: (value) {
+                    if (!mobileLayout || !value.endsWith('\n')) {
+                      return;
+                    }
+                    final next = value.replaceFirst(RegExp(r'\n+$'), '');
+                    controller.value = TextEditingValue(
+                      text: next,
+                      selection: TextSelection.collapsed(offset: next.length),
+                    );
+                    onSubmit();
+                  },
                 ),
-                onSubmitted: (_) => onSubmit(),
-                onChanged: (value) {
-                  if (!mobileLayout || !value.endsWith('\n')) {
-                    return;
-                  }
-                  final next = value.replaceFirst(RegExp(r'\n+$'), '');
-                  controller.value = TextEditingValue(
-                    text: next,
-                    selection: TextSelection.collapsed(offset: next.length),
-                  );
-                  onSubmit();
-                },
               ),
             ),
           ],
@@ -428,35 +448,42 @@ class _MobileComposerIconButton extends StatelessWidget {
 class _MobileComposerSendButton extends StatelessWidget {
   const _MobileComposerSendButton({
     required this.busy,
+    required this.hasText,
     required this.onSubmit,
   });
 
   final bool busy;
+  final bool hasText;
   final VoidCallback onSubmit;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+
+    // Open WebUI-inspired circular send button: state-based colors
+    Color bgColor = hasText
+        ? (palette.darkPanels ? Colors.white : Colors.black)
+        : (palette.darkPanels ? Colors.grey.shade700 : Colors.grey.shade300);
+    Color iconColor = hasText
+        ? (palette.darkPanels ? Colors.black : Colors.white)
+        : (palette.darkPanels ? Colors.grey.shade900 : Colors.grey.shade600);
+
     return Tooltip(
       message: busy ? 'Queue message' : 'Send',
       child: InkWell(
-        onTap: onSubmit,
+        onTap: hasText && !busy ? onSubmit : null,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 30,
-          height: 30,
-          decoration: _tcNeoKeyDecoration(
-            palette: context.tcPalette,
-            selected: true,
-            selectedColor: context.tcPalette.darkPanels
-                ? context.tcPalette.yellow
-                : context.tcPalette.text,
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: bgColor,
           ),
           child: Icon(
             busy ? Icons.playlist_add : Icons.arrow_upward,
-            size: 17,
-            color: context.tcPalette.darkPanels
-                ? context.tcPalette.yellow
-                : context.tcPalette.text,
+            size: 18,
+            color: iconColor,
           ),
         ),
       ),

@@ -251,15 +251,15 @@ class _Composer extends StatelessWidget {
                 },
               ),
               ClipRRect(
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(24),
                 child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: palette.elevatedPanel.withValues(
-                        alpha: palette.darkPanels ? 0.96 : 0.98,
+                        alpha: palette.darkPanels ? 0.90 : 0.92,
                       ),
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(24),
                       border: Border.all(
                         color:
                             dropActive ? palette.selectedBorder : palette.line,
@@ -463,15 +463,15 @@ class _Composer extends StatelessWidget {
             },
           ),
           ClipRRect(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(24),
             child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: palette.elevatedPanel.withValues(
-                    alpha: palette.darkPanels ? 0.96 : 0.98,
+                    alpha: palette.darkPanels ? 0.90 : 0.92,
                   ),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(24),
                   border: Border.all(
                     color: dropActive ? palette.selectedBorder : palette.line,
                     width: dropActive ? 1.5 : 1,
@@ -502,28 +502,12 @@ class _Composer extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Expanded(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: palette.darkPanels
-                                    ? palette.conversationBackground
-                                    : const Color(0x1a0b0e14),
-                                borderRadius: BorderRadius.circular(16),
-                                border: palette.darkPanels
-                                    ? Border.all(color: palette.line)
-                                    : null,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: _ComposerTextInput(
-                                  controller: controller,
-                                  focusNode: focusNode,
-                                  mobileLayout: true,
-                                  uiMode: uiMode,
-                                  onSubmit: onSubmit,
-                                ),
-                              ),
+                            child: _ComposerTextInput(
+                              controller: controller,
+                              focusNode: focusNode,
+                              mobileLayout: true,
+                              uiMode: uiMode,
+                              onSubmit: onSubmit,
                             ),
                           ),
                           const SizedBox(width: 3),
@@ -546,6 +530,7 @@ class _Composer extends StatelessWidget {
                           const SizedBox(width: 3),
                           _MobileComposerSendButton(
                             busy: busy,
+                            hasText: controller.text.trim().isNotEmpty,
                             onSubmit: onSubmit,
                           ),
                         ],

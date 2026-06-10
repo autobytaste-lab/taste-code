@@ -123,7 +123,7 @@ class _TasteCodeAppState extends State<TasteCodeApp> {
   }
 }
 
-class _AuthenticatedTasteCodeHome extends StatelessWidget {
+class _AuthenticatedTasteCodeHome extends StatefulWidget {
   const _AuthenticatedTasteCodeHome({
     required this.baseApi,
     required this.controller,
@@ -139,15 +139,46 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
   final VoidCallback onTogglePaletteMode;
 
   @override
+  State<_AuthenticatedTasteCodeHome> createState() =>
+      _AuthenticatedTasteCodeHomeState();
+}
+
+class _AuthenticatedTasteCodeHomeState
+    extends State<_AuthenticatedTasteCodeHome> {
+  TasteCodeApi? _cachedApi;
+  String? _cachedToken;
+
+  TasteCodeApi _resolveApi() {
+    final runtimeToken = widget.controller.state.runtimeToken.trim();
+    if (_cachedApi != null && _cachedToken == runtimeToken) {
+      return _cachedApi!;
+    }
+    _cachedToken = runtimeToken;
+    _cachedApi = runtimeToken.isEmpty
+        ? widget.baseApi
+        : widget.baseApi.withRuntimeAuthToken(runtimeToken);
+    return _cachedApi!;
+  }
+
+  @override
+  void didUpdateWidget(covariant _AuthenticatedTasteCodeHome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // If the base API changes, invalidate cache so _resolveApi rebuilds.
+    if (widget.baseApi != oldWidget.baseApi) {
+      _cachedApi = null;
+      _cachedToken = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final runtimeToken = controller.state.runtimeToken.trim();
+    final runtimeToken = widget.controller.state.runtimeToken.trim();
     final home = TasteCodeHome(
-      api: runtimeToken.isEmpty
-          ? baseApi
-          : baseApi.withRuntimeAuthToken(runtimeToken),
-      deepLinkBridge: deepLinkBridge,
-      darkPanelsMode: darkPanelsMode,
-      onTogglePaletteMode: onTogglePaletteMode,
+      key: ValueKey('tc_home_$runtimeToken'),
+      api: _resolveApi(),
+      deepLinkBridge: widget.deepLinkBridge,
+      darkPanelsMode: widget.darkPanelsMode,
+      onTogglePaletteMode: widget.onTogglePaletteMode,
     );
     final palette = context.tcPalette;
     return Stack(
@@ -169,7 +200,7 @@ class _AuthenticatedTasteCodeHome extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 320),
-                  child: AuthAccountBar(controller: controller),
+                  child: AuthAccountBar(controller: widget.controller),
                 ),
               ),
             ),

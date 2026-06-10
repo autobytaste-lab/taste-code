@@ -8,7 +8,10 @@ abstract class RuntimeTokenStore {
 
 class SecureRuntimeTokenStore implements RuntimeTokenStore {
   SecureRuntimeTokenStore({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              mOptions: MacOsOptions(useDataProtectionKeyChain: false),
+            );
 
   static const key = 'tastecode.runtimeAuthToken';
   final FlutterSecureStorage _storage;

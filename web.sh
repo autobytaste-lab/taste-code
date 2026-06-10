@@ -196,6 +196,32 @@ if ! command -v flutter > /dev/null 2>&1; then
   exit 1
 fi
 
+# --- Cleanup any existing tastecode processes ---
+
+# Kill any existing tastecode processes that hold the Badger session lock.
+# The session database (Badger) uses an exclusive file lock, so only one
+# tastecode process can access it at a time.
+EXISTING_PIDS=$(ps -eo pid,comm | awk '/tastecode$/ {print $1}' 2>/dev/null || true)
+if [[ -n "$EXISTING_PIDS" ]]; then
+  echo "Found existing tastecode process(es): $EXISTING_PIDS"
+  for pid in $EXISTING_PIDS; do
+    if [[ "$pid" != "$$" ]] && [[ "$pid" != "$PPID" ]]; then
+      echo "Stopping tastecode process PID $pid..."
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+  # Wait for processes to exit and release the Badger lock
+  sleep 2
+  # Force kill any stragglers
+  for pid in $EXISTING_PIDS; do
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "Force stopping tastecode process PID $pid..."
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+  done
+  sleep 1
+fi
+
 # --- Build and start API server ---
 
 echo "=== Starting TasteCode API Server ==="
@@ -270,10 +296,15 @@ flutter pub get
 
 # Build for production
 echo "Building Flutter web release..."
+if [[ "$TUNNEL_MODE" != "off" ]]; then
+  _api_base="https://${BACKEND_DOMAIN}"
+else
+  _api_base="http://127.0.0.1:${API_PORT}"
+fi
 build_cmd=(
   flutter build web
   --release
-  --dart-define=TASTECODE_API_BASE="${TUNNEL_MODE:+https://${BACKEND_DOMAIN}:- http://127.0.0.1:${API_PORT}}"
+  --dart-define=TASTECODE_API_BASE="$_api_base"
 )
 if [[ ${#FLUTTER_ARGS[@]} -gt 0 ]]; then
   build_cmd+=("${FLUTTER_ARGS[@]}")

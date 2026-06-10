@@ -48,6 +48,8 @@ class TasteCodeRuntimeAuthApi implements RuntimeAuthApi {
   Future<void> logoutRuntimeAuth() => _api.logoutRuntimeAuth();
 }
 
+enum AuthMode { clerk, password }
+
 typedef RuntimeAuthApiFactory = RuntimeAuthApi Function(String? runtimeToken);
 
 abstract class AuthGateController extends Listenable {
@@ -63,11 +65,15 @@ class TasteCodeAuthController extends ChangeNotifier
     required this.clerk,
     required this.apiFactory,
     required this.tokenStore,
+    this.authMode = AuthMode.clerk,
+    this.baseApi,
   });
 
   final ClerkAuthClient clerk;
   final RuntimeAuthApiFactory apiFactory;
   final RuntimeTokenStore tokenStore;
+  final AuthMode authMode;
+  final TasteCodeApi? baseApi;
 
   TasteCodeAuthState _state =
       const TasteCodeAuthState(AuthStateKind.checkingAuth);
@@ -76,9 +82,17 @@ class TasteCodeAuthController extends ChangeNotifier
 
   Future<void> start() async {
     _set(const TasteCodeAuthState(AuthStateKind.checkingAuth));
+
+    // Password auth mode: check for stored token.
+    if (authMode == AuthMode.password) {
+      await _startPassword();
+      return;
+    }
+
+    // Clerk auth mode.
     final hasSession = await clerk.hasActiveSession();
     if (!hasSession) {
-      await tokenStore.clear();
+      await _safeClearToken();
       _set(const TasteCodeAuthState(AuthStateKind.signedOut));
       return;
     }
@@ -103,27 +117,155 @@ class TasteCodeAuthController extends ChangeNotifier
     await _exchangeCurrentClerkToken();
   }
 
-  @override
-  Future<void> signIn(String provider) async {
-    await clerk.signInWithProvider(provider.trim());
-    await _exchangeCurrentClerkToken();
+  Future<void> _startPassword() async {
+    try {
+      final storedToken = await tokenStore
+          .read()
+          .timeout(const Duration(seconds: 5));
+      if (storedToken != null && storedToken.trim().isNotEmpty) {
+        try {
+          final authState = await baseApi!
+              .withRuntimeAuthToken(storedToken)
+              .fetchAuthState()
+              .timeout(const Duration(seconds: 10));
+          if (authState.authenticated) {
+            final displayName =
+                authState.user?.displayName.trim().isNotEmpty == true
+                    ? authState.user!.displayName.trim()
+                    : 'Admin';
+            _set(TasteCodeAuthState(
+              AuthStateKind.authenticated,
+              account: ClerkAccount(
+                id: authState.user?.id ?? 'admin',
+                displayName: displayName,
+                email: authState.user?.primaryEmail ?? '',
+              ),
+              runtimeToken: storedToken,
+            ));
+            return;
+          }
+        } catch (_) {
+          // Stale token — clear and show sign-in.
+        }
+        await _safeClearToken();
+      }
+      _set(const TasteCodeAuthState(AuthStateKind.signedOut));
+    } catch (_) {
+      // If token store read or anything else hangs, fall back to signedOut
+      // rather than staying stuck at checkingAuth.
+      await _safeClearToken();
+      _set(const TasteCodeAuthState(AuthStateKind.signedOut));
+    }
+  }
+
+  Future<void> _safeClearToken() async {
+    try {
+      await tokenStore.clear().timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Best-effort clear; don't block the UI.
+    }
   }
 
   @override
-  Future<void> retryExchange() => _exchangeCurrentClerkToken();
+  Future<void> signIn(String provider) async {
+    if (authMode == AuthMode.password) {
+      // Password auth uses signInWithPassword instead.
+      return;
+    }
+    try {
+      await clerk.signInWithProvider(provider.trim());
+    } catch (_) {
+      _set(const TasteCodeAuthState(
+        AuthStateKind.authError,
+        message: 'Clerk native sign-in is not configured for this build.',
+      ));
+      return;
+    }
+    await _exchangeCurrentClerkToken();
+  }
+
+  /// Sign in with username and password (password auth mode).
+  Future<void> signInWithPassword(String username, String password) async {
+    if (username.trim().isEmpty || password.trim().isEmpty) {
+      _set(const TasteCodeAuthState(
+        AuthStateKind.authError,
+        message: 'Username and password are required.',
+      ));
+      return;
+    }
+    _set(const TasteCodeAuthState(AuthStateKind.exchangingToken));
+    final api = baseApi!;
+    try {
+      final result = await api.loginWithAdminPassword(
+        username: username,
+        password: password,
+      );
+      final token = result.token.trim();
+      if (token.isEmpty) {
+        _set(const TasteCodeAuthState(
+          AuthStateKind.authError,
+          message: 'The runtime returned an empty token.',
+        ));
+        return;
+      }
+      await tokenStore.write(token);
+      _set(TasteCodeAuthState(
+        AuthStateKind.authenticated,
+        account: ClerkAccount(
+          id: 'admin',
+          displayName: result.displayName.trim().isNotEmpty
+              ? result.displayName.trim()
+              : username.trim(),
+        ),
+        runtimeToken: token,
+      ));
+    } on TasteCodeApiException catch (e) {
+      await _safeClearToken();
+      final message = e.statusCode == 401
+          ? 'Invalid username or password.'
+          : 'Sign-in failed (${e.statusCode}).';
+      _set(TasteCodeAuthState(AuthStateKind.authError, message: message));
+    } catch (e) {
+      await _safeClearToken();
+      final detail = e.toString();
+      final message = detail.contains('TasteCodeApiException') ||
+              detail.contains('SocketException') ||
+              detail.contains('Connection refused') ||
+              detail.contains('Failed host lookup') ||
+              detail.contains('TimeoutException')
+          ? 'Could not sign in. Please check your connection and retry.'
+          : 'Sign-in error: $detail';
+      _set(TasteCodeAuthState(AuthStateKind.authError, message: message));
+    }
+  }
+
+  @override
+  Future<void> retryExchange() async {
+    if (authMode == AuthMode.password) {
+      _set(const TasteCodeAuthState(AuthStateKind.signedOut));
+      return;
+    }
+    return _exchangeCurrentClerkToken();
+  }
 
   @override
   Future<void> logout() async {
     final token = await tokenStore.read();
-    if (token != null) {
+    if (token != null && token.trim().isNotEmpty) {
       try {
-        await apiFactory(token).logoutRuntimeAuth();
+        if (authMode == AuthMode.password && baseApi != null) {
+          await baseApi!.withRuntimeAuthToken(token).logoutRuntimeAuth();
+        } else {
+          await apiFactory(token).logoutRuntimeAuth();
+        }
       } catch (_) {
         // Local sign-out must succeed even if the runtime is unavailable.
       }
     }
-    await tokenStore.clear();
-    await clerk.signOut();
+    await _safeClearToken();
+    if (authMode == AuthMode.clerk) {
+      await clerk.signOut();
+    }
     _set(const TasteCodeAuthState(AuthStateKind.signedOut));
   }
 
@@ -132,7 +274,7 @@ class TasteCodeAuthController extends ChangeNotifier
     try {
       final clerkToken = await clerk.currentSessionToken();
       if (clerkToken == null || clerkToken.trim().isEmpty) {
-        await tokenStore.clear();
+        await _safeClearToken();
         _set(const TasteCodeAuthState(AuthStateKind.signedOut));
         return;
       }
@@ -144,7 +286,7 @@ class TasteCodeAuthController extends ChangeNotifier
         runtimeToken: result.token,
       ));
     } catch (_) {
-      await tokenStore.clear();
+      await _safeClearToken();
       _set(const TasteCodeAuthState(
         AuthStateKind.authError,
         message:

@@ -23,8 +23,26 @@ class AuthGate extends StatelessWidget {
           case AuthStateKind.exchangingToken:
             return const _AuthLoadingView();
           case AuthStateKind.signedOut:
+            if (controller is TasteCodeAuthController &&
+                (controller as TasteCodeAuthController).authMode ==
+                    AuthMode.password) {
+              final ctrl = controller as TasteCodeAuthController;
+              return PasswordSignInView(
+                onSignIn: ctrl.signInWithPassword,
+              );
+            }
             return _SignInView(onSignIn: controller.signIn);
           case AuthStateKind.authError:
+            if (controller is TasteCodeAuthController &&
+                (controller as TasteCodeAuthController).authMode ==
+                    AuthMode.password) {
+              return _AuthErrorView(
+                message: state.message,
+                onRetry: () async {
+                  controller.retryExchange();
+                },
+              );
+            }
             return _AuthErrorView(
               message: state.message,
               onRetry: controller.retryExchange,
@@ -150,6 +168,138 @@ class _SignInView extends StatelessWidget {
                     onSignIn: onSignIn,
                   ),
                 ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A username/password sign-in form shown when the runtime is configured
+/// with an admin password (no Clerk/social OAuth required).
+class PasswordSignInView extends StatefulWidget {
+  const PasswordSignInView({super.key, required this.onSignIn});
+
+  final Future<void> Function(String username, String password) onSignIn;
+
+  @override
+  State<PasswordSignInView> createState() => _PasswordSignInViewState();
+}
+
+class _PasswordSignInViewState extends State<PasswordSignInView> {
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  bool _submitting = false;
+  bool _obscurePassword = true;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _submitting = true);
+    try {
+      await widget.onSignIn(
+        _usernameController.text,
+        _passwordController.text,
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Sign in to TasteCode',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Enter the admin credentials to access this runtime.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 24),
+                    TextFormField(
+                      controller: _usernameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Username',
+                        prefixIcon: Icon(Icons.person_outline),
+                        border: OutlineInputBorder(),
+                      ),
+                      textInputAction: TextInputAction.next,
+                      enabled: !_submitting,
+                      autofillHints: const [AutofillHints.username],
+                      validator: (value) => (value == null ||
+                              value.trim().isEmpty)
+                          ? 'Username is required'
+                          : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _passwordController,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword),
+                        ),
+                      ),
+                      obscureText: _obscurePassword,
+                      enabled: !_submitting,
+                      autofillHints: const [AutofillHints.password],
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _handleSubmit(),
+                      validator: (value) =>
+                          (value == null || value.isEmpty)
+                              ? 'Password is required'
+                              : null,
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: _submitting ? null : _handleSubmit,
+                      child: _submitting
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Sign in'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

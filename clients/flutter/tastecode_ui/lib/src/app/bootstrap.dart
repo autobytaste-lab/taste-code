@@ -250,6 +250,30 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
   try {
     final providers =
         await api.fetchAuthProviders().timeout(const Duration(seconds: 3));
+
+    // Check for admin-password provider first (username/password auth).
+    final adminPasswordProvider = providers.cast<RuntimeAuthProvider?>().firstWhere(
+      (p) => p?.id == 'admin-password' && p!.enabled,
+      orElse: () => null,
+    );
+    if (adminPasswordProvider != null) {
+      return TasteCodeAuthController(
+        clerk: const UnconfiguredClerkAuthClient(),
+        tokenStore: SecureRuntimeTokenStore(),
+        apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
+          TasteCodeApi(
+            baseUrl: baseUrl,
+            pairingToken: pairingToken,
+            runtimeAuthToken:
+                runtimeToken?.trim().isEmpty == true ? null : runtimeToken?.trim(),
+          ),
+        ),
+        authMode: AuthMode.password,
+        baseApi: api,
+      );
+    }
+
+    // Fall back to Clerk auth if required.
     final clerkRequired = providers.any(
       (provider) =>
           provider.id == 'clerk' && provider.enabled && provider.required,

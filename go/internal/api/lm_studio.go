@@ -76,18 +76,29 @@ func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, 
 	//  2. A User message exists but is not last (after compaction / tool execution)
 	//     →  input = user text, system_prompt includes transcript before the user message
 	//  3. No User message exists at all (aggressive mid-turn compaction removed it)
-	//     →  input = full transcript as a plain-text string so the jinja template can find User: lines
+	//     →  input = synthetic continuation, system_prompt includes full transcript
+	var hasUserQuery bool
 	if len(messages) > 1 {
 		if latestText, ok := lmStudioLatestUserTextInput(messages); ok {
 			input = latestText
+			hasUserQuery = true
 		}
+	} else {
+		// Single message: it is always the user query.
+		_, _, hasUserQuery = lmStudioLatestUserTextIndex(messages)
 	}
 	// Ensure input is always a plain-text string when there are multiple messages,
-	// so the jinja template can parse User:/Assistant: lines.  The array format
-	// [{type:"message", content:"..."}] is not understood by most chat templates.
+	// so the jinja template can find a user query.  When compaction removes all user
+	// messages (Case 3), supply a synthetic continuation so the jinja template does
+	// not fail with "No user query found in messages".  The full transcript is placed
+	// in system_prompt instead.
 	if len(messages) > 1 {
 		if _, isString := input.(string); !isString {
-			input = lmStudioTranscript(messages)
+			if !hasUserQuery {
+				input = lmStudioSyntheticContinueInput(messages)
+			} else {
+				input = lmStudioTranscript(messages)
+			}
 		}
 	}
 
@@ -99,7 +110,7 @@ func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, 
 		"max_output_tokens": maxTokens,
 	}
 	if strings.TrimSpace(opts.SystemPrompt) != "" || lmStudioInputIsLatestUserQuery(messages, input) {
-		payload["system_prompt"] = lmStudioSystemPromptWithPriorTranscript(opts.SystemPrompt, messages, input)
+		payload["system_prompt"] = lmStudioSystemPromptWithPriorTranscript(opts.SystemPrompt, messages, input, hasUserQuery)
 	}
 	if opts.Temperature != nil {
 		payload["temperature"] = *opts.Temperature
@@ -209,8 +220,8 @@ func lmStudioInputIsLatestUserQuery(messages []types.ConversationMessage, input 
 	return ok && text == latest
 }
 
-func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []types.ConversationMessage, input interface{}) string {
-	parts := make([]string, 0, 2)
+func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []types.ConversationMessage, input interface{}, hasUserQuery bool) string {
+	parts := make([]string, 0, 3)
 	if trimmed := strings.TrimSpace(systemPrompt); trimmed != "" {
 		parts = append(parts, trimmed)
 	}
@@ -220,8 +231,31 @@ func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []typ
 		if strings.TrimSpace(prior) != "" {
 			parts = append(parts, "Prior conversation context:\n"+prior)
 		}
+	} else if !hasUserQuery && len(messages) > 0 {
+		// Case 3: no User message exists in the message list (aggressive compaction
+		// removed it).  Include the full transcript in system_prompt so the model
+		// has context, while input is a synthetic continuation.
+		full := lmStudioTranscript(messages)
+		if strings.TrimSpace(full) != "" {
+			parts = append(parts, "Conversation context (continue from where it left off):\n"+full)
+		}
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// lmStudioSyntheticContinueInput returns a synthetic user input for Case 3
+// where aggressive compaction removed all User messages.  Native LM Studio
+// prompt templates require a user query in the top-level `input` field;
+// this synthetic prompt tells the model to continue the task.
+func lmStudioSyntheticContinueInput(messages []types.ConversationMessage) string {
+	// Check the last message role to tailor the continuation.
+	if len(messages) > 0 {
+		last := messages[len(messages)-1]
+		if last.Role == types.MessageRoleTool {
+			return "Continue with the next step after the tool result above."
+		}
+	}
+	return "Continue the task."
 }
 
 // lmStudioSingleUserTextInput implements the lm studio single user text input operation.

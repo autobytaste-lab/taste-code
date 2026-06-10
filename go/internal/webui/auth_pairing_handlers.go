@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
@@ -169,6 +170,13 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		// When GatewayAuth is not configured (e.g. admin-password setups),
+		// accept valid pairing tokens as authenticated so the client can
+		// verify its stored token without re-entering credentials.
+		if pairingToken := bearerToken(r); pairingToken != "" && s.validPairingToken(pairingToken) {
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
 		return
 	}
@@ -357,14 +365,24 @@ func secureCompare(a, b string) bool {
 	return hash == 0
 }
 
-// adminPasswordFromEnv implements the admin password from env operation.
+// adminPasswordFromEnv returns TASTECODE_ADMIN_PASSWORD from the process
+// environment, falling back to the nearest .env file when not set.
 func adminPasswordFromEnv() string {
-	return strings.TrimSpace(os.Getenv("TASTECODE_ADMIN_PASSWORD"))
+	if v := strings.TrimSpace(os.Getenv("TASTECODE_ADMIN_PASSWORD")); v != "" {
+		return v
+	}
+	v, _ := api.DotEnvValue("TASTECODE_ADMIN_PASSWORD")
+	return strings.TrimSpace(v)
 }
 
-// adminUserFromEnv implements the admin user from env operation.
+// adminUserFromEnv returns TASTECODE_ADMIN_USER from the process
+// environment, falling back to the nearest .env file when not set.
 func adminUserFromEnv() string {
-	return strings.TrimSpace(os.Getenv("TASTECODE_ADMIN_USER"))
+	if v := strings.TrimSpace(os.Getenv("TASTECODE_ADMIN_USER")); v != "" {
+		return v
+	}
+	v, _ := api.DotEnvValue("TASTECODE_ADMIN_USER")
+	return strings.TrimSpace(v)
 }
 func (s *Server) handleDevLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
