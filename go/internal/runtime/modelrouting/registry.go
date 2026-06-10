@@ -155,11 +155,16 @@ func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntry
 	contextWindow, maxOutputTokens := modelLimitDefaults(model)
 	if cfg.ContextWindow > 0 {
 		contextWindow = cfg.ContextWindow
+	} else if contextWindow == 0 {
+		contextWindow = 262000
 	}
 	if cfg.MaxOutputTokens > 0 {
 		maxOutputTokens = cfg.MaxOutputTokens
 	}
 	compactContextWindow := cfg.CompactContextWindow
+	if compactContextWindow == 0 && contextWindow == 262000 {
+		compactContextWindow = 256000
+	}
 	effectiveContextWindow := EffectiveContextWindow(contextWindow, compactContextWindow)
 	enabled := true
 	if cfg.Enabled != nil {
