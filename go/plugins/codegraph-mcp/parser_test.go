@@ -137,6 +137,52 @@ func TestMarkdownParserEmitsDocumentSectionsAndMentions(t *testing.T) {
 	assertEdge(t, parsed.Edges, "MENTIONS_PATH")
 }
 
+func TestDartParserEmitsImportsClassesMethodsAndFields(t *testing.T) {
+	candidate := writeCandidate(t, "lib/app.dart", "dart", `import 'package:flutter/material.dart';
+import 'package:my_app/utils.dart' show helper;
+
+class MyApp extends StatelessWidget {
+  final String name;
+  
+  void start() {
+    print(name);
+  }
+}
+
+enum Status { active, inactive }
+
+mixin Loggable {
+  void log(String msg) {}
+}
+
+extension StringHelper on String {
+  int get length2 => this.length;
+}
+
+void main() {
+  var app = MyApp();
+  app.start();
+}
+`)
+	parsed, err := NewDartParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	// Verify nodes are emitted for each Dart construct
+	assertNode(t, parsed.Nodes, "class", "MyApp")
+	assertNode(t, parsed.Nodes, "method", "start")
+	assertNode(t, parsed.Nodes, "field", "name")
+	assertNode(t, parsed.Nodes, "enum", "Status")
+	assertNode(t, parsed.Nodes, "mixin", "Loggable")
+	assertNode(t, parsed.Nodes, "extension", "StringHelper")
+	assertNode(t, parsed.Nodes, "function", "main")
+
+	// Verify edges are emitted for imports and relationships
+	assertEdge(t, parsed.Edges, "IMPORTS")
+	assertEdge(t, parsed.Edges, "CONTAINS")
+}
+
 func writeCandidate(t *testing.T, rel, language, content string) FileCandidate {
 	t.Helper()
 	root := t.TempDir()

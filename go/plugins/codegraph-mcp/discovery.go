@@ -140,10 +140,18 @@ func languageForPath(path string) string {
 		return "html"
 	case ".css", ".scss", ".sass", ".less", ".styl":
 		return "css"
+	case ".dart":
+		return "dart"
 	case ".vue":
 		return "vue"
 	case ".svelte":
 		return "svelte"
+	case ".svg":
+		return "svg"
+	case ".json":
+		return "json"
+	case ".yaml", ".yml":
+		return "yaml"
 	default:
 		switch filepath.Base(lower) {
 		case "bashrc", ".bashrc", "zshrc", ".zshrc", "profile", ".profile", "bash_profile", ".bash_profile", "zprofile", ".zprofile", "makefile":
