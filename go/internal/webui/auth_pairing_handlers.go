@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -42,7 +43,7 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !s.validPairingToken(bearerToken(r)) && !s.validRuntimeAuthToken(r) {
+		if !s.validPairingToken(bearerToken(r)) && !s.validRuntimeAuthToken(r) && !s.validAdminCredentials(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token or signed-in session required"})
 			return
 		}
@@ -308,6 +309,52 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		"expiresAt":   now.Add(pairedRuntimeTokenTTL).UTC().Format(time.RFC3339),
 		"displayName": displayName,
 	})
+}
+
+// validAdminCredentials checks if the request contains valid admin username/password via Basic Auth header.
+func (s *Server) validAdminCredentials(r *http.Request) bool {
+	adminPass := adminPasswordFromEnv()
+	if adminPass == "" {
+		return false
+	}
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(authHeader, "Basic ") {
+		return false
+	}
+	// Decode Basic auth: username:password
+	encoded := strings.TrimPrefix(authHeader, "Basic ")
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return false
+	}
+	parts := strings.SplitN(string(decoded), ":", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	username := strings.TrimSpace(parts[0])
+	password := strings.TrimSpace(parts[1])
+	// Check password first (constant-time comparison for security)
+	if !secureCompare(password, adminPass) {
+		return false
+	}
+	// If username is set in env, verify it matches
+	admUser := adminUserFromEnv()
+	if admUser != "" && strings.TrimSpace(username) != admUser {
+		return false
+	}
+	return true
+}
+
+// secureCompare performs a constant-time comparison of two strings.
+func secureCompare(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	hash := byte(0)
+	for i := 0; i < len(a); i++ {
+		hash |= a[i] ^ b[i]
+	}
+	return hash == 0
 }
 
 // adminPasswordFromEnv implements the admin password from env operation.

@@ -7,7 +7,7 @@ class _ComposerQuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const actions = <String>[];
+    const actions = <(String, String)>[];
     return Align(
       alignment: Alignment.centerLeft,
       child: Wrap(

@@ -501,35 +501,6 @@ class _Composer extends StatelessWidget {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          _MobileAttachSkillMenu(
-                            busy: busy,
-                            attachments: attachments,
-                            skills: skills,
-                            activeSkills: activeSkills,
-                            loading: skillsLoading,
-                            onPickAttachments: onPickAttachments,
-                            onOpenPlugins: onOpenPlugins,
-                            onRefreshSkills: onRefreshSkills,
-                            onAddSkill: onAddSkillToChat,
-                          ),
-                          const SizedBox(width: 3),
-                          _MobileComposerIconButton(
-                            tooltip: voiceTranscribing
-                                ? 'Transcribing voice audio'
-                                : voiceRecording
-                                    ? 'Stop voice recording'
-                                    : 'Record voice input',
-                            icon: voiceTranscribing
-                                ? Icons.graphic_eq
-                                : voiceRecording
-                                    ? Icons.stop_circle_outlined
-                                    : Icons.mic_none_outlined,
-                            selected: voiceRecording || voiceTranscribing,
-                            selectedColor: palette.text,
-                            selectedBackground: const Color(0xffe7ebf0),
-                            onTap: voiceTranscribing ? null : onPickVoiceAudio,
-                          ),
-                          const SizedBox(width: 3),
                           Expanded(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -604,6 +575,40 @@ class _Composer extends StatelessWidget {
                             value: turnEconomyMode,
                             onSelected: onSelectTurnEconomyMode,
                             compact: true,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          _MobileAttachSkillMenu(
+                            busy: busy,
+                            attachments: attachments,
+                            skills: skills,
+                            activeSkills: activeSkills,
+                            loading: skillsLoading,
+                            onPickAttachments: onPickAttachments,
+                            onOpenPlugins: onOpenPlugins,
+                            onRefreshSkills: onRefreshSkills,
+                            onAddSkill: onAddSkillToChat,
+                          ),
+                          const SizedBox(width: 6),
+                          _MobileComposerIconButton(
+                            tooltip: voiceTranscribing
+                                ? 'Transcribing voice audio'
+                                : voiceRecording
+                                    ? 'Stop voice recording'
+                                    : 'Record voice input',
+                            icon: voiceTranscribing
+                                ? Icons.graphic_eq
+                                : voiceRecording
+                                    ? Icons.stop_circle_outlined
+                                    : Icons.mic_none_outlined,
+                            selected: voiceRecording || voiceTranscribing,
+                            selectedColor: palette.text,
+                            selectedBackground: const Color(0xffe7ebf0),
+                            onTap: voiceTranscribing ? null : onPickVoiceAudio,
                           ),
                         ],
                       ),

@@ -54,9 +54,15 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   Future<void> _tryAdminLoginOnAuthError(Object error) async {
     // Avoid showing multiple dialogs.
     if (_adminLoginAttempted) return;
-    // Check if this is a 401 auth error and password login is available.
+    // Show login for HTTP 401 (auth required) or any connection error
+    // (e.g. remembered LAN IP is unreachable from the browser).
     final is401 = error is TasteCodeApiException && error.statusCode == 401;
-    if (!is401) return;
+    final isConnectionError =
+        !is401 && error.toString().contains('connection') ||
+        !is401 && error.toString().contains('timeout') ||
+        !is401 && error.toString().contains('Failed host lookup') ||
+        !is401 && error.toString().contains('SocketException');
+    if (!is401 && !isConnectionError) return;
     _adminLoginAttempted = true;
     if (!mounted) return;
     try {

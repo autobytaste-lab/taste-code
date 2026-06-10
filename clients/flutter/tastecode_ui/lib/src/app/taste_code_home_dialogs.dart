@@ -172,7 +172,10 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
     usernameController.dispose();
     passwordController.dispose();
 
-    if (!mounted || loggedIn != true) return;
+    if (!mounted || loggedIn != true) {
+      _adminLoginAttempted = false; // Allow retry on cancel/wrong password
+      return;
+    }
 
     // Recreate the API with the new token and reload the session.
     final oldApi = _api;

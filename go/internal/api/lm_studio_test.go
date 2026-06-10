@@ -1121,6 +1121,7 @@ func TestProcessLMStudioChatFrameCumulativeMessageDeltas(t *testing.T) {
 	var currentText strings.Builder
 	var currentReasoning strings.Builder
 	stopReasonEmitted := false
+	resultEmitted := false
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
 
@@ -1131,7 +1132,7 @@ func TestProcessLMStudioChatFrameCumulativeMessageDeltas(t *testing.T) {
 		`{"type":"message.delta","content":"Hello world"}`,
 	}
 	for _, frame := range frames {
-		if err := processLMStudioChatFrame(frame, "", events, &currentText, &currentReasoning, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
+		if err := processLMStudioChatFrame(frame, "test", events, &currentText, &currentReasoning, &stopReasonEmitted, &resultEmitted, toolCalls, emittedToolCalls); err != nil {
 			t.Fatalf("processLMStudioChatFrame error: %v", err)
 		}
 	}
@@ -1158,6 +1159,7 @@ func TestProcessLMStudioChatFrameTokenMessageDeltas(t *testing.T) {
 	var currentText strings.Builder
 	var currentReasoning strings.Builder
 	stopReasonEmitted := false
+	resultEmitted := false
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
 
@@ -1167,7 +1169,7 @@ func TestProcessLMStudioChatFrameTokenMessageDeltas(t *testing.T) {
 		`{"type":"message.delta","content":" world"}`,
 	}
 	for _, frame := range frames {
-		if err := processLMStudioChatFrame(frame, "", events, &currentText, &currentReasoning, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
+		if err := processLMStudioChatFrame(frame, "", events, &currentText, &currentReasoning, &stopReasonEmitted, &resultEmitted, toolCalls, emittedToolCalls); err != nil {
 			t.Fatalf("processLMStudioChatFrame error: %v", err)
 		}
 	}

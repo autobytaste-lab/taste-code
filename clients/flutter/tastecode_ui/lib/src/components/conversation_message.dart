@@ -214,9 +214,10 @@ class _MessageView extends StatelessWidget {
             isLatestAssistant: isLatestAssistant,
             assistantText: message.text,
             assistantSummaryText: copyText,
-            turnSummary: clearOldActivityForFinalOutput || !hasToolActivity
-                ? null
-                : turnSummary,
+            // Pass null when the separate final-change-summary widget will render,
+            // ensuring mutual exclusivity between inline tool-activity rendering
+            // and the standalone summary shown below the message.
+            turnSummary: shouldShowFinalChangeSummary ? null : turnSummary,
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
             suppressAssistantText: false,

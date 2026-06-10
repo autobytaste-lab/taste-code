@@ -10,14 +10,19 @@ Future<void> bootstrapTasteCodeApp() async {
     final runtimePairing = await _loadRuntimePairingFromPreferences();
     final pairedUrl = runtimePairing.url;
     final pairedToken = runtimePairing.token;
-    final bundledUrl = pairedUrl.trim().isEmpty
+    // Validate the stored pairing URL — if corrupted (e.g. "https://host:- http://..."),
+    // treat it as empty so we fall back to bundled runtime or backend domain.
+    final _validPairedUrl = Uri.tryParse(pairedUrl.trim()) != null
+        ? pairedUrl.trim()
+        : '';
+    final bundledUrl = _validPairedUrl.isEmpty
         ? await _startBundledRuntimeIfAvailable()
         : null;
     String baseUrl;
     // On web, a remembered localhost/Tailscale pairing URL is unreachable
     // from the browser (it points to the server's machine, not the client's).
     // Fall back to the backend domain so API calls route through Cloudflare.
-    final _pairedUrlTrimmed = pairedUrl.trim();
+    final _pairedUrlTrimmed = _validPairedUrl.trim();
     final _isLocalPairing = kIsWeb && _pairedUrlTrimmed.isNotEmpty && (
       _pairedUrlTrimmed.startsWith('http://127.') ||
       _pairedUrlTrimmed.startsWith('http://localhost') ||
@@ -28,8 +33,8 @@ Future<void> bootstrapTasteCodeApp() async {
     );
     if (_isLocalPairing) {
       baseUrl = 'https://backend.autobytaste.uk';
-    } else if (pairedUrl.trim().isNotEmpty) {
-      baseUrl = pairedUrl;
+    } else if (_validPairedUrl.trim().isNotEmpty) {
+      baseUrl = _validPairedUrl;
     } else if (bundledUrl != null) {
       baseUrl = bundledUrl;
     } else if (kIsWeb && defaultApiBaseUrl.isEmpty) {

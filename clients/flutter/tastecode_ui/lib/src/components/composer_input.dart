@@ -155,7 +155,7 @@ class _MobileQuickActionScroller extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const actions = <String>[];
+    const actions = <(String, String)>[];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(

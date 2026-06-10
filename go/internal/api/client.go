@@ -2938,8 +2938,24 @@ func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, curren
 	if emitted == text {
 		return
 	}
+	// If already-emitted text is longer than or contains the new text, skip it.
+	// This handles LM Studio responses where each message item in the output array
+	// may contain the full response text rather than just deltas.
+	if len(emitted) >= len(text) {
+		if emitted == text || strings.Contains(emitted, text) {
+			return
+		}
+		// emitted is longer but doesn't fully contain text — only skip if
+		// the new text is a suffix of what's already been emitted.
+		if strings.HasSuffix(emitted, text) {
+			return
+		}
+	}
 	if strings.HasPrefix(text, emitted) {
 		text = strings.TrimPrefix(text, emitted)
+	} else if strings.Contains(emitted, text) {
+		// New text is a substring of what's already been emitted — skip.
+		return
 	}
 	if strings.TrimSpace(text) == "" {
 		return

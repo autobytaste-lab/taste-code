@@ -1044,7 +1044,6 @@ class _StreamingAssistantMarkdownBlock extends StatefulWidget {
 
 class _StreamingAssistantMarkdownBlockState
     extends State<_StreamingAssistantMarkdownBlock> {
-  static const _plainTextStreamingThreshold = 18000;
   static const _syntaxHighlightStreamingThreshold = 6000;
 
   var _generation = 0;
@@ -1105,10 +1104,6 @@ class _StreamingAssistantMarkdownBlockState
     final sections = _sections;
     if (sections.isEmpty) {
       return const SizedBox.shrink();
-    }
-    if (widget.text.length >= _plainTextStreamingThreshold) {
-      return _StreamingAssistantText(
-          text: widget.text, style: widget.baseStyle);
     }
     final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
     final enableSyntaxHighlight =
@@ -1628,6 +1623,9 @@ bool _assistantTextLooksMarkdown(String text) {
     RegExp(r'`[^`\n]+`'),
     RegExp(r'\*\*[^*\n]+\*\*|__[^_\n]+__'),
     RegExp(r'(^|\n)\|.+\|'),
+    RegExp(r'^\s*[-*]\s{3,}$'), // thematic break (---, ***)
+    RegExp(r'\[x\]|\[\s\]', caseSensitive: false), // task list checkbox
+    RegExp(r'<[^>\s]+>'), // HTML tags
   ];
   return patterns.any((pattern) => pattern.hasMatch(value));
 }

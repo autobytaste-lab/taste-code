@@ -36,6 +36,10 @@ API_PORT="${TASTECODE_WEB_PORT:-8765}"
 WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-127.0.0.1}"
 WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
 
+# Admin password auth (required for public/tunnel access)
+export TASTECODE_ADMIN_USER="taste"
+export TASTECODE_ADMIN_PASSWORD="<REDACTED_ADMIN_PASSWORD>"
+
 # Domain-published tunnel configuration
 BACKEND_DOMAIN="backend.autobytaste.uk"
 WEBUI_DOMAIN="code.autobytaste.uk"
@@ -269,7 +273,7 @@ echo "Building Flutter web release..."
 build_cmd=(
   flutter build web
   --release
-  --dart-define=TASTECODE_API_BASE="http://127.0.0.1:${API_PORT}"
+  --dart-define=TASTECODE_API_BASE="${TUNNEL_MODE:+https://${BACKEND_DOMAIN}:- http://127.0.0.1:${API_PORT}}"
 )
 if [[ ${#FLUTTER_ARGS[@]} -gt 0 ]]; then
   build_cmd+=("${FLUTTER_ARGS[@]}")
@@ -285,7 +289,8 @@ echo "=== Starting Flutter Web UI ==="
 echo "  Host: ${WEB_APP_HOST}"
 echo "  Port: ${WEB_APP_PORT}"
 
-python3 -m http.server "$WEB_APP_PORT" --bind "$WEB_APP_HOST" --directory "$APP_DIR/build/web" \
+# Use cache-busting server to prevent stale UI after rebuilds
+python3 "$SCRIPT_DIR/.tastecode/cache-bust-server.py" "$WEB_APP_HOST" "$WEB_APP_PORT" "$APP_DIR/build/web" \
   > "$SCRIPT_DIR/.tastecode/flutter-web.log" 2>&1 &
 FLUTTER_STATIC_PID=$!
 

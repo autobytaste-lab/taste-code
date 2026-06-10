@@ -65,15 +65,29 @@ func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, 
 	wireModel := stripRoutingPrefix(model)
 	input := lmStudioChatInput(messages)
 
-	// After context compaction or multi-turn conversations where the last message is a user
-	// query, native LM Studio prompt templates expect `input` to be just that latest user text.
-	// Sending the full transcript as an array of messages can cause "No user query found in
-	// messages" errors because each item has type="message"/"content" rather than role-based
-	// fields the template expects. By sending only the latest user text as `input` and putting
-	// all prior messages into system_prompt, the jinja template can correctly find "User:" lines.
+	// After context compaction or multi-turn conversations, native LM Studio prompt
+	// templates expect `input` to be the latest user text so the jinja template can
+	// find it.  Sending the full transcript as an array of {type:"message", content:...}
+	// objects can cause "No user query found in messages" because each item has
+	// type/content rather than role-based fields the template expects.
+	//
+	// Three cases:
+	//  1. Last message is a User message  →  input = user text, system_prompt includes prior transcript
+	//  2. A User message exists but is not last (after compaction / tool execution)
+	//     →  input = user text, system_prompt includes transcript before the user message
+	//  3. No User message exists at all (aggressive mid-turn compaction removed it)
+	//     →  input = full transcript as a plain-text string so the jinja template can find User: lines
 	if len(messages) > 1 {
 		if latestText, ok := lmStudioLatestUserTextInput(messages); ok {
 			input = latestText
+		}
+	}
+	// Ensure input is always a plain-text string when there are multiple messages,
+	// so the jinja template can parse User:/Assistant: lines.  The array format
+	// [{type:"message", content:"..."}] is not understood by most chat templates.
+	if len(messages) > 1 {
+		if _, isString := input.(string); !isString {
+			input = lmStudioTranscript(messages)
 		}
 	}
 
@@ -148,24 +162,39 @@ func lmStudioChatInput(messages []types.ConversationMessage) interface{} {
 // query from the top-level input. Sending the whole transcript as input after a
 // completed turn can make those templates fail with "No user query found in
 // messages", even though the transcript contains User: lines.
+//
+// After context compaction (or provider context projection) the last message
+// may not be a User message – the model may have tool-call and tool-result
+// messages after the original query.  This function searches backwards through
+// all messages to find the most recent User message.
 func lmStudioLatestUserTextInput(messages []types.ConversationMessage) (string, bool) {
-	if len(messages) == 0 {
-		return "", false
-	}
-	last := messages[len(messages)-1]
-	if last.Role != types.MessageRoleUser || blocksHaveAttachments(last.Blocks) {
-		return "", false
-	}
-	for _, block := range last.Blocks {
-		if block.Type != "text" {
-			return "", false
+	text, _, ok := lmStudioLatestUserTextIndex(messages)
+	return text, ok
+}
+
+// lmStudioLatestUserTextIndex searches backwards for the latest User message
+// and returns its text, index in the slice, and whether one was found.
+func lmStudioLatestUserTextIndex(messages []types.ConversationMessage) (string, int, bool) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		msg := messages[i]
+		if msg.Role != types.MessageRoleUser {
+			continue
 		}
+		if blocksHaveAttachments(msg.Blocks) {
+			return "", i, false
+		}
+		for _, block := range msg.Blocks {
+			if block.Type != "text" {
+				return "", i, false
+			}
+		}
+		text := strings.TrimSpace(textFromBlocks(msg.Blocks))
+		if text == "" {
+			return "", i, false
+		}
+		return textFromBlocks(msg.Blocks), i, true
 	}
-	text := strings.TrimSpace(textFromBlocks(last.Blocks))
-	if text == "" {
-		return "", false
-	}
-	return textFromBlocks(last.Blocks), true
+	return "", -1, false
 }
 
 func lmStudioInputIsLatestUserQuery(messages []types.ConversationMessage, input interface{}) bool {
@@ -185,8 +214,9 @@ func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []typ
 	if trimmed := strings.TrimSpace(systemPrompt); trimmed != "" {
 		parts = append(parts, trimmed)
 	}
-	if lmStudioInputIsLatestUserQuery(messages, input) {
-		prior := lmStudioTranscript(messages[:len(messages)-1])
+	_, userIdx, ok := lmStudioLatestUserTextIndex(messages)
+	if ok && lmStudioInputIsLatestUserQuery(messages, input) && userIdx > 0 {
+		prior := lmStudioTranscript(messages[:userIdx])
 		if strings.TrimSpace(prior) != "" {
 			parts = append(parts, "Prior conversation context:\n"+prior)
 		}
@@ -354,6 +384,7 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 	var currentEvent string
 	var promptProcessingEndEmitted bool
 	var stopReasonEmitted bool
+	var resultEmitted bool
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
 
@@ -394,7 +425,7 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 		if dataStr == "[DONE]" {
 			return false, nil
 		}
-		if err := processLMStudioChatFrame(dataStr, currentEvent, events, &currentText, &currentReasoning, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
+		if err := processLMStudioChatFrame(dataStr, currentEvent, events, &currentText, &currentReasoning, &stopReasonEmitted, &resultEmitted, toolCalls, emittedToolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
 		}
@@ -410,7 +441,7 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
 			return
 		}
-		emitLMStudioChatResult(events, &currentText, &currentReasoning, payload, &stopReasonEmitted, toolCalls, emittedToolCalls)
+		emitLMStudioChatResult(events, &currentText, &currentReasoning, payload, &stopReasonEmitted, &resultEmitted, toolCalls, emittedToolCalls)
 		return
 	}
 	if sawDataFrame {
@@ -425,17 +456,22 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 			combinedText = combinedText + reasoning
 		}
 		extracted := maybeExtractToolCallsFromText(events, combinedText, toolCalls, emittedToolCalls)
+		// Always flush remaining tool calls and emit end_turn when the
+		// stream ends naturally.  When tool calls are extracted from text
+		// (common with local providers) the extraction helper already
+		// flushed them, but we still need to send end_turn so the UI
+		// knows the turn has finished.
 		if !extracted {
 			flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
-			if !stopReasonEmitted {
-				events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
-			}
+		}
+		if !stopReasonEmitted {
+			events <- types.NewMessageDeltaEvent("end_turn", types.TokenUsage{})
 		}
 	}
 }
 
 // processLMStudioChatFrame implements the process lm studio chat frame operation.
-func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
+func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, stopReasonEmitted *bool, resultEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
@@ -489,11 +525,14 @@ func processLMStudioChatFrame(dataStr, eventName string, events chan<- types.Ass
 			return fmt.Errorf("provider tool call error: %s", reason)
 		}
 	case "chat.end":
+		if *resultEmitted {
+			return nil
+		}
 		result, _ := frame["result"].(map[string]interface{})
 		if len(result) == 0 {
 			result = frame
 		}
-		emitLMStudioChatResult(events, currentText, currentReasoning, result, stopReasonEmitted, toolCalls, emittedToolCalls)
+		emitLMStudioChatResult(events, currentText, currentReasoning, result, stopReasonEmitted, resultEmitted, toolCalls, emittedToolCalls)
 	case "error":
 		if message := providerErrorMessage(frame["error"]); message != "" {
 			return fmt.Errorf("provider stream error: %s", message)
@@ -696,10 +735,11 @@ func lmStudioChatPayloadFromBody(body []byte) (map[string]interface{}, error) {
 }
 
 // emitLMStudioChatResult implements the emit lm studio chat result operation.
-func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, result map[string]interface{}, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+func emitLMStudioChatResult(events chan<- types.AssistantEvent, currentText, currentReasoning *strings.Builder, result map[string]interface{}, stopReasonEmitted *bool, resultEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
 	if len(result) == 0 {
 		return
 	}
+	*resultEmitted = true
 	emittedOrderedText := false
 	if items, ok := result["output"].([]interface{}); ok {
 		for _, rawItem := range items {
