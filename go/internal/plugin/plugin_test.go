@@ -5,11 +5,65 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 )
+
+// TestBundledPronunciationMCPPluginManifestDiscovers verifies the bundled pronunciation MCP
+// plugin is discoverable and exposes the expected stdio MCP server contract.
+func TestBundledPronunciationMCPPluginManifestDiscovers(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	pluginsRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "plugins"))
+	cfg := NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = pluginsRoot
+	pm := NewPluginManagerWithConfig(cfg)
+	_, failures := pm.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+
+	registered, err := pm.Get("pronunciation-mcp@bundled")
+	if err != nil {
+		t.Fatalf("pronunciation-mcp@bundled was not discovered: %v", err)
+	}
+	plugin, ok := registered.(*RegisteredPlugin)
+	if !ok {
+		t.Fatalf("discovered plugin type = %T, want *RegisteredPlugin", registered)
+	}
+	if plugin.Active {
+		t.Fatal("pronunciation-mcp should be disabled by default until explicitly enabled/configured")
+	}
+	if plugin.Metadata.Name != "Pronunciation MCP" {
+		t.Fatalf("display name = %q", plugin.Metadata.Name)
+	}
+	server, ok := plugin.McpServers["pronunciation"]
+	if !ok {
+		t.Fatalf("pronunciation MCP server missing: %+v", plugin.McpServers)
+	}
+	if server.Transport != "stdio" || server.Command != "./bin/pronunciation-mcp" || server.StdioFraming != "line" {
+		t.Fatalf("unexpected pronunciation server contract: %+v", server)
+	}
+	if got := server.Env["PRONUNCIATION_MODEL_URL"].Value; got != DefaultPronunciationModelURLForTest {
+		t.Fatalf("PRONUNCIATION_MODEL_URL = %q", got)
+	}
+	if token := server.Env["HF_API_TOKEN"]; !token.Secret || token.Required {
+		t.Fatalf("HF_API_TOKEN env spec = %+v, want optional secret", token)
+	}
+	if len(server.SmokeTests) == 0 || server.SmokeTests[0].Tool != "pronunciation_status" {
+		t.Fatalf("unexpected smoke tests: %+v", server.SmokeTests)
+	}
+	if len(server.Tools) != 2 || server.Tools[0].Name != "pronunciation_status" || server.Tools[1].Name != "pronunciation_check" {
+		t.Fatalf("unexpected declared tools: %+v", server.Tools)
+	}
+}
+
+const DefaultPronunciationModelURLForTest = "http://127.0.0.1:18765/transcribe"
 
 // TestPluginRegistry_AddAndGet verifies the behavior covered by plugin registry add and get.
 func TestPluginRegistry_AddAndGet(t *testing.T) {

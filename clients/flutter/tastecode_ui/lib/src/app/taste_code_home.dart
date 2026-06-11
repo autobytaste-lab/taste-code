@@ -8,12 +8,14 @@ class TasteCodeHome extends StatefulWidget {
     this.deepLinkBridge,
     required this.darkPanelsMode,
     required this.onTogglePaletteMode,
+    this.onSignOut,
   });
 
   final TasteCodeApi api;
   final TasteCodeDeepLinkBridge? deepLinkBridge;
   final bool darkPanelsMode;
   final VoidCallback onTogglePaletteMode;
+  final VoidCallback? onSignOut;
 
   @override
   State<TasteCodeHome> createState() => _TasteCodeHomeState();

@@ -25,6 +25,11 @@ func writeAgentManifestForTeamTest(t *testing.T, agentID, status string, errMsg 
 
 func writeAgentManifestForTeamTestWithDerivedState(t *testing.T, agentID, status, derivedState string, errMsg *string) {
 	t.Helper()
+	writeAgentManifestForTeamTestWithMutator(t, agentID, status, derivedState, errMsg, nil)
+}
+
+func writeAgentManifestForTeamTestWithMutator(t *testing.T, agentID, status, derivedState string, errMsg *string, mutate func(*tools.AgentOutput)) {
+	t.Helper()
 	path, err := tools.AgentManifestPath(agentID)
 	if err != nil {
 		t.Fatal(err)
@@ -40,6 +45,9 @@ func writeAgentManifestForTeamTestWithDerivedState(t *testing.T, agentID, status
 		LaneEvents:      []tools.LaneEvent{{Name: "test_activity", At: time.Now().UTC().Format(time.RFC3339), Detail: &activity}},
 		DerivedState:    derivedState,
 		Error:           errMsg,
+	}
+	if mutate != nil {
+		mutate(&manifest)
 	}
 	data, err := json.Marshal(manifest)
 	if err != nil {
@@ -66,7 +74,9 @@ func writeTeamProviderSettings(t *testing.T, workspaceDir, provider string) {
 // resetTeamCreateTestRegistries implements the reset team create test registries operation.
 func resetTeamCreateTestRegistries(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(home, ".tastecode"))
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
 }
@@ -422,9 +432,25 @@ func TestTeamCleanupDeletesAgentFilesWhenRequested(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTeamRegistry = NewTeamRegistry()
 	agentID := "agent-cleanup"
-	writeAgentManifestForTeamTest(t, agentID, "completed", nil)
 	manifestPath, err := tools.AgentManifestPath(agentID)
 	if err != nil {
+		t.Fatal(err)
+	}
+	badgerPath := filepath.Join(filepath.Dir(manifestPath), "agent-cleanup-lane", "badger-kv")
+	sharedBadgerPath := filepath.Join(filepath.Dir(manifestPath), "shared-badger")
+	writeAgentManifestForTeamTestWithMutator(t, agentID, "completed", "completed", nil, func(manifest *tools.AgentOutput) {
+		manifest.BadgerPath = badgerPath
+	})
+	if err := os.MkdirAll(badgerPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badgerPath, "LOCK"), []byte("cleanup me"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sharedBadgerPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sharedBadgerPath, "LOCK"), []byte("keep me"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	paths := []string{
@@ -432,8 +458,9 @@ func TestTeamCleanupDeletesAgentFilesWhenRequested(t *testing.T) {
 		manifestPath + ".md",
 		filepath.Join(filepath.Dir(manifestPath), agentID+".session.jsonl"),
 		filepath.Join(filepath.Dir(manifestPath), agentID+".conversation.json"),
+		badgerPath,
 	}
-	for _, path := range paths[1:] {
+	for _, path := range paths[1:4] {
 		if err := os.WriteFile(path, []byte("cleanup me"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -454,6 +481,12 @@ func TestTeamCleanupDeletesAgentFilesWhenRequested(t *testing.T) {
 	}
 	if _, ok := defaultTeamRegistry.Get(team.TeamID); !ok {
 		t.Fatalf("team_cleanup should not delete the team record")
+	}
+	if cleanableAgentBadgerPath(&tools.AgentOutput{BadgerPath: sharedBadgerPath}) != "" {
+		t.Fatalf("shared badger path should not be considered owned by an agent")
+	}
+	if _, err := os.Stat(sharedBadgerPath); err != nil {
+		t.Fatalf("shared badger path should remain, stat err=%v", err)
 	}
 }
 
@@ -892,6 +925,8 @@ func TestTeamCreateBlankLaneInheritsChatComposerDefaultProvider(t *testing.T) {
 // team create blank lane inherits workspace default provider.
 func TestTeamCreateBlankLaneInheritsWorkspaceDefaultProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE", "")
 	workspaceDir := t.TempDir()
 	writeTeamProviderSettings(t, workspaceDir, "openai")
 	seen := make(chan tools.AgentOutput, 1)
@@ -1098,6 +1133,8 @@ func TestTeamCreateExplicitLaneProviderWinsOverWorkspaceDefault(t *testing.T) {
 // covered by team create without workspace default provider keeps blank provider.
 func TestTeamCreateWithoutWorkspaceDefaultProviderKeepsBlankProvider(t *testing.T) {
 	resetTeamCreateTestRegistries(t)
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE", "")
 	workspaceDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(workspaceDir, ".tastecode"), 0o755); err != nil {
 		t.Fatal(err)

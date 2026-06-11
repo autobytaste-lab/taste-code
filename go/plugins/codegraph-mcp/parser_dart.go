@@ -16,24 +16,24 @@ func (dartParser) CanParse(file FileCandidate) bool { return file.Language == "d
 
 var (
 	// Dart import patterns
-	dartImportRE       = regexp.MustCompile(`^import\s+['"](.+)['"]`)
-	dartShowHideRE     = regexp.MustCompile(`(?:show|hide)\s+([\w,]+)`)
+	dartImportRE   = regexp.MustCompile(`^import\s+['"](.+)['"]`)
+	dartShowHideRE = regexp.MustCompile(`(?:show|hide)\s+([\w,]+)`)
 	// Dart class/enum/mixin/pattern matching
-	dartClassRE        = regexp.MustCompile(`^(?:abstract\s+)?class\s+(\w+)`)
-	dartEnumRE         = regexp.MustCompile(`^enum\s+(\w+)`)
-	dartMixinRE        = regexp.MustCompile(`^mixin\s+(\w+)`)
-	dartExtensionRE    = regexp.MustCompile(`^extension\s+(\w+)(?:\s+on\s+\w+)?\s*{?\s*$`)
+	dartClassRE     = regexp.MustCompile(`^(?:abstract\s+)?class\s+(\w+)`)
+	dartEnumRE      = regexp.MustCompile(`^enum\s+(\w+)`)
+	dartMixinRE     = regexp.MustCompile(`^mixin\s+(\w+)`)
+	dartExtensionRE = regexp.MustCompile(`^extension\s+(\w+)(?:\s+on\s+\w+)?\s*{?\s*$`)
 	// Dart function/method patterns (handles async, static, etc.)
-	dartFuncRE         = regexp.MustCompile(`^(?:(?:static|final|const|late|@[\w.]+)\s+)*([a-zA-Z_][\w<>,\s]*?)\s+(\w+)\s*\(([^)]*)\)(?:\s*=>)?(?:\s*\{)?` )
-	dartMethodRE       = regexp.MustCompile(`^(?:(?:static|final|const|late|@[\w.]+)\s+)*([a-zA-Z_][\w<>,\s]*?)\s+(\w+)\s*\(([^)]*)\)(?:\s*=>)?` )
+	dartFuncRE   = regexp.MustCompile(`^(?:(?:static|final|const|late|@[\w.]+)\s+)*([a-zA-Z_][\w<>,\s]*?)\s+(\w+)\s*\(([^)]*)\)(?:\s*=>)?(?:\s*\{)?`)
+	dartMethodRE = regexp.MustCompile(`^(?:(?:static|final|const|late|@[\w.]+)\s+)*([a-zA-Z_][\w<>,\s]*?)\s+(\w+)\s*\(([^)]*)\)(?:\s*=>)?`)
 	// Dart field patterns
-	dartFieldRE        = regexp.MustCompile(`^(?:(?:static|final|const|late|required|@[\w.]+)\s+)*([a-zA-Z_][\w<>,\s]*?)\s+(\w+)\s*[;=]`)
+	dartFieldRE = regexp.MustCompile(`^(?:(?:static|final|const|late|required|@[\w.]+)\s+)*([a-zA-Z_][\w<>,\s]*?)\s+(\w+)\s*[;=]`)
 	// Dart implements/extends/mixins/implements patterns
-	dartImplementsRE   = regexp.MustCompile(`(?:implements|with|extends|on)\s+([\w,\s]+)`)
+	dartImplementsRE = regexp.MustCompile(`(?:implements|with|extends|on)\s+([\w,\s]+)`)
 	// Dart constructor pattern
-	dartCtorRE         = regexp.MustCompile(`^(\w+)\.\s*(\w+)\s*\(([^)]*)\)`)
+	dartCtorRE = regexp.MustCompile(`^(\w+)\.\s*(\w+)\s*\(([^)]*)\)`)
 	// Dart annotation pattern
-	dartAnnotationRE   = regexp.MustCompile(`@(\w+)`)
+	dartAnnotationRE = regexp.MustCompile(`@(\w+)`)
 )
 
 func (dartParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate) (ParsedFile, error) {
@@ -69,8 +69,18 @@ func (dartParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 
 		// Calculate indentation level (assuming 2 or 4 space indent)
 		currentIndent := len(line) - len(strings.TrimLeft(line, " \t"))
-		if currentIndent > 0 && currentIndent < 16 {
-			indentLevel = currentIndent / 2 // Normalize to logical indent levels
+		indentLevel = currentIndent / 2 // Normalize to logical indent levels
+
+		// A top-level closing brace ends the current Dart declaration scope. Clear
+		// the lightweight context before processing the following top-level symbol so
+		// declarations like `void main()` are not attached to the preceding extension
+		// or class.
+		if currentIndent == 0 && strings.HasPrefix(stripped, "}") {
+			currentClass = ""
+			currentEnum = ""
+			currentMixin = ""
+			currentExtension = ""
+			continue
 		}
 
 		// Check for imports

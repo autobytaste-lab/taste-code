@@ -573,6 +573,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onShowProviderAndModelChanged,
     this.embedded = false,
     this.initialSection = _SettingsDialogSection.all,
+    this.onSignOut,
   });
 
   final RuntimeSettings? settings;
@@ -595,6 +596,7 @@ class _SettingsDialog extends StatefulWidget {
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final bool embedded;
   final _SettingsDialogSection initialSection;
+  final VoidCallback? onSignOut;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -1801,6 +1803,50 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
+        if (widget.onSignOut != null) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: context.tcPalette.elevatedPanel,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: context.tcPalette.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.account_circle_outlined,
+                        color: context.tcPalette.text, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Account',
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: widget.onSignOut,
+                    icon: const Icon(Icons.logout, size: 18),
+                    label: const Text('Sign out'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: tcRed,
+                      side: BorderSide(color: tcRed.withValues(alpha: 0.5)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         _SettingsControlCard(
           icon: Icons.folder_open_outlined,
           title: 'Settings scope',

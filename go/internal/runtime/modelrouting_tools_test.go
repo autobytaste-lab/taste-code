@@ -111,6 +111,7 @@ func TestAgentToolRoutesWhenInputContainsMainAgentDefaults(t *testing.T) {
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest
@@ -187,6 +188,7 @@ func TestTeamCreateRoutesWhenParentDefaultsMatchMainAgentDefaults(t *testing.T) 
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest
@@ -283,6 +285,7 @@ func TestAgentToolUsesAgentBrainsFallbackWhenNoRouteMatches(t *testing.T) {
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest
@@ -448,6 +451,7 @@ func TestTeamCreateUsesConfiguredDefaultModelWhenRoutingDisabled(t *testing.T) {
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest

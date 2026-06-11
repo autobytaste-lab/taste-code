@@ -1,0 +1,97 @@
+{
+  "manifestVersion": 2,
+  "name": "pronunciation-mcp",
+  "displayName": "Pronunciation MCP",
+  "version": "0.1.0",
+  "description": "Plugin-owned Go stdio MCP server for pronunciation checking from recorded audio using a bundled local FastAPI wav2vec2 pronunciation-correction model server.",
+  "homepage": "https://huggingface.co/moxeeeem/wav2vec2-finetuned-pronunciation-correction",
+  "repository": "https://huggingface.co/moxeeeem/wav2vec2-finetuned-pronunciation-correction",
+  "permissions": [
+    "read",
+    "execute"
+  ],
+  "defaultEnabled": false,
+  "mcpServers": {
+    "pronunciation": {
+      "transport": "stdio",
+      "command": "./bin/pronunciation-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "env": {
+        "HF_API_TOKEN": {
+          "secret": true,
+          "required": false,
+          "scope": "user",
+          "prompt": "Optional Hugging Face API token for hosted model inference. Required when the model/API endpoint needs authentication."
+        },
+        "PRONUNCIATION_MODEL_URL": {
+          "secret": false,
+          "required": false,
+          "value": "http://127.0.0.1:18765/transcribe",
+          "prompt": "Local FastAPI transcription endpoint. Run scripts/setup_local_api.sh once, then scripts/run_local_api.sh. Override for hosted Hugging Face or another compatible endpoint."
+        },
+        "PRONUNCIATION_MODEL_ID": {
+          "secret": false,
+          "required": false,
+          "value": "moxeeeem/wav2vec2-finetuned-pronunciation-correction",
+          "prompt": "Hugging Face model id downloaded by the bundled FastAPI setup script."
+        },
+        "PRONUNCIATION_MODEL_DIR": {
+          "secret": false,
+          "required": false,
+          "value": "",
+          "prompt": "Optional local model directory. Defaults to models/wav2vec2-finetuned-pronunciation-correction inside the plugin root."
+        },
+        "PRONUNCIATION_MAX_AUDIO_BYTES": {
+          "secret": false,
+          "required": false,
+          "value": "10485760",
+          "prompt": "Maximum audio payload size accepted from audio_path or audio_base64."
+        },
+        "PRONUNCIATION_HTTP_TIMEOUT_SECONDS": {
+          "secret": false,
+          "required": false,
+          "value": "60",
+          "prompt": "Timeout for local FastAPI/model inference requests."
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "status",
+          "tool": "pronunciation_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "status",
+        "analysis"
+      ],
+      "toolsets": [
+        {
+          "name": "status",
+          "description": "Inspect model endpoint configuration and credential presence without exposing secrets.",
+          "default": true
+        },
+        {
+          "name": "analysis",
+          "description": "Analyze recorded pronunciation audio and compare it with expected text when provided.",
+          "default": true
+        }
+      ],
+      "tools": [
+        {
+          "name": "pronunciation_status",
+          "description": "Inspect pronunciation MCP configuration, local FastAPI endpoint, and credential presence without exposing token values."
+        },
+        {
+          "name": "pronunciation_check",
+          "description": "Analyze recorded pronunciation audio with the wav2vec2 pronunciation-correction model and compare it with expected text."
+        }
+      ]
+    }
+  }
+}

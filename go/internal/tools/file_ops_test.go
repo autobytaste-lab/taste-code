@@ -531,10 +531,8 @@ func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
 
 	var content strings.Builder
 	content.WriteString("package main\n\n")
-	for i := 0; i < 70; i++ {
-		fmt.Fprintf(&content, "func target%03d() string {\n", i)
-		fmt.Fprintf(&content, "\treturn \"target-%03d\"\n", i)
-		content.WriteString("}\n\n")
+	for i := 0; i < 300; i++ {
+		fmt.Fprintf(&content, "func target%03d() string { return \"x\" }\n", i)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
@@ -555,10 +553,10 @@ func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
 	if out.AppliedLimit != nil {
 		t.Fatalf("applied limit = %v, want nil for default implementation mode", out.AppliedLimit)
 	}
-	if out.NumLines == nil || *out.NumLines <= 250 {
-		t.Fatalf("num lines = %v, want full result above default 250-line cap", out.NumLines)
+	if got := strings.Count(*out.Content, "func target"); got != 300 {
+		t.Fatalf("implementation count = %d, want all 300 matches above default 250-result cap", got)
 	}
-	if !strings.Contains(*out.Content, "func target069() string") {
+	if !strings.Contains(*out.Content, "func target299() string") {
 		t.Fatalf("full implementation output omitted final function")
 	}
 }

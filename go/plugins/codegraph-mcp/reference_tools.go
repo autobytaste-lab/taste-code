@@ -146,7 +146,15 @@ func (q *QueryCoordinator) Files(repos []string, pattern string, limit int) (Fil
 		if err != nil {
 			continue
 		}
-		rows, err := shard.db.Query(`SELECT path, language, hash, size, is_test FROM files ORDER BY path LIMIT ?`, limit)
+		query := `SELECT path, language, hash, size, is_test FROM files`
+		args := []any{}
+		if pattern != "" {
+			query += ` WHERE lower(path) LIKE ? OR lower(language) = ?`
+			args = append(args, "%"+pattern+"%", pattern)
+		}
+		query += ` ORDER BY path LIMIT ?`
+		args = append(args, limit)
+		rows, err := shard.db.Query(query, args...)
 		if err != nil {
 			_ = shard.Close()
 			continue
@@ -157,9 +165,7 @@ func (q *QueryCoordinator) Files(repos []string, pattern string, limit int) (Fil
 			var isTest int
 			if err := rows.Scan(&f.Path, &f.Language, &f.Hash, &f.Size, &isTest); err == nil {
 				f.IsTest = isTest != 0
-				if pattern == "" || strings.Contains(strings.ToLower(f.Path), pattern) {
-					repoFiles.Files = append(repoFiles.Files, f)
-				}
+				repoFiles.Files = append(repoFiles.Files, f)
 			}
 		}
 		_ = rows.Close()

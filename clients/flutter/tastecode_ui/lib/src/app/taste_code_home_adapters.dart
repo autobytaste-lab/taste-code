@@ -290,6 +290,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         cwd: _workspacePath,
       ),
       onOpenWorkspaceFile: (path, app) => _openWorkspaceFile(path, app),
+      onSignOut: widget.onSignOut,
     );
   }
 

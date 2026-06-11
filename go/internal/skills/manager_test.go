@@ -77,6 +77,32 @@ func TestManagerListResolveAndLoadPluginSkill(t *testing.T) {
 	}
 }
 
+// TestManagerDiscoversBundledPronunciationPluginSkill verifies the real bundled
+// pronunciation plugin exposes a plugin-owned SKILL.md through skill discovery.
+func TestManagerDiscoversBundledPronunciationPluginSkill(t *testing.T) {
+	workspace := filepath.Clean(filepath.Join(repoRootFromTest(t), "workspace-placeholder"))
+	manager := NewManager(workspace)
+	info, err := manager.Resolve("pronunciation-mcp")
+	if err != nil {
+		t.Fatalf("resolve pronunciation-mcp plugin skill: %v", err)
+	}
+	if info.Name != "pronunciation-mcp" || info.Format != "plugin" || info.Origin != "plugin go/plugins" {
+		t.Fatalf("unexpected pronunciation plugin skill metadata: %#v", info)
+	}
+	if filepath.Base(info.Path) != "SKILL.md" || !strings.Contains(info.Path, filepath.Join("go", "plugins", "pronunciation-mcp")) {
+		t.Fatalf("unexpected pronunciation plugin skill path: %q", info.Path)
+	}
+}
+
+func repoRootFromTest(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Clean(filepath.Join(wd, "..", ".."))
+}
+
 // TestManagerInstallMarkdownAndRemoveProjectSkill verifies the behavior covered by manager
 // install markdown and remove project skill.
 func TestManagerInstallMarkdownAndRemoveProjectSkill(t *testing.T) {

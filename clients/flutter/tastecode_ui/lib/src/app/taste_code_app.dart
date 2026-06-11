@@ -179,34 +179,8 @@ class _AuthenticatedTasteCodeHomeState
       deepLinkBridge: widget.deepLinkBridge,
       darkPanelsMode: widget.darkPanelsMode,
       onTogglePaletteMode: widget.onTogglePaletteMode,
+      onSignOut: widget.controller.logout,
     );
-    final palette = context.tcPalette;
-    return Stack(
-      children: [
-        home,
-        Positioned(
-          top: 12,
-          right: 16,
-          child: Material(
-            color: Colors.transparent,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.surface.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: palette.line),
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: AuthAccountBar(controller: widget.controller),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
+    return home;
   }
 }

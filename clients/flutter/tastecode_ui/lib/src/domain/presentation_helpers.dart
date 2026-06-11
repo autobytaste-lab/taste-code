@@ -2001,7 +2001,7 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
     return 'error';
   }
   if (_bashOutputLooksCompletedDespiteLegacyTimeout(outputMap)) {
-    return 'success';
+    return '';
   }
   if (_bool(outputMap['interrupted'])) {
     final reason = _string(outputMap['returnCodeInterpretation'],
@@ -2014,13 +2014,13 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
       .trim();
   if (interpretation.startsWith('exit_code:')) {
     final code = interpretation.substring('exit_code:'.length).trim();
-    return code == '0' ? 'success' : 'exit $code';
+    return code == '0' ? '' : 'exit $code';
   }
   if (interpretation.isNotEmpty) {
     if (interpretation == 'ok' ||
         interpretation == 'done' ||
         interpretation == 'completed') {
-      return 'success';
+      return '';
     }
     return interpretation.replaceAll('_', ' ');
   }
@@ -2029,7 +2029,7 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
       _optionalInt(outputMap['returnCode']) ??
       _optionalInt(outputMap['return_code']);
   if (exitCode != null) {
-    return exitCode == 0 ? 'success' : 'exit $exitCode';
+    return exitCode == 0 ? '' : 'exit $exitCode';
   }
   if (simplifyToolName(tool.name) == 'terminal' &&
       _toolFailureEvidenceTextLooksLikeFailure(
@@ -2043,12 +2043,12 @@ String _toolStatusLabel(RuntimeTool tool, Map<String, dynamic> outputMap) {
   final status = _string(outputMap['status']).trim().toLowerCase();
   if (status.isNotEmpty) {
     if (status == 'ok' || status == 'done' || status == 'completed') {
-      return 'success';
+      return '';
     }
     return status;
   }
   if (tool.output.trim().isNotEmpty) {
-    return 'success';
+    return '';
   }
   return '';
 }

@@ -143,10 +143,15 @@ func (s *Shard) Replace(graph GraphData) error {
 		}
 	}
 	for _, node := range graph.Nodes {
-		if _, err := tx.Exec(`INSERT INTO nodes (kind, name, qualified_name, path, language, line_start, line_end, signature, parent_qualified_name, hash, is_test, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, node.Kind, node.Name, node.QualifiedName, node.Path, node.Language, node.LineStart, node.LineEnd, node.Signature, node.ParentQualified, node.Hash, boolInt(node.IsTest), node.Confidence); err != nil {
+		insertResult, err := tx.Exec(`INSERT INTO nodes (kind, name, qualified_name, path, language, line_start, line_end, signature, parent_qualified_name, hash, is_test, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, node.Kind, node.Name, node.QualifiedName, node.Path, node.Language, node.LineStart, node.LineEnd, node.Signature, node.ParentQualified, node.Hash, boolInt(node.IsTest), node.Confidence)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO nodes_fts (kind, name, qualified_name, path, language, signature) VALUES (?, ?, ?, ?, ?, ?)`, node.Kind, node.Name, node.QualifiedName, node.Path, node.Language, node.Signature); err != nil {
+		nodeID, err := insertResult.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO nodes_fts (rowid, kind, name, qualified_name, path, language, signature) VALUES (?, ?, ?, ?, ?, ?, ?)`, nodeID, node.Kind, node.Name, node.QualifiedName, node.Path, node.Language, node.Signature); err != nil {
 			return err
 		}
 	}
@@ -201,13 +206,16 @@ func (s *Shard) Search(query string, opts SearchOptions) ([]SearchHit, error) {
 
 	ftsQuery := normalizeFTSQuery(query)
 	hits := make([]SearchHit, 0, limit)
+	nodeWhere, nodeArgs := searchNodeFilters(opts)
+	nodeArgs = append([]any{ftsQuery, limit}, nodeArgs...)
 	nodeRows, err := s.db.Query(`
 SELECT kind, name, qualified_name, path, language, line_start, line_end, signature, score
 FROM nodes
 INNER JOIN (
 	SELECT rowid AS id, bm25(nodes_fts) AS score FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY score LIMIT ?
 ) fts ON nodes.id = fts.id
-ORDER BY score`, ftsQuery, limit)
+`+nodeWhere+`
+ORDER BY score`, nodeArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -223,8 +231,11 @@ ORDER BY score`, ftsQuery, limit)
 	if err := nodeRows.Err(); err != nil {
 		return nil, err
 	}
-	if len(hits) >= limit {
-		return hits[:limit], nil
+	if len(hits) >= limit || len(opts.Kinds) > 0 || len(opts.Languages) > 0 {
+		if len(hits) > limit {
+			return hits[:limit], nil
+		}
+		return hits, nil
 	}
 
 	docRows, err := s.db.Query(`
@@ -250,6 +261,43 @@ ORDER BY score`, ftsQuery, limit-len(hits))
 		return nil, err
 	}
 	return hits, nil
+}
+
+func searchNodeFilters(opts SearchOptions) (string, []any) {
+	var clauses []string
+	var args []any
+	if len(opts.Kinds) > 0 {
+		placeholders := make([]string, 0, len(opts.Kinds))
+		for _, kind := range opts.Kinds {
+			kind = strings.ToLower(strings.TrimSpace(kind))
+			if kind == "" {
+				continue
+			}
+			placeholders = append(placeholders, "?")
+			args = append(args, kind)
+		}
+		if len(placeholders) > 0 {
+			clauses = append(clauses, "lower(nodes.kind) IN ("+strings.Join(placeholders, ",")+")")
+		}
+	}
+	if len(opts.Languages) > 0 {
+		placeholders := make([]string, 0, len(opts.Languages))
+		for _, language := range opts.Languages {
+			language = strings.ToLower(strings.TrimSpace(language))
+			if language == "" {
+				continue
+			}
+			placeholders = append(placeholders, "?")
+			args = append(args, language)
+		}
+		if len(placeholders) > 0 {
+			clauses = append(clauses, "lower(nodes.language) IN ("+strings.Join(placeholders, ",")+")")
+		}
+	}
+	if len(clauses) == 0 {
+		return "", nil
+	}
+	return "WHERE " + strings.Join(clauses, " AND "), args
 }
 
 func (s *Shard) readSourceSnippet(path string, lineStart, lineEnd int) string {

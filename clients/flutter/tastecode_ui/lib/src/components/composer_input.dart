@@ -46,19 +46,14 @@ class _ComposerTextInput extends StatelessWidget {
           fontWeight: tcAppFontWeight,
         );
 
-    // Open WebUI-inspired container decoration: subtle transparency, rounded-3xl, state-based borders
+    // Open WebUI-inspired input: borderless rounded field with a
+    // translucent neutral fill inside the larger glass composer.
     BoxDecoration inputDecoration() {
       return BoxDecoration(
-        borderRadius: BorderRadius.circular(24), // rounded-3xl equivalent
-        border: Border.all(
-          color: palette.darkPanels
-              ? Colors.white.withValues(alpha: 0.04)
-              : Colors.black.withValues(alpha: 0.04),
-          width: 1,
-        ),
+        borderRadius: BorderRadius.circular(20),
         color: palette.darkPanels
-            ? const Color(0xFF6B7280).withValues(alpha: 0.05) // gray-500/5
-            : Colors.white.withValues(alpha: 0.05), // white/5
+            ? Colors.white.withValues(alpha: 0.035)
+            : Colors.black.withValues(alpha: 0.025),
       );
     }
 
@@ -116,6 +111,7 @@ class _ComposerTextInput extends StatelessWidget {
                   focusNode: focusNode,
                   minLines: mobileLayout ? 3 : 2,
                   maxLines: mobileLayout ? 10 : 8,
+                  cursorColor: palette.darkPanels ? Colors.white : Colors.black,
                   keyboardType: TextInputType.multiline,
                   textInputAction: mobileLayout
                       ? TextInputAction.send
@@ -142,8 +138,11 @@ class _ComposerTextInput extends StatelessWidget {
                     ),
                     border: InputBorder.none,
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
-                      vertical: mobileLayout ? 6 : 2,
+                    contentPadding: EdgeInsets.fromLTRB(
+                      12,
+                      mobileLayout ? 8 : 7,
+                      12,
+                      mobileLayout ? 8 : 7,
                     ),
                   ),
                   onSubmitted: (_) => onSubmit(),
@@ -186,10 +185,14 @@ class _MobileQuickActionScroller extends StatelessWidget {
               onTap: () => onInsertQuickPrompt(action.$2),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: _tcNeoKeyDecoration(
-                  palette: context.tcPalette,
-                  shape: BoxShape.rectangle,
-                  radius: 999,
+                decoration: BoxDecoration(
+                  color: context.tcPalette.darkPanels
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : Colors.black.withValues(alpha: 0.045),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: context.tcPalette.line.withValues(alpha: 0.42),
+                  ),
                 ),
                 child: Text(
                   action.$1,
@@ -460,22 +463,28 @@ class _MobileComposerSendButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
 
-    // Open WebUI-inspired circular send button: state-based colors
-    Color bgColor = hasText
+    // Open WebUI-inspired circular send button: neutral active fill,
+    // muted disabled fill, and inverse icon color. Busy still queues.
+    final canSend = hasText || busy;
+    final bgColor = canSend
         ? (palette.darkPanels ? Colors.white : Colors.black)
-        : (palette.darkPanels ? Colors.grey.shade700 : Colors.grey.shade300);
-    Color iconColor = hasText
+        : (palette.darkPanels
+            ? Colors.white.withValues(alpha: 0.12)
+            : Colors.black.withValues(alpha: 0.10));
+    final iconColor = canSend
         ? (palette.darkPanels ? Colors.black : Colors.white)
-        : (palette.darkPanels ? Colors.grey.shade900 : Colors.grey.shade600);
+        : (palette.darkPanels
+            ? Colors.white.withValues(alpha: 0.38)
+            : Colors.black.withValues(alpha: 0.32));
 
     return Tooltip(
       message: busy ? 'Queue message' : 'Send',
       child: InkWell(
-        onTap: hasText && !busy ? onSubmit : null,
+        onTap: canSend ? onSubmit : null,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 32,
-          height: 32,
+          width: 34,
+          height: 34,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: bgColor,

@@ -424,6 +424,12 @@ func TestExecuteAgent_Success(t *testing.T) {
 	if *output.SubagentType != "Explore" {
 		t.Errorf("subagent_type = %q, want Explore", *output.SubagentType)
 	}
+	if output.BadgerPath == "" {
+		t.Fatal("badger_path should be set on agent output")
+	}
+	if !strings.Contains(output.BadgerPath, filepath.Join(".tastecode", "agents")) || !strings.HasSuffix(output.BadgerPath, filepath.Join("badger-kv")) {
+		t.Fatalf("badger_path = %q, want per-agent path under .tastecode/agents", output.BadgerPath)
+	}
 
 	// Verify files were created.
 	if _, err := os.Stat(output.OutputFile); os.IsNotExist(err) {
@@ -439,6 +445,9 @@ func TestExecuteAgent_Success(t *testing.T) {
 	json.Unmarshal(data, &parsed)
 	if parsed.Status != "running" {
 		t.Errorf("persisted status = %q", parsed.Status)
+	}
+	if parsed.BadgerPath != output.BadgerPath {
+		t.Fatalf("persisted badger_path = %q, want %q", parsed.BadgerPath, output.BadgerPath)
 	}
 
 	// Verify in-memory store.
@@ -1281,4 +1290,38 @@ func TestAgentRunTimeoutCanBeDisabled(t *testing.T) {
 	if got := agentRunTimeout(); got != 0 {
 		t.Fatalf("agentRunTimeout with disabled env = %s, want 0", got)
 	}
+}
+
+func TestAgentBadgerPathIsPerAgentAndUnderWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	got := agentBadgerPath(workspace, "Build Lane", "agent-1234567890abcdef")
+	wantPrefix := filepath.Join(workspace, ".tastecode", "agents", "build-lane-")
+	if !strings.HasPrefix(got, wantPrefix) {
+		t.Fatalf("badger path = %q, want prefix %q", got, wantPrefix)
+	}
+	if !strings.HasSuffix(got, filepath.Join("badger-kv")) {
+		t.Fatalf("badger path = %q, want badger-kv suffix", got)
+	}
+	other := agentBadgerPath(workspace, "Build Lane", "agent-fedcba0987654321")
+	if got == other {
+		t.Fatalf("same lane name with different ids should get distinct badger paths: %q", got)
+	}
+}
+
+func TestExecuteAgentHonorsInputBadgerPath(t *testing.T) {
+	tmpDir := t.TempDir()
+	custom := filepath.Join(tmpDir, "custom", "badger-kv")
+	store := NewAgentStore(tmpDir)
+	output, err := store.ExecuteAgent(AgentInput{
+		Description: "custom badger path",
+		Prompt:      "run quickly",
+		BadgerPath:  custom,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+	if output.BadgerPath != custom {
+		t.Fatalf("badger_path = %q, want %q", output.BadgerPath, custom)
+	}
+	waitForAgentStoppedInTest(t, output)
 }

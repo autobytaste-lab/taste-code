@@ -60,7 +60,7 @@ func (i *Indexer) IndexRepo(idOrName string, force bool) (IndexResult, error) {
 			continue
 		}
 		graph.Files = append(graph.Files, FileRecord{Path: candidate.RelPath, Language: candidate.Language, Hash: parsed.Hash, Size: candidate.Size, IsTest: candidate.IsTest})
-		graph.Nodes = append(graph.Nodes, parsed.Nodes...)
+		graph.Nodes = append(graph.Nodes, ensureFileNode(candidate, parsed)...)
 		graph.Edges = append(graph.Edges, parsed.Edges...)
 		graph.Documents = append(graph.Documents, parsed.Documents...)
 		graph.Diagnostics = append(graph.Diagnostics, parsed.Diagnostics...)
@@ -104,4 +104,28 @@ func (i *Indexer) parseCandidate(ctx context.Context, repo RepoRecord, candidate
 		}
 	}
 	return ParsedFile{}, fmt.Errorf("unsupported_file: %s", candidate.RelPath)
+}
+
+func ensureFileNode(candidate FileCandidate, parsed ParsedFile) []Node {
+	fileQ := pathQualified("file", candidate.RelPath)
+	for _, node := range parsed.Nodes {
+		if node.Kind == "file" && node.QualifiedName == fileQ {
+			return parsed.Nodes
+		}
+	}
+	nodes := make([]Node, 0, len(parsed.Nodes)+1)
+	nodes = append(nodes, Node{
+		Kind:          "file",
+		Name:          baseName(candidate.RelPath),
+		QualifiedName: fileQ,
+		Path:          candidate.RelPath,
+		Language:      candidate.Language,
+		LineStart:     1,
+		LineEnd:       1,
+		Hash:          parsed.Hash,
+		IsTest:        candidate.IsTest,
+		Confidence:    1,
+	})
+	nodes = append(nodes, parsed.Nodes...)
+	return nodes
 }

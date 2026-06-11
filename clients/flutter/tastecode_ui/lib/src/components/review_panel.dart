@@ -81,6 +81,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRefreshWorkspaceFiles,
     required this.onOpenWorkspaceFile,
     this.performanceProbe,
+    this.onSignOut,
   });
 
   final RuntimeDiff? diff;
@@ -176,6 +177,7 @@ class _ReviewPanel extends StatelessWidget {
   final Future<FileEntry> Function() onRefreshWorkspaceFiles;
   final Future<void> Function(String path, String app) onOpenWorkspaceFile;
   final ChatPerformanceProbe? performanceProbe;
+  final VoidCallback? onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -760,6 +762,7 @@ class _ReviewPanel extends StatelessWidget {
                                                 onShowProviderAndModelChanged:
                                                     onShowProviderAndModelChanged,
                                                 embedded: true,
+                                                onSignOut: onSignOut,
                                               )
                                             : effectiveMode ==
                                                     ReviewPanelMode.tailscale
@@ -796,6 +799,7 @@ class _ReviewPanel extends StatelessWidget {
                                                     initialSection:
                                                         _SettingsDialogSection
                                                             .tailscale,
+                                                onSignOut: onSignOut,
                                                   )
                                                 : effectiveMode ==
                                                         ReviewPanelMode

@@ -7,7 +7,12 @@ class _ComposerQuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const actions = <(String, String)>[];
+    const actions = <(String, String)>[
+      ('/help', '/help'),
+      ('/status', '/status'),
+      ('/model', '/model '),
+      ('/review', '/review'),
+    ];
     return Align(
       alignment: Alignment.centerLeft,
       child: Wrap(
@@ -16,10 +21,19 @@ class _ComposerQuickActions extends StatelessWidget {
         children: [
           for (final action in actions)
             InkWell(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(999),
               onTap: () => onInsertQuickPrompt(action.$2),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: context.tcPalette.darkPanels
+                      ? Colors.white.withValues(alpha: 0.06)
+                      : Colors.black.withValues(alpha: 0.045),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: context.tcPalette.line.withValues(alpha: 0.42),
+                  ),
+                ),
                 child: Text(
                   action.$1,
                   style: TextStyle(

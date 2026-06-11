@@ -36,6 +36,7 @@ import 'data/runtime_pairing.dart';
 import 'data/sidebar_project.dart';
 import 'data/todo_models.dart';
 import 'data/turn_summary.dart';
+import 'data/web_audio_blob.dart';
 import 'design/responsive.dart';
 import 'design/theme.dart';
 import 'design/tokens.dart';

@@ -58,6 +58,9 @@ func cleanupAgentFiles(agent *tools.AgentOutput) []string {
 			filepath.Join(dir, agent.AgentID+".conversation.json"),
 		)
 	}
+	if badgerPath := cleanableAgentBadgerPath(agent); badgerPath != "" {
+		paths = append(paths, badgerPath)
+	}
 	warnings := []string{}
 	seen := map[string]struct{}{}
 	for _, path := range paths {
@@ -69,11 +72,45 @@ func cleanupAgentFiles(agent *tools.AgentOutput) []string {
 			continue
 		}
 		seen[path] = struct{}{}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := removeAgentCleanupPath(path); err != nil && !os.IsNotExist(err) {
 			warnings = append(warnings, fmt.Sprintf("remove agent file %s failed: %v", path, err))
 		}
 	}
 	return warnings
+}
+
+func removeAgentCleanupPath(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return os.RemoveAll(path)
+	}
+	return os.Remove(path)
+}
+
+// cleanableAgentBadgerPath returns the per-agent Badger directory only when it
+// appears to be owned by this agent. This avoids deleting a user-configured
+// shared Badger store while still allowing team cleanup to remove generated
+// .tastecode/agents/<agent>/badger-kv directories.
+func cleanableAgentBadgerPath(agent *tools.AgentOutput) string {
+	if agent == nil {
+		return ""
+	}
+	path := strings.TrimSpace(agent.BadgerPath)
+	if path == "" {
+		return ""
+	}
+	clean := filepath.Clean(path)
+	if filepath.Base(clean) != "badger-kv" {
+		return ""
+	}
+	parent := filepath.Dir(clean)
+	if filepath.Base(filepath.Dir(parent)) != "agents" {
+		return ""
+	}
+	return clean
 }
 
 // cleanupManagedAgentWorktree implements the cleanup managed agent worktree operation.

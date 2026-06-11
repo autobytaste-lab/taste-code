@@ -256,13 +256,15 @@ class _Composer extends StatelessWidget {
                   filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: palette.elevatedPanel.withValues(
-                        alpha: palette.darkPanels ? 0.90 : 0.92,
-                      ),
+                      color: (palette.darkPanels ? Colors.black : Colors.white)
+                          .withValues(alpha: palette.darkPanels ? 0.82 : 0.94),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(
-                        color:
-                            dropActive ? palette.selectedBorder : palette.line,
+                        color: dropActive
+                            ? palette.selectedBorder
+                            : palette.line.withValues(
+                                alpha: palette.darkPanels ? 0.72 : 0.78,
+                              ),
                         width: dropActive ? 1.5 : 1,
                       ),
                       boxShadow: [
@@ -270,13 +272,13 @@ class _Composer extends StatelessWidget {
                           color: palette.shadow.withValues(
                             alpha: palette.darkPanels ? 0.34 : 1,
                           ),
-                          blurRadius: palette.darkPanels ? 18 : 22,
-                          offset: const Offset(0, 10),
+                          blurRadius: palette.darkPanels ? 20 : 24,
+                          offset: const Offset(0, 12),
                         ),
                       ],
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 14, 11),
+                      padding: const EdgeInsets.fromLTRB(14, 11, 12, 10),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -468,12 +470,15 @@ class _Composer extends StatelessWidget {
               filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: palette.elevatedPanel.withValues(
-                    alpha: palette.darkPanels ? 0.90 : 0.92,
-                  ),
+                  color: (palette.darkPanels ? Colors.black : Colors.white)
+                      .withValues(alpha: palette.darkPanels ? 0.82 : 0.94),
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(
-                    color: dropActive ? palette.selectedBorder : palette.line,
+                    color: dropActive
+                        ? palette.selectedBorder
+                        : palette.line.withValues(
+                            alpha: palette.darkPanels ? 0.72 : 0.78,
+                          ),
                     width: dropActive ? 1.5 : 1,
                   ),
                   boxShadow: [
@@ -481,8 +486,8 @@ class _Composer extends StatelessWidget {
                       color: palette.shadow.withValues(
                         alpha: palette.darkPanels ? 0.34 : 1,
                       ),
-                      blurRadius: palette.darkPanels ? 16 : 20,
-                      offset: const Offset(0, 8),
+                      blurRadius: palette.darkPanels ? 18 : 22,
+                      offset: const Offset(0, 10),
                     ),
                   ],
                 ),
@@ -543,7 +548,12 @@ class _Composer extends StatelessWidget {
                               onInsertQuickPrompt: onInsertQuickPrompt,
                             ),
                           ),
-                          const SizedBox(width: 6),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
                           _WorkflowModeMenu(
                             value: uiMode,
                             onSelected: onSelectUIMode,
@@ -561,12 +571,7 @@ class _Composer extends StatelessWidget {
                             onSelected: onSelectTurnEconomyMode,
                             compact: true,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
+                          const SizedBox(width: 6),
                           _MobileAttachSkillMenu(
                             busy: busy,
                             attachments: attachments,

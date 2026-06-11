@@ -135,17 +135,19 @@ class _ComposerFooter extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: voiceTranscribing ? null : onPickVoiceAudio,
         child: Container(
-          width: 26,
-          height: 26,
+          width: 30,
+          height: 30,
           decoration: BoxDecoration(
             color: voiceRecording || voiceTranscribing
                 ? context.tcPalette.selectedFill
-                : Colors.transparent,
+                : (context.tcPalette.darkPanels
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.black.withValues(alpha: 0.045)),
             shape: BoxShape.circle,
             border: Border.all(
               color: voiceRecording || voiceTranscribing
                   ? context.tcPalette.selectedBorder
-                  : context.tcPalette.line,
+                  : context.tcPalette.line.withValues(alpha: 0.46),
             ),
           ),
           child: Icon(
@@ -157,7 +159,7 @@ class _ComposerFooter extends StatelessWidget {
             color: voiceRecording || voiceTranscribing
                 ? context.tcPalette.text
                 : context.tcPalette.muted,
-            size: 15,
+            size: 16,
           ),
         ),
       ),
@@ -202,22 +204,33 @@ class _ComposerFooter extends StatelessWidget {
   }
 
   Widget _sendButton(BuildContext context) {
+    final palette = context.tcPalette;
+    final background = palette.darkPanels ? Colors.white : Colors.black;
+    final foreground = palette.darkPanels ? Colors.black : Colors.white;
     return Tooltip(
       message: busy ? 'Queue message' : 'Send',
       child: InkWell(
         onTap: onSubmit,
         borderRadius: BorderRadius.circular(999),
         child: Container(
-          width: 32,
-          height: 32,
+          width: 34,
+          height: 34,
           decoration: BoxDecoration(
-            color: context.tcPalette.neutralActive,
+            color: background,
             shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: background.withValues(
+                    alpha: palette.darkPanels ? 0.14 : 0.20),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Icon(
             busy ? Icons.playlist_add : Icons.arrow_upward,
             size: 18,
-            color: context.tcPalette.inverseText,
+            color: foreground,
           ),
         ),
       ),
@@ -316,8 +329,8 @@ class _ComposerFooterGroup extends StatelessWidget {
     return Wrap(
       alignment: alignment,
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 6,
-      runSpacing: 5,
+      spacing: 7,
+      runSpacing: 6,
       children: children,
     );
   }

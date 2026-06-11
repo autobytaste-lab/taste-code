@@ -322,15 +322,6 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
   }
 
   Future<void> _startVoiceRecording() async {
-    if (kIsWeb) {
-      _setHomeState(() {
-        _status = 'voice recording unavailable';
-        _messages.add(ChatMessage.assistant(
-          'Live microphone recording is not available in the web UI yet. Run the desktop app to use voice input.',
-        ));
-      });
-      return;
-    }
     try {
       final allowed = await _voiceRecorder.hasPermission();
       if (!allowed) {
@@ -345,18 +336,32 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         });
         return;
       }
-      final root = await _ensureUploadRoot();
-      final path =
-          '${root.path}/tastecode_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
-      await _voiceRecorder.start(
-        const RecordConfig(
-          encoder: AudioEncoder.aacLc,
-          bitRate: 128000,
-          sampleRate: 16000,
-          numChannels: 1,
-        ),
-        path: path,
-      );
+      if (kIsWeb) {
+        await _voiceRecorder.start(
+          const RecordConfig(
+            encoder: AudioEncoder.opus,
+            bitRate: 128000,
+            sampleRate: 16000,
+            numChannels: 1,
+            echoCancel: true,
+            noiseSuppress: true,
+          ),
+          path: 'tastecode_voice.webm',
+        );
+      } else {
+        final root = await _ensureUploadRoot();
+        final path =
+            '${root.path}/tastecode_voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
+        await _voiceRecorder.start(
+          const RecordConfig(
+            encoder: AudioEncoder.aacLc,
+            bitRate: 128000,
+            sampleRate: 16000,
+            numChannels: 1,
+          ),
+          path: path,
+        );
+      }
       if (!mounted) {
         return;
       }
@@ -399,31 +404,26 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _status = 'transcribing voice';
       });
-      final file = XFile(path);
+      final file = kIsWeb
+          ? XFile.fromData(
+              await readWebAudioBlobUrl(path),
+              mimeType: 'audio/webm',
+              name:
+                  'tastecode_voice_${DateTime.now().microsecondsSinceEpoch}.webm',
+            )
+          : XFile(path);
+      if (kIsWeb) {
+        revokeWebAudioBlobUrl(path);
+      }
       final transcription = await _api.transcribeVoiceFile(file);
       if (!mounted) {
         return;
       }
-      final transcript = transcription.text.trim();
-      _setHomeState(() {
-        _voiceTranscribing = false;
-        if (transcript.isEmpty) {
-          _status = 'no speech detected';
-          _messages.add(ChatMessage.assistant(
-            'No speech was detected in the microphone recording.',
-          ));
-          return;
-        }
-        final existing = _inputController.text.trim();
-        _inputController.text =
-            existing.isEmpty ? transcript : '$existing\n$transcript';
-        _inputController.selection = TextSelection.collapsed(
-          offset: _inputController.text.length,
-        );
-        _status = 'voice transcribed';
-      });
-      _focusNode.requestFocus();
+      _applyVoiceTranscript(transcription.text.trim());
     } catch (error) {
+      if (kIsWeb && path != null && path.trim().isNotEmpty) {
+        revokeWebAudioBlobUrl(path);
+      }
       if (!mounted) {
         return;
       }
@@ -436,6 +436,27 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         ));
       });
     }
+  }
+
+  void _applyVoiceTranscript(String transcript) {
+    _setHomeState(() {
+      _voiceTranscribing = false;
+      if (transcript.isEmpty) {
+        _status = 'no speech detected';
+        _messages.add(ChatMessage.assistant(
+          'No speech was detected in the microphone recording.',
+        ));
+        return;
+      }
+      final existing = _inputController.text.trim();
+      _inputController.text =
+          existing.isEmpty ? transcript : '$existing\n$transcript';
+      _inputController.selection = TextSelection.collapsed(
+        offset: _inputController.text.length,
+      );
+      _status = 'voice transcribed';
+    });
+    _focusNode.requestFocus();
   }
 
   Future<void> _addAttachmentFiles(Iterable<XFile> files) async {

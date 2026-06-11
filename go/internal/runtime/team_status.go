@@ -43,6 +43,7 @@ type teamAgentSnapshot struct {
 	FallbackAttempts  []tools.AgentFallbackAttempt `json:"fallback_attempts,omitempty"`
 	WorkspaceDir      string                       `json:"workspace_dir,omitempty"`
 	TeamWorkspaceRoot string                       `json:"team_workspace_root,omitempty"`
+	BadgerPath        string                       `json:"badger_path,omitempty"`
 	WorkspaceMode     string                       `json:"workspace_mode,omitempty"`
 	WorkspaceRepo     string                       `json:"workspace_repo,omitempty"`
 	WorkspaceBranch   string                       `json:"workspace_branch,omitempty"`
@@ -265,6 +266,7 @@ func buildTeamStatusSnapshotWithOptions(team Team, opts teamStatusSnapshotOption
 			FallbackAttempts:  append([]tools.AgentFallbackAttempt(nil), agent.FallbackAttempts...),
 			WorkspaceDir:      agent.WorkspaceDir,
 			TeamWorkspaceRoot: agent.TeamWorkspaceRoot,
+			BadgerPath:        agent.BadgerPath,
 			WorkspaceMode:     agent.WorkspaceMode,
 			WorkspaceRepo:     agent.WorkspaceRepo,
 			WorkspaceBranch:   agent.WorkspaceBranch,

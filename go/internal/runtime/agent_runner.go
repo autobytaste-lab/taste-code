@@ -16,6 +16,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
@@ -57,11 +59,13 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	if err != nil {
 		return failRuntimeBackedAgent(workspaceDir, job, fmt.Errorf("load config: %w", err))
 	}
+	applyAgentBadgerPersistencePath(cfg, job.Manifest)
 	attempts := agentRunAttempts(cfg, job.Manifest)
 	logger.Default().Debug("runtime agent starting",
 		"agent_id", job.Manifest.AgentID,
 		"name", job.Manifest.Name,
 		"workspace_dir", workspaceDir,
+		"badger_path", job.Manifest.BadgerPath,
 		"attempt_count", len(attempts),
 		"responsibility", stringPtrTrim(job.Manifest.Responsibility),
 		"privacy", stringPtrTrim(job.Manifest.Privacy),
@@ -99,7 +103,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 			return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 		}
 		tracker := &agentRunTracker{}
-		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
+		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker, cfg)
 		if err == nil {
 			logger.Default().Debug("runtime agent attempt completed", "agent_id", job.Manifest.AgentID, "attempt_index", idx, "model", attempt.Model, "provider", attempt.Provider)
 			return nil
@@ -121,6 +125,61 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 }
 
+// applyAgentBadgerPersistencePath routes Badger-backed session persistence for a
+// team-agent lane to the per-agent directory recorded in its manifest. This
+// preserves the user's selected backend while ensuring parallel lanes do not
+// contend for the same Badger file lock.
+func applyAgentBadgerPersistencePath(cfg *config.RuntimeConfig, manifest tools.AgentOutput) {
+	if cfg == nil {
+		return
+	}
+	path := strings.TrimSpace(manifest.BadgerPath)
+	if path == "" {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(cfg.FeatureConfig.SessionPersistence.Backend), "badger") {
+		return
+	}
+	if !filepath.IsAbs(path) {
+		base := strings.TrimSpace(manifest.WorkspaceDir)
+		if base == "" {
+			base = strings.TrimSpace(manifest.TeamWorkspaceRoot)
+		}
+		if base == "" {
+			if cwd, err := os.Getwd(); err == nil {
+				base = cwd
+			}
+		}
+		path = filepath.Join(base, path)
+	}
+	cfg.FeatureConfig.SessionPersistence.BadgerPath = filepath.Clean(path)
+}
+
+// agentSessionRepositoryOption opens the configured session repository for a
+// runtime-backed agent when the user selected a backend-neutral persistence
+// backend. JSONL remains on the legacy per-agent session file path above.
+func agentSessionRepositoryOption(ctx context.Context, cfg *config.RuntimeConfig, workspaceDir string, sess *session.Session) (Option, func() error, error) {
+	if cfg == nil || sess == nil {
+		return nil, nil, nil
+	}
+	resolver := configured.NewResolver(cfg.FeatureConfig.SessionPersistence, workspaceDir)
+	backend := resolver.Backend()
+	if backend == persist.BackendJSONL {
+		return nil, resolver.Close, nil
+	}
+	repo, err := resolver.Repository(ctx, workspaceDir)
+	if err != nil {
+		_ = resolver.Close()
+		return nil, nil, err
+	}
+	handle := persist.SessionHandle{
+		ID:            sess.SessionID,
+		WorkspaceRoot: workspaceDir,
+		Backend:       backend,
+	}
+	return WithSessionRepository(repo, handle), resolver.Close, nil
+}
+
 // failRuntimeBackedAgent implements the fail runtime backed agent operation.
 func failRuntimeBackedAgent(workspaceDir string, job *tools.AgentJob, cause error) error {
 	writeAgentFailureConversationPreview(job, cause)
@@ -132,7 +191,7 @@ func failRuntimeBackedAgent(workspaceDir string, job *tools.AgentJob, cause erro
 }
 
 // runRuntimeBackedAgentWithClient implements the run runtime backed agent with client operation.
-func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
+func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker, cfg *config.RuntimeConfig) error {
 	updateAgentCurrentActivity(&job.Manifest, "starting runtime")
 	logger.Default().Debug("runtime agent client ready",
 		"agent_id", job.Manifest.AgentID,
@@ -178,6 +237,18 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		WithToolExecutor(trackingExecutor),
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
 		WithProjectContext(filteredContext.Context),
+	}
+	var sessionRepoCloser func() error
+	if repoOption, closer, err := agentSessionRepositoryOption(context.Background(), cfg, workspaceDir, agentSession); err != nil {
+		return fmt.Errorf("open agent session persistence: %w", err)
+	} else {
+		if repoOption != nil {
+			runtimeOptions = append(runtimeOptions, repoOption)
+		}
+		sessionRepoCloser = closer
+	}
+	if sessionRepoCloser != nil {
+		defer sessionRepoCloser()
 	}
 	if recorder := newAgentDoctorDiagnosticsRecorder(workspaceDir, job); recorder != nil {
 		runtimeOptions = append(runtimeOptions, WithToolErrorDiagnostics(recorder))

@@ -40,6 +40,7 @@ func (htmlParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 	fileQ := pathQualified("file", file.RelPath)
 
 	lines := splitLines(string(body))
+	result.Nodes = append(result.Nodes, Node{Kind: "file", Name: baseName(file.RelPath), QualifiedName: fileQ, Path: file.RelPath, Language: file.Language, LineStart: 1, LineEnd: len(lines), Confidence: 1})
 	currentClass := ""
 	classDepth := 0
 
@@ -49,28 +50,28 @@ func (htmlParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 		// Extract script src references
 		if m := htmlScriptSrcRE.FindStringSubmatch(line); len(m) == 2 {
 			result.Edges = append(result.Edges, Edge{
-				Kind:         "IMPORTS",
+				Kind:            "IMPORTS",
 				SourceQualified: fileQ,
 				TargetQualified: m[1],
-				Path:        file.RelPath,
-				Line:        lineNo,
-				Confidence:  0.9,
-				SourceParser: "html",
-				Evidence:    strings.TrimSpace(line),
+				Path:            file.RelPath,
+				Line:            lineNo,
+				Confidence:      0.9,
+				SourceParser:    "html",
+				Evidence:        strings.TrimSpace(line),
 			})
 		}
 
 		// Extract link href references (CSS, favicons, etc.)
 		if m := htmlLinkHrefRE.FindStringSubmatch(line); len(m) == 2 {
 			result.Edges = append(result.Edges, Edge{
-				Kind:         "IMPORTS",
+				Kind:            "IMPORTS",
 				SourceQualified: fileQ,
 				TargetQualified: m[1],
-				Path:        file.RelPath,
-				Line:        lineNo,
-				Confidence:  0.9,
-				SourceParser: "html",
-				Evidence:    strings.TrimSpace(line),
+				Path:            file.RelPath,
+				Line:            lineNo,
+				Confidence:      0.9,
+				SourceParser:    "html",
+				Evidence:        strings.TrimSpace(line),
 			})
 		}
 
@@ -81,15 +82,15 @@ func (htmlParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 			if attrName == "id" || attrName == "data-testid" {
 				qualified := qname(repo.Name, strings.TrimSuffix(file.RelPath, "."+file.Language), value)
 				result.Nodes = append(result.Nodes, Node{
-					Kind:          "component",
-					Name:          value,
-					QualifiedName: qualified,
-					Path:          file.RelPath,
-					Language:      file.Language,
-					LineStart:     lineNo,
-					LineEnd:       lineNo,
+					Kind:            "component",
+					Name:            value,
+					QualifiedName:   qualified,
+					Path:            file.RelPath,
+					Language:        file.Language,
+					LineStart:       lineNo,
+					LineEnd:         lineNo,
 					ParentQualified: fileQ,
-					Confidence:    0.7,
+					Confidence:      0.7,
 				})
 				result.Edges = append(result.Edges, Edge{
 					Kind:            "CONTAINS",
@@ -103,15 +104,15 @@ func (htmlParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 			} else if attrName == "name" {
 				qualified := qname(repo.Name, strings.TrimSuffix(file.RelPath, "."+file.Language), value)
 				result.Nodes = append(result.Nodes, Node{
-					Kind:          "element",
-					Name:          value,
-					QualifiedName: qualified,
-					Path:          file.RelPath,
-					Language:      file.Language,
-					LineStart:     lineNo,
-					LineEnd:       lineNo,
+					Kind:            "element",
+					Name:            value,
+					QualifiedName:   qualified,
+					Path:            file.RelPath,
+					Language:        file.Language,
+					LineStart:       lineNo,
+					LineEnd:         lineNo,
 					ParentQualified: fileQ,
-					Confidence:    0.6,
+					Confidence:      0.6,
 				})
 			}
 		}
@@ -123,15 +124,15 @@ func (htmlParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 				if class != "" && !strings.HasPrefix(class, ".") {
 					qualified := qname(repo.Name, strings.TrimSuffix(file.RelPath, "."+file.Language), class)
 					result.Nodes = append(result.Nodes, Node{
-						Kind:          "class",
-						Name:          class,
-						QualifiedName: qualified,
-						Path:          file.RelPath,
-						Language:      file.Language,
-						LineStart:     lineNo,
-						LineEnd:       lineNo,
+						Kind:            "class",
+						Name:            class,
+						QualifiedName:   qualified,
+						Path:            file.RelPath,
+						Language:        file.Language,
+						LineStart:       lineNo,
+						LineEnd:         lineNo,
 						ParentQualified: fileQ,
-						Confidence:    0.5,
+						Confidence:      0.5,
 					})
 				}
 			}
@@ -154,15 +155,15 @@ func (htmlParser) Parse(ctx context.Context, repo RepoRecord, file FileCandidate
 			if !skipTags[tagName] {
 				qualified := qname(repo.Name, strings.TrimSuffix(file.RelPath, "."+file.Language), tagName)
 				result.Nodes = append(result.Nodes, Node{
-					Kind:          "component",
-					Name:          tagName,
-					QualifiedName: qualified,
-					Path:          file.RelPath,
-					Language:      file.Language,
-					LineStart:     lineNo,
-					LineEnd:       lineNo,
+					Kind:            "component",
+					Name:            tagName,
+					QualifiedName:   qualified,
+					Path:            file.RelPath,
+					Language:        file.Language,
+					LineStart:       lineNo,
+					LineEnd:         lineNo,
 					ParentQualified: fileQ,
-					Confidence:    0.6,
+					Confidence:      0.6,
 				})
 				result.Edges = append(result.Edges, Edge{
 					Kind:            "CONTAINS",

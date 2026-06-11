@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -160,6 +161,7 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	job := &tools.AgentJob{
 		Manifest: tools.AgentOutput{
 			AgentID:      "agent-test",
+			BadgerPath:   filepath.Join(tmp, ".tastecode", "badger-agent-test"),
 			Model:        &model,
 			BaseURL:      &baseURL,
 			OutputFile:   outputFile,
@@ -387,6 +389,7 @@ func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 	job := &tools.AgentJob{
 		Manifest: tools.AgentOutput{
 			AgentID:              "agent-fallback",
+			BadgerPath:           filepath.Join(tmp, ".tastecode", "badger-agent-fallback"),
 			ModelEntryID:         &modelEntryID,
 			Model:                &model,
 			Provider:             &provider,
@@ -478,6 +481,7 @@ func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *test
 	job := &tools.AgentJob{
 		Manifest: tools.AgentOutput{
 			AgentID:              "agent-implicit-fallback",
+			BadgerPath:           filepath.Join(tmp, ".tastecode", "badger-agent-implicit-fallback"),
 			Model:                &model,
 			Provider:             &provider,
 			BaseURL:              &badBaseURL,
@@ -557,6 +561,7 @@ func TestRuntimeBackedAgentRunnerAsksForModelConfirmationWhenFallbacksExhausted(
 	job := &tools.AgentJob{
 		Manifest: tools.AgentOutput{
 			AgentID:              "agent-switch",
+			BadgerPath:           filepath.Join(tmp, ".tastecode", "badger-agent-switch"),
 			Model:                &model,
 			Provider:             &provider,
 			BaseURL:              &badBaseURL,
@@ -611,6 +616,7 @@ func TestRuntimeBackedAgentRunnerRecordsDoctorIssueOnFailure(t *testing.T) {
 	job := &tools.AgentJob{
 		Manifest: tools.AgentOutput{
 			AgentID:      "agent-doctor",
+			BadgerPath:   filepath.Join(tmp, ".tastecode", "badger-agent-doctor"),
 			Name:         "Doctor agent",
 			Description:  "reproduce provider failure",
 			Model:        &model,
@@ -727,5 +733,56 @@ func TestWriteAgentLiveConversationPreviewKeepsPlaceholder(t *testing.T) {
 	}
 	if lines[1].Role != "assistant" || !strings.Contains(lines[1].Text, "starting runtime") {
 		t.Fatalf("assistant placeholder missing, got %+v", lines[1])
+	}
+}
+
+func TestApplyAgentBadgerPersistencePathOnlyOverridesBadgerBackend(t *testing.T) {
+	workspace := t.TempDir()
+	manifest := tools.AgentOutput{
+		WorkspaceDir: workspace,
+		BadgerPath:   filepath.Join(".tastecode", "agents", "lane", "badger-kv"),
+	}
+	cfg := &config.RuntimeConfig{}
+	cfg.FeatureConfig.SessionPersistence.Backend = "badger"
+	cfg.FeatureConfig.SessionPersistence.BadgerPath = filepath.Join(workspace, ".tastecode", "shared-badger")
+
+	applyAgentBadgerPersistencePath(cfg, manifest)
+
+	want := filepath.Join(workspace, ".tastecode", "agents", "lane", "badger-kv")
+	if cfg.FeatureConfig.SessionPersistence.BadgerPath != want {
+		t.Fatalf("badger path = %q, want %q", cfg.FeatureConfig.SessionPersistence.BadgerPath, want)
+	}
+
+	cfg.FeatureConfig.SessionPersistence.Backend = "jsonl"
+	cfg.FeatureConfig.SessionPersistence.BadgerPath = "unchanged"
+	applyAgentBadgerPersistencePath(cfg, manifest)
+	if cfg.FeatureConfig.SessionPersistence.BadgerPath != "unchanged" {
+		t.Fatalf("non-badger backend should not be overridden, got %q", cfg.FeatureConfig.SessionPersistence.BadgerPath)
+	}
+}
+
+func TestAgentSessionRepositoryOptionUsesConfiguredBadgerPath(t *testing.T) {
+	workspace := t.TempDir()
+	badgerPath := filepath.Join(workspace, ".tastecode", "agents", "lane", "badger-kv")
+	cfg := &config.RuntimeConfig{}
+	cfg.FeatureConfig.SessionPersistence.Backend = "badger"
+	cfg.FeatureConfig.SessionPersistence.BadgerPath = badgerPath
+	sess := session.New()
+	sess.WithWorkspaceRoot(workspace)
+
+	opt, closer, err := agentSessionRepositoryOption(context.Background(), cfg, workspace, sess)
+	if err != nil {
+		t.Fatalf("agentSessionRepositoryOption error: %v", err)
+	}
+	if opt == nil {
+		t.Fatalf("expected repository option for badger backend")
+	}
+	if closer == nil {
+		t.Fatalf("expected closer for badger repository")
+	}
+	defer closer()
+
+	if _, err := os.Stat(badgerPath); err != nil {
+		t.Fatalf("expected badger repository at %s: %v", badgerPath, err)
 	}
 }

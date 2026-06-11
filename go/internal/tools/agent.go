@@ -54,6 +54,7 @@ type AgentInput struct {
 	IsolateWorkspace      *bool                  `json:"isolate_workspace,omitempty"`
 	WorkspaceDir          *string                `json:"workspace_dir,omitempty"`
 	TeamWorkspaceRoot     string                 `json:"team_workspace_root,omitempty"`
+	BadgerPath            string                 `json:"badger_path,omitempty"`
 	LaneEventPublisher    LaneEventPublisher     `json:"-"`
 }
 
@@ -90,6 +91,7 @@ type AgentOutput struct {
 	WorkspaceManaged      bool                   `json:"workspace_managed,omitempty"`
 	WorkspaceNote         *string                `json:"workspace_note,omitempty"`
 	TeamWorkspaceRoot     string                 `json:"team_workspace_root,omitempty"`
+	BadgerPath            string                 `json:"badger_path,omitempty"`
 	Status                string                 `json:"status"`
 	OutputFile            string                 `json:"outputFile"`
 	ManifestFile          string                 `json:"manifestFile"`
@@ -1380,6 +1382,10 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		agentName = slugifyAgentName(input.Description)
 	}
 
+	badgerPath := strings.TrimSpace(input.BadgerPath)
+	if badgerPath == "" {
+		badgerPath = agentBadgerPath(workspaceDir, agentName, agentID)
+	}
 	createdAt := iso8601Now()
 	sysPrompt, err := buildAgentSystemPrompt(workspaceDir, normalizedSubagentType)
 	if err != nil {
@@ -1434,6 +1440,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		WorkspaceManaged:      workspaceManaged,
 		WorkspaceNote:         workspaceNote,
 		TeamWorkspaceRoot:     strings.TrimSpace(input.TeamWorkspaceRoot),
+		BadgerPath:            badgerPath,
 		Status:                "running",
 		OutputFile:            outputFile,
 		ManifestFile:          manifestFile,
@@ -1522,6 +1529,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 		}()
 		agentLaneTrace(&job.Manifest, "runner_started", nil, map[string]interface{}{
 			"workspace_dir":       job.WorkspaceDir,
+			"badger_path":         job.Manifest.BadgerPath,
 			"allowed_tool_count":  len(job.AllowedTools),
 			"system_prompt_count": len(job.SystemPrompt),
 		})
@@ -1545,6 +1553,38 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 	}()
 
 	return &output, nil
+}
+
+// agentBadgerPath returns the per-agent Badger KV/session directory under the
+// agent workspace. Keeping each lane on a unique Badger directory prevents file
+// lock conflicts when multiple team-agent processes or worktrees run in
+// parallel.
+func agentBadgerPath(workspaceDir, agentName, agentID string) string {
+	workspaceDir = strings.TrimSpace(workspaceDir)
+	if workspaceDir == "" {
+		workspaceDir = "."
+	}
+	if abs, err := filepath.Abs(workspaceDir); err == nil {
+		workspaceDir = abs
+	}
+	slug := slugifyAgentName(agentName)
+	if slug == "" {
+		slug = slugifyAgentName(agentID)
+	}
+	if slug == "" {
+		slug = "agent"
+	}
+	// Append a short unique suffix so repeated lanes with the same display name do
+	// not share a Badger directory. The layout remains:
+	//   .tastecode/agents/<agent>/badger-kv
+	shortID := strings.TrimSpace(agentID)
+	if len(shortID) > 12 {
+		shortID = shortID[len(shortID)-12:]
+	}
+	if shortID != "" && !strings.Contains(slug, shortID) {
+		slug = slug + "-" + slugifyAgentName(shortID)
+	}
+	return filepath.Join(workspaceDir, ".tastecode", "agents", slug, "badger-kv")
 }
 
 // normalizeOptionalString implements the normalize optional string operation.
