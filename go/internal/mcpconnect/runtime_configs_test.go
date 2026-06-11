@@ -47,6 +47,9 @@ func TestActiveServerConfigsResolvesTasteCodeModuleCommands(t *testing.T) {
 	if cfg.Env["CODEGRAPH_REPOS_DIR"] != filepath.Join(configHome, "plugins", "codegraph-mcp", "repositories") {
 		t.Fatalf("CODEGRAPH_REPOS_DIR = %q", cfg.Env["CODEGRAPH_REPOS_DIR"])
 	}
+	if cfg.Name != "demo_bundled__stdio" {
+		t.Fatalf("Name = %q", cfg.Name)
+	}
 	if cfg.ProviderID != "demo@bundled:stdio" || cfg.DisplayName != "Demo: stdio" {
 		t.Fatalf("provider metadata = %q/%q", cfg.ProviderID, cfg.DisplayName)
 	}

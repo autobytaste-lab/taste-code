@@ -127,9 +127,9 @@ class _ComposerFooter extends StatelessWidget {
   Widget _voiceButton(BuildContext context) {
     return Tooltip(
       message: voiceTranscribing
-          ? 'Transcribing voice audio'
+          ? 'Sending voice audio'
           : voiceRecording
-              ? 'Stop recording and transcribe with MLX Whisper'
+              ? 'Stop recording and send audio to chat'
               : 'Record voice input with the microphone',
       child: InkWell(
         borderRadius: BorderRadius.circular(999),

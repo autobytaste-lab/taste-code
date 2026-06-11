@@ -287,6 +287,48 @@ class VoiceTranscription {
   final String model;
 }
 
+class RuntimeUpload {
+  const RuntimeUpload({
+    required this.path,
+    required this.name,
+    this.contentType = '',
+    this.size = 0,
+  });
+
+  factory RuntimeUpload.fromJson(Map<String, dynamic> json) {
+    return RuntimeUpload(
+      path: _string(json['path']).trim(),
+      name: _string(json['name']).trim(),
+      contentType: _string(json['contentType'] ?? json['content_type']).trim(),
+      size: _int(json['size']),
+    );
+  }
+
+  final String path;
+  final String name;
+  final String contentType;
+  final int size;
+}
+
+class VoiceUpload extends RuntimeUpload {
+  const VoiceUpload({
+    required super.path,
+    required super.name,
+    super.contentType = '',
+    super.size = 0,
+  });
+
+  factory VoiceUpload.fromJson(Map<String, dynamic> json) {
+    final upload = RuntimeUpload.fromJson(json);
+    return VoiceUpload(
+      path: upload.path,
+      name: upload.name,
+      contentType: upload.contentType,
+      size: upload.size,
+    );
+  }
+}
+
 class TikTokMcpOAuthCallbackResult {
   const TikTokMcpOAuthCallbackResult({
     required this.received,
@@ -502,6 +544,75 @@ class TasteCodeApi implements RuntimeApiClient {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
     return RuntimeWorkspaceList.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<RuntimeUpload> uploadAttachmentFile(XFile file) async {
+    try {
+      return await _uploadRuntimeFile(
+        file,
+        path: '/api/attachments/upload',
+        fallbackName: 'attachment',
+        parse: RuntimeUpload.fromJson,
+      );
+    } on TasteCodeApiException catch (error) {
+      if (error.statusCode != 404 || !_isAudioUploadFile(file)) {
+        rethrow;
+      }
+      final upload = await uploadVoiceFile(file);
+      return RuntimeUpload(
+        path: upload.path,
+        name: upload.name,
+        contentType: upload.contentType,
+        size: upload.size,
+      );
+    }
+  }
+
+  Future<VoiceUpload> uploadVoiceFile(XFile file) {
+    return _uploadRuntimeFile(
+      file,
+      path: '/api/voice/upload',
+      fallbackName: 'speech.webm',
+      parse: VoiceUpload.fromJson,
+    );
+  }
+
+  Future<T> _uploadRuntimeFile<T extends RuntimeUpload>(
+    XFile file, {
+    required String path,
+    required String fallbackName,
+    required T Function(Map<String, dynamic>) parse,
+  }) async {
+    final request = http.MultipartRequest('POST', _uri(path));
+    final bytes = await file.readAsBytes();
+    request.files.add(http.MultipartFile.fromBytes(
+      'file',
+      bytes,
+      filename: file.name.isEmpty ? fallbackName : file.name,
+    ));
+    final streamed = await _client.send(request).timeout(
+          const Duration(minutes: 3),
+        );
+    final response = await http.Response.fromStream(streamed);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return parse(_jsonMap(jsonDecode(response.body)));
+  }
+
+  bool _isAudioUploadFile(XFile file) {
+    final mimeType = file.mimeType?.toLowerCase().trim() ?? '';
+    if (mimeType.startsWith('audio/')) {
+      return true;
+    }
+    final name = file.name.toLowerCase().trim();
+    return name.endsWith('.m4a') ||
+        name.endsWith('.mp3') ||
+        name.endsWith('.wav') ||
+        name.endsWith('.webm') ||
+        name.endsWith('.ogg') ||
+        name.endsWith('.aac') ||
+        name.endsWith('.flac');
   }
 
   Future<VoiceTranscription> transcribeVoiceFile(
@@ -1833,7 +1944,18 @@ class TasteCodeApi implements RuntimeApiClient {
         throw TasteCodeApiException(response.statusCode, body);
       }
       var buffer = '';
-      await for (final chunk in response.stream.transform(utf8.decoder)) {
+      const heartbeatTimeout = Duration(seconds: 35);
+      await for (final chunk in response.stream.transform(utf8.decoder).timeout(
+        heartbeatTimeout,
+        onTimeout: (sink) {
+          sink.addError(
+            TasteCodeApiException(
+              0,
+              'Stream stalled: no data received for ${heartbeatTimeout.inSeconds}s',
+            ),
+          );
+        },
+      )) {
         buffer += chunk;
         while (true) {
           final sseIndex = buffer.indexOf('\n\n');

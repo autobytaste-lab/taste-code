@@ -20,6 +20,7 @@ func ActiveServerConfigs(entries []ClientEntry) []mcppkg.ServerConfig {
 			continue
 		}
 		if entry.Origin == OriginTasteCodeMCPModule {
+			cfg.Name = pluginMCPRuntimeServerName(entry.PluginID, entry.DeclaredName)
 			resolveModuleRelativeServerConfig(&cfg, entry.ModuleRoot)
 			cfg.ProviderID = entry.PluginID + ":" + entry.DeclaredName
 			cfg.DisplayName = pluginMCPDisplayName(entry.PluginName, entry.DeclaredName)
@@ -27,6 +28,29 @@ func ActiveServerConfigs(entries []ClientEntry) []mcppkg.ServerConfig {
 		configs = append(configs, cfg)
 	}
 	return configs
+}
+
+func pluginMCPRuntimeServerName(pluginID, declaredName string) string {
+	return sanitizePluginMCPRuntimeName(pluginID) + "__" + sanitizePluginMCPRuntimeName(declaredName)
+}
+
+func sanitizePluginMCPRuntimeName(value string) string {
+	value = strings.TrimSpace(value)
+	var b strings.Builder
+	lastUnderscore := false
+	for _, r := range value {
+		valid := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_'
+		if valid {
+			b.WriteRune(r)
+			lastUnderscore = false
+			continue
+		}
+		if !lastUnderscore {
+			b.WriteByte('_')
+			lastUnderscore = true
+		}
+	}
+	return strings.Trim(b.String(), "_")
 }
 
 func resolveModuleRelativeServerConfig(cfg *mcppkg.ServerConfig, moduleRoot string) {

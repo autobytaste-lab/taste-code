@@ -174,6 +174,14 @@ func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bo
 		}
 	}
 
+	for name := range r.servers {
+		for _, aliasKey := range pluginRuntimeMcpRegistryServerAliasKeys(name) {
+			if aliasKey == normalized {
+				return name, true
+			}
+		}
+	}
+
 	if isGitHubMcpRegistryAlias(normalized) {
 		if _, ok := r.servers["github"]; ok {
 			return "github", true
@@ -194,6 +202,35 @@ func normalizeMcpRegistryServerKey(name string) string {
 	key = strings.ReplaceAll(key, "-", "_")
 	key = strings.ReplaceAll(key, " ", "_")
 	return key
+}
+
+func pluginRuntimeMcpRegistryServerAliasKeys(name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	pluginID, declaredName, ok := strings.Cut(name, "__")
+	if !ok {
+		return nil
+	}
+	aliases := make([]string, 0, 6)
+	if key := normalizeMcpRegistryServerKey(declaredName); key != "" {
+		aliases = append(aliases, key)
+	}
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID != "" {
+		if key := normalizeMcpRegistryServerKey(pluginID); key != "" {
+			aliases = append(aliases, key)
+			aliases = append(aliases, normalizeMcpRegistryServerKey("tastecode-plugin-"+pluginID+"-"+declaredName))
+		}
+		if before, _, hasOriginSuffix := strings.Cut(pluginID, "_"); hasOriginSuffix {
+			if key := normalizeMcpRegistryServerKey(before); key != "" {
+				aliases = append(aliases, key)
+				aliases = append(aliases, normalizeMcpRegistryServerKey("tastecode-plugin-"+before+"-"+declaredName))
+			}
+		}
+	}
+	return aliases
 }
 
 // isGitHubMcpRegistryAlias implements the is git hub mcp registry alias operation.

@@ -13,7 +13,7 @@ import (
 const (
 	ServerName            = "pronunciation-mcp"
 	DefaultModelURL       = "http://127.0.0.1:18765/transcribe"
-	DefaultModelID        = "moxeeeem/wav2vec2-finetuned-pronunciation-correction"
+	DefaultModelID        = "KoelLabs/xlsr-english-01"
 	DefaultMaxAudioBytes  = int64(10 * 1024 * 1024)
 	DefaultHTTPTimeoutSec = 60
 )

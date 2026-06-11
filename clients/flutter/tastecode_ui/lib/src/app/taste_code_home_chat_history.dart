@@ -6,6 +6,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
+      _selectedSkill = null;
       _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
     });

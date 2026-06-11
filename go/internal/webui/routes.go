@@ -153,6 +153,8 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/pairing/verify", s.handlePairingVerify)
 	mux.HandleFunc("/api/mobile/push/register", s.handlePushRegister)
 	mux.HandleFunc("/api/mobile/push/status", s.handlePushStatus)
+	mux.HandleFunc("/api/attachments/upload", s.handleAttachmentUpload)
+	mux.HandleFunc("/api/voice/upload", s.handleVoiceUpload)
 }
 
 // Server.registerAuthRoutes implements the register auth routes operation for the Server receiver.

@@ -1290,7 +1290,7 @@ func pluginRuntimeMcpServerAliasKeys(name string) []string {
 	if !ok {
 		return nil
 	}
-	aliases := make([]string, 0, 3)
+	aliases := make([]string, 0, 6)
 	if key := mcpServerAliasKey(declaredName); key != "" {
 		aliases = append(aliases, key)
 	}
@@ -1298,10 +1298,12 @@ func pluginRuntimeMcpServerAliasKeys(name string) []string {
 	if pluginID != "" {
 		if key := mcpServerAliasKey(pluginID); key != "" {
 			aliases = append(aliases, key)
+			aliases = append(aliases, mcpServerAliasKey("tastecode-plugin-"+pluginID+"-"+declaredName))
 		}
 		if before, _, hasOriginSuffix := strings.Cut(pluginID, "_"); hasOriginSuffix {
 			if key := mcpServerAliasKey(before); key != "" {
 				aliases = append(aliases, key)
+				aliases = append(aliases, mcpServerAliasKey("tastecode-plugin-"+before+"-"+declaredName))
 			}
 		}
 	}

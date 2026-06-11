@@ -111,6 +111,30 @@ void main() {
     );
   });
 
+  test('MCP marketplace template parses display capabilities', () {
+    final entry = McpMarketplaceTemplate.fromJson({
+      'key': 'voice-mcp',
+      'id': 'voice-mcp',
+      'serverName': 'voice-mcp',
+      'name': 'Voice MCP',
+      'tools': [
+        {
+          'name': 'voice_generate',
+          'display': {
+            'kinds': ['audio'],
+            'rendererIds': ['voice.playback'],
+            'allowLocalFiles': true,
+            'allowRemoteUrls': true,
+          },
+        },
+      ],
+    });
+
+    expect(entry.displayCapabilities, hasLength(1));
+    expect(entry.displayCapabilities.single.toolName, 'voice_generate');
+    expect(entry.displayCapabilities.single.kinds, {PluginRichMediaKind.audio});
+  });
+
   test('plain error mapping hides technical details', () {
     expect(
       beginnerMcpPlainError(

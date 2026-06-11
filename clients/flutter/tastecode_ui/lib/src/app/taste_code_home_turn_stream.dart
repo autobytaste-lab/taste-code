@@ -184,6 +184,15 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       return;
     }
     final mentionedSkills = _skillsMentionedInInput(typedInput);
+    if (shouldRequestPronunciationMcpRecording(typedInput, attachments)) {
+      _inputController.clear();
+      _setHomeState(() {
+        _pendingAttachments = const [];
+        _attachmentDropActive = false;
+      });
+      _requestPronunciationMcpRecording(typedInput);
+      return;
+    }
     for (final skill in mentionedSkills) {
       if (!chat.activeSkills.any((existing) => existing.id == skill.id)) {
         chat.activeSkills.add(
@@ -268,7 +277,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
   List<SkillCatalogEntry> _skillsMentionedInInput(String input) {
     final mentions = RegExp(r'(^|\s)@([A-Za-z0-9_.-]+)')
         .allMatches(input)
-        .map((match) => _normalizeSkillMention(match.group(2) ?? ''))
+        .map((match) => _normalizeSkillMentionInput('@${match.group(2) ?? ''}'))
         .where((mention) => mention.isNotEmpty)
         .toSet();
     if (mentions.isEmpty || _skills.isEmpty) {
@@ -482,7 +491,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     ChatConversation chat,
     QueuedChatInput queued,
   ) async* {
-    const maxAttempts = 5;
+    const maxAttempts = 10;
     var attempt = 0;
     var lastSeq = 0;
     var resume = false;
@@ -593,9 +602,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
   }
 
   Future<void> _waitForServerReconnect(int attempt) async {
-    final baseDelay = Duration(milliseconds: math.min(750 * attempt, 3000));
+    final baseDelay =
+        Duration(milliseconds: math.min(1000 * attempt * attempt, 5000));
     await Future<void>.delayed(baseDelay);
-    for (var probe = 0; probe < 4; probe += 1) {
+    for (var probe = 0; probe < 6; probe += 1) {
       if (!mounted) {
         return;
       }

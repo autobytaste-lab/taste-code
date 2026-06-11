@@ -202,6 +202,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _adminLoginAttempted = false;
   bool _voiceRecording = false;
   bool _voiceTranscribing = false;
+  String _pendingPronunciationMcpPrompt = '';
 
   @override
   void initState() {

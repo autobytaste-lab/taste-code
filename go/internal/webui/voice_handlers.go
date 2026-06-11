@@ -3,10 +3,14 @@ package webui
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -21,6 +25,20 @@ type voiceTranscribeResponse struct {
 	Model    string                   `json:"model,omitempty"`
 	Segments []map[string]interface{} `json:"segments,omitempty"`
 }
+
+type runtimeUploadResponse struct {
+	OK          bool   `json:"ok"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	ContentType string `json:"contentType,omitempty"`
+	Size        int64  `json:"size"`
+}
+
+var unsafeVoiceUploadFileNamePattern = regexp.MustCompile(`[\x00-\x1f\x7f/\\:*?"<>|]+`)
+
+type runtimeUploadConvertFunc func(inputPath string) (outputPath string, outputName string, outputContentType string, cleanupInput bool, err error)
+
+var runtimeVoiceUploadConverter runtimeUploadConvertFunc = convertRuntimeVoiceUploadToWAV
 
 // Server.handleVoiceTranscribe implements the handle voice transcribe operation for the Server
 // receiver.
@@ -122,4 +140,215 @@ func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 	}
 	decoded.OK = true
 	writeJSON(w, http.StatusOK, decoded)
+}
+
+// Server.handleAttachmentUpload implements a browser-safe generic upload endpoint for chat
+// attachments. Flutter web cannot hand local file paths to the runtime, so this route persists
+// multipart bytes in a runtime-owned temporary file and returns that server-local path.
+func (s *Server) handleAttachmentUpload(w http.ResponseWriter, r *http.Request) {
+	s.handleRuntimeUpload(w, r, runtimeUploadOptions{
+		invalidCode:       "invalid_attachment_upload",
+		invalidMessage:    "Attachment upload must be multipart form data with a file field.",
+		requiredCode:      "attachment_file_required",
+		requiredMessage:   "An attachment file is required.",
+		tempDirPattern:    "tastecode_ui_attachment_uploads_",
+		defaultFileName:   "attachment",
+		failedCode:        "attachment_upload_failed",
+		createDirMessage:  "Failed to create temporary attachment upload directory.",
+		createFileMessage: "Failed to create temporary attachment upload file.",
+		saveMessage:       "Failed to save uploaded attachment.",
+		finalizeMessage:   "Failed to finalize uploaded attachment.",
+		emptyCode:         "empty_attachment_upload",
+		emptyMessage:      "Uploaded attachment was empty.",
+	})
+}
+
+// Server.handleVoiceUpload implements a small browser-safe upload endpoint for
+// live microphone recordings that must be consumed by local MCP servers via an
+// audio_path argument.
+func (s *Server) handleVoiceUpload(w http.ResponseWriter, r *http.Request) {
+	s.handleRuntimeUpload(w, r, runtimeUploadOptions{
+		invalidCode:       "invalid_voice_upload",
+		invalidMessage:    "Voice upload must be multipart form data with a file field.",
+		requiredCode:      "voice_file_required",
+		requiredMessage:   "A voice audio file is required.",
+		tempDirPattern:    "tastecode_ui_voice_uploads_",
+		defaultFileName:   "recording.webm",
+		failedCode:        "voice_upload_failed",
+		createDirMessage:  "Failed to create temporary voice upload directory.",
+		createFileMessage: "Failed to create temporary voice upload file.",
+		saveMessage:       "Failed to save uploaded voice audio.",
+		finalizeMessage:   "Failed to finalize uploaded voice audio.",
+		emptyCode:         "empty_voice_upload",
+		emptyMessage:      "Uploaded voice audio was empty.",
+		convert:           runtimeVoiceUploadConverter,
+		convertMessage:    "Failed to convert uploaded voice audio to WAV.",
+	})
+}
+
+type runtimeUploadOptions struct {
+	invalidCode       string
+	invalidMessage    string
+	requiredCode      string
+	requiredMessage   string
+	tempDirPattern    string
+	defaultFileName   string
+	failedCode        string
+	createDirMessage  string
+	createFileMessage string
+	saveMessage       string
+	finalizeMessage   string
+	emptyCode         string
+	emptyMessage      string
+	convert           runtimeUploadConvertFunc
+	convertMessage    string
+}
+
+func (s *Server) handleRuntimeUpload(w http.ResponseWriter, r *http.Request, opts runtimeUploadOptions) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxVoiceTranscribeBytes)
+	if err := r.ParseMultipartForm(maxVoiceTranscribeBytes); err != nil {
+		writeAPIError(w, http.StatusBadRequest, APIError{
+			Code:    opts.invalidCode,
+			Message: opts.invalidMessage,
+			Detail:  err.Error(),
+		})
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, APIError{
+			Code:    opts.requiredCode,
+			Message: opts.requiredMessage,
+			Field:   "file",
+		})
+		return
+	}
+	defer file.Close()
+
+	dir, err := os.MkdirTemp("", opts.tempDirPattern)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, opts.failedCode, opts.createDirMessage))
+		return
+	}
+
+	name := sanitizeRuntimeUploadFileName(header.Filename, opts.defaultFileName)
+	path := filepath.Join(dir, name)
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, opts.failedCode, opts.createFileMessage))
+		return
+	}
+	size, copyErr := io.Copy(out, file)
+	closeErr := out.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.RemoveAll(dir)
+		if copyErr != nil {
+			writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(copyErr, opts.failedCode, opts.saveMessage))
+		} else {
+			writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(closeErr, opts.failedCode, opts.finalizeMessage))
+		}
+		return
+	}
+	if size <= 0 {
+		_ = os.RemoveAll(dir)
+		writeAPIError(w, http.StatusBadRequest, APIError{
+			Code:    opts.emptyCode,
+			Message: opts.emptyMessage,
+			Field:   "file",
+		})
+		return
+	}
+
+	contentType := strings.TrimSpace(header.Header.Get("Content-Type"))
+	if opts.convert != nil {
+		convertedPath, convertedName, convertedContentType, cleanupInput, err := opts.convert(path)
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, opts.failedCode, opts.convertMessage))
+			return
+		}
+		if cleanupInput && convertedPath != path {
+			_ = os.Remove(path)
+		}
+		path = convertedPath
+		if strings.TrimSpace(convertedName) != "" {
+			name = convertedName
+		} else {
+			name = filepath.Base(path)
+		}
+		if strings.TrimSpace(convertedContentType) != "" {
+			contentType = convertedContentType
+		}
+		if info, statErr := os.Stat(path); statErr == nil {
+			size = info.Size()
+		}
+	}
+
+	writeJSON(w, http.StatusOK, runtimeUploadResponse{
+		OK:          true,
+		Path:        path,
+		Name:        name,
+		ContentType: contentType,
+		Size:        size,
+	})
+}
+
+func convertRuntimeVoiceUploadToWAV(inputPath string) (string, string, string, bool, error) {
+	if strings.EqualFold(filepath.Ext(inputPath), ".wav") {
+		return inputPath, filepath.Base(inputPath), "audio/wav", false, nil
+	}
+	outputPath := strings.TrimSuffix(inputPath, filepath.Ext(inputPath)) + ".wav"
+	if outputPath == inputPath {
+		outputPath = inputPath + ".wav"
+	}
+	cmd := exec.Command("ffmpeg",
+		"-hide_banner",
+		"-loglevel", "error",
+		"-y",
+		"-i", inputPath,
+		"-vn",
+		"-acodec", "pcm_s16le",
+		"-ar", "16000",
+		"-ac", "1",
+		outputPath,
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		detail := strings.TrimSpace(string(output))
+		if detail != "" {
+			return "", "", "", false, fmt.Errorf("ffmpeg audio conversion failed: %w: %s", err, detail)
+		}
+		return "", "", "", false, fmt.Errorf("ffmpeg audio conversion failed: %w", err)
+	}
+	if info, err := os.Stat(outputPath); err != nil {
+		return "", "", "", false, err
+	} else if info.Size() <= 0 {
+		return "", "", "", false, fmt.Errorf("ffmpeg produced an empty WAV file")
+	}
+	return outputPath, filepath.Base(outputPath), "audio/wav", true, nil
+}
+
+func sanitizeRuntimeUploadFileName(name string, fallback string) string {
+	base := strings.TrimSpace(filepath.Base(name))
+	base = unsafeVoiceUploadFileNamePattern.ReplaceAllString(base, "_")
+	base = strings.Join(strings.Fields(base), " ")
+	if base == "" || base == "." || base == ".." {
+		base = strings.TrimSpace(fallback)
+	}
+	if base == "" || base == "." || base == ".." {
+		return "upload"
+	}
+	if len(base) > 120 {
+		base = base[len(base)-120:]
+	}
+	return base
+}
+
+func sanitizeVoiceUploadFileName(name string) string {
+	return sanitizeRuntimeUploadFileName(name, "recording.webm")
 }

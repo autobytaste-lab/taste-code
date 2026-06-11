@@ -81,7 +81,11 @@ List<Widget> _buildConversationElementWidgets(
       toolBuffer.clear();
       return;
     }
-    addGap(height: (lastContentBlockKind == 'text' || lastContentBlockKind == 'reasoning') ? 0 : 12);
+    addGap(
+        height: (lastContentBlockKind == 'text' ||
+                lastContentBlockKind == 'reasoning')
+            ? 0
+            : 12);
     addAnimatedBlock(
       _TurnActivitySummary(
         display: display,
@@ -233,6 +237,17 @@ List<Widget> _buildConversationElementWidgets(
         flushPendingStreamingText();
         final tool = element.tool;
         if (tool != null) {
+          final richResult = resolveRuntimeToolRichResult(tool);
+          if (richResult != null &&
+              richResult.status != PluginRichMediaStatus.unsupported) {
+            flushTools();
+            addGap();
+            addAnimatedBlock(
+              _PluginRichResultCard(result: richResult),
+              'rich-tool-${tool.key}',
+            );
+            break;
+          }
           toolBuffer.add(tool);
           toolBufferLastIndex = index;
         }

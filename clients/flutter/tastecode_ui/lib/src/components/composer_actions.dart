@@ -434,6 +434,22 @@ String _normalizeSkillMention(String value) => value
     .replaceFirst(RegExp(r'^@+'), '')
     .replaceAll(RegExp(r'[^a-z0-9_.-]+'), '-');
 
+String _normalizeSkillMentionInput(String value) {
+  final trimmed = value.trim();
+  if (!trimmed.startsWith('@')) {
+    return '';
+  }
+  return _normalizeSkillMention(trimmed);
+}
+
+@visibleForTesting
+String normalizeSkillMentionInputForTesting(String value) =>
+    _normalizeSkillMentionInput(value);
+
+@visibleForTesting
+String? skillMentionGuideQueryForTesting(TextEditingValue value) =>
+    _skillMentionGuideQuery(value)?.query;
+
 _SkillMentionGuideQuery? _skillMentionGuideQuery(TextEditingValue value) {
   final text = value.text;
   final selection = value.selection;
@@ -770,7 +786,7 @@ class _SkillMentionTextEditingController extends TextEditingController {
   }
 
   bool _isRecognizedSkillMention(String mention) {
-    final normalized = _normalizeSkillMention(mention);
+    final normalized = _normalizeSkillMentionInput(mention);
     if (normalized.isEmpty || _skills.isEmpty) {
       return false;
     }

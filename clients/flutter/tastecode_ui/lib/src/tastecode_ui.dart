@@ -98,6 +98,7 @@ part 'components/conversation_header.dart';
 part 'components/conversation_layout.dart';
 part 'components/conversation_markdown.dart';
 part 'components/conversation_message.dart';
+part 'components/conversation_plugin_rich_media.dart';
 part 'components/conversation_motion.dart';
 part 'components/conversation_tool_assets.dart';
 part 'components/conversation_tool_details.dart';

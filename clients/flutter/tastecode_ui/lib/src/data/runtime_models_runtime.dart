@@ -274,6 +274,50 @@ class RuntimeUIError {
   final String timestamp;
 }
 
+ToolDisplayMetadata? _runtimeToolDisplayMetadata(Map<String, dynamic> json) {
+  final direct = _jsonMap(json['display']);
+  if (direct.isNotEmpty) {
+    return ToolDisplayMetadata.fromJson(direct);
+  }
+  final output = _string(json['output']).trim();
+  if (output.isEmpty) {
+    return null;
+  }
+  try {
+    final decoded = jsonDecode(output);
+    final outputMap = _jsonMap(decoded);
+    final display = _jsonMap(outputMap['display']);
+    return display.isEmpty ? null : ToolDisplayMetadata.fromJson(display);
+  } catch (_) {
+    return null;
+  }
+}
+
+PluginToolProvenance _runtimeToolProvenance(Map<String, dynamic> json) {
+  final plugin = _jsonMap(json['plugin']);
+  final mcp = _jsonMap(json['mcp']);
+  final nestedTool = _jsonMap(json['tool']);
+  return PluginToolProvenance(
+    pluginId: firstNonEmpty([
+      _string(json['pluginId'] ?? json['plugin_id']),
+      _string(plugin['id'] ?? plugin['pluginId'] ?? plugin['plugin_id']),
+    ]),
+    serverName: firstNonEmpty([
+      _string(json['serverName'] ?? json['server_name']),
+      _string(json['mcpServer'] ?? json['mcp_server']),
+      _string(mcp['serverName'] ?? mcp['server_name'] ?? mcp['server']),
+    ]),
+    toolName: firstNonEmpty([
+      _string(json['toolName'] ?? json['tool_name']),
+      _string(nestedTool['name'] ??
+          nestedTool['toolName'] ??
+          nestedTool['tool_name']),
+      _string(json['name']),
+    ]),
+    turnId: _string(json['turnId'] ?? json['turn_id']),
+  );
+}
+
 class RuntimeTool {
   RuntimeTool({
     required this.id,
@@ -282,6 +326,8 @@ class RuntimeTool {
     required this.output,
     List<String>? imagePaths,
     List<String>? imageUrls,
+    ToolDisplayMetadata? displayMetadata,
+    PluginToolProvenance? provenance,
     required this.isError,
     required this.running,
   })  : imagePaths = List<String>.unmodifiable(
@@ -293,7 +339,9 @@ class RuntimeTool {
           (imageUrls ?? const <String>[])
               .map((url) => url.trim())
               .where((url) => url.isNotEmpty),
-        );
+        ),
+        displayMetadata = displayMetadata,
+        provenance = provenance ?? PluginToolProvenance.empty;
 
   factory RuntimeTool.fromJson(Map<String, dynamic> json) {
     return RuntimeTool(
@@ -307,6 +355,8 @@ class RuntimeTool {
       imageUrls: _stringList(json['imageUrls']).isNotEmpty
           ? _stringList(json['imageUrls'])
           : _stringList(json['image_urls']),
+      displayMetadata: _runtimeToolDisplayMetadata(json),
+      provenance: _runtimeToolProvenance(json),
       isError: _bool(json['isError'] ?? json['is_error']),
       running: _bool(json['running']),
     );
@@ -318,6 +368,8 @@ class RuntimeTool {
   final String output;
   final List<String> imagePaths;
   final List<String> imageUrls;
+  final ToolDisplayMetadata? displayMetadata;
+  final PluginToolProvenance provenance;
   final bool isError;
   final bool running;
 
@@ -344,6 +396,8 @@ class RuntimeTool {
     String? output,
     List<String>? imagePaths,
     List<String>? imageUrls,
+    ToolDisplayMetadata? displayMetadata,
+    PluginToolProvenance? provenance,
     bool? isError,
     bool? running,
   }) {
@@ -354,6 +408,8 @@ class RuntimeTool {
       output: output ?? this.output,
       imagePaths: imagePaths ?? this.imagePaths,
       imageUrls: imageUrls ?? this.imageUrls,
+      displayMetadata: displayMetadata ?? this.displayMetadata,
+      provenance: provenance ?? this.provenance,
       isError: isError ?? this.isError,
       running: running ?? this.running,
     );
@@ -365,6 +421,8 @@ class RuntimeTool {
       name: name,
       input: '',
       output: '',
+      displayMetadata: displayMetadata,
+      provenance: provenance,
       isError: isError,
       running: running,
     );
@@ -404,6 +462,21 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
         : previous.imagePaths,
     imageUrls:
         incoming.imageUrls.isNotEmpty ? incoming.imageUrls : previous.imageUrls,
+    displayMetadata: incoming.displayMetadata ?? previous.displayMetadata,
+    provenance: PluginToolProvenance(
+      pluginId: incoming.provenance.pluginId.trim().isNotEmpty
+          ? incoming.provenance.pluginId
+          : previous.provenance.pluginId,
+      serverName: incoming.provenance.serverName.trim().isNotEmpty
+          ? incoming.provenance.serverName
+          : previous.provenance.serverName,
+      toolName: incoming.provenance.toolName.trim().isNotEmpty
+          ? incoming.provenance.toolName
+          : previous.provenance.toolName,
+      turnId: incoming.provenance.turnId.trim().isNotEmpty
+          ? incoming.provenance.turnId
+          : previous.provenance.turnId,
+    ),
     isError: isError,
     running: running,
   );

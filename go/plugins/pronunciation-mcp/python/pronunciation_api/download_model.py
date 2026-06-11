@@ -5,8 +5,8 @@ from pathlib import Path
 
 from transformers import AutoModelForCTC, AutoProcessor
 
-DEFAULT_MODEL_ID = "moxeeeem/wav2vec2-finetuned-pronunciation-correction"
-DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "wav2vec2-finetuned-pronunciation-correction"
+DEFAULT_MODEL_ID = "KoelLabs/xlsr-english-01"
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "xlsr-english-01"
 
 
 def main() -> None:
@@ -14,8 +14,10 @@ def main() -> None:
     model_dir = Path(os.getenv("PRONUNCIATION_MODEL_DIR", str(DEFAULT_MODEL_DIR))).expanduser()
     model_dir.mkdir(parents=True, exist_ok=True)
     print(f"Downloading {model_id} to {model_dir}")
-    processor = AutoProcessor.from_pretrained(model_id)
-    model = AutoModelForCTC.from_pretrained(model_id)
+    token = os.getenv("HF_API_TOKEN", "").strip() or os.getenv("HUGGING_FACE_HUB_TOKEN", "").strip()
+    load_kwargs = {"token": token} if token else {}
+    processor = AutoProcessor.from_pretrained(model_id, **load_kwargs)
+    model = AutoModelForCTC.from_pretrained(model_id, **load_kwargs)
     processor.save_pretrained(model_dir)
     model.save_pretrained(model_dir)
     print("Done")

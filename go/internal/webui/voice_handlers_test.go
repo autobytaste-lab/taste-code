@@ -3,13 +3,108 @@ package webui
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+var errUnexpectedTestData = errors.New("unexpected test data")
+
+func TestHandleVoiceUploadConvertsMultipartFileToWAV(t *testing.T) {
+	originalConverter := runtimeVoiceUploadConverter
+	runtimeVoiceUploadConverter = func(inputPath string) (string, string, string, bool, error) {
+		data, err := os.ReadFile(inputPath)
+		if err != nil {
+			return "", "", "", false, err
+		}
+		if string(data) != "fake audio" {
+			return "", "", "", false, errUnexpectedTestData
+		}
+		outputPath := strings.TrimSuffix(inputPath, filepath.Ext(inputPath)) + ".wav"
+		if err := os.WriteFile(outputPath, []byte("fake wav"), 0o600); err != nil {
+			return "", "", "", false, err
+		}
+		return outputPath, filepath.Base(outputPath), "audio/wav", true, nil
+	}
+	t.Cleanup(func() { runtimeVoiceUploadConverter = originalConverter })
+
+	s := &Server{}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "C.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("fake audio"))
+	_ = writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/voice/upload", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+
+	s.routes().ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body=%s", rr.Code, http.StatusOK, rr.Body.String())
+	}
+	var decoded runtimeUploadResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(filepath.Dir(decoded.Path)) }()
+	if !decoded.OK || decoded.Name != "C.wav" || decoded.ContentType != "audio/wav" || decoded.Size != int64(len("fake wav")) {
+		t.Fatalf("decoded = %+v", decoded)
+	}
+	if filepath.Ext(decoded.Path) != ".wav" {
+		t.Fatalf("path = %q, want .wav", decoded.Path)
+	}
+	data, err := os.ReadFile(decoded.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "fake wav" {
+		t.Fatalf("saved data = %q", string(data))
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(decoded.Path), "C.m4a")); !os.IsNotExist(err) {
+		t.Fatalf("original upload still exists or stat failed: %v", err)
+	}
+}
+
+func TestHandleAttachmentUploadRoutePersistsAudioFile(t *testing.T) {
+	s := &Server{}
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "C.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("fake audio"))
+	_ = writer.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/attachments/upload", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+
+	s.routes().ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body=%s", rr.Code, http.StatusOK, rr.Body.String())
+	}
+	var decoded runtimeUploadResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(filepath.Dir(decoded.Path)) }()
+	if !decoded.OK || decoded.Name != "C.m4a" || decoded.Size != int64(len("fake audio")) {
+		t.Fatalf("decoded = %+v", decoded)
+	}
+}
 
 // TestHandleVoiceTranscribeRequiresPost verifies the behavior covered by handle voice
 // transcribe requires post.

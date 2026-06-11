@@ -3038,6 +3038,13 @@ func handleMcpToolBuiltin(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if params.Tool == "__list_tools" || params.Tool == "list_tools" {
+		return toJSON(map[string]interface{}{
+			"server": params.Server,
+			"tools":  tools,
+			"count":  len(tools),
+		})
+	}
 	for _, tool := range tools {
 		if tool.Name == params.Tool {
 			return toJSON(map[string]interface{}{

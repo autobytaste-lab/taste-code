@@ -21,14 +21,53 @@ type Runtime struct {
 }
 
 type pronunciationAssessment struct {
-	Score               int      `json:"score"`
-	RecognizedText      string   `json:"recognized_text"`
-	ExpectedText        string   `json:"expected_text,omitempty"`
-	Incorrect           []string `json:"incorrect,omitempty"`
-	MissingWords        []string `json:"missing_words,omitempty"`
-	UnexpectedWords     []string `json:"unexpected_words,omitempty"`
-	Recommendations     []string `json:"recommendations"`
-	ModelOnlyAssessment bool     `json:"model_only_assessment"`
+	Score               int                     `json:"score"`
+	RecognizedText      string                  `json:"recognized_text"`
+	ExpectedText        string                  `json:"expected_text,omitempty"`
+	Incorrect           []string                `json:"incorrect,omitempty"`
+	MissingWords        []string                `json:"missing_words,omitempty"`
+	UnexpectedWords     []string                `json:"unexpected_words,omitempty"`
+	PhonemeDetails      []phonemeWordAssessment `json:"phoneme_details,omitempty"`
+	IDAAnalysis         idaAnalysis             `json:"ida_analysis,omitempty"`
+	IDADetails          []idaErrorDetail        `json:"ida_details,omitempty"`
+	ProblemSummary      []string                `json:"problem_summary,omitempty"`
+	Recommendations     []string                `json:"recommendations"`
+	ModelOnlyAssessment bool                    `json:"model_only_assessment"`
+}
+
+type phonemeWordAssessment struct {
+	ExpectedWord     string   `json:"expected_word"`
+	ExpectedPhonemes []string `json:"expected_phonemes"`
+	HeardWord        string   `json:"heard_word,omitempty"`
+	HeardPhonemes    []string `json:"heard_phonemes,omitempty"`
+	Status           string   `json:"status"`
+	Issue            string   `json:"issue,omitempty"`
+}
+
+type idaAnalysis struct {
+	Scheme        string           `json:"scheme"`
+	Counts        idaErrorCounts   `json:"counts"`
+	TotalErrors   int              `json:"total_errors"`
+	Summary       []string         `json:"summary"`
+	Details       []idaErrorDetail `json:"details"`
+	TeachingFocus []string         `json:"teaching_focus"`
+}
+
+type idaErrorCounts struct {
+	Insertions  int `json:"insertions"`
+	Deletions   int `json:"deletions"`
+	Alterations int `json:"alterations"`
+}
+
+type idaErrorDetail struct {
+	Type             string   `json:"type"`
+	Label            string   `json:"label"`
+	ExpectedWord     string   `json:"expected_word,omitempty"`
+	HeardWord        string   `json:"heard_word,omitempty"`
+	ExpectedPhonemes []string `json:"expected_phonemes,omitempty"`
+	HeardPhonemes    []string `json:"heard_phonemes,omitempty"`
+	Severity         string   `json:"severity"`
+	TeachingNote     string   `json:"teaching_note"`
 }
 
 func NewRuntimeFromEnv(version string) (*Runtime, error) {
@@ -84,11 +123,11 @@ func (r *Runtime) registerStatusTools(s *mcpserver.MCPServer) {
 func (r *Runtime) registerAnalysisTools(s *mcpserver.MCPServer) {
 	s.AddTool(mcp.NewTool(
 		"pronunciation_check",
-		mcp.WithDescription("Analyze recorded pronunciation audio with the wav2vec2 pronunciation-correction model. Provide expected_text for score, incorrect words, and recommendations."),
-		mcp.WithString("audio_path", mcp.Description("Path to a local audio file. Relative paths resolve under TASTECODE_CWD, then TASTECODE_WORKSPACE.")),
-		mcp.WithString("audio_base64", mcp.Description("Base64-encoded audio bytes. Use instead of audio_path for recorded audio captured in-memory.")),
-		mcp.WithString("expected_text", mcp.Description("Reference phrase/sentence the user intended to pronounce. Enables score and incorrect-word feedback.")),
-		mcp.WithString("content_type", mcp.Description("Audio MIME type such as audio/wav, audio/flac, audio/mpeg, or application/octet-stream.")),
+		mcp.WithDescription("Pronunciation teaching/checking tool: ask the user to speak a short target sentence, then analyze their recorded WAV/FLAC/MP3/M4A audio with the local pronunciation model. Provide expected_text for score, incorrect words, and coaching recommendations."),
+		mcp.WithString("audio_path", mcp.Description("Path to a local audio file. Relative paths resolve under TASTECODE_CWD, then TASTECODE_WORKSPACE. Supports .wav, .flac, .mp3, and phone .m4a/.aac files when the local API has ffmpeg.")),
+		mcp.WithString("audio_base64", mcp.Description("Base64-encoded audio bytes. Use instead of audio_path for recorded audio captured in-memory; set content_type for .m4a/.aac bytes.")),
+		mcp.WithString("expected_text", mcp.Description("Short reference sentence the user was asked to speak. Required for pronunciation score and teaching feedback.")),
+		mcp.WithString("content_type", mcp.Description("Audio MIME type such as audio/wav, audio/flac, audio/mpeg, audio/m4a, audio/mp4, or application/octet-stream.")),
 		mcp.WithString("language", mcp.Description("Optional BCP-47 language hint for reporting; the configured model determines actual language support.")),
 		modelAnalysisAnnotation(),
 	), r.checkHandler)
@@ -123,7 +162,13 @@ func (r *Runtime) checkHandler(ctx context.Context, req mcp.CallToolRequest) (*m
 	if int64(len(audio)) > r.cfg.MaxAudioBytes {
 		return errorResult("AUDIO_TOO_LARGE", fmt.Sprintf("audio payload is %d bytes; maximum is %d", len(audio), r.cfg.MaxAudioBytes))
 	}
-	contentType := strings.TrimSpace(req.GetString("content_type", "application/octet-stream"))
+	contentType := strings.TrimSpace(req.GetString("content_type", ""))
+	if contentType == "" {
+		contentType = contentTypeForAudioSource(source)
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
 	inference, err := r.client.Infer(ctx, audio, contentType)
 	if err != nil {
 		return errorResult("MODEL_INFERENCE_FAILED", err.Error())
@@ -201,6 +246,28 @@ func (r *Runtime) resolveAudioPath(path string) (string, error) {
 	return filepath.Abs(path)
 }
 
+func contentTypeForAudioSource(source string) string {
+	if source == "audio_base64" {
+		return "application/octet-stream"
+	}
+	switch strings.ToLower(filepath.Ext(source)) {
+	case ".wav", ".wave":
+		return "audio/wav"
+	case ".flac":
+		return "audio/flac"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/m4a"
+	case ".aac":
+		return "audio/aac"
+	case ".mp4":
+		return "audio/mp4"
+	default:
+		return ""
+	}
+}
+
 var wordPattern = regexp.MustCompile(`[\p{L}\p{N}']+`)
 
 func assessPronunciation(expected, recognized string) pronunciationAssessment {
@@ -211,6 +278,8 @@ func assessPronunciation(expected, recognized string) pronunciationAssessment {
 	expWords := normalizeWords(expected)
 	recWords := normalizeWords(recognized)
 	missing, unexpected, matches := comparePronunciationWords(expWords, recWords)
+	phonemeDetails, problemSummary := phonemeAssessmentDetails(expWords, recWords)
+	ida := idaErrorAnalysis(phonemeDetails)
 	incorrectSet := map[string]struct{}{}
 	for _, w := range missing {
 		incorrectSet[w] = struct{}{}
@@ -223,7 +292,41 @@ func assessPronunciation(expected, recognized string) pronunciationAssessment {
 	if len(expWords) > 0 {
 		score = int(float64(matches)/float64(len(expWords))*100.0 + 0.5)
 	}
-	return pronunciationAssessment{Score: score, RecognizedText: recognized, ExpectedText: expected, Incorrect: incorrect, MissingWords: missing, UnexpectedWords: unexpected, Recommendations: recommendations(score, missing, unexpected), ModelOnlyAssessment: false}
+	return pronunciationAssessment{Score: score, RecognizedText: recognized, ExpectedText: expected, Incorrect: incorrect, MissingWords: missing, UnexpectedWords: unexpected, PhonemeDetails: phonemeDetails, IDAAnalysis: ida, IDADetails: ida.Details, ProblemSummary: problemSummary, Recommendations: recommendations(score, missing, unexpected, problemSummary), ModelOnlyAssessment: false}
+}
+
+func idaErrorAnalysis(details []phonemeWordAssessment) idaAnalysis {
+	analysis := idaAnalysis{Scheme: "IDA pronunciation error analysis (Insertion, Deletion, Alteration)"}
+	for _, detail := range details {
+		switch detail.Status {
+		case "extra":
+			analysis.Counts.Insertions++
+			analysis.Details = append(analysis.Details, idaErrorDetail{Type: "insertion", Label: "Insertion", HeardWord: detail.HeardWord, HeardPhonemes: detail.HeardPhonemes, Severity: "minor", TeachingNote: fmt.Sprintf("Extra word or sound %q was heard but is not in the target sentence.", detail.HeardWord)})
+		case "missing":
+			analysis.Counts.Deletions++
+			analysis.Details = append(analysis.Details, idaErrorDetail{Type: "deletion", Label: "Deletion", ExpectedWord: detail.ExpectedWord, ExpectedPhonemes: detail.ExpectedPhonemes, Severity: "major", TeachingNote: fmt.Sprintf("The target word %q was not recognized; say it clearly and avoid dropping it.", detail.ExpectedWord)})
+		case "substituted":
+			analysis.Counts.Alterations++
+			analysis.Details = append(analysis.Details, idaErrorDetail{Type: "alteration", Label: "Alteration", ExpectedWord: detail.ExpectedWord, HeardWord: detail.HeardWord, ExpectedPhonemes: detail.ExpectedPhonemes, HeardPhonemes: detail.HeardPhonemes, Severity: "moderate", TeachingNote: fmt.Sprintf("%q was heard as %q; compare the expected and heard sounds.", detail.ExpectedWord, detail.HeardWord)})
+		}
+	}
+	analysis.TotalErrors = analysis.Counts.Insertions + analysis.Counts.Deletions + analysis.Counts.Alterations
+	analysis.Summary = []string{
+		fmt.Sprintf("Insertions: %d extra word/sound segment(s).", analysis.Counts.Insertions),
+		fmt.Sprintf("Deletions: %d missing target word(s).", analysis.Counts.Deletions),
+		fmt.Sprintf("Alterations: %d changed or substituted word sound(s).", analysis.Counts.Alterations),
+	}
+	switch {
+	case analysis.Counts.Deletions > 0:
+		analysis.TeachingFocus = append(analysis.TeachingFocus, "Say every target word; use short pauses so words are not dropped.")
+	case analysis.Counts.Alterations > 0:
+		analysis.TeachingFocus = append(analysis.TeachingFocus, "Compare the expected and heard phonemes for changed words.")
+	case analysis.Counts.Insertions > 0:
+		analysis.TeachingFocus = append(analysis.TeachingFocus, "Remove extra filler sounds and keep the sentence concise.")
+	default:
+		analysis.TeachingFocus = append(analysis.TeachingFocus, "No IDA pronunciation errors detected.")
+	}
+	return analysis
 }
 
 func normalizeWords(text string) []string {
@@ -235,6 +338,168 @@ func normalizeWords(text string) []string {
 		}
 	}
 	return out
+}
+
+func phonemeAssessmentDetails(expected, recognized []string) ([]phonemeWordAssessment, []string) {
+	used := make([]bool, len(recognized))
+	details := make([]phonemeWordAssessment, 0, len(expected))
+	var problems []string
+	for _, exp := range expected {
+		expPhonemes := phonemesForWord(exp)
+		bestIndex := -1
+		bestDistance := 1 << 30
+		for i, rec := range recognized {
+			if used[i] {
+				continue
+			}
+			d := levenshtein(phoneticKey(exp), phoneticKey(rec))
+			if wordsSimilar(exp, rec) {
+				d -= 1000
+			}
+			if d < bestDistance {
+				bestDistance = d
+				bestIndex = i
+			}
+		}
+		if bestIndex < 0 {
+			issue := "missing word; no corresponding voice segment was recognized"
+			details = append(details, phonemeWordAssessment{ExpectedWord: exp, ExpectedPhonemes: expPhonemes, Status: "missing", Issue: issue})
+			problems = append(problems, fmt.Sprintf("%q is missing; say %s.", exp, strings.Join(expPhonemes, " ")))
+			continue
+		}
+		rec := recognized[bestIndex]
+		recPhonemes := phonemesForRecognizedToken(rec)
+		if wordsSimilar(exp, rec) {
+			used[bestIndex] = true
+			details = append(details, phonemeWordAssessment{ExpectedWord: exp, ExpectedPhonemes: expPhonemes, HeardWord: rec, HeardPhonemes: recPhonemes, Status: "matched"})
+			continue
+		}
+		used[bestIndex] = true
+		issue := describePhonemeIssue(exp, rec, expPhonemes, recPhonemes)
+		details = append(details, phonemeWordAssessment{ExpectedWord: exp, ExpectedPhonemes: expPhonemes, HeardWord: rec, HeardPhonemes: recPhonemes, Status: "substituted", Issue: issue})
+		problems = append(problems, fmt.Sprintf("For %q, expected %s but heard %s (%q).", exp, strings.Join(expPhonemes, " "), strings.Join(recPhonemes, " "), rec))
+	}
+	for i, rec := range recognized {
+		if used[i] {
+			continue
+		}
+		recPhonemes := phonemesForRecognizedToken(rec)
+		issue := "extra sound/word not present in the target sentence"
+		details = append(details, phonemeWordAssessment{HeardWord: rec, HeardPhonemes: recPhonemes, Status: "extra", Issue: issue})
+		problems = append(problems, fmt.Sprintf("Extra voice segment %q was heard as %s.", rec, strings.Join(recPhonemes, " ")))
+	}
+	return details, problems
+}
+
+func describePhonemeIssue(expected, recognized string, expectedPhonemes, heardPhonemes []string) string {
+	if len(heardPhonemes) == 0 {
+		return "the model could not identify the user voice phonemes for this word"
+	}
+	expKey := phoneticKey(expected)
+	recKey := phoneticKey(recognized)
+	switch {
+	case expKey == "" || recKey == "":
+		return "phoneme mismatch; compare the expected and heard sounds"
+	case firstRune(expKey) != firstRune(recKey):
+		return fmt.Sprintf("starts with the wrong sound: expected /%c/ but heard /%c/", firstRune(expKey), firstRune(recKey))
+	case lastRune(expKey) != lastRune(recKey):
+		return fmt.Sprintf("ends with the wrong sound: expected /%c/ but heard /%c/", lastRune(expKey), lastRune(recKey))
+	default:
+		return "middle vowel/consonant sounds differ; slow down and pronounce each phoneme clearly"
+	}
+}
+
+func firstRune(value string) rune {
+	for _, r := range value {
+		return r
+	}
+	return 0
+}
+
+func lastRune(value string) rune {
+	var last rune
+	for _, r := range value {
+		last = r
+	}
+	return last
+}
+
+func phonemesForWord(word string) []string {
+	word = strings.ToLower(strings.TrimSpace(word))
+	if phonemes, ok := commonEnglishPhonemes[word]; ok {
+		return append([]string(nil), phonemes...)
+	}
+	return phonemeSymbolsFromKey(phoneticKey(word))
+}
+
+func phonemesForRecognizedToken(token string) []string {
+	token = strings.ToLower(strings.TrimSpace(token))
+	if token == "" {
+		return nil
+	}
+	if looksIPALike(token) {
+		return splitPhonemeRunes(token)
+	}
+	return phonemesForWord(token)
+}
+
+func looksIPALike(token string) bool {
+	for _, r := range token {
+		if r > 127 {
+			return true
+		}
+	}
+	return false
+}
+
+func splitPhonemeRunes(token string) []string {
+	replacements := []struct{ old, new string }{
+		{"aɪ", "aɪ "}, {"eɪ", "eɪ "}, {"oʊ", "oʊ "}, {"ɔɪ", "ɔɪ "}, {"aʊ", "aʊ "},
+		{"tʃ", "tʃ "}, {"dʒ", "dʒ "},
+	}
+	for _, repl := range replacements {
+		token = strings.ReplaceAll(token, repl.old, repl.new)
+	}
+	var out []string
+	for _, field := range strings.Fields(token) {
+		for _, r := range field {
+			if r == 'ˈ' || r == 'ˌ' || r == 'ː' {
+				continue
+			}
+			out = append(out, string(r))
+		}
+	}
+	if len(out) == 0 {
+		return phonemeSymbolsFromKey(phoneticKey(token))
+	}
+	return out
+}
+
+func phonemeSymbolsFromKey(key string) []string {
+	var out []string
+	for _, r := range key {
+		out = append(out, string(r))
+	}
+	return out
+}
+
+var commonEnglishPhonemes = map[string][]string{
+	"a":        {"AH"},
+	"about":    {"AH", "B", "AW", "T"},
+	"are":      {"AA", "R"},
+	"code":     {"K", "OW", "D"},
+	"hello":    {"HH", "EH", "L", "OW"},
+	"is":       {"IH", "Z"},
+	"sentence": {"S", "EH", "N", "T", "AH", "N", "S"},
+	"shining":  {"SH", "AY", "N", "IH", "NG"},
+	"short":    {"SH", "AO", "R", "T"},
+	"sun":      {"S", "AH", "N"},
+	"taste":    {"T", "EY", "S", "T"},
+	"the":      {"DH", "AH"},
+	"today":    {"T", "AH", "D", "EY"},
+	"what":     {"W", "AH", "T"},
+	"world":    {"W", "ER", "L", "D"},
+	"you":      {"Y", "UW"},
 }
 
 func comparePronunciationWords(expected, recognized []string) ([]string, []string, int) {
@@ -390,7 +655,7 @@ func keys(set map[string]struct{}) []string {
 	return out
 }
 
-func recommendations(score int, missing, unexpected []string) []string {
+func recommendations(score int, missing, unexpected, problemSummary []string) []string {
 	var rec []string
 	if score >= 90 {
 		rec = append(rec, "Great pronunciation match. Keep practicing rhythm and intonation for consistency.")
@@ -404,6 +669,9 @@ func recommendations(score int, missing, unexpected []string) []string {
 	}
 	if len(unexpected) > 0 {
 		rec = append(rec, "The model heard extra/substituted words: "+strings.Join(uniqueSorted(unexpected), ", ")+". Compare these against the target phrase.")
+	}
+	if len(problemSummary) > 0 {
+		rec = append(rec, "Sound-level feedback: "+strings.Join(problemSummary, " "))
 	}
 	return rec
 }

@@ -159,6 +159,7 @@ func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *
 			}
 			writer.Write(event)
 		case <-r.Context().Done():
+			writer.Flush()
 			return
 		}
 	}

@@ -315,7 +315,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       return;
     }
     if (_voiceRecording) {
-      await _stopVoiceRecordingAndTranscribe();
+      await _stopVoiceRecordingAndSendAudio();
       return;
     }
     await _startVoiceRecording();
@@ -382,7 +382,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
-  Future<void> _stopVoiceRecordingAndTranscribe() async {
+  Future<void> _stopVoiceRecordingAndSendAudio() async {
     String? path;
     try {
       _setHomeState(() {
@@ -402,7 +402,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _status = 'transcribing voice';
+        _status = 'sending voice audio';
       });
       final file = kIsWeb
           ? XFile.fromData(
@@ -415,11 +415,12 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       if (kIsWeb) {
         revokeWebAudioBlobUrl(path);
       }
-      final transcription = await _api.transcribeVoiceFile(file);
-      if (!mounted) {
+      if (_pendingPronunciationMcpPrompt.trim().isNotEmpty) {
+        await _submitPronunciationMcpRecording(file);
         return;
       }
-      _applyVoiceTranscript(transcription.text.trim());
+
+      await _submitVoiceRecordingAsChatAudio(file);
     } catch (error) {
       if (kIsWeb && path != null && path.trim().isNotEmpty) {
         revokeWebAudioBlobUrl(path);
@@ -430,37 +431,227 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = false;
-        _status = 'voice transcription failed';
+        _status = 'voice audio send failed';
         _messages.add(ChatMessage.assistant(
-          'Voice transcription failed. Start a compatible Whisper transcription service, set TASTECODE_WHISPER_MLX_URL, and try again.\n\n$error',
+          _voiceAudioSendFailureMessage(error),
         ));
       });
     }
   }
 
-  void _applyVoiceTranscript(String transcript) {
+  Future<void> _submitVoiceRecordingAsChatAudio(XFile file) async {
+    final attachments = List<ChatAttachment>.from(_pendingAttachments);
+    final label = firstNonEmpty([
+      file.name.trim(),
+      basenamePath(file.path),
+      'voice recording',
+    ]);
+    final ChatAttachment attachment;
+    if (kIsWeb) {
+      final upload = await _api.uploadAttachmentFile(file);
+      if (upload.path.trim().isEmpty) {
+        throw StateError('Runtime did not return an uploaded voice file path');
+      }
+      final name = firstNonEmpty([
+        upload.name,
+        file.name,
+        basenamePath(upload.path),
+        label,
+      ]);
+      attachment = ChatAttachment(
+        path: upload.path,
+        name: name,
+        isImage: false,
+        temporary: true,
+        previewPath: file.path,
+      );
+    } else {
+      final root = await _ensureUploadRoot();
+      attachment = await createTemporaryChatAttachmentFromXFile(
+        file,
+        uploadRoot: root.path,
+      );
+    }
+
+    attachments.removeWhere((item) => item.path == attachment.path);
+    attachments.add(attachment);
+    if (!mounted) {
+      return;
+    }
     _setHomeState(() {
+      _pendingAttachments = attachments;
+      _attachmentDropActive = false;
       _voiceTranscribing = false;
-      if (transcript.isEmpty) {
-        _status = 'no speech detected';
-        _messages.add(ChatMessage.assistant(
-          'No speech was detected in the microphone recording.',
-        ));
+      _status = 'sending voice audio';
+    });
+    await _sendCurrentInput();
+  }
+
+  String _voiceAudioSendFailureMessage(Object error) {
+    if (error is TasteCodeApiException) {
+      final message = error.userMessage.trim();
+      final suggestion = error.suggestion.trim();
+      return [
+        'Voice audio send failed.',
+        if (message.isNotEmpty) message,
+        if (suggestion.isNotEmpty) suggestion,
+      ].join('\n\n');
+    }
+    return 'Voice audio send failed. $error';
+  }
+
+  Future<void> _submitPronunciationMcpRecording(XFile file) async {
+    final originalPrompt = _pendingPronunciationMcpPrompt.trim();
+    _pendingPronunciationMcpPrompt = '';
+    if (originalPrompt.isEmpty) {
+      _setHomeState(() {
+        _voiceTranscribing = false;
+        _status = 'ready';
+      });
+      return;
+    }
+    try {
+      _setHomeState(() {
+        _status = 'preparing pronunciation check';
+      });
+      final attachment = kIsWeb
+          ? await _createVoiceUploadAttachment(file)
+          : await createTemporaryChatAttachmentFromPath(
+              file.path,
+              uploadRoot: (await _ensureUploadRoot()).path,
+            );
+      if (!mounted) {
+        unawaited(deleteTemporaryChatAttachments([attachment]));
         return;
       }
-      final existing = _inputController.text.trim();
-      _inputController.text =
-          existing.isEmpty ? transcript : '$existing\n$transcript';
-      _inputController.selection = TextSelection.collapsed(
-        offset: _inputController.text.length,
+      _setHomeState(() {
+        _voiceRecording = false;
+        _voiceTranscribing = false;
+        _status = 'checking pronunciation';
+      });
+      await _queueInputForActiveChat(
+        input: composePromptWithAttachments(
+          pronunciationMcpPromptForRecording(
+            originalPrompt,
+            audioPath: attachment.path,
+          ),
+          [attachment],
+        ),
+        displayText: 'Check pronunciation with pronunciation-mcp recording',
+        attachments: [attachment],
       );
-      _status = 'voice transcribed';
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _voiceRecording = false;
+        _voiceTranscribing = false;
+        _status = 'pronunciation recording failed';
+        _messages.add(ChatMessage.assistant(
+          'Could not prepare the pronunciation-mcp recording: $error',
+        ));
+      });
+    }
+  }
+
+  Future<ChatAttachment> _createVoiceUploadAttachment(XFile file) async {
+    final upload = await _api.uploadVoiceFile(file);
+    if (upload.path.trim().isEmpty) {
+      throw StateError('Runtime did not return an uploaded recording path');
+    }
+    final name = firstNonEmpty([
+      upload.name,
+      file.name,
+      basenamePath(upload.path),
+      'recording.webm',
+    ]);
+    return ChatAttachment(
+      path: upload.path,
+      name: name,
+      isImage: false,
+      temporary: true,
+      previewPath: file.path,
+    );
+  }
+
+  void _requestPronunciationMcpRecording(String prompt) {
+    _setHomeState(() {
+      _pendingPronunciationMcpPrompt = prompt.trim();
+      _status = 'pronunciation-mcp needs voice recording';
+      _messages.add(ChatMessage.assistant(
+        'pronunciation-mcp needs your voice sample. Click the microphone / Record button in the chat composer, speak the phrase you want checked, then click it again to stop. I will send the recording to pronunciation_check and return the pronunciation score and feedback.',
+      ));
     });
     _focusNode.requestFocus();
   }
 
   Future<void> _addAttachmentFiles(Iterable<XFile> files) async {
-    await _addAttachmentPaths(files.map((file) => file.path));
+    final next = <ChatAttachment>[
+      ..._pendingAttachments,
+    ];
+    final seen = next.map((item) => item.path).toSet();
+    for (final file in files) {
+      final label = firstNonEmpty([
+        file.name.trim(),
+        basenamePath(file.path),
+        'attachment',
+      ]);
+      try {
+        final ChatAttachment attachment;
+        if (kIsWeb) {
+          final upload = await _api.uploadAttachmentFile(file);
+          if (upload.path.trim().isEmpty) {
+            throw StateError('Runtime did not return an uploaded file path');
+          }
+          final name = firstNonEmpty([
+            upload.name,
+            file.name,
+            basenamePath(upload.path),
+            label,
+          ]);
+          attachment = ChatAttachment(
+            path: upload.path,
+            name: name,
+            isImage:
+                isImageAttachmentPath(name) || isImageAttachmentPath(file.name),
+            temporary: true,
+            previewPath: file.path,
+          );
+        } else {
+          final root = await _ensureUploadRoot();
+          attachment = await createTemporaryChatAttachmentFromXFile(
+            file,
+            uploadRoot: root.path,
+          );
+        }
+        if (seen.add(attachment.path)) {
+          next.add(attachment);
+        } else {
+          unawaited(deleteTemporaryChatAttachments([attachment]));
+        }
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+        _setHomeState(() {
+          _status = 'upload failed';
+          _messages.add(
+            ChatMessage.assistant('Upload failed for $label: $error'),
+          );
+        });
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    _setHomeState(() {
+      _pendingAttachments = next;
+      _attachmentDropActive = false;
+      if (next.isNotEmpty) {
+        _status = '${next.length} attached';
+      }
+    });
   }
 
   Future<io.Directory> _ensureUploadRoot() async {
@@ -477,52 +668,6 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     );
     _uploadRoot = created;
     return created;
-  }
-
-  Future<void> _addAttachmentPaths(Iterable<String> paths) async {
-    final next = <ChatAttachment>[
-      ..._pendingAttachments,
-    ];
-    final seen = next.map((item) => item.path).toSet();
-    for (final rawPath in paths) {
-      final path = rawPath.trim();
-      if (path.isEmpty) {
-        continue;
-      }
-      try {
-        final root = await _ensureUploadRoot();
-        final attachment = await createTemporaryChatAttachmentFromPath(
-          path,
-          uploadRoot: root.path,
-        );
-        if (seen.add(attachment.path)) {
-          next.add(attachment);
-        } else {
-          unawaited(deleteTemporaryChatAttachments([attachment]));
-        }
-      } catch (error) {
-        if (!mounted) {
-          return;
-        }
-        _setHomeState(() {
-          _status = 'upload failed';
-          _messages.add(
-            ChatMessage.assistant(
-                'Upload failed for ${basenamePath(path)}: $error'),
-          );
-        });
-      }
-    }
-    if (!mounted) {
-      return;
-    }
-    _setHomeState(() {
-      _pendingAttachments = next;
-      _attachmentDropActive = false;
-      if (next.isNotEmpty) {
-        _status = '${next.length} attached';
-      }
-    });
   }
 
   void _removeAttachment(ChatAttachment attachment) {

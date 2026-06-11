@@ -2093,6 +2093,7 @@ class McpMarketplaceTemplate {
     this.headers = const {},
     required this.homepage,
     required this.sourceUrl,
+    this.displayCapabilities = const <PluginDisplayCapability>[],
   });
 
   factory McpMarketplaceTemplate.fromJson(Map<String, dynamic> json) =>
@@ -2108,6 +2109,24 @@ class McpMarketplaceTemplate {
         headers: _stringMap(json['headers']),
         homepage: _string(json['homepage']),
         sourceUrl: _string(json['sourceUrl']),
+        displayCapabilities: _list(json['tools'])
+            .map((item) => PluginDisplayCapability.fromJson({
+                  ..._jsonMap(item),
+                  'pluginId': _string(
+                    json['id'] ??
+                        json['pluginId'] ??
+                        json['plugin_id'] ??
+                        json['key'],
+                  ),
+                  'serverName': _string(
+                    json['serverName'] ??
+                        json['server_name'] ??
+                        json['mcpServer'] ??
+                        json['key'],
+                  ),
+                }))
+            .whereType<PluginDisplayCapability>()
+            .toList(growable: false),
       );
 
   Map<String, Object?> toJson() => {
@@ -2135,6 +2154,7 @@ class McpMarketplaceTemplate {
   final Map<String, String> headers;
   final String homepage;
   final String sourceUrl;
+  final List<PluginDisplayCapability> displayCapabilities;
 }
 
 class McpMarketplaceCatalog {
