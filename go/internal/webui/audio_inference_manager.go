@@ -137,7 +137,142 @@ func (m *AudioInferenceManager) ReadyBaseURL(ctx context.Context) (string, audio
 }
 
 func (m *AudioInferenceManager) Start(ctx context.Context) audioInferenceStatus {
+	if m == nil {
+		return audioInferenceStatus{State: "unconfigured"}
+	}
+	status := m.Status(ctx)
+	if status.State == "running" && status.Health.OK {
+		return status
+	}
+	if !status.Config.Enabled || !status.Dependency.Available {
+		return status
+	}
+
+	m.mu.Lock()
+	if m.cmd != nil && m.cmd.Process != nil {
+		m.mu.Unlock()
+		return m.Status(ctx)
+	}
+	cfg := m.cfg
+	m.lastError = ""
+	m.logs = nil
+	m.mu.Unlock()
+
+	cmd := exec.CommandContext(ctx, cfg.Command[0], cfg.Command[1:]...)
+	cmd.Dir = cfg.CWD
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		m.setLastError(err)
+		return m.Status(ctx)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		m.setLastError(err)
+		return m.Status(ctx)
+	}
+	if err := cmd.Start(); err != nil {
+		m.setLastError(err)
+		return m.Status(ctx)
+	}
+
+	m.mu.Lock()
+	m.cmd = cmd
+	m.startedAt = time.Now()
+	m.mu.Unlock()
+	go m.capturePipe(stdout)
+	go m.capturePipe(stderr)
+	go func() {
+		err := cmd.Wait()
+		if err != nil {
+			m.setLastError(err)
+		}
+		m.mu.Lock()
+		if m.cmd == cmd {
+			m.cmd = nil
+		}
+		m.mu.Unlock()
+	}()
+
+	deadlineCtx, cancel := context.WithTimeout(ctx, m.startTimeout)
+	defer cancel()
+	for {
+		select {
+		case <-deadlineCtx.Done():
+			m.setLastError(deadlineCtx.Err())
+			return m.Status(context.Background())
+		case <-time.After(100 * time.Millisecond):
+			status = m.Status(ctx)
+			if status.State == "running" && status.Health.OK {
+				return status
+			}
+			m.mu.Lock()
+			exited := m.cmd == nil
+			m.mu.Unlock()
+			if exited {
+				status = m.Status(ctx)
+				status.State = "exited"
+				return status
+			}
+		}
+	}
+}
+
+func (m *AudioInferenceManager) Stop(ctx context.Context) audioInferenceStatus {
+	if m == nil {
+		return audioInferenceStatus{State: "unconfigured"}
+	}
+	m.mu.Lock()
+	cmd := m.cmd
+	m.cmd = nil
+	m.startedAt = time.Time{}
+	m.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Signal(os.Interrupt)
+		done := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			_ = cmd.Process.Kill()
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+		}
+	}
 	return m.Status(ctx)
+}
+
+func (m *AudioInferenceManager) capturePipe(r io.Reader) {
+	buf := make([]byte, 4096)
+	var pending strings.Builder
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			pending.Write(buf[:n])
+			parts := strings.Split(pending.String(), "\n")
+			pending.Reset()
+			pending.WriteString(parts[len(parts)-1])
+			for _, part := range parts[:len(parts)-1] {
+				if strings.TrimSpace(part) != "" {
+					m.appendLog(part)
+				}
+			}
+		}
+		if err != nil {
+			if strings.TrimSpace(pending.String()) != "" {
+				m.appendLog(pending.String())
+			}
+			return
+		}
+	}
+}
+
+func (m *AudioInferenceManager) setLastError(err error) {
+	if m == nil || err == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lastError = err.Error()
 }
 
 func (m *AudioInferenceManager) detectDependencies(cfg audioInferenceConfig) audioInferenceDependencyStatus {

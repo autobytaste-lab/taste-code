@@ -3,8 +3,10 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -81,4 +83,54 @@ func TestAudioInferenceHealthTimeout(t *testing.T) {
 	if status.Health.OK {
 		t.Fatalf("Health.OK = true, want false")
 	}
+}
+
+func TestAudioInferenceStartReusesHealthyExternal(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+	}))
+	defer sidecar.Close()
+
+	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: sidecar.URL, CWD: t.TempDir(), Command: []string{"definitely-not-run"}})
+	status := m.Start(context.Background())
+	if status.State != "running" || status.Ownership != "external" {
+		t.Fatalf("status = %+v", status)
+	}
+	stopped := m.Stop(context.Background())
+	if stopped.State != "running" || stopped.Ownership != "external" {
+		t.Fatalf("external stop changed service: %+v", stopped)
+	}
+}
+
+func TestAudioInferenceStartTimeoutIncludesLogs(t *testing.T) {
+	cmd := []string{os.Args[0], "-test.run=TestAudioInferenceHelperProcess", "--", "helper-sleep"}
+	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: "http://127.0.0.1:1", CWD: "/Users/dev/autobytaste/taste-code/go", Command: cmd})
+	m.startTimeout = 150 * time.Millisecond
+	status := m.Start(context.Background())
+	if status.State != "unhealthy" && status.State != "exited" {
+		t.Fatalf("State = %q, want unhealthy or exited; status=%+v", status.State, status)
+	}
+	if !strings.Contains(strings.Join(status.Logs, "\n"), "helper ready") {
+		t.Fatalf("logs = %#v, want helper output", status.Logs)
+	}
+	_ = m.Stop(context.Background())
+}
+
+func TestAudioInferenceStopOwnedProcess(t *testing.T) {
+	cmd := []string{os.Args[0], "-test.run=TestAudioInferenceHelperProcess", "--", "helper-sleep"}
+	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: "http://127.0.0.1:1", CWD: "/Users/dev/autobytaste/taste-code/go", Command: cmd})
+	m.startTimeout = 100 * time.Millisecond
+	_ = m.Start(context.Background())
+	status := m.Stop(context.Background())
+	if status.Ownership == "tastecode" || status.PID != 0 {
+		t.Fatalf("owned process still tracked after stop: %+v", status)
+	}
+}
+
+func TestAudioInferenceHelperProcess(t *testing.T) {
+	if len(os.Args) < 2 || os.Args[len(os.Args)-1] != "helper-sleep" {
+		return
+	}
+	fmt.Println("helper ready")
+	time.Sleep(30 * time.Second)
 }
