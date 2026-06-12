@@ -246,29 +246,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     return runtimeContextDisplayChanged(previous, context);
   }
 
-  String _appendCompactionNoticeToChat(
-    ChatConversation chat,
-    RuntimeCompaction compaction,
-  ) {
-    final notice = formatRuntimeCompactionNotice(compaction);
-    if (notice.isEmpty) {
-      return '';
-    }
-    final key = [
-      compaction.reason,
-      compaction.taskKind,
-      compaction.backupId,
-      compaction.removedMessageCount.toString(),
-      compaction.beforeTokens.toString(),
-      compaction.afterTokens.toString(),
-    ].join('|');
-    if (!chat.compactionNoticeKeys.add(key)) {
-      return '';
-    }
-    _ensureAssistantForChat(chat).appendText('\n$notice\n');
-    return notice;
-  }
-
   void _applyInactiveEventToSummary(ChatConversation chat, RuntimeEvent event) {
     if (event.type == 'context') {
       final context = event.context;
@@ -370,18 +347,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         }
         break;
       case 'compaction':
-        final compaction = event.compaction;
-        var notice = '';
-        if (compaction != null && _shouldRetainInactiveAssistantDetail(chat)) {
-          notice = _appendCompactionNoticeToChat(chat, compaction);
-        }
         summary = withStatus(
           'compacting context; continuing',
           running: chat.hasLiveWork,
           waiting: false,
-          preview: notice.isEmpty
-              ? 'Context compacted; continuing'
-              : previewText(notice, max: 140),
         );
         break;
       case 'workforce':
@@ -423,12 +392,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         );
         break;
       case 'ui_error_summary':
-        final errorSummary = event.uiErrors;
-        if (errorSummary != null) {
-          if (_shouldRetainInactiveAssistantDetail(chat)) {
-            _ensureAssistantForChat(chat)
-                .appendText(formatRuntimeUIErrorSummary(errorSummary));
-          }
+        if (event.uiErrors != null) {
           chat.status = 'ui errors captured';
         }
         summary = withStatus('ui errors captured', running: chat.hasLiveWork);
@@ -618,12 +582,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         }
         return false;
       case 'compaction':
-        final compaction = event.compaction;
-        if (compaction != null) {
-          _appendCompactionNoticeToChat(chat, compaction);
-        }
         chat.status = 'compacting context; continuing';
-        _ensureAssistantForChat(chat).setActivity(chat.status);
         return true;
       default:
         return false;
@@ -670,7 +629,6 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         event.type == 'done' ||
         event.type == 'error' ||
         event.type == 'compaction' ||
-        event.type == 'ui_error_summary' ||
         event.type == 'ui_command';
     if (shouldFlushPendingTextForEvent || decision.flushPendingTextNow) {
       if (decision.flushPendingTextNow ||
@@ -825,12 +783,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           break;
         case 'compaction':
-          final compaction = event.compaction;
-          if (compaction != null) {
-            _appendCompactionNoticeToChat(chat, compaction);
-          }
           chat.status = 'compacting context; continuing';
-          _ensureAssistantForChat(chat).setActivity(chat.status);
           break;
         case 'workforce':
           final workforce = event.workforce;
@@ -861,10 +814,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           break;
         case 'ui_error_summary':
-          final summary = event.uiErrors;
-          if (summary != null) {
-            final assistant = _ensureAssistantForChat(chat);
-            assistant.appendText(formatRuntimeUIErrorSummary(summary));
+          if (event.uiErrors != null) {
             chat.status = 'ui errors captured';
           }
           break;

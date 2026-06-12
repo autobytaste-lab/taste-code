@@ -300,20 +300,6 @@ bool _hasLaterConversationAction(
 ) =>
     conversationElementHasActionAfter(elements, index);
 
-bool _hasLaterConversationText(
-  List<ConversationElement> elements,
-  int index,
-) {
-  for (var i = index + 1; i < elements.length; i++) {
-    final element = elements[i];
-    if (element.kind == ConversationElementKind.text &&
-        element.text.trim().isNotEmpty) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool _hasLaterRenderableElement(
   List<ConversationElement> elements,
   int index, {
@@ -1259,6 +1245,13 @@ class _AssistantMarkdownBody extends StatelessWidget {
       fitContent: false,
       styleSheet: styleSheet,
       syntaxHighlighter: syntaxHighlighter,
+      builders: {
+        'pre': _TasteCodeCodeBlockBuilder(
+          palette: context.tcPalette,
+          syntaxHighlighter: syntaxHighlighter,
+          selectable: selectable,
+        ),
+      },
       imageBuilder: (uri, title, alt) => _AssistantMarkdownImagePreview(
         uri: uri,
         title: title,
@@ -1274,6 +1267,242 @@ class _AssistantMarkdownBody extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TasteCodeCodeBlockBuilder extends MarkdownElementBuilder {
+  _TasteCodeCodeBlockBuilder({
+    required this.palette,
+    required this.selectable,
+    this.syntaxHighlighter,
+  });
+
+  final TasteCodePalette palette;
+  final SyntaxHighlighter? syntaxHighlighter;
+  final bool selectable;
+
+  @override
+  bool isBlockElement() => true;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final codeElement = element.children
+        ?.whereType<md.Element>()
+        .cast<md.Element?>()
+        .firstWhere(
+          (child) => child?.tag == 'code',
+          orElse: () => null,
+        );
+    final code = codeElement?.textContent.trimRight() ?? element.textContent;
+    if (code.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final language = _markdownCodeLanguage(codeElement);
+    return _TasteCodeCodeBlock(
+      code: code,
+      language: language,
+      palette: palette,
+      syntaxHighlighter: syntaxHighlighter,
+      selectable: selectable,
+    );
+  }
+}
+
+class _TasteCodeCodeBlock extends StatefulWidget {
+  const _TasteCodeCodeBlock({
+    required this.code,
+    required this.language,
+    required this.palette,
+    required this.selectable,
+    this.syntaxHighlighter,
+  });
+
+  final String code;
+  final String language;
+  final TasteCodePalette palette;
+  final SyntaxHighlighter? syntaxHighlighter;
+  final bool selectable;
+
+  @override
+  State<_TasteCodeCodeBlock> createState() => _TasteCodeCodeBlockState();
+}
+
+class _TasteCodeCodeBlockState extends State<_TasteCodeCodeBlock> {
+  var _copied = false;
+  Timer? _copiedTimer;
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: widget.code));
+    if (!mounted) {
+      return;
+    }
+    setState(() => _copied = true);
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = widget.palette;
+    final dark = palette.darkPanels;
+    final borderColor = _openWebUiCodeBorderColor(palette);
+    final headerColor = _openWebUiCodeHeaderColor(palette);
+    final bodyColor = _openWebUiCodeBodyColor(palette);
+    final muted = _openWebUiCodeMutedColor(palette);
+    final label = widget.language.isEmpty ? 'Code' : widget.language;
+    final codeStyle = TextStyle(
+      color: _openWebUiCodeTextColor(palette),
+      fontFamily: 'Menlo',
+      fontSize: 12,
+      height: 1.5,
+      fontWeight: tcConversationFontWeight,
+    );
+    final codeSpan = widget.syntaxHighlighter?.format(widget.code) ??
+        TextSpan(text: widget.code, style: codeStyle);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: bodyColor,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: borderColor),
+          boxShadow: dark
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x080f172a),
+                    blurRadius: 10,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 34,
+              padding: const EdgeInsets.only(left: 12, right: 6),
+              decoration: BoxDecoration(
+                color: headerColor,
+                border: Border(bottom: BorderSide(color: borderColor)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: muted,
+                        fontSize: 11,
+                        fontWeight: tcAppFontWeight,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: _copied ? 'Copied' : 'Copy code',
+                    waitDuration: const Duration(milliseconds: 350),
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: _copyCode,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _copied
+                                    ? Icons.check_rounded
+                                    : Icons.copy_rounded,
+                                size: 14,
+                                color: _copied
+                                    ? (dark
+                                        ? const Color(0xff86efac)
+                                        : const Color(0xff16a34a))
+                                    : muted,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                _copied ? 'Copied' : 'Copy',
+                                style: TextStyle(
+                                  color: _copied
+                                      ? (dark
+                                          ? const Color(0xff86efac)
+                                          : const Color(0xff16a34a))
+                                      : muted,
+                                  fontSize: 11,
+                                  fontWeight: tcAppFontWeight,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+              child: widget.selectable
+                  ? SelectableText.rich(
+                      codeSpan,
+                      style: codeStyle,
+                    )
+                  : RichText(
+                      text: codeSpan,
+                      textScaler: MediaQuery.textScalerOf(context),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _markdownCodeLanguage(md.Element? codeElement) {
+  final className = codeElement?.attributes['class']?.trim() ?? '';
+  if (className.isEmpty) {
+    return '';
+  }
+  for (final token in className.split(RegExp(r'\s+'))) {
+    final lower = token.toLowerCase();
+    if (lower.startsWith('language-')) {
+      return token.substring('language-'.length).trim();
+    }
+    if (lower.startsWith('lang-')) {
+      return token.substring('lang-'.length).trim();
+    }
+  }
+  return '';
 }
 
 bool _markdownContainsMermaidFence(String markdown) {
@@ -1515,15 +1744,29 @@ bool _isAlreadyAutolinked(String line, int start, int end) {
       line[end] == '>';
 }
 
+Color _openWebUiCodeBodyColor(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xff171717) : const Color(0xfff9fafb);
+
+Color _openWebUiCodeHeaderColor(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xff202123) : const Color(0xfff3f4f6);
+
+Color _openWebUiCodeBorderColor(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0x1fffffff) : const Color(0x1f000000);
+
+Color _openWebUiCodeMutedColor(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xffd1d5db) : const Color(0xff6b7280);
+
+Color _openWebUiCodeTextColor(TasteCodePalette palette) =>
+    palette.darkPanels ? const Color(0xffe5e7eb) : const Color(0xff111827);
+
 MarkdownStyleSheet _assistantMarkdownStyleSheet(
   BuildContext context,
   TextStyle baseStyle,
 ) {
   final palette = context.tcPalette;
   final markdownTextColor = palette.conversationText;
-  final codeTextColor =
-      palette.darkPanels ? const Color(0xfff7f2d4) : tcChatAccentBlueDark;
-  final markdownBorderColor = palette.line;
+  final codeTextColor = _openWebUiCodeTextColor(palette);
+  final markdownBorderColor = _openWebUiCodeBorderColor(palette);
   final body = baseStyle.copyWith(
     color: markdownTextColor,
     fontWeight: tcConversationFontWeight,
@@ -1535,7 +1778,7 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     fontFamily: 'Menlo',
     fontSize: 12,
     height: 1.45,
-    backgroundColor: const Color(0x00000000),
+    backgroundColor: _openWebUiCodeHeaderColor(palette),
   );
 
   return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
@@ -1569,8 +1812,8 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     code: code,
     codeblockPadding: const EdgeInsets.all(10),
     codeblockDecoration: BoxDecoration(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
+      color: _openWebUiCodeBodyColor(palette),
+      borderRadius: BorderRadius.circular(10),
       border: Border.all(color: markdownBorderColor),
     ),
     blockquote: body.copyWith(color: palette.muted),
@@ -1605,7 +1848,7 @@ class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
   final TasteCodePalette palette;
 
   TextStyle get _base => TextStyle(
-        color: palette.darkPanels ? tcConversationText : Colors.black,
+        color: _openWebUiCodeTextColor(palette),
         fontFamily: 'Menlo',
         fontSize: 12,
         height: 1.45,
@@ -1616,7 +1859,7 @@ class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
   TextSpan format(String source) {
     return TextSpan(
       style: _base,
-      children: _diffCodeSpans(source),
+      children: _diffCodeSpans(source, palette),
     );
   }
 }
@@ -1870,15 +2113,6 @@ bool _assistantIsSentenceBoundaryAfter(int codeUnit) {
       codeUnit == 0x09 ||
       codeUnit == 0x0a ||
       codeUnit == 0x0d;
-}
-
-enum _AssistantMarkdownBlockKind {
-  none,
-  paragraph,
-  list,
-  blockquote,
-  table,
-  fence,
 }
 
 class _AssistantMarkdownLine {

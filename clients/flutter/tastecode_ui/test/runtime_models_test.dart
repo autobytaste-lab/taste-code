@@ -397,6 +397,31 @@ void main() {
       ]);
     });
 
+    test('orders chats by updated timestamp descending before created time', () {
+      final olderCreatedButRecentlyUpdated = historyItem(
+        chatId: 'recently-updated-chat',
+        title: 'Recently updated chat',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 10),
+      );
+      final newerCreatedButOlderActivity = historyItem(
+        chatId: 'newer-created-chat',
+        title: 'Newer created chat',
+        createdAt: DateTime(2026, 1, 9),
+        updatedAt: DateTime(2026, 1, 9),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [newerCreatedButOlderActivity],
+        saved: [olderCreatedButRecentlyUpdated],
+      );
+
+      expect(merged.map((item) => item.chatId), [
+        'recently-updated-chat',
+        'newer-created-chat',
+      ]);
+    });
+
     test('dedupes saved history aliases of local chats', () {
       final local = historyItem(
         chatId: 'chat-123',

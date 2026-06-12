@@ -1073,25 +1073,25 @@ Color _reviewDiffCodeText(TasteCodePalette palette) =>
 Color _diffCodeTokenColor(String token, TasteCodePalette palette) {
   if (token.startsWith('"') || token.startsWith("'") || token.startsWith('`')) {
     return palette.darkPanels
-        ? const Color(0xff8ef28e)
-        : const Color(0xff047857);
+        ? const Color(0xffa5d6ff)
+        : const Color(0xff0a3069);
   }
   if (token.startsWith('//')) {
     return palette.darkPanels
-        ? const Color(0xff7f8792)
-        : const Color(0xff64748b);
+        ? const Color(0xff8b949e)
+        : const Color(0xff6e7781);
   }
   if (RegExp(r'^\d').hasMatch(token)) {
     return palette.darkPanels
-        ? const Color(0xff93c5fd)
-        : const Color(0xff1d4ed8);
+        ? const Color(0xff79c0ff)
+        : const Color(0xff0550ae);
   }
   if (RegExp(r'^[A-Z]').hasMatch(token)) {
     return palette.darkPanels
-        ? const Color(0xffb875ff)
-        : const Color(0xff7c3aed);
+        ? const Color(0xffd2a8ff)
+        : const Color(0xff8250df);
   }
-  return palette.darkPanels ? const Color(0xffff7b7b) : const Color(0xffb91c1c);
+  return palette.darkPanels ? const Color(0xffff7b72) : const Color(0xffcf222e);
 }
 
 _DiffTotals _diffTotals(RuntimeDiff? diff) {

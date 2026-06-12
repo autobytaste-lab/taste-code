@@ -184,13 +184,26 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       return;
     }
     final mentionedSkills = _skillsMentionedInInput(typedInput);
-    if (shouldRequestPronunciationMcpRecording(typedInput, attachments)) {
+    final promptInput = _inputWithoutRecognizedSkillMentions(
+      typedInput,
+      mentionedSkills,
+    );
+    if (promptInput.isEmpty && attachments.isEmpty) {
       _inputController.clear();
       _setHomeState(() {
         _pendingAttachments = const [];
         _attachmentDropActive = false;
       });
-      _requestPronunciationMcpRecording(typedInput);
+      _focusNode.requestFocus();
+      return;
+    }
+    if (shouldRequestPronunciationMcpRecording(promptInput, attachments)) {
+      _inputController.clear();
+      _setHomeState(() {
+        _pendingAttachments = const [];
+        _attachmentDropActive = false;
+      });
+      _requestPronunciationMcpRecording(promptInput);
       return;
     }
     for (final skill in mentionedSkills) {
@@ -210,37 +223,37 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       superpowerMode: superpowerMode,
       chatSuperpowerBootstrapped: chat.superpowerBootstrapped,
       projectSuperpowerActive: projectSuperpowerActive,
-      input: typedInput,
+      input: promptInput,
       hasAttachments: attachments.isNotEmpty,
     );
     final injectPluginMcpBuilder = shouldInjectPluginMcpBuilderPrompt(
       pluginMcpMode: pluginMcpMode,
-      input: typedInput,
+      input: promptInput,
       hasAttachments: attachments.isNotEmpty,
     );
     final injectFeatureManager = shouldInjectFeatureManagerPrompt(
       featureManagerMode: featureManagerMode,
-      input: typedInput,
+      input: promptInput,
       hasAttachments: attachments.isNotEmpty,
     );
     final modeInput = superpowerMode
         ? superpowerModePromptForInput(
-            typedInput,
+            promptInput,
             injectBrainstorming: injectBrainstorming,
           )
         : pluginMcpMode
             ? pluginMcpModePromptForInput(
-                typedInput,
+                promptInput,
                 injectBuilder: injectPluginMcpBuilder,
               )
             : featureManagerMode
                 ? featureManagerModePromptForInput(
-                    typedInput,
+                    promptInput,
                     injectFeatureManager: injectFeatureManager,
                   )
                 : mcpConnectMode
-                    ? mcpConnectModePromptForInput(typedInput)
-                    : typedInput;
+                    ? mcpConnectModePromptForInput(promptInput)
+                    : promptInput;
     final rawInput = composePromptWithAttachments(modeInput, attachments);
     if (injectBrainstorming ||
         injectPluginMcpBuilder ||
@@ -254,22 +267,22 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       input: rawInput,
       displayText: superpowerMode
           ? superpowerModeDisplayText(
-              typedInput,
+              promptInput,
               injectedBrainstorming: injectBrainstorming,
             )
           : pluginMcpMode
               ? pluginMcpModeDisplayText(
-                  typedInput,
+                  promptInput,
                   injectedBuilder: injectPluginMcpBuilder,
                 )
               : featureManagerMode
                   ? featureManagerModeDisplayText(
-                      typedInput,
+                      promptInput,
                       injectedFeatureManager: injectFeatureManager,
                     )
                   : mcpConnectMode
-                      ? mcpConnectModeDisplayText(typedInput)
-                      : typedInput,
+                      ? mcpConnectModeDisplayText(promptInput)
+                      : promptInput,
       attachments: attachments,
     );
   }

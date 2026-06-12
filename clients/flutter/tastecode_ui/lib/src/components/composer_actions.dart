@@ -450,6 +450,47 @@ String normalizeSkillMentionInputForTesting(String value) =>
 String? skillMentionGuideQueryForTesting(TextEditingValue value) =>
     _skillMentionGuideQuery(value)?.query;
 
+String _inputWithoutRecognizedSkillMentions(
+  String input,
+  List<SkillCatalogEntry> skills,
+) {
+  final recognizedMentions = <String>{};
+  for (final skill in skills) {
+    recognizedMentions.addAll(<String>{
+      _normalizeSkillMention(skill.mentionName),
+      _normalizeSkillMention(skill.slug),
+      _normalizeSkillMention(skill.name),
+      _normalizeSkillMention(skill.id),
+    }..remove(''));
+  }
+  if (recognizedMentions.isEmpty) {
+    return input.trim();
+  }
+  final stripped = input.replaceAllMapped(
+    RegExp(r'(^|\s)@([A-Za-z0-9_.-]+)(?=\s|$)'),
+    (match) {
+      final mention = _normalizeSkillMentionInput('@${match.group(2) ?? ''}');
+      if (!recognizedMentions.contains(mention)) {
+        return match.group(0) ?? '';
+      }
+      return match.group(1) ?? '';
+    },
+  );
+  return stripped
+      .split('\n')
+      .map((line) => line.replaceAll(RegExp(r'[ \t]{2,}'), ' ').trim())
+      .where((line) => line.isNotEmpty)
+      .join('\n')
+      .trim();
+}
+
+@visibleForTesting
+String inputWithoutRecognizedSkillMentionsForTesting(
+  String input,
+  List<SkillCatalogEntry> skills,
+) =>
+    _inputWithoutRecognizedSkillMentions(input, skills);
+
 _SkillMentionGuideQuery? _skillMentionGuideQuery(TextEditingValue value) {
   final text = value.text;
   final selection = value.selection;

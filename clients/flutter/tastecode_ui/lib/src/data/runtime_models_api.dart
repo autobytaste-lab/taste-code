@@ -402,7 +402,7 @@ class TasteCodeApi implements RuntimeApiClient {
   Future<List<RuntimeAuthProvider>> fetchAuthProviders() async {
     final response = await _client
         .get(_uri('/api/auth/providers'))
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -413,9 +413,8 @@ class TasteCodeApi implements RuntimeApiClient {
   }
 
   Future<RuntimeAuthState> fetchAuthState() async {
-    final response = await _client
-        .get(_uri('/api/auth/me'))
-        .timeout(const Duration(seconds: 8));
+    final response =
+        await _client.get(_uri('/api/auth/me')).timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -425,7 +424,7 @@ class TasteCodeApi implements RuntimeApiClient {
   Future<RuntimeAuthLoginResult> loginWithTailscale() async {
     final response = await _client
         .post(_uri('/api/auth/tailscale/login'))
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -448,7 +447,7 @@ class TasteCodeApi implements RuntimeApiClient {
             if (subject.trim().isNotEmpty) 'subject': subject.trim(),
           }),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -468,7 +467,7 @@ class TasteCodeApi implements RuntimeApiClient {
             'password': password,
           }),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -483,7 +482,7 @@ class TasteCodeApi implements RuntimeApiClient {
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode({'token': token.trim()}),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -494,7 +493,7 @@ class TasteCodeApi implements RuntimeApiClient {
   Future<void> logoutRuntimeAuth() async {
     final response = await _client
         .post(_uri('/api/auth/logout'))
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -643,7 +642,7 @@ class TasteCodeApi implements RuntimeApiClient {
 
   Future<RuntimeSession> fetchSession() async {
     final response =
-        await _client.get(_uri('/api/session')).timeout(_shortRequestTimeout);
+        await _client.get(_uri('/api/session')).timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -651,9 +650,8 @@ class TasteCodeApi implements RuntimeApiClient {
   }
 
   Future<RuntimePairing> fetchPairing() async {
-    final response = await _client
-        .get(_uri('/api/pairing'))
-        .timeout(const Duration(seconds: 8));
+    final response =
+        await _client.get(_uri('/api/pairing')).timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -667,7 +665,7 @@ class TasteCodeApi implements RuntimeApiClient {
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({'code': code.trim()}),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -677,7 +675,7 @@ class TasteCodeApi implements RuntimeApiClient {
   Future<MobilePushStatus> fetchMobilePushStatus() async {
     final response = await _client
         .get(_uri('/api/mobile/push/status'))
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -693,7 +691,7 @@ class TasteCodeApi implements RuntimeApiClient {
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(registration.toJson()),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -739,7 +737,7 @@ class TasteCodeApi implements RuntimeApiClient {
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(request.toJson()),
         )
-        .timeout(const Duration(seconds: 12));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -830,7 +828,7 @@ class TasteCodeApi implements RuntimeApiClient {
             if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
           }),
         )
-        .timeout(const Duration(seconds: 8));
+        .timeout(_serverRequestTimeout);
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
@@ -2539,7 +2537,7 @@ bool _looksLikeSseFrame(String value) {
   return false;
 }
 
-const _shortRequestTimeout = Duration(seconds: 5);
+const _serverRequestTimeout = Duration(minutes: 3);
 
 bool isTasteCodeConnectionError(Object error) {
   final text = error.toString().toLowerCase();
