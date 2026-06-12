@@ -446,39 +446,6 @@ class _McpMarketplaceSearchAndStats extends StatelessWidget {
   }
 }
 
-class _McpMarketplaceMetricChip extends StatelessWidget {
-  const _McpMarketplaceMetricChip({
-    required this.icon,
-    required this.label,
-    this.color = tcMuted,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: color, size: 14),
-          const SizedBox(width: 5),
-          Text(label, style: TextStyle(color: color, fontSize: 12)),
-        ],
-      ),
-    );
-  }
-}
-
 class McpMarketplaceCategorySection extends StatelessWidget {
   const McpMarketplaceCategorySection({
     super.key,
@@ -497,69 +464,85 @@ class McpMarketplaceCategorySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cards = [
-      for (final template in section.templates)
-        McpMarketplaceBeginnerCard(
-          template: template,
-          provider: beginnerMcpInstalledProviderFor(template, providers),
-          busyId: busyId,
-          onConnect: () => onConnect(template),
-        ),
-    ];
+    Widget rowFor(McpMarketplaceTemplate template) {
+      return McpMarketplaceBeginnerCard(
+        template: template,
+        provider: beginnerMcpInstalledProviderFor(template, providers),
+        busyId: busyId,
+        onConnect: () => onConnect(template),
+      );
+    }
+
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _McpMarketplaceCategoryHeader(section: section),
+          const SizedBox(height: 6),
+          for (final template in section.templates) rowFor(template),
+        ],
+      );
+    }
+
+    final left = <McpMarketplaceTemplate>[];
+    final right = <McpMarketplaceTemplate>[];
+    for (var i = 0; i < section.templates.length; i += 1) {
+      (i.isEven ? left : right).add(section.templates[i]);
+    }
+
+    Widget columnFor(List<McpMarketplaceTemplate> templates) {
+      return Column(
+        children: [
+          for (final template in templates) rowFor(template),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _McpMarketplaceCategoryHeader(section: section),
+        const SizedBox(height: 6),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Text(
-                section.label,
-                style: TextStyle(
-                  color: context.tcPalette.text,
-                  fontSize: 15,
-                  fontWeight: tcAppStrongFontWeight,
-                ),
-              ),
-            ),
-            _McpMarketplaceMetricChip(
-              icon: Icons.extension_outlined,
-              label: '${section.templates.length}',
-            ),
+            Expanded(child: columnFor(left)),
+            const SizedBox(width: 24),
+            Expanded(child: columnFor(right)),
           ],
         ),
-        const SizedBox(height: 5),
-        Text(
-          section.description,
-          style: TextStyle(
-              color: context.tcPalette.muted, fontSize: 12, height: 1.3),
-        ),
-        const SizedBox(height: 10),
-        if (compact)
-          Column(
-            children: [
-              for (final card in cards) ...[card, const SizedBox(height: 10)],
-            ],
-          )
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final availableWidth =
-                  constraints.maxWidth.isFinite ? constraints.maxWidth : 640.0;
-              final cardWidth = availableWidth >= 940
-                  ? (availableWidth - 24) / 3
-                  : availableWidth >= 620
-                      ? (availableWidth - 12) / 2
-                      : availableWidth;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final card in cards)
-                    SizedBox(width: cardWidth.clamp(260.0, 360.0), child: card),
-                ],
-              );
-            },
+      ],
+    );
+  }
+}
+
+class _McpMarketplaceCategoryHeader extends StatelessWidget {
+  const _McpMarketplaceCategoryHeader({required this.section});
+
+  final BeginnerMcpMarketplaceSection section;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            section.label,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontSize: 14,
+              fontWeight: tcAppFontWeight,
+            ),
           ),
+        ),
+        Text(
+          '${section.templates.length}',
+          style: TextStyle(
+            color: context.tcPalette.muted,
+            fontSize: 12,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
       ],
     );
   }
@@ -592,124 +575,87 @@ class McpMarketplaceBeginnerCard extends StatelessWidget {
         ? tcGreen
         : installed
             ? tcYellow
-            : tcMuted;
+            : const Color(0xffababab);
     final setupColor = _setupColor(setupType.kind);
+    final description = beginnerMcpTemplateDescription(template).trim();
+    final subtitle = description.isEmpty ? setupType.label : description;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(8),
         onTap: blocked ? null : onConnect,
-        child: Ink(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: connected
-                ? tcGreen.withValues(alpha: 0.06)
-                : context.tcPalette.panelSoft,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: connected
-                  ? tcGreen.withValues(alpha: 0.75)
-                  : context.tcPalette.line,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: Row(
+              children: [
+                _McpMarketplaceProviderIcon(
+                  label: beginnerMcpTemplateDisplayName(template),
+                  color: setupColor,
+                  assetPath: iconAsset,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        beginnerMcpTemplateDisplayName(template),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.text,
+                          fontSize: 13,
+                          fontWeight: tcAppFontWeight,
+                          height: 1.1,
+                          letterSpacing: 0,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(text: status),
+                            TextSpan(
+                              text: ' · ${setupType.label}',
+                              style: const TextStyle(
+                                color: Color(0xffababab),
+                              ),
+                            ),
+                            if (subtitle.isNotEmpty)
+                              TextSpan(
+                                text: ' · $subtitle',
+                                style: const TextStyle(
+                                  color: Color(0xffababab),
+                                ),
+                              ),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 12,
+                          fontWeight: tcAppFontWeight,
+                          height: 1.16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _McpMarketplaceBeginnerAction(
+                  connected: connected,
+                  installed: installed,
+                  busy: busy,
+                  blocked: blocked,
+                  onTap: onConnect,
+                ),
+              ],
             ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _McpMarketplaceProviderIcon(
-                    label: beginnerMcpTemplateDisplayName(template),
-                    color: setupColor,
-                    assetPath: iconAsset,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          beginnerMcpTemplateDisplayName(template),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.tcPalette.text,
-                            fontSize: 14,
-                            fontWeight: tcAppStrongFontWeight,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          connected ? 'Ready' : status,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: statusColor, fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (connected)
-                    const Icon(Icons.check_circle, color: tcGreen, size: 19)
-                  else if (installed)
-                    const Icon(Icons.info_outline, color: tcYellow, size: 18),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                beginnerMcpTemplateDescription(template),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    color: context.tcPalette.muted, fontSize: 12, height: 1.32),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  McpMarketplaceSetupBadge(setupType: setupType),
-                  _McpMarketplaceMetricChip(
-                    icon: _setupIcon(setupType.kind),
-                    label: _setupHint(setupType.kind),
-                    color: setupColor,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 13),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      connected
-                          ? 'Ready for chat and agent tasks'
-                          : installed
-                              ? 'Finish setup or retry from Advanced'
-                              : 'Takes about a minute',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: Color(0xff6f7787), fontSize: 11),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  _PluginTopButton(
-                    icon: connected ? Icons.check : Icons.add,
-                    label: connected
-                        ? 'Connected'
-                        : busy
-                            ? 'Connecting'
-                            : installed
-                                ? 'Review'
-                                : 'Connect',
-                    busy: busy,
-                    onTap: blocked ? null : onConnect,
-                  ),
-                ],
-              ),
-            ],
           ),
         ),
       ),
@@ -740,27 +686,75 @@ class McpMarketplaceBeginnerCard extends StatelessWidget {
         return tcTerminalAccent;
     }
   }
+}
 
-  IconData _setupIcon(BeginnerMcpSetupKind kind) {
-    switch (kind) {
-      case BeginnerMcpSetupKind.signIn:
-        return Icons.open_in_new;
-      case BeginnerMcpSetupKind.pasteKey:
-        return Icons.lock_outline;
-      case BeginnerMcpSetupKind.runLocally:
-        return Icons.computer;
-    }
-  }
+class _McpMarketplaceBeginnerAction extends StatelessWidget {
+  const _McpMarketplaceBeginnerAction({
+    required this.connected,
+    required this.installed,
+    required this.busy,
+    required this.blocked,
+    required this.onTap,
+  });
 
-  String _setupHint(BeginnerMcpSetupKind kind) {
-    switch (kind) {
-      case BeginnerMcpSetupKind.signIn:
-        return 'browser sign-in';
-      case BeginnerMcpSetupKind.pasteKey:
-        return 'private key';
-      case BeginnerMcpSetupKind.runLocally:
-        return 'runs on Mac';
+  final bool connected;
+  final bool installed;
+  final bool busy;
+  final bool blocked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (busy) {
+      return const SizedBox(
+        width: 32,
+        height: 32,
+        child: Center(
+          child: SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
     }
+    if (connected) {
+      return const SizedBox(
+        width: 32,
+        height: 32,
+        child: Icon(Icons.check, color: Color(0xff777777), size: 18),
+      );
+    }
+    if (installed) {
+      return Tooltip(
+        message: 'Review provider',
+        child: InkResponse(
+          radius: 22,
+          onTap: blocked ? null : onTap,
+          child: const SizedBox(
+            width: 32,
+            height: 32,
+            child: Icon(Icons.info_outline, color: tcYellow, size: 18),
+          ),
+        ),
+      );
+    }
+    return Tooltip(
+      message: 'Connect provider',
+      child: InkResponse(
+        radius: 22,
+        onTap: blocked ? null : onTap,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: const BoxDecoration(
+            color: Color(0xff242424),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.add, color: context.tcPalette.text, size: 20),
+        ),
+      ),
+    );
   }
 }
 

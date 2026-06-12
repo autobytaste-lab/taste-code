@@ -1238,7 +1238,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 13),
+            padding: const EdgeInsets.fromLTRB(22, 16, 10, 13),
             child: Row(
               children: [
                 Text(

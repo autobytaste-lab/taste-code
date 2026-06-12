@@ -501,7 +501,7 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
     for (final item in visibleSaved)
       if (!_savedHistoryMirrorsLiveLocalChat(item, dedupedLocal)) item,
   ];
-  return sortProjectChatHistoryByTimestampDesc(
+  return sortProjectChatHistoryByCreatedDesc(
     dedupeProjectChatHistory([
       ...dedupedLocal,
       ...savedWithoutLocalMirrors,
@@ -512,7 +512,23 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
 List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
   Iterable<ProjectChatHistoryItem> history,
 ) {
-  return sortProjectChatHistoryByTimestampDesc(history);
+  final sorted = history.toList();
+  sorted.sort((a, b) {
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    if (byCreated != 0) {
+      return byCreated;
+    }
+    final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
+    if (byLocal != 0) {
+      return byLocal;
+    }
+    final byLocalId = _compareLocalChatIdsDesc(a.chatId, b.chatId);
+    if (byLocalId != 0) {
+      return byLocalId;
+    }
+    return b.chatId.compareTo(a.chatId);
+  });
+  return sorted;
 }
 
 List<ProjectChatHistoryItem> sortProjectChatHistoryByTimestampDesc(

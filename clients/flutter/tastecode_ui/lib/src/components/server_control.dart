@@ -795,14 +795,6 @@ class _ServerMetricGrid extends StatelessWidget {
             value: pairing?.code ?? 'Unavailable',
             color: pairing == null ? tcMuted : tcYellow,
           ),
-          _ServerMetricCard(
-            icon: Icons.memory_outlined,
-            label: 'Model',
-            value: session?.model.trim().isNotEmpty == true
-                ? session!.model
-                : apiBaseUrl,
-            color: context.tcPalette.text,
-          ),
         ];
         return GridView.count(
           crossAxisCount: compact ? 2 : 4,

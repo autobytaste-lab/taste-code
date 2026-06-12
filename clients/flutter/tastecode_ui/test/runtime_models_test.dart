@@ -397,10 +397,11 @@ void main() {
       ]);
     });
 
-    test('orders chats by updated timestamp descending before created time', () {
+    test('keeps sidebar order by chat creation time, not activity status', () {
       final olderCreatedButRecentlyUpdated = historyItem(
-        chatId: 'recently-updated-chat',
-        title: 'Recently updated chat',
+        chatId: 'older-running-chat',
+        title: 'Older running chat',
+        running: true,
         createdAt: DateTime(2026, 1, 1),
         updatedAt: DateTime(2026, 1, 10),
       );
@@ -417,9 +418,51 @@ void main() {
       );
 
       expect(merged.map((item) => item.chatId), [
-        'recently-updated-chat',
         'newer-created-chat',
+        'older-running-chat',
       ]);
+      expect(merged.last.running, isTrue);
+    });
+
+    test('does not reorder rows when active or running state changes', () {
+      final first = historyItem(
+        chatId: 'newest-chat',
+        title: 'Newest chat',
+        createdAt: DateTime(2026, 1, 3),
+        updatedAt: DateTime(2026, 1, 3),
+      );
+      final second = historyItem(
+        chatId: 'middle-chat',
+        title: 'Middle chat',
+        createdAt: DateTime(2026, 1, 2),
+        updatedAt: DateTime(2026, 1, 2),
+      );
+      final third = historyItem(
+        chatId: 'oldest-chat',
+        title: 'Oldest chat',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+      final before = mergeProjectChatHistory(
+        local: [first, second, third],
+        saved: const [],
+      ).map((item) => item.chatId).toList();
+
+      final after = mergeProjectChatHistory(
+        local: [
+          first,
+          second,
+          third.copyWith(
+            active: true,
+            running: true,
+            status: 'running',
+            updatedAt: DateTime(2026, 1, 10),
+          ),
+        ],
+        saved: const [],
+      ).map((item) => item.chatId).toList();
+
+      expect(after, before);
     });
 
     test('dedupes saved history aliases of local chats', () {
