@@ -95,6 +95,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       const ChatPerformanceGovernor();
   RuntimeSession? _session;
   RuntimeSettings? _settings;
+  RuntimeOnboardingStatus? _onboardingStatus;
+  bool _onboardingLoading = false;
+  String _onboardingError = '';
   FileEntry? _projectRoot;
   RuntimeDiff? _diff;
   RuntimeGitStatus? _gitStatus;
@@ -450,8 +453,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
         mobileLayout: mobileLayout,
         appleMobile: isAppleMobileDevice(context),
         mobilePadding: MediaQuery.paddingOf(context),
-        titleBarInset:
-            !kIsWeb && !mobileLayout && defaultTargetPlatform == TargetPlatform.macOS ? 72.0 : 0.0,
+        titleBarInset: !kIsWeb &&
+                !mobileLayout &&
+                defaultTargetPlatform == TargetPlatform.macOS
+            ? 72.0
+            : 0.0,
         leftSidebarVisible: _leftSidebarVisible,
         rightPanelVisible: _rightPanelVisible,
         rightPanelExpanded: _rightPanelExpanded,

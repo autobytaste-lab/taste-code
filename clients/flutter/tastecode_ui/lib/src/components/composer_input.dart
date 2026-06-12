@@ -109,8 +109,8 @@ class _ComposerTextInput extends StatelessWidget {
                 child: TextField(
                   controller: controller,
                   focusNode: focusNode,
-                  minLines: mobileLayout ? 3 : 2,
-                  maxLines: mobileLayout ? 10 : 8,
+                  minLines: mobileLayout ? 4 : 3,
+                  maxLines: mobileLayout ? 12 : 10,
                   cursorColor: palette.darkPanels ? Colors.white : Colors.black,
                   keyboardType: TextInputType.multiline,
                   textInputAction: mobileLayout

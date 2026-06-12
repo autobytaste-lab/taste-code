@@ -399,6 +399,18 @@ class TasteCodeApi implements RuntimeApiClient {
     return {'Authorization': 'Bearer $token'};
   }
 
+  @override
+  Future<RuntimeOnboardingStatus> fetchOnboardingStatus() async {
+    final response = await _client
+        .get(_uri('/api/onboarding/status'))
+        .timeout(_serverRequestTimeout);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeOnboardingStatus.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
   Future<List<RuntimeAuthProvider>> fetchAuthProviders() async {
     final response = await _client
         .get(_uri('/api/auth/providers'))

@@ -48,7 +48,7 @@ class _TasteCodeNewChatLanding extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _NewChatWelcomeBanner(projectName: projectName),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 18),
                       composer,
                       const SizedBox(height: 18),
                       _NewChatGuide(onInsertPrompt: onInsertPrompt),
@@ -59,6 +59,208 @@ class _TasteCodeNewChatLanding extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _OnboardingStatusCard extends StatelessWidget {
+  const _OnboardingStatusCard({
+    required this.status,
+    required this.loading,
+    required this.error,
+    required this.onRefresh,
+    required this.onOpenProviderSetup,
+  });
+
+  final RuntimeOnboardingStatus? status;
+  final bool loading;
+  final String error;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onOpenProviderSetup;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final current = status;
+    final ready = current?.ready == true;
+    final title = ready
+        ? 'TasteCode is ready'
+        : current == null && loading
+            ? 'Checking setup…'
+            : 'Finish setup';
+    final message = current?.recommendedStep.message.trim().isNotEmpty == true
+        ? current!.recommendedStep.message
+        : error.trim().isNotEmpty
+            ? error.trim()
+            : ready
+                ? 'Runtime, provider, workspace, and plugins are available for your first workflow.'
+                : 'Review runtime, model provider, workspace, and integration readiness before starting.';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.elevatedPanel,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+            color:
+                ready ? palette.green.withValues(alpha: 0.35) : palette.line),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow
+                .withValues(alpha: palette.darkPanels ? 0.0 : 0.08),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(ready ? Icons.verified_rounded : Icons.task_alt_rounded,
+                  color: ready ? palette.green : palette.blue),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: palette.text,
+                      ),
+                ),
+              ),
+              if (loading)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                TextButton.icon(
+                  onPressed: () => unawaited(onRefresh()),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Refresh'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: palette.muted,
+                  height: 1.35,
+                ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _OnboardingPill(
+                  label: 'Runtime',
+                  ready: current?.runtime.ready == true,
+                  detail: current?.runtime.status ?? 'checking'),
+              _OnboardingPill(
+                  label: 'Provider',
+                  ready: current?.provider.ready == true,
+                  detail: current?.provider.status ?? 'checking'),
+              _OnboardingPill(
+                  label: 'Workspace',
+                  ready: current?.workspace.ready == true,
+                  detail: current?.workspace.status ?? 'checking'),
+              _OnboardingPill(
+                  label: 'Plugins',
+                  ready: current?.plugins.ready == true,
+                  detail: current == null
+                      ? 'checking'
+                      : '${current.plugins.readyCount}/${current.plugins.total} ready'),
+              _OnboardingPill(
+                  label: 'MCP',
+                  ready: current?.mcp.ready == true,
+                  detail: current == null ? 'checking' : current.mcp.status),
+            ],
+          ),
+          if (current?.diagnostics.isNotEmpty == true) ...[
+            const SizedBox(height: 12),
+            for (final diagnostic in current!.diagnostics.take(2))
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline_rounded,
+                        size: 16, color: palette.muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        diagnostic.action.trim().isEmpty
+                            ? diagnostic.summary
+                            : '${diagnostic.summary} ${diagnostic.action}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: palette.muted,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (current?.provider.ready != true) ...[
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: onOpenProviderSetup,
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              label: const Text('Configure provider'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _OnboardingPill extends StatelessWidget {
+  const _OnboardingPill({
+    required this.label,
+    required this.ready,
+    required this.detail,
+  });
+
+  final String label;
+  final bool ready;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final color = ready ? palette.green : palette.muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.24)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+              ready
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              size: 14,
+              color: color),
+          const SizedBox(width: 6),
+          Text(
+            '$label · $detail',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: palette.text,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        ],
       ),
     );
   }

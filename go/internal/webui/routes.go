@@ -275,6 +275,7 @@ func (s *Server) registerGitRoutes(mux *http.ServeMux) {
 // receiver.
 func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/logs", s.handleLogs)
+	mux.HandleFunc("/api/onboarding/status", s.handleOnboardingStatus)
 	mux.HandleFunc("/api/ui/errors", s.handleUIErrors)
 	mux.HandleFunc("/api/turn", s.handleTurn)
 	mux.HandleFunc("/api/turn/stop", s.handleTurnStop)

@@ -360,6 +360,11 @@ void main() {
       required String title,
       bool active = false,
       bool running = false,
+      String? preview,
+      int turnCount = 1,
+      int userCount = 1,
+      int assistantCount = 1,
+      int messageCount = 2,
       DateTime? createdAt,
       DateTime? updatedAt,
     }) {
@@ -367,11 +372,11 @@ void main() {
         chatId: chatId,
         sessionGroupId: sessionGroupId,
         title: title,
-        preview: title,
-        turnCount: 1,
-        userCount: 1,
-        assistantCount: 1,
-        messageCount: 2,
+        preview: preview ?? title,
+        turnCount: turnCount,
+        userCount: userCount,
+        assistantCount: assistantCount,
+        messageCount: messageCount,
         active: active,
         running: running,
         status: running ? 'running' : 'ready',
@@ -518,6 +523,68 @@ void main() {
       expect(merged, hasLength(1));
       expect(merged.single.chatId, 'chat-123');
       expect(merged.single.active, isTrue);
+    });
+
+    test('suppresses saved snapshot of active running local chat', () {
+      final createdAt = DateTime(2026, 1, 1, 12);
+      final local = historyItem(
+        chatId: 'local-1770000000000000-1',
+        title: 'Build the sidebar release flow',
+        preview: 'Build the sidebar release flow',
+        active: true,
+        running: true,
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        createdAt: createdAt,
+        updatedAt: createdAt.add(const Duration(seconds: 20)),
+      );
+      final savedSnapshot = historyItem(
+        chatId: 'chat-server-abc',
+        title: 'Build the sidebar release flow and polish onboarding',
+        preview: 'Build the sidebar release flow and polish onboarding',
+        running: true,
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        createdAt: createdAt.add(const Duration(seconds: 3)),
+        updatedAt: createdAt.add(const Duration(seconds: 25)),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [local],
+        saved: [savedSnapshot],
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.chatId, 'local-1770000000000000-1');
+      expect(merged.single.active, isTrue);
+      expect(merged.single.running, isTrue);
+    });
+
+    test('keeps unrelated running saved chat with different timing', () {
+      final local = historyItem(
+        chatId: 'local-1770000000000000-1',
+        title: 'Build the sidebar release flow',
+        active: true,
+        running: true,
+        createdAt: DateTime(2026, 1, 1, 12),
+      );
+      final saved = historyItem(
+        chatId: 'chat-server-other',
+        title: 'Build the sidebar release flow',
+        running: true,
+        createdAt: DateTime(2026, 1, 1, 13),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [local],
+        saved: [saved],
+      );
+
+      expect(merged, hasLength(2));
     });
   });
 
@@ -10204,6 +10271,130 @@ diff --git a/README.md b/README.md
       expect(details.map((detail) => detail.label), contains('Result'));
       expect(details.any((detail) => detail.value.contains('stdout')), isFalse);
       expect(details.any((detail) => detail.value.contains('output')), isTrue);
+    });
+  });
+
+  test('TasteCodeApi fetchOnboardingStatus reads onboarding endpoint',
+      () async {
+    final client = _CaptureJsonClient(
+      statusCode: 200,
+      responseBody: jsonEncode({
+        'ready': true,
+        'runtime': {'ready': true, 'status': 'connected'},
+        'provider': {'ready': true, 'status': 'configured'},
+        'plugins': {'ready': true, 'status': 'ready'},
+        'mcp': {'ready': true, 'status': 'ready'},
+        'workspace': {'ready': true, 'status': 'ready'},
+        'diagnostics': [],
+        'recommendedStep': {'id': 'start_chat'},
+      }),
+    );
+    final api = TasteCodeApi(
+      baseUrl: 'http://localhost:8765',
+      client: client,
+    );
+
+    final status = await api.fetchOnboardingStatus();
+
+    expect(client.method, 'GET');
+    expect(client.path, '/api/onboarding/status');
+    expect(status.ready, isTrue);
+    expect(status.recommendedStep.id, 'start_chat');
+  });
+
+  group('onboarding status models', () {
+    test('parses ready onboarding status response', () {
+      final status = RuntimeOnboardingStatus.fromJson({
+        'ready': true,
+        'runtime': {
+          'ready': true,
+          'status': 'connected',
+          'sessionId': 'session-123',
+          'cwd': '/tmp/project',
+          'permissionMode': 'workspace-write',
+          'sessionBackend': 'jsonl',
+          'contextUsed': 12,
+          'contextMax': 256
+        },
+        'provider': {
+          'ready': true,
+          'status': 'configured',
+          'provider': 'deepseek',
+          'providerId': 'deepseek',
+          'providerLabel': 'DeepSeek',
+          'model': 'deepseek-chat',
+          'baseUrl': 'https://api.deepseek.com/v1',
+          'auth': 'api_key',
+          'health': 'ok'
+        },
+        'plugins': {
+          'ready': true,
+          'status': 'ready',
+          'total': 1,
+          'readyCount': 1,
+          'needsAction': 0,
+          'failed': 0,
+          'disabled': 0
+        },
+        'mcp': {
+          'ready': false,
+          'status': 'not_configured',
+          'total': 0,
+          'readyCount': 0,
+          'needsAction': 0,
+          'failed': 0,
+          'disabled': 0
+        },
+        'workspace': {
+          'ready': true,
+          'status': 'ready',
+          'cwd': '/tmp/project',
+          'sessionId': 'session-123',
+          'sessionBackend': 'jsonl',
+          'sessionUri': '/tmp/project/.tastecode/sessions/session-123.jsonl'
+        },
+        'diagnostics': [],
+        'recommendedStep': {
+          'id': 'start_chat',
+          'title': 'Start first chat',
+          'message': 'TasteCode is ready for your first workflow.',
+          'action': 'focus_composer'
+        },
+      });
+      expect(status.ready, isTrue);
+      expect(status.runtime.status, 'connected');
+      expect(status.provider.provider, 'deepseek');
+      expect(status.provider.model, 'deepseek-chat');
+      expect(status.plugins.readyCount, 1);
+      expect(status.workspace.cwd, '/tmp/project');
+      expect(status.recommendedStep.id, 'start_chat');
+    });
+
+    test('parses diagnostics and defaults missing sections safely', () {
+      final status = RuntimeOnboardingStatus.fromJson({
+        'diagnostics': [
+          {
+            'category': 'provider',
+            'code': 'missing_configuration',
+            'severity': 'warning',
+            'summary': 'Provider/model setup is not complete.',
+            'action': 'Open Settings.',
+            'details': 'No provider selected'
+          }
+        ],
+        'recommendedStep': {
+          'id': 'configure_provider',
+          'title': 'Configure provider',
+          'message': 'Choose a provider and model.',
+          'action': 'open_settings'
+        },
+      });
+      expect(status.ready, isFalse);
+      expect(status.runtime.status, 'unknown');
+      expect(status.provider.status, 'missing_configuration');
+      expect(status.diagnostics.single.category, 'provider');
+      expect(status.diagnostics.single.code, 'missing_configuration');
+      expect(status.recommendedStep.action, 'open_settings');
     });
   });
 }

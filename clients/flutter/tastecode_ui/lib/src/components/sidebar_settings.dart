@@ -557,9 +557,14 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
 class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({
     required this.settings,
+    required this.onboardingStatus,
+    required this.onboardingLoading,
+    required this.onboardingError,
     required this.permissionMode,
     required this.showProviderAndModel,
     required this.onReload,
+    required this.onRefreshOnboarding,
+    required this.onOpenProviderSetup,
     required this.onFetchTailnetStatus,
     required this.onFetchTailnetDevices,
     required this.onFetchTailnetUsers,
@@ -577,9 +582,14 @@ class _SettingsDialog extends StatefulWidget {
   });
 
   final RuntimeSettings? settings;
+  final RuntimeOnboardingStatus? onboardingStatus;
+  final bool onboardingLoading;
+  final String onboardingError;
   final String permissionMode;
   final bool showProviderAndModel;
   final Future<RuntimeSettings?> Function() onReload;
+  final Future<void> Function() onRefreshOnboarding;
+  final VoidCallback onOpenProviderSetup;
   final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
   final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
   final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
@@ -1803,6 +1813,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return ListView(
       primary: false,
       children: [
+        _OnboardingStatusCard(
+          status: widget.onboardingStatus,
+          loading: widget.onboardingLoading,
+          error: widget.onboardingError,
+          onRefresh: widget.onRefreshOnboarding,
+          onOpenProviderSetup: widget.onOpenProviderSetup,
+        ),
+        const SizedBox(height: 12),
         if (widget.onSignOut != null) ...[
           Container(
             margin: const EdgeInsets.only(bottom: 12),

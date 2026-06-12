@@ -603,6 +603,16 @@ bool _savedHistoryMirrorsLiveLocalChat(
         saved.userCount <= 0) {
       continue;
     }
+    // A running local chat may receive a persisted server id/fork snapshot
+    // before the UI has learned the durable id. While that turn is active the
+    // local row can have a stale/generated title or lower assistant/message
+    // counts than the saved row, so exact title + count matching is too strict
+    // and lets the same active session appear twice in the sidebar. Prefer the
+    // live local row when the saved snapshot looks like the same in-flight turn.
+    if ((candidate.running || candidate.active || saved.running) &&
+        _savedHistoryMirrorsRunningLocalChat(saved, candidate)) {
+      return true;
+    }
     if (_normalizedHistoryText(candidate.title) !=
         _normalizedHistoryText(saved.title)) {
       continue;
@@ -610,19 +620,40 @@ bool _savedHistoryMirrorsLiveLocalChat(
     if (candidate.userCount != saved.userCount) {
       continue;
     }
-    // A running local chat may receive a persisted server id/fork snapshot while
-    // another project is removed from the sidebar. The local active turn often
-    // has not committed its assistant message yet, so strict assistant/message
-    // counts let the saved snapshot appear as a duplicate of the current chat.
-    // Treat matching live local chats as authoritative until the turn finishes.
-    if (candidate.running || candidate.active || saved.running) {
-      return true;
-    }
     if (_savedHistoryMirrorsCompletedLocalChat(saved, candidate)) {
       return true;
     }
   }
   return false;
+}
+
+bool _savedHistoryMirrorsRunningLocalChat(
+  ProjectChatHistoryItem saved,
+  ProjectChatHistoryItem local,
+) {
+  final sameCreatedWindow =
+      _historyTimesLookPaired(saved.createdAt, local.createdAt);
+  final sameUpdatedWindow =
+      _historyTimesLookPaired(saved.updatedAt, local.updatedAt);
+  final hasComparableTime =
+      _historyComparableTimeKnown(saved.createdAt, local.createdAt) ||
+          _historyComparableTimeKnown(saved.updatedAt, local.updatedAt);
+  if (hasComparableTime && !sameCreatedWindow && !sameUpdatedWindow) {
+    return false;
+  }
+  if (!_historyCountsLookRelated(saved.userCount, local.userCount)) {
+    return false;
+  }
+  if (_historyTextLooksRelated(saved, local)) {
+    return true;
+  }
+  // During the first streamed turn, one side may still have a placeholder title
+  // or an empty preview. If the row is explicitly active/running and the turn
+  // counts line up in the same creation window, treat it as the same session.
+  return sameCreatedWindow &&
+      (saved.running || local.running || local.active) &&
+      saved.turnCount <= local.turnCount + 1 &&
+      local.turnCount <= saved.turnCount + 1;
 }
 
 bool _savedHistoryMirrorsCompletedLocalChat(
@@ -645,12 +676,50 @@ bool _savedHistoryMirrorsCompletedLocalChat(
 }
 
 bool _historyTimesLookPaired(DateTime saved, DateTime local) {
-  final savedMs = saved.millisecondsSinceEpoch;
-  final localMs = local.millisecondsSinceEpoch;
-  if (savedMs <= 0 || localMs <= 0) {
+  if (!_historyComparableTimeKnown(saved, local)) {
     return false;
   }
   return saved.difference(local).abs() <= const Duration(minutes: 10);
+}
+
+bool _historyComparableTimeKnown(DateTime saved, DateTime local) {
+  return saved.millisecondsSinceEpoch > 0 && local.millisecondsSinceEpoch > 0;
+}
+
+bool _historyCountsLookRelated(int a, int b) {
+  if (a <= 0 || b <= 0) {
+    return false;
+  }
+  return (a - b).abs() <= 1;
+}
+
+bool _historyTextLooksRelated(
+  ProjectChatHistoryItem a,
+  ProjectChatHistoryItem b,
+) {
+  final aTexts = _historyComparableTexts(a);
+  final bTexts = _historyComparableTexts(b);
+  for (final left in aTexts) {
+    for (final right in bTexts) {
+      if (left == right) {
+        return true;
+      }
+      final shortest = left.length < right.length ? left : right;
+      final longest = left.length < right.length ? right : left;
+      if (shortest.length >= 16 && longest.contains(shortest)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+Set<String> _historyComparableTexts(ProjectChatHistoryItem item) {
+  return {
+    _normalizedHistoryText(item.title),
+    _normalizedHistoryText(item.preview),
+    _normalizedHistoryText(item.promptSummary),
+  }.where((text) => text.isNotEmpty && text != 'chat history').toSet();
 }
 
 String _normalizedHistoryText(String value) {

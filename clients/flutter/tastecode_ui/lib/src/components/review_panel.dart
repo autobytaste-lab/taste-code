@@ -31,9 +31,14 @@ class _ReviewPanel extends StatelessWidget {
     required this.workspacePath,
     required this.projectRoot,
     required this.settings,
+    required this.onboardingStatus,
+    required this.onboardingLoading,
+    required this.onboardingError,
     required this.permissionMode,
     required this.showProviderAndModel,
     required this.onReloadSettings,
+    required this.onRefreshOnboarding,
+    required this.onOpenProviderSetup,
     required this.onFetchTailnetStatus,
     required this.onFetchTailnetDevices,
     required this.onFetchTailnetUsers,
@@ -112,9 +117,14 @@ class _ReviewPanel extends StatelessWidget {
   final String workspacePath;
   final FileEntry? projectRoot;
   final RuntimeSettings? settings;
+  final RuntimeOnboardingStatus? onboardingStatus;
+  final bool onboardingLoading;
+  final String onboardingError;
   final String permissionMode;
   final bool showProviderAndModel;
   final Future<RuntimeSettings?> Function() onReloadSettings;
+  final Future<void> Function() onRefreshOnboarding;
+  final VoidCallback onOpenProviderSetup;
   final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
   final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
   final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
@@ -735,10 +745,20 @@ class _ReviewPanel extends StatelessWidget {
                                                 ReviewPanelMode.settings
                                             ? _SettingsDialog(
                                                 settings: settings,
+                                                onboardingStatus:
+                                                    onboardingStatus,
+                                                onboardingLoading:
+                                                    onboardingLoading,
+                                                onboardingError:
+                                                    onboardingError,
                                                 permissionMode: permissionMode,
                                                 showProviderAndModel:
                                                     showProviderAndModel,
                                                 onReload: onReloadSettings,
+                                                onRefreshOnboarding:
+                                                    onRefreshOnboarding,
+                                                onOpenProviderSetup:
+                                                    onOpenProviderSetup,
                                                 onFetchTailnetStatus:
                                                     onFetchTailnetStatus,
                                                 onFetchTailnetDevices:
@@ -768,11 +788,21 @@ class _ReviewPanel extends StatelessWidget {
                                                     ReviewPanelMode.tailscale
                                                 ? _SettingsDialog(
                                                     settings: settings,
+                                                    onboardingStatus:
+                                                        onboardingStatus,
+                                                    onboardingLoading:
+                                                        onboardingLoading,
+                                                    onboardingError:
+                                                        onboardingError,
                                                     permissionMode:
                                                         permissionMode,
                                                     showProviderAndModel:
                                                         showProviderAndModel,
                                                     onReload: onReloadSettings,
+                                                    onRefreshOnboarding:
+                                                        onRefreshOnboarding,
+                                                    onOpenProviderSetup:
+                                                        onOpenProviderSetup,
                                                     onFetchTailnetStatus:
                                                         onFetchTailnetStatus,
                                                     onFetchTailnetDevices:
@@ -799,7 +829,7 @@ class _ReviewPanel extends StatelessWidget {
                                                     initialSection:
                                                         _SettingsDialogSection
                                                             .tailscale,
-                                                onSignOut: onSignOut,
+                                                    onSignOut: onSignOut,
                                                   )
                                                 : effectiveMode ==
                                                         ReviewPanelMode

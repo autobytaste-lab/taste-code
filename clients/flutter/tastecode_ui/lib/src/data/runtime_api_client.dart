@@ -114,6 +114,8 @@ abstract interface class RuntimeChatApiClient {
 }
 
 abstract interface class RuntimeBrainConfigApiClient {
+  Future<RuntimeOnboardingStatus> fetchOnboardingStatus();
+
   Future<RuntimeSettings> fetchSettings();
 
   Future<RuntimeSettings> updateWorkspaceSettings(
@@ -236,6 +238,13 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       options: _callOptions(),
     );
     return _mutationResultFromProto(response.result);
+  }
+
+  @override
+  Future<RuntimeOnboardingStatus> fetchOnboardingStatus() {
+    throw UnsupportedError(
+      'Onboarding status is currently available over the HTTP runtime API only.',
+    );
   }
 
   @override
@@ -501,8 +510,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
         'compaction': _turnCompactionToJson(event.compaction),
       if (event.hasProvider()) 'provider': _turnProviderToJson(event.provider),
       if (event.error.trim().isNotEmpty) 'error': event.error,
-      if (event.durationMs.toInt() > 0)
-        'durationMs': event.durationMs.toInt(),
+      if (event.durationMs.toInt() > 0) 'durationMs': event.durationMs.toInt(),
     };
     _addDecodedJson(data, 'result', event.resultJson);
     _addDecodedJson(data, 'workforce', event.workforceJson);
@@ -547,8 +555,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
           'promptProcessingMs': speed.promptProcessingMs.toInt(),
         if (speed.timeToFirstTokenMs.toInt() > 0)
           'timeToFirstTokenMs': speed.timeToFirstTokenMs.toInt(),
-        if (speed.decodeMs.toInt() > 0)
-          'decodeMs': speed.decodeMs.toInt(),
+        if (speed.decodeMs.toInt() > 0) 'decodeMs': speed.decodeMs.toInt(),
       };
 
   static Map<String, dynamic> _turnCompactionToJson(

@@ -181,6 +181,38 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     return merged;
   }
 
+  Future<void> _loadOnboardingStatus() async {
+    _setHomeState(() {
+      _onboardingLoading = true;
+      _onboardingError = '';
+    });
+    try {
+      final status = await _brainConfigApi.fetchOnboardingStatus();
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _onboardingStatus = status;
+        _onboardingLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _onboardingLoading = false;
+        _onboardingError = 'Onboarding status unavailable: $error';
+      });
+    }
+  }
+
+  Future<void> _refreshOnboardingStatus() async {
+    await _loadOnboardingStatus();
+    unawaited(_loadSettings());
+    unawaited(_loadProviders());
+    unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
+  }
+
   Future<void> _loadSettings() async {
     await _fetchAndApplySettings();
   }

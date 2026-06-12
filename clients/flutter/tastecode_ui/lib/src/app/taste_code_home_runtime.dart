@@ -32,6 +32,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       unawaited(_loadWorkspacePanels());
       unawaited(_hydrateWorkforceSnapshotForWorkspace(_workspacePath));
       unawaited(_loadSettings());
+      unawaited(_loadOnboardingStatus());
       unawaited(_loadProviders());
       unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
       unawaited(_loadSkills().catchError((_) {}));
@@ -59,9 +60,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     final is401 = error is TasteCodeApiException && error.statusCode == 401;
     final isConnectionError =
         !is401 && error.toString().contains('connection') ||
-        !is401 && error.toString().contains('timeout') ||
-        !is401 && error.toString().contains('Failed host lookup') ||
-        !is401 && error.toString().contains('SocketException');
+            !is401 && error.toString().contains('timeout') ||
+            !is401 && error.toString().contains('Failed host lookup') ||
+            !is401 && error.toString().contains('SocketException');
     if (!is401 && !isConnectionError) return;
     _adminLoginAttempted = true;
     if (!mounted) return;
