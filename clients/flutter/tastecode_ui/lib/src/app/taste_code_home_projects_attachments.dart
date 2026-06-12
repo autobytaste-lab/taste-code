@@ -310,12 +310,24 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
+  void _setVoiceInputMode(VoiceInputMode mode) {
+    if (_voiceRecording || _voiceTranscribing || _voiceInputMode == mode) {
+      return;
+    }
+    _setHomeState(() {
+      _voiceInputMode = mode;
+      _status = mode == VoiceInputMode.record
+          ? 'record mode: microphone sends audio to chat'
+          : 'voice mode: microphone transcribes into composer';
+    });
+  }
+
   Future<void> _toggleVoiceRecording() async {
     if (_voiceTranscribing || !mounted) {
       return;
     }
     if (_voiceRecording) {
-      await _stopVoiceRecordingAndSendAudio();
+      await _stopVoiceRecordingAndHandleAudio();
       return;
     }
     await _startVoiceRecording();
@@ -367,7 +379,9 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _voiceRecording = true;
-        _status = 'recording voice — tap mic to stop';
+        _status = _voiceInputMode == VoiceInputMode.record
+            ? 'recording audio — tap mic to send'
+            : 'recording voice — tap mic to transcribe';
       });
     } catch (error) {
       if (!mounted) {
@@ -382,7 +396,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
-  Future<void> _stopVoiceRecordingAndSendAudio() async {
+  Future<void> _stopVoiceRecordingAndHandleAudio() async {
     String? path;
     try {
       _setHomeState(() {
@@ -402,7 +416,9 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _status = 'sending voice audio';
+        _status = _voiceInputMode == VoiceInputMode.record
+            ? 'sending voice audio'
+            : 'preparing voice transcription';
       });
       final file = kIsWeb
           ? XFile.fromData(
@@ -420,7 +436,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         return;
       }
 
-      await _submitVoiceRecordingAsChatAudio(file);
+      if (_voiceInputMode == VoiceInputMode.record) {
+        await _submitVoiceRecordingAsAudio(file);
+      } else {
+        await _submitVoiceRecordingAsComposerText(file);
+      }
     } catch (error) {
       if (kIsWeb && path != null && path.trim().isNotEmpty) {
         revokeWebAudioBlobUrl(path);
@@ -439,48 +459,55 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
-  Future<void> _submitVoiceRecordingAsChatAudio(XFile file) async {
-    final attachments = List<ChatAttachment>.from(_pendingAttachments);
-    final label = firstNonEmpty([
-      file.name.trim(),
-      basenamePath(file.path),
-      'voice recording',
-    ]);
-    final ChatAttachment attachment;
-    if (kIsWeb) {
-      final upload = await _api.uploadAttachmentFile(file);
-      if (upload.path.trim().isEmpty) {
-        throw StateError('Runtime did not return an uploaded voice file path');
+  Future<void> _submitVoiceRecordingAsComposerText(XFile file) async {
+    _setHomeState(() {
+      _status = 'transcribing voice audio';
+    });
+    final transcription = await _api.transcribeVoiceFile(file);
+    final transcript = transcription.text.trim();
+    if (transcript.isEmpty) {
+      if (!mounted) {
+        return;
       }
-      final name = firstNonEmpty([
-        upload.name,
-        file.name,
-        basenamePath(upload.path),
-        label,
-      ]);
-      attachment = ChatAttachment(
-        path: upload.path,
-        name: name,
-        isImage: false,
-        temporary: true,
-        previewPath: file.path,
-      );
-    } else {
-      final root = await _ensureUploadRoot();
-      attachment = await createTemporaryChatAttachmentFromXFile(
-        file,
-        uploadRoot: root.path,
-      );
+      _setHomeState(() {
+        _voiceTranscribing = false;
+        _status = 'no speech detected';
+        _messages.add(ChatMessage.assistant(
+          'I could not detect speech in that recording. Please try again and speak clearly near the microphone.',
+        ));
+      });
+      return;
     }
 
-    attachments.removeWhere((item) => item.path == attachment.path);
-    attachments.add(attachment);
+    final currentValue = _inputController.value;
+    final existingInput = currentValue.text;
+    final trimmedExisting = existingInput.trim();
+    final nextInput = trimmedExisting.isEmpty
+        ? transcript
+        : '$trimmedExisting\n\n$transcript';
+    if (!mounted) {
+      return;
+    }
+    _inputController.text = nextInput;
+    _inputController.selection = TextSelection.collapsed(
+      offset: _inputController.text.length,
+    );
+    _setHomeState(() {
+      _voiceTranscribing = false;
+      _status = 'voice transcript ready';
+    });
+    _focusNode.requestFocus();
+  }
+
+  Future<void> _submitVoiceRecordingAsAudio(XFile file) async {
+    _setHomeState(() {
+      _status = 'attaching voice audio';
+    });
+    await _addAttachmentFiles([file]);
     if (!mounted) {
       return;
     }
     _setHomeState(() {
-      _pendingAttachments = attachments;
-      _attachmentDropActive = false;
       _voiceTranscribing = false;
       _status = 'sending voice audio';
     });

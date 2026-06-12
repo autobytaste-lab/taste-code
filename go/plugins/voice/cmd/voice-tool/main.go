@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/plugintool"
-	"github.com/autobytaste-lab/tastecode-go/plugins/mcpservers/voice"
+	"github.com/autobytaste-lab/tastecode-go/plugins/voice"
 )
 
 const pluginName = "voice"

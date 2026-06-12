@@ -65,6 +65,11 @@ const DefaultSettingsJSON = `{
     "fileTreeMaxDepth": 5,
     "chatHistoryLimit": 80
   },
+  "audioInference": {
+    "enabled": true,
+    "speakAloudTurnActivitySummary": false,
+    "speakAloudVoice": "af_heart"
+  },
   "sessionPersistence": {
     "backend": "jsonl",
     "sqlitePath": ".tastecode/sessions.sqlite",

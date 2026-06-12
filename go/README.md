@@ -482,7 +482,7 @@ Important files:
 
 Common config locations:
 
-- Runtime-behavior environment variables `.env` and `.env.example`
+- Runtime-behavior environment variables `go/.env` and `go/.env.example`
 - Non-LLM runtime defaults `go/config.json`
 - Workspace `.tastecode/settings.json`
 - Workspace `.tastecode.json`

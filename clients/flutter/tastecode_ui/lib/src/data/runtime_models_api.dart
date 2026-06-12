@@ -287,6 +287,16 @@ class VoiceTranscription {
   final String model;
 }
 
+class RuntimeSpeechAudio {
+  const RuntimeSpeechAudio({
+    required this.bytes,
+    required this.contentType,
+  });
+
+  final Uint8List bytes;
+  final String contentType;
+}
+
 class RuntimeUpload {
   const RuntimeUpload({
     required this.path,
@@ -500,6 +510,36 @@ class TasteCodeApi implements RuntimeApiClient {
     }
     return RuntimeAuthExchangeResult.fromJson(
         _jsonMap(jsonDecode(response.body)));
+  }
+
+  @override
+  Future<RuntimeSpeechAudio> synthesizeSpeech(
+    String text, {
+    String voice = '',
+    String model = '',
+    double speed = 1.0,
+    String format = 'wav',
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/api/audio-inference/speak'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'text': text.trim(),
+            if (voice.trim().isNotEmpty) 'voice': voice.trim(),
+            if (model.trim().isNotEmpty) 'model': model.trim(),
+            if (speed > 0) 'speed': speed,
+            if (format.trim().isNotEmpty) 'format': format.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 60));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeSpeechAudio(
+      bytes: response.bodyBytes,
+      contentType: response.headers['content-type'] ?? 'audio/wav',
+    );
   }
 
   Future<void> logoutRuntimeAuth() async {

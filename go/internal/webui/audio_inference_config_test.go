@@ -1,7 +1,10 @@
 package webui
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +21,13 @@ func TestAudioInferenceConfigDefaults(t *testing.T) {
 	t.Setenv("TASTECODE_AUDIO_TTS_VOICE", "")
 	t.Setenv("TASTECODE_WHISPER_MLX_URL", "")
 
-	cfg := resolveAudioInferenceConfig("/repo")
+	workspace := t.TempDir()
+	wantCWD := filepath.Join(workspace, "go", "internal", "inference")
+	if err := os.MkdirAll(wantCWD, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := resolveAudioInferenceConfig(workspace)
 
 	if !cfg.Enabled {
 		t.Fatalf("Enabled = false, want true")
@@ -35,8 +44,8 @@ func TestAudioInferenceConfigDefaults(t *testing.T) {
 	if cfg.BaseURL != "http://127.0.0.1:8766" {
 		t.Fatalf("BaseURL = %q", cfg.BaseURL)
 	}
-	if cfg.CWD != "/repo/go/internal/inference" {
-		t.Fatalf("CWD = %q", cfg.CWD)
+	if cfg.CWD != wantCWD {
+		t.Fatalf("CWD = %q, want %q", cfg.CWD, wantCWD)
 	}
 	if cfg.STTModel != defaultAudioSTTModel {
 		t.Fatalf("STTModel = %q", cfg.STTModel)
@@ -96,6 +105,21 @@ func TestAudioInferenceConfigLegacyWhisperAlias(t *testing.T) {
 
 	if cfg.BaseURL != "http://127.0.0.1:7777" {
 		t.Fatalf("BaseURL = %q, want legacy alias", cfg.BaseURL)
+	}
+}
+
+func TestAudioInferenceConfigFallsBackToBundledInferenceCWD(t *testing.T) {
+	t.Setenv("TASTECODE_AUDIO_INFERENCE_CWD", "")
+	workspace := t.TempDir()
+
+	cfg := resolveAudioInferenceConfig(workspace)
+
+	wantSuffix := filepath.Join("go", "internal", "inference")
+	if filepath.Base(cfg.CWD) != "inference" || !strings.HasSuffix(filepath.ToSlash(cfg.CWD), filepath.ToSlash(wantSuffix)) {
+		t.Fatalf("CWD = %q, want bundled %s", cfg.CWD, wantSuffix)
+	}
+	if cfg.CWD == filepath.Join(workspace, wantSuffix) {
+		t.Fatalf("CWD unexpectedly used unrelated workspace: %q", cfg.CWD)
 	}
 }
 

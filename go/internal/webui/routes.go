@@ -155,6 +155,7 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mobile/push/status", s.handlePushStatus)
 	mux.HandleFunc("/api/attachments/upload", s.handleAttachmentUpload)
 	mux.HandleFunc("/api/voice/upload", s.handleVoiceUpload)
+	mux.HandleFunc("/api/audio-inference/speak", s.handleAudioInferenceSpeak)
 }
 
 // Server.registerAuthRoutes implements the register auth routes operation for the Server receiver.
@@ -283,6 +284,7 @@ func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/inference/audio/status", s.handleAudioInferenceStatus)
 	mux.HandleFunc("/api/inference/audio/start", s.handleAudioInferenceStart)
 	mux.HandleFunc("/api/inference/audio/stop", s.handleAudioInferenceStop)
+	mux.HandleFunc("/api/inference/audio/speak", s.handleAudioInferenceSpeak)
 	mux.HandleFunc("/api/workforce", s.handleWorkforce)
 	mux.HandleFunc("/api/workforce/snapshot", s.handleWorkforceSnapshot)
 	mux.HandleFunc("/api/workforce/events", s.handleWorkforceEvents)

@@ -12,11 +12,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const defaultWhisperMLXURL = "http://127.0.0.1:8766"
 const maxVoiceTranscribeBytes = 64 << 20
 
 type voiceTranscribeResponse struct {
@@ -93,12 +93,27 @@ func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", header.Filename)
+	forwardFile := file
+	forwardName := header.Filename
+	if converted, cleanup, err := prepareVoiceTranscriptionUpload(file, header.Filename); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, "voice_proxy_failed", "Failed to prepare voice audio for transcription."))
+		return
+	} else if converted != nil {
+		defer func() {
+			_ = converted.Close()
+			if cleanup != "" {
+				_ = os.RemoveAll(cleanup)
+			}
+		}()
+		forwardFile = converted
+		forwardName = strings.TrimSuffix(header.Filename, filepath.Ext(header.Filename)) + ".wav"
+	}
+	part, err := writer.CreateFormFile("file", forwardName)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, "voice_proxy_failed", "Failed to prepare voice transcription request."))
 		return
 	}
-	if _, err := io.Copy(part, file); err != nil {
+	if _, err := io.Copy(part, forwardFile); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, "voice_proxy_failed", "Failed to read uploaded voice audio."))
 		return
 	}
@@ -110,10 +125,10 @@ func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, APIError{
 			Code:       "voice_service_unavailable",
-			Message:    "MLX Whisper service is unavailable.",
+			Message:    "TasteCode audio inference is unavailable.",
 			Detail:     err.Error(),
 			Retryable:  true,
-			Suggestion: "Start TasteCode audio inference from Settings or configure TASTECODE_AUDIO_INFERENCE_BASE_URL.",
+			Suggestion: "Start TasteCode audio inference from Settings or configure TASTECODE_AUDIO_INFERENCE_URL.",
 		})
 		return
 	}
@@ -138,10 +153,10 @@ func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeAPIError(w, http.StatusBadGateway, APIError{
 			Code:       "voice_service_unavailable",
-			Message:    "MLX Whisper service is unavailable.",
+			Message:    "TasteCode audio inference is unavailable.",
 			Detail:     err.Error(),
 			Retryable:  true,
-			Suggestion: "Start a compatible Whisper transcription service and set TASTECODE_WHISPER_MLX_URL.",
+			Suggestion: "Start TasteCode audio inference from Settings or configure TASTECODE_AUDIO_INFERENCE_URL.",
 		})
 		return
 	}
@@ -332,6 +347,53 @@ func (s *Server) handleRuntimeUpload(w http.ResponseWriter, r *http.Request, opt
 	})
 }
 
+func prepareVoiceTranscriptionUpload(file multipart.File, filename string) (multipart.File, string, error) {
+	if strings.EqualFold(filepath.Ext(filename), ".wav") {
+		return nil, "", nil
+	}
+	tempDir, err := os.MkdirTemp("", "tastecode_ui_voice_transcribe_")
+	if err != nil {
+		return nil, "", err
+	}
+	cleanupOnError := true
+	defer func() {
+		if cleanupOnError {
+			_ = os.RemoveAll(tempDir)
+		}
+	}()
+
+	inputName := sanitizeVoiceUploadFileName(filename)
+	if inputName == "" {
+		inputName = "recording.webm"
+	}
+	inputPath := filepath.Join(tempDir, inputName)
+	out, err := os.OpenFile(inputPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := io.Copy(out, file); err != nil {
+		_ = out.Close()
+		return nil, "", err
+	}
+	if err := out.Close(); err != nil {
+		return nil, "", err
+	}
+
+	outputPath, _, _, cleanupInput, err := runtimeVoiceUploadConverter(inputPath)
+	if err != nil {
+		return nil, "", err
+	}
+	if cleanupInput && outputPath != inputPath {
+		_ = os.Remove(inputPath)
+	}
+	converted, err := os.Open(outputPath)
+	if err != nil {
+		return nil, "", err
+	}
+	cleanupOnError = false
+	return converted, tempDir, nil
+}
+
 func convertRuntimeVoiceUploadToWAV(inputPath string) (string, string, string, bool, error) {
 	if strings.EqualFold(filepath.Ext(inputPath), ".wav") {
 		return inputPath, filepath.Base(inputPath), "audio/wav", false, nil
@@ -385,4 +447,127 @@ func sanitizeRuntimeUploadFileName(name string, fallback string) string {
 
 func sanitizeVoiceUploadFileName(name string) string {
 	return sanitizeRuntimeUploadFileName(name, "recording.webm")
+}
+
+// Server.handleAudioInferenceSpeak implements the handle audio inference speak operation for the Server receiver.
+func (s *Server) handleAudioInferenceSpeak(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+
+	var req struct {
+		Text   string  `json:"text"`
+		Voice  string  `json:"voice,omitempty"`
+		Model  string  `json:"model,omitempty"`
+		Speed  float64 `json:"speed,omitempty"`
+		Format string  `json:"format,omitempty"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, APIError{
+			Code:    "invalid_speak_request",
+			Message: "A JSON body with a 'text' field is required.",
+		})
+		return
+	}
+
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		writeAPIError(w, http.StatusBadRequest, APIError{
+			Code:    "empty_text",
+			Message: "'text' must not be empty.",
+		})
+		return
+	}
+
+	baseURL, _, err := s.readyAudioInferenceBaseURL(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, APIError{
+			Code:       "voice_service_unavailable",
+			Message:    "TasteCode audio inference is unavailable.",
+			Detail:     err.Error(),
+			Retryable:  true,
+			Suggestion: "Start TasteCode audio inference from Settings or configure TASTECODE_AUDIO_INFERENCE_URL.",
+		})
+		return
+	}
+
+	ttsModel := strings.TrimSpace(req.Model)
+	if ttsModel == "" {
+		cfg := s.audioInferenceConfig()
+		ttsModel = cfg.TTSModel
+	}
+
+	ttsVoice := strings.TrimSpace(req.Voice)
+	if ttsVoice == "" {
+		cfg := s.audioInferenceConfig()
+		ttsVoice = cfg.TTSVoice
+	}
+
+	speed := req.Speed
+	if speed <= 0 || speed > 5 {
+		speed = 1.0
+	}
+
+	format := strings.TrimSpace(req.Format)
+	if format == "" {
+		format = "wav"
+	}
+
+	bodyMap := map[string]interface{}{
+		"input":           text,
+		"model":           ttsModel,
+		"voice":           ttsVoice,
+		"response_format": format,
+		"speed":           speed,
+	}
+
+	bodyBytes, err := json.Marshal(bodyMap)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, "speak_encode_failed", "Failed to encode speak request."))
+		return
+	}
+
+	ttsURL := baseURL + "/v1/audio/speech"
+	client := http.Client{Timeout: 45 * time.Second}
+	resp, err := client.Post(ttsURL, "application/json", bytes.NewReader(bodyBytes))
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, APIError{
+			Code:       "voice_service_unavailable",
+			Message:    "TasteCode audio inference is unavailable.",
+			Detail:     err.Error(),
+			Retryable:  true,
+			Suggestion: "Start TasteCode audio inference from Settings or configure TASTECODE_AUDIO_INFERENCE_URL.",
+		})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		writeAPIError(w, http.StatusBadGateway, APIError{
+			Code:      "voice_service_failed",
+			Message:   "TTS synthesis failed.",
+			Detail:    string(payload),
+			Retryable: true,
+		})
+		return
+	}
+
+	contentType := "audio/mpeg"
+	switch format {
+	case "wav":
+		contentType = "audio/wav"
+	case "flac":
+		contentType = "audio/flac"
+	case "opus":
+		contentType = "audio/ogg"
+	default:
+		contentType = "audio/mpeg"
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Text-Length", strconv.Itoa(len(text)))
+	io.Copy(w, resp.Body)
 }

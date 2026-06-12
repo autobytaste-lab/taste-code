@@ -1,0 +1,8 @@
+{
+  "action": "plan",
+  "engine": "",
+  "input_path": "",
+  "objective": "Voice workflow",
+  "output_path": "",
+  "workflow": "batch-pipeline"
+}

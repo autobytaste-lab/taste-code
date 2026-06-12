@@ -1810,12 +1810,8 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     h5Padding: const EdgeInsets.only(bottom: 5),
     h6Padding: const EdgeInsets.only(bottom: 5),
     code: code,
-    codeblockPadding: const EdgeInsets.all(10),
-    codeblockDecoration: BoxDecoration(
-      color: _openWebUiCodeBodyColor(palette),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: markdownBorderColor),
-    ),
+    codeblockPadding: EdgeInsets.zero,
+    codeblockDecoration: const BoxDecoration(color: Colors.transparent),
     blockquote: body.copyWith(color: palette.muted),
     blockquotePadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
     blockquoteDecoration: BoxDecoration(

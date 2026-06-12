@@ -268,11 +268,14 @@ class _MessageView extends StatelessWidget {
                   Expanded(
                     child: _AssistantTurnStatusLine(message: message, now: now),
                   ),
-                  if (copyText.trim().isNotEmpty)
+                  if (copyText.trim().isNotEmpty) ...[
                     _MessageCopyButton(
                       tooltip: 'Copy response',
                       onPressed: () => copyChatMessageText(context, message),
                     ),
+                    const SizedBox(width: 4),
+                    _MessageSpeakButton(text: copyText),
+                  ],
                 ],
               ),
               if (renderedElementWidgets.isNotEmpty) ...[
@@ -652,6 +655,118 @@ class _MessageCopyButton extends StatelessWidget {
             size: 11,
             color: context.tcPalette.muted,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageSpeakButton extends StatefulWidget {
+  const _MessageSpeakButton({required this.text});
+
+  final String text;
+
+  @override
+  State<_MessageSpeakButton> createState() => _MessageSpeakButtonState();
+}
+
+class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTickerProviderStateMixin {
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  bool _isPlaying = false;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _audioPlayer.onPlayerComplete.listen((_) {
+      if (mounted) {
+        setState(() => _isPlaying = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _audioPlayer.dispose();
+    super.dispose();
+  }
+
+  Future<void> _speak() async {
+    if (_isPlaying || _isLoading) return;
+
+    final text = widget.text.trim();
+    if (text.isEmpty) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final response = await http.post(
+        Uri.parse('/api/inference/audio/speak'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'text': text}),
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        await _audioPlayer.play(BytesSource(response.bodyBytes));
+        setState(() => _isPlaying = true);
+      } else if (response.statusCode == 404 || response.statusCode == 502 || response.statusCode == 503) {
+        if (mounted) {
+          showTasteCodeToast(context, 'Audio inference is not available', error: true);
+        }
+      } else {
+        if (mounted) {
+          showTasteCodeToast(context, 'Speech synthesis failed', error: true);
+        }
+      }
+    } catch (e) {
+      if (mounted && !_isLoading) {
+        showTasteCodeToast(context, 'Failed to synthesize speech', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: _isPlaying ? 'Stop speaking' : (_isLoading ? 'Synthesizing speech...' : 'Speak response'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: () async {
+          if (_isPlaying) {
+            await _audioPlayer.stop();
+            setState(() => _isPlaying = false);
+          } else {
+            await _speak();
+          }
+        },
+        child: Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: _isLoading || _isPlaying
+              ? SizedBox(
+                  width: 11,
+                  height: 11,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(context.tcPalette.muted),
+                  ),
+                )
+              : Icon(
+                  _isPlaying ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+                  size: 11,
+                  color: context.tcPalette.muted,
+                ),
         ),
       ),
     );

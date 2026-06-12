@@ -81,6 +81,37 @@ class _RunToolShellDetail extends StatelessWidget {
   }
 }
 
+Widget _buildFileLink({
+  required String filePath,
+  required List<ReviewDiffFile> diffFiles,
+  required String workspacePath,
+  required double fontSize,
+  required ValueChanged<String> onShowArtifactInReview,
+  required ValueChanged<String> onOpenBrowserTarget,
+  required Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact,
+}) {
+  final linkedFile = diffFiles.firstWhere(
+    (f) => f.path == filePath,
+    orElse: () => ReviewDiffFile(
+      path: filePath,
+      added: 0,
+      removed: 0,
+      lines: const [],
+    ),
+  );
+  final isEdited = linkedFile.added > 0 && linkedFile.removed > 0;
+  final linkColor = isEdited ? tcYellow : tcChatAccentBlue;
+  return _InlineArtifactFileLink(
+    link: ArtifactFileLink.fromPath(filePath, workspacePath),
+    onShowArtifactInReview: onShowArtifactInReview,
+    onOpenBrowserTarget: onOpenBrowserTarget,
+    onOpenArtifact: onOpenArtifact,
+    color: linkColor,
+    fontSize: fontSize,
+  );
+}
+
 class _ShellWindowDot extends StatelessWidget {
   const _ShellWindowDot({required this.color});
 
@@ -245,16 +276,14 @@ class _CompactToolDetail extends StatelessWidget {
           if (showArtifactLink)
             Align(
               alignment: Alignment.centerRight,
-              child: _InlineArtifactFileLink(
-                link: ArtifactFileLink.fromPath(
-                  summary.filePath,
-                  workspacePath,
-                ),
+              child: _buildFileLink(
+                filePath: summary.filePath,
+                diffFiles: diffFiles,
+                workspacePath: workspacePath,
+                fontSize: responsiveToolCallFontSize(context),
                 onShowArtifactInReview: onShowArtifactInReview,
                 onOpenBrowserTarget: onOpenBrowserTarget,
                 onOpenArtifact: onOpenArtifact,
-                fontSize: responsiveToolCallFontSize(context),
-                color: tcChatAccentBlue,
               ),
             ),
         ],
@@ -353,6 +382,8 @@ class _ToolDiffFilePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lines = file.lines.take(18).toList();
+    final isEdited = file.added > 0 && file.removed > 0;
+    final fileNameColor = isEdited ? tcYellow : tcChatAccentBlue;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -363,8 +394,8 @@ class _ToolDiffFilePreview extends StatelessWidget {
                 file.path,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcChatAccentBlue,
+                style: TextStyle(
+                  color: fileNameColor,
                   fontSize: 12,
                   fontWeight: tcAppFontWeight,
                 ),

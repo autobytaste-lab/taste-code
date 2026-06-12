@@ -476,6 +476,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     _markTurnDoneForChat(chat);
     chat.status = 'ready';
+    unawaited(_speakTurnActivitySummaryIfEnabled(chat, assistant));
   }
 
   void _applyInactiveErrorEventToChat(
@@ -869,6 +870,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           _markTurnDoneForChat(chat);
           chat.status = 'ready';
+          unawaited(_speakTurnActivitySummaryIfEnabled(chat, assistant));
           break;
       }
     });
@@ -882,6 +884,66 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       _scheduleAutoDiffRefresh();
     }
     _scrollToBottomIfActive(chat);
+  }
+
+  Future<void> _speakTurnActivitySummaryIfEnabled(
+    ChatConversation chat,
+    ChatMessage assistant,
+  ) async {
+    final audioSettings = _settings?.workspace.settings.audioInference ??
+        AudioInferenceSettings.defaults();
+    if (!audioSettings.enabled ||
+        !audioSettings.speakAloudTurnActivitySummary) {
+      return;
+    }
+    if (!_chatIsActive(chat)) {
+      return;
+    }
+    final text = _turnActivitySummarySpeechText(chat, assistant).trim();
+    if (text.isEmpty) {
+      return;
+    }
+    try {
+      final audio = await _audioInferenceApi.synthesizeSpeech(
+        text,
+        voice: audioSettings.speakAloudVoice,
+        format: 'wav',
+      );
+      if (!mounted || audio.bytes.isEmpty || !_chatIsActive(chat)) {
+        return;
+      }
+      await _turnSummaryAudioPlayer.stop();
+      await _turnSummaryAudioPlayer.play(BytesSource(audio.bytes));
+    } catch (_) {
+      // Speech playback is a best-effort accessibility affordance; failures
+      // should not affect the completed turn or surface noisy errors.
+    }
+  }
+
+  String _turnActivitySummarySpeechText(
+    ChatConversation chat,
+    ChatMessage assistant,
+  ) {
+    final summary = assistant.turnSummary;
+    if (summary != null && summary.hasChanges) {
+      final changed = summary.changedFiles.length;
+      final additions = summary.totalAdded;
+      final removals = summary.totalRemoved;
+      final parts = <String>[
+        'Turn complete.',
+        if (changed > 0)
+          '$changed ${changed == 1 ? 'file was' : 'files were'} changed.',
+        if (additions > 0 || removals > 0)
+          '$additions additions and $removals removals.',
+      ];
+      return parts.join(' ');
+    }
+    final output = assistant.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (output.isNotEmpty) {
+      return output.length <= 360 ? output : '${output.substring(0, 360)}.';
+    }
+    final status = chat.status.trim();
+    return status.isEmpty ? 'Turn complete.' : 'Turn complete. $status.';
   }
 
   Future<void> _executeRightPanelCommandForChat(

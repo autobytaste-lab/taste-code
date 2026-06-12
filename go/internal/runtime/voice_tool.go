@@ -9,7 +9,7 @@ import (
 	goruntime "runtime"
 	"strings"
 
-	"github.com/autobytaste-lab/tastecode-go/plugins/mcpservers/voice"
+	"github.com/autobytaste-lab/tastecode-go/plugins/voice"
 )
 
 // voiceToolInputSchema implements the voice tool input schema operation.

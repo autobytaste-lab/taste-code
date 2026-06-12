@@ -85,6 +85,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   late TasteCodeApi _api;
   late RuntimeChatApiClient _chatApi;
   late RuntimeBrainConfigApiClient _brainConfigApi;
+  late RuntimeAudioInferenceApiClient _audioInferenceApi;
   late RuntimeTurnApiClient _turnApi;
   late final ConversationStore _conversationStore;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
@@ -205,7 +206,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _adminLoginAttempted = false;
   bool _voiceRecording = false;
   bool _voiceTranscribing = false;
+  VoiceInputMode _voiceInputMode = VoiceInputMode.voice;
   String _pendingPronunciationMcpPrompt = '';
+  final AudioPlayer _turnSummaryAudioPlayer = AudioPlayer();
 
   @override
   void initState() {
@@ -214,6 +217,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _api = widget.api;
     _chatApi = runtimeChatApiClientFor(widget.api);
     _brainConfigApi = runtimeBrainConfigApiClientFor(widget.api);
+    _audioInferenceApi = runtimeAudioInferenceApiClientFor(widget.api);
     _turnApi = runtimeTurnApiClientFor(widget.api);
     _conversationStore = ConversationStore(
       cachePolicy: defaultTargetPlatform == TargetPlatform.iOS
@@ -373,6 +377,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();
     unawaited(_voiceRecorder.dispose());
+    unawaited(_turnSummaryAudioPlayer.dispose());
     _conversationSummariesRevision.dispose();
     _activeConversationRevision.dispose();
     _activeTurnRevision.dispose();

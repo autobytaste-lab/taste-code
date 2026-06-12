@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -44,7 +45,7 @@ func resolveAudioInferenceConfig(workspaceRoot string) audioInferenceConfig {
 		baseURL = strings.TrimRight(parsed.String(), "/")
 	}
 
-	cwd := firstNonEmptyBundledService(getenvTrimmed("TASTECODE_AUDIO_INFERENCE_CWD"), filepath.Join(workspaceRoot, "go", "internal", "inference"))
+	cwd := firstNonEmptyBundledService(getenvTrimmed("TASTECODE_AUDIO_INFERENCE_CWD"), defaultAudioInferenceCWD(workspaceRoot))
 	maxUploadMB := 64
 	if raw := getenvTrimmed("TASTECODE_AUDIO_MAX_UPLOAD_MB"); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
@@ -70,6 +71,25 @@ func resolveAudioInferenceConfig(workspaceRoot string) audioInferenceConfig {
 		cfg.Command = []string{"uv", "run", "vllm-mlx", "serve", defaultAudioServerModel, "--host", host, "--port", port, "--lazy-load-model", "--max-audio-upload-mb", strconv.Itoa(maxUploadMB)}
 	}
 	return cfg
+}
+
+func defaultAudioInferenceCWD(workspaceRoot string) string {
+	candidates := make([]string, 0, 2)
+	if strings.TrimSpace(workspaceRoot) != "" {
+		candidates = append(candidates, filepath.Join(workspaceRoot, "go", "internal", "inference"))
+	}
+	if _, file, _, ok := runtime.Caller(0); ok {
+		candidates = append(candidates, filepath.Clean(filepath.Join(filepath.Dir(file), "..", "inference")))
+	}
+	for _, candidate := range candidates {
+		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+			return candidate
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return filepath.Join(workspaceRoot, "go", "internal", "inference")
 }
 
 func parseAudioBoolEnv(name string, fallback bool) bool {

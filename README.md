@@ -208,8 +208,9 @@ for macOS setup. The standalone iOS app lives in
 ## Authentication and providers
 
 TasteCode reads runtime-behavior overrides from environment variables. Put
-workspace-local runtime values in `.env`, and keep the shareable variable list
-in `.env.example`.
+workspace-local Go runtime values in `go/.env`, and keep the shareable variable
+list in `go/.env.example`. Plugin-specific local values should stay in that
+plugin's own `.env`, next to its `.env.example`.
 
 Keep LLM provider credentials, provider API URLs, provider definitions, model
 registry entries, active provider/model selection, and agent routing in

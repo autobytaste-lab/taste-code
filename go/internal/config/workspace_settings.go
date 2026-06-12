@@ -25,14 +25,15 @@ type WorkspaceSettingsView struct {
 }
 
 type WorkspaceSettingsBody struct {
-	TeamAgent         TeamAgentSettings         `json:"teamAgent"`
-	AgentModelRouting map[string]any            `json:"agentModelRouting"`
-	Monitor           MonitorSettingsView       `json:"monitor"`
-	Tailscale         TailscaleSettingsView     `json:"tailscale"`
-	ActiveRuntime     ActiveRuntimeSettingsView `json:"activeRuntime,omitempty"`
-	Providers         map[string]any            `json:"providers"`
-	Models            map[string]any            `json:"models"`
-	Performance       map[string]any            `json:"performance"`
+	TeamAgent         TeamAgentSettings          `json:"teamAgent"`
+	AgentModelRouting map[string]any             `json:"agentModelRouting"`
+	Monitor           MonitorSettingsView        `json:"monitor"`
+	Tailscale         TailscaleSettingsView      `json:"tailscale"`
+	AudioInference    AudioInferenceSettingsView `json:"audioInference"`
+	ActiveRuntime     ActiveRuntimeSettingsView  `json:"activeRuntime,omitempty"`
+	Providers         map[string]any             `json:"providers"`
+	Models            map[string]any             `json:"models"`
+	Performance       map[string]any             `json:"performance"`
 }
 
 type ActiveRuntimeSettingsView struct {
@@ -92,6 +93,14 @@ type TailscaleAdminSettingsView struct {
 	Scopes        []string `json:"scopes"`
 }
 
+// AudioInferenceSettingsView controls optional UI behaviors backed by the bundled
+// vllm-mlx audio inference server.
+type AudioInferenceSettingsView struct {
+	Enabled                       bool   `json:"enabled"`
+	SpeakAloudTurnActivitySummary bool   `json:"speakAloudTurnActivitySummary"`
+	SpeakAloudVoice               string `json:"speakAloudVoice,omitempty"`
+}
+
 type SecretState struct {
 	Configured bool   `json:"configured"`
 	Source     string `json:"source"`
@@ -111,6 +120,11 @@ func DefaultTeamAgentSettings() TeamAgentSettings {
 func DefaultTailscaleSettingsView() TailscaleSettingsView {
 	cfg := DefaultTailscaleConfig()
 	return tailscaleSettingsViewFromConfig(cfg)
+}
+
+// DefaultAudioInferenceSettingsView returns conservative defaults for audible UI summaries.
+func DefaultAudioInferenceSettingsView() AudioInferenceSettingsView {
+	return AudioInferenceSettingsView{Enabled: true}
 }
 
 // LoadWorkspaceSettingsView loads data for workspace settings view.
@@ -144,6 +158,7 @@ func defaultWorkspaceSettingsView(workspace, settingsPath, raw string) *Workspac
 			AgentModelRouting: map[string]any{"enabled": false},
 			Monitor:           MonitorSettingsView{Labels: map[string]string{}, SnapshotIntervalMS: 5000, QueueSize: 128},
 			Tailscale:         DefaultTailscaleSettingsView(),
+			AudioInference:    DefaultAudioInferenceSettingsView(),
 			Providers:         map[string]any{},
 			Models:            map[string]any{},
 			Performance:       map[string]any{},
@@ -174,6 +189,9 @@ func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[s
 	if tailscale, ok := doc["tailscale"].(map[string]any); ok {
 		view.Settings.Tailscale = parseTailscaleSettingsView(tailscale)
 		recordTailscaleSecrets(view.Secrets, tailscale)
+	}
+	if audioInference, ok := doc["audioInference"].(map[string]any); ok {
+		view.Settings.AudioInference = parseAudioInferenceSettingsView(audioInference)
 	}
 	if providers, ok := doc["providers"].(map[string]any); ok {
 		recordProviderSecrets(view.Secrets, providers)
@@ -299,6 +317,21 @@ func parseMonitorSettingsView(raw map[string]any) MonitorSettingsView {
 // parseTailscaleSettingsView implements the parse tailscale settings view operation.
 func parseTailscaleSettingsView(raw map[string]any) TailscaleSettingsView {
 	return tailscaleSettingsViewFromConfig(parseTailscaleConfig(raw))
+}
+
+// parseAudioInferenceSettingsView implements the parse audio inference settings view operation.
+func parseAudioInferenceSettingsView(raw map[string]any) AudioInferenceSettingsView {
+	cfg := DefaultAudioInferenceSettingsView()
+	if b, ok := raw["enabled"].(bool); ok {
+		cfg.Enabled = b
+	}
+	if b, ok := raw["speakAloudTurnActivitySummary"].(bool); ok {
+		cfg.SpeakAloudTurnActivitySummary = b
+	}
+	if s, ok := raw["speakAloudVoice"].(string); ok {
+		cfg.SpeakAloudVoice = strings.TrimSpace(s)
+	}
+	return cfg
 }
 
 // tailscaleSettingsViewFromConfig implements the tailscale settings view from config operation.
@@ -552,6 +585,14 @@ func mergeWorkspaceSettingsPatch(doc map[string]any, patch WorkspaceSettingsPatc
 	if len(patch.Settings.Performance) > 0 {
 		doc["performance"] = cloneMap(patch.Settings.Performance)
 	}
+	audioInference := map[string]any{
+		"enabled":                       patch.Settings.AudioInference.Enabled,
+		"speakAloudTurnActivitySummary": patch.Settings.AudioInference.SpeakAloudTurnActivitySummary,
+	}
+	if strings.TrimSpace(patch.Settings.AudioInference.SpeakAloudVoice) != "" {
+		audioInference["speakAloudVoice"] = strings.TrimSpace(patch.Settings.AudioInference.SpeakAloudVoice)
+	}
+	doc["audioInference"] = audioInference
 	if activeRuntimePatchPresent(patch.Settings.ActiveRuntime) {
 		providers, _ := doc["providers"].(map[string]any)
 		warnings = append(warnings, mergeActiveRuntimeSettings(doc, patch.Settings.ActiveRuntime, providers)...)

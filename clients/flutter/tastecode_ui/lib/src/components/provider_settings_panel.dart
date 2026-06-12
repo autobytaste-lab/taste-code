@@ -1188,15 +1188,17 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 ),
               ),
               const SizedBox(width: 6),
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: provider.enabled
-                      ? const Color(0xffb8ff3f)
-                      : const Color(0xff5a5a5c),
-                  shape: BoxShape.circle,
-                ),
+              _ProviderCompactSwitch(
+                value: provider.enabled,
+                onChanged: widget.disabled || widget.saving
+                    ? null
+                    : (value) {
+                        setState(() {
+                          provider.enabled = value;
+                          provider.configured = true;
+                          _dirty = true;
+                        });
+                      },
               ),
             ],
           ),

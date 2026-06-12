@@ -1,5 +1,7 @@
 part of '../tastecode_ui.dart';
 
+enum VoiceInputMode { voice, record }
+
 class _ComposerFooter extends StatelessWidget {
   const _ComposerFooter({
     required this.busy,
@@ -18,6 +20,8 @@ class _ComposerFooter extends StatelessWidget {
     required this.onAddSkillToChat,
     required this.voiceRecording,
     required this.voiceTranscribing,
+    required this.voiceInputMode,
+    required this.onSelectVoiceInputMode,
     required this.onSelectPermissionMode,
     required this.onSelectTurnEconomyMode,
     required this.onSelectUIMode,
@@ -41,6 +45,8 @@ class _ComposerFooter extends StatelessWidget {
   final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
   final bool voiceRecording;
   final bool voiceTranscribing;
+  final VoiceInputMode voiceInputMode;
+  final ValueChanged<VoiceInputMode> onSelectVoiceInputMode;
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<String> onSelectTurnEconomyMode;
   final ValueChanged<TasteCodeUIMode> onSelectUIMode;
@@ -64,6 +70,11 @@ class _ComposerFooter extends StatelessWidget {
           onAddSkill: onAddSkillToChat,
         ),
         _voiceButton(context),
+        _VoiceInputModeMenu(
+          value: voiceInputMode,
+          enabled: !voiceRecording && !voiceTranscribing,
+          onSelected: onSelectVoiceInputMode,
+        ),
         _WorkflowModeMenu(
           value: uiMode,
           onSelected: onSelectUIMode,
@@ -127,10 +138,16 @@ class _ComposerFooter extends StatelessWidget {
   Widget _voiceButton(BuildContext context) {
     return Tooltip(
       message: voiceTranscribing
-          ? 'Sending voice audio'
+          ? (voiceInputMode == VoiceInputMode.record
+              ? 'Sending voice audio'
+              : 'Transcribing voice audio')
           : voiceRecording
-              ? 'Stop recording and send audio to chat'
-              : 'Record voice input with the microphone',
+              ? (voiceInputMode == VoiceInputMode.record
+                  ? 'Stop and send voice audio to chat'
+                  : 'Stop and transcribe voice into composer')
+              : (voiceInputMode == VoiceInputMode.record
+                  ? 'Record audio and send it to chat'
+                  : 'Record voice and transcribe it into the composer'),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
         onTap: voiceTranscribing ? null : onPickVoiceAudio,
@@ -233,6 +250,106 @@ class _ComposerFooter extends StatelessWidget {
             color: foreground,
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _VoiceInputModeMenu extends StatelessWidget {
+  const _VoiceInputModeMenu({
+    required this.value,
+    required this.onSelected,
+    this.enabled = true,
+    this.compact = false,
+  });
+
+  final VoiceInputMode value;
+  final ValueChanged<VoiceInputMode> onSelected;
+  final bool enabled;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final selected = value == VoiceInputMode.record;
+    final accent = selected ? palette.yellow : palette.blue;
+    final label = value == VoiceInputMode.record ? 'record' : 'voice';
+    final icon = value == VoiceInputMode.record
+        ? Icons.attach_file_outlined
+        : Icons.record_voice_over_outlined;
+    final child = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 8 : 9,
+        vertical: compact ? 5 : 6,
+      ),
+      decoration: BoxDecoration(
+        color: enabled
+            ? accent.withValues(alpha: palette.darkPanels ? 0.13 : 0.10)
+            : palette.line.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: enabled
+              ? accent.withValues(alpha: 0.34)
+              : palette.line.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: compact ? 13 : 14,
+            color: enabled ? accent : palette.muted,
+          ),
+          if (!compact) ...[
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                color: enabled ? accent : palette.muted,
+                fontSize: 11,
+                fontWeight: tcAppStrongFontWeight,
+              ),
+            ),
+          ],
+          const SizedBox(width: 3),
+          Icon(
+            Icons.expand_more,
+            size: compact ? 12 : 13,
+            color: enabled ? accent : palette.muted,
+          ),
+        ],
+      ),
+    );
+    return Tooltip(
+      message: value == VoiceInputMode.record
+          ? 'Record mode: send captured audio to the chat conversation'
+          : 'Voice mode: transcribe speech to text in the composer',
+      child: PopupMenuButton<VoiceInputMode>(
+        enabled: enabled,
+        tooltip: '',
+        onSelected: onSelected,
+        itemBuilder: (context) => const [
+          PopupMenuItem(
+            value: VoiceInputMode.voice,
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.record_voice_over_outlined),
+              title: Text('Voice mode'),
+              subtitle: Text('Transcribe speech into the composer'),
+            ),
+          ),
+          PopupMenuItem(
+            value: VoiceInputMode.record,
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.attach_file_outlined),
+              title: Text('Record mode'),
+              subtitle: Text('Send captured audio to the chat'),
+            ),
+          ),
+        ],
+        child: child,
       ),
     );
   }

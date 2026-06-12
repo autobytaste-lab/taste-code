@@ -62,7 +62,6 @@ load_env_file() {
   done < "$env_file"
 }
 
-load_env_file "$ROOT_DIR/.env"
 load_env_file "$RUNTIME_DIR/.env"
 
 WEB_HOST="${TASTECODE_WEB_HOST:-$WEB_HOST}"

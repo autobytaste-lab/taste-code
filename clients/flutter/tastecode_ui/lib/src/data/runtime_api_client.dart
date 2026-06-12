@@ -77,6 +77,14 @@ RuntimeBrainConfigApiClient runtimeBrainConfigApiClientFor(
   return api;
 }
 
+RuntimeAudioInferenceApiClient runtimeAudioInferenceApiClientFor(
+  TasteCodeApi api, {
+  RuntimeApiTransport? transport,
+  String grpcEndpoint = '',
+}) {
+  return api;
+}
+
 RuntimeTurnApiClient runtimeTurnApiClientFor(
   TasteCodeApi api, {
   RuntimeApiTransport? transport,
@@ -137,6 +145,16 @@ abstract interface class RuntimeBrainConfigApiClient {
   });
 }
 
+abstract interface class RuntimeAudioInferenceApiClient {
+  Future<RuntimeSpeechAudio> synthesizeSpeech(
+    String text, {
+    String voice = '',
+    String model = '',
+    double speed = 1.0,
+    String format = 'wav',
+  });
+}
+
 abstract interface class RuntimeTurnApiClient {
   Stream<RuntimeEvent> streamTurn(
     String input, {
@@ -160,6 +178,7 @@ abstract interface class RuntimeApiClient
     implements
         RuntimeChatApiClient,
         RuntimeBrainConfigApiClient,
+        RuntimeAudioInferenceApiClient,
         RuntimeTurnApiClient {}
 
 class TasteCodeGrpcApi implements RuntimeApiClient {
@@ -356,6 +375,19 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       options: _callOptions(),
     );
     return _runtimeSettingsFromProto(response.config);
+  }
+
+  @override
+  Future<RuntimeSpeechAudio> synthesizeSpeech(
+    String text, {
+    String voice = '',
+    String model = '',
+    double speed = 1.0,
+    String format = 'wav',
+  }) {
+    throw UnsupportedError(
+      'Speech synthesis is currently available over the HTTP runtime API only.',
+    );
   }
 
   @override
