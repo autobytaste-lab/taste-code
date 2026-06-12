@@ -14,14 +14,21 @@ from typing import Any
 import torch
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from transformers import AutoModelForCTC, AutoProcessor, pipeline
 
-DEFAULT_MODEL_ID = "KoelLabs/xlsr-english-01"
-DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "xlsr-english-01"
+from pronunciation_api import learning_routes
+from pronunciation_api.errors import LearningAPIError
+from pronunciation_api.stt_client import LearningSTTClient
+
+DEFAULT_MODEL_ID = "facebook/wav2vec2-finetuned-pronunciation-correction"
+DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "wav2vec2-finetuned-pronunciation-correction"
 MAX_AUDIO_BYTES = int(os.getenv("PRONUNCIATION_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
 
 app = FastAPI(title="Pronunciation Local API", version="0.1.0")
+cors_origins = [origin.strip() for origin in os.getenv("LEARNING_CORS_ORIGINS", "http://127.0.0.1:5173").split(",") if origin.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 _asr: Any | None = None
 _model_source = ""
 API_SOURCE_FILE = str(Path(__file__).resolve())
@@ -592,6 +599,10 @@ def _normalize_audio_file(audio: bytes, content_type: str | None) -> tuple[str, 
     return str(output_path), "ffmpeg_wav_16khz_mono", temp_dir
 
 
+def transcription_provider() -> str:
+    return os.getenv("LEARNING_STT_PROVIDER", "vllm_mlx_whisper").strip().lower()
+
+
 def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str, Any]:
     if not audio:
         raise HTTPException(status_code=400, detail="audio payload is empty")
@@ -600,8 +611,18 @@ def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str,
     # Wav2Vec2/local librosa works best with decoded PCM. M4A/AAC phone recordings are
     # normalized through ffmpeg into mono 16 kHz WAV before passing a file path to ASR.
     audio_path, normalization, temp_dir = _normalize_audio_file(audio, content_type)
-    asr = get_asr()
+    provider = transcription_provider()
     try:
+        if provider in {"vllm_mlx_whisper", "vllm-mlx-whisper", "whisper", "learning_stt"}:
+            try:
+                result = LearningSTTClient().transcribe_file(audio_path, content_type="audio/wav")
+                result["audio_normalization"] = normalization
+                result["transcription_provider"] = provider
+                return result
+            except LearningAPIError:
+                if os.getenv("LEARNING_STT_FALLBACK", "wav2vec2").strip().lower() in {"", "none", "false", "0"}:
+                    raise
+        asr = get_asr()
         result = asr(audio_path)
     finally:
         temp_dir.cleanup()
@@ -612,7 +633,11 @@ def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str,
         first = result[0]
         if isinstance(first, dict):
             text = str(first.get("text") or first.get("transcription") or "").strip()
-    return {"text": text, "model": model_id(), "model_source": _model_source or resolve_model_source(), "audio_normalization": normalization, "raw": result}
+    return {"text": text, "model": model_id(), "model_source": _model_source or resolve_model_source(), "audio_normalization": normalization, "transcription_provider": "wav2vec2", "raw": result}
+
+
+app.state.transcribe_bytes = transcribe_bytes
+app.include_router(learning_routes.router)
 
 
 @app.exception_handler(Exception)
@@ -627,6 +652,29 @@ async def unexpected_exception_handler(_request: Request, exc: Exception) -> JSO
             "traceback": traceback.format_exception_only(type(exc), exc),
         },
     )
+
+
+@app.get("/")
+def root() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "service": "Pronunciation Local API",
+        "version": app.version,
+        "docs": "/docs",
+        "openapi": "/openapi.json",
+        "health": "/health",
+        "endpoints": {
+            "writing_check": "/v1/learning/writing/check",
+            "speaking_check": "/v1/learning/speaking/check",
+            "pronunciation_check": "/v1/learning/pronunciation/check",
+            "pronunciation_speech": "/v1/learning/pronunciation/speech",
+            "transcribe": "/transcribe",
+            "openai_transcriptions": "/v1/audio/transcriptions",
+            "assess": "/assess",
+            "assess_transcript": "/assess-transcript",
+            "test_data": "/test-data",
+        },
+    }
 
 
 @app.get("/health")
@@ -644,6 +692,8 @@ def health() -> dict[str, Any]:
         "api_source_mtime": API_SOURCE_MTIME,
         "ffmpeg_available": shutil.which(os.getenv("PRONUNCIATION_FFMPEG_BIN", "ffmpeg")) is not None,
         "supports_audio_normalization": ["audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac"],
+        "learning_chat_base_url": learning_routes.get_chat_client().base_url,
+        "learning_chat_model": learning_routes.get_chat_client().model,
     }
 
 

@@ -9,39 +9,7 @@
     "read",
     "write"
   ],
-  "ui": {
-    "rightSidebarTabs": [
-      {
-        "id": "voice",
-        "title": "Voice",
-        "icon": "mic",
-        "description": "Plan and run transcription, translation, TTS, dubbing, audio isolation, and batch voice workflows.",
-        "renderer": "workflowPanel",
-        "tool": "voice",
-        "inputLabel": "Voice objective",
-        "inputHint": "Example: dub this demo video from Korean to English",
-        "defaultOpen": true,
-        "actions": [
-          {
-            "id": "new",
-            "label": "New Plan",
-            "action": "new",
-            "primary": true
-          },
-          {
-            "id": "status",
-            "label": "Status",
-            "action": "status"
-          },
-          {
-            "id": "doctor",
-            "label": "Doctor",
-            "action": "doctor"
-          }
-        ]
-      }
-    ]
-  },
+
   "tools": [
     {
       "name": "voice",

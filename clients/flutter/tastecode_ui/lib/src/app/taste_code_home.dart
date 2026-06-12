@@ -1,6 +1,8 @@
 // Extracted from main.dart to keep the app entrypoint small.
 part of '../tastecode_ui.dart';
 
+enum VoiceInputMode { voice, record }
+
 class TasteCodeHome extends StatefulWidget {
   const TasteCodeHome({
     super.key,

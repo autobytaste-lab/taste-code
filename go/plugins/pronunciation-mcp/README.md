@@ -168,6 +168,10 @@ The local API exposes these endpoints:
 | `POST` | `/assess` | Base64 audio + expected text assessment endpoint. |
 | `POST` | `/assess-transcript` | Assess an already-recognized transcript against expected text. |
 | `GET` | `/test-data` | Returns deterministic pronunciation test fixtures used by local tests. |
+| `POST` | `/v1/learning/writing/check` | Stateless writing relevancy and grammar scoring. |
+| `POST` | `/v1/learning/speaking/check` | Speaking prompt scoring using STT, pronunciation metrics, and chat feedback. |
+| `POST` | `/v1/learning/pronunciation/check` | Target-text pronunciation scoring with word and phoneme breakdown. |
+| `POST` | `/v1/learning/pronunciation/speech` | Reference English speaker audio from local OpenAI-compatible TTS. |
 
 Raw transcription example:
 
@@ -194,6 +198,45 @@ curl -X POST \
   -F file=@recordings/practice.wav \
   http://127.0.0.1:18765/v1/audio/transcriptions
 ```
+
+
+## English learning API examples
+
+Writing check:
+
+```bash
+curl -X POST http://127.0.0.1:18765/v1/learning/writing/check \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Describe your favorite food.","answer":"My favorite food is pizza because it is delicious.","level":"A2"}'
+```
+
+Speaking check:
+
+```bash
+curl -X POST http://127.0.0.1:18765/v1/learning/speaking/check \
+  -F 'prompt=What food do you like?' \
+  -F 'level=A2' \
+  -F 'audio=@recordings/practice.wav;type=audio/wav'
+```
+
+Pronunciation check:
+
+```bash
+curl -X POST http://127.0.0.1:18765/v1/learning/pronunciation/check \
+  -F 'target_text=Do you like cookies?' \
+  -F 'audio=@recordings/practice.wav;type=audio/wav'
+```
+
+Reference speech:
+
+```bash
+curl -X POST http://127.0.0.1:18765/v1/learning/pronunciation/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"Do you like cookies?","voice":"default"}' \
+  --output reference.wav
+```
+
+Reference/native-speaker speech is cached by the Python API after the first synthesis, so the 20 UI example sentences replay quickly during repeated checks. The default cache directory is `go/plugins/pronunciation-mcp/.cache/tts`; set `LEARNING_TTS_CACHE_DIR` to move it or `LEARNING_TTS_CACHE_ENABLED=0` to disable it. The browser UI also keeps a Cache API copy for instant local replays.
 
 ## Audio normalization
 
@@ -227,6 +270,8 @@ A `.env` file can be placed beside the binary, in the plugin root, or supplied w
 | `PRONUNCIATION_HTTP_TIMEOUT_SECONDS` | No | No | `60` | Inference request timeout used by the Go MCP client. |
 | `PRONUNCIATION_MCP_ENV_FILE` | No | No | unset | Explicit path to an env file for the Go MCP server. |
 | `HF_API_TOKEN` | No | Yes | unset | Optional Hugging Face token for model download or authenticated hosted endpoints. |
+| `LEARNING_TTS_CACHE_ENABLED` | No | No | `1` | Enables the Python API disk cache for generated reference speech. Set to `0`/`false` to disable. |
+| `LEARNING_TTS_CACHE_DIR` | No | No | `.cache/tts` | Directory for cached native-speaker/example audio. |
 | `TASTECODE_CWD` | No | No | current working directory | First base directory for resolving relative `audio_path` values. |
 | `TASTECODE_WORKSPACE` | No | No | unset | Fallback base directory for resolving relative `audio_path` values. |
 
@@ -305,3 +350,16 @@ Example teaching prompt:
 By default, audio is sent only to `http://127.0.0.1:18765/transcribe`, so recordings stay on the machine running the local FastAPI service. If `PRONUNCIATION_MODEL_URL` is changed to a remote endpoint, treat audio as sensitive and send it only to approved services.
 
 Tool responses redact token-like values and must not expose `HF_API_TOKEN` or Authorization headers.
+
+
+## English learning test UI
+
+The optional test UI lives in `go/plugins/pronunciation-mcp/ui`.
+
+```bash
+cd go/plugins/pronunciation-mcp/ui
+npm install
+VITE_LEARNING_API_BASE=http://127.0.0.1:18765 npm run dev
+```
+
+Open the Vite URL in a browser. The UI is for local API validation only and does not store login, attempts, or recordings.

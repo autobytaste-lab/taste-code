@@ -727,7 +727,7 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
 
       if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
         await _audioPlayer.stop();
-        await _audioPlayer.play(BytesSource(response.bodyBytes));
+        await playSynthesizedWavBytes(_audioPlayer, response.bodyBytes);
         setState(() => _isPlaying = true);
       } else if (response.statusCode == 404 ||
           response.statusCode == 502 ||

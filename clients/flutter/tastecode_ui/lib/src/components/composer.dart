@@ -102,7 +102,6 @@ class _Composer extends StatelessWidget {
     required this.dropActive,
     required this.voiceRecording,
     required this.voiceTranscribing,
-    required this.voiceInputMode,
     required this.mobileLayout,
     required this.uiMode,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
@@ -110,7 +109,6 @@ class _Composer extends StatelessWidget {
     required this.onInsertQuickPrompt,
     required this.onPickAttachments,
     required this.onPickVoiceAudio,
-    required this.onSelectVoiceInputMode,
     required this.onOpenPlugins,
     required this.onRefreshSkills,
     required this.onAddSkillToChat,
@@ -154,7 +152,6 @@ class _Composer extends StatelessWidget {
   final bool dropActive;
   final bool voiceRecording;
   final bool voiceTranscribing;
-  final VoiceInputMode voiceInputMode;
   final bool mobileLayout;
   final TasteCodeUIMode uiMode;
   final EdgeInsetsGeometry padding;
@@ -162,7 +159,6 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onInsertQuickPrompt;
   final VoidCallback onPickAttachments;
   final VoidCallback onPickVoiceAudio;
-  final ValueChanged<VoiceInputMode> onSelectVoiceInputMode;
   final VoidCallback onOpenPlugins;
   final Future<void> Function() onRefreshSkills;
   final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
@@ -320,8 +316,6 @@ class _Composer extends StatelessWidget {
                             skillsLoading: skillsLoading,
                             onPickAttachments: onPickAttachments,
                             onPickVoiceAudio: onPickVoiceAudio,
-                            voiceInputMode: voiceInputMode,
-                            onSelectVoiceInputMode: onSelectVoiceInputMode,
                             onOpenPlugins: onOpenPlugins,
                             onRefreshSkills: onRefreshSkills,
                             onAddSkillToChat: onAddSkillToChat,
@@ -590,25 +584,12 @@ class _Composer extends StatelessWidget {
                             onAddSkill: onAddSkillToChat,
                           ),
                           const SizedBox(width: 6),
-                          _VoiceInputModeMenu(
-                            value: voiceInputMode,
-                            enabled: !voiceRecording && !voiceTranscribing,
-                            compact: true,
-                            onSelected: onSelectVoiceInputMode,
-                          ),
-                          const SizedBox(width: 6),
                           _MobileComposerIconButton(
                             tooltip: voiceTranscribing
-                                ? (voiceInputMode == VoiceInputMode.record
-                                    ? 'Sending voice audio'
-                                    : 'Transcribing voice audio')
+                                ? 'Processing voice audio'
                                 : voiceRecording
-                                    ? (voiceInputMode == VoiceInputMode.record
-                                        ? 'Stop and send voice audio'
-                                        : 'Stop and transcribe voice')
-                                    : (voiceInputMode == VoiceInputMode.record
-                                        ? 'Record audio and send to chat'
-                                        : 'Record voice and transcribe to composer'),
+                                    ? 'Stop recording and send to chat'
+                                    : 'Record voice and send to chat',
                             icon: voiceTranscribing
                                 ? Icons.graphic_eq
                                 : voiceRecording

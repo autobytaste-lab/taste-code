@@ -23,7 +23,9 @@ _EMBEDDING_MODELS = frozenset(
 _STT_MODEL_ALIASES = {
     "whisper-large-v3": "mlx-community/whisper-large-v3-mlx",
     "whisper-large-v3-mlx": "mlx-community/whisper-large-v3-mlx",
+    "whisper-large-v3-asr-fp16": "mlx-community/whisper-large-v3-turbo-asr-fp16",
     "whisper-large-v3-turbo": "mlx-community/whisper-large-v3-turbo",
+    "whisper-large-v3-turbo-asr-fp16": "mlx-community/whisper-large-v3-turbo-asr-fp16",
     "whisper-medium": "mlx-community/whisper-medium-mlx",
     "whisper-small": "mlx-community/whisper-small-mlx",
     "parakeet": "mlx-community/parakeet-tdt-0.6b-v2",

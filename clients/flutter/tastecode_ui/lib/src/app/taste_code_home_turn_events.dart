@@ -913,7 +913,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         return;
       }
       await _turnSummaryAudioPlayer.stop();
-      await _turnSummaryAudioPlayer.play(BytesSource(audio.bytes));
+      await playSynthesizedWavBytes(_turnSummaryAudioPlayer, audio.bytes);
     } catch (_) {
       // Speech playback is a best-effort accessibility affordance; failures
       // should not affect the completed turn or surface noisy errors.

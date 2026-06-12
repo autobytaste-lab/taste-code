@@ -75,6 +75,7 @@ export 'domain/presentation_helpers.dart';
 export 'domain/right_panel_protocol.dart';
 export 'domain/workflow_modes.dart';
 
+part 'audio/synthesized_audio_playback.dart';
 part 'app/bootstrap.dart';
 part 'app/bundled_runtime.dart';
 part 'app/taste_code_app.dart';
