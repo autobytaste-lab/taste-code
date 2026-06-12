@@ -8,6 +8,37 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  group('chat thinking metadata', () {
+    test('ChatMessage.user stores optional thinking mode metadata', () {
+      final general = ChatMessage.user('hello');
+      expect(general.thinkingMode, ChatThinkingMode.general);
+      expect(general.hasExplicitThinkingMode, isFalse);
+
+      final coding = ChatMessage.user(
+        'build it',
+        thinkingMode: ChatThinkingMode.coding,
+        hasExplicitThinkingMode: true,
+      );
+      expect(coding.thinkingMode, ChatThinkingMode.coding);
+      expect(coding.hasExplicitThinkingMode, isTrue);
+    });
+
+    test('QueuedChatInput carries thinking mode for pending turns', () {
+      final queued = QueuedChatInput(
+        id: 1,
+        input: 'code',
+        displayText: 'code',
+        attachments: const [],
+        turnEconomyMode: 'balanced',
+        turnMode: 'chat',
+        modelRoute: ChatModelRoute.empty,
+        thinkingMode: ChatThinkingMode.precise,
+      );
+
+      expect(queued.thinkingMode, ChatThinkingMode.precise);
+    });
+  });
+
   group('plugin rich media models', () {
     test('parses tool display metadata for supported media kinds', () {
       final audio = ToolDisplayMetadata.fromJson({

@@ -761,6 +761,8 @@ class ChatMessage {
     String text, {
     DateTime? startedAt,
     List<ChatAttachment> attachments = const [],
+    this.thinkingMode = ChatThinkingMode.general,
+    this.hasExplicitThinkingMode = false,
     this.finishReason = '',
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
@@ -786,6 +788,8 @@ class ChatMessage {
         _textCache = text,
         _reasoningBuffer = StringBuffer(reasoningText),
         _reasoningCache = reasoningText,
+        thinkingMode = ChatThinkingMode.general,
+        hasExplicitThinkingMode = false,
         startedAt = startedAt ?? DateTime.now() {
     if (turnDone) {
       completedAt = this.startedAt;
@@ -796,6 +800,8 @@ class ChatMessage {
   final DateTime startedAt;
   final List<ChatAttachment> attachments;
   final ConversationDisplayMode conversationDisplayMode;
+  final ChatThinkingMode thinkingMode;
+  final bool hasExplicitThinkingMode;
   StringBuffer _textBuffer;
   String? _textCache;
   final StringBuffer _reasoningBuffer;
@@ -1393,6 +1399,7 @@ class QueuedChatInput {
     this.turnEconomyMode = tcTurnEconomyModeOff,
     this.turnMode = '',
     this.modelRoute = ChatModelRoute.empty,
+    this.thinkingMode = ChatThinkingMode.general,
   });
 
   final int id;
@@ -1402,6 +1409,7 @@ class QueuedChatInput {
   final String turnEconomyMode;
   final String turnMode;
   final ChatModelRoute modelRoute;
+  final ChatThinkingMode thinkingMode;
 
   String get preview {
     if (displayText.trim().isNotEmpty) {

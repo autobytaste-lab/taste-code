@@ -16,6 +16,7 @@ import '../design/tokens.dart';
 import '../domain/right_panel_protocol.dart';
 import '../domain/workflow_modes.dart';
 import 'file_entry.dart';
+import 'chat_thinking_mode.dart';
 import 'mobile_runtime_models.dart';
 import 'runtime_pairing.dart';
 import 'todo_models.dart';
