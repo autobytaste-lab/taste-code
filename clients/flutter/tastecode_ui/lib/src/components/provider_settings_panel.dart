@@ -889,6 +889,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 responsibilities: model.responsibilities,
                 contextWindow: contextWindow,
                 compactContextWindow: compactContextWindow,
+                supportedInferenceParameters:
+                    model.supportedInferenceParameters,
               ));
             },
             child: const Text('Apply'),
@@ -3192,6 +3194,7 @@ class _ProviderModelDraft {
     required this.responsibilities,
     required this.contextWindow,
     required this.compactContextWindow,
+    this.supportedInferenceParameters = const <String>[],
   });
 
   final String id;
@@ -3202,6 +3205,7 @@ class _ProviderModelDraft {
   final List<String> responsibilities;
   final int contextWindow;
   final int compactContextWindow;
+  final List<String> supportedInferenceParameters;
 
   Map<String, dynamic> toJson() {
     final out = <String, dynamic>{
@@ -3220,6 +3224,9 @@ class _ProviderModelDraft {
     }
     if (compactContextWindow > 0) {
       out['compactContextWindow'] = compactContextWindow;
+    }
+    if (supportedInferenceParameters.isNotEmpty) {
+      out['supportedInferenceParameters'] = supportedInferenceParameters;
     }
     return out;
   }
@@ -3536,6 +3543,12 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
         'effectiveContextWindow',
         'effective_context_window',
       ]),
+      supportedInferenceParameters: supportedInferenceParametersFromJsonValue(
+        raw['supportedInferenceParameters'] ??
+            raw['supported_inference_parameters'] ??
+            raw['inferenceParameters'] ??
+            raw['inference_parameters'],
+      ),
     ));
   }
 

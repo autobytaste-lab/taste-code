@@ -85,6 +85,11 @@ void main() {
             'provider': 'deepseek',
             'model': 'deepseek-chat',
             'enabled': true,
+            'supportedInferenceParameters': [
+              'temperature',
+              'topP',
+              'bad_key',
+            ],
           },
         },
         performance: const {},
@@ -116,6 +121,11 @@ void main() {
       expect(model['provider'], 'deepseek');
       expect(model['model'], 'deepseek-chat');
       expect(model['enabled'], isTrue);
+      expect(model['supportedInferenceParameters'], [
+        'temperature',
+        'topP',
+        'bad_key',
+      ]);
 
       expect(body.agentModelRouting['enabled'], isTrue);
       final roles = body.agentModelRouting['roles'] as Map<String, dynamic>;
