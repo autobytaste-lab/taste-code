@@ -441,8 +441,9 @@ void main() {
   });
 
   testWidgets('renders TasteCode shell', (tester) async {
-    await tester.pumpWidget(
-      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1'),
     );
 
     expect(find.text('AutoByTaste'), findsOneWidget);
@@ -2271,18 +2272,29 @@ void main() {
     expect(find.byTooltip('Switch LLM provider'), findsNothing);
   });
 
-  testWidgets('server control exposes public tunnel terminal handoff',
-      (tester) async {
-    await tester.pumpWidget(
-      TasteCodeApp(api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1')),
+  testWidgets('server control hides terminal server controls', (tester) async {
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://127.0.0.1:1'),
     );
     await pumpUiTick(tester);
 
-    await tester.tap(find.byTooltip('Server control').first);
+    final serverControl = find.byWidgetPredicate(
+      (widget) =>
+          widget is Tooltip &&
+          widget.message?.contains('Server control') == true,
+      description: 'server control tooltip',
+    );
+    expect(serverControl, findsOneWidget);
+    await tester.tap(serverControl);
     await pumpUiTick(tester);
 
-    expect(find.text('Open Mobile Runtime'), findsOneWidget);
-    expect(find.textContaining('./server.sh --tunnel'), findsWidgets);
+    expect(find.text('Terminal Control'), findsNothing);
+    expect(find.text('Open Mobile Runtime'), findsNothing);
+    expect(find.text('Force public tunnel'), findsNothing);
+    expect(find.text('LAN/local only'), findsNothing);
+    expect(find.text('Stop server'), findsNothing);
+    expect(find.textContaining('./server.sh --tunnel'), findsNothing);
   });
 
   testWidgets('mobile layout omits inline workspace panels', (tester) async {

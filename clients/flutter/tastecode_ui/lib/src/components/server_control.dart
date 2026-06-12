@@ -231,18 +231,6 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     await io.Process.run('/usr/bin/open', [text]);
   }
 
-  Future<void> _openTerminalWithCommand(String command) async {
-    final text = command.trim();
-    if (text.isEmpty) {
-      return;
-    }
-    final script = 'tell application "Terminal"\n'
-        'activate\n'
-        'do script ${jsonEncode(text)}\n'
-        'end tell';
-    await io.Process.run('/usr/bin/osascript', ['-e', script]);
-  }
-
   String get _serverScriptPath {
     final workspace = widget.workspacePath.trim();
     if (workspace.isEmpty) {
@@ -258,15 +246,6 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
     }
     return '$workspace/.tastecode/server-control.log';
   }
-
-  String get _defaultCommand =>
-      'cd ${shellQuote(widget.workspacePath)} && ./server.sh';
-
-  String get _localOnlyCommand =>
-      'cd ${shellQuote(widget.workspacePath)} && ./server.sh --no-tunnel';
-
-  String get _tunnelCommand =>
-      'cd ${shellQuote(widget.workspacePath)} && ./server.sh --tunnel';
 
   String get _mobilePairingText {
     final pairing = _pairing;
@@ -389,44 +368,6 @@ class _ServerControlDialogState extends State<_ServerControlDialog> {
                   onOpen: () => _open(url),
                 ),
               const Divider(color: tcLine, height: 28),
-              const _ServerSectionHeader(
-                icon: Icons.terminal,
-                title: 'Terminal Control',
-              ),
-              const SizedBox(height: 8),
-              _ServerCommandRow(
-                icon: Icons.cloud_done_outlined,
-                label: 'Default mobile server',
-                command: _defaultCommand,
-                onCopy: _copy,
-              ),
-              FilledButton.icon(
-                onPressed: () => unawaited(
-                  _openTerminalWithCommand(_defaultCommand),
-                ),
-                icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('Open Mobile Runtime'),
-              ),
-              const SizedBox(height: 8),
-              _ServerCommandRow(
-                icon: Icons.cloud_outlined,
-                label: 'Force public tunnel',
-                command: _tunnelCommand,
-                onCopy: _copy,
-              ),
-              _ServerCommandRow(
-                icon: Icons.wifi_tethering_off_outlined,
-                label: 'LAN/local only',
-                command: _localOnlyCommand,
-                onCopy: _copy,
-              ),
-              _ServerCommandRow(
-                icon: Icons.stop,
-                label: 'Stop server',
-                command: 'Press Ctrl-C in the Terminal running server.sh',
-                onCopy: _copy,
-              ),
-              const SizedBox(height: 10),
               _ServerOpsBar(
                 onRefresh: _refreshRuntime,
                 onOpenScript: () => _open(_serverScriptPath),
@@ -1129,89 +1070,6 @@ class _ServerStatusStrip extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ServerCommandRow extends StatelessWidget {
-  const _ServerCommandRow({
-    required this.icon,
-    required this.label,
-    required this.command,
-    required this.onCopy,
-  });
-
-  final IconData icon;
-  final String label;
-  final String command;
-  final ValueChanged<String> onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        color: tcTerminalBackground,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tcPalette.line),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 360;
-          final commandText = SelectableText(
-            command,
-            style: const TextStyle(color: tcTerminalText, fontSize: 12),
-          );
-          final copyButton = IconButton(
-            tooltip: 'Copy command',
-            onPressed: () => onCopy(command),
-            icon: Icon(Icons.copy, size: 16, color: context.tcPalette.muted),
-          );
-          if (compact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(icon, size: 16, color: tcTerminalAccent),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: context.tcPalette.muted, fontSize: 12),
-                      ),
-                    ),
-                    copyButton,
-                  ],
-                ),
-                commandText,
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Icon(icon, size: 16, color: tcTerminalAccent),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 130,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(color: context.tcPalette.muted, fontSize: 12),
-                ),
-              ),
-              Expanded(child: commandText),
-              copyButton,
-            ],
-          );
-        },
       ),
     );
   }

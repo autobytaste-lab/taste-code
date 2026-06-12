@@ -76,6 +76,30 @@ class _McpMarketplaceBeginnerViewState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        Center(
+          child: Text(
+            'Connect TasteCode to your tools',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontSize: widget.compact ? 16 : 18,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+              height: 1.08,
+            ),
+          ),
+        ),
+        SizedBox(height: widget.compact ? 16 : 22),
+        _McpMarketplaceSearchAndStats(
+          controller: _searchController,
+          compact: widget.compact,
+          providerCount: widget.templates.length,
+          signInCount: signInCount,
+          keyCount: keyCount,
+          localCount: localCount,
+          connectedCount: connectedCount,
+        ),
+        SizedBox(height: widget.compact ? 16 : 22),
         _McpMarketplaceHero(
           compact: widget.compact,
           providerCount: widget.templates.length,
@@ -84,55 +108,31 @@ class _McpMarketplaceBeginnerViewState
           onLoadMarketplace: widget.loading ? null : widget.onLoadMarketplace,
           onAdvanced: widget.busyId == null ? widget.onAdvanced : null,
         ),
-        SizedBox(height: widget.compact ? 10 : 12),
-        _McpMarketplaceSearchBar(controller: _searchController),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _McpMarketplaceMetricChip(
-              icon: Icons.login,
-              label: '$signInCount sign-in',
-            ),
-            _McpMarketplaceMetricChip(
-              icon: Icons.key,
-              label: '$keyCount API key',
-            ),
-            _McpMarketplaceMetricChip(
-              icon: Icons.terminal,
-              label: '$localCount local',
-            ),
-            if (connectedCount > 0)
-              _McpMarketplaceMetricChip(
-                icon: Icons.check_circle,
-                label: '$connectedCount connected',
-                color: tcGreen,
-              ),
-          ],
-        ),
+        SizedBox(height: widget.compact ? 18 : 24),
+        const _PluginSectionHeader(label: 'Featured providers'),
         if (widget.error.trim().isNotEmpty) ...[
           const SizedBox(height: 14),
           _PluginErrorBanner(message: widget.error.trim()),
         ],
-        const SizedBox(height: 16),
-        if (widget.loading && widget.templates.isEmpty)
-          const _McpMarketplaceLoadingState()
-        else if (widget.templates.isEmpty)
-          const _McpMarketplaceEmptyState(
-            icon: Icons.hub_outlined,
-            title: 'No marketplace providers found',
-            message:
-                'Refresh the marketplace or use Advanced to add a custom MCP provider.',
-          )
-        else if (filteredTemplates.isEmpty)
-          _McpMarketplaceEmptyState(
-            icon: Icons.search_off,
-            title: 'No providers match “${_searchController.text.trim()}”',
-            message:
-                'Try GitHub, web, deploy, docs, data, sign in, API key, or local.',
-          )
-        else
+        if (widget.loading && widget.templates.isEmpty) ...[
+          const SizedBox(height: 28),
+          const Center(
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ] else if (widget.templates.isEmpty) ...[
+          const SizedBox(height: 22),
+          const _PluginEmptyState(label: 'No marketplace providers found.'),
+        ] else if (filteredTemplates.isEmpty) ...[
+          const SizedBox(height: 22),
+          _PluginEmptyState(
+            label: 'No providers match “${_searchController.text.trim()}”.',
+          ),
+        ] else ...[
+          const SizedBox(height: 10),
           for (final section in sections) ...[
             McpMarketplaceCategorySection(
               section: section,
@@ -143,6 +143,7 @@ class _McpMarketplaceBeginnerViewState
             ),
             SizedBox(height: widget.compact ? 14 : 18),
           ],
+        ],
       ],
     );
 
@@ -387,6 +388,60 @@ class _McpMarketplaceSearchBar extends StatelessWidget {
           contentPadding: const EdgeInsets.symmetric(vertical: 12),
         ),
       ),
+    );
+  }
+}
+
+class _McpMarketplaceSearchAndStats extends StatelessWidget {
+  const _McpMarketplaceSearchAndStats({
+    required this.controller,
+    required this.compact,
+    required this.providerCount,
+    required this.signInCount,
+    required this.keyCount,
+    required this.localCount,
+    required this.connectedCount,
+  });
+
+  final TextEditingController controller;
+  final bool compact;
+  final int providerCount;
+  final int signInCount;
+  final int keyCount;
+  final int localCount;
+  final int connectedCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final searchField = _McpMarketplaceSearchBar(controller: controller);
+    final stats = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _PluginFilterPill(label: '$providerCount providers'),
+        _PluginFilterPill(label: '$signInCount sign-in'),
+        _PluginFilterPill(label: '$keyCount API key'),
+        _PluginFilterPill(label: '$localCount local'),
+        if (connectedCount > 0)
+          _PluginFilterPill(label: '$connectedCount connected'),
+      ],
+    );
+    if (compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          searchField,
+          const SizedBox(height: 10),
+          Align(alignment: Alignment.centerLeft, child: stats),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: searchField),
+        const SizedBox(width: 12),
+        stats,
+      ],
     );
   }
 }
@@ -769,81 +824,6 @@ class _McpMarketplaceIconInitial extends StatelessWidget {
         color: color,
         fontSize: 15,
         fontWeight: tcAppStrongFontWeight,
-      ),
-    );
-  }
-}
-
-class _McpMarketplaceLoadingState extends StatelessWidget {
-  const _McpMarketplaceLoadingState();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 30),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Loading marketplace providers…',
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _McpMarketplaceEmptyState extends StatelessWidget {
-  const _McpMarketplaceEmptyState({
-    required this.icon,
-    required this.title,
-    required this.message,
-  });
-
-  final IconData icon;
-  final String title;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-      decoration: BoxDecoration(
-        color: context.tcPalette.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.tcPalette.line),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: context.tcPalette.muted, size: 28),
-          const SizedBox(height: 10),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: context.tcPalette.text,
-              fontSize: 14,
-              fontWeight: tcAppStrongFontWeight,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                color: context.tcPalette.muted, fontSize: 12, height: 1.35),
-          ),
-        ],
       ),
     );
   }
