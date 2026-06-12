@@ -146,8 +146,14 @@ func TestHandleVoiceTranscribeRequiresFile(t *testing.T) {
 // voice transcribe proxies to whisper service.
 func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 	var gotLanguage string
+	var gotModel string
 	var gotFile string
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+			return
+		}
 		if r.URL.Path != "/v1/audio/transcriptions" {
 			t.Fatalf("path = %s", r.URL.Path)
 		}
@@ -158,6 +164,7 @@ func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 			t.Fatalf("ParseMultipartForm: %v", err)
 		}
 		gotLanguage = r.FormValue("language")
+		gotModel = r.FormValue("model")
 		file, header, err := r.FormFile("file")
 		if err != nil {
 			t.Fatalf("FormFile: %v", err)
@@ -177,7 +184,6 @@ func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 		})
 	}))
 	defer sidecar.Close()
-	t.Setenv("TASTECODE_WHISPER_MLX_URL", sidecar.URL)
 
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -189,7 +195,7 @@ func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 	_ = writer.WriteField("language", "en")
 	_ = writer.Close()
 
-	s := &Server{}
+	s := &Server{audioInference: NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: false, BaseURL: sidecar.URL, CWD: t.TempDir(), Command: []string{"go"}, STTModel: defaultAudioSTTModel})}
 	req := httptest.NewRequest(http.MethodPost, "/api/voice/transcribe", &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	rr := httptest.NewRecorder()
@@ -202,6 +208,9 @@ func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 	if gotLanguage != "en" {
 		t.Fatalf("language = %q, want en", gotLanguage)
 	}
+	if gotModel != defaultAudioSTTModel {
+		t.Fatalf("model = %q, want %q", gotModel, defaultAudioSTTModel)
+	}
 	if gotFile != "speech.webm" {
 		t.Fatalf("filename = %q, want speech.webm", gotFile)
 	}
@@ -211,5 +220,45 @@ func TestHandleVoiceTranscribeProxiesToWhisperService(t *testing.T) {
 	}
 	if !decoded.OK || decoded.Text != "hello tastecode" || decoded.Language != "en" || decoded.Model != "test-model" {
 		t.Fatalf("decoded = %+v", decoded)
+	}
+}
+
+func TestHandleVoiceTranscribeOmitsAutoLanguage(t *testing.T) {
+	var gotLanguage string
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+			return
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("ParseMultipartForm: %v", err)
+		}
+		gotLanguage = r.FormValue("language")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"text": "hello"})
+	}))
+	defer sidecar.Close()
+
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "speech.webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("fake audio"))
+	_ = writer.WriteField("language", "auto")
+	_ = writer.Close()
+
+	s := &Server{audioInference: NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: false, BaseURL: sidecar.URL, CWD: t.TempDir(), Command: []string{"go"}, STTModel: defaultAudioSTTModel})}
+	req := httptest.NewRequest(http.MethodPost, "/api/voice/transcribe", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rr := httptest.NewRecorder()
+	s.handleVoiceTranscribe(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d; body=%s", rr.Code, rr.Body.String())
+	}
+	if gotLanguage != "" {
+		t.Fatalf("language = %q, want omitted", gotLanguage)
 	}
 }

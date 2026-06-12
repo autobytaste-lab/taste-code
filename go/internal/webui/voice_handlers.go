@@ -2,6 +2,7 @@ package webui
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,6 +40,29 @@ var unsafeVoiceUploadFileNamePattern = regexp.MustCompile(`[\x00-\x1f\x7f/\\:*?"
 type runtimeUploadConvertFunc func(inputPath string) (outputPath string, outputName string, outputContentType string, cleanupInput bool, err error)
 
 var runtimeVoiceUploadConverter runtimeUploadConvertFunc = convertRuntimeVoiceUploadToWAV
+
+func (s *Server) audioInferenceConfig() audioInferenceConfig {
+	if s != nil && s.audioInference != nil {
+		return s.audioInference.Config()
+	}
+	workspaceRoot := ""
+	if s != nil {
+		workspaceRoot = s.cfg.CWD
+	}
+	return resolveAudioInferenceConfig(workspaceRoot)
+}
+
+func (s *Server) readyAudioInferenceBaseURL(ctx context.Context) (string, audioInferenceStatus, error) {
+	if s != nil && s.audioInference != nil {
+		return s.audioInference.ReadyBaseURL(ctx)
+	}
+	workspaceRoot := ""
+	if s != nil {
+		workspaceRoot = s.cfg.CWD
+	}
+	manager := NewAudioInferenceManager(resolveAudioInferenceConfig(workspaceRoot))
+	return manager.ReadyBaseURL(ctx)
+}
 
 // Server.handleVoiceTranscribe implements the handle voice transcribe operation for the Server
 // receiver.
@@ -79,19 +103,29 @@ func (s *Server) handleVoiceTranscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	language := strings.TrimSpace(r.FormValue("language"))
-	if language == "" {
-		language = "auto"
+	if language != "" && !strings.EqualFold(language, "auto") {
+		_ = writer.WriteField("language", language)
 	}
-	_ = writer.WriteField("language", language)
+	baseURL, _, err := s.readyAudioInferenceBaseURL(r.Context())
+	if err != nil {
+		writeAPIError(w, http.StatusBadGateway, APIError{
+			Code:       "voice_service_unavailable",
+			Message:    "MLX Whisper service is unavailable.",
+			Detail:     err.Error(),
+			Retryable:  true,
+			Suggestion: "Start TasteCode audio inference from Settings or configure TASTECODE_AUDIO_INFERENCE_BASE_URL.",
+		})
+		return
+	}
+	cfg := s.audioInferenceConfig()
+	if strings.TrimSpace(cfg.STTModel) != "" {
+		_ = writer.WriteField("model", strings.TrimSpace(cfg.STTModel))
+	}
 	if err := writer.Close(); err != nil {
 		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, "voice_proxy_failed", "Failed to finalize voice transcription request."))
 		return
 	}
 
-	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("TASTECODE_WHISPER_MLX_URL")), "/")
-	if baseURL == "" {
-		baseURL = defaultWhisperMLXURL
-	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, baseURL+"/v1/audio/transcriptions", &body)
 	if err != nil {
 		writeAPIError(w, http.StatusInternalServerError, apiErrorFrom(err, "voice_proxy_failed", "Failed to create voice transcription request."))
