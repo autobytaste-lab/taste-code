@@ -274,7 +274,10 @@ class _MessageView extends StatelessWidget {
                       onPressed: () => copyChatMessageText(context, message),
                     ),
                     const SizedBox(width: 4),
-                    _MessageSpeakButton(text: copyText),
+                    _MessageSpeakButton(
+                      text: copyText,
+                      runtimeBaseUrl: runtimeBaseUrl,
+                    ),
                   ],
                 ],
               ),
@@ -662,15 +665,20 @@ class _MessageCopyButton extends StatelessWidget {
 }
 
 class _MessageSpeakButton extends StatefulWidget {
-  const _MessageSpeakButton({required this.text});
+  const _MessageSpeakButton({
+    required this.text,
+    required this.runtimeBaseUrl,
+  });
 
   final String text;
+  final String runtimeBaseUrl;
 
   @override
   State<_MessageSpeakButton> createState() => _MessageSpeakButtonState();
 }
 
-class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTickerProviderStateMixin {
+class _MessageSpeakButtonState extends State<_MessageSpeakButton>
+    with SingleTickerProviderStateMixin {
   final AudioPlayer _audioPlayer = AudioPlayer();
   bool _isPlaying = false;
   bool _isLoading = false;
@@ -691,6 +699,15 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTic
     super.dispose();
   }
 
+  Uri _speakUri() {
+    final baseUrl = widget.runtimeBaseUrl.trim();
+    if (baseUrl.isEmpty) {
+      return Uri.parse('/api/inference/audio/speak');
+    }
+    final base = Uri.parse(baseUrl);
+    return base.replace(path: '/api/inference/audio/speak', query: '');
+  }
+
   Future<void> _speak() async {
     if (_isPlaying || _isLoading) return;
 
@@ -701,7 +718,7 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTic
 
     try {
       final response = await http.post(
-        Uri.parse('/api/inference/audio/speak'),
+        _speakUri(),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'text': text}),
       );
@@ -709,19 +726,23 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTic
       if (!mounted) return;
 
       if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        await _audioPlayer.stop();
         await _audioPlayer.play(BytesSource(response.bodyBytes));
         setState(() => _isPlaying = true);
-      } else if (response.statusCode == 404 || response.statusCode == 502 || response.statusCode == 503) {
+      } else if (response.statusCode == 404 ||
+          response.statusCode == 502 ||
+          response.statusCode == 503) {
         if (mounted) {
-          showTasteCodeToast(context, 'Audio inference is not available', error: true);
+          showTasteCodeToast(context, 'Audio inference is not available',
+              error: true);
         }
       } else {
         if (mounted) {
           showTasteCodeToast(context, 'Speech synthesis failed', error: true);
         }
       }
-    } catch (e) {
-      if (mounted && !_isLoading) {
+    } catch (_) {
+      if (mounted) {
         showTasteCodeToast(context, 'Failed to synthesize speech', error: true);
       }
     } finally {
@@ -734,7 +755,9 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTic
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: _isPlaying ? 'Stop speaking' : (_isLoading ? 'Synthesizing speech...' : 'Speak response'),
+      message: _isPlaying
+          ? 'Stop speaking'
+          : (_isLoading ? 'Synthesizing speech...' : 'Speak response'),
       child: InkWell(
         borderRadius: BorderRadius.circular(9),
         onTap: () async {
@@ -759,11 +782,14 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton> with SingleTic
                   height: 11,
                   child: CircularProgressIndicator(
                     strokeWidth: 1.5,
-                    valueColor: AlwaysStoppedAnimation<Color>(context.tcPalette.muted),
+                    valueColor:
+                        AlwaysStoppedAnimation<Color>(context.tcPalette.muted),
                   ),
                 )
               : Icon(
-                  _isPlaying ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+                  _isPlaying
+                      ? Icons.stop_circle_outlined
+                      : Icons.volume_up_outlined,
                   size: 11,
                   color: context.tcPalette.muted,
                 ),
@@ -945,7 +971,6 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
     }
 
     final toolCallFontSize = responsiveToolCallFontSize(context);
-    final compactText = text.replaceAll(RegExp(r'\s*\n+\s*'), ' ');
 
     // WeKnora-inspired green accent colors
     const brandGreen = Color(0xFF07C05F);
@@ -1038,9 +1063,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                       'Thinking',
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDark
-                            ? Colors.white70
-                            : const Color(0xFF374151),
+                        color:
+                            isDark ? Colors.white70 : const Color(0xFF374151),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1056,9 +1080,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                       'Deep Thought Completed',
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDark
-                            ? Colors.white70
-                            : const Color(0xFF374151),
+                        color:
+                            isDark ? Colors.white70 : const Color(0xFF374151),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1104,9 +1127,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                         style: TextStyle(
                           fontSize: toolCallFontSize,
                           height: 1.6,
-                          color: isDark
-                              ? Colors.white70
-                              : const Color(0xFF6B7280),
+                          color:
+                              isDark ? Colors.white70 : const Color(0xFF6B7280),
                         ),
                       ),
                     ),
