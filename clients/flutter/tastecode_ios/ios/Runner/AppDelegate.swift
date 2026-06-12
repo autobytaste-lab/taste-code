@@ -1,5 +1,6 @@
 import Flutter
 import Security
+import UniformTypeIdentifiers
 import UIKit
 import UserNotifications
 
@@ -30,6 +31,17 @@ import UserNotifications
       )
       secureStoreChannel.setMethodCallHandler { call, result in
         self.handleSecureStore(call: call, result: result)
+      }
+      let clipboardChannel = FlutterMethodChannel(
+        name: "tastecode/clipboard",
+        binaryMessenger: controller.binaryMessenger
+      )
+      clipboardChannel.setMethodCallHandler { call, result in
+        guard call.method == "readImage" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        result(self.clipboardImagePayload())
       }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -71,6 +83,14 @@ import UserNotifications
   override func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
     pushResult?(FlutterError(code: "push_registration", message: error.localizedDescription, details: nil))
     pushResult = nil
+  }
+
+  private func clipboardImagePayload() -> [String: Any]? {
+    let pasteboard = UIPasteboard.general
+    guard pasteboard.hasImages, let image = pasteboard.image, let data = image.pngData(), !data.isEmpty else {
+      return nil
+    }
+    return ["bytes": FlutterStandardTypedData(bytes: data), "mimeType": "image/png", "name": "clipboard-image.png"]
   }
 
   private func handleSecureStore(call: FlutterMethodCall, result: @escaping FlutterResult) {

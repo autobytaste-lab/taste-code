@@ -2287,7 +2287,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       await _queueInputForActiveChat(
         input: trimmed,
-        displayText: display.isEmpty ? 'Start Superpower workflow' : display,
+        displayText: display.isEmpty ? 'Start AutoByTaste workflow' : display,
         attachments: const [],
       );
       return;

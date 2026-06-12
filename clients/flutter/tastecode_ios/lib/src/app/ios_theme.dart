@@ -4,7 +4,7 @@ ThemeData _tasteCodeIosTheme() {
   final scheme = ColorScheme.fromSeed(
     seedColor: _blue,
     brightness: Brightness.light,
-    primary: const Color(0xff4c8eda),
+    primary: _blue,
     surface: _surface,
   );
   return ThemeData(
@@ -54,7 +54,7 @@ ThemeData _tasteCodeIosTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: const Color(0xfff8f8f8),
+      fillColor: _softGrey,
       hintStyle: const TextStyle(color: _muted),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(28),

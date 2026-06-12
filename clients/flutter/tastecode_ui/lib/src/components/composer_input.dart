@@ -6,6 +6,10 @@ class _ComposerTextInput extends StatelessWidget {
     required this.focusNode,
     required this.mobileLayout,
     required this.uiMode,
+    required this.voiceComposerStatus,
+    required this.voiceRecording,
+    required this.voiceTranscribing,
+    required this.onPasteImage,
     required this.onSubmit,
   });
 
@@ -13,6 +17,10 @@ class _ComposerTextInput extends StatelessWidget {
   final FocusNode focusNode;
   final bool mobileLayout;
   final TasteCodeUIMode uiMode;
+  final String voiceComposerStatus;
+  final bool voiceRecording;
+  final bool voiceTranscribing;
+  final Future<void> Function() onPasteImage;
   final VoidCallback onSubmit;
 
   @override
@@ -45,6 +53,10 @@ class _ComposerTextInput extends StatelessWidget {
           fontSize: mobileLayout ? 14 : null,
           fontWeight: tcAppFontWeight,
         );
+    final normalizedVoiceComposerStatus = voiceComposerStatus.trim();
+    final showVoiceComposerStatus = normalizedVoiceComposerStatus.isNotEmpty ||
+        voiceRecording ||
+        voiceTranscribing;
 
     // Open WebUI-inspired input: borderless rounded field with a
     // translucent neutral fill inside the larger glass composer.
@@ -65,6 +77,10 @@ class _ComposerTextInput extends StatelessWidget {
             ActivateIntent(),
         SingleActivator(LogicalKeyboardKey.enter, shift: true):
             ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.keyV, meta: true):
+            PasteTextIntent(SelectionChangedCause.keyboard),
+        SingleActivator(LogicalKeyboardKey.keyV, control: true):
+            PasteTextIntent(SelectionChangedCause.keyboard),
       },
       child: Actions(
         actions: <Type, Action<Intent>>{
@@ -72,6 +88,12 @@ class _ComposerTextInput extends StatelessWidget {
             onInvoke: (_) {
               onSubmit();
               return null;
+            },
+          ),
+          PasteTextIntent: CallbackAction<PasteTextIntent>(
+            onInvoke: (intent) {
+              unawaited(onPasteImage());
+              return Actions.invoke(context, intent);
             },
           ),
         },
@@ -106,62 +128,131 @@ class _ComposerTextInput extends StatelessWidget {
             Expanded(
               child: Container(
                 decoration: inputDecoration(),
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  minLines: mobileLayout ? 4 : 3,
-                  maxLines: mobileLayout ? 12 : 10,
-                  cursorColor: palette.darkPanels ? Colors.white : Colors.black,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: mobileLayout
-                      ? TextInputAction.send
-                      : TextInputAction.newline,
-                  style: inputStyle,
-                  decoration: InputDecoration(
-                    hintText: planMode
-                        ? 'Describe what to research and plan before coding'
-                        : superpowerMode
-                            ? 'Describe what Superpower should help with'
-                            : pluginMcpMode
-                                ? 'Describe the plugin or MCP integration'
-                                : featureManagerMode
-                                    ? 'Describe the feature, acceptance criteria, or release scope'
-                                    : mcpConnectMode
-                                        ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
-                                        : mobileLayout
-                                            ? 'Ask TasteCode'
-                                            : 'Ask for follow-up changes or drop files',
-                    hintStyle: TextStyle(
-                      color: palette.darkPanels
-                          ? palette.muted
-                          : palette.neutralTertiary,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showVoiceComposerStatus) ...[
+                      _VoiceComposerLiveStatus(
+                        status: normalizedVoiceComposerStatus.isEmpty
+                            ? (voiceTranscribing
+                                ? 'Transcribing voice into composer…'
+                                : 'Listening…')
+                            : normalizedVoiceComposerStatus,
+                        processing: voiceTranscribing,
+                      ),
+                    ],
+                    TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      minLines: mobileLayout ? 4 : 3,
+                      maxLines: mobileLayout ? 12 : 10,
+                      cursorColor:
+                          palette.darkPanels ? Colors.white : Colors.black,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: mobileLayout
+                          ? TextInputAction.send
+                          : TextInputAction.newline,
+                      style: inputStyle,
+                      decoration: InputDecoration(
+                        hintText: planMode
+                            ? 'Describe what to research and plan before coding'
+                            : superpowerMode
+                                ? 'Describe what Superpower should help with'
+                                : pluginMcpMode
+                                    ? 'Describe the plugin or MCP integration'
+                                    : featureManagerMode
+                                        ? 'Describe the feature, acceptance criteria, or release scope'
+                                        : mcpConnectMode
+                                            ? 'MCP Connect: paste a GitHub repository URL or remote MCP server docs URL'
+                                            : mobileLayout
+                                                ? 'Ask TasteCode'
+                                                : 'Ask for follow-up changes or drop files',
+                        hintStyle: TextStyle(
+                          color: palette.darkPanels
+                              ? palette.muted
+                              : palette.neutralTertiary,
+                        ),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.fromLTRB(
+                          12,
+                          mobileLayout ? 8 : 7,
+                          12,
+                          mobileLayout ? 8 : 7,
+                        ),
+                      ),
+                      onSubmitted: (_) => onSubmit(),
+                      onChanged: (value) {
+                        if (!mobileLayout || !value.endsWith('\n')) {
+                          return;
+                        }
+                        final next = value.replaceFirst(RegExp(r'\n+$'), '');
+                        controller.value = TextEditingValue(
+                          text: next,
+                          selection:
+                              TextSelection.collapsed(offset: next.length),
+                        );
+                        onSubmit();
+                      },
                     ),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.fromLTRB(
-                      12,
-                      mobileLayout ? 8 : 7,
-                      12,
-                      mobileLayout ? 8 : 7,
-                    ),
-                  ),
-                  onSubmitted: (_) => onSubmit(),
-                  onChanged: (value) {
-                    if (!mobileLayout || !value.endsWith('\n')) {
-                      return;
-                    }
-                    final next = value.replaceFirst(RegExp(r'\n+$'), '');
-                    controller.value = TextEditingValue(
-                      text: next,
-                      selection: TextSelection.collapsed(offset: next.length),
-                    );
-                    onSubmit();
-                  },
+                  ],
                 ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _VoiceComposerLiveStatus extends StatelessWidget {
+  const _VoiceComposerLiveStatus({
+    required this.status,
+    required this.processing,
+  });
+
+  final String status;
+  final bool processing;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final accent = processing ? palette.selectedBorder : tcRed;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: accent,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.35),
+                  blurRadius: 8,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.muted,
+                fontSize: 11.5,
+                fontWeight: tcAppStrongFontWeight,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

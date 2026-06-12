@@ -209,6 +209,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _voiceRecording = false;
   bool _voiceTranscribing = false;
   VoiceInputMode _voiceInputMode = VoiceInputMode.voice;
+  DateTime? _voiceRecordingStartedAt;
+  Timer? _voiceRecordingTimer;
+  String _voiceComposerStatus = '';
   String _pendingPronunciationMcpPrompt = '';
   final AudioPlayer _turnSummaryAudioPlayer = AudioPlayer();
 
@@ -385,6 +388,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _activeTurnRevision.dispose();
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
+    _voiceRecordingTimer?.cancel();
     _streamTextFlushTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
     _gitStatusRefreshTimer?.cancel();

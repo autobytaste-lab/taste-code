@@ -363,7 +363,7 @@ class _ReviewPanel extends StatelessWidget {
       RightSidebarTabDescriptor(
         id: 'superpower',
         mode: ReviewPanelMode.superpower,
-        label: 'Superpower',
+        label: 'AutoByTaste',
         icon: Icons.bolt,
         available: superpowerTabAvailable,
         open: superpowerTabOpen,

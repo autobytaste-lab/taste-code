@@ -434,9 +434,9 @@ bool isUnknownSuperpowerCommandOutput({
 }
 
 String superpowerBackendCompatibilityMessage() {
-  return 'Superpower mode needs a newer TasteCode runtime with the bundled '
-      'Superpower plugin enabled. Restart the TasteCode runtime from this '
-      'workspace, then try Superpower mode again.';
+  return 'AutoByTaste mode needs a newer TasteCode runtime with the bundled '
+      'AutoByTaste plugin enabled. Restart the TasteCode runtime from this '
+      'workspace, then try AutoByTaste mode again.';
 }
 
 String composePromptWithAttachments(

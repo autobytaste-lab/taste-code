@@ -292,7 +292,7 @@ void main() {
       );
     });
 
-    test('keeps selected Superpower mode when the tab is available and open',
+    test('keeps selected AutoByTaste mode when the tab is available and open',
         () {
       expect(
         effectiveReviewPanelMode(
@@ -489,7 +489,7 @@ void main() {
       });
     }
 
-    test('dedicated Superpower plugin tab is filtered from plugin tabs', () {
+    test('dedicated AutoByTaste plugin tab is filtered from plugin tabs', () {
       final plugin = pluginWithTab(name: 'superpower', tabId: 'superpower');
       final tab = plugin.ui.rightSidebarTabs.single;
 

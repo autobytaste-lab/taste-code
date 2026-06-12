@@ -194,7 +194,7 @@ void main() {
       );
     });
 
-    test('keeps selected Superpower mode when the tab is available and open',
+    test('keeps selected AutoByTaste mode when the tab is available and open',
         () {
       expect(
         effectiveReviewPanelMode(

@@ -2589,7 +2589,7 @@ Selected browser element context:
       'build a login flow',
     );
     expect(
-      chatHistoryDisplayTitle('Start live Superpower mode: optimize scrolling'),
+      chatHistoryDisplayTitle('Start live AutoByTaste mode: optimize scrolling'),
       'optimize scrolling',
     );
 
@@ -2926,7 +2926,7 @@ Selected browser element context:
     final liveMode = QueuedChatInput(
       id: 2,
       input: '/superpower run brainstorming --requirement "optimize scrolling"',
-      displayText: 'Start live Superpower mode: optimize scrolling',
+      displayText: 'Start live AutoByTaste mode: optimize scrolling',
       attachments: const [],
     );
 
@@ -4704,7 +4704,7 @@ Selected browser element context:
   test('GSD mode helpers label, toggle, and insert build-plan prompts', () {
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
-    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'AutoByTaste');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.featureManager),
         'Feature Manager');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.pluginMcp), 'Plugin MCP');

@@ -56,7 +56,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       await _queueInputForActiveChat(
         input: trimmed,
-        displayText: display.isEmpty ? 'Start Superpower workflow' : display,
+        displayText: display.isEmpty ? 'Start AutoByTaste workflow' : display,
         attachments: const [],
       );
       return;

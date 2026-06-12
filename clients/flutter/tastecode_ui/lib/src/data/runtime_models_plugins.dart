@@ -3347,12 +3347,25 @@ String pluginRightSidebarTabKey(
   return '${plugin.id}:${tab.id}';
 }
 
+String pluginDisplayName(PluginSummaryItem plugin) {
+  final pluginName =
+      plugin.name.trim().isEmpty ? plugin.id.trim() : plugin.name.trim();
+  final normalizedName = pluginName.toLowerCase();
+  final normalizedId = plugin.id.trim().toLowerCase();
+  if (normalizedName == 'superpower' ||
+      normalizedName == 'superpowers' ||
+      normalizedId == 'superpower' ||
+      normalizedId.startsWith('superpower@')) {
+    return 'AutoByTaste';
+  }
+  return pluginName;
+}
+
 String pluginSidebarActionDisplayText({
   required PluginSummaryItem plugin,
   required PluginRightSidebarActionItem action,
 }) {
-  final pluginName =
-      plugin.name.trim().isEmpty ? plugin.id.trim() : plugin.name.trim();
+  final pluginName = pluginDisplayName(plugin);
   final actionLabel = action.label.trim();
   if (actionLabel.isEmpty) {
     return '$pluginName action';
@@ -3409,8 +3422,7 @@ String pluginSidebarAssistantWorkflowPrompt({
   required PluginRightSidebarActionItem action,
   required String input,
 }) {
-  final pluginName =
-      plugin.name.trim().isEmpty ? plugin.id.trim() : plugin.name.trim();
+  final pluginName = pluginDisplayName(plugin);
   final actionLabel =
       action.label.trim().isEmpty ? action.action.trim() : action.label.trim();
   final actionName = action.action.trim();
@@ -3439,7 +3451,7 @@ String pluginSidebarAssistantWorkflowPrompt({
   buffer
     ..writeln('Instructions:')
     ..writeln(
-      '1. Use the ${tool.isEmpty ? pluginName : tool} plugin tool with action `${actionName.isEmpty ? action.id : actionName}` when the workflow needs plugin execution.',
+      '1. Use the $pluginName plugin tool with action `${actionName.isEmpty ? action.id : actionName}` when the workflow needs plugin execution.',
     );
   if (hasMcpServers) {
     buffer

@@ -106,25 +106,25 @@ String _initialPairingUrl(String value) {
   return trimmed.isEmpty ? _runtimeUrlPlaceholder : trimmed;
 }
 
-const _blue = Color(0xff7dd3fc);
+const _blue = Color(0xff2563eb);
 const _appBackground = Color(0xffffffff);
 const _surface = Color(0xffffffff);
 const _conversationBackground = Color(0xffffffff);
-const _sidebarBackground = Color(0xffffffff);
-const _line = Color(0xffe8eaed);
-const _text = Color(0xff000000);
-const _conversationText = Color(0xff000000);
+const _sidebarBackground = Color(0xfff9f9f9);
+const _line = Color(0xffe5e7eb);
+const _text = Color(0xff111827);
+const _conversationText = Color(0xff111827);
 const _appFontWeight = FontWeight.w400;
 const _appStrongFontWeight = FontWeight.w500;
 const _conversationFontWeight = _appFontWeight;
-const _muted = Color(0xff666666);
-const _toolRunningText = Color(0xff6f7787);
-const _toolDoneText = Color(0xff6f7787);
-const _softGrey = Color(0xfff0f0f0);
-const _softBlue = Color(0xffdce9f9);
-const _green = Color(0xff83d982);
-const _red = Color(0xffff6b8a);
-const _yellow = Color(0xfff0d35a);
+const _muted = Color(0xff6b7280);
+const _toolRunningText = Color(0xff6b7280);
+const _toolDoneText = Color(0xff6b7280);
+const _softGrey = Color(0xfff4f4f5);
+const _softBlue = Color(0xffeff6ff);
+const _green = Color(0xff16a34a);
+const _red = Color(0xffdc2626);
+const _yellow = Color(0xffca8a04);
 const _terminalBackground = Color(0xff0b0e14);
 const _terminalText = Color(0xffd9e2f2);
 const _terminalPaneBackground = Color(0xf2080b10);
@@ -256,7 +256,7 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
     case TasteCodeUIMode.design:
       return 'Design';
     case TasteCodeUIMode.superpower:
-      return 'Superpower';
+      return 'AutoByTaste';
     case TasteCodeUIMode.gsd:
       return 'GSD';
     case TasteCodeUIMode.defaultMode:

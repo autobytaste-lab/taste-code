@@ -310,6 +310,38 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
+  String _formatVoiceRecordingElapsed() {
+    final startedAt = _voiceRecordingStartedAt;
+    if (startedAt == null) {
+      return '0:00';
+    }
+    final elapsed = DateTime.now().difference(startedAt);
+    final minutes = elapsed.inMinutes;
+    final seconds = elapsed.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  void _startVoiceComposerTimer() {
+    _voiceRecordingTimer?.cancel();
+    _voiceRecordingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_voiceRecording) {
+        return;
+      }
+      _setHomeState(() {
+        _voiceComposerStatus = _voiceInputMode == VoiceInputMode.record
+            ? 'Recording audio ${_formatVoiceRecordingElapsed()} — tap mic to attach and send'
+            : 'Listening ${_formatVoiceRecordingElapsed()} — tap mic to transcribe into composer';
+      });
+    });
+  }
+
+  void _clearVoiceComposerStatus() {
+    _voiceRecordingTimer?.cancel();
+    _voiceRecordingTimer = null;
+    _voiceRecordingStartedAt = null;
+    _voiceComposerStatus = '';
+  }
+
   void _setVoiceInputMode(VoiceInputMode mode) {
     if (_voiceRecording || _voiceTranscribing || _voiceInputMode == mode) {
       return;
@@ -379,10 +411,15 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _voiceRecording = true;
+        _voiceRecordingStartedAt = DateTime.now();
+        _voiceComposerStatus = _voiceInputMode == VoiceInputMode.record
+            ? 'Recording audio 0:00 — tap mic to attach and send'
+            : 'Listening 0:00 — tap mic to transcribe into composer';
         _status = _voiceInputMode == VoiceInputMode.record
             ? 'recording audio — tap mic to send'
             : 'recording voice — tap mic to transcribe';
       });
+      _startVoiceComposerTimer();
     } catch (error) {
       if (!mounted) {
         return;
@@ -390,6 +427,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = false;
+        _clearVoiceComposerStatus();
         _status = 'voice recording failed';
         _messages.add(ChatMessage.assistant('Voice recording failed: $error'));
       });
@@ -402,6 +440,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = true;
+        _voiceRecordingTimer?.cancel();
+        _voiceRecordingTimer = null;
+        _voiceComposerStatus = _voiceInputMode == VoiceInputMode.record
+            ? 'Preparing recorded audio…'
+            : 'Transcribing voice into composer…';
         _status = 'stopping voice recording';
       });
       path = await _voiceRecorder.stop();
@@ -411,6 +454,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         }
         _setHomeState(() {
           _voiceTranscribing = false;
+          _clearVoiceComposerStatus();
           _status = 'no voice recording captured';
         });
         return;
@@ -451,6 +495,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = false;
+        _clearVoiceComposerStatus();
         _status = 'voice audio send failed';
         _messages.add(ChatMessage.assistant(
           _voiceAudioSendFailureMessage(error),
@@ -461,6 +506,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
 
   Future<void> _submitVoiceRecordingAsComposerText(XFile file) async {
     _setHomeState(() {
+      _voiceComposerStatus = 'Transcribing voice into composer…';
       _status = 'transcribing voice audio';
     });
     final transcription = await _api.transcribeVoiceFile(file);
@@ -471,6 +517,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _voiceTranscribing = false;
+        _clearVoiceComposerStatus();
         _status = 'no speech detected';
         _messages.add(ChatMessage.assistant(
           'I could not detect speech in that recording. Please try again and speak clearly near the microphone.',
@@ -494,6 +541,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     );
     _setHomeState(() {
       _voiceTranscribing = false;
+      _voiceRecordingStartedAt = null;
+      _voiceRecordingTimer?.cancel();
+      _voiceRecordingTimer = null;
+      _voiceComposerStatus =
+          'Voice transcript added to composer — review or press send';
       _status = 'voice transcript ready';
     });
     _focusNode.requestFocus();
@@ -501,6 +553,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
 
   Future<void> _submitVoiceRecordingAsAudio(XFile file) async {
     _setHomeState(() {
+      _voiceComposerStatus = 'Attaching recorded audio…';
       _status = 'attaching voice audio';
     });
     await _addAttachmentFiles([file]);
@@ -509,6 +562,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _voiceTranscribing = false;
+      _clearVoiceComposerStatus();
       _status = 'sending voice audio';
     });
     await _sendCurrentInput();
@@ -533,6 +587,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     if (originalPrompt.isEmpty) {
       _setHomeState(() {
         _voiceTranscribing = false;
+        _clearVoiceComposerStatus();
         _status = 'ready';
       });
       return;
@@ -554,6 +609,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = false;
+        _clearVoiceComposerStatus();
         _status = 'checking pronunciation';
       });
       await _queueInputForActiveChat(
@@ -574,6 +630,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = false;
+        _clearVoiceComposerStatus();
         _status = 'pronunciation recording failed';
         _messages.add(ChatMessage.assistant(
           'Could not prepare the pronunciation-mcp recording: $error',
@@ -611,6 +668,17 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       ));
     });
     _focusNode.requestFocus();
+  }
+
+  Future<void> _pasteClipboardImage() async {
+    final image = await readClipboardImagePayload();
+    if (image == null) {
+      return;
+    }
+    await _addAttachmentFiles([image.toXFile()]);
+    if (mounted) {
+      showTasteCodeToast(context, 'Pasted clipboard image');
+    }
   }
 
   Future<void> _addAttachmentFiles(Iterable<XFile> files) async {

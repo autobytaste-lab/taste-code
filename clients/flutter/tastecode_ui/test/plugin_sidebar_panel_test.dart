@@ -240,7 +240,7 @@ void main() {
       expect(find.text('2/2 ready'), findsOneWidget);
     });
 
-    test('parses Superpower plugin tab and actions as a workflow panel', () {
+    test('parses AutoByTaste plugin tab and actions as a workflow panel', () {
       final plugin = PluginSummaryItem.fromJson({
         'id': 'superpower@bundled',
         'name': 'superpower',
@@ -318,7 +318,7 @@ void main() {
       );
     });
 
-    test('Superpower workflow prompt uses plugin tool rather than MCP guidance',
+    test('AutoByTaste workflow prompt uses plugin tool rather than MCP guidance',
         () {
       final plugin = PluginSummaryItem.fromJson({
         'id': 'superpower@bundled',
@@ -362,7 +362,7 @@ void main() {
 
       expect(prompt, contains('- Tool: superpower'));
       expect(prompt, contains('- Action: transformer'));
-      expect(prompt, contains('Use the superpower plugin tool'));
+      expect(prompt, contains('Use the AutoByTaste plugin tool'));
       expect(prompt, contains('verify plugin tabs'));
       expect(prompt, isNot(contains('Discover available MCP tools')));
       expect(prompt, isNot(contains('repository data')));

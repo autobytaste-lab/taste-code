@@ -86,7 +86,7 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
     case TasteCodeUIMode.design:
       return 'Design';
     case TasteCodeUIMode.superpower:
-      return 'Superpower';
+      return 'AutoByTaste';
     case TasteCodeUIMode.featureManager:
       return 'Feature Manager';
     case TasteCodeUIMode.pluginMcp:

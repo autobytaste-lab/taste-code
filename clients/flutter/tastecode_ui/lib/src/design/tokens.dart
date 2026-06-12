@@ -26,20 +26,20 @@ const tcYellow = Color(0xfff0d35a);
 
 const tcLightBlue = Color(0xff2563eb);
 const tcLightAppBackground = Color(0xffffffff);
-const tcLightSurface = Color(0xfaffffff);
+const tcLightSurface = Color(0xffffffff);
 const tcLightConversationBackground = Color(0xffffffff);
-const tcLightSidebarBackground = Color(0xffeef1f4);
-const tcLightUserPromptBackground = Color(0xffeef1f4);
-const tcLightLine = Color(0xffd4d9df);
-const tcLightText = Color(0xff111111);
-const tcLightConversationText = Color(0xff111111);
-const tcLightMuted = Color(0xff4b5563);
+const tcLightSidebarBackground = Color(0xfff9f9f9);
+const tcLightUserPromptBackground = Color(0xfff4f4f5);
+const tcLightLine = Color(0xffe5e7eb);
+const tcLightText = Color(0xff111827);
+const tcLightConversationText = Color(0xff111827);
+const tcLightMuted = Color(0xff6b7280);
 const tcLightToolText = Color(0xff6b7280);
-const tcLightSoftGrey = Color(0xffe7ebf0);
-const tcLightSoftBlue = Color(0x00000000);
-const tcLightGreen = Color(0xff0f9f6e);
-const tcLightRed = Color(0xffdc4661);
-const tcLightYellow = Color(0xffb7791f);
+const tcLightSoftGrey = Color(0xfff4f4f5);
+const tcLightSoftBlue = Color(0xffeff6ff);
+const tcLightGreen = Color(0xff16a34a);
+const tcLightRed = Color(0xffdc2626);
+const tcLightYellow = Color(0xffca8a04);
 
 @immutable
 class TasteCodePalette {
@@ -186,32 +186,32 @@ extension TasteCodeAdaptiveColors on TasteCodePalette {
   Color get panel => surface;
   Color get panelSoft => softGrey;
   Color get subtleFill =>
-      darkPanels ? const Color(0x0f0b0e14) : const Color(0xfff3f5f8);
+      darkPanels ? const Color(0x0f0b0e14) : const Color(0xfff9fafb);
   Color get elevatedPanel => darkPanels ? tcSurface : const Color(0xffffffff);
   Color get selectedFill => darkPanels
       ? Color.alphaBlend(yellow.withValues(alpha: 0.12), softGrey)
-      : const Color(0xffe7ebf0);
+      : const Color(0xfff4f4f5);
   Color get selectedBorder =>
-      darkPanels ? yellow.withValues(alpha: 0.34) : const Color(0xffc4cbd4);
+      darkPanels ? yellow.withValues(alpha: 0.34) : const Color(0xffe5e7eb);
   Color get shadow => darkPanels
       ? Colors.black.withValues(alpha: 0.40)
       : const Color(0x1f111111);
   Color get inverseText => darkPanels ? tcAppBackground : Colors.white;
   Color get headerBrandBackground => darkPanels ? yellow : softGrey;
 
-  Color get neutralActive => darkPanels ? text : const Color(0xff111111);
-  Color get neutralSecondary => darkPanels ? muted : const Color(0xff4b5563);
+  Color get neutralActive => darkPanels ? text : const Color(0xff111827);
+  Color get neutralSecondary => darkPanels ? muted : const Color(0xff6b7280);
   Color get neutralTertiary =>
       darkPanels ? toolDoneText : const Color(0xff6b7280);
   Color get neutralSelectedFill => selectedFill;
   Color get neutralSelectedBorder => selectedBorder;
 
   Color get rightPanelTabForeground =>
-      darkPanels ? muted : const Color(0xff4b5563);
+      darkPanels ? muted : const Color(0xff6b7280);
   Color get rightPanelTabSelectedForeground =>
-      darkPanels ? text : const Color(0xff111111);
+      darkPanels ? text : const Color(0xff111827);
   Color get rightPanelTabSelectedFill =>
-      darkPanels ? const Color(0xff242426) : const Color(0xffe7ebf0);
+      darkPanels ? const Color(0xff242426) : const Color(0xfff4f4f5);
 }
 
 const tcTerminalBackground = Color(0xff0b0e14);

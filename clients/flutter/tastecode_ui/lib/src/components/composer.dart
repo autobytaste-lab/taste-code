@@ -102,6 +102,7 @@ class _Composer extends StatelessWidget {
     required this.dropActive,
     required this.voiceRecording,
     required this.voiceTranscribing,
+    required this.voiceComposerStatus,
     required this.mobileLayout,
     required this.uiMode,
     this.padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
@@ -113,6 +114,7 @@ class _Composer extends StatelessWidget {
     required this.onRefreshSkills,
     required this.onAddSkillToChat,
     required this.onFilesDropped,
+    required this.onPasteImage,
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
     this.onRemoveActiveSkill,
@@ -152,6 +154,7 @@ class _Composer extends StatelessWidget {
   final bool dropActive;
   final bool voiceRecording;
   final bool voiceTranscribing;
+  final String voiceComposerStatus;
   final bool mobileLayout;
   final TasteCodeUIMode uiMode;
   final EdgeInsetsGeometry padding;
@@ -163,6 +166,7 @@ class _Composer extends StatelessWidget {
   final Future<void> Function() onRefreshSkills;
   final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
   final ValueChanged<List<XFile>> onFilesDropped;
+  final Future<void> Function() onPasteImage;
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
   final ValueChanged<ActiveSkillRef>? onRemoveActiveSkill;
@@ -297,6 +301,10 @@ class _Composer extends StatelessWidget {
                             focusNode: focusNode,
                             mobileLayout: false,
                             uiMode: uiMode,
+                            voiceComposerStatus: voiceComposerStatus,
+                            voiceRecording: voiceRecording,
+                            voiceTranscribing: voiceTranscribing,
+                            onPasteImage: onPasteImage,
                             onSubmit: onSubmit,
                           ),
                           const SizedBox(height: 8),
@@ -512,6 +520,10 @@ class _Composer extends StatelessWidget {
                               focusNode: focusNode,
                               mobileLayout: true,
                               uiMode: uiMode,
+                              voiceComposerStatus: voiceComposerStatus,
+                              voiceRecording: voiceRecording,
+                              voiceTranscribing: voiceTranscribing,
+                              onPasteImage: onPasteImage,
                               onSubmit: onSubmit,
                             ),
                           ),

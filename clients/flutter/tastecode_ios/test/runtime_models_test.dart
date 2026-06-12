@@ -817,7 +817,7 @@ void main() {
   test('GSD mode helpers label, toggle, and insert build-plan prompts', () {
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
-    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'Superpower');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'AutoByTaste');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.design), 'Design');
     expect(
       tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),

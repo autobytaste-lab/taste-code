@@ -731,6 +731,9 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
   for (final pattern in const [
     r'^Start brainstorming:\s*(.+)$',
+    r'^Start live AutoByTaste mode:\s*(.+)$',
+    r'^Start AutoByTaste workflow:\s*(.+)$',
+    // Backward compatibility for existing chat history entries.
     r'^Start live Superpower mode:\s*(.+)$',
     r'^Start Superpower workflow:\s*(.+)$',
   ]) {
@@ -742,6 +745,8 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
   }
   final fallbackCompact = fallback.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (compact == 'Start brainstorming' ||
+      compact == 'Start live AutoByTaste mode' ||
+      compact == 'Start AutoByTaste workflow' ||
       compact == 'Start live Superpower mode' ||
       compact == 'Start Superpower workflow') {
     return fallbackCompact;
@@ -1616,9 +1621,9 @@ bool isUnknownSuperpowerCommandOutput({
 }
 
 String superpowerBackendCompatibilityMessage() {
-  return 'Superpower mode needs a newer TasteCode runtime with the bundled '
-      'Superpower plugin enabled. Restart the TasteCode runtime from this '
-      'workspace, then try Superpower mode again.';
+  return 'AutoByTaste mode needs a newer TasteCode runtime with the bundled '
+      'AutoByTaste plugin enabled. Restart the TasteCode runtime from this '
+      'workspace, then try AutoByTaste mode again.';
 }
 
 String composePromptWithAttachments(
