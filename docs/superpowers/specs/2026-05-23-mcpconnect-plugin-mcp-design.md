@@ -34,7 +34,7 @@ The current codebase has these relevant paths:
 - `go/internal/plugin`: plugin descriptor parsing, validation, registration, summaries, direct tools, and currently some MCP server config conversion.
 - `go/internal/mcpconnect`: MCP Connect proposal and registry model for MCP clients/providers.
 - `go/internal/mcpprovider`: visible provider projection for UI/API consumers.
-- `go/plugins/<name>/plugin.json`: descriptors for bundled TasteCode modules such as Superpower, Office Skills, TikTok, Video, Voice, GitHub, Firecrawl, Higgsfield, Text-to-CAD, GSD, and Espressif.
+- `go/plugins/<name>/plugin.json`: descriptors for bundled TasteCode modules such as AutoByTaste, Office Skills, TikTok, Video, Voice, GitHub, Firecrawl, Higgsfield, Text-to-CAD, GSD, and Espressif.
 - `go/plugins/mcpservers`: plugin-owned MCP server implementation packages that should be removed.
 - `go/plugins/mcpserverutil`: plugin-owned MCP result/coordinator/helper code that should be removed.
 
@@ -181,7 +181,7 @@ MCP Connect should own:
 2. Keep existing `plugin.json` manifests.
    - Do not rename `plugin.json`.
    - Do not remove `mcpServers`.
-   - Existing manifests such as `plugins/superpower/plugin.json`, `plugins/officeskills/plugin.json`, and `plugins/tiktok/plugin.json` continue to declare MCP servers.
+   - Existing manifests such as `plugins/AutoByTaste/plugin.json`, `plugins/officeskills/plugin.json`, and `plugins/tiktok/plugin.json` continue to declare MCP servers.
 
 3. Add an MCP Connect import path.
    - Add a function such as `mcpconnect.ImportPluginMCPServers(...)`.

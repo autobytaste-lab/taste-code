@@ -1,10 +1,10 @@
-# GSD and Superpower Right Sidebar Tabs Implementation Plan
+# GSD and AutoByTaste Right Sidebar Tabs Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Move GSD and Superpower workflow controls into mode-aware right-sidebar tabs while keeping the center chat area focused on conversation.
+**Goal:** Move GSD and AutoByTaste workflow controls into mode-aware right-sidebar tabs while keeping the center chat area focused on conversation.
 
-**Architecture:** Extend the existing `_ReviewPanel` / `ReviewPanelMode` tab system with a new GSD tab. Reuse `SuperpowerPanel` as-is, move `_GSDProductBuilderLanding` into the right panel, and replace mode-specific center landings with small informational hints.
+**Architecture:** Extend the existing `_ReviewPanel` / `ReviewPanelMode` tab system with a new GSD tab. Reuse `AutoByTastePanel` as-is, move `_GSDProductBuilderLanding` into the right panel, and replace mode-specific center landings with small informational hints.
 
 **Tech Stack:** Flutter/Dart, `flutter_test`, existing `tastecode_ui` app architecture.
 
@@ -23,9 +23,9 @@
 
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
   - Add `_gsdTabOpen` state and `_gsdTabAvailable` getter.
-  - Update mode switching to open/select GSD or Superpower tabs.
+  - Update mode switching to open/select GSD or AutoByTaste tabs.
   - Pass GSD content/callbacks into `_ReviewPanel`.
-  - Replace center GSD/Superpower landings with informational hints.
+  - Replace center GSD/AutoByTaste landings with informational hints.
   - Update right-panel fallback state logic.
 
 - Modify: `clients/flutter/tastecode_ui/test/right_panel_tabs_test.dart`
@@ -61,8 +61,8 @@ void main() {
           gsdTabOpen: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.gsd,
       );
@@ -78,8 +78,8 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.todos,
       );
@@ -95,14 +95,14 @@ void main() {
           gsdTabOpen: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.review,
       );
     });
 
-    test('falls back to GSD before Superpower when defaults are closed', () {
+    test('falls back to GSD before AutoByTaste when defaults are closed', () {
       expect(
         effectiveReviewPanelMode(
           mode: ReviewPanelMode.todos,
@@ -112,48 +112,48 @@ void main() {
           gsdTabOpen: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
         ReviewPanelMode.gsd,
       );
     });
 
-    test('keeps selected Superpower mode when the tab is available and open', () {
+    test('keeps selected AutoByTaste mode when the tab is available and open', () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: true,
           reviewTabOpen: true,
           gsdTabAvailable: false,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
-        ReviewPanelMode.superpower,
+        ReviewPanelMode.AutoByTaste,
       );
     });
 
-    test('falls back to Todos before Superpower when selected Superpower is closed', () {
+    test('falls back to Todos before AutoByTaste when selected AutoByTaste is closed', () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: true,
           reviewTabOpen: true,
           gsdTabAvailable: false,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.todos,
       );
     });
 
-    test('falls back to Superpower when Todos, Review, and GSD are closed', () {
+    test('falls back to AutoByTaste when Todos, Review, and GSD are closed', () {
       expect(
         effectiveReviewPanelMode(
           mode: ReviewPanelMode.todos,
@@ -163,25 +163,25 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
-        ReviewPanelMode.superpower,
+        ReviewPanelMode.AutoByTaste,
       );
     });
 
     test('falls back to Markdown when no default or workflow tabs are open', () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: false,
           reviewTabOpen: false,
           gsdTabAvailable: true,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: true,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.markdown,
       );
@@ -214,13 +214,13 @@ Expected: FAIL with errors similar to `No named parameter with the name 'gsdTabA
 In `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`, replace:
 
 ```dart
-enum ReviewPanelMode { todos, review, markdown, browser, superpower }
+enum ReviewPanelMode { todos, review, markdown, browser, AutoByTaste }
 ```
 
 with:
 
 ```dart
-enum ReviewPanelMode { todos, review, gsd, markdown, browser, superpower }
+enum ReviewPanelMode { todos, review, gsd, markdown, browser, AutoByTaste }
 ```
 
 Then replace the whole `effectiveReviewPanelMode(...)` function with:
@@ -234,11 +234,11 @@ ReviewPanelMode effectiveReviewPanelMode({
   required bool gsdTabOpen,
   required bool hasMarkdownTabs,
   required bool hasBrowserTabs,
-  required bool superpowerTabAvailable,
-  required bool superpowerTabOpen,
+  required bool AutoByTasteTabAvailable,
+  required bool AutoByTasteTabOpen,
 }) {
   final gsdVisible = gsdTabAvailable && gsdTabOpen;
-  final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
+  final AutoByTasteVisible = AutoByTasteTabAvailable && AutoByTasteTabOpen;
   if (mode == ReviewPanelMode.todos && todosTabOpen) {
     return mode;
   }
@@ -248,7 +248,7 @@ ReviewPanelMode effectiveReviewPanelMode({
   if (mode == ReviewPanelMode.gsd && gsdVisible) {
     return mode;
   }
-  if (mode == ReviewPanelMode.superpower && superpowerVisible) {
+  if (mode == ReviewPanelMode.AutoByTaste && AutoByTasteVisible) {
     return mode;
   }
   if (mode == ReviewPanelMode.markdown && hasMarkdownTabs) {
@@ -266,8 +266,8 @@ ReviewPanelMode effectiveReviewPanelMode({
   if (gsdVisible) {
     return ReviewPanelMode.gsd;
   }
-  if (superpowerVisible) {
-    return ReviewPanelMode.superpower;
+  if (AutoByTasteVisible) {
+    return ReviewPanelMode.AutoByTaste;
   }
   if (hasMarkdownTabs) {
     return ReviewPanelMode.markdown;
@@ -335,10 +335,10 @@ Add these fields immediately after `final bool reviewTabOpen;`:
 Inside `_ReviewPanel.build`, after the existing `final todoProgress = buildTodoProgress(todos);`, replace the current workflow visibility/open-tab declarations:
 
 ```dart
-    final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
+    final AutoByTasteVisible = AutoByTasteTabAvailable && AutoByTasteTabOpen;
     final hasOpenTabs = todosTabOpen ||
         reviewTabOpen ||
-        superpowerVisible ||
+        AutoByTasteVisible ||
         markdownTabs.isNotEmpty ||
         browserTabs.isNotEmpty;
 ```
@@ -347,11 +347,11 @@ with:
 
 ```dart
     final gsdVisible = gsdTabAvailable && gsdTabOpen;
-    final superpowerVisible = superpowerTabAvailable && superpowerTabOpen;
+    final AutoByTasteVisible = AutoByTasteTabAvailable && AutoByTasteTabOpen;
     final hasOpenTabs = todosTabOpen ||
         reviewTabOpen ||
         gsdVisible ||
-        superpowerVisible ||
+        AutoByTasteVisible ||
         markdownTabs.isNotEmpty ||
         browserTabs.isNotEmpty;
 ```
@@ -376,7 +376,7 @@ In `_resetRightPanelTabsForWorkspace()`, after `_reviewTabOpen = true;`, add:
     _gsdTabOpen = false;
 ```
 
-After `_resetRightPanelTabsForWorkspace()`, add this getter before `_superpowerTabAvailable`:
+After `_resetRightPanelTabsForWorkspace()`, add this getter before `_AutoByTasteTabAvailable`:
 
 ```dart
   bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
@@ -423,7 +423,7 @@ Expected: FAIL with `No named parameter with the name 'sidebar'` or GSD tab rend
 
 - [ ] **Step 1: Add GSD tab to the tab row**
 
-In `_ReviewPanel.build`, find the tab row block where Review and Superpower tabs are rendered. Insert this block after the Review tab block and before the Superpower block:
+In `_ReviewPanel.build`, find the tab row block where Review and AutoByTaste tabs are rendered. Insert this block after the Review tab block and before the AutoByTaste block:
 
 ```dart
                             if (gsdVisible) ...[
@@ -439,7 +439,7 @@ In `_ReviewPanel.build`, find the tab row block where Review and Superpower tabs
                             ],
 ```
 
-Then in the Superpower block, replace:
+Then in the AutoByTaste block, replace:
 
 ```dart
                               if (todosTabOpen || reviewTabOpen)
@@ -453,7 +453,7 @@ with:
 
 - [ ] **Step 2: Add GSD header row**
 
-In the header switch area, after the Review header branch and before the Superpower header branch, add:
+In the header switch area, after the Review header branch and before the AutoByTaste header branch, add:
 
 ```dart
                 else if (effectiveMode == ReviewPanelMode.gsd)
@@ -490,14 +490,14 @@ with:
                         ? _ReviewDiffView(
 ```
 
-Then immediately after the `_ReviewDiffView(...)` branch and before the Superpower branch, insert:
+Then immediately after the `_ReviewDiffView(...)` branch and before the AutoByTaste branch, insert:
 
 ```dart
                         : effectiveMode == ReviewPanelMode.gsd
                             ? gsdPanel
 ```
 
-The resulting branch order should be: Todos, Review, GSD, Superpower, Browser, Markdown.
+The resulting branch order should be: Todos, Review, GSD, AutoByTaste, Browser, Markdown.
 
 - [ ] **Step 4: Add GSD restore-menu support**
 
@@ -521,10 +521,10 @@ Update `hasClosedTabs` to:
     final hasClosedTabs = !todosTabOpen ||
         !reviewTabOpen ||
         (gsdTabAvailable && !gsdTabOpen) ||
-        (superpowerTabAvailable && !superpowerTabOpen);
+        (AutoByTasteTabAvailable && !AutoByTasteTabOpen);
 ```
 
-Add this popup item before the Superpower item:
+Add this popup item before the AutoByTaste item:
 
 ```dart
         if (gsdTabAvailable && !gsdTabOpen)
@@ -567,7 +567,7 @@ Update `onRestoreMode` to include GSD:
             _gsdTabOpen = true;
 ```
 
-Place each snippet in the existing if/else chains next to Todos, Review, and Superpower.
+Place each snippet in the existing if/else chains next to Todos, Review, and AutoByTaste.
 
 - [ ] **Step 6: Run fallback tests**
 
@@ -689,10 +689,10 @@ Expected: PASS or existing unrelated warnings only. If syntax errors appear in `
 In `clients/flutter/tastecode_ui/lib/main.dart`, find the `onToggleMode` callback in `_Header`. Replace the existing mode-specific branch:
 
 ```dart
-                  if (_uiMode == TasteCodeUIMode.superpower) {
+                  if (_uiMode == TasteCodeUIMode.AutoByTaste) {
                     _rightPanelVisible = true;
-                    _superpowerTabOpen = true;
-                    _reviewMode = ReviewPanelMode.superpower;
+                    _AutoByTasteTabOpen = true;
+                    _reviewMode = ReviewPanelMode.AutoByTaste;
                   }
 ```
 
@@ -703,14 +703,14 @@ with:
                     _rightPanelVisible = true;
                     _gsdTabOpen = true;
                     _reviewMode = ReviewPanelMode.gsd;
-                  } else if (_uiMode == TasteCodeUIMode.superpower) {
+                  } else if (_uiMode == TasteCodeUIMode.AutoByTaste) {
                     _rightPanelVisible = true;
-                    _superpowerTabOpen = true;
-                    _reviewMode = ReviewPanelMode.superpower;
+                    _AutoByTasteTabOpen = true;
+                    _reviewMode = ReviewPanelMode.AutoByTaste;
                   }
 ```
 
-Keep the existing `if (_uiMode == TasteCodeUIMode.superpower) { unawaited(_loadProjectSuperpower()); }` after `setState`.
+Keep the existing `if (_uiMode == TasteCodeUIMode.AutoByTaste) { unawaited(_loadProjectAutoByTaste()); }` after `setState`.
 
 - [ ] **Step 2: Add reusable center mode hint widget**
 
@@ -775,7 +775,7 @@ class _ModeRightSidebarHint extends StatelessWidget {
 }
 ```
 
-- [ ] **Step 3: Replace center GSD/Superpower landing controls with hints**
+- [ ] **Step 3: Replace center GSD/AutoByTaste landing controls with hints**
 
 In `_buildNewChatLanding()`, replace this switch:
 
@@ -788,10 +788,10 @@ In `_buildNewChatLanding()`, replace this switch:
                             onInsertPrompt: _insertPrompt,
                             onRunPrompt: _submitPrompt,
                           ),
-                        TasteCodeUIMode.superpower =>
-                          _SuperpowerWorkflowLanding(
+                        TasteCodeUIMode.AutoByTaste =>
+                          _AutoByTasteWorkflowLanding(
                             projectName: _projectName,
-                            bootstrapped: _activeChat.superpowerBootstrapped,
+                            bootstrapped: _activeChat.AutoByTasteBootstrapped,
                             onRunPrompt: _submitPrompt,
                           ),
                         TasteCodeUIMode.defaultMode =>
@@ -809,11 +809,11 @@ with:
                             message:
                                 'GSD tools are available in the right sidebar.',
                           ),
-                        TasteCodeUIMode.superpower => const _ModeRightSidebarHint(
+                        TasteCodeUIMode.AutoByTaste => const _ModeRightSidebarHint(
                             icon: Icons.bolt,
-                            title: 'Superpower mode is active',
+                            title: 'AutoByTaste mode is active',
                             message:
-                                'Superpower workflow controls are available in the right sidebar.',
+                                'AutoByTaste workflow controls are available in the right sidebar.',
                           ),
                         TasteCodeUIMode.defaultMode =>
                           _NewChatWelcomeBanner(projectName: _projectName),
@@ -840,7 +840,7 @@ Expected: existing tests may need expectations updated to include GSD tab behavi
 
 - [ ] **Step 1: Add desktop GSD tab widget test**
 
-In `clients/flutter/tastecode_ui/test/widget_test.dart`, after the `superpower mode keeps Todos and Review tabs visible on desktop` test, add:
+In `clients/flutter/tastecode_ui/test/widget_test.dart`, after the `AutoByTaste mode keeps Todos and Review tabs visible on desktop` test, add:
 
 ```dart
   testWidgets('gsd mode opens GSD tab in the right sidebar on desktop',
@@ -867,12 +867,12 @@ In `clients/flutter/tastecode_ui/test/widget_test.dart`, after the `superpower m
   });
 ```
 
-- [ ] **Step 2: Add center Superpower hint widget test**
+- [ ] **Step 2: Add center AutoByTaste hint widget test**
 
 In the same file, add:
 
 ```dart
-  testWidgets('superpower mode shows center hint and sidebar tab',
+  testWidgets('AutoByTaste mode shows center hint and sidebar tab',
       (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1.0;
@@ -888,15 +888,15 @@ In the same file, add:
         .tap(find.byTooltip('Switch to GSD Product Builder mode').first);
     await tester.pumpAndSettle();
     await tester
-        .tap(find.byTooltip('Switch to Superpower workflow mode').first);
+        .tap(find.byTooltip('Switch to AutoByTaste workflow mode').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Superpower'), findsWidgets);
+    expect(find.text('AutoByTaste'), findsWidgets);
     expect(
-      find.text('Superpower workflow controls are available in the right sidebar.'),
+      find.text('AutoByTaste workflow controls are available in the right sidebar.'),
       findsOneWidget,
     );
-    expect(find.text('Choose what happens next. TasteCode will send the right Superpower workflow for you.'),
+    expect(find.text('Choose what happens next. TasteCode will send the right AutoByTaste workflow for you.'),
         findsNothing);
   });
 ```
@@ -925,7 +925,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/right_panel_tabs_test.dart test/widget_test.dart test/superpower_panel_test.dart
+flutter test test/right_panel_tabs_test.dart test/widget_test.dart test/AutoByTaste_panel_test.dart
 ```
 
 Expected: PASS.
@@ -971,7 +971,7 @@ Run:
 git -C /Users/dev/autobytaste/taste-code diff -- /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/components/review_panel.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/components/composer.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/right_panel_tabs_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/widget_test.dart
 ```
 
-Expected: diff only contains the GSD/Superpower right-sidebar tab implementation and tests.
+Expected: diff only contains the GSD/AutoByTaste right-sidebar tab implementation and tests.
 
 - [ ] **Step 2: Stage only implementation files**
 
@@ -993,7 +993,7 @@ Expected: only these files are staged. Existing unrelated Go working-tree change
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: move gsd superpower controls to right tabs"
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: move gsd AutoByTaste controls to right tabs"
 ```
 
 Expected: commit succeeds.

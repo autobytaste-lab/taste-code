@@ -1,4 +1,4 @@
-package superpower
+package AutoByTaste
 
 import (
 	"testing"
@@ -13,7 +13,7 @@ func TestRequestForMapsMcpGoToolArguments(t *testing.T) {
 		"max_results": 7,
 	}}}
 
-	got := requestFor("superpower_run", req)
+	got := requestFor("AutoByTaste_run", req)
 	if got.Action != "run" {
 		t.Fatalf("action = %q", got.Action)
 	}
@@ -37,7 +37,7 @@ func TestRequestForMapsPluginMcpBuilderArguments(t *testing.T) {
 		"bundle":     true,
 	}}}
 
-	got := requestFor("superpower_plugin_mcp_build", req)
+	got := requestFor("AutoByTaste_plugin_mcp_build", req)
 	if got.Action != "plugin_mcp_build" {
 		t.Fatalf("action = %q", got.Action)
 	}

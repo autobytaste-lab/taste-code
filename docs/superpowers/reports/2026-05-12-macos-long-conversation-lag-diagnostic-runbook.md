@@ -1,7 +1,7 @@
 # macOS Long Conversation Lag Diagnostic Runbook
 
 Date: 2026-05-12
-Related design: `docs/superpowers/specs/2026-05-12-macos-long-conversation-lag-diagnostics-design.md`
+Related design: `docs/AutoByTaste/specs/2026-05-12-macos-long-conversation-lag-diagnostics-design.md`
 
 ## Purpose
 

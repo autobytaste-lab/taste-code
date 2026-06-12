@@ -220,7 +220,7 @@ In App Store Connect:
    This beta connects to a TasteCode runtime running on your Mac. Start the Mac
    runtime with ./server.sh --tunnel, then pair the iPhone with the short-lived
    code shown in Server Control. The beta supports chat, approvals, read-only
-   files/diffs/terminal output, and Superpower/GSD workflow status/actions.
+   files/diffs/terminal output, and AutoByTaste/GSD workflow status/actions.
    ```
 
 5. Attach the build to an internal tester group first.
@@ -254,7 +254,7 @@ On iPhone:
 5. Trigger an approval or `ask_user_question` prompt and answer it from iPhone.
 6. Review files and diffs read-only.
 7. Check terminal/tool output is visible but not interactive.
-8. Open Superpower/GSD status and run only safe workflow actions.
+8. Open AutoByTaste/GSD status and run only safe workflow actions.
 9. Stop the runtime and confirm the app reports an offline/reconnect state.
 10. Stop the tunnel and confirm the app gives public runtime recovery guidance.
 11. Use **Forget runtime and pair again** and confirm a fresh pairing succeeds.
@@ -356,6 +356,6 @@ Before marking the TestFlight deploy complete, confirm:
 - [ ] Internal TestFlight install succeeds on a real iPhone.
 - [ ] Pairing succeeds with `./server.sh --tunnel`.
 - [ ] Chat streaming, approvals, files, diffs, terminal output, and
-      Superpower/GSD status pass smoke testing.
+      AutoByTaste/GSD status pass smoke testing.
 - [ ] Push notification payloads are privacy-minimal.
 - [ ] TestFlight notes tell testers how to start the Mac runtime and pair.

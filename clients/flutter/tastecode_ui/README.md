@@ -6,7 +6,7 @@ shares the same streaming turns, tool events, slash commands, context window
 updates, provider switches, and `ask_user_question` prompts as the TUI.
 
 The desktop layout includes a project/session sidebar, central chat, right-side
-diff review panel, Superpower workflow panel, and a bottom terminal drawer with
+diff review panel, AutoByTaste workflow panel, and a bottom terminal drawer with
 multiple command sessions.
 
 ## Run
@@ -25,7 +25,7 @@ flutter pub get
 flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 ```
 
-Switch the header mode control to **Superpower** to show project-scoped workflow
+Switch the header mode control to **AutoByTaste** to show project-scoped workflow
 controls in the right-side panel. The panel can start the bundled brainstorming
 workflow, mark the next validated milestone complete, approve user-review gates,
 and refresh or receive live updates from the gateway event stream.
@@ -53,9 +53,9 @@ folders.
 - `GET /api/session` returns session, model, provider, cwd, and context window.
 - `POST /api/turn` streams newline-delimited JSON events for a submitted prompt.
 - `POST /api/ask/{id}` answers pending runtime questions.
-- `GET /api/gateway/projects/{projectID}/superpower` returns project Superpower workflow state.
-- `POST /api/gateway/projects/{projectID}/superpower/start` starts the bundled brainstorming workflow.
-- `GET /api/gateway/projects/{projectID}/superpower/events` streams Superpower state changes to the right-side panel.
+- `GET /api/gateway/projects/{projectID}/AutoByTaste` returns project AutoByTaste workflow state.
+- `POST /api/gateway/projects/{projectID}/AutoByTaste/start` starts the bundled brainstorming workflow.
+- `GET /api/gateway/projects/{projectID}/AutoByTaste/events` streams AutoByTaste state changes to the right-side panel.
 
 The Go server enables local CORS on `/api/*` so Flutter web can run on its own
 development port while talking to the TasteCode runtime.

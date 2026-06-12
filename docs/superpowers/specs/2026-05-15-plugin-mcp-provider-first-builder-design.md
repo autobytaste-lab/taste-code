@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Update TasteCode's Superpower Plugin MCP Builder so its default mental model is provider-first:
+Update TasteCode's AutoByTaste Plugin MCP Builder so its default mental model is provider-first:
 
 > An MCP server provides tools, resources, and prompts. TasteCode configures, discovers, verifies, and optionally wraps that provider.
 
@@ -12,8 +12,8 @@ The current builder guidance and behavior still lean toward generating a TasteCo
 
 In scope:
 
-- Revise `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` to describe MCP servers as the tool providers and TasteCode plugins as optional helper/wrapper UX.
-- Update `go/plugins/superpower/tools/plugin_mcp_builder.py` so `plugin_mcp_build` defaults to provider-report output for `native_mcp` repositories.
+- Revise `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` to describe MCP servers as the tool providers and TasteCode plugins as optional helper/wrapper UX.
+- Update `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py` so `plugin_mcp_build` defaults to provider-report output for `native_mcp` repositories.
 - Add a schema option such as `bundle` to request optional plugin bundle generation for native MCP repositories.
 - Preserve existing explicit bundle-generation actions.
 - Update focused tests for manifest schema, native-MCP default output, native-MCP bundle opt-in, wrapper-candidate fallback output, status listing, and skill guidance.
@@ -30,12 +30,12 @@ Out of scope:
 
 Relevant files:
 
-- `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
-- `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
-- `go/plugins/superpower/tools/superpower.py`
-- `go/plugins/superpower/tools/superpower_test.py`
-- `go/plugins/superpower/plugin.json`
+- `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
+- `go/plugins/AutoByTaste/tools/AutoByTaste.py`
+- `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
+- `go/plugins/AutoByTaste/plugin.json`
 
 Existing builder actions:
 
@@ -205,7 +205,7 @@ Error handling requirements:
 Update or add tests without requiring live external services or credentials.
 
 1. **Manifest schema**
-   - Add optional `bundle` input to `go/plugins/superpower/plugin.json`.
+   - Add optional `bundle` input to `go/plugins/AutoByTaste/plugin.json`.
    - Test that the schema exposes it.
 
 2. **Native MCP default build**

@@ -31,7 +31,7 @@ type sessionResponse struct {
 	BroadCWDAllowed bool                              `json:"broadCwdAllowed,omitempty"`
 	ContextUsed     uint32                            `json:"contextUsed"`
 	ContextMax      uint32                            `json:"contextMax"`
-	Superpower      runtimepkg.SuperpowerPublicStatus `json:"superpower"`
+	AutoByTaste      runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste"`
 }
 
 type healthResponse struct {
@@ -845,7 +845,7 @@ type streamEvent struct {
 	Compaction   *compactionDTO                     `json:"compaction,omitempty"`
 	Workforce    *workforceDTO                      `json:"workforce,omitempty"`
 	Provider     *providerDTO                       `json:"provider,omitempty"`
-	Superpower   *runtimepkg.SuperpowerPublicStatus `json:"superpower,omitempty"`
+	AutoByTaste   *runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste,omitempty"`
 	UIErrors     *uiErrorSummaryDTO                 `json:"uiErrors,omitempty"`
 	Result       *submitResultDTO                   `json:"result,omitempty"`
 	Error        string                             `json:"error,omitempty"`
@@ -916,36 +916,36 @@ type workforceTopic struct {
 	completedTeams map[string]string
 }
 
-type superpowerPubSub struct {
+type AutoByTastePubSub struct {
 	mu          sync.Mutex
-	subscribers map[string]map[chan superpowerProjectEvent]struct{}
+	subscribers map[string]map[chan AutoByTasteProjectEvent]struct{}
 }
 
-type superpowerProjectEvent struct {
+type AutoByTasteProjectEvent struct {
 	Type      string         `json:"type"`
 	ProjectID string         `json:"project_id"`
 	State     map[string]any `json:"state"`
 }
 
-// newSuperpowerPubSub implements the new superpower pub sub operation.
-func newSuperpowerPubSub() *superpowerPubSub {
-	return &superpowerPubSub{
-		subscribers: make(map[string]map[chan superpowerProjectEvent]struct{}),
+// newAutoByTastePubSub implements the new AutoByTaste pub sub operation.
+func newAutoByTastePubSub() *AutoByTastePubSub {
+	return &AutoByTastePubSub{
+		subscribers: make(map[string]map[chan AutoByTasteProjectEvent]struct{}),
 	}
 }
 
-// superpowerPubSub.Subscribe implements the subscribe operation for the superpowerPubSub receiver.
-func (h *superpowerPubSub) Subscribe(projectID string) (<-chan superpowerProjectEvent, func()) {
+// AutoByTastePubSub.Subscribe implements the subscribe operation for the AutoByTastePubSub receiver.
+func (h *AutoByTastePubSub) Subscribe(projectID string) (<-chan AutoByTasteProjectEvent, func()) {
 	if h == nil {
-		ch := make(chan superpowerProjectEvent)
+		ch := make(chan AutoByTasteProjectEvent)
 		close(ch)
 		return ch, func() {}
 	}
 	key := strings.TrimSpace(projectID)
-	ch := make(chan superpowerProjectEvent, 16)
+	ch := make(chan AutoByTasteProjectEvent, 16)
 	h.mu.Lock()
 	if h.subscribers[key] == nil {
-		h.subscribers[key] = make(map[chan superpowerProjectEvent]struct{})
+		h.subscribers[key] = make(map[chan AutoByTasteProjectEvent]struct{})
 	}
 	h.subscribers[key][ch] = struct{}{}
 	h.mu.Unlock()
@@ -966,14 +966,14 @@ func (h *superpowerPubSub) Subscribe(projectID string) (<-chan superpowerProject
 	return ch, unsubscribe
 }
 
-// superpowerPubSub.Publish implements the publish operation for the superpowerPubSub receiver.
-func (h *superpowerPubSub) Publish(projectID string, state map[string]any) {
+// AutoByTastePubSub.Publish implements the publish operation for the AutoByTastePubSub receiver.
+func (h *AutoByTastePubSub) Publish(projectID string, state map[string]any) {
 	if h == nil {
 		return
 	}
 	key := strings.TrimSpace(projectID)
-	event := superpowerProjectEvent{
-		Type:      "superpower_state_changed",
+	event := AutoByTasteProjectEvent{
+		Type:      "AutoByTaste_state_changed",
 		ProjectID: key,
 		State:     state,
 	}
@@ -987,16 +987,16 @@ func (h *superpowerPubSub) Publish(projectID string, state map[string]any) {
 	}
 }
 
-// superpowerPubSub.PublishAll implements the publish all operation for the superpowerPubSub receiver.
-func (h *superpowerPubSub) PublishAll(stateForProject func(projectID string) map[string]any) {
+// AutoByTastePubSub.PublishAll implements the publish all operation for the AutoByTastePubSub receiver.
+func (h *AutoByTastePubSub) PublishAll(stateForProject func(projectID string) map[string]any) {
 	if h == nil || stateForProject == nil {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for projectID, subscribers := range h.subscribers {
-		event := superpowerProjectEvent{
-			Type:      "superpower_state_changed",
+		event := AutoByTasteProjectEvent{
+			Type:      "AutoByTaste_state_changed",
 			ProjectID: projectID,
 			State:     stateForProject(projectID),
 		}

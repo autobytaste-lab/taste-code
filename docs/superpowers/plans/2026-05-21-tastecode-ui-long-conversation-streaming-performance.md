@@ -1,6 +1,6 @@
 # TasteCode UI Long Conversation Streaming Performance Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Keep macOS `tastecode_ui` responsive during active streaming turns in 20+ assistant-turn conversations by isolating active assistant row updates from whole-conversation rebuilds.
 
@@ -700,7 +700,7 @@ In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_events.dart`, 
   }
 ```
 
-Do not include `ask`, `done`, `error`, `ui_command`, `ui_error_summary`, `provider`, `context`, `superpower_state_changed`, `workforce`, or `finish` in this scoped helper. Those remain full-refresh because they affect shell state, right panel, prompt state, final transcript, or broader session state.
+Do not include `ask`, `done`, `error`, `ui_command`, `ui_error_summary`, `provider`, `context`, `AutoByTaste_state_changed`, `workforce`, or `finish` in this scoped helper. Those remain full-refresh because they affect shell state, right panel, prompt state, final transcript, or broader session state.
 
 - [ ] **Step 2: Use the helper when governor chooses active-turn scope**
 
@@ -726,7 +726,7 @@ The `applied == false` case falls through to the existing full `_setHomeState` s
 
 - [ ] **Step 3: Keep terminal and structural behavior unchanged**
 
-Verify the existing switch cases for `ask`, `context`, `superpower_state_changed`, `provider`, `finish`, `workforce`, `ui_error_summary`, `error`, and `done` are still inside `_setHomeState` and still followed by `_upsertSummaryForChat(chat)` and `_scrollToBottomIfActive(chat)`.
+Verify the existing switch cases for `ask`, `context`, `AutoByTaste_state_changed`, `provider`, `finish`, `workforce`, `ui_error_summary`, `error`, and `done` are still inside `_setHomeState` and still followed by `_upsertSummaryForChat(chat)` and `_scrollToBottomIfActive(chat)`.
 
 - [ ] **Step 4: Run targeted tests**
 

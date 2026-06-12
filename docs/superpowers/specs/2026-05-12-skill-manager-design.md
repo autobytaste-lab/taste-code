@@ -5,7 +5,7 @@ Status: Approved design for implementation planning
 
 ## Summary
 
-TasteCode will add a complete Skill Manager feature in the existing Flutter Plugins page backed by first-class Go runtime APIs. The manager is a unified skill hub for filesystem skills, bundled Superpowers skills, and plugin-provided skills. It lets users browse, search, view, create, edit, copy, delete, validate, and run skills.
+TasteCode will add a complete Skill Manager feature in the existing Flutter Plugins page backed by first-class Go runtime APIs. The manager is a unified skill hub for filesystem skills, bundled AutoByTaste skills, and plugin-provided skills. It lets users browse, search, view, create, edit, copy, delete, validate, and run skills.
 
 Newly created skills use raw Markdown and are written only to the TasteCode-native project root:
 
@@ -21,7 +21,7 @@ Running a skill creates a new skill-scoped chat named after the skill. That chat
 - Reuse the existing Go `internal/skills.Manager` discovery and loading behavior.
 - Continue discovering compatible project and user roots such as `.claude`, `.tastecode`, `.codex`, `.agents`, `.omc`, and global roots.
 - Add TasteCode-native creation/edit/delete support under `.tastecode/skills/<slug>/SKILL.md`.
-- Display bundled Superpowers and plugin skills as read-only runnable catalog entries.
+- Display bundled AutoByTaste and plugin skills as read-only runnable catalog entries.
 - Support multiple active skills per chat in an ordered stack.
 - Persist skill-scoped chat metadata so sessions restore badges, prefixes, and prompt behavior.
 - Keep file writes constrained, explicit, and safe.
@@ -30,15 +30,15 @@ Running a skill creates a new skill-scoped chat named after the skill. That chat
 
 - Editing bundled, plugin, global, `.claude`, `.codex`, `.agents`, or `.omc` skills in place.
 - Introducing a new JSON skill format. Markdown remains the source of truth.
-- Building a separate Superpower-only management page.
-- Replacing the existing Superpower workflow panel. The Skill Manager complements it from the Plugins page.
+- Building a separate AutoByTaste-only management page.
+- Replacing the existing AutoByTaste workflow panel. The Skill Manager complements it from the Plugins page.
 - Implementing full collaborative role management if the current auth model does not already expose it. V1 reuses existing protected API boundaries and explicit confirmations.
 
 ## Chosen approach
 
 Use a unified catalog plus session skill stack.
 
-The Go runtime exposes a Skill Manager service/API that combines filesystem-discovered skills, bundled Superpowers skills, and plugin-provided skills into one normalized catalog. Filesystem skills discovered from compatibility roots remain visible. Bundled, plugin, global, and compatibility-root skills are read-only unless copied into `.tastecode/skills`.
+The Go runtime exposes a Skill Manager service/API that combines filesystem-discovered skills, bundled AutoByTaste skills, and plugin-provided skills into one normalized catalog. Filesystem skills discovered from compatibility roots remain visible. Bundled, plugin, global, and compatibility-root skills are read-only unless copied into `.tastecode/skills`.
 
 The Flutter Plugins page becomes the main management surface. Running a skill creates or updates skill-scoped chat/session metadata so skill usage is not just a one-time prompt insertion.
 
@@ -49,7 +49,7 @@ This approach is preferred because it builds on existing code, provides the comp
 The Skill Manager lives in the existing Plugins page as a full management surface. It presents a unified Skills area where users can browse and search all available skill entries:
 
 - project/user filesystem skills discovered by the Go skill manager
-- read-only bundled Superpowers/plugin skills
+- read-only bundled AutoByTaste/plugin skills
 - source labels such as Project, User, Bundled, Plugin, Editable, and Read-only
 
 V1 supports:
@@ -110,7 +110,7 @@ The API must not accept arbitrary file paths for writes. Skill IDs resolve throu
 
 ### Bundled and plugin integration
 
-Bundled Superpowers and plugin skills appear as read-only catalog entries. Loading and running them can reuse existing plugin metadata or Superpowers tooling. They are not editable until copied into project skills.
+Bundled AutoByTaste and plugin skills appear as read-only catalog entries. Loading and running them can reuse existing plugin metadata or AutoByTaste tooling. They are not editable until copied into project skills.
 
 ## Chat and session behavior
 
@@ -126,7 +126,7 @@ A skill-scoped chat stores an ordered skill stack such as:
     "primary": true
   },
   {
-    "id": "bundled:superpower:systematic-debugging",
+    "id": "bundled:AutoByTaste:systematic-debugging",
     "name": "systematic-debugging",
     "source": "bundled",
     "primary": false
@@ -146,7 +146,7 @@ When a user runs a skill, TasteCode creates a new chat/session with:
 
 Skill-scoped chats remain tied to their active skill stack for every future message until the user removes or reorders skills.
 
-For gated Superpowers skills, the relevant hard gate remains visible and must not be bypassed. Ordinary local skills are context unless their Markdown explicitly defines workflow constraints.
+For gated AutoByTaste skills, the relevant hard gate remains visible and must not be bypassed. Ordinary local skills are context unless their Markdown explicitly defines workflow constraints.
 
 Skill stack metadata should live in existing chat/session persistence where possible. Restoring a session must restore skill badges, prefixes, welcome context, and prompt composition. Gateway-backed APIs may expose the same metadata for reload/remote use, but v1 should avoid a large new gateway database model unless existing session persistence cannot represent the data cleanly.
 
@@ -251,7 +251,7 @@ Add focused tests that verify:
 - doctor reports duplicates and malformed skills
 - chat/session metadata persists active skill stacks
 - prompt composition includes active skill Markdown in stack order
-- gated Superpowers skills preserve workflow gate expectations
+- gated AutoByTaste skills preserve workflow gate expectations
 
 ### Flutter tests
 

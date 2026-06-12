@@ -2,14 +2,14 @@ package runtime
 
 import "testing"
 
-// TestSuperpowerStateDefaultStatus verifies the behavior covered by superpower state default status.
-func TestSuperpowerStateDefaultStatus(t *testing.T) {
-	state := SuperpowerState{}
+// TestAutoByTastetateDefaultStatus verifies the behavior covered by AutoByTaste state default status.
+func TestAutoByTastetateDefaultStatus(t *testing.T) {
+	state := AutoByTastetate{}
 	if state.IsActive() {
 		t.Fatalf("zero state should not be active")
 	}
 	status := state.PublicStatus()
-	if status.Active || status.Blocked || status.Status != SuperpowerStatusInactive {
+	if status.Active || status.Blocked || status.Status != AutoByTastetatusInactive {
 		t.Fatalf("unexpected zero status: %+v", status)
 	}
 }
@@ -17,17 +17,17 @@ func TestSuperpowerStateDefaultStatus(t *testing.T) {
 // TestActivateBundledBrainstormingGate verifies the behavior covered by activate bundled
 // brainstorming gate.
 func TestActivateBundledBrainstormingGate(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+	state := NewBundledBrainstormingAutoByTastetate()
 	if !state.IsActive() {
 		t.Fatalf("brainstorming gate should be active")
 	}
 	if state.Skill != "brainstorming" {
 		t.Fatalf("skill = %q", state.Skill)
 	}
-	if state.SourceType != SuperpowerSourceBundled {
+	if state.SourceType != AutoByTasteourceBundled {
 		t.Fatalf("source type = %q", state.SourceType)
 	}
-	if state.Gate != SuperpowerGateBrainstorming {
+	if state.Gate != AutoByTasteGateBrainstorming {
 		t.Fatalf("gate = %q", state.Gate)
 	}
 	if !state.Blocked {
@@ -38,11 +38,11 @@ func TestActivateBundledBrainstormingGate(t *testing.T) {
 	}
 }
 
-// TestSuperpowerMilestonesClearBrainstormingGate verifies the behavior covered by superpower
+// TestAutoByTasteMilestonesClearBrainstormingGate verifies the behavior covered by AutoByTaste
 // milestones clear brainstorming gate.
-func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	for _, milestone := range []SuperpowerMilestone{
+func TestAutoByTasteMilestonesClearBrainstormingGate(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	for _, milestone := range []AutoByTasteMilestone{
 		MilestoneContextExplored,
 		MilestoneVisualCompanionDecided,
 		MilestoneClarifyingQuestionsComplete,
@@ -55,7 +55,7 @@ func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
 	} {
 		state.MarkMilestone(milestone)
 	}
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if state.Blocked {
@@ -66,10 +66,10 @@ func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
 	}
 }
 
-// TestSuperpowerBlocksImplementationIntent verifies the behavior covered by superpower blocks
+// TestAutoByTasteBlocksImplementationIntent verifies the behavior covered by AutoByTaste blocks
 // implementation intent.
-func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteBlocksImplementationIntent(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckAssistantText("I’ll implement this now by editing internal/runtime/conversation.go.")
 	if !result.Blocked {
 		t.Fatalf("expected assistant text to be blocked")
@@ -79,13 +79,13 @@ func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
 	}
 }
 
-// TestSuperpowerStateSessionRoundTrip verifies the behavior covered by superpower state
+// TestAutoByTastetateSessionRoundTrip verifies the behavior covered by AutoByTaste state
 // session round trip.
-func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTastetateSessionRoundTrip(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneContextExplored)
 	persisted := state.ToSessionState()
-	loaded := SuperpowerStateFromSession(persisted)
+	loaded := AutoByTastetateFromSession(persisted)
 	if loaded.Skill != state.Skill || loaded.Gate != state.Gate {
 		t.Fatalf("round trip mismatch: %+v vs %+v", loaded, state)
 	}
@@ -94,41 +94,41 @@ func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSuperpowerInfersSpecWrite verifies the behavior covered by superpower infers spec write.
-func TestSuperpowerInfersSpecWrite(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	state.InferFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "")
+// TestAutoByTasteInfersSpecWrite verifies the behavior covered by AutoByTaste infers spec write.
+func TestAutoByTasteInfersSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	state.InferFromToolResult("write_file", `{"path":"docs/AutoByTaste/specs/2026-05-08-demo-design.md"}`, "")
 	if !state.MilestoneComplete(MilestoneSpecWritten) {
 		t.Fatalf("spec write not inferred")
 	}
-	if state.SpecPath != "docs/superpowers/specs/2026-05-08-demo-design.md" {
+	if state.SpecPath != "docs/AutoByTaste/specs/2026-05-08-demo-design.md" {
 		t.Fatalf("spec path = %q", state.SpecPath)
 	}
 }
 
-// TestSuperpowerInfersUserApprovalAfterSpecCommit verifies the behavior covered by superpower
+// TestAutoByTasteInfersUserApprovalAfterSpecCommit verifies the behavior covered by AutoByTaste
 // infers user approval after spec commit.
-func TestSuperpowerInfersUserApprovalAfterSpecCommit(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteInfersUserApprovalAfterSpecCommit(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
 	if !state.InferFromUserText("approved, proceed") {
 		t.Fatalf("approval should be inferred")
 	}
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 }
 
-// TestSuperpowerInfersSpecCommitAndSelfReview verifies the behavior covered by superpower
+// TestAutoByTasteInfersSpecCommitAndSelfReview verifies the behavior covered by AutoByTaste
 // infers spec commit and self review.
-func TestSuperpowerInfersSpecCommitAndSelfReview(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteInfersSpecCommitAndSelfReview(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.InferFromToolResult(
 		"bash",
-		`{"command":"git add docs/superpowers/specs/2026-05-08-demo-design.md && git commit -m 'docs: add demo spec'"}`,
+		`{"command":"git add docs/AutoByTaste/specs/2026-05-08-demo-design.md && git commit -m 'docs: add demo spec'"}`,
 		"[codex/go 1a2b3c4d] docs: add demo spec\n 1 file changed",
 	)
 	if !state.MilestoneComplete(MilestoneSpecCommitted) {
@@ -141,18 +141,18 @@ func TestSuperpowerInfersSpecCommitAndSelfReview(t *testing.T) {
 	if !state.MilestoneComplete(MilestoneSpecSelfReviewed) {
 		t.Fatalf("self review not inferred")
 	}
-	if state.Status != SuperpowerStatusAwaitingUserReview {
+	if state.Status != AutoByTastetatusAwaitingUserReview {
 		t.Fatalf("status = %q", state.Status)
 	}
 }
 
-// TestNewTransformerSuperpowerState verifies the behavior covered by new transformer superpower state.
-func TestNewTransformerSuperpowerState(t *testing.T) {
-	state := NewTransformerSuperpowerState(" build pairing recovery ")
+// TestNewTransformerAutoByTastetate verifies the behavior covered by new transformer AutoByTaste state.
+func TestNewTransformerAutoByTastetate(t *testing.T) {
+	state := NewTransformerAutoByTastetate(" build pairing recovery ")
 	if !state.IsActive() {
 		t.Fatalf("transformer state should be active")
 	}
-	if state.Mode != SuperpowerModeTransformer {
+	if state.Mode != AutoByTasteModeTransformer {
 		t.Fatalf("mode = %q", state.Mode)
 	}
 	if state.Requirement != "build pairing recovery" {
@@ -161,10 +161,10 @@ func TestNewTransformerSuperpowerState(t *testing.T) {
 	if !state.AutoClearSpecGate {
 		t.Fatalf("AutoClearSpecGate should be true")
 	}
-	if state.WorkflowStage != SuperpowerStageSpec {
+	if state.WorkflowStage != AutoByTastetageSpec {
 		t.Fatalf("workflow stage = %q", state.WorkflowStage)
 	}
-	if state.Skill != "brainstorming" || state.Gate != SuperpowerGateBrainstorming {
+	if state.Skill != "brainstorming" || state.Gate != AutoByTasteGateBrainstorming {
 		t.Fatalf("unexpected skill/gate: %q %q", state.Skill, state.Gate)
 	}
 	if len(state.SelectedSkills) == 0 {
@@ -175,12 +175,12 @@ func TestNewTransformerSuperpowerState(t *testing.T) {
 // TestTransformerAutoClearsAfterSpecCommitAndSelfReview verifies the behavior covered by
 // transformer auto clears after spec commit and self review.
 func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
-	state := NewTransformerSuperpowerState("build thing")
+	state := NewTransformerAutoByTastetate("build thing")
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
 
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if state.Blocked {
@@ -192,7 +192,7 @@ func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
 	if !state.MilestoneComplete(MilestoneWritingPlansReady) {
 		t.Fatalf("writing plans should be ready")
 	}
-	if state.WorkflowStage != SuperpowerStagePlanning {
+	if state.WorkflowStage != AutoByTastetagePlanning {
 		t.Fatalf("workflow stage = %q", state.WorkflowStage)
 	}
 }
@@ -200,12 +200,12 @@ func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
 // TestNormalBrainstormingStillWaitsForUserReview verifies the behavior covered by normal
 // brainstorming still waits for user review.
 func TestNormalBrainstormingStillWaitsForUserReview(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
 
-	if state.Status != SuperpowerStatusAwaitingUserReview {
+	if state.Status != AutoByTastetatusAwaitingUserReview {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if !state.Blocked {
@@ -216,14 +216,14 @@ func TestNormalBrainstormingStillWaitsForUserReview(t *testing.T) {
 	}
 }
 
-// TestTransformerSuperpowerStateSessionRoundTrip verifies the behavior covered by transformer
-// superpower state session round trip.
-func TestTransformerSuperpowerStateSessionRoundTrip(t *testing.T) {
-	state := NewTransformerSuperpowerState("build transformer")
+// TestTransformerAutoByTastetateSessionRoundTrip verifies the behavior covered by transformer
+// AutoByTaste state session round trip.
+func TestTransformerAutoByTastetateSessionRoundTrip(t *testing.T) {
+	state := NewTransformerAutoByTastetate("build transformer")
 	state.MarkMilestone(MilestoneContextExplored)
-	loaded := SuperpowerStateFromSession(state.ToSessionState())
+	loaded := AutoByTastetateFromSession(state.ToSessionState())
 
-	if loaded.Mode != SuperpowerModeTransformer {
+	if loaded.Mode != AutoByTasteModeTransformer {
 		t.Fatalf("mode = %q", loaded.Mode)
 	}
 	if loaded.Requirement != "build transformer" {
@@ -232,7 +232,7 @@ func TestTransformerSuperpowerStateSessionRoundTrip(t *testing.T) {
 	if !loaded.AutoClearSpecGate {
 		t.Fatalf("auto-clear flag lost")
 	}
-	if loaded.WorkflowStage != SuperpowerStageSpec {
+	if loaded.WorkflowStage != AutoByTastetageSpec {
 		t.Fatalf("workflow stage = %q", loaded.WorkflowStage)
 	}
 	if len(loaded.SelectedSkills) != len(state.SelectedSkills) {

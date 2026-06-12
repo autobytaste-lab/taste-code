@@ -398,7 +398,7 @@ class _FakeDesktopRuntime {
         'cwd': '/workspace/app',
         'contextUsed': 0,
         'contextMax': 200000,
-        'superpower': {'status': 'inactive'},
+        'AutoByTaste': {'status': 'inactive'},
       });
     }
     if (method == 'GET' && path == '/api/health') {

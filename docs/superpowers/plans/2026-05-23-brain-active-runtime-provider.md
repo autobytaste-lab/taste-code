@@ -1,6 +1,6 @@
 # Brain Active Runtime Provider Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add an Active Runtime Brain section to the Brain page so users can choose the workspace global runtime provider/model, persist it to top-level `.tastecode/settings.json` fields, and live-apply it to new runtime requests when the current runtime can safely switch.
 

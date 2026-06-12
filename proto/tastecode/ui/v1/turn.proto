@@ -107,7 +107,7 @@ message SubmitTurnResponse {
   TurnProvider provider = 12;
   string result_json = 13;
   string workforce_json = 14;
-  string superpower_json = 15;
+  string autobytaste_json = 15;
   string ui_errors_json = 16;
   string error = 17;
   int64 duration_ms = 18;

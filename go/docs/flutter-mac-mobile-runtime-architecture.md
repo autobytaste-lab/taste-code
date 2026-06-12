@@ -26,7 +26,7 @@ Tunnel or Tailscale.
 | Launcher | `server.sh` | Starts Go runtime outside the macOS app sandbox, optionally starts Cloudflare Tunnel, launches Flutter macOS app. |
 | Cloudflare Tunnel | external `cloudflared` process | Publishes local Go runtime API to an HTTPS public URL for mobile access outside LAN. |
 | Tailscale remote access | `tailscale-web.sh`, `go/internal/tailnet`, runtime API routes | Publishes or manages tailnet-reachable runtime access, status, devices, users, auth keys, policy previews, and settings. |
-| Gateway auth store | `go/internal/gateway` | Persists paired devices, runtime users, external identities, runtime auth sessions, project state, worker state, Superpower state, and audit events. |
+| Gateway auth store | `go/internal/gateway` | Persists paired devices, runtime users, external identities, runtime auth sessions, project state, worker state, AutoByTaste state, and audit events. |
 | Cloudflare MCP | remote MCP servers | Agent tool/resource integration, separate from mobile runtime transport. |
 
 ## High-Level Flow

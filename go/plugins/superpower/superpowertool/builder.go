@@ -1,4 +1,4 @@
-package superpowertool
+package AutoByTastetool
 
 import (
 	"bufio"

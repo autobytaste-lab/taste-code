@@ -43,7 +43,7 @@ Live test inventory and package layout show broad `_test.go` coverage across:
 - Provider/API/model routing: `go/internal/api/*_test.go`, `go/internal/runtime/modelrouting` tests.
 - Runtime/tools: `go/internal/runtime/*_test.go`, `go/internal/tools/*_test.go`, knowledge graph tool tests, task/team/worker/automation tests.
 - Web UI/API: `go/internal/webui/*_test.go`, including auth, pairing, Tailscale, providers, files, todos, plugins, MCP providers, terminals, workforce, settings, and turn handlers.
-- Gateway: auth, audit, project, repository, runtime bridge, sandbox, server files/runtime/superpower/tools, SQLite store, worker, runtime auth sessions.
+- Gateway: auth, audit, project, repository, runtime bridge, sandbox, server files/runtime/AutoByTaste/tools, SQLite store, worker, runtime auth sessions.
 - MCP/provider marketplace: `go/internal/mcp`, `mcpprovider`, `mcpconnect`, `pluginmcp` tests.
 - TUI: Bubble REPL, layout, status bar, session picker, themes, tool blocks, turn summary, workforce.
 - Knowledge graph: `go/internal/knowledgegraph/knowledgegraph_test.go` and benchmark.
@@ -57,8 +57,8 @@ Desktop test files observed/referenced:
 - `mobile_runtime_models_test.dart`.
 - `right_panel_tabs_test.dart`.
 - `scrollbar_regression_test.dart`.
-- `superpower_panel_test.dart`.
-- `superpower_state_lifecycle_test.dart`.
+- `AutoByTaste_panel_test.dart`.
+- `AutoByTaste_state_lifecycle_test.dart`.
 - `widget_test.dart`.
 
 The Makefile also requires `clients/flutter/tastecode_ios` tests/analyze. Inspect iOS test inventory before changing iOS-specific models, pairing, chat, or right-panel behavior.

@@ -27,91 +27,91 @@ void useTallIosTestSurface(WidgetTester tester) {
 }
 
 void main() {
-  test('superpower mode injects brainstorming only for armed first input', () {
+  test('AutoByTaste mode injects brainstorming only for armed first input', () {
     expect(
-      superpowerModePromptForInput(
+      AutoByTasteModePromptForInput(
         'fix login flow',
         injectBrainstorming: true,
       ),
-      '/superpower run brainstorming "fix login flow"',
+      '/AutoByTaste run brainstorming "fix login flow"',
     );
     expect(
-      superpowerModePromptForInput(
+      AutoByTasteModePromptForInput(
         'quote "this" path \\tmp',
         injectBrainstorming: true,
       ),
-      '/superpower run brainstorming "quote \\"this\\" path \\\\tmp"',
+      '/AutoByTaste run brainstorming "quote \\"this\\" path \\\\tmp"',
     );
     expect(
-      superpowerModeDisplayText(
+      AutoByTasteModeDisplayText(
         'fix login flow',
         injectedBrainstorming: true,
       ),
-      'superpower: "fix login flow"',
+      'AutoByTaste: "fix login flow"',
     );
     expect(
-      superpowerModePromptForInput(
+      AutoByTasteModePromptForInput(
         'continue with edge cases',
         injectBrainstorming: false,
       ),
       'continue with edge cases',
     );
     expect(
-      superpowerModeDisplayText(
+      AutoByTasteModeDisplayText(
         'continue with edge cases',
         injectedBrainstorming: false,
       ),
       'continue with edge cases',
     );
     expect(
-      superpowerModePromptForInput(
-        '/superpower bootstrap',
+      AutoByTasteModePromptForInput(
+        '/AutoByTaste bootstrap',
         injectBrainstorming: true,
       ),
-      '/superpower bootstrap',
+      '/AutoByTaste bootstrap',
     );
     expect(
-      superpowerModePromptForInput(
-        '/superpowers status',
+      AutoByTasteModePromptForInput(
+        '/AutoByTaste status',
         injectBrainstorming: false,
       ),
-      '/superpowers status',
+      '/AutoByTaste status',
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: false,
-        projectSuperpowerActive: false,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: false,
+        projectAutoByTasteActive: false,
         input: 'fix login flow',
         hasAttachments: false,
       ),
       isTrue,
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: true,
-        projectSuperpowerActive: false,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: true,
+        projectAutoByTasteActive: false,
         input: 'continue with edge cases',
         hasAttachments: false,
       ),
       isFalse,
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: false,
-        projectSuperpowerActive: true,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: false,
+        projectAutoByTasteActive: true,
         input: 'continue current workflow',
         hasAttachments: false,
       ),
       isFalse,
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: false,
-        projectSuperpowerActive: false,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: false,
+        projectAutoByTasteActive: false,
         input: '',
         hasAttachments: true,
       ),

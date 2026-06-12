@@ -593,7 +593,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	}
 
 	if !sessionHasPendingWork {
-		r.InferSuperpowerFromUserText(userInput)
+		r.InferAutoByTasteFromUserText(userInput)
 		if err := r.pushSessionMessage(ctx, types.NewUserText(userInput)); err != nil {
 			return nil, fmt.Errorf("push user text: %w", err)
 		}
@@ -2208,9 +2208,9 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 	if r.sessionTracer != nil {
 		r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), permissionOutcome.Allowed, permissionOutcome.Reason)
 	}
-	if result := r.SuperpowerState().CheckToolAllowed(tu.ToolName, effectiveInput, activeMode); result.Blocked {
+	if result := r.AutoByTastetate().CheckToolAllowed(tu.ToolName, effectiveInput, activeMode); result.Blocked {
 		if r.sessionTracer != nil {
-			r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), false, "blocked by superpower")
+			r.sessionTracer.RecordPermissionDecision(r.currentIteration, tu.ToolName, activeMode.asStr(), false, "blocked by AutoByTaste")
 		}
 		data, _ := json.Marshal(result)
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, string(data), true), nil
@@ -2265,7 +2265,7 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		return types.NewToolResult(tu.ToolUseID, tu.ToolName, output, true), nil
 	}
 
-	r.InferSuperpowerFromToolResult(tu.ToolName, effectiveInput, output)
+	r.InferAutoByTasteFromToolResult(tu.ToolName, effectiveInput, output)
 
 	// Post-tool hook (success path)
 	var postHookMessages []string
@@ -2719,63 +2719,63 @@ func postTurnCompactionReason(providerWindowExceeded, configuredThresholdExceede
 // Session returns the current session.
 func (r *ConversationRuntime) Session() *session.Session { return r.session }
 
-// SuperpowerState returns the current runtime Superpower gate state.
-func (r *ConversationRuntime) SuperpowerState() SuperpowerState {
+// AutoByTastetate returns the current runtime AutoByTaste gate state.
+func (r *ConversationRuntime) AutoByTastetate() AutoByTastetate {
 	if r == nil || r.session == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return SuperpowerStateFromSession(r.session.Superpower)
+	return AutoByTastetateFromSession(r.session.AutoByTaste)
 }
 
-// SetSuperpowerState persists the runtime Superpower gate state on the session.
-func (r *ConversationRuntime) SetSuperpowerState(state SuperpowerState) {
+// SetAutoByTastetate persists the runtime AutoByTaste gate state on the session.
+func (r *ConversationRuntime) SetAutoByTastetate(state AutoByTastetate) {
 	if r == nil || r.session == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.session.Superpower = state.ToSessionState()
+	r.session.AutoByTaste = state.ToSessionState()
 }
 
-// MarkSuperpowerMilestone records a Superpower milestone and persists the updated state.
-func (r *ConversationRuntime) MarkSuperpowerMilestone(milestone SuperpowerMilestone) SuperpowerState {
+// MarkAutoByTasteMilestone records a AutoByTaste milestone and persists the updated state.
+func (r *ConversationRuntime) MarkAutoByTasteMilestone(milestone AutoByTasteMilestone) AutoByTastetate {
 	if r == nil || r.session == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state := SuperpowerStateFromSession(r.session.Superpower)
+	state := AutoByTastetateFromSession(r.session.AutoByTaste)
 	state.MarkMilestone(milestone)
-	r.session.Superpower = state.ToSessionState()
+	r.session.AutoByTaste = state.ToSessionState()
 	return state
 }
 
-// InferSuperpowerFromToolResult updates active Superpower gate state from a completed tool call.
-func (r *ConversationRuntime) InferSuperpowerFromToolResult(toolName, input, output string) SuperpowerState {
+// InferAutoByTasteFromToolResult updates active AutoByTaste gate state from a completed tool call.
+func (r *ConversationRuntime) InferAutoByTasteFromToolResult(toolName, input, output string) AutoByTastetate {
 	if r == nil || r.session == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state := SuperpowerStateFromSession(r.session.Superpower)
+	state := AutoByTastetateFromSession(r.session.AutoByTaste)
 	if state.InferFromToolResult(toolName, input, output) {
-		r.session.Superpower = state.ToSessionState()
+		r.session.AutoByTaste = state.ToSessionState()
 	}
 	return state
 }
 
-// InferSuperpowerFromUserText updates active Superpower gate state from explicit user approval text.
-func (r *ConversationRuntime) InferSuperpowerFromUserText(text string) SuperpowerState {
+// InferAutoByTasteFromUserText updates active AutoByTaste gate state from explicit user approval text.
+func (r *ConversationRuntime) InferAutoByTasteFromUserText(text string) AutoByTastetate {
 	if r == nil || r.session == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state := SuperpowerStateFromSession(r.session.Superpower)
+	state := AutoByTastetateFromSession(r.session.AutoByTaste)
 	if state.InferFromUserText(text) {
-		r.session.Superpower = state.ToSessionState()
+		r.session.AutoByTaste = state.ToSessionState()
 	}
 	return state
 }

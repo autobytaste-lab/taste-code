@@ -1,6 +1,6 @@
 # Assistant Markdown Block-Gated Streaming Reveal Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make streaming assistant messages reveal only complete Markdown blocks, showing a subtle writing placeholder while no block is ready, while final assistant messages still render the full response.
 

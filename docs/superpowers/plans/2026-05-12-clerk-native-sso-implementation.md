@@ -1,6 +1,6 @@
 # Clerk Native SSO Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add Clerk-backed native SSO for Flutter macOS/iOS and require a locally exchanged TasteCode runtime session before protected app/runtime functionality is available.
 
@@ -1304,7 +1304,7 @@ git commit -m "feat: gate flutter app with auth shell"
 ## Task 8: Full integration, security checks, and docs
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-05-12-clerk-native-sso-design.md` only if implementation decisions need a short note
+- Modify: `docs/AutoByTaste/specs/2026-05-12-clerk-native-sso-design.md` only if implementation decisions need a short note
 - Modify: README/config docs if this repo has a user-facing settings reference for `.tastecode/settings.json`
 
 - [ ] **Step 1: Run Go auth test suite**

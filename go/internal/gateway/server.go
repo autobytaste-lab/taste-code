@@ -18,7 +18,7 @@ type ServerConfig struct {
 	Workers     *WorkerManager
 	Sandbox     SandboxAdapter
 	Runtime     RuntimeBridge
-	Superpower  *SuperpowerService
+	AutoByTaste  *AutoByTasteervice
 	BindAddress string
 	Version     string
 }
@@ -57,18 +57,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.withAuth(w, r, s.handleCreateRuntimeSession)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/tools"):
 		s.withAuth(w, r, s.handleRuntimeTool)
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower"):
-		s.withAuth(w, r, s.handleSuperpowerState)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/start"):
-		s.withAuth(w, r, s.handleSuperpowerStart)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/run"):
-		s.withAuth(w, r, s.handleSuperpowerRun)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/milestones"):
-		s.withAuth(w, r, s.handleSuperpowerMilestone)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/approve"):
-		s.withAuth(w, r, s.handleSuperpowerApprove)
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/events"):
-		s.withAuth(w, r, s.handleSuperpowerEvents)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste"):
+		s.withAuth(w, r, s.handleAutoByTastetate)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/start"):
+		s.withAuth(w, r, s.handleAutoByTastetart)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/run"):
+		s.withAuth(w, r, s.handleAutoByTasteRun)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/milestones"):
+		s.withAuth(w, r, s.handleAutoByTasteMilestone)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/approve"):
+		s.withAuth(w, r, s.handleAutoByTasteApprove)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/events"):
+		s.withAuth(w, r, s.handleAutoByTasteEvents)
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/messages"):
 		s.withAuth(w, r, s.handleRuntimeMessage)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/sessions/") && strings.HasSuffix(r.URL.Path, "/events"):
@@ -537,8 +537,8 @@ func (s *Server) handleRuntimeEvents(w http.ResponseWriter, r *http.Request, _ P
 	}
 }
 
-// projectIDFromSuperpowerPath implements the project id from superpower path operation.
-func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
+// projectIDFromAutoByTastePath implements the project id from AutoByTaste path operation.
+func projectIDFromAutoByTastePath(path, suffix string) (ProjectID, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
 	trimmed = strings.TrimSuffix(trimmed, suffix)
 	trimmed = strings.TrimSuffix(trimmed, "/")
@@ -548,13 +548,13 @@ func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
 	return ProjectID(trimmed), true
 }
 
-// Server.requireSuperpower implements the require superpower operation for the Server receiver.
-func (s *Server) requireSuperpower(w http.ResponseWriter, r *http.Request) (*SuperpowerService, bool) {
-	if s.cfg.Superpower == nil {
-		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "superpower_not_configured", Message: "Superpower service is not configured", RequestID: requestID(r)})
+// Server.requireAutoByTaste implements the require AutoByTaste operation for the Server receiver.
+func (s *Server) requireAutoByTaste(w http.ResponseWriter, r *http.Request) (*AutoByTasteervice, bool) {
+	if s.cfg.AutoByTaste == nil {
+		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "AutoByTaste_not_configured", Message: "AutoByTaste service is not configured", RequestID: requestID(r)})
 		return nil, false
 	}
-	return s.cfg.Superpower, true
+	return s.cfg.AutoByTaste, true
 }
 
 // Server.ensureProjectExists implements the ensure project exists operation for the Server receiver.
@@ -566,109 +566,109 @@ func (s *Server) ensureProjectExists(w http.ResponseWriter, r *http.Request, pro
 	return true
 }
 
-// Server.handleSuperpowerState implements the handle superpower state operation for the Server
+// Server.handleAutoByTastetate implements the handle AutoByTaste state operation for the Server
 // receiver.
-func (s *Server) handleSuperpowerState(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower")
+func (s *Server) handleAutoByTastetate(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
 	state, err := service.GetProjectState(r.Context(), projectID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_state_failed", Message: err.Error(), RequestID: requestID(r)})
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "AutoByTaste_state_failed", Message: err.Error(), RequestID: requestID(r)})
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-// Server.handleSuperpowerStart implements the handle superpower start operation for the Server
+// Server.handleAutoByTastetart implements the handle AutoByTaste start operation for the Server
 // receiver.
-func (s *Server) handleSuperpowerStart(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/start")
+func (s *Server) handleAutoByTastetart(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/start")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
-	var input SuperpowerRunRequest
+	var input AutoByTasteRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
 	state, err := service.StartProjectWorkflowWithMode(r.Context(), projectID, input.Skill, input.Args, input.Mode)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, state)
 }
 
-// Server.handleSuperpowerRun implements the handle superpower run operation for the Server receiver.
-func (s *Server) handleSuperpowerRun(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/run")
+// Server.handleAutoByTasteRun implements the handle AutoByTaste run operation for the Server receiver.
+func (s *Server) handleAutoByTasteRun(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/run")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
-	var input SuperpowerRunRequest
+	var input AutoByTasteRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
 	state, err := service.RunProjectSkill(r.Context(), projectID, input.Skill, input.Args)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-// Server.handleSuperpowerMilestone implements the handle superpower milestone operation for
+// Server.handleAutoByTasteMilestone implements the handle AutoByTaste milestone operation for
 // the Server receiver.
-func (s *Server) handleSuperpowerMilestone(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/milestones")
+func (s *Server) handleAutoByTasteMilestone(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/milestones")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
-	var input SuperpowerMilestoneRequest
+	var input AutoByTasteMilestoneRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
 	state, err := service.RequestMilestone(r.Context(), projectID, input)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-// Server.handleSuperpowerApprove implements the handle superpower approve operation for the
+// Server.handleAutoByTasteApprove implements the handle AutoByTaste approve operation for the
 // Server receiver.
-func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/approve")
+func (s *Server) handleAutoByTasteApprove(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/approve")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
@@ -678,21 +678,21 @@ func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request,
 	_ = json.NewDecoder(r.Body).Decode(&input)
 	state, err := service.ApproveUserReview(r.Context(), projectID, input.Note)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-// Server.handleSuperpowerEvents implements the handle superpower events operation for the
+// Server.handleAutoByTasteEvents implements the handle AutoByTaste events operation for the
 // Server receiver.
-func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/events")
+func (s *Server) handleAutoByTasteEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/events")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
@@ -710,13 +710,13 @@ func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// Server.writeSuperpowerError implements the write superpower error operation for the Server receiver.
-func (s *Server) writeSuperpowerError(w http.ResponseWriter, r *http.Request, err error) {
-	if validation, ok := err.(SuperpowerValidationError); ok {
+// Server.writeAutoByTasteError implements the write AutoByTaste error operation for the Server receiver.
+func (s *Server) writeAutoByTasteError(w http.ResponseWriter, r *http.Request, err error) {
+	if validation, ok := err.(AutoByTasteValidationError); ok {
 		writeError(w, http.StatusConflict, validation.GatewayError(requestID(r)))
 		return
 	}
-	writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_operation_failed", Message: err.Error(), RequestID: requestID(r)})
+	writeError(w, http.StatusInternalServerError, GatewayError{Code: "AutoByTaste_operation_failed", Message: err.Error(), RequestID: requestID(r)})
 }
 
 // writeJSON implements the write json operation.

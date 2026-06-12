@@ -40,8 +40,8 @@ type replWebUIOptions struct {
 	TailnetAdmin          tailnetpkg.AdminReader
 	Submit                func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 	SubmitChat            func(context.Context, string, string, string, webui.ChatModelRoute, []webui.ChatAttachment, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
-	SuperpowerStatus      func() runtimepkg.SuperpowerPublicStatus
-	SetSuperpower         func(runtimepkg.SuperpowerState)
+	AutoByTastetatus      func() runtimepkg.AutoByTastePublicStatus
+	SetAutoByTaste         func(runtimepkg.AutoByTastetate)
 	ProviderChoices       func() []webui.ProviderChoice
 	ProviderModels        func(context.Context) ([]string, error)
 	CodexOAuthLogin       func(context.Context) (webui.ProviderAuthResult, error)
@@ -112,10 +112,10 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		WorkforceStatus:         options.UIConfig.WorkforceStatus,
 		WorkforceTeamCompleted:  options.WebChatManager.PersistWorkforceTeamCompletion,
 		TeamMonitorBroker:       options.TeamMonitorBroker,
-		SuperpowerStatus:        options.SuperpowerStatus,
-		SetSuperpower:           options.SetSuperpower,
-		SuperpowerStatusForChat: options.WebChatManager.SuperpowerStatusForChat,
-		SetSuperpowerForChat:    options.WebChatManager.SetSuperpowerForChat,
+		AutoByTastetatus:        options.AutoByTastetatus,
+		SetAutoByTaste:           options.SetAutoByTaste,
+		AutoByTastetatusForChat: options.WebChatManager.AutoByTastetatusForChat,
+		SetAutoByTasteForChat:    options.WebChatManager.SetAutoByTasteForChat,
 
 		Addr:              addr,
 		GRPCAddr:          grpcAddr,

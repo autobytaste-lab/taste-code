@@ -1,6 +1,6 @@
 # TasteCode Settings Single Source Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a shared Go Settings Service that makes `~/.tastecode/settings.json` canonical for user-facing provider/model/runtime settings while preserving compatible workspace overrides and legacy settings.
 
@@ -1349,7 +1349,7 @@ Expected: PASS before commit.
 ## Task 9: Full verification and documentation notes
 
 **Files:**
-- Modify if needed: `docs/superpowers/specs/2026-05-29-tastecode-settings-single-source-design.md`
+- Modify if needed: `docs/AutoByTaste/specs/2026-05-29-tastecode-settings-single-source-design.md`
 - No code changes expected unless verification finds a bug.
 
 - [ ] **Step 1: Run config and Web UI package tests**
@@ -1387,7 +1387,7 @@ Expected: PASS. If unrelated packages fail because they require external tools o
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code && git diff -- go/internal/config go/internal/webui docs/superpowers/specs/2026-05-29-tastecode-settings-single-source-design.md
+cd /Users/dev/autobytaste/taste-code && git diff -- go/internal/config go/internal/webui docs/AutoByTaste/specs/2026-05-29-tastecode-settings-single-source-design.md
 ```
 
 Expected: no inline real secrets, no generated build artifacts, and no unrelated files.
@@ -1397,7 +1397,7 @@ Expected: no inline real secrets, no generated build artifacts, and no unrelated
 If Step 1-4 required cleanup edits, commit them:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code && git add go/internal/config go/internal/webui docs/superpowers/specs/2026-05-29-tastecode-settings-single-source-design.md && git commit -m "test: verify settings service integration"
+cd /Users/dev/autobytaste/taste-code && git add go/internal/config go/internal/webui docs/AutoByTaste/specs/2026-05-29-tastecode-settings-single-source-design.md && git commit -m "test: verify settings service integration"
 ```
 
 If there are no cleanup edits, do not create an empty commit.

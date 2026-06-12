@@ -1,4 +1,4 @@
-package superpowertool
+package AutoByTastetool
 
 import (
 	"bytes"
@@ -70,7 +70,7 @@ func TestWorkflowActionsReturnStructuredGuidance(t *testing.T) {
 	}
 	skill := res["skill"].(map[string]any)
 	prompt := skill["prompt"].(string)
-	if !strings.Contains(prompt, "Use the Superpowers skill `tastecode-plugin-mcp-builder`") {
+	if !strings.Contains(prompt, "Use the AutoByTaste skill `tastecode-plugin-mcp-builder`") {
 		t.Fatalf("prompt did not include skill header: %s", prompt)
 	}
 	if !strings.Contains(prompt, "continue build as Recommendation") {
@@ -78,7 +78,7 @@ func TestWorkflowActionsReturnStructuredGuidance(t *testing.T) {
 	}
 }
 
-func TestGuideAndTransformerPayloadsMatchSuperpowerContract(t *testing.T) {
+func TestGuideAndTransformerPayloadsMatchAutoByTasteContract(t *testing.T) {
 	root := makePluginRoot(t)
 	runner := Runner{Version: "test", PluginRoot: root, Workspace: "/workspace", CWD: "/workspace"}
 
@@ -86,11 +86,11 @@ func TestGuideAndTransformerPayloadsMatchSuperpowerContract(t *testing.T) {
 	if guide["ok"] != true {
 		t.Fatalf("guide failed: %#v", guide)
 	}
-	if !strings.Contains(guide["guide"].(string), "using-superpowers") {
+	if !strings.Contains(guide["guide"].(string), "using-AutoByTaste") {
 		t.Fatalf("guide missing default flow: %#v", guide["guide"])
 	}
 	bootstrap := guide["bootstrap_skill"].(Skill)
-	if bootstrap.Name != "using-superpowers" {
+	if bootstrap.Name != "using-AutoByTaste" {
 		t.Fatalf("unexpected bootstrap skill: %s", bootstrap.Name)
 	}
 
@@ -99,7 +99,7 @@ func TestGuideAndTransformerPayloadsMatchSuperpowerContract(t *testing.T) {
 		t.Fatalf("transform failed: %#v", transformed)
 	}
 	workflow := transformed["workflow"].(map[string]any)
-	if workflow["type"] != "superpower_transformer" || workflow["mode"] != "transformer" {
+	if workflow["type"] != "AutoByTaste_transformer" || workflow["mode"] != "transformer" {
 		t.Fatalf("unexpected transformer workflow: %#v", workflow)
 	}
 	if workflow["requirement"] != "build pairing recovery" {
@@ -193,7 +193,7 @@ func makePluginRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeSkill(t, root, "tastecode-plugin-mcp-builder", "Use when building TasteCode Plugin MCP integrations.", "Use MCP when an extension connects TasteCode to external tools.")
-	writeSkill(t, root, "using-superpowers", "Use when loading Superpowers workflows.", "Start by loading the right Superpower skill for the work.")
+	writeSkill(t, root, "using-AutoByTaste", "Use when loading AutoByTaste workflows.", "Start by loading the right AutoByTaste skill for the work.")
 	writeSkill(t, root, "mcp-go", "Use when building a local GitHub mcp-go wrapper.", "GitHub repository URL github.com/mark3labs/mcp-go local wrapper guidance.")
 	return root
 }

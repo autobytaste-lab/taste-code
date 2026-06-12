@@ -1,6 +1,6 @@
 # Flutter Large File Mechanical Refactor Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Split the largest TasteCode Flutter data and UI files into smaller responsibility-focused files without changing behavior.
 
@@ -35,7 +35,7 @@ These helpers are implementation scaffolding and should be removed before the fi
 - Create: `clients/flutter/tastecode_ui/lib/src/data/runtime_models_settings.dart`
   - `WorkspaceSettingsEnvelope` through `TailnetDeviceTagPreview`.
 - Create: `clients/flutter/tastecode_ui/lib/src/data/runtime_models_plugins.dart`
-  - Provider, superpower, skill, MCP, plugin, and plugin UI manifest models from `RuntimeProviderChoice` through `PluginRightSidebarActionItem`.
+  - Provider, AutoByTaste, skill, MCP, plugin, and plugin UI manifest models from `RuntimeProviderChoice` through `PluginRightSidebarActionItem`.
 - Create: `clients/flutter/tastecode_ui/lib/src/data/runtime_models_git.dart`
   - `RuntimeDiff`, `RuntimeGitAction`, `RuntimeGitActionApi`, `RuntimeGitActionResult`, `RuntimeGitStatus`, `RuntimeGitBranch`, `GitReviewComment`, `GitReviewCommentDraft`, `GitRunner`, and `_LocalGitStats`.
 - Create: `clients/flutter/tastecode_ui/lib/src/data/runtime_models_runtime.dart`
@@ -454,7 +454,7 @@ python3 /Users/dev/autobytaste/taste-code/scripts/refactor_extract_dart_declarat
   --end-before RuntimeDiff
 ```
 
-Expected: provider, superpower, skill, MCP, plugin, and plugin UI manifest declarations move to `runtime_models_plugins.dart`.
+Expected: provider, AutoByTaste, skill, MCP, plugin, and plugin UI manifest declarations move to `runtime_models_plugins.dart`.
 
 - [ ] **Step 6: Extract git and review models**
 

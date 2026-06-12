@@ -210,7 +210,7 @@ func newSearchPolicyFixture(t *testing.T) string {
 	baseDir := t.TempDir()
 	files := []string{
 		"go/internal/source.go",
-		"docs/superpowers/plan.md",
+		"docs/AutoByTaste/plan.md",
 		"clients/flutter/tastecode_ui/lib/main.dart",
 		"clients/flutter/tastecode_ui/.dart_tool/generated.js",
 		".tastecode/sessions/session.jsonl",

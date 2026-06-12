@@ -1418,9 +1418,9 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 	if event.Provider != nil {
 		events = append(events, streamEvent{Type: "provider", Provider: providerFromTUI(event.Provider)})
 	}
-	if event.Superpower != nil {
-		s.publishSuperpowerStatusToSubscribers(*event.Superpower)
-		events = append(events, streamEvent{Type: "superpower_state_changed", Superpower: event.Superpower})
+	if event.AutoByTaste != nil {
+		s.publishAutoByTastetatusToSubscribers(*event.AutoByTaste)
+		events = append(events, streamEvent{Type: "AutoByTaste_state_changed", AutoByTaste: event.AutoByTaste})
 	}
 	return events
 }

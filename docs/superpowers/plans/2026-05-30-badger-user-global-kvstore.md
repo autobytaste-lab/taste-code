@@ -1,6 +1,6 @@
 # Badger User-Global KV Store Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a new isolated `go/internal/kvstore` package backed by Badger for user-global, namespaced key-value persistence with byte, string, JSON, TTL, listing, and namespace cleanup APIs.
 

@@ -1,6 +1,6 @@
 # Plugin MCP Guide Agent Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add plugin-owned MCP declarations in `plugin.json`, surface their status in TasteCode, and lay the tested foundation for guide-agent-created MCP plugin bundles.
 
@@ -28,7 +28,7 @@ The approved spec covers two stages. This plan implements Stage 1 end-to-end and
 - Modify `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`: Dart plugin MCP models and API client calls.
 - Modify `clients/flutter/tastecode_ui/lib/src/components/plugin_sidebar_panel.dart`: visible MCP status cards/badges in plugin panels.
 - Modify Flutter tests: `clients/flutter/tastecode_ui/test/runtime_models_test.dart` and `clients/flutter/tastecode_ui/test/plugin_sidebar_panel_test.dart`.
-- Create `docs/superpowers/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md` only if Stage 2 is split out during implementation review.
+- Create `docs/AutoByTaste/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md` only if Stage 2 is split out during implementation review.
 
 ---
 
@@ -1387,12 +1387,12 @@ git commit -m "feat: show plugin mcp status in ui"
 ### Task 6: Document Stage 2 Guide-Agent Handoff and Final Verification
 
 **Files:**
-- Create: `docs/superpowers/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md`
-- Modify: `docs/superpowers/specs/2026-05-12-plugin-mcp-guide-agent-design.md` only if implementation discoveries require a correction.
+- Create: `docs/AutoByTaste/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md`
+- Modify: `docs/AutoByTaste/specs/2026-05-12-plugin-mcp-guide-agent-design.md` only if implementation discoveries require a correction.
 
 - [ ] **Step 1: Create Stage 2 follow-up plan stub with concrete acceptance criteria**
 
-Create `docs/superpowers/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md`:
+Create `docs/AutoByTaste/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md`:
 
 ```markdown
 # Plugin MCP Guide Agent Stage 2 Follow-Up
@@ -1453,7 +1453,7 @@ Expected: only intentional files from this task are modified/untracked before th
 - [ ] **Step 6: Commit Task 6**
 
 ```bash
-git add docs/superpowers/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md
+git add docs/AutoByTaste/plans/2026-05-12-plugin-mcp-guide-agent-stage2.md
 git commit -m "docs: plan plugin mcp guide agent stage two"
 ```
 

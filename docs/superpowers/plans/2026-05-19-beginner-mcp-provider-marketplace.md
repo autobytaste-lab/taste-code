@@ -1,6 +1,6 @@
 # Beginner MCP Provider Marketplace Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a beginner-friendly MCP Providers marketplace that groups providers by use case, shows friendly setup effort, and connects providers through a simple one-step modal while preserving advanced/manual flows.
 

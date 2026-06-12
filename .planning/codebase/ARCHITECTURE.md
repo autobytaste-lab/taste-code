@@ -68,7 +68,7 @@ Graph caveat: graph communities also include `.tastecode` browser profiles and p
 - GSD has two layers:
   - Deterministic Python scanning in `go/plugins/gsd/tools/gsd.py` (`scan_codebase`, `codebase_map_docs`, `explore_codebase_action`).
   - Live assistant mapping prompts in `go/internal/tastecodeapp/gsd_live.go` that require actual code exploration and evidence-backed `.planning/codebase` refreshes.
-- Superpower/video/voice/office/firecrawl/github/higgsfield/text-to-cad/espressif plugins follow the manifest + driver/assets pattern.
+- AutoByTaste/video/voice/office/firecrawl/github/higgsfield/text-to-cad/espressif plugins follow the manifest + driver/assets pattern.
 
 ## Web, Flutter, And Mobile Boundary
 
@@ -81,7 +81,7 @@ Graph caveat: graph communities also include `.tastecode` browser profiles and p
 
 ## Runtime Auth, Remote Access, And Gateway Architecture
 
-- `go/internal/gateway` is the persistence/auth domain for runtime users, external identities, paired devices, auth sessions, projects, workers, Superpower state, and audit events.
+- `go/internal/gateway` is the persistence/auth domain for runtime users, external identities, paired devices, auth sessions, projects, workers, AutoByTaste state, and audit events.
 - Web UI exposes auth and remote routes for Tailscale/dev login, runtime auth session status/logout, pairing, gateway status/projects, and Tailscale admin/status paths.
 - Protected runtime API access accepts legacy mobile pairing bearer tokens or validated runtime auth session tokens; bootstrap endpoints remain open enough for pairing/login.
 - Storage uses SQLite (`modernc.org/sqlite`) and may use PostgreSQL (`pgx`) for gateway/storage surfaces depending on deployment/config.

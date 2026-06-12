@@ -1,6 +1,6 @@
 # Pixelle Video Backend Integration Implementation Plan
 
-> Spec: `docs/superpowers/specs/2026-05-16-pixelle-video-backend-integration-design.md`
+> Spec: `docs/AutoByTaste/specs/2026-05-16-pixelle-video-backend-integration-design.md`
 >
 > Goal: add a safe, local-or-remote Pixelle-Video backend integration to the existing TasteCode video plugin so users can plan, scaffold, check, and optionally run Pixelle short-video jobs from CLI/tool actions and the Flutter plugin UI without requiring live AI generation in default tests.
 
@@ -240,7 +240,7 @@ Expected: tests pass without requiring a running Go backend.
 ### Files
 
 - `go/plugins/video/README.md` if present, otherwise `go/plugins/video/SKILL.md`
-- `docs/superpowers/specs/2026-05-16-pixelle-video-backend-integration-design.md` only for small clarifying amendments if implementation discovers mismatches
+- `docs/AutoByTaste/specs/2026-05-16-pixelle-video-backend-integration-design.md` only for small clarifying amendments if implementation discovers mismatches
 - Optional new user doc under `docs/` if existing plugin docs have a location
 
 ### Steps

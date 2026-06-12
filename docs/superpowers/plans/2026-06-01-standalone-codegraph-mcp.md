@@ -1,6 +1,6 @@
 # Standalone Codegraph MCP Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build `codegraph-mcp`, a standalone reusable stdio MCP server that TasteCode can consume like `tiktok-mcp`, with a repo registry, per-repo graph shards, local path indexing, code+docs graph nodes, and cross-repo lexical search.
 

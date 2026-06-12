@@ -240,12 +240,12 @@ func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
 	}
 }
 
-// TestSuggestSlashCommandsIncludesSuperpower verifies the behavior covered by suggest slash
-// commands includes superpower.
-func TestSuggestSlashCommandsIncludesSuperpower(t *testing.T) {
+// TestSuggestSlashCommandsIncludesAutoByTaste verifies the behavior covered by suggest slash
+// commands includes AutoByTaste.
+func TestSuggestSlashCommandsIncludesAutoByTaste(t *testing.T) {
 	suggestions := SuggestSlashCommands("/super", 5)
-	if len(suggestions) == 0 || suggestions[0] != "/superpower" {
-		t.Fatalf("suggestions = %v, want /superpower first", suggestions)
+	if len(suggestions) == 0 || suggestions[0] != "/AutoByTaste" {
+		t.Fatalf("suggestions = %v, want /AutoByTaste first", suggestions)
 	}
 }
 
@@ -301,14 +301,14 @@ func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	}
 }
 
-// TestSuggestSlashCommandArgumentsSuperpower verifies the behavior covered by suggest slash
-// command arguments superpower.
-func TestSuggestSlashCommandArgumentsSuperpower(t *testing.T) {
-	suggestions := SuggestSlashCommandArguments("/superpower ", 5)
-	if len(suggestions) == 0 || suggestions[0].Command != "/superpower guide" {
-		t.Fatalf("suggestions = %#v, want /superpower guide first", suggestions)
+// TestSuggestSlashCommandArgumentsAutoByTaste verifies the behavior covered by suggest slash
+// command arguments AutoByTaste.
+func TestSuggestSlashCommandArgumentsAutoByTaste(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/AutoByTaste ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/AutoByTaste guide" {
+		t.Fatalf("suggestions = %#v, want /AutoByTaste guide first", suggestions)
 	}
-	suggestions = SuggestSlashCommandArguments("/superpower debug", 5)
+	suggestions = SuggestSlashCommandArguments("/AutoByTaste debug", 5)
 	if len(suggestions) != 1 || suggestions[0].Hint != "systematic-debugging \"<issue>\"" {
 		t.Fatalf("suggestions = %#v, want systematic-debugging suggestion", suggestions)
 	}

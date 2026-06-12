@@ -62,7 +62,7 @@ Handler/route evidence from live search and tests includes:
 
 ## Plugin Layout
 
-- Bundled plugin roots live under `go/plugins/{espressif-docs,firecrawl,github,gsd,higgsfield,officeskills,superpower,text-to-cad,video,voice}`.
+- Bundled plugin roots live under `go/plugins/{espressif-docs,firecrawl,github,gsd,higgsfield,officeskills,AutoByTaste,text-to-cad,video,voice}`.
 - Each plugin has `plugin.json`; most include `tools/*.py` and asset workflows/skills/references.
 - GSD maps this codebase deterministically into `.planning/codebase` and `.tastecode/gsd/codebase-map.json`; the live assistant pass should deepen/refresh stale map sections rather than preserve static scan artifacts.
 
@@ -73,7 +73,7 @@ Desktop (`clients/flutter/tastecode_ui/lib`):
 - `main.dart` and `src/tastecode_ui.dart` — package entry/library boundary.
 - `src/app/` — app bootstrap/config, `TasteCodeHome`, runtime/chat/history/right-panel/shell/workspace/turn-stream adapters.
 - `src/auth/` — auth controller/shell/client/token store.
-- `src/components/` — chat conversation, composer, right sidebar, plugin marketplace/sidebar, MCP/provider widgets, terminal, server control, Superpower panels.
+- `src/components/` — chat conversation, composer, right sidebar, plugin marketplace/sidebar, MCP/provider widgets, terminal, server control, AutoByTaste panels.
 - `src/data/` — runtime/API DTOs and model transforms such as `runtime_models.dart`, `mobile_runtime_models.dart`, `todo_models.dart`, pairing/push/deep-link helpers.
 - `src/design/` and `src/domain/` — theme/responsive tokens and presentation/domain helpers.
 

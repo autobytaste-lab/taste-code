@@ -5,7 +5,7 @@ enum RightPanelCapabilityKind {
   review,
   settings,
   gsd,
-  superpower,
+  AutoByTaste,
   markdown,
   browser,
   plugin,
@@ -69,7 +69,7 @@ enum RightPanelCommandType {
   showReviewFile,
   showSettingsSection,
   runPluginAction,
-  startSuperpower,
+  startAutoByTaste,
   refreshPanel,
   unknown,
 }
@@ -95,8 +95,8 @@ extension RightPanelCommandTypeValue on RightPanelCommandType {
         return 'show_settings_section';
       case RightPanelCommandType.runPluginAction:
         return 'run_plugin_action';
-      case RightPanelCommandType.startSuperpower:
-        return 'start_superpower';
+      case RightPanelCommandType.startAutoByTaste:
+        return 'start_AutoByTaste';
       case RightPanelCommandType.refreshPanel:
         return 'refresh_panel';
       case RightPanelCommandType.unknown:
@@ -125,8 +125,8 @@ RightPanelCommandType rightPanelCommandTypeFromString(String raw) {
       return RightPanelCommandType.showSettingsSection;
     case 'run_plugin_action':
       return RightPanelCommandType.runPluginAction;
-    case 'start_superpower':
-      return RightPanelCommandType.startSuperpower;
+    case 'start_AutoByTaste':
+      return RightPanelCommandType.startAutoByTaste;
     case 'refresh_panel':
       return RightPanelCommandType.refreshPanel;
     default:
@@ -436,7 +436,7 @@ const _rightPanelKnownCapabilityIds = {
   'review',
   'settings',
   'gsd',
-  'superpower',
+  'AutoByTaste',
   'markdown',
   'browser',
   'plugin',

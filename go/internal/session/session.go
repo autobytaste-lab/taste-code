@@ -47,8 +47,8 @@ type SessionPromptEntry struct {
 	Text        string `json:"text"`
 }
 
-// SuperpowerState stores runtime Superpower workflow gate state in session JSON without importing runtime.
-type SuperpowerState struct {
+// AutoByTastetate stores runtime AutoByTaste workflow gate state in session JSON without importing runtime.
+type AutoByTastetate struct {
 	Active            bool            `json:"active"`
 	Skill             string          `json:"skill,omitempty"`
 	SourceType        string          `json:"source_type,omitempty"`
@@ -107,7 +107,7 @@ type Session struct {
 	Title       string                      `json:"title,omitempty"`
 	Compaction  *SessionCompaction          `json:"compaction,omitempty"`
 	ForkInfo    *SessionFork                `json:"fork,omitempty"`
-	Superpower  *SuperpowerState            `json:"superpower,omitempty"`
+	AutoByTaste  *AutoByTastetate            `json:"AutoByTaste,omitempty"`
 	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
 	workspaceRoot   *string              `json:"-"`
 	PromptHistory   []SessionPromptEntry `json:"prompt_history,omitempty"`
@@ -273,7 +273,7 @@ func (s *Session) Fork(branchName string) *Session {
 		workspaceRoot: s.workspaceRoot,
 		PromptHistory: copySlice(s.PromptHistory),
 		Model:         s.Model,
-		Superpower:    copySuperpowerState(s.Superpower),
+		AutoByTaste:    copyAutoByTastetate(s.AutoByTaste),
 	}
 }
 
@@ -331,8 +331,8 @@ func (s *Session) renderJSONL() (string, error) {
 	if s.Title != "" {
 		meta["title"] = s.Title
 	}
-	if s.Superpower != nil {
-		meta["superpower"] = s.Superpower
+	if s.AutoByTaste != nil {
+		meta["AutoByTaste"] = s.AutoByTaste
 	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {
@@ -397,7 +397,7 @@ func parseJSONL(content string) (*Session, error) {
 	var model string
 	var title string
 	var promptHistory []SessionPromptEntry
-	var superpower *SuperpowerState
+	var AutoByTaste *AutoByTastetate
 
 	now := currentTimestampMS()
 
@@ -433,7 +433,7 @@ func parseJSONL(content string) (*Session, error) {
 				WorkspaceRoot *string          `json:"workspace_root,omitempty"`
 				Model         string           `json:"model,omitempty"`
 				Title         string           `json:"title,omitempty"`
-				Superpower    *SuperpowerState `json:"superpower,omitempty"`
+				AutoByTaste    *AutoByTastetate `json:"AutoByTaste,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(line), &meta); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
@@ -446,7 +446,7 @@ func parseJSONL(content string) (*Session, error) {
 			workspaceRoot = meta.WorkspaceRoot
 			model = meta.Model
 			title = meta.Title
-			superpower = meta.Superpower
+			AutoByTaste = meta.AutoByTaste
 
 		case jsonlTypeMessage:
 			msgRaw, ok := rawMap["message"]
@@ -500,7 +500,7 @@ func parseJSONL(content string) (*Session, error) {
 		workspaceRoot: workspaceRoot,
 		PromptHistory: promptHistory,
 		Model:         model,
-		Superpower:    superpower,
+		AutoByTaste:    AutoByTaste,
 	}, nil
 }
 
@@ -697,7 +697,7 @@ func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index 
 
 // --- Timestamp & ID generation (monotonic, thread-safe) ---
 
-func copySuperpowerState(in *SuperpowerState) *SuperpowerState {
+func copyAutoByTastetate(in *AutoByTastetate) *AutoByTastetate {
 	if in == nil {
 		return nil
 	}

@@ -42,16 +42,19 @@ class WorkspaceSettingsBody {
     required this.teamAgent,
     required this.monitor,
     TailscaleSettingsView? tailscale,
+    AudioInferenceSettings? audioInference,
     required this.agentModelRouting,
     required this.providers,
     required this.models,
     required this.performance,
-  }) : tailscale = tailscale ?? TailscaleSettingsView.defaults();
+  })  : tailscale = tailscale ?? TailscaleSettingsView.defaults(),
+        audioInference = audioInference ?? AudioInferenceSettings.defaults();
 
   factory WorkspaceSettingsBody.defaults() => WorkspaceSettingsBody(
         teamAgent: TeamAgentSettings.defaults(),
         monitor: MonitorSettingsView.defaults(),
         tailscale: TailscaleSettingsView.defaults(),
+        audioInference: AudioInferenceSettings.defaults(),
         agentModelRouting: const {'enabled': false},
         providers: const {},
         models: const {},
@@ -63,6 +66,8 @@ class WorkspaceSettingsBody {
       teamAgent: TeamAgentSettings.fromJson(_jsonMap(json['teamAgent'])),
       monitor: MonitorSettingsView.fromJson(_jsonMap(json['monitor'])),
       tailscale: TailscaleSettingsView.fromJson(_jsonMap(json['tailscale'])),
+      audioInference:
+          AudioInferenceSettings.fromJson(_jsonMap(json['audioInference'])),
       agentModelRouting:
           Map<String, dynamic>.from(_jsonMap(json['agentModelRouting'])),
       providers: Map<String, dynamic>.from(_jsonMap(json['providers'])),
@@ -74,6 +79,7 @@ class WorkspaceSettingsBody {
   final TeamAgentSettings teamAgent;
   final MonitorSettingsView monitor;
   final TailscaleSettingsView tailscale;
+  final AudioInferenceSettings audioInference;
   final Map<String, dynamic> agentModelRouting;
   final Map<String, dynamic> providers;
   final Map<String, dynamic> models;
@@ -83,10 +89,57 @@ class WorkspaceSettingsBody {
         'teamAgent': teamAgent.toJson(),
         'monitor': monitor.toJson(),
         'tailscale': tailscale.toJson(),
+        'audioInference': audioInference.toJson(),
         'agentModelRouting': agentModelRouting,
         'providers': providers,
         'models': models,
         'performance': performance,
+      };
+}
+
+class AudioInferenceSettings {
+  const AudioInferenceSettings({
+    this.enabled = true,
+    this.speakAloudTurnActivitySummary = false,
+    this.speakAloudVoice = '',
+  });
+
+  factory AudioInferenceSettings.defaults() => const AudioInferenceSettings();
+
+  factory AudioInferenceSettings.fromJson(Map<String, dynamic> json) {
+    final defaults = AudioInferenceSettings.defaults();
+    return AudioInferenceSettings(
+      enabled: _bool(json['enabled'], fallback: defaults.enabled),
+      speakAloudTurnActivitySummary: _bool(
+        json['speakAloudTurnActivitySummary'],
+        fallback: defaults.speakAloudTurnActivitySummary,
+      ),
+      speakAloudVoice: _string(json['speakAloudVoice']),
+    );
+  }
+
+  final bool enabled;
+  final bool speakAloudTurnActivitySummary;
+  final String speakAloudVoice;
+
+  AudioInferenceSettings copyWith({
+    bool? enabled,
+    bool? speakAloudTurnActivitySummary,
+    String? speakAloudVoice,
+  }) {
+    return AudioInferenceSettings(
+      enabled: enabled ?? this.enabled,
+      speakAloudTurnActivitySummary:
+          speakAloudTurnActivitySummary ?? this.speakAloudTurnActivitySummary,
+      speakAloudVoice: speakAloudVoice ?? this.speakAloudVoice,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'speakAloudTurnActivitySummary': speakAloudTurnActivitySummary,
+        if (speakAloudVoice.trim().isNotEmpty)
+          'speakAloudVoice': speakAloudVoice.trim(),
       };
 }
 

@@ -51,8 +51,8 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
     final display = displayText?.trim();
     if (display != null) {
-      if (isSuperpowerSlashPrompt(trimmed)) {
-        _activeChat.superpowerBootstrapped = true;
+      if (isAutoByTastelashPrompt(trimmed)) {
+        _activeChat.AutoByTasteBootstrapped = true;
       }
       await _queueInputForActiveChat(
         input: trimmed,

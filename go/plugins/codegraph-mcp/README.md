@@ -122,7 +122,7 @@ When the task indicates “create/scaffold/bootstrap a new project” from a ref
 - include README, configuration templates, runnable entrypoints, tests, verification commands, error handling, logging/observability hooks, `.gitignore`, and deployment/CI-ready scripts where appropriate
 - document assumptions instead of blocking on missing product details
 
-This mirrors the Superpower workflow quality bar — evidence-based planning, implementation, verification, debugging, and release readiness — but is optimized for autonomous project generation from trusted repository references.
+This mirrors the AutoByTaste workflow quality bar — evidence-based planning, implementation, verification, debugging, and release readiness — but is optimized for autonomous project generation from trusted repository references.
 
 ## Supporting tools
 

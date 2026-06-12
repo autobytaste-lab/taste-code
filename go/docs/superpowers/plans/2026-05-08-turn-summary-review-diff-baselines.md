@@ -1,6 +1,6 @@
 # Turn Summary Review Diff Baselines Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make right-sidebar Review diff compare against the default branch while Turn summary reports files changed between the git hash at turn start and turn end.
 
@@ -110,7 +110,7 @@ func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	gitCmd(t, repo, "commit", "-m", "feature one")
 	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
 	gitCmd(t, repo, "add", "docs/spec.md")
-	gitCmd(t, repo, "commit", "-m", "superpower spec")
+	gitCmd(t, repo, "commit", "-m", "AutoByTaste spec")
 
 	summary, err := ReviewDiffSummary(ctx, repo)
 	if err != nil {
@@ -551,9 +551,9 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	writeWebUIRepoFile(t, repo, "README.md", "base\nfeature\n")
 	webUIGitCmd(t, repo, "add", "README.md")
 	webUIGitCmd(t, repo, "commit", "-m", "feature")
-	writeWebUIRepoFile(t, repo, "docs/superpowers/specs/demo-design.md", "spec\n")
-	webUIGitCmd(t, repo, "add", "docs/superpowers/specs/demo-design.md")
-	webUIGitCmd(t, repo, "commit", "-m", "superpower spec")
+	writeWebUIRepoFile(t, repo, "docs/AutoByTaste/specs/demo-design.md", "spec\n")
+	webUIGitCmd(t, repo, "add", "docs/AutoByTaste/specs/demo-design.md")
+	webUIGitCmd(t, repo, "commit", "-m", "AutoByTaste spec")
 
 	handler := NewHandler(Config{Submit: func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 		return tui.BubbleREPLSubmitResult{}, nil
@@ -571,7 +571,7 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	if !resp.HasChanges {
 		t.Fatalf("HasChanges = false, body = %s", rec.Body.String())
 	}
-	if !strings.Contains(resp.Diff, "docs/superpowers/specs/demo-design.md") {
+	if !strings.Contains(resp.Diff, "docs/AutoByTaste/specs/demo-design.md") {
 		t.Fatalf("diff should include committed spec change, got:\n%s", resp.Diff)
 	}
 }
@@ -1288,7 +1288,7 @@ or equivalent changed-file summary that is not `No file edits`.
 
 - [ ] **Step 4: Manual verification for Review panel**
 
-Open the Web UI right-sidebar Review on a branch with multiple commits after `main`, including a committed Superpower spec. Verify `/api/diff` includes committed branch files and `/api/git/status` reports changed files even when the working tree is clean.
+Open the Web UI right-sidebar Review on a branch with multiple commits after `main`, including a committed AutoByTaste spec. Verify `/api/diff` includes committed branch files and `/api/git/status` reports changed files even when the working tree is clean.
 
 Expected API behavior:
 
@@ -1317,4 +1317,4 @@ If no files changed, skip this commit.
 - Spec coverage: Tasks cover turn start/end refs, committed turn changes, Review default-branch baseline, working tree fallback, untracked files, graceful baseline warnings, and tests.
 - Placeholder scan: No placeholder tasks are left; each task has exact files, commands, and expected results.
 - Type consistency: `gitpkg.DiffSummary`, `gitpkg.ChangedFile`, `HeadRef`, `TurnDiffSummary`, `ReviewDiffSummary`, and `ResolveDefaultBranch` are consistently named across tasks.
-- Scope check: The plan focuses only on git diff baselines for Turn summary and Review; it does not redesign Superpower or the UI visuals.
+- Scope check: The plan focuses only on git diff baselines for Turn summary and Review; it does not redesign AutoByTaste or the UI visuals.

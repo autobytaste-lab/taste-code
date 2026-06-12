@@ -37,7 +37,7 @@ The Flutter UI already has suitable surfaces:
 
 - Settings is available as a right-panel tab and still supports Advanced JSON.
 - Plugin management exists as a separate dialog with summary rows and enable/disable actions.
-- The right-panel tab system supports operational side panels such as Todos, Review, Settings, GSD, Superpower, Browser, Markdown, and Plugin.
+- The right-panel tab system supports operational side panels such as Todos, Review, Settings, GSD, AutoByTaste, Browser, Markdown, and Plugin.
 - `TasteCodeApi` centralizes HTTP endpoints in `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`.
 
 ## User-Facing Behavior

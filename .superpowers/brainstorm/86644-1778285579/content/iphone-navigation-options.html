@@ -1,0 +1,67 @@
+<h2>Choose the iPhone workspace navigation model</h2>
+<p class="subtitle">First TestFlight beta: mobile-optimized core workspace. Click one option, then tell me in terminal if it feels right.</p>
+
+<div class="cards">
+  <div class="card" data-choice="tabs" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup" style="max-width:260px;margin:auto;">
+        <div class="mockup-header">A · Bottom Tabs</div>
+        <div class="mockup-body" style="min-height:360px;display:flex;flex-direction:column;gap:10px;">
+          <div class="mock-nav">TasteCode · Connected</div>
+          <div class="mock-content" style="flex:1;">
+            <b>Chat</b><br><br>
+            User prompt<br>
+            Assistant stream<br>
+            Tool cards
+          </div>
+          <div style="display:flex;justify-content:space-around;padding:10px;border-top:1px solid #3b4352;font-size:12px;">
+            <span>Chat</span><span>Files</span><span>Diff</span><span>More</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A. Bottom tabs</h3>
+      <p>Simple iPhone-native navigation: Chat, Files, Diff, More. Best for clarity and TestFlight polish.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="workspace-drawer" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup" style="max-width:260px;margin:auto;">
+        <div class="mockup-header">B · Workspace Drawer</div>
+        <div class="mockup-body" style="min-height:360px;display:flex;gap:8px;">
+          <div class="mock-sidebar" style="width:82px;font-size:11px;">Project<br>Chat<br>Files<br>Diff<br>Term<br>GSD</div>
+          <div class="mock-content" style="flex:1;font-size:12px;">
+            <b>Selected panel</b><br><br>
+            Desktop-like panel switching with compact sidebar.
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B. Workspace drawer</h3>
+      <p>Closest to desktop mental model. More power visible, but can feel crowded on iPhone.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="chat-first-sheets" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup" style="max-width:260px;margin:auto;">
+        <div class="mockup-header">C · Chat + Sheets</div>
+        <div class="mockup-body" style="min-height:360px;display:flex;flex-direction:column;gap:10px;">
+          <div class="mock-nav">Chat · Runtime Ready</div>
+          <div class="mock-content" style="flex:1;">
+            <b>Chat first</b><br><br>
+            Tool output cards open sheets for Files, Diff, Terminal, Approvals.
+          </div>
+          <button class="mock-button">Open review sheet</button>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>C. Chat-first with sheets</h3>
+      <p>Keeps conversation central and opens files/diffs/terminal as bottom sheets. Good for operator workflows.</p>
+    </div>
+  </div>
+</div>

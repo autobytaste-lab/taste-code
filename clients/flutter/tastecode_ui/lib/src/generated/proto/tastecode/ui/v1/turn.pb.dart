@@ -1140,7 +1140,7 @@ class SubmitTurnResponse extends $pb.GeneratedMessage {
     TurnProvider? provider,
     $core.String? resultJson,
     $core.String? workforceJson,
-    $core.String? superpowerJson,
+    $core.String? autobytasteJson,
     $core.String? uiErrorsJson,
     $core.String? error,
     $fixnum.Int64? durationMs,
@@ -1160,7 +1160,7 @@ class SubmitTurnResponse extends $pb.GeneratedMessage {
     if (provider != null) result.provider = provider;
     if (resultJson != null) result.resultJson = resultJson;
     if (workforceJson != null) result.workforceJson = workforceJson;
-    if (superpowerJson != null) result.superpowerJson = superpowerJson;
+    if (autobytasteJson != null) result.autobytasteJson = autobytasteJson;
     if (uiErrorsJson != null) result.uiErrorsJson = uiErrorsJson;
     if (error != null) result.error = error;
     if (durationMs != null) result.durationMs = durationMs;
@@ -1200,7 +1200,7 @@ class SubmitTurnResponse extends $pb.GeneratedMessage {
         subBuilder: TurnProvider.create)
     ..aOS(13, _omitFieldNames ? '' : 'resultJson')
     ..aOS(14, _omitFieldNames ? '' : 'workforceJson')
-    ..aOS(15, _omitFieldNames ? '' : 'superpowerJson')
+    ..aOS(15, _omitFieldNames ? '' : 'autobytasteJson')
     ..aOS(16, _omitFieldNames ? '' : 'uiErrorsJson')
     ..aOS(17, _omitFieldNames ? '' : 'error')
     ..aInt64(18, _omitFieldNames ? '' : 'durationMs')
@@ -1366,13 +1366,13 @@ class SubmitTurnResponse extends $pb.GeneratedMessage {
   void clearWorkforceJson() => $_clearField(14);
 
   @$pb.TagNumber(15)
-  $core.String get superpowerJson => $_getSZ(14);
+  $core.String get autobytasteJson => $_getSZ(14);
   @$pb.TagNumber(15)
-  set superpowerJson($core.String value) => $_setString(14, value);
+  set autobytasteJson($core.String value) => $_setString(14, value);
   @$pb.TagNumber(15)
-  $core.bool hasSuperpowerJson() => $_has(14);
+  $core.bool hasAutobytasteJson() => $_has(14);
   @$pb.TagNumber(15)
-  void clearSuperpowerJson() => $_clearField(15);
+  void clearAutobytasteJson() => $_clearField(15);
 
   @$pb.TagNumber(16)
   $core.String get uiErrorsJson => $_getSZ(15);

@@ -32,7 +32,7 @@ For the full deployment walkthrough, see
 - Browse files read-only.
 - Review diffs read-only.
 - Open terminal output and confirm it is read-only.
-- Open Superpower/GSD status and run safe workflow actions.
+- Open AutoByTaste/GSD status and run safe workflow actions.
 
 ## Push Notifications
 

@@ -37,7 +37,7 @@ Assistant text is buffered and flushed into the active assistant message on a ti
 
 ### Whole-home state pressure
 
-`_TasteCodeHomeState` owns many independent concerns: chats, sidebar, right panel, terminal, logs, plugins, server status, superpower state, workforce events, and history. Any broad `setState` can rebuild more UI than the event actually needs.
+`_TasteCodeHomeState` owns many independent concerns: chats, sidebar, right panel, terminal, logs, plugins, server status, AutoByTaste state, workforce events, and history. Any broad `setState` can rebuild more UI than the event actually needs.
 
 ### Concurrent session pressure
 
@@ -189,7 +189,7 @@ Add widget tests that simulate:
 - opening a large cached history;
 - ensuring visible UI remains the same after optimization.
 
-Existing tests such as `assistant_blurry_reveal_test.dart` and `widget_test.dart` should remain green, especially around assistant text rendering and Superpower mode.
+Existing tests such as `assistant_blurry_reveal_test.dart` and `widget_test.dart` should remain green, especially around assistant text rendering and AutoByTaste mode.
 
 ### Manual/profiling validation
 

@@ -10,7 +10,7 @@ enum ReviewPanelMode {
   gsd,
   markdown,
   browser,
-  superpower,
+  AutoByTaste,
   plugin,
 }
 
@@ -112,13 +112,13 @@ class PluginRightSidebarTabBinding {
   final String key;
 }
 
-bool isDedicatedSuperpowerPluginTab(
+bool isDedicatedAutoByTastePluginTab(
   PluginSummaryItem plugin,
   PluginRightSidebarTabItem tab,
 ) {
   final pluginName = plugin.name.trim().toLowerCase();
   final tabId = tab.id.trim().toLowerCase();
-  return pluginName == 'superpower' && tabId == 'superpower';
+  return pluginName == 'AutoByTaste' && tabId == 'AutoByTaste';
 }
 
 bool isDedicatedTailscalePluginTab(
@@ -134,7 +134,7 @@ bool isDedicatedBuiltinPluginTab(
   PluginSummaryItem plugin,
   PluginRightSidebarTabItem tab,
 ) {
-  return isDedicatedSuperpowerPluginTab(plugin, tab) ||
+  return isDedicatedAutoByTastePluginTab(plugin, tab) ||
       isDedicatedTailscalePluginTab(plugin, tab);
 }
 
@@ -215,8 +215,8 @@ ReviewPanelMode effectiveReviewPanelMode({
   bool hasPluginTabs = false,
   required bool hasMarkdownTabs,
   required bool hasBrowserTabs,
-  required bool superpowerTabAvailable,
-  required bool superpowerTabOpen,
+  required bool AutoByTasteTabAvailable,
+  required bool AutoByTasteTabOpen,
 }) {
   return effectiveRightSidebarMode(
     mode: mode,
@@ -273,12 +273,12 @@ ReviewPanelMode effectiveReviewPanelMode({
         open: gsdTabOpen,
       ),
       RightSidebarTabDescriptor(
-        id: 'superpower',
-        mode: ReviewPanelMode.superpower,
+        id: 'AutoByTaste',
+        mode: ReviewPanelMode.AutoByTaste,
         label: 'AutoByTaste',
         icon: Icons.bolt,
-        available: superpowerTabAvailable,
-        open: superpowerTabOpen,
+        available: AutoByTasteTabAvailable,
+        open: AutoByTasteTabOpen,
       ),
       RightSidebarTabDescriptor(
         id: 'plugin',

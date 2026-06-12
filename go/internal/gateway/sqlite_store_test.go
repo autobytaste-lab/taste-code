@@ -61,9 +61,9 @@ func TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit(t *testing.T) {
 	}
 }
 
-// TestSQLiteRepositoryPersistsProjectSuperpowerState verifies the behavior covered by sq lite
-// repository persists project superpower state.
-func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
+// TestSQLiteRepositoryPersistsProjectAutoByTastetate verifies the behavior covered by sq lite
+// repository persists project AutoByTaste state.
+func TestSQLiteRepositoryPersistsProjectAutoByTastetate(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "gateway.sqlite")
 	repo, err := OpenSQLiteRepository(path)
@@ -73,7 +73,7 @@ func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
 	defer repo.Close()
 
 	now := time.Unix(1700000000, 0).UTC()
-	state := SuperpowerProjectState{
+	state := AutoByTasteProjectState{
 		ProjectID:         ProjectID("proj-1"),
 		Active:            true,
 		Skill:             "brainstorming",
@@ -81,27 +81,27 @@ func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
 		Requirement:       "build pairing recovery",
 		AutoClearSpecGate: true,
 		WorkflowStage:     "spec",
-		SelectedSkills:    []string{"using-superpowers", "brainstorming", "writing-plans"},
-		Status:            SuperpowerStatusActive,
+		SelectedSkills:    []string{"using-AutoByTaste", "brainstorming", "writing-plans"},
+		Status:            AutoByTastetatusActive,
 		Blocked:           true,
 		NextRequired:      "context_explored",
 		Milestones: map[string]bool{
 			"context_explored": true,
 			"spec_written":     false,
 		},
-		AvailableActions: []SuperpowerAction{{ID: "mark_context", Label: "Mark context explored", Skill: "brainstorming"}},
-		SpecPath:         "docs/superpowers/specs/example.md",
+		AvailableActions: []AutoByTasteAction{{ID: "mark_context", Label: "Mark context explored", Skill: "brainstorming"}},
+		SpecPath:         "docs/AutoByTaste/specs/example.md",
 		SpecCommit:       "abc123",
 		UpdatedAt:        now,
 	}
 
-	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
-		t.Fatalf("SaveSuperpowerState: %v", err)
+	if err := repo.SaveAutoByTastetate(ctx, state); err != nil {
+		t.Fatalf("SaveAutoByTastetate: %v", err)
 	}
 
-	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	got, ok, err := repo.GetAutoByTastetate(ctx, ProjectID("proj-1"))
 	if err != nil {
-		t.Fatalf("GetSuperpowerState: %v", err)
+		t.Fatalf("GetAutoByTastetate: %v", err)
 	}
 	if !ok {
 		t.Fatalf("expected saved state")

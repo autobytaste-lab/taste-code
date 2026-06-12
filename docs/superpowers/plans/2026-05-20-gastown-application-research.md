@@ -111,10 +111,10 @@ This research read the current TasteCode architecture docs and implementation en
 - `go/internal/webui/routes.go`
   - exposes workforce, plugin, MCP, settings, git, terminal, skills, and runtime APIs to the Flutter UI.
 
-- `docs/superpowers/diagrams/tastecode-plugin-architecture.md`
+- `docs/AutoByTaste/diagrams/tastecode-plugin-architecture.md`
   - documents plugin discovery, local tools, MCP provider flow, and host-rendered UI surfaces.
 
-- `docs/superpowers/diagrams/mcp-architecture.md`
+- `docs/AutoByTaste/diagrams/mcp-architecture.md`
   - documents MCP client, transport, lifecycle, and invocation flow.
 
 ### Existing Overlap
@@ -439,7 +439,7 @@ Suggested task prompt:
 - Gas Town README concepts: Mayor, Town, Rig, Crew, Polecat, Hooks, Convoys, Beads, Witness, Deacon, Refinery, Seance, Wasteland.
 - Gas Town plugin design: `docs/design/plugin-system.md` in upstream repo.
 - Gas Town agent provider integration: `docs/agent-provider-integration.md` in upstream repo.
-- TasteCode plugin architecture: `docs/superpowers/diagrams/tastecode-plugin-architecture.md`.
-- TasteCode MCP architecture: `docs/superpowers/diagrams/mcp-architecture.md`.
+- TasteCode plugin architecture: `docs/AutoByTaste/diagrams/tastecode-plugin-architecture.md`.
+- TasteCode MCP architecture: `docs/AutoByTaste/diagrams/mcp-architecture.md`.
 - TasteCode runtime entry points: `go/internal/runtime/autonomous.go`, `go/internal/runtime/agent_runner.go`, `go/internal/runtime/team_status.go`, `go/internal/runtime/team_orchestrator.go`.
 - TasteCode plugin and MCP entry points: `go/internal/plugin/plugin.go`, `go/internal/mcp/bridge.go`, `go/internal/webui/routes.go`.

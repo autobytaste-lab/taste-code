@@ -24,6 +24,7 @@ type runtimeGRPCServer struct {
 	uiv1.UnimplementedChatServiceServer
 	uiv1.UnimplementedBrainConfigServiceServer
 	uiv1.UnimplementedTurnServiceServer
+	uiv1.UnimplementedVoiceServiceServer
 	server *Server
 }
 
@@ -36,6 +37,7 @@ func newRuntimeGRPCServer(server *Server) *grpc.Server {
 	uiv1.RegisterChatServiceServer(grpcServer, runtimeServer)
 	uiv1.RegisterBrainConfigServiceServer(grpcServer, runtimeServer)
 	uiv1.RegisterTurnServiceServer(grpcServer, runtimeServer)
+	uiv1.RegisterVoiceServiceServer(grpcServer, runtimeServer)
 	return grpcServer
 }
 
@@ -433,24 +435,24 @@ func turnAttachmentFromProto(attachment *uiv1.TurnAttachment) ChatAttachment {
 
 func turnEventToProto(event streamEvent) *uiv1.SubmitTurnResponse {
 	return &uiv1.SubmitTurnResponse{
-		Seq:            event.Seq,
-		Type:           event.Type,
-		Text:           event.Text,
-		Reasoning:      event.Reasoning,
-		Status:         event.Status,
-		FinishReason:   event.FinishReason,
-		Tool:           toolDTOToProto(event.Tool),
-		Ask:            askDTOToProto(event.Ask),
-		Context:        contextDTOToProto(event.Context),
-		TokenSpeed:     tokenSpeedDTOToProto(event.TokenSpeed),
-		Compaction:     compactionDTOToProto(event.Compaction),
-		Provider:       providerDTOToProto(event.Provider),
-		ResultJson:     jsonPayload(event.Result),
-		WorkforceJson:  jsonPayload(event.Workforce),
-		SuperpowerJson: jsonPayload(event.Superpower),
-		UiErrorsJson:   jsonPayload(event.UIErrors),
-		Error:          event.Error,
-		DurationMs:     event.DurationMS,
+		Seq:             event.Seq,
+		Type:            event.Type,
+		Text:            event.Text,
+		Reasoning:       event.Reasoning,
+		Status:          event.Status,
+		FinishReason:    event.FinishReason,
+		Tool:            toolDTOToProto(event.Tool),
+		Ask:             askDTOToProto(event.Ask),
+		Context:         contextDTOToProto(event.Context),
+		TokenSpeed:      tokenSpeedDTOToProto(event.TokenSpeed),
+		Compaction:      compactionDTOToProto(event.Compaction),
+		Provider:        providerDTOToProto(event.Provider),
+		ResultJson:      jsonPayload(event.Result),
+		WorkforceJson:   jsonPayload(event.Workforce),
+		AutobytasteJson: jsonPayload(event.AutoByTaste),
+		UiErrorsJson:    jsonPayload(event.UIErrors),
+		Error:           event.Error,
+		DurationMs:      event.DurationMS,
 	}
 }
 

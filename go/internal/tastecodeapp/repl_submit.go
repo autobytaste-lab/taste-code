@@ -104,8 +104,8 @@ func newReplSubmitHandler(options replSubmitOptions) func(context.Context, strin
 						return options.RunAssistantTurn(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit)
 					}
 				}
-				if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
-					return options.RunAssistantTurn(ctx, buildSuperpowerLivePrompt(input, output), emit)
+				if isAutoByTastelashCommand(input) && shouldRunAutoByTasteLive(input, output) {
+					return options.RunAssistantTurn(ctx, buildAutoByTasteLivePrompt(input, output), emit)
 				}
 				if shouldRunDoctorLive(input, output) {
 					return options.RunAssistantTurn(ctx, buildDoctorLivePrompt(input, output), emit)

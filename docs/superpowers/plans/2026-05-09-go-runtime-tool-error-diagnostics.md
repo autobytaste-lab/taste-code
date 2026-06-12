@@ -1,6 +1,6 @@
 # Go Runtime Tool Error Diagnostics Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Follow the checklist in order, run the named tests after each task, and commit only when a task's tests pass.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:executing-plans to implement this plan task-by-task. Follow the checklist in order, run the named tests after each task, and commit only when a task's tests pass.
 
 **Goal:** Record failed Go runtime tool executions to local per-session diagnostics artifacts, group recurring failures by tool + normalized error fingerprint, and expose a CLI command to inspect grouped issues.
 
@@ -19,7 +19,7 @@
 - Modify: `go/internal/runtime/conversation.go`
   - Add optional recorder field/option, plugin metadata result for `executeToolCall`, and recording on tool execution errors.
 - Modify: `go/internal/runtime/conversation_test.go`
-  - Runtime tests for recording errors and not recording success/permission/hook/Superpower denials.
+  - Runtime tests for recording errors and not recording success/permission/hook/AutoByTaste denials.
 - Modify: `go/internal/cli/args.go`
   - Add `Diagnostics` CLI action and parse `diagnostics`, `diagnostics <session-id>`, and `diagnostics --session <session-id>`.
 - Modify: `go/internal/cli/args_test.go`
@@ -282,7 +282,7 @@ Add tests for:
 - Successful tool calls do not create `.tastecode/diagnostics/<session-id>/issues.json`.
 - Permission denied result does not create diagnostics.
 - Hook cancel/deny/fail result does not create diagnostics.
-- Superpower gate block does not create diagnostics.
+- AutoByTaste gate block does not create diagnostics.
 - Recorder write failure does not change model-visible tool result.
 
 Use test names:
@@ -291,7 +291,7 @@ Use test names:
 func TestConversationRuntimeDoesNotRecordSuccessfulToolDiagnostics(t *testing.T)
 func TestConversationRuntimeDoesNotRecordPermissionDeniedDiagnostics(t *testing.T)
 func TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics(t *testing.T)
-func TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics(t *testing.T)
+func TestConversationRuntimeDoesNotRecordAutoByTasteGateDiagnostics(t *testing.T)
 func TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult(t *testing.T)
 ```
 
@@ -399,7 +399,7 @@ func (r *ConversationRuntime) recordToolErrorDiagnostics(event ToolErrorDiagnost
 }
 ```
 
-This placement ensures permission denials, hook denials/cancels, and Superpower blocks remain out of scope.
+This placement ensures permission denials, hook denials/cancels, and AutoByTaste blocks remain out of scope.
 
 - [ ] **Step 7: Run runtime tests**
 
@@ -819,7 +819,7 @@ Expected: PASS or only known unrelated failures documented in the final response
 - [ ] `issues.json` groups failures by canonical tool name + normalized error fingerprint.
 - [ ] Volatile details are normalized while raw event fields remain exact.
 - [ ] Recorder is mutex-protected and passes concurrent recording tests.
-- [ ] Permission denials, hook denials/cancels/failures, and Superpower gate blocks do not record diagnostics in v1.
+- [ ] Permission denials, hook denials/cancels/failures, and AutoByTaste gate blocks do not record diagnostics in v1.
 - [ ] Recorder failures are logged/best-effort and do not change model-visible tool results.
 - [ ] REPL and prompt runtime construction enable local diagnostics automatically.
 - [ ] `tastecode diagnostics [session-id]` prints grouped issues and raw events path.

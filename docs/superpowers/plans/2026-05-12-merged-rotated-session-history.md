@@ -1,6 +1,6 @@
 # Merged Rotated Session History Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make chat history show one logical chat for an active session file plus its rotated backups, and load a deduplicated union of messages from that family.
 
@@ -717,7 +717,7 @@ func cloneSessionForMerge(sess *Session) *Session {
 		}
 		out.ForkInfo = &forkInfo
 	}
-	out.Superpower = copySuperpowerState(sess.Superpower)
+	out.AutoByTaste = copyAutoByTastetate(sess.AutoByTaste)
 	out.WithWorkspaceRoot(sess.WorkspaceRoot()).WithPersistencePath(sess.PersistencePath())
 	return &out
 }
@@ -747,8 +747,8 @@ func mergeSessionInto(target *Session, source *Session) {
 		}
 		target.ForkInfo = &forkInfo
 	}
-	if source.Superpower != nil {
-		target.Superpower = copySuperpowerState(source.Superpower)
+	if source.AutoByTaste != nil {
+		target.AutoByTaste = copyAutoByTastetate(source.AutoByTaste)
 	}
 	target.Messages = append(target.Messages, source.Messages...)
 	target.PromptHistory = append(target.PromptHistory, source.PromptHistory...)
@@ -1081,8 +1081,8 @@ git commit -m "test: ensure latest ignores rotated backups"
 ### Task 7: Final review and documentation check
 
 **Files:**
-- Read: `docs/superpowers/specs/2026-05-12-merged-rotated-session-history-design.md`
-- Read: `docs/superpowers/plans/2026-05-12-merged-rotated-session-history.md`
+- Read: `docs/AutoByTaste/specs/2026-05-12-merged-rotated-session-history-design.md`
+- Read: `docs/AutoByTaste/plans/2026-05-12-merged-rotated-session-history.md`
 - Verify: `go/internal/session/session_control.go`
 - Verify: `go/internal/session/session_control_test.go`
 

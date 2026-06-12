@@ -418,7 +418,7 @@ func newProjectCreationPlan(task, workspacePath string) *ProjectCreationPlan {
 			"Inspect CodeGraph reference patterns, APIs, entrypoints, configuration, tests, scripts, docs, and deployment files before writing code.",
 			"Infer the project stack, module layout, naming conventions, command surface, error handling, persistence/config style, and test strategy from the best-matching reference files.",
 			"Create the complete project in " + workspace + " with source code, tests, docs, config templates, CI-friendly scripts, and production hardening in the first pass.",
-			"Use a Superpower-style implementation loop: plan from evidence, write focused tests or smoke checks, implement, run verification, debug failures, and finish with a release-readiness summary.",
+			"Use a AutoByTaste-style implementation loop: plan from evidence, write focused tests or smoke checks, implement, run verification, debug failures, and finish with a release-readiness summary.",
 			"When adapting reference code, preserve behavior patterns while renaming and restructuring for the new project requirements; avoid unresolved TODO placeholders.",
 		},
 		ProductionChecklist: []string{

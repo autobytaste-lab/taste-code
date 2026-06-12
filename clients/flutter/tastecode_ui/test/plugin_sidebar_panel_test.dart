@@ -242,25 +242,25 @@ void main() {
 
     test('parses AutoByTaste plugin tab and actions as a workflow panel', () {
       final plugin = PluginSummaryItem.fromJson({
-        'id': 'superpower@bundled',
-        'name': 'superpower',
+        'id': 'AutoByTaste@bundled',
+        'name': 'AutoByTaste',
         'version': '5.1.0',
-        'description': 'Superpowers software-development skills.',
+        'description': 'AutoByTaste software-development skills.',
         'kind': 'bundled',
         'enabled': true,
         'state': 'ready',
         'lastError': '',
         'toolCount': 1,
-        'root': '/tmp/superpower',
+        'root': '/tmp/AutoByTaste',
         'ui': {
           'rightSidebarTabs': [
             {
-              'id': 'superpower',
-              'title': 'Superpower',
+              'id': 'AutoByTaste',
+              'title': 'AutoByTaste',
               'icon': 'bolt',
-              'description': 'Load Superpowers skills and workflows.',
+              'description': 'Load AutoByTaste skills and workflows.',
               'renderer': 'workflowPanel',
-              'tool': 'superpower',
+              'tool': 'AutoByTaste',
               'inputLabel': 'Requirement',
               'inputHint': 'Example: make sign-in easier for customers',
               'defaultOpen': true,
@@ -295,9 +295,9 @@ void main() {
       expect(plugin.hasRightSidebarTabs, isTrue);
       final tab = plugin.ui.rightSidebarTabs.single;
 
-      expect(tab.id, 'superpower');
-      expect(tab.title, 'Superpower');
-      expect(tab.tool, 'superpower');
+      expect(tab.id, 'AutoByTaste');
+      expect(tab.title, 'AutoByTaste');
+      expect(tab.tool, 'AutoByTaste');
       expect(tab.inputLabel, 'Requirement');
       expect(tab.defaultOpen, isTrue);
       expect(tab.actions.map((action) => action.id), [
@@ -307,7 +307,7 @@ void main() {
         'status',
       ]);
       expect(tab.actions.first.primary, isTrue);
-      expect(isDedicatedSuperpowerPluginTab(plugin, tab), isTrue);
+      expect(isDedicatedAutoByTastePluginTab(plugin, tab), isTrue);
       expect(pluginRightSidebarTabs([plugin]), isEmpty);
       expect(
         pluginRightSidebarActionExecution(
@@ -321,23 +321,23 @@ void main() {
     test('AutoByTaste workflow prompt uses plugin tool rather than MCP guidance',
         () {
       final plugin = PluginSummaryItem.fromJson({
-        'id': 'superpower@bundled',
-        'name': 'superpower',
+        'id': 'AutoByTaste@bundled',
+        'name': 'AutoByTaste',
         'version': '5.1.0',
-        'description': 'Superpowers software-development skills.',
+        'description': 'AutoByTaste software-development skills.',
         'kind': 'bundled',
         'enabled': true,
         'state': 'ready',
         'lastError': '',
         'toolCount': 1,
-        'root': '/tmp/superpower',
+        'root': '/tmp/AutoByTaste',
         'ui': {
           'rightSidebarTabs': [
             {
-              'id': 'superpower',
-              'title': 'Superpower',
+              'id': 'AutoByTaste',
+              'title': 'AutoByTaste',
               'renderer': 'workflowPanel',
-              'tool': 'superpower',
+              'tool': 'AutoByTaste',
               'actions': [
                 {
                   'id': 'transformer',
@@ -360,7 +360,7 @@ void main() {
         input: 'verify plugin tabs',
       );
 
-      expect(prompt, contains('- Tool: superpower'));
+      expect(prompt, contains('- Tool: AutoByTaste'));
       expect(prompt, contains('- Action: transformer'));
       expect(prompt, contains('Use the AutoByTaste plugin tool'));
       expect(prompt, contains('verify plugin tabs'));

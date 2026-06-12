@@ -80,7 +80,7 @@ The following controls stay together in the conversation header:
 - AutoByTaste/project/title area
 - New chat
 - Git/commit controls
-- Superpower badge
+- AutoByTaste badge
 - Server control
 - Theme toggle
 - Terminal toggle
@@ -95,7 +95,7 @@ The conversation pane also owns:
 
 ### Right-panel pane
 
-The right-panel pane owns review, artifact, browser, plugin, settings, and superpower panel content. It should begin at the top of the desktop window, not below the conversation header.
+The right-panel pane owns review, artifact, browser, plugin, settings, and AutoByTaste panel content. It should begin at the top of the desktop window, not below the conversation header.
 
 If the existing right-panel tab strip already works as the panel header, the implementation should reuse it. If visual alignment requires a wrapper, add only a thin right-panel header wrapper. Do not add a second global app header.
 

@@ -849,8 +849,8 @@ func mergeSessionMetadata(target *Session, source *Session) {
 	if source.ForkInfo != nil {
 		target.ForkInfo = source.ForkInfo
 	}
-	if source.Superpower != nil {
-		target.Superpower = source.Superpower
+	if source.AutoByTaste != nil {
+		target.AutoByTaste = source.AutoByTaste
 	}
 	if source.Model != "" {
 		target.Model = source.Model

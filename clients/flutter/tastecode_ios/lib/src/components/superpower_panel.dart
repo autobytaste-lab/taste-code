@@ -1,13 +1,13 @@
 part of '../../main.dart';
 
-enum SuperpowerPanelTab {
+enum AutoByTastePanelTab {
   start,
   steps,
   details,
 }
 
-class SuperpowerPanel extends StatefulWidget {
-  const SuperpowerPanel({
+class AutoByTastePanel extends StatefulWidget {
+  const AutoByTastePanel({
     super.key,
     required this.state,
     required this.connected,
@@ -19,7 +19,7 @@ class SuperpowerPanel extends StatefulWidget {
     required this.onRefresh,
   });
 
-  final ProjectSuperpowerState state;
+  final ProjectAutoByTastetate state;
   final bool connected;
   final bool busy;
   final Future<void> Function(String requirement) onStart;
@@ -42,11 +42,11 @@ class SuperpowerPanel extends StatefulWidget {
   };
 
   @override
-  State<SuperpowerPanel> createState() => _SuperpowerPanelState();
+  State<AutoByTastePanel> createState() => _AutoByTastePanelState();
 }
 
-class _SuperpowerPanelState extends State<SuperpowerPanel> {
-  SuperpowerPanelTab _tab = SuperpowerPanelTab.start;
+class _AutoByTastePanelState extends State<AutoByTastePanel> {
+  AutoByTastePanelTab _tab = AutoByTastePanelTab.start;
   bool _showAllMilestones = false;
   final TextEditingController _requirementController = TextEditingController();
 
@@ -58,15 +58,15 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
 
   List<String> _visibleMilestones() {
     if (widget.state.milestones.keys.isEmpty) {
-      return SuperpowerPanel.milestoneLabels.keys.toList();
+      return AutoByTastePanel.milestoneLabels.keys.toList();
     }
-    return SuperpowerPanel.milestoneLabels.keys
+    return AutoByTastePanel.milestoneLabels.keys
         .where((key) => widget.state.milestones.containsKey(key))
         .toList();
   }
 
   String _milestoneLabel(String milestone) {
-    return SuperpowerPanel.milestoneLabels[milestone] ?? milestone;
+    return AutoByTastePanel.milestoneLabels[milestone] ?? milestone;
   }
 
   @override
@@ -78,9 +78,9 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         const SizedBox(height: 10),
         _modeTabs(),
         const SizedBox(height: 16),
-        if (_tab == SuperpowerPanelTab.start)
+        if (_tab == AutoByTastePanelTab.start)
           _startTab()
-        else if (_tab == SuperpowerPanelTab.steps)
+        else if (_tab == AutoByTastePanelTab.steps)
           _stepsTab()
         else
           _detailsTab(),
@@ -105,7 +105,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   }
 
   Widget _headerRow() {
-    final stateLabel = superpowerStatusLabel(widget.state.status);
+    final stateLabel = AutoByTastetatusLabel(widget.state.status);
     return Row(
       children: [
         const Icon(Icons.bolt, color: _blue, size: 18),
@@ -115,7 +115,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Superpower',
+                'AutoByTaste',
                 style: TextStyle(
                   color: _text,
                   fontSize: 16,
@@ -147,16 +147,16 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
 
   Widget _modeTabs() {
     const tabs = [
-      (SuperpowerPanelTab.start, Icons.play_arrow_rounded, 'Start'),
-      (SuperpowerPanelTab.steps, Icons.checklist_rounded, 'Steps'),
-      (SuperpowerPanelTab.details, Icons.info_outline_rounded, 'Details'),
+      (AutoByTastePanelTab.start, Icons.play_arrow_rounded, 'Start'),
+      (AutoByTastePanelTab.steps, Icons.checklist_rounded, 'Steps'),
+      (AutoByTastePanelTab.details, Icons.info_outline_rounded, 'Details'),
     ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
           for (final tab in tabs) ...[
-            _SuperpowerModeTab(
+            _AutoByTasteModeTab(
               selected: _tab == tab.$1,
               icon: tab.$2,
               label: tab.$3,
@@ -203,7 +203,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         ),
         const SizedBox(height: 5),
         Text(
-          superpowerStatusLabel(state.status),
+          AutoByTastetatusLabel(state.status),
           style: TextStyle(
             color: state.status == 'active'
                 ? _blue
@@ -223,19 +223,19 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Tell TasteCode what you want. Superpower slows the work down just enough to understand, plan, test, and review safely.',
+          'Tell TasteCode what you want. AutoByTaste slows the work down just enough to understand, plan, test, and review safely.',
           style: TextStyle(color: _text, fontSize: 13, height: 1.38),
         ),
         SizedBox(height: 10),
-        _SuperpowerHintRow(
+        _AutoByTasteHintRow(
           icon: Icons.psychology_alt_outlined,
           text: 'Brainstorm first so the idea is clear.',
         ),
-        _SuperpowerHintRow(
+        _AutoByTasteHintRow(
           icon: Icons.fact_check_outlined,
           text: 'Approve the design before coding starts.',
         ),
-        _SuperpowerHintRow(
+        _AutoByTasteHintRow(
           icon: Icons.verified_outlined,
           text: 'Review and test the result before finishing.',
         ),
@@ -281,7 +281,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   Widget _detailsTab() {
     final state = widget.state;
     final details = <String>[
-      superpowerStatusLabel(state.status),
+      AutoByTastetatusLabel(state.status),
       if (state.skill.isNotEmpty) 'Skill: ${state.skill}',
       if (state.workflowStage.isNotEmpty) 'Stage: ${state.workflowStage}',
       if (state.isTransformer) 'Mode: transformer',
@@ -368,7 +368,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         ),
         const SizedBox(height: 6),
         TextField(
-          key: const ValueKey('superpower-transformer-requirement'),
+          key: const ValueKey('AutoByTaste-transformer-requirement'),
           controller: _requirementController,
           minLines: 1,
           maxLines: 3,
@@ -401,7 +401,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
         Text(
           widget.state.active
               ? 'Add a new requirement or idea without leaving the active workflow.'
-              : 'Guided build uses Superpower rules automatically for planning and review.',
+              : 'Guided build uses AutoByTaste rules automatically for planning and review.',
           style: const TextStyle(color: _muted, fontSize: 11.5, height: 1.3),
         ),
       ],
@@ -435,7 +435,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
     final state = widget.state;
     final done = state.milestones[milestone] == true;
     final enabled =
-        canRequestSuperpowerMilestone(state, milestone) && !widget.busy;
+        canRequestAutoByTasteMilestone(state, milestone) && !widget.busy;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: prominent ? 3 : 5),
       child: Row(
@@ -534,8 +534,8 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   }
 }
 
-class _SuperpowerModeTab extends StatelessWidget {
-  const _SuperpowerModeTab({
+class _AutoByTasteModeTab extends StatelessWidget {
+  const _AutoByTasteModeTab({
     required this.selected,
     required this.icon,
     required this.label,
@@ -587,8 +587,8 @@ class _SuperpowerModeTab extends StatelessWidget {
   }
 }
 
-class _SuperpowerHintRow extends StatelessWidget {
-  const _SuperpowerHintRow({
+class _AutoByTasteHintRow extends StatelessWidget {
+  const _AutoByTasteHintRow({
     required this.icon,
     required this.text,
   });

@@ -1,12 +1,12 @@
 # Plugin MCP Builder Workflow Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a repeatable Superpower plugin workflow that accepts a repository URL, clones/analyzes it, generates a TasteCode Plugin MCP bundle when confidence is high, and writes layered acceptance reports.
+**Goal:** Build a repeatable AutoByTaste plugin workflow that accepts a repository URL, clones/analyzes it, generates a TasteCode Plugin MCP bundle when confidence is high, and writes layered acceptance reports.
 
-**Architecture:** Add a focused Python builder module under the existing Superpower plugin, then expose it through new `superpower` tool actions. Keep core MCP runtime unchanged. The builder owns repo cache management, analysis, generation, static/raw acceptance, run artifacts, and skill guidance updates.
+**Architecture:** Add a focused Python builder module under the existing AutoByTaste plugin, then expose it through new `AutoByTaste` tool actions. Keep core MCP runtime unchanged. The builder owns repo cache management, analysis, generation, static/raw acceptance, run artifacts, and skill guidance updates.
 
-**Tech Stack:** Python 3 standard library, unittest, JSON plugin manifests, existing TasteCode Superpower plugin driver, existing plugin MCP manifest contracts.
+**Tech Stack:** Python 3 standard library, unittest, JSON plugin manifests, existing TasteCode AutoByTaste plugin driver, existing plugin MCP manifest contracts.
 
 ---
 
@@ -16,17 +16,17 @@ This plan implements the first tool/action version from the approved spec. It do
 
 ## File Structure
 
-- Create `go/plugins/superpower/tools/plugin_mcp_builder.py`
+- Create `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
   - Owns URL validation, cache path derivation, clone/update, analysis, generation, static acceptance, raw protocol acceptance, build orchestration, status listing, redaction, and JSON result shaping.
-- Create `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
+- Create `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
   - Unit and fixture-style tests for all builder behavior without network or live credentials.
-- Modify `go/plugins/superpower/tools/superpower.py`
-  - Delegates new actions to `plugin_mcp_builder.py` functions while preserving existing Superpower skill behavior.
-- Modify `go/plugins/superpower/plugin.json`
+- Modify `go/plugins/AutoByTaste/tools/AutoByTaste.py`
+  - Delegates new actions to `plugin_mcp_builder.py` functions while preserving existing AutoByTaste skill behavior.
+- Modify `go/plugins/AutoByTaste/plugin.json`
   - Adds builder actions to the `action` enum and documents new inputs: `repo_url`, `output_dir`, `run_id`, `analysis_path`, `plugin_path`, and `live`.
-- Modify `go/plugins/superpower/tools/superpower_test.py`
+- Modify `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
   - Verifies manifest exposes implemented builder actions and the high-level build action returns structured JSON for a local fixture repo.
-- Modify `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Modify `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
   - Adds the approved real builder workflow, layered acceptance semantics, and report requirements.
 
 ---
@@ -34,12 +34,12 @@ This plan implements the first tool/action version from the approved spec. It do
 ### Task 1: Add Builder Action Contract to Manifest and Existing Tests
 
 **Files:**
-- Modify: `go/plugins/superpower/plugin.json`
-- Modify: `go/plugins/superpower/tools/superpower_test.py`
+- Modify: `go/plugins/AutoByTaste/plugin.json`
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
 
 - [ ] **Step 1: Add failing manifest-action test**
 
-Append this test method inside `SuperpowerPluginManifestTest` in `go/plugins/superpower/tools/superpower_test.py`:
+Append this test method inside `AutoByTastePluginManifestTest` in `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`:
 
 ```python
     def test_manifest_exposes_plugin_mcp_builder_actions_and_inputs(self) -> None:
@@ -72,14 +72,14 @@ Append this test method inside `SuperpowerPluginManifestTest` in `go/plugins/sup
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/superpower_test.py SuperpowerPluginManifestTest.test_manifest_exposes_plugin_mcp_builder_actions_and_inputs
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/AutoByTaste_test.py AutoByTastePluginManifestTest.test_manifest_exposes_plugin_mcp_builder_actions_and_inputs
 ```
 
 Expected: FAIL because the new builder actions and input properties are not in `plugin.json` yet.
 
 - [ ] **Step 3: Add new action enum values and input properties to `plugin.json`**
 
-In `go/plugins/superpower/plugin.json`, add these strings to `tools[0].inputSchema.properties.action.enum` after `status`:
+In `go/plugins/AutoByTaste/plugin.json`, add these strings to `tools[0].inputSchema.properties.action.enum` after `status`:
 
 ```json
 "plugin_mcp_analyze_repo",
@@ -123,7 +123,7 @@ Add these sibling properties under `tools[0].inputSchema.properties`:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/superpower_test.py SuperpowerPluginManifestTest.test_manifest_exposes_plugin_mcp_builder_actions_and_inputs
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/AutoByTaste_test.py AutoByTastePluginManifestTest.test_manifest_exposes_plugin_mcp_builder_actions_and_inputs
 ```
 
 Expected: PASS.
@@ -133,8 +133,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/plugin.json /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): declare plugin mcp builder actions"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/plugin.json /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): declare plugin mcp builder actions"
 ```
 
 ---
@@ -142,13 +142,13 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): declare pl
 ### Task 2: Create Builder Module Skeleton with Status Action
 
 **Files:**
-- Create: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Create: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
-- Modify: `go/plugins/superpower/tools/superpower.py`
+- Create: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Create: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste.py`
 
 - [ ] **Step 1: Write failing status tests**
 
-Create `go/plugins/superpower/tools/plugin_mcp_builder_test.py` with this content:
+Create `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py` with this content:
 
 ```python
 #!/usr/bin/env python3
@@ -165,18 +165,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
-SUPERPOWER = TOOLS / "superpower.py"
+AutoByTaste = TOOLS / "AutoByTaste.py"
 
 sys.path.insert(0, str(TOOLS))
 
 
-def run_superpower(payload: dict, workspace: Path) -> dict:
+def run_AutoByTaste(payload: dict, workspace: Path) -> dict:
     env = os.environ.copy()
     env["TASTECODE_WORKSPACE"] = str(workspace)
     env["TASTECODE_CWD"] = str(workspace)
     env["TASTECODE_PLUGIN_ROOT"] = str(ROOT)
     proc = subprocess.run(
-        [sys.executable, str(SUPERPOWER)],
+        [sys.executable, str(AutoByTaste)],
         input=json.dumps(payload),
         text=True,
         stdout=subprocess.PIPE,
@@ -197,7 +197,7 @@ class PluginMcpBuilderStatusTest(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def test_status_returns_empty_runs_directory_shape(self) -> None:
-        result = run_superpower({"action": "plugin_mcp_status"}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_status"}, self.tmp)
         self.assertTrue(result["ok"])
         status = result["builder"]
         self.assertEqual(status["state"], "ready")
@@ -216,18 +216,18 @@ if __name__ == "__main__":
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStatusTest.test_status_returns_empty_runs_directory_shape
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStatusTest.test_status_returns_empty_runs_directory_shape
 ```
 
 Expected: FAIL with `unknown action: plugin_mcp_status`.
 
 - [ ] **Step 3: Create minimal builder module**
 
-Create `go/plugins/superpower/tools/plugin_mcp_builder.py` with this content:
+Create `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py` with this content:
 
 ```python
 #!/usr/bin/env python3
-"""Plugin MCP Builder workflow for TasteCode Superpower."""
+"""Plugin MCP Builder workflow for TasteCode AutoByTaste."""
 from __future__ import annotations
 
 import json
@@ -289,9 +289,9 @@ def handle(action: str, data: dict[str, Any]) -> dict[str, Any]:
     raise ValueError(f"unknown Plugin MCP Builder action: {action}")
 ```
 
-- [ ] **Step 4: Delegate builder actions from `superpower.py`**
+- [ ] **Step 4: Delegate builder actions from `AutoByTaste.py`**
 
-In `go/plugins/superpower/tools/superpower.py`, add this import after the existing imports:
+In `go/plugins/AutoByTaste/tools/AutoByTaste.py`, add this import after the existing imports:
 
 ```python
 import plugin_mcp_builder as pmb
@@ -309,7 +309,7 @@ Then add this branch in `main()` before the final `else`:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStatusTest.test_status_returns_empty_runs_directory_shape
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStatusTest.test_status_returns_empty_runs_directory_shape
 ```
 
 Expected: PASS.
@@ -319,8 +319,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin mcp builder status"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): add plugin mcp builder status"
 ```
 
 ---
@@ -328,12 +328,12 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin
 ### Task 3: Implement URL Validation and Read-Only Repo Cache
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
 
 - [ ] **Step 1: Add failing URL and clone tests**
 
-Append these helpers and tests to `go/plugins/superpower/tools/plugin_mcp_builder_test.py`:
+Append these helpers and tests to `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`:
 
 ```python
 
@@ -360,13 +360,13 @@ class PluginMcpBuilderRepoCacheTest(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def test_analyze_rejects_unsafe_repo_url(self) -> None:
-        result = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": "../../etc/passwd"}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": "../../etc/passwd"}, self.tmp)
         self.assertFalse(result["ok"])
         self.assertIn("unsupported repository URL", result["error"])
 
     def test_analyze_clones_file_repo_into_builder_cache(self) -> None:
         repo = make_git_repo(self.tmp, {"README.md": "# fixture\n"})
-        result = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
         self.assertTrue(result["ok"])
         analysis = result["analysis"]
         clone_path = Path(analysis["clone_path"])
@@ -382,7 +382,7 @@ class PluginMcpBuilderRepoCacheTest(unittest.TestCase):
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRepoCacheTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRepoCacheTest
 ```
 
 Expected: FAIL because `plugin_mcp_analyze_repo` is not implemented.
@@ -495,7 +495,7 @@ Update `handle()` so it supports analyze:
         return result
 ```
 
-- [ ] **Step 4: Update `superpower.py` to preserve builder failure JSON**
+- [ ] **Step 4: Update `AutoByTaste.py` to preserve builder failure JSON**
 
 Replace the builder branch added in Task 2 with:
 
@@ -513,7 +513,7 @@ Replace the builder branch added in Task 2 with:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRepoCacheTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRepoCacheTest
 ```
 
 Expected: PASS.
@@ -523,8 +523,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin mcp repo cache"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): add plugin mcp repo cache"
 ```
 
 ---
@@ -532,8 +532,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin
 ### Task 4: Implement Repository Analyzer Classification
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
 
 - [ ] **Step 1: Add failing analyzer classification tests**
 
@@ -556,7 +556,7 @@ class PluginMcpBuilderAnalyzerTest(unittest.TestCase):
             "server.js": "import { Server } from '@modelcontextprotocol/sdk/server/index.js';\n// tools/list\n",
             "README.md": "Run with npm start. Tool: list_projects.\n",
         })
-        result = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
         self.assertTrue(result["ok"])
         analysis = result["analysis"]
         self.assertEqual(analysis["strategy"], "native_mcp")
@@ -570,7 +570,7 @@ class PluginMcpBuilderAnalyzerTest(unittest.TestCase):
             "pyproject.toml": "[project]\nname='demo-cli'\n[project.scripts]\ndemo='demo:main'\n",
             "README.md": "Use the CLI with `demo list`. Requires DEMO_API_TOKEN.\n",
         })
-        result = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
         self.assertTrue(result["ok"])
         analysis = result["analysis"]
         self.assertEqual(analysis["strategy"], "wrapper_candidate")
@@ -580,7 +580,7 @@ class PluginMcpBuilderAnalyzerTest(unittest.TestCase):
 
     def test_unsupported_repo_keeps_low_confidence(self) -> None:
         repo = make_git_repo(self.tmp, {"README.md": "# notes only\n"})
-        result = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
         self.assertTrue(result["ok"])
         analysis = result["analysis"]
         self.assertEqual(analysis["strategy"], "unsupported")
@@ -593,7 +593,7 @@ class PluginMcpBuilderAnalyzerTest(unittest.TestCase):
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderAnalyzerTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderAnalyzerTest
 ```
 
 Expected: FAIL because analyzer classification still returns unsupported for every repo.
@@ -720,7 +720,7 @@ In `analyze_repo()`, replace the static unsupported fields in the `analysis` dic
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderAnalyzerTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderAnalyzerTest
 ```
 
 Expected: PASS.
@@ -730,8 +730,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): analyze plugin mcp repositories"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): analyze plugin mcp repositories"
 ```
 
 ---
@@ -739,8 +739,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): analyze pl
 ### Task 5: Generate Plugin Bundles from High-Confidence Analysis
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
 
 - [ ] **Step 1: Add failing generation tests**
 
@@ -759,8 +759,8 @@ class PluginMcpBuilderGenerationTest(unittest.TestCase):
             "package.json": json.dumps({"scripts": {"start": "node server.js"}, "dependencies": {"@modelcontextprotocol/sdk": "^1.0.0"}}),
             "server.js": "// @modelcontextprotocol tools/list\n",
         })
-        analyzed = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
-        result = run_superpower({"action": "plugin_mcp_generate_bundle", "analysis_path": analyzed["analysis_path"]}, self.tmp)
+        analyzed = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_generate_bundle", "analysis_path": analyzed["analysis_path"]}, self.tmp)
         self.assertTrue(result["ok"])
         plugin_path = Path(result["plugin_path"])
         manifest = json.loads((plugin_path / "plugin.json").read_text())
@@ -776,8 +776,8 @@ class PluginMcpBuilderGenerationTest(unittest.TestCase):
 
     def test_generate_rejects_low_confidence_analysis(self) -> None:
         repo = make_git_repo(self.tmp, {"README.md": "# notes only\n"})
-        analyzed = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
-        result = run_superpower({"action": "plugin_mcp_generate_bundle", "analysis_path": analyzed["analysis_path"]}, self.tmp)
+        analyzed = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_generate_bundle", "analysis_path": analyzed["analysis_path"]}, self.tmp)
         self.assertFalse(result["ok"])
         self.assertIn("low confidence", result["error"])
 ```
@@ -787,7 +787,7 @@ class PluginMcpBuilderGenerationTest(unittest.TestCase):
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderGenerationTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderGenerationTest
 ```
 
 Expected: FAIL because `plugin_mcp_generate_bundle` is not implemented.
@@ -933,7 +933,7 @@ Update `handle()` with this branch:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderGenerationTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderGenerationTest
 ```
 
 Expected: PASS.
@@ -943,8 +943,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): generate plugin mcp bundles"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): generate plugin mcp bundles"
 ```
 
 ---
@@ -952,8 +952,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): generate p
 ### Task 6: Implement Static Acceptance and Secret Redaction
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
 
 - [ ] **Step 1: Add failing static acceptance tests**
 
@@ -972,9 +972,9 @@ class PluginMcpBuilderStaticAcceptanceTest(unittest.TestCase):
             "package.json": json.dumps({"scripts": {"start": "node server.js"}, "dependencies": {"@modelcontextprotocol/sdk": "^1.0.0"}}),
             "server.js": "// @modelcontextprotocol tools/list\n",
         })
-        analyzed = run_superpower({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
-        generated = run_superpower({"action": "plugin_mcp_generate_bundle", "analysis_path": analyzed["analysis_path"]}, self.tmp)
-        result = run_superpower({"action": "plugin_mcp_acceptance", "plugin_path": generated["plugin_path"]}, self.tmp)
+        analyzed = run_AutoByTaste({"action": "plugin_mcp_analyze_repo", "repo_url": repo.as_uri()}, self.tmp)
+        generated = run_AutoByTaste({"action": "plugin_mcp_generate_bundle", "analysis_path": analyzed["analysis_path"]}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_acceptance", "plugin_path": generated["plugin_path"]}, self.tmp)
         self.assertTrue(result["ok"])
         report = result["acceptance"]
         self.assertEqual(report["layers"]["static"]["state"], "ready")
@@ -1002,7 +1002,7 @@ class PluginMcpBuilderStaticAcceptanceTest(unittest.TestCase):
             },
         }
         (plugin / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
-        result = run_superpower({"action": "plugin_mcp_acceptance", "plugin_path": str(plugin)}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_acceptance", "plugin_path": str(plugin)}, self.tmp)
         self.assertTrue(result["ok"])
         static = result["acceptance"]["layers"]["static"]
         self.assertEqual(static["state"], "failed")
@@ -1015,7 +1015,7 @@ class PluginMcpBuilderStaticAcceptanceTest(unittest.TestCase):
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStaticAcceptanceTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStaticAcceptanceTest
 ```
 
 Expected: FAIL because `plugin_mcp_acceptance` is not implemented.
@@ -1117,7 +1117,7 @@ Add this branch to `handle()`:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStaticAcceptanceTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderStaticAcceptanceTest
 ```
 
 Expected: PASS.
@@ -1127,8 +1127,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin mcp static acceptance"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): add plugin mcp static acceptance"
 ```
 
 ---
@@ -1136,8 +1136,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin
 ### Task 7: Add Live Raw MCP Protocol Acceptance for Safe Local Commands
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
 
 - [ ] **Step 1: Add failing raw protocol acceptance test with fake MCP server**
 
@@ -1211,7 +1211,7 @@ while True:
             },
         }
         (plugin / "plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
-        result = run_superpower({"action": "plugin_mcp_acceptance", "plugin_path": str(plugin), "live": True}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_acceptance", "plugin_path": str(plugin), "live": True}, self.tmp)
         self.assertTrue(result["ok"])
         raw = result["acceptance"]["layers"]["raw_protocol"]
         self.assertEqual(raw["state"], "ready")
@@ -1224,7 +1224,7 @@ while True:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRawProtocolAcceptanceTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRawProtocolAcceptanceTest
 ```
 
 Expected: FAIL because raw protocol remains skipped even when `live` is true.
@@ -1333,7 +1333,7 @@ Inside `acceptance()`, read the manifest and replace the hardcoded raw layer. Us
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRawProtocolAcceptanceTest
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderRawProtocolAcceptanceTest
 ```
 
 Expected: PASS.
@@ -1343,8 +1343,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin mcp raw protocol acceptance"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): add plugin mcp raw protocol acceptance"
 ```
 
 ---
@@ -1352,9 +1352,9 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): add plugin
 ### Task 8: Implement End-to-End Build Orchestration and Status Summaries
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Modify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
-- Modify: `go/plugins/superpower/tools/superpower_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Modify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
 
 - [ ] **Step 1: Add failing build orchestration tests**
 
@@ -1373,7 +1373,7 @@ class PluginMcpBuilderBuildWorkflowTest(unittest.TestCase):
             "package.json": json.dumps({"scripts": {"start": "node server.js"}, "dependencies": {"@modelcontextprotocol/sdk": "^1.0.0"}}),
             "server.js": "// @modelcontextprotocol tools/list\n",
         })
-        result = run_superpower({"action": "plugin_mcp_build", "repo_url": repo.as_uri()}, self.tmp)
+        result = run_AutoByTaste({"action": "plugin_mcp_build", "repo_url": repo.as_uri()}, self.tmp)
         self.assertTrue(result["ok"])
         builder = result["builder"]
         self.assertEqual(builder["strategy"], "native_mcp")
@@ -1382,14 +1382,14 @@ class PluginMcpBuilderBuildWorkflowTest(unittest.TestCase):
         self.assertTrue(Path(builder["analysis_path"]).is_file())
         self.assertTrue(Path(builder["acceptance_path"]).is_file())
         self.assertIn("Run with live=true", " ".join(builder["next_steps"]))
-        status = run_superpower({"action": "plugin_mcp_status"}, self.tmp)
+        status = run_AutoByTaste({"action": "plugin_mcp_status"}, self.tmp)
         self.assertEqual(status["builder"]["runs"][0]["run_id"], builder["run_id"])
 ```
 
-Add this method to `SuperpowerPluginManifestTest` in `superpower_test.py`:
+Add this method to `AutoByTastePluginManifestTest` in `AutoByTaste_test.py`:
 
 ```python
-    def test_superpower_tool_dispatches_plugin_mcp_status(self) -> None:
+    def test_AutoByTaste_tool_dispatches_plugin_mcp_status(self) -> None:
         result = run_tool({"action": "plugin_mcp_status"})
         self.assertTrue(result["ok"])
         self.assertIn("builder", result)
@@ -1401,7 +1401,7 @@ Add this method to `SuperpowerPluginManifestTest` in `superpower_test.py`:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderBuildWorkflowTest && python3 tools/superpower_test.py SuperpowerPluginManifestTest.test_superpower_tool_dispatches_plugin_mcp_status
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderBuildWorkflowTest && python3 tools/AutoByTaste_test.py AutoByTastePluginManifestTest.test_AutoByTaste_tool_dispatches_plugin_mcp_status
 ```
 
 Expected: first command FAIL because `plugin_mcp_build` is not implemented; second command should PASS if earlier delegation works, or FAIL if the dispatch needs correction.
@@ -1462,7 +1462,7 @@ Add this branch to `handle()`:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderBuildWorkflowTest && python3 tools/superpower_test.py SuperpowerPluginManifestTest.test_superpower_tool_dispatches_plugin_mcp_status
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py PluginMcpBuilderBuildWorkflowTest && python3 tools/AutoByTaste_test.py AutoByTastePluginManifestTest.test_AutoByTaste_tool_dispatches_plugin_mcp_status
 ```
 
 Expected: PASS.
@@ -1472,8 +1472,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/plugin_mcp_builder_test.py /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): orchestrate plugin mcp builder workflow"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "feat(AutoByTaste): orchestrate plugin mcp builder workflow"
 ```
 
 ---
@@ -1481,8 +1481,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat(superpower): orchestrat
 ### Task 9: Update Builder Skill Guidance and Regression Coverage
 
 **Files:**
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
-- Modify: `go/plugins/superpower/tools/superpower_test.py`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
 
 - [ ] **Step 1: Add failing skill-guidance regression test**
 
@@ -1505,19 +1505,19 @@ In `TasteCodePluginMcpBuilderSkillTest.test_builder_skill_requires_runtime_ui_an
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/superpower_test.py TasteCodePluginMcpBuilderSkillTest.test_builder_skill_requires_runtime_ui_and_github_acceptance
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/AutoByTaste_test.py TasteCodePluginMcpBuilderSkillTest.test_builder_skill_requires_runtime_ui_and_github_acceptance
 ```
 
 Expected: FAIL because the skill file does not yet include the new builder workflow guidance.
 
 - [ ] **Step 3: Add workflow guidance section to the skill**
 
-Insert this section in `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` after the “Choose The Extension Shape” section and before “Plugin Contract”:
+Insert this section in `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` after the “Choose The Extension Shape” section and before “Plugin Contract”:
 
 ```markdown
 ## Plugin MCP Builder Workflow
 
-When the user asks to build a Plugin MCP integration from a GitHub or repository URL, use the real builder workflow before claiming the integration is complete. Prefer the `superpower` tool actions:
+When the user asks to build a Plugin MCP integration from a GitHub or repository URL, use the real builder workflow before claiming the integration is complete. Prefer the `AutoByTaste` tool actions:
 
 - `plugin_mcp_analyze_repo` to clone and classify the repository.
 - `plugin_mcp_generate_bundle` to generate a bounded plugin bundle from a saved `analysis.json`.
@@ -1549,7 +1549,7 @@ If a layer cannot run because of a missing token, Docker, npm, Python, startup c
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/superpower_test.py TasteCodePluginMcpBuilderSkillTest.test_builder_skill_requires_runtime_ui_and_github_acceptance
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/AutoByTaste_test.py TasteCodePluginMcpBuilderSkillTest.test_builder_skill_requires_runtime_ui_and_github_acceptance
 ```
 
 Expected: PASS.
@@ -1559,8 +1559,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower_test.py
-git -C /Users/dev/autobytaste/taste-code commit -m "docs(superpower): document plugin mcp builder workflow"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste_test.py
+git -C /Users/dev/autobytaste/taste-code commit -m "docs(AutoByTaste): document plugin mcp builder workflow"
 ```
 
 ---
@@ -1568,19 +1568,19 @@ git -C /Users/dev/autobytaste/taste-code commit -m "docs(superpower): document p
 ### Task 10: Final Verification and Cleanup
 
 **Files:**
-- Verify: `go/plugins/superpower/tools/plugin_mcp_builder.py`
-- Verify: `go/plugins/superpower/tools/plugin_mcp_builder_test.py`
-- Verify: `go/plugins/superpower/tools/superpower.py`
-- Verify: `go/plugins/superpower/tools/superpower_test.py`
-- Verify: `go/plugins/superpower/tools/superpower_mcp_server_test.py`
-- Verify: `go/plugins/superpower/plugin.json`
+- Verify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder.py`
+- Verify: `go/plugins/AutoByTaste/tools/plugin_mcp_builder_test.py`
+- Verify: `go/plugins/AutoByTaste/tools/AutoByTaste.py`
+- Verify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
+- Verify: `go/plugins/AutoByTaste/tools/AutoByTaste_mcp_server_test.py`
+- Verify: `go/plugins/AutoByTaste/plugin.json`
 
-- [ ] **Step 1: Run all Superpower Python tests**
+- [ ] **Step 1: Run all AutoByTaste Python tests**
 
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower && python3 tools/plugin_mcp_builder_test.py && python3 tools/superpower_test.py && python3 tools/superpower_mcp_server_test.py
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste && python3 tools/plugin_mcp_builder_test.py && python3 tools/AutoByTaste_test.py && python3 tools/AutoByTaste_mcp_server_test.py
 ```
 
 Expected: PASS for all three test files.
@@ -1614,8 +1614,8 @@ git -C "$REPO" config user.email fixture@example.com
 git -C "$REPO" config user.name Fixture
 git -C "$REPO" add .
 git -C "$REPO" commit -m fixture
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower
-TASTECODE_WORKSPACE="$WORKDIR/workspace" python3 tools/superpower.py <<JSON
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste
+TASTECODE_WORKSPACE="$WORKDIR/workspace" python3 tools/AutoByTaste.py <<JSON
 {"action":"plugin_mcp_build","repo_url":"file://$REPO"}
 JSON
 ```
@@ -1651,8 +1651,8 @@ Expected: only files from this plan are modified by the implementation commits. 
 If Task 10 required a documentation correction, run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
-git -C /Users/dev/autobytaste/taste-code commit -m "docs(superpower): refine plugin mcp builder verification"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code commit -m "docs(AutoByTaste): refine plugin mcp builder verification"
 ```
 
 Expected: Commit is created only if documentation changed during final verification. If no files changed, skip this step.

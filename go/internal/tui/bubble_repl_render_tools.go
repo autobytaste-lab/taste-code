@@ -559,7 +559,7 @@ func compactToolCategory(name string) string {
 		return "task"
 	case "team_create", "team_get", "team_list", "team_status", "team_orchestrate", "team_cleanup", "team_delete", "agent", "task_create", "autonomous":
 		return "agent"
-	case "superpower", "gsd":
+	case "AutoByTaste", "gsd":
 		return "workflow"
 	default:
 		return ""

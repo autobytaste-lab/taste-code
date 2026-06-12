@@ -17,7 +17,7 @@ The relevant implementation is in the Go Bubble Tea TUI package under `go/intern
 - `bubble_repl.go` and `bubble_repl_render_assistant.go` for REPL model and assistant/history rendering.
 - `bubble_repl_test.go`, `tool_display_test.go`, and `tool_block_test.go` for renderer behavior coverage.
 
-Prior Superpower plans already target one-line tool loop activity. This design refines the product contract: compact mode should be one plain-English activity line per tool loop/group; expanded mode should be a raw technical audit view.
+Prior AutoByTaste plans already target one-line tool loop activity. This design refines the product contract: compact mode should be one plain-English activity line per tool loop/group; expanded mode should be a raw technical audit view.
 
 ## User-Facing Behavior
 
@@ -113,7 +113,7 @@ The selected tool is then mapped to non-technical language:
 | shell/test/check commands | `Running checks` |
 | todo/task tools | `Updating task list` |
 | team/agent tools | `Coordinating agents` |
-| Superpower/GSD tools | `Running workflow` |
+| AutoByTaste/GSD tools | `Running workflow` |
 | unknown tools | `Working` |
 
 The compact display should prefer these generic phrases over specific paths, commands, or tool names.

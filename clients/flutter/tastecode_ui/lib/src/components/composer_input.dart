@@ -26,20 +26,20 @@ class _ComposerTextInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final planMode = uiMode == TasteCodeUIMode.plan;
-    final superpowerMode = uiMode == TasteCodeUIMode.superpower;
+    final AutoByTasteMode = uiMode == TasteCodeUIMode.AutoByTaste;
     final pluginMcpMode = uiMode == TasteCodeUIMode.pluginMcp;
     final featureManagerMode = uiMode == TasteCodeUIMode.featureManager;
     final mcpConnectMode = uiMode == TasteCodeUIMode.mcpConnect;
     final skillPrefixMode = planMode ||
-        superpowerMode ||
+        AutoByTasteMode ||
         pluginMcpMode ||
         featureManagerMode ||
         mcpConnectMode;
     final skillPrefixColor = _workflowModeColor(uiMode);
     final skillPrefixLabel = planMode
         ? 'plan:'
-        : superpowerMode
-            ? 'superpower:'
+        : AutoByTasteMode
+            ? 'AutoByTaste:'
             : mcpConnectMode
                 ? 'mcp connect:'
                 : featureManagerMode
@@ -157,8 +157,8 @@ class _ComposerTextInput extends StatelessWidget {
                       decoration: InputDecoration(
                         hintText: planMode
                             ? 'Describe what to research and plan before coding'
-                            : superpowerMode
-                                ? 'Describe what Superpower should help with'
+                            : AutoByTasteMode
+                                ? 'Describe what AutoByTaste should help with'
                                 : pluginMcpMode
                                     ? 'Describe the plugin or MCP integration'
                                     : featureManagerMode

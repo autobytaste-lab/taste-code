@@ -64,7 +64,7 @@ Plugin implementations may be written in Go, Python, Node, Rust, shell, or anoth
 
 ### Removing current coupling
 
-Production plugin implementation packages such as `internal/mcpservers/officeskills`, `internal/mcpservers/superpower`, and `internal/mcpservers/espressif` should move out of TasteCode core into independent plugin repositories. TasteCode may keep tiny fixture plugins for host tests, but not production plugin implementation code that imports `github.com/autobytaste-lab/tastecode-go/internal/...`.
+Production plugin implementation packages such as `internal/mcpservers/officeskills`, `internal/mcpservers/AutoByTaste`, and `internal/mcpservers/espressif` should move out of TasteCode core into independent plugin repositories. TasteCode may keep tiny fixture plugins for host tests, but not production plugin implementation code that imports `github.com/autobytaste-lab/tastecode-go/internal/...`.
 
 ## Plugin bundle contract
 
@@ -297,7 +297,7 @@ CLI tests should cover `validate`, `install`, `list`, `enable`, `disable`, and `
 
 3. Decouple bundled plugin implementations.
    - Stop importing production plugin implementation packages from TasteCode core.
-   - Move `superpower`, `officeskills`, `espressif`, and similar plugins into external plugin repositories.
+   - Move `AutoByTaste`, `officeskills`, `espressif`, and similar plugins into external plugin repositories.
    - Build them into local directory bundles.
 
 4. Replace bundled source with opaque bundles if TasteCode still ships defaults.

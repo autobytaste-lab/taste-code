@@ -1,10 +1,10 @@
-# TasteCode UI Superpower Transformer Mode Implementation Plan
+# TasteCode UI AutoByTaste Transformer Mode Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add a Superpower-native Transformer mode that starts from `/superpower transformer "requirement"`, auto-clears the final spec-review gate after spec commit/self-review, continues toward planning, and surfaces Transformer status in `tastecode_ui` without using GSD.
+**Goal:** Add a AutoByTaste-native Transformer mode that starts from `/AutoByTaste transformer "requirement"`, auto-clears the final spec-review gate after spec commit/self-review, continues toward planning, and surfaces Transformer status in `tastecode_ui` without using GSD.
 
-**Architecture:** Extend the existing Superpower state model with mode/stage metadata, add Transformer construction and auto-clear logic in runtime and gateway state machines, add Superpower plugin actions for workflow payloads, wire slash command activation, and parse/render the new fields in Flutter UI. Preserve normal brainstorming behavior by keeping auto-clear disabled unless mode is `transformer`.
+**Architecture:** Extend the existing AutoByTaste state model with mode/stage metadata, add Transformer construction and auto-clear logic in runtime and gateway state machines, add AutoByTaste plugin actions for workflow payloads, wire slash command activation, and parse/render the new fields in Flutter UI. Preserve normal brainstorming behavior by keeping auto-clear disabled unless mode is `transformer`.
 
 **Tech Stack:** Go runtime/commands/gateway/session tests, Python bundled plugin tool, Flutter/Dart UI models and widget tests.
 
@@ -12,35 +12,35 @@
 
 ## File structure
 
-- Modify: `go/internal/runtime/superpower_state.go`
-  - Add `SuperpowerMode`, `SuperpowerWorkflowStage`, state fields, `NewTransformerSuperpowerState`, auto-clear logic, and session serialization.
-- Modify: `go/internal/runtime/superpower_state_test.go`
+- Modify: `go/internal/runtime/AutoByTaste_state.go`
+  - Add `AutoByTasteMode`, `AutoByTasteWorkflowStage`, state fields, `NewTransformerAutoByTastetate`, auto-clear logic, and session serialization.
+- Modify: `go/internal/runtime/AutoByTaste_state_test.go`
   - Add TDD tests for Transformer constructor, auto-clear, normal gate behavior, and session round-trip.
 - Modify: `go/internal/session/session.go`
   - Add persisted state fields: `mode`, `requirement`, `auto_clear_spec_gate`, `workflow_stage`, `selected_skills`.
 - Modify: `go/internal/session/session_test.go`
-  - Add JSONL round-trip coverage for new Superpower fields.
-- Modify: `go/plugins/superpower/tools/superpower.py`
+  - Add JSONL round-trip coverage for new AutoByTaste fields.
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste.py`
   - Add `transformer`, `transform`, and `auto` actions that return a structured workflow payload and prompt.
 - Modify: `go/internal/commands/slash_commands.go`
-  - Parse Transformer subcommands, activate `NewTransformerSuperpowerState(requirement)`, update status rendering.
+  - Parse Transformer subcommands, activate `NewTransformerAutoByTastetate(requirement)`, update status rendering.
 - Modify: `go/internal/commands/slash_commands_test.go`
-  - Add slash parser and activation tests for `/superpower transformer`, `/superpower transform`, and `/superpower auto`.
+  - Add slash parser and activation tests for `/AutoByTaste transformer`, `/AutoByTaste transform`, and `/AutoByTaste auto`.
 - Modify: `go/internal/gateway/types.go`
-  - Add Transformer metadata to `SuperpowerProjectState`.
-- Modify: `go/internal/gateway/superpower_service.go`
-  - Add `SuperpowerRunRequest.Mode`, initialize Transformer project state, and auto-clear project gate.
-- Modify: `go/internal/gateway/superpower_service_test.go`
+  - Add Transformer metadata to `AutoByTasteProjectState`.
+- Modify: `go/internal/gateway/AutoByTaste_service.go`
+  - Add `AutoByTasteRunRequest.Mode`, initialize Transformer project state, and auto-clear project gate.
+- Modify: `go/internal/gateway/AutoByTaste_service_test.go`
   - Add service-level Transformer auto-clear tests.
-- Modify: `go/internal/gateway/server_superpower_test.go`
+- Modify: `go/internal/gateway/server_AutoByTaste_test.go`
   - Add HTTP start test for Transformer mode payload.
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
-  - Parse `mode`, `requirement`, `auto_clear_spec_gate`, `workflow_stage`, and `selected_skills` on `ProjectSuperpowerState` and `RuntimeSuperpowerStatus`.
-- Modify: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
+  - Parse `mode`, `requirement`, `auto_clear_spec_gate`, `workflow_stage`, and `selected_skills` on `ProjectAutoByTastetate` and `RuntimeAutoByTastetatus`.
+- Modify: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
   - Render Transformer mode/stage/policy and adjust final-review copy.
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
   - Add model parsing tests.
-- Modify: `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`
+- Modify: `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`
   - Add UI rendering test for Transformer state.
 
 ---
@@ -48,20 +48,20 @@
 ### Task 1: Runtime state fields and constructor
 
 **Files:**
-- Modify: `go/internal/runtime/superpower_state.go`
-- Test: `go/internal/runtime/superpower_state_test.go`
+- Modify: `go/internal/runtime/AutoByTaste_state.go`
+- Test: `go/internal/runtime/AutoByTaste_state_test.go`
 
 - [ ] **Step 1: Add failing test for Transformer constructor**
 
-Append this test to `go/internal/runtime/superpower_state_test.go`:
+Append this test to `go/internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
-func TestNewTransformerSuperpowerState(t *testing.T) {
-	state := NewTransformerSuperpowerState(" build pairing recovery ")
+func TestNewTransformerAutoByTastetate(t *testing.T) {
+	state := NewTransformerAutoByTastetate(" build pairing recovery ")
 	if !state.IsActive() {
 		t.Fatalf("transformer state should be active")
 	}
-	if state.Mode != SuperpowerModeTransformer {
+	if state.Mode != AutoByTasteModeTransformer {
 		t.Fatalf("mode = %q", state.Mode)
 	}
 	if state.Requirement != "build pairing recovery" {
@@ -70,10 +70,10 @@ func TestNewTransformerSuperpowerState(t *testing.T) {
 	if !state.AutoClearSpecGate {
 		t.Fatalf("AutoClearSpecGate should be true")
 	}
-	if state.WorkflowStage != SuperpowerStageSpec {
+	if state.WorkflowStage != AutoByTastetageSpec {
 		t.Fatalf("workflow stage = %q", state.WorkflowStage)
 	}
-	if state.Skill != "brainstorming" || state.Gate != SuperpowerGateBrainstorming {
+	if state.Skill != "brainstorming" || state.Gate != AutoByTasteGateBrainstorming {
 		t.Fatalf("unexpected skill/gate: %q %q", state.Skill, state.Gate)
 	}
 	if len(state.SelectedSkills) == 0 {
@@ -88,67 +88,67 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime -run TestNewTransformerSuperpowerState -count=1
+go test ./internal/runtime -run TestNewTransformerAutoByTastetate -count=1
 ```
 
-Expected: FAIL with undefined identifiers such as `NewTransformerSuperpowerState`, `SuperpowerModeTransformer`, and `SuperpowerStageSpec`.
+Expected: FAIL with undefined identifiers such as `NewTransformerAutoByTastetate`, `AutoByTasteModeTransformer`, and `AutoByTastetageSpec`.
 
 - [ ] **Step 3: Add runtime mode/stage types and fields**
 
-In `go/internal/runtime/superpower_state.go`, after existing type declarations:
+In `go/internal/runtime/AutoByTaste_state.go`, after existing type declarations:
 
 ```go
-type SuperpowerSourceType string
+type AutoByTasteourceType string
 
-type SuperpowerGate string
+type AutoByTasteGate string
 
-type SuperpowerStatus string
+type AutoByTastetatus string
 
-type SuperpowerMilestone string
+type AutoByTasteMilestone string
 
-type SuperpowerMode string
+type AutoByTasteMode string
 
-type SuperpowerWorkflowStage string
+type AutoByTasteWorkflowStage string
 ```
 
 Add constants inside the existing `const` block:
 
 ```go
-	SuperpowerModeSkill       SuperpowerMode = "skill"
-	SuperpowerModeTransformer SuperpowerMode = "transformer"
+	AutoByTasteModeSkill       AutoByTasteMode = "skill"
+	AutoByTasteModeTransformer AutoByTasteMode = "transformer"
 
-	SuperpowerStageSpec           SuperpowerWorkflowStage = "spec"
-	SuperpowerStagePlanning       SuperpowerWorkflowStage = "planning"
-	SuperpowerStageImplementation SuperpowerWorkflowStage = "implementation"
-	SuperpowerStageReview         SuperpowerWorkflowStage = "review"
-	SuperpowerStageDebugging      SuperpowerWorkflowStage = "debugging"
-	SuperpowerStageVerification   SuperpowerWorkflowStage = "verification"
-	SuperpowerStageFinished       SuperpowerWorkflowStage = "finished"
+	AutoByTastetageSpec           AutoByTasteWorkflowStage = "spec"
+	AutoByTastetagePlanning       AutoByTasteWorkflowStage = "planning"
+	AutoByTastetageImplementation AutoByTasteWorkflowStage = "implementation"
+	AutoByTastetageReview         AutoByTasteWorkflowStage = "review"
+	AutoByTastetageDebugging      AutoByTasteWorkflowStage = "debugging"
+	AutoByTastetageVerification   AutoByTasteWorkflowStage = "verification"
+	AutoByTastetageFinished       AutoByTasteWorkflowStage = "finished"
 ```
 
-Add fields to `SuperpowerState` after `Gate`:
+Add fields to `AutoByTastetate` after `Gate`:
 
 ```go
-	Mode              SuperpowerMode          `json:"mode,omitempty"`
+	Mode              AutoByTasteMode          `json:"mode,omitempty"`
 	Requirement       string                  `json:"requirement,omitempty"`
 	AutoClearSpecGate bool                    `json:"auto_clear_spec_gate,omitempty"`
-	WorkflowStage     SuperpowerWorkflowStage `json:"workflow_stage,omitempty"`
+	WorkflowStage     AutoByTasteWorkflowStage `json:"workflow_stage,omitempty"`
 	SelectedSkills    []string                `json:"selected_skills,omitempty"`
 ```
 
 - [ ] **Step 4: Add Transformer constructor**
 
-Add this function below `NewBundledBrainstormingSuperpowerState`:
+Add this function below `NewBundledBrainstormingAutoByTastetate`:
 
 ```go
-func NewTransformerSuperpowerState(requirement string) SuperpowerState {
-	state := NewBundledBrainstormingSuperpowerState()
-	state.Mode = SuperpowerModeTransformer
+func NewTransformerAutoByTastetate(requirement string) AutoByTastetate {
+	state := NewBundledBrainstormingAutoByTastetate()
+	state.Mode = AutoByTasteModeTransformer
 	state.Requirement = strings.TrimSpace(requirement)
 	state.AutoClearSpecGate = true
-	state.WorkflowStage = SuperpowerStageSpec
+	state.WorkflowStage = AutoByTastetageSpec
 	state.SelectedSkills = []string{
-		"using-superpowers",
+		"using-AutoByTaste",
 		"brainstorming",
 		"writing-plans",
 		"test-driven-development",
@@ -169,7 +169,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime -run TestNewTransformerSuperpowerState -count=1
+go test ./internal/runtime -run TestNewTransformerAutoByTastetate -count=1
 ```
 
 Expected: PASS.
@@ -178,8 +178,8 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add go/internal/runtime/superpower_state.go go/internal/runtime/superpower_state_test.go
-git commit -m "feat: add superpower transformer runtime state"
+git add go/internal/runtime/AutoByTaste_state.go go/internal/runtime/AutoByTaste_state_test.go
+git commit -m "feat: add AutoByTaste transformer runtime state"
 ```
 
 ---
@@ -187,23 +187,23 @@ git commit -m "feat: add superpower transformer runtime state"
 ### Task 2: Runtime auto-clear and session persistence
 
 **Files:**
-- Modify: `go/internal/runtime/superpower_state.go`
+- Modify: `go/internal/runtime/AutoByTaste_state.go`
 - Modify: `go/internal/session/session.go`
-- Test: `go/internal/runtime/superpower_state_test.go`
+- Test: `go/internal/runtime/AutoByTaste_state_test.go`
 - Test: `go/internal/session/session_test.go`
 
 - [ ] **Step 1: Add failing auto-clear test**
 
-Append to `go/internal/runtime/superpower_state_test.go`:
+Append to `go/internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
 func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
-	state := NewTransformerSuperpowerState("build thing")
+	state := NewTransformerAutoByTastetate("build thing")
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
 
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if state.Blocked {
@@ -215,7 +215,7 @@ func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
 	if !state.MilestoneComplete(MilestoneWritingPlansReady) {
 		t.Fatalf("writing plans should be ready")
 	}
-	if state.WorkflowStage != SuperpowerStagePlanning {
+	if state.WorkflowStage != AutoByTastetagePlanning {
 		t.Fatalf("workflow stage = %q", state.WorkflowStage)
 	}
 }
@@ -223,16 +223,16 @@ func TestTransformerAutoClearsAfterSpecCommitAndSelfReview(t *testing.T) {
 
 - [ ] **Step 2: Add normal brainstorming regression test**
 
-Append to `go/internal/runtime/superpower_state_test.go`:
+Append to `go/internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
 func TestNormalBrainstormingStillWaitsForUserReview(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
 
-	if state.Status != SuperpowerStatusAwaitingUserReview {
+	if state.Status != AutoByTastetatusAwaitingUserReview {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if !state.Blocked {
@@ -257,11 +257,11 @@ Expected: Transformer test FAILS because auto-clear is not implemented. Normal b
 
 - [ ] **Step 4: Implement Transformer auto-clear**
 
-In `go/internal/runtime/superpower_state.go`, add this helper above `recomputeBrainstormingGate`:
+In `go/internal/runtime/AutoByTaste_state.go`, add this helper above `recomputeBrainstormingGate`:
 
 ```go
-func (s SuperpowerState) transformerSpecReadyForAutoClear() bool {
-	return s.Mode == SuperpowerModeTransformer &&
+func (s AutoByTastetate) transformerSpecReadyForAutoClear() bool {
+	return s.Mode == AutoByTasteModeTransformer &&
 		s.AutoClearSpecGate &&
 		s.MilestoneComplete(MilestoneSpecWritten) &&
 		s.MilestoneComplete(MilestoneSpecCommitted) &&
@@ -274,14 +274,14 @@ At the start of `recomputeBrainstormingGate`, immediately after the gate check, 
 ```go
 	if s.transformerSpecReadyForAutoClear() {
 		if s.Milestones == nil {
-			s.Milestones = map[SuperpowerMilestone]bool{}
+			s.Milestones = map[AutoByTasteMilestone]bool{}
 		}
 		s.Milestones[MilestoneUserReviewApproved] = true
 		s.Milestones[MilestoneWritingPlansReady] = true
-		s.Status = SuperpowerStatusCleared
+		s.Status = AutoByTastetatusCleared
 		s.Blocked = false
 		s.NextRequired = string(MilestoneWritingPlansReady)
-		s.WorkflowStage = SuperpowerStagePlanning
+		s.WorkflowStage = AutoByTastetagePlanning
 		s.Message = "Transformer mode auto-cleared the spec gate; writing-plans is allowed."
 		return
 	}
@@ -289,7 +289,7 @@ At the start of `recomputeBrainstormingGate`, immediately after the gate check, 
 
 - [ ] **Step 5: Add session persistence fields**
 
-In `go/internal/session/session.go`, add fields to `type SuperpowerState` after `Gate`:
+In `go/internal/session/session.go`, add fields to `type AutoByTastetate` after `Gate`:
 
 ```go
 	Mode              string   `json:"mode,omitempty"`
@@ -299,7 +299,7 @@ In `go/internal/session/session.go`, add fields to `type SuperpowerState` after 
 	SelectedSkills    []string `json:"selected_skills,omitempty"`
 ```
 
-In `copySuperpowerState`, after copying milestones, copy the selected skills slice:
+In `copyAutoByTastetate`, after copying milestones, copy the selected skills slice:
 
 ```go
 	if in.SelectedSkills != nil {
@@ -309,7 +309,7 @@ In `copySuperpowerState`, after copying milestones, copy the selected skills sli
 
 - [ ] **Step 6: Map runtime fields to and from session**
 
-In `go/internal/runtime/superpower_state.go`, update `ToSessionState()` return literal with:
+In `go/internal/runtime/AutoByTaste_state.go`, update `ToSessionState()` return literal with:
 
 ```go
 		Mode:              string(s.Mode),
@@ -319,27 +319,27 @@ In `go/internal/runtime/superpower_state.go`, update `ToSessionState()` return l
 		SelectedSkills:    append([]string(nil), s.SelectedSkills...),
 ```
 
-Update `SuperpowerStateFromSession` return literal with:
+Update `AutoByTastetateFromSession` return literal with:
 
 ```go
-		Mode:              SuperpowerMode(in.Mode),
+		Mode:              AutoByTasteMode(in.Mode),
 		Requirement:       in.Requirement,
 		AutoClearSpecGate: in.AutoClearSpecGate,
-		WorkflowStage:     SuperpowerWorkflowStage(in.WorkflowStage),
+		WorkflowStage:     AutoByTasteWorkflowStage(in.WorkflowStage),
 		SelectedSkills:    append([]string(nil), in.SelectedSkills...),
 ```
 
 - [ ] **Step 7: Add runtime session round-trip test**
 
-Append to `go/internal/runtime/superpower_state_test.go`:
+Append to `go/internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
-func TestTransformerSuperpowerStateSessionRoundTrip(t *testing.T) {
-	state := NewTransformerSuperpowerState("build transformer")
+func TestTransformerAutoByTastetateSessionRoundTrip(t *testing.T) {
+	state := NewTransformerAutoByTastetate("build transformer")
 	state.MarkMilestone(MilestoneContextExplored)
-	loaded := SuperpowerStateFromSession(state.ToSessionState())
+	loaded := AutoByTastetateFromSession(state.ToSessionState())
 
-	if loaded.Mode != SuperpowerModeTransformer {
+	if loaded.Mode != AutoByTasteModeTransformer {
 		t.Fatalf("mode = %q", loaded.Mode)
 	}
 	if loaded.Requirement != "build transformer" {
@@ -348,7 +348,7 @@ func TestTransformerSuperpowerStateSessionRoundTrip(t *testing.T) {
 	if !loaded.AutoClearSpecGate {
 		t.Fatalf("auto-clear flag lost")
 	}
-	if loaded.WorkflowStage != SuperpowerStageSpec {
+	if loaded.WorkflowStage != AutoByTastetageSpec {
 		t.Fatalf("workflow stage = %q", loaded.WorkflowStage)
 	}
 	if len(loaded.SelectedSkills) != len(state.SelectedSkills) {
@@ -386,35 +386,35 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add go/internal/runtime/superpower_state.go go/internal/runtime/superpower_state_test.go go/internal/session/session.go go/internal/session/session_test.go
-git commit -m "feat: auto-clear transformer superpower spec gate"
+git add go/internal/runtime/AutoByTaste_state.go go/internal/runtime/AutoByTaste_state_test.go go/internal/session/session.go go/internal/session/session_test.go
+git commit -m "feat: auto-clear transformer AutoByTaste spec gate"
 ```
 
 ---
 
-### Task 3: Superpower plugin Transformer action
+### Task 3: AutoByTaste plugin Transformer action
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/superpower.py`
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste.py`
 
 - [ ] **Step 1: Manually verify current action fails**
 
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower
-printf '{"action":"transformer","args":"build pairing recovery"}' | python3 tools/superpower.py
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste
+printf '{"action":"transformer","args":"build pairing recovery"}' | python3 tools/AutoByTaste.py
 ```
 
 Expected: JSON with `ok: false` and `unknown action: transformer`.
 
 - [ ] **Step 2: Add Transformer workflow constants and builder**
 
-In `go/plugins/superpower/tools/superpower.py`, after `GATED_SKILLS`, add:
+In `go/plugins/AutoByTaste/tools/AutoByTaste.py`, after `GATED_SKILLS`, add:
 
 ```python
 TRANSFORMER_SKILLS = [
-    "using-superpowers",
+    "using-AutoByTaste",
     "brainstorming",
     "writing-plans",
     "test-driven-development",
@@ -433,20 +433,20 @@ def transformer_workflow(args: str) -> dict:
     requirement = re.sub(r"\s+", " ", str(args or "")).strip()
     prompt = "\n".join(
         [
-            "Start Superpower Transformer mode for this requirement.",
+            "Start AutoByTaste Transformer mode for this requirement.",
             "",
             f"Requirement: {requirement or '[missing requirement]'}",
             "",
             "Policy:",
             "- Do not use GSD, ROADMAP.md, /gsd, /automation, or /autonomous for this workflow.",
-            "- Use bundled Superpower skills in sequence: spec, plan, TDD implementation, review, debug if needed, verification, finish.",
+            "- Use bundled AutoByTaste skills in sequence: spec, plan, TDD implementation, review, debug if needed, verification, finish.",
             "- Ask the user only for clarification blockers, destructive actions, credentials, payments, deployment, or irreversible operations.",
             "- After the spec is written, committed, and self-reviewed, Transformer mode auto-clears the final spec-review gate.",
             "- Verification before completion is required.",
         ]
     )
     return {
-        "type": "superpower_transformer",
+        "type": "AutoByTaste_transformer",
         "requirement": requirement,
         "mode": "transformer",
         "auto_clear_spec_gate": True,
@@ -475,18 +475,18 @@ In `main()`, before `elif action == "list":`, add:
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower
-printf '{"action":"transformer","args":"build pairing recovery"}' | python3 tools/superpower.py
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste
+printf '{"action":"transformer","args":"build pairing recovery"}' | python3 tools/AutoByTaste.py
 ```
 
-Expected: JSON with `ok: true`, `workflow.type: superpower_transformer`, `workflow.mode: transformer`, `workflow.policy.use_gsd: false`, and prompt text mentioning no GSD.
+Expected: JSON with `ok: true`, `workflow.type: AutoByTaste_transformer`, `workflow.mode: transformer`, `workflow.policy.use_gsd: false`, and prompt text mentioning no GSD.
 
 - [ ] **Step 5: Commit plugin action**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add go/plugins/superpower/tools/superpower.py
-git commit -m "feat: add superpower transformer plugin action"
+git add go/plugins/AutoByTaste/tools/AutoByTaste.py
+git commit -m "feat: add AutoByTaste transformer plugin action"
 ```
 
 ---
@@ -502,10 +502,10 @@ git commit -m "feat: add superpower transformer plugin action"
 Append to `go/internal/commands/slash_commands_test.go`:
 
 ```go
-func TestSuperpowerPayloadFromTextTransformer(t *testing.T) {
-	payload, err := superpowerPayloadFromText(`transformer "build pairing recovery"`)
+func TestAutoByTastePayloadFromTextTransformer(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText(`transformer "build pairing recovery"`)
 	if err != nil {
-		t.Fatalf("superpowerPayloadFromText: %v", err)
+		t.Fatalf("AutoByTastePayloadFromText: %v", err)
 	}
 	if !strings.Contains(payload, `"action":"transformer"`) {
 		t.Fatalf("payload missing action: %s", payload)
@@ -515,9 +515,9 @@ func TestSuperpowerPayloadFromTextTransformer(t *testing.T) {
 	}
 }
 
-func TestSuperpowerTransformerAliases(t *testing.T) {
+func TestAutoByTasteTransformerAliases(t *testing.T) {
 	for _, action := range []string{"transform", "auto"} {
-		payload, err := superpowerPayloadFromText(action + ` "build pairing recovery"`)
+		payload, err := AutoByTastePayloadFromText(action + ` "build pairing recovery"`)
 		if err != nil {
 			t.Fatalf("%s payload: %v", action, err)
 		}
@@ -536,14 +536,14 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/commands -run 'TestSuperpowerPayloadFromTextTransformer|TestSuperpowerTransformerAliases' -count=1
+go test ./internal/commands -run 'TestAutoByTastePayloadFromTextTransformer|TestAutoByTasteTransformerAliases' -count=1
 ```
 
 Expected: FAIL because transformer currently falls into default `run` action.
 
 - [ ] **Step 3: Implement parser support**
 
-In `superpowerPayloadFromText`, add a switch case before `case "run", "use", "skill":`:
+In `AutoByTastePayloadFromText`, add a switch case before `case "run", "use", "skill":`:
 
 ```go
 	case "transformer", "transform", "auto":
@@ -554,10 +554,10 @@ In `superpowerPayloadFromText`, add a switch case before `case "run", "use", "sk
 
 - [ ] **Step 4: Add helper functions for activation**
 
-In `go/internal/commands/slash_commands.go`, below `superpowerRunActivatesBrainstorming`, add:
+In `go/internal/commands/slash_commands.go`, below `AutoByTasteRunActivatesBrainstorming`, add:
 
 ```go
-func superpowerRunActivatesTransformer(args string) (string, bool) {
+func AutoByTasteRunActivatesTransformer(args string) (string, bool) {
 	fields, err := shellFields(strings.TrimSpace(args))
 	if err != nil || len(fields) == 0 {
 		return "", false
@@ -575,12 +575,12 @@ func superpowerRunActivatesTransformer(args string) (string, bool) {
 
 - [ ] **Step 5: Activate Transformer state from handler**
 
-In `handleSuperpower`, replace the existing brainstorming activation block:
+In `handleAutoByTaste`, replace the existing brainstorming activation block:
 
 ```go
-	if superpowerRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime != nil {
+	if AutoByTasteRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime != nil {
 		if rt := ctx.ActiveRuntime(); rt != nil {
-			rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+			rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 		}
 	}
 ```
@@ -589,13 +589,13 @@ with:
 
 ```go
 	if ctx != nil && ctx.ActiveRuntime != nil {
-		if requirement, ok := superpowerRunActivatesTransformer(args); ok {
+		if requirement, ok := AutoByTasteRunActivatesTransformer(args); ok {
 			if rt := ctx.ActiveRuntime(); rt != nil {
-				rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState(requirement))
+				rt.SetAutoByTastetate(runtime.NewTransformerAutoByTastetate(requirement))
 			}
-		} else if superpowerRunActivatesBrainstorming(args) {
+		} else if AutoByTasteRunActivatesBrainstorming(args) {
 			if rt := ctx.ActiveRuntime(); rt != nil {
-				rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+				rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 			}
 		}
 	}
@@ -603,22 +603,22 @@ with:
 
 - [ ] **Step 6: Update help text**
 
-In `handleSuperpower` help output, add examples:
+In `handleAutoByTaste` help output, add examples:
 
 ```text
-  /superpower transformer "Build a pairing recovery screen"
-  /superpower auto "Fix flaky login test"
+  /AutoByTaste transformer "Build a pairing recovery screen"
+  /AutoByTaste auto "Fix flaky login test"
 ```
 
 Also add this sentence before aliases:
 
 ```text
-Transformer mode is Superpower-native and does not use GSD.
+Transformer mode is AutoByTaste-native and does not use GSD.
 ```
 
 - [ ] **Step 7: Update status rendering**
 
-In `renderSuperpowerStatus`, after writing the first line, add:
+In `renderAutoByTastetatus`, after writing the first line, add:
 
 ```go
 	if status.Mode != "" {
@@ -648,29 +648,29 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add go/internal/commands/slash_commands.go go/internal/commands/slash_commands_test.go
-git commit -m "feat: wire superpower transformer slash command"
+git commit -m "feat: wire AutoByTaste transformer slash command"
 ```
 
 ---
 
-### Task 5: Gateway project Superpower Transformer state
+### Task 5: Gateway project AutoByTaste Transformer state
 
 **Files:**
 - Modify: `go/internal/gateway/types.go`
-- Modify: `go/internal/gateway/superpower_service.go`
-- Test: `go/internal/gateway/superpower_service_test.go`
-- Test: `go/internal/gateway/server_superpower_test.go`
+- Modify: `go/internal/gateway/AutoByTaste_service.go`
+- Test: `go/internal/gateway/AutoByTaste_service_test.go`
+- Test: `go/internal/gateway/server_AutoByTaste_test.go`
 
 - [ ] **Step 1: Add failing service test for Transformer auto-clear**
 
-Append to `go/internal/gateway/superpower_service_test.go`:
+Append to `go/internal/gateway/AutoByTaste_service_test.go`:
 
 ```go
-func TestSuperpowerServiceTransformerAutoClearsUserReview(t *testing.T) {
+func TestAutoByTasteerviceTransformerAutoClearsUserReview(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
 	projectID := ProjectID("proj-transformer")
-	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), nil, func() time.Time {
+	service := NewAutoByTasteervice(repo, NewBundledAutoByTasteCatalog(), nil, func() time.Time {
 		return time.Unix(1700000000, 0).UTC()
 	})
 
@@ -685,13 +685,13 @@ func TestSuperpowerServiceTransformerAutoClearsUserReview(t *testing.T) {
 		t.Fatalf("requirement = %q", state.Requirement)
 	}
 
-	for _, req := range []SuperpowerMilestoneRequest{
+	for _, req := range []AutoByTasteMilestoneRequest{
 		{Milestone: "context_explored"},
 		{Milestone: "visual_companion_decided"},
 		{Milestone: "clarifying_questions_complete"},
 		{Milestone: "approaches_proposed"},
 		{Milestone: "design_approved"},
-		{Milestone: "spec_written", SpecPath: "docs/superpowers/specs/2026-05-09-demo-design.md"},
+		{Milestone: "spec_written", SpecPath: "docs/AutoByTaste/specs/2026-05-09-demo-design.md"},
 		{Milestone: "spec_committed", SpecCommit: "abc1234"},
 		{Milestone: "spec_self_reviewed", Note: "self-review passed"},
 	} {
@@ -701,7 +701,7 @@ func TestSuperpowerServiceTransformerAutoClearsUserReview(t *testing.T) {
 		}
 	}
 
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if state.Blocked {
@@ -724,14 +724,14 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run TestSuperpowerServiceTransformerAutoClearsUserReview -count=1
+go test ./internal/gateway -run TestAutoByTasteerviceTransformerAutoClearsUserReview -count=1
 ```
 
 Expected: FAIL because gateway state lacks Transformer fields and `transformer` workflow start is unsupported.
 
 - [ ] **Step 3: Add gateway state fields**
 
-In `go/internal/gateway/types.go`, add fields to `SuperpowerProjectState` after `Skill`:
+In `go/internal/gateway/types.go`, add fields to `AutoByTasteProjectState` after `Skill`:
 
 ```go
 	Mode              string   `json:"mode,omitempty"`
@@ -743,10 +743,10 @@ In `go/internal/gateway/types.go`, add fields to `SuperpowerProjectState` after 
 
 - [ ] **Step 4: Add request mode fields**
 
-In `go/internal/gateway/superpower_service.go`, update `SuperpowerRunRequest`:
+In `go/internal/gateway/AutoByTaste_service.go`, update `AutoByTasteRunRequest`:
 
 ```go
-type SuperpowerRunRequest struct {
+type AutoByTasteRunRequest struct {
 	Skill string `json:"skill"`
 	Args  string `json:"args,omitempty"`
 	Mode  string `json:"mode,omitempty"`
@@ -778,7 +778,7 @@ After constructing `state`, add:
 		state.AutoClearSpecGate = true
 		state.WorkflowStage = "spec"
 		state.SelectedSkills = []string{
-			"using-superpowers",
+			"using-AutoByTaste",
 			"brainstorming",
 			"writing-plans",
 			"test-driven-development",
@@ -793,13 +793,13 @@ After constructing `state`, add:
 
 - [ ] **Step 6: Add gateway auto-clear logic**
 
-In `recomputeSuperpowerState`, before checking `user_review_approved`, add:
+In `recomputeAutoByTastetate`, before checking `user_review_approved`, add:
 
 ```go
 	if state.Mode == "transformer" && state.AutoClearSpecGate && state.Milestones["spec_written"] && state.Milestones["spec_committed"] && state.Milestones["spec_self_reviewed"] {
 		state.Milestones["user_review_approved"] = true
 		state.Milestones["writing_plans_ready"] = true
-		state.Status = SuperpowerStatusCleared
+		state.Status = AutoByTastetatusCleared
 		state.Blocked = false
 		state.NextRequired = "writing_plans_ready"
 		state.WorkflowStage = "planning"
@@ -809,7 +809,7 @@ In `recomputeSuperpowerState`, before checking `user_review_approved`, add:
 
 - [ ] **Step 7: Preserve selected skills in clone helpers if present**
 
-Search for `cloneSuperpowerState` in gateway files. If it copies maps only, add:
+Search for `cloneAutoByTastetate` in gateway files. If it copies maps only, add:
 
 ```go
 	if in.SelectedSkills != nil {
@@ -820,7 +820,7 @@ Search for `cloneSuperpowerState` in gateway files. If it copies maps only, add:
 Run:
 
 ```bash
-rg -n "func cloneSuperpowerState|SelectedSkills" /Users/dev/autobytaste/taste-code/go/internal/gateway
+rg -n "func cloneAutoByTastetate|SelectedSkills" /Users/dev/autobytaste/taste-code/go/internal/gateway
 ```
 
 Expected: clone function includes selected skills copy.
@@ -830,26 +830,26 @@ Expected: clone function includes selected skills copy.
 Search:
 
 ```bash
-rg -n "StartProjectWorkflow|SuperpowerRunRequest" /Users/dev/autobytaste/taste-code/go/internal/gateway/server.go
+rg -n "StartProjectWorkflow|AutoByTasteRunRequest" /Users/dev/autobytaste/taste-code/go/internal/gateway/server.go
 ```
 
 If the handler passes `req.Skill` and `req.Args`, no extra change is needed because `skill: transformer` now works. If it ignores `mode`, keep it that way for this first implementation.
 
 - [ ] **Step 9: Add HTTP start test for Transformer**
 
-Append to `go/internal/gateway/server_superpower_test.go`:
+Append to `go/internal/gateway/server_AutoByTaste_test.go`:
 
 ```go
-func TestServerSuperpowerStartTransformer(t *testing.T) {
-	server, credential, project := newSuperpowerServerFixture(t)
-	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"transformer","args":"build pairing recovery"}`))
+func TestServerAutoByTastetartTransformer(t *testing.T) {
+	server, credential, project := newAutoByTasteerverFixture(t)
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/AutoByTaste/start", bytes.NewBufferString(`{"skill":"transformer","args":"build pairing recovery"}`))
 	startReq.Header.Set("Authorization", "Bearer "+credential)
 	startRec := httptest.NewRecorder()
 	server.ServeHTTP(startRec, startReq)
 	if startRec.Code != http.StatusCreated {
 		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
 	}
-	var state SuperpowerProjectState
+	var state AutoByTasteProjectState
 	if err := json.Unmarshal(startRec.Body.Bytes(), &state); err != nil {
 		t.Fatalf("decode state: %v", err)
 	}
@@ -883,8 +883,8 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add go/internal/gateway/types.go go/internal/gateway/superpower_service.go go/internal/gateway/superpower_service_test.go go/internal/gateway/server_superpower_test.go
-git commit -m "feat: add transformer mode to project superpower state"
+git add go/internal/gateway/types.go go/internal/gateway/AutoByTaste_service.go go/internal/gateway/AutoByTaste_service_test.go go/internal/gateway/server_AutoByTaste_test.go
+git commit -m "feat: add transformer mode to project AutoByTaste state"
 ```
 
 ---
@@ -895,13 +895,13 @@ git commit -m "feat: add transformer mode to project superpower state"
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
 - Test: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
 
-- [ ] **Step 1: Add failing ProjectSuperpowerState parsing test**
+- [ ] **Step 1: Add failing ProjectAutoByTastetate parsing test**
 
 Append to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
 ```dart
-test('ProjectSuperpowerState parses transformer metadata', () {
-  final state = ProjectSuperpowerState.fromJson({
+test('ProjectAutoByTastetate parses transformer metadata', () {
+  final state = ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -925,13 +925,13 @@ test('ProjectSuperpowerState parses transformer metadata', () {
 });
 ```
 
-- [ ] **Step 2: Add failing RuntimeSuperpowerStatus parsing test**
+- [ ] **Step 2: Add failing RuntimeAutoByTastetatus parsing test**
 
 Append to the same file:
 
 ```dart
-test('RuntimeSuperpowerStatus parses transformer metadata', () {
-  final status = RuntimeSuperpowerStatus.fromJson({
+test('RuntimeAutoByTastetatus parses transformer metadata', () {
+  final status = RuntimeAutoByTastetatus.fromJson({
     'active': true,
     'skill': 'brainstorming',
     'mode': 'transformer',
@@ -964,9 +964,9 @@ flutter test test/runtime_models_test.dart --plain-name transformer
 
 Expected: FAIL because the new fields/getters do not exist.
 
-- [ ] **Step 4: Add ProjectSuperpowerState fields**
+- [ ] **Step 4: Add ProjectAutoByTastetate fields**
 
-In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, update `ProjectSuperpowerState` constructor with optional fields after `skill`:
+In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, update `ProjectAutoByTastetate` constructor with optional fields after `skill`:
 
 ```dart
     this.mode = '',
@@ -976,7 +976,7 @@ In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, update `Proj
     this.selectedSkills = const [],
 ```
 
-Update `ProjectSuperpowerState.inactive()` with:
+Update `ProjectAutoByTastetate.inactive()` with:
 
 ```dart
         mode = '',
@@ -1032,9 +1032,9 @@ and
       selectedSkills: selectedSkills ?? this.selectedSkills,
 ```
 
-- [ ] **Step 5: Add RuntimeSuperpowerStatus fields**
+- [ ] **Step 5: Add RuntimeAutoByTastetatus fields**
 
-In `RuntimeSuperpowerStatus`, update constructor with required fields after `skill`:
+In `RuntimeAutoByTastetatus`, update constructor with required fields after `skill`:
 
 ```dart
     required this.mode,
@@ -1073,7 +1073,7 @@ Add final fields:
 Update `label` getter:
 
 ```dart
-    final name = skill.trim().isEmpty ? 'Superpower' : skill.trim();
+    final name = skill.trim().isEmpty ? 'AutoByTaste' : skill.trim();
     if (mode == 'transformer') {
       return '$name · transformer · $stateLabel';
     }
@@ -1096,25 +1096,25 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart clients/flutter/tastecode_ui/test/runtime_models_test.dart
-git commit -m "feat: parse transformer superpower metadata in ui"
+git commit -m "feat: parse transformer AutoByTaste metadata in ui"
 ```
 
 ---
 
-### Task 7: Flutter Superpower panel rendering
+### Task 7: Flutter AutoByTaste panel rendering
 
 **Files:**
-- Modify: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
-- Test: `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`
+- Modify: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
+- Test: `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`
 
 - [ ] **Step 1: Add failing widget test**
 
-Append to `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`:
+Append to `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`:
 
 ```dart
-testWidgets('Superpower panel renders transformer mode and stage',
+testWidgets('AutoByTaste panel renders transformer mode and stage',
     (tester) async {
-  final state = ProjectSuperpowerState.fromJson({
+  final state = ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -1138,7 +1138,7 @@ testWidgets('Superpower panel renders transformer mode and stage',
 
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
-      body: SuperpowerPanel(
+      body: AutoByTastePanel(
         state: state,
         connected: true,
         busy: false,
@@ -1163,14 +1163,14 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/superpower_panel_test.dart --plain-name transformer
+flutter test test/AutoByTaste_panel_test.dart --plain-name transformer
 ```
 
 Expected: FAIL because the panel does not render Transformer fields.
 
 - [ ] **Step 3: Render Transformer metadata in status card**
 
-In `SuperpowerPanel._statusCard()`, after the skill `Text`, add:
+In `AutoByTastePanel._statusCard()`, after the skill `Text`, add:
 
 ```dart
           if (state.isTransformer) ...[
@@ -1227,13 +1227,13 @@ to:
 
 This prevents the UI from encouraging manual approval in Transformer mode.
 
-- [ ] **Step 6: Run Superpower panel tests**
+- [ ] **Step 6: Run AutoByTaste panel tests**
 
 Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/superpower_panel_test.dart
+flutter test test/AutoByTaste_panel_test.dart
 ```
 
 Expected: PASS.
@@ -1242,8 +1242,8 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart clients/flutter/tastecode_ui/test/superpower_panel_test.dart
-git commit -m "feat: show transformer mode in superpower panel"
+git add clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart
+git commit -m "feat: show transformer mode in AutoByTaste panel"
 ```
 
 ---
@@ -1270,7 +1270,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart test/superpower_panel_test.dart test/superpower_state_lifecycle_test.dart test/right_panel_tabs_test.dart
+flutter test test/runtime_models_test.dart test/AutoByTaste_panel_test.dart test/AutoByTaste_state_lifecycle_test.dart test/right_panel_tabs_test.dart
 ```
 
 Expected: PASS.
@@ -1280,13 +1280,13 @@ Expected: PASS.
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower
-printf '{"action":"transformer","args":"build pairing recovery"}' | python3 tools/superpower.py | python3 -m json.tool >/tmp/superpower-transformer.json
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste
+printf '{"action":"transformer","args":"build pairing recovery"}' | python3 tools/AutoByTaste.py | python3 -m json.tool >/tmp/AutoByTaste-transformer.json
 python3 - <<'PY'
 import json
-p=json.load(open('/tmp/superpower-transformer.json'))
+p=json.load(open('/tmp/AutoByTaste-transformer.json'))
 assert p['ok'] is True
-assert p['workflow']['type'] == 'superpower_transformer'
+assert p['workflow']['type'] == 'AutoByTaste_transformer'
 assert p['workflow']['mode'] == 'transformer'
 assert p['workflow']['policy']['use_gsd'] is False
 print('plugin smoke ok')
@@ -1302,7 +1302,7 @@ Run:
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git diff --stat
-git diff -- go/internal/runtime/superpower_state.go go/internal/session/session.go go/plugins/superpower/tools/superpower.py go/internal/commands/slash_commands.go go/internal/gateway/types.go go/internal/gateway/superpower_service.go clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart
+git diff -- go/internal/runtime/AutoByTaste_state.go go/internal/session/session.go go/plugins/AutoByTaste/tools/AutoByTaste.py go/internal/commands/slash_commands.go go/internal/gateway/types.go go/internal/gateway/AutoByTaste_service.go clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart
 ```
 
 Expected: Diff only implements Transformer mode, does not add GSD calls, and does not alter normal brainstorming approval behavior.
@@ -1314,7 +1314,7 @@ If Task 8 required fixes, commit them:
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add <fixed-files>
-git commit -m "fix: stabilize transformer superpower mode"
+git commit -m "fix: stabilize transformer AutoByTaste mode"
 ```
 
 If no fixes were needed, do not create an empty commit.
@@ -1323,8 +1323,8 @@ If no fixes were needed, do not create an empty commit.
 
 ## Self-review against spec
 
-- Spec requires Superpower-native mode, no GSD: covered by plugin policy, slash command, and verification diff check.
-- Spec requires `/superpower transformer`, `/superpower transform`, `/superpower auto`: covered by command parser tests and plugin actions.
+- Spec requires AutoByTaste-native mode, no GSD: covered by plugin policy, slash command, and verification diff check.
+- Spec requires `/AutoByTaste transformer`, `/AutoByTaste transform`, `/AutoByTaste auto`: covered by command parser tests and plugin actions.
 - Spec requires auto-clear only after spec written/committed/self-reviewed: covered by runtime and gateway auto-clear tests.
 - Spec requires normal brainstorming unchanged: covered by normal brainstorming regression test.
 - Spec requires UI displays mode/stage: covered by Flutter model and panel tests.

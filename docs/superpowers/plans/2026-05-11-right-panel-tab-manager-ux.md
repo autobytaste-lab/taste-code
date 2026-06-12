@@ -1,10 +1,10 @@
 # Right Panel Tab Manager UX Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Improve the right-panel tab UX so users can easily manage many tabs at once: quickly open, close, restore, find, and switch tabs without losing context or fighting horizontal overflow.
 
-**Problem:** The current right panel already supports multiple tab types (`Todos`, `Review`, `Settings`, `GSD`, `Superpower`, plugin tabs, markdown artifacts, browser previews), but the header is a simple horizontal strip plus a small restore menu. When many tabs are open, close buttons become crowded, selected tabs can be hard to find, and opening/closing multiple tabs requires repeated precise clicks.
+**Problem:** The current right panel already supports multiple tab types (`Todos`, `Review`, `Settings`, `GSD`, `AutoByTaste`, plugin tabs, markdown artifacts, browser previews), but the header is a simple horizontal strip plus a small restore menu. When many tabs are open, close buttons become crowded, selected tabs can be hard to find, and opening/closing multiple tabs requires repeated precise clicks.
 
 **Architecture:** Keep the existing `RightSidebarTabDescriptor<T>` model as the source of truth, but add a reusable tab manager popover/drawer to the shared right-sidebar primitives. The tab strip stays compact for everyday switching, while the manager provides bulk actions, grouped tab lists, search/filter, clear close affordances, restore closed restorable tabs, and shortcuts for panel open/collapse. Desktop uses a popover anchored in the right-panel header; mobile/iOS uses a bottom-sheet tab manager pattern that reuses the same descriptor data.
 
@@ -170,7 +170,7 @@
 
 - [ ] Add central methods in `_TasteCodeHomeState`:
   - `_setRightPanelMode(ReviewPanelMode mode)` or harden existing selection paths.
-  - `_closeRightPanelMode(ReviewPanelMode mode)` for `Todos`, `Review`, `Settings`, `GSD`, `Superpower`.
+  - `_closeRightPanelMode(ReviewPanelMode mode)` for `Todos`, `Review`, `Settings`, `GSD`, `AutoByTaste`.
   - `_restoreRightPanelMode(ReviewPanelMode mode)`.
   - `_closeMarkdownTab(String reviewPath)`.
   - `_closeBrowserTab(String id)`.
@@ -194,7 +194,7 @@
 
 - [ ] Replace current `RightPanelCommandType.closeTab` failure with real behavior.
 - [ ] Support payload forms:
-  - `capabilityId: todos|review|settings|gsd|superpower|plugin|markdown|browser`
+  - `capabilityId: todos|review|settings|gsd|AutoByTaste|plugin|markdown|browser`
   - `tabId` for plugin/markdown/browser tabs.
 - [ ] Return `RightPanelCommandResult.ok(...)` when the tab was closed and include selected fallback capability.
 - [ ] Return a clear failed result for unknown ids or non-open dynamic tabs.

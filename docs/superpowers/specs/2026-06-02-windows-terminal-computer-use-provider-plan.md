@@ -1,6 +1,6 @@
 # Windows Terminal Computer-Use Provider Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a first-version Windows terminal computer-use provider that detects Windows-MCP availability, exposes safe `windows_terminal.*` tools, gates dangerous actions, and surfaces provider status in the desktop UI.
 
@@ -1561,7 +1561,7 @@ If the card is implemented in a more specific extracted component file, include 
 ## Task 9: End-to-end regression tests and documentation update
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-06-02-windows-terminal-computer-use-provider-design.md` if implementation notes are needed.
+- Modify: `docs/AutoByTaste/specs/2026-06-02-windows-terminal-computer-use-provider-design.md` if implementation notes are needed.
 - Modify/add tests touched by earlier tasks.
 
 - [ ] **Step 1: Run Go runtime tests**
@@ -1606,7 +1606,7 @@ Expected: PASS.
 
 - [ ] **Step 5: Add implementation note to spec if behavior differs**
 
-If the final implementation defers any item that the design implied was v1, append this section to `docs/superpowers/specs/2026-06-02-windows-terminal-computer-use-provider-design.md`:
+If the final implementation defers any item that the design implied was v1, append this section to `docs/AutoByTaste/specs/2026-06-02-windows-terminal-computer-use-provider-design.md`:
 
 ```markdown
 ## Implementation note
@@ -1621,7 +1621,7 @@ If no behavior differs, do not edit the spec.
 If files changed:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add docs/superpowers/specs/2026-06-02-windows-terminal-computer-use-provider-design.md
+git -C /Users/dev/autobytaste/taste-code add docs/AutoByTaste/specs/2026-06-02-windows-terminal-computer-use-provider-design.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: note windows terminal provider implementation scope"
 ```
 

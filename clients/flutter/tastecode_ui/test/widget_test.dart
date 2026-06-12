@@ -32,11 +32,11 @@ Future<void> switchToGsdMode(WidgetTester tester) async {
   await selectWorkflowMode(tester, 'GSD');
 }
 
-Future<void> switchToSuperpowerMode(WidgetTester tester) async {
-  if (find.text('Superpower workflow').evaluate().isNotEmpty) {
+Future<void> switchToAutoByTasteMode(WidgetTester tester) async {
+  if (find.text('AutoByTaste workflow').evaluate().isNotEmpty) {
     return;
   }
-  await selectWorkflowMode(tester, 'Superpower');
+  await selectWorkflowMode(tester, 'AutoByTaste');
 }
 
 Future<void> pumpDesktopTasteCodeApp(
@@ -316,91 +316,91 @@ void main() {
     expect(source, contains('responsibilities[draft.role] = values'));
   });
 
-  test('superpower mode injects brainstorming only for armed first input', () {
+  test('AutoByTaste mode injects brainstorming only for armed first input', () {
     expect(
-      superpowerModePromptForInput(
+      AutoByTasteModePromptForInput(
         'fix login flow',
         injectBrainstorming: true,
       ),
-      '/superpower run brainstorming "fix login flow"',
+      '/AutoByTaste run brainstorming "fix login flow"',
     );
     expect(
-      superpowerModePromptForInput(
+      AutoByTasteModePromptForInput(
         'quote "this" path \\tmp',
         injectBrainstorming: true,
       ),
-      '/superpower run brainstorming "quote \\"this\\" path \\\\tmp"',
+      '/AutoByTaste run brainstorming "quote \\"this\\" path \\\\tmp"',
     );
     expect(
-      superpowerModeDisplayText(
+      AutoByTasteModeDisplayText(
         'fix login flow',
         injectedBrainstorming: true,
       ),
-      'superpower: "fix login flow"',
+      'AutoByTaste: "fix login flow"',
     );
     expect(
-      superpowerModePromptForInput(
+      AutoByTasteModePromptForInput(
         'continue with edge cases',
         injectBrainstorming: false,
       ),
       'continue with edge cases',
     );
     expect(
-      superpowerModeDisplayText(
+      AutoByTasteModeDisplayText(
         'continue with edge cases',
         injectedBrainstorming: false,
       ),
       'continue with edge cases',
     );
     expect(
-      superpowerModePromptForInput(
-        '/superpower bootstrap',
+      AutoByTasteModePromptForInput(
+        '/AutoByTaste bootstrap',
         injectBrainstorming: true,
       ),
-      '/superpower bootstrap',
+      '/AutoByTaste bootstrap',
     );
     expect(
-      superpowerModePromptForInput(
-        '/superpowers status',
+      AutoByTasteModePromptForInput(
+        '/AutoByTaste status',
         injectBrainstorming: true,
       ),
-      '/superpowers status',
+      '/AutoByTaste status',
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: false,
-        projectSuperpowerActive: false,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: false,
+        projectAutoByTasteActive: false,
         input: 'fix login flow',
         hasAttachments: false,
       ),
       isTrue,
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: true,
-        projectSuperpowerActive: false,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: true,
+        projectAutoByTasteActive: false,
         input: 'continue with edge cases',
         hasAttachments: false,
       ),
       isFalse,
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: false,
-        projectSuperpowerActive: true,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: false,
+        projectAutoByTasteActive: true,
         input: 'continue current workflow',
         hasAttachments: false,
       ),
       isFalse,
     );
     expect(
-      shouldInjectSuperpowerBrainstormingPrompt(
-        superpowerMode: true,
-        chatSuperpowerBootstrapped: false,
-        projectSuperpowerActive: false,
+      shouldInjectAutoByTasteBrainstormingPrompt(
+        AutoByTasteMode: true,
+        chatAutoByTasteBootstrapped: false,
+        projectAutoByTasteActive: false,
         input: '',
         hasAttachments: true,
       ),
@@ -414,7 +414,7 @@ void main() {
         'create a Figma MCP integration',
         injectBuilder: true,
       ),
-      '/superpower run tastecode-plugin-mcp-builder "create a Figma MCP integration"',
+      '/AutoByTaste run tastecode-plugin-mcp-builder "create a Figma MCP integration"',
     );
     expect(
       pluginMcpModeDisplayText(
@@ -433,10 +433,10 @@ void main() {
     );
     expect(
       pluginMcpModePromptForInput(
-        '/superpowers status',
+        '/AutoByTaste status',
         injectBuilder: true,
       ),
-      '/superpowers status',
+      '/AutoByTaste status',
     );
   });
 
@@ -478,7 +478,7 @@ void main() {
   });
 
   testWidgets(
-      'superpower mode opens right sidebar tab and keeps default new-chat composer',
+      'AutoByTaste mode opens right sidebar tab and keeps default new-chat composer',
       (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1.0;
@@ -491,17 +491,17 @@ void main() {
     await pumpUiTick(tester);
     await openFreshNewChat(tester);
 
-    await switchToSuperpowerMode(tester);
+    await switchToAutoByTasteMode(tester);
 
     expect(find.byKey(const ValueKey('right-panel-tab-todos')), findsOneWidget);
     expect(
         find.byKey(const ValueKey('right-panel-tab-review')), findsOneWidget);
-    expect(find.text('Superpower'), findsWidgets);
-    expect(find.text('Superpower workflow'), findsOneWidget);
+    expect(find.text('AutoByTaste'), findsWidgets);
+    expect(find.text('AutoByTaste workflow'), findsOneWidget);
     expect(find.text('Requirement'), findsOneWidget);
 
-    expect(find.text('Superpower Mode'), findsNothing);
-    expect(find.textContaining('Run Superpowers workflows'), findsNothing);
+    expect(find.text('AutoByTaste Mode'), findsNothing);
+    expect(find.textContaining('Run AutoByTaste workflows'), findsNothing);
     expect(find.text('Start brainstorming'), findsOneWidget);
     expect(find.byType(TextField), findsWidgets);
   });
@@ -523,7 +523,7 @@ void main() {
     expect(find.text('Plugin MCP'), findsWidgets);
     expect(find.text('skill:'), findsOneWidget);
     expect(find.text('Describe the plugin or MCP integration'), findsOneWidget);
-    expect(find.text('Superpower workflow'), findsOneWidget);
+    expect(find.text('AutoByTaste workflow'), findsOneWidget);
   });
 
   test('settings source defines user-friendly IA categories', () {
@@ -2314,7 +2314,7 @@ void main() {
   });
 
   testWidgets(
-      'mobile superpower mode keeps composer default and uses review drawer tab',
+      'mobile AutoByTaste mode keeps composer default and uses review drawer tab',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -2327,16 +2327,16 @@ void main() {
     await pumpUiTick(tester);
     await openFreshNewChat(tester);
 
-    await switchToSuperpowerMode(tester);
+    await switchToAutoByTasteMode(tester);
 
-    expect(find.text('Superpower Mode'), findsNothing);
-    expect(find.textContaining('Run Superpowers workflows'), findsNothing);
+    expect(find.text('AutoByTaste Mode'), findsNothing);
+    expect(find.textContaining('Run AutoByTaste workflows'), findsNothing);
     expect(find.byType(TextField), findsWidgets);
 
     await tester.tap(find.byTooltip('Open review panel').first);
     await pumpUiTick(tester);
 
-    expect(find.text('Superpower workflow'), findsOneWidget);
+    expect(find.text('AutoByTaste workflow'), findsOneWidget);
     expect(find.text('Requirement'), findsOneWidget);
     expect(find.text('Start brainstorming'), findsOneWidget);
   });

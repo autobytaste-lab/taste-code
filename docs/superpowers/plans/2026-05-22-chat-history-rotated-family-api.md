@@ -1,6 +1,6 @@
 # Chat History Rotated Family API Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make `/api/chat-history` return one stable row per logical chat family and make archive-by-canonical or archive-by-rotated ID hide the whole family.
 
@@ -588,7 +588,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "fix: archive jsonl rotated s
 ### Task 4: Run integration guards and document verification
 
 **Files:**
-- Modify: `docs/superpowers/plans/2026-05-22-chat-history-rotated-family-api.md`
+- Modify: `docs/AutoByTaste/plans/2026-05-22-chat-history-rotated-family-api.md`
 
 - [ ] **Step 1: Run focused backend package tests**
 
@@ -614,7 +614,7 @@ Expected: PASS. These tests confirm the Flutter sidebar still defensively canoni
 
 - [ ] **Step 3: Append verification results to this plan**
 
-After the task list in `/Users/dev/autobytaste/taste-code/docs/superpowers/plans/2026-05-22-chat-history-rotated-family-api.md`, append this section with the actual command results:
+After the task list in `/Users/dev/autobytaste/taste-code/docs/AutoByTaste/plans/2026-05-22-chat-history-rotated-family-api.md`, append this section with the actual command results:
 
 ```markdown
 ---
@@ -630,7 +630,7 @@ If a command fails, record the failing command and failure summary instead of ma
 - [ ] **Step 4: Commit verification notes**
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/docs/superpowers/plans/2026-05-22-chat-history-rotated-family-api.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/docs/AutoByTaste/plans/2026-05-22-chat-history-rotated-family-api.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: record chat history rotated family verification"
 ```
 

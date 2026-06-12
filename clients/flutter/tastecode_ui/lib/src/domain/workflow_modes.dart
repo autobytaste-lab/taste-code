@@ -7,7 +7,7 @@ enum TasteCodeUIMode {
   design,
   defaultMode,
   gsd,
-  superpower,
+  AutoByTaste,
   featureManager,
   pluginMcp,
   mcpConnect,
@@ -85,7 +85,7 @@ String tasteCodeUIModeLabel(TasteCodeUIMode mode) {
       return 'Plan';
     case TasteCodeUIMode.design:
       return 'Design';
-    case TasteCodeUIMode.superpower:
+    case TasteCodeUIMode.AutoByTaste:
       return 'AutoByTaste';
     case TasteCodeUIMode.featureManager:
       return 'Feature Manager';
@@ -110,7 +110,7 @@ IconData tasteCodeUIModeIcon(TasteCodeUIMode mode) {
       return Icons.manage_search_outlined;
     case TasteCodeUIMode.design:
       return Icons.design_services_outlined;
-    case TasteCodeUIMode.superpower:
+    case TasteCodeUIMode.AutoByTaste:
       return Icons.bolt_outlined;
     case TasteCodeUIMode.featureManager:
       return Icons.featured_play_list_outlined;
@@ -134,8 +134,8 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
     case TasteCodeUIMode.defaultMode:
       return TasteCodeUIMode.gsd;
     case TasteCodeUIMode.gsd:
-      return TasteCodeUIMode.superpower;
-    case TasteCodeUIMode.superpower:
+      return TasteCodeUIMode.AutoByTaste;
+    case TasteCodeUIMode.AutoByTaste:
       return TasteCodeUIMode.featureManager;
     case TasteCodeUIMode.featureManager:
       return TasteCodeUIMode.pluginMcp;
@@ -149,81 +149,81 @@ TasteCodeUIMode toggledTasteCodeUIMode(TasteCodeUIMode mode) {
 const String pluginMcpBuilderSkillName = 'tastecode-plugin-mcp-builder';
 const String featureManagerSkillName = 'tastecode-feature-manager';
 
-String superpowerBootstrapPrompt([String context = '']) {
+String AutoByTasteBootstrapPrompt([String context = '']) {
   final trimmed = context.trim();
   if (trimmed.isEmpty) {
-    return '/superpower bootstrap';
+    return '/AutoByTaste bootstrap';
   }
-  return '/superpower bootstrap "${gsdEscapeQuotedArgument(trimmed)}"';
+  return '/AutoByTaste bootstrap "${gsdEscapeQuotedArgument(trimmed)}"';
 }
 
-String superpowerRunPrompt(String skill, [String context = '']) {
+String AutoByTasteRunPrompt(String skill, [String context = '']) {
   final normalizedSkill =
-      skill.trim().isEmpty ? 'using-superpowers' : skill.trim();
+      skill.trim().isEmpty ? 'using-AutoByTaste' : skill.trim();
   final trimmed = context.trim();
   if (trimmed.isEmpty) {
-    return '/superpower run $normalizedSkill';
+    return '/AutoByTaste run $normalizedSkill';
   }
-  return '/superpower run $normalizedSkill "${gsdEscapeQuotedArgument(trimmed)}"';
+  return '/AutoByTaste run $normalizedSkill "${gsdEscapeQuotedArgument(trimmed)}"';
 }
 
 String pluginMcpBuilderPrompt([String context = '']) {
-  return superpowerRunPrompt(pluginMcpBuilderSkillName, context);
+  return AutoByTasteRunPrompt(pluginMcpBuilderSkillName, context);
 }
 
 String featureManagerPrompt([String context = '']) {
-  return superpowerRunPrompt(featureManagerSkillName, context);
+  return AutoByTasteRunPrompt(featureManagerSkillName, context);
 }
 
-bool isSuperpowerSlashPrompt(String input) {
+bool isAutoByTastelashPrompt(String input) {
   final trimmed = input.trim().toLowerCase();
-  return trimmed == '/superpower' ||
-      trimmed.startsWith('/superpower ') ||
-      trimmed == '/superpowers' ||
-      trimmed.startsWith('/superpowers ');
+  return trimmed == '/AutoByTaste' ||
+      trimmed.startsWith('/AutoByTaste ') ||
+      trimmed == '/AutoByTaste' ||
+      trimmed.startsWith('/AutoByTaste ');
 }
 
-bool shouldInjectSuperpowerBrainstormingPrompt({
-  required bool superpowerMode,
-  required bool chatSuperpowerBootstrapped,
-  required bool projectSuperpowerActive,
+bool shouldInjectAutoByTasteBrainstormingPrompt({
+  required bool AutoByTasteMode,
+  required bool chatAutoByTasteBootstrapped,
+  required bool projectAutoByTasteActive,
   required String input,
   required bool hasAttachments,
 }) {
   final trimmed = input.trim();
-  return superpowerMode &&
-      !chatSuperpowerBootstrapped &&
-      !projectSuperpowerActive &&
-      !isSuperpowerSlashPrompt(trimmed) &&
+  return AutoByTasteMode &&
+      !chatAutoByTasteBootstrapped &&
+      !projectAutoByTasteActive &&
+      !isAutoByTastelashPrompt(trimmed) &&
       (trimmed.isNotEmpty || hasAttachments);
 }
 
-String superpowerModePromptForInput(
+String AutoByTasteModePromptForInput(
   String input, {
   required bool injectBrainstorming,
 }) {
   final trimmed = input.trim();
-  if (isSuperpowerSlashPrompt(trimmed)) {
+  if (isAutoByTastelashPrompt(trimmed)) {
     return trimmed;
   }
   if (injectBrainstorming) {
-    return superpowerRunPrompt('brainstorming', trimmed);
+    return AutoByTasteRunPrompt('brainstorming', trimmed);
   }
   return trimmed;
 }
 
-String superpowerModeDisplayText(
+String AutoByTasteModeDisplayText(
   String input, {
   required bool injectedBrainstorming,
 }) {
   final trimmed = input.trim();
-  if (trimmed.isEmpty || isSuperpowerSlashPrompt(trimmed)) {
+  if (trimmed.isEmpty || isAutoByTastelashPrompt(trimmed)) {
     return trimmed;
   }
   if (!injectedBrainstorming) {
     return trimmed;
   }
-  return 'superpower: "$trimmed"';
+  return 'AutoByTaste: "$trimmed"';
 }
 
 bool shouldInjectPluginMcpBuilderPrompt({
@@ -233,7 +233,7 @@ bool shouldInjectPluginMcpBuilderPrompt({
 }) {
   final trimmed = input.trim();
   return pluginMcpMode &&
-      !isSuperpowerSlashPrompt(trimmed) &&
+      !isAutoByTastelashPrompt(trimmed) &&
       (trimmed.isNotEmpty || hasAttachments);
 }
 
@@ -242,7 +242,7 @@ String pluginMcpModePromptForInput(
   required bool injectBuilder,
 }) {
   final trimmed = input.trim();
-  if (isSuperpowerSlashPrompt(trimmed)) {
+  if (isAutoByTastelashPrompt(trimmed)) {
     return trimmed;
   }
   if (injectBuilder) {
@@ -256,7 +256,7 @@ String pluginMcpModeDisplayText(
   required bool injectedBuilder,
 }) {
   final trimmed = input.trim();
-  if (trimmed.isEmpty || isSuperpowerSlashPrompt(trimmed)) {
+  if (trimmed.isEmpty || isAutoByTastelashPrompt(trimmed)) {
     return trimmed;
   }
   if (!injectedBuilder) {
@@ -272,7 +272,7 @@ bool shouldInjectFeatureManagerPrompt({
 }) {
   final trimmed = input.trim();
   return featureManagerMode &&
-      !isSuperpowerSlashPrompt(trimmed) &&
+      !isAutoByTastelashPrompt(trimmed) &&
       (trimmed.isNotEmpty || hasAttachments);
 }
 
@@ -281,7 +281,7 @@ String featureManagerModePromptForInput(
   required bool injectFeatureManager,
 }) {
   final trimmed = input.trim();
-  if (isSuperpowerSlashPrompt(trimmed)) {
+  if (isAutoByTastelashPrompt(trimmed)) {
     return trimmed;
   }
   if (injectFeatureManager) {
@@ -295,7 +295,7 @@ String featureManagerModeDisplayText(
   required bool injectedFeatureManager,
 }) {
   final trimmed = input.trim();
-  if (trimmed.isEmpty || isSuperpowerSlashPrompt(trimmed)) {
+  if (trimmed.isEmpty || isAutoByTastelashPrompt(trimmed)) {
     return trimmed;
   }
   if (!injectedFeatureManager) {
@@ -338,37 +338,37 @@ String mcpConnectModeDisplayText(String input) {
   return 'mcp connect: "${gsdEscapeQuotedArgument(trimmed)}"';
 }
 
-String superpowerWorkflowPrompt(String action) {
+String AutoByTasteWorkflowPrompt(String action) {
   switch (action) {
     case 'brainstorm':
-      return superpowerRunPrompt(
+      return AutoByTasteRunPrompt(
         'brainstorming',
         'Refine this idea into an approved design before implementation.',
       );
     case 'plan':
-      return superpowerRunPrompt(
+      return AutoByTasteRunPrompt(
         'writing-plans',
         'Create a detailed implementation plan for the current approved design or requirements.',
       );
     case 'tdd':
-      return superpowerRunPrompt(
+      return AutoByTasteRunPrompt(
         'test-driven-development',
         'Implement the next feature or bugfix with a red-green-refactor cycle.',
       );
     case 'debug':
-      return superpowerRunPrompt(
+      return AutoByTasteRunPrompt(
         'systematic-debugging',
         'Investigate the issue from symptoms and find the root cause before proposing fixes.',
       );
     case 'review':
-      return superpowerRunPrompt(
+      return AutoByTasteRunPrompt(
         'requesting-code-review',
         'Review the current implementation against requirements and changed files.',
       );
     case 'finish':
-      return superpowerRunPrompt('finishing-a-development-branch');
+      return AutoByTasteRunPrompt('finishing-a-development-branch');
     default:
-      return superpowerBootstrapPrompt();
+      return AutoByTasteBootstrapPrompt();
   }
 }
 

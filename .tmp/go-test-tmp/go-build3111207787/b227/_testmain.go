@@ -234,13 +234,13 @@ var tests = []testing.InternalTest{
 
 	{"TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics", _test.TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics},
 
-	{"TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics", _test.TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics},
+	{"TestConversationRuntimeDoesNotRecordAutoByTasteGateDiagnostics", _test.TestConversationRuntimeDoesNotRecordAutoByTasteGateDiagnostics},
 
 	{"TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult", _test.TestConversationRuntimeDiagnosticsFailureDoesNotChangeToolResult},
 
 	{"TestExecuteToolInvalidatesPromptContextAfterMutatingTool", _test.TestExecuteToolInvalidatesPromptContextAfterMutatingTool},
 
-	{"TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess", _test.TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess},
+	{"TestExecuteToolAllowsAutoByTasteImplementationToolInDangerFullAccess", _test.TestExecuteToolAllowsAutoByTasteImplementationToolInDangerFullAccess},
 
 	{"TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool", _test.TestExecuteToolDoesNotInvalidatePromptContextAfterReadOnlyTool},
 
@@ -278,11 +278,11 @@ var tests = []testing.InternalTest{
 
 	{"TestSendStreamMessageProviderNoContentRecoveryContinuesSameAttempt", _test.TestSendStreamMessageProviderNoContentRecoveryContinuesSameAttempt},
 
-	{"TestSuperpowerAssistantPreflightBlocksImplementation", _test.TestSuperpowerAssistantPreflightBlocksImplementation},
+	{"TestAutoByTasteAssistantPreflightBlocksImplementation", _test.TestAutoByTasteAssistantPreflightBlocksImplementation},
 
-	{"TestRuntimeInfersSuperpowerSpecFromToolResult", _test.TestRuntimeInfersSuperpowerSpecFromToolResult},
+	{"TestRuntimeInfersAutoByTastepecFromToolResult", _test.TestRuntimeInfersAutoByTastepecFromToolResult},
 
-	{"TestRuntimeInfersSuperpowerApprovalFromUserTurn", _test.TestRuntimeInfersSuperpowerApprovalFromUserTurn},
+	{"TestRuntimeInfersAutoByTasteApprovalFromUserTurn", _test.TestRuntimeInfersAutoByTasteApprovalFromUserTurn},
 
 	{"TestCronRegistryStartStopLifecycleIsIdempotent", _test.TestCronRegistryStartStopLifecycleIsIdempotent},
 
@@ -800,29 +800,29 @@ var tests = []testing.InternalTest{
 
 	{"TestRuntimeStorageStatusReportsDisabledFallback", _test.TestRuntimeStorageStatusReportsDisabledFallback},
 
-	{"TestSuperpowerStateDefaultStatus", _test.TestSuperpowerStateDefaultStatus},
+	{"TestAutoByTastetateDefaultStatus", _test.TestAutoByTastetateDefaultStatus},
 
 	{"TestActivateBundledBrainstormingGate", _test.TestActivateBundledBrainstormingGate},
 
-	{"TestSuperpowerMilestonesClearBrainstormingGate", _test.TestSuperpowerMilestonesClearBrainstormingGate},
+	{"TestAutoByTasteMilestonesClearBrainstormingGate", _test.TestAutoByTasteMilestonesClearBrainstormingGate},
 
-	{"TestSuperpowerBlocksImplementationIntent", _test.TestSuperpowerBlocksImplementationIntent},
+	{"TestAutoByTasteBlocksImplementationIntent", _test.TestAutoByTasteBlocksImplementationIntent},
 
-	{"TestSuperpowerStateSessionRoundTrip", _test.TestSuperpowerStateSessionRoundTrip},
+	{"TestAutoByTastetateSessionRoundTrip", _test.TestAutoByTastetateSessionRoundTrip},
 
-	{"TestSuperpowerInfersSpecWrite", _test.TestSuperpowerInfersSpecWrite},
+	{"TestAutoByTasteInfersSpecWrite", _test.TestAutoByTasteInfersSpecWrite},
 
-	{"TestSuperpowerInfersUserApprovalAfterSpecCommit", _test.TestSuperpowerInfersUserApprovalAfterSpecCommit},
+	{"TestAutoByTasteInfersUserApprovalAfterSpecCommit", _test.TestAutoByTasteInfersUserApprovalAfterSpecCommit},
 
-	{"TestSuperpowerInfersSpecCommitAndSelfReview", _test.TestSuperpowerInfersSpecCommitAndSelfReview},
+	{"TestAutoByTasteInfersSpecCommitAndSelfReview", _test.TestAutoByTasteInfersSpecCommitAndSelfReview},
 
-	{"TestNewTransformerSuperpowerState", _test.TestNewTransformerSuperpowerState},
+	{"TestNewTransformerAutoByTastetate", _test.TestNewTransformerAutoByTastetate},
 
 	{"TestTransformerAutoClearsAfterSpecCommitAndSelfReview", _test.TestTransformerAutoClearsAfterSpecCommitAndSelfReview},
 
 	{"TestNormalBrainstormingStillWaitsForUserReview", _test.TestNormalBrainstormingStillWaitsForUserReview},
 
-	{"TestTransformerSuperpowerStateSessionRoundTrip", _test.TestTransformerSuperpowerStateSessionRoundTrip},
+	{"TestTransformerAutoByTastetateSessionRoundTrip", _test.TestTransformerAutoByTastetateSessionRoundTrip},
 
 	{"TestTaskScopeString", _test.TestTaskScopeString},
 
@@ -1190,11 +1190,11 @@ var tests = []testing.InternalTest{
 
 	{"TestRailwayMCPConfigAction", _test.TestRailwayMCPConfigAction},
 
-	{"TestSuperpowerGateBlocksImplementationTool", _test.TestSuperpowerGateBlocksImplementationTool},
+	{"TestAutoByTasteGateBlocksImplementationTool", _test.TestAutoByTasteGateBlocksImplementationTool},
 
-	{"TestSuperpowerGateAllowsImplementationToolInDangerFullAccess", _test.TestSuperpowerGateAllowsImplementationToolInDangerFullAccess},
+	{"TestAutoByTasteGateAllowsImplementationToolInDangerFullAccess", _test.TestAutoByTasteGateAllowsImplementationToolInDangerFullAccess},
 
-	{"TestSuperpowerGateAllowsSpecWrite", _test.TestSuperpowerGateAllowsSpecWrite},
+	{"TestAutoByTasteGateAllowsSpecWrite", _test.TestAutoByTasteGateAllowsSpecWrite},
 
 	{"TestGlobalToolRegistryBuiltinNames", _test.TestGlobalToolRegistryBuiltinNames},
 

@@ -54,7 +54,7 @@ Live source scan excluding generated/local/planning paths found no obvious activ
 - String/template/test fixtures or scanner logic, for example `go/internal/runtime/codebase_explore_tool.go` matching TODO/FIXME risk signals and `go/internal/tastecodeapp/gsd_live.go` requiring TODO/FIXME evidence in this map.
 - `go/internal/commands/slash_commands.go` contains a `CLAUDE.md` template string with TODO placeholders for generated project guidance.
 - `go/internal/session/todo_store.go` contains the word `TODO` as part of the `TASTECODE_TODO_STORE` environment variable, not a code TODO.
-- Superpower/GSD asset docs contain TODO examples and verifier prompts.
+- AutoByTaste/GSD asset docs contain TODO examples and verifier prompts.
 
 Keep scanning focused changed files for real TODO/FIXME/HACK/XXX markers before phase completion.
 

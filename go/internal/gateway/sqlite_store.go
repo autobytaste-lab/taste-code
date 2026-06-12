@@ -49,7 +49,7 @@ func (r *SQLiteRepository) applySchema() error {
 		`CREATE TABLE IF NOT EXISTS gateway_workers (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, state TEXT NOT NULL, pid INTEGER NOT NULL DEFAULT 0, resource_note TEXT NOT NULL DEFAULT '', started_at TEXT NOT NULL, last_used_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS gateway_sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, tastecode_session TEXT NOT NULL, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS gateway_audit (id TEXT PRIMARY KEY, type TEXT NOT NULL, actor_id TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '', project_id TEXT NOT NULL DEFAULT '', session_id TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, result TEXT NOT NULL, request_id TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS gateway_superpower_states (project_id TEXT PRIMARY KEY, active INTEGER NOT NULL, skill TEXT NOT NULL, status TEXT NOT NULL, blocked INTEGER NOT NULL, next_required TEXT NOT NULL DEFAULT '', milestones TEXT NOT NULL DEFAULT '{}', available_actions TEXT NOT NULL DEFAULT '[]', spec_path TEXT NOT NULL DEFAULT '', spec_commit TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS gateway_AutoByTaste_states (project_id TEXT PRIMARY KEY, active INTEGER NOT NULL, skill TEXT NOT NULL, status TEXT NOT NULL, blocked INTEGER NOT NULL, next_required TEXT NOT NULL DEFAULT '', milestones TEXT NOT NULL DEFAULT '{}', available_actions TEXT NOT NULL DEFAULT '[]', spec_path TEXT NOT NULL DEFAULT '', spec_commit TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS runtime_users (id TEXT PRIMARY KEY, primary_email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, disabled_at TEXT NOT NULL DEFAULT '')`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS runtime_users_primary_email_idx ON runtime_users(primary_email)`,
 		`CREATE TABLE IF NOT EXISTS runtime_identities (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider TEXT NOT NULL, provider_subject TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', email_verified INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', avatar_url TEXT NOT NULL DEFAULT '', tailnet_user TEXT NOT NULL DEFAULT '', tailnet_device TEXT NOT NULL DEFAULT '', tailnet_node_id TEXT NOT NULL DEFAULT '', groups_json TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, disabled_at TEXT NOT NULL DEFAULT '', UNIQUE(provider, provider_subject))`,
@@ -63,16 +63,16 @@ func (r *SQLiteRepository) applySchema() error {
 			return err
 		}
 	}
-	if err := r.ensureSuperpowerStateMetadataColumns(); err != nil {
+	if err := r.ensureAutoByTastetateMetadataColumns(); err != nil {
 		return err
 	}
 	return nil
 }
 
-// SQLiteRepository.ensureSuperpowerStateMetadataColumns implements the ensure superpower state
+// SQLiteRepository.ensureAutoByTastetateMetadataColumns implements the ensure AutoByTaste state
 // metadata columns operation for the SQLiteRepository receiver.
-func (r *SQLiteRepository) ensureSuperpowerStateMetadataColumns() error {
-	rows, err := r.db.Query(`PRAGMA table_info(gateway_superpower_states)`)
+func (r *SQLiteRepository) ensureAutoByTastetateMetadataColumns() error {
+	rows, err := r.db.Query(`PRAGMA table_info(gateway_AutoByTaste_states)`)
 	if err != nil {
 		return err
 	}
@@ -96,11 +96,11 @@ func (r *SQLiteRepository) ensureSuperpowerStateMetadataColumns() error {
 		column string
 		sql    string
 	}{
-		{"mode", `ALTER TABLE gateway_superpower_states ADD COLUMN mode TEXT NOT NULL DEFAULT ''`},
-		{"requirement", `ALTER TABLE gateway_superpower_states ADD COLUMN requirement TEXT NOT NULL DEFAULT ''`},
-		{"auto_clear_spec_gate", `ALTER TABLE gateway_superpower_states ADD COLUMN auto_clear_spec_gate INTEGER NOT NULL DEFAULT 0`},
-		{"workflow_stage", `ALTER TABLE gateway_superpower_states ADD COLUMN workflow_stage TEXT NOT NULL DEFAULT ''`},
-		{"selected_skills", `ALTER TABLE gateway_superpower_states ADD COLUMN selected_skills TEXT NOT NULL DEFAULT '[]'`},
+		{"mode", `ALTER TABLE gateway_AutoByTaste_states ADD COLUMN mode TEXT NOT NULL DEFAULT ''`},
+		{"requirement", `ALTER TABLE gateway_AutoByTaste_states ADD COLUMN requirement TEXT NOT NULL DEFAULT ''`},
+		{"auto_clear_spec_gate", `ALTER TABLE gateway_AutoByTaste_states ADD COLUMN auto_clear_spec_gate INTEGER NOT NULL DEFAULT 0`},
+		{"workflow_stage", `ALTER TABLE gateway_AutoByTaste_states ADD COLUMN workflow_stage TEXT NOT NULL DEFAULT ''`},
+		{"selected_skills", `ALTER TABLE gateway_AutoByTaste_states ADD COLUMN selected_skills TEXT NOT NULL DEFAULT '[]'`},
 	} {
 		if columns[stmt.column] {
 			continue
@@ -348,9 +348,9 @@ func (r *SQLiteRepository) DeleteAuditEventsBefore(ctx context.Context, cutoff s
 	return res.RowsAffected()
 }
 
-// SQLiteRepository.SaveSuperpowerState persists data for superpower state for the
+// SQLiteRepository.SaveAutoByTastetate persists data for AutoByTaste state for the
 // SQLiteRepository receiver.
-func (r *SQLiteRepository) SaveSuperpowerState(ctx context.Context, state SuperpowerProjectState) error {
+func (r *SQLiteRepository) SaveAutoByTastetate(ctx context.Context, state AutoByTasteProjectState) error {
 	milestones, err := json.Marshal(state.Milestones)
 	if err != nil {
 		return err
@@ -371,48 +371,48 @@ func (r *SQLiteRepository) SaveSuperpowerState(ctx context.Context, state Superp
 		}
 		lastError = string(encoded)
 	}
-	_, err = r.db.ExecContext(ctx, `INSERT INTO gateway_superpower_states(project_id, active, skill, mode, requirement, auto_clear_spec_gate, workflow_stage, selected_skills, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET active=excluded.active, skill=excluded.skill, mode=excluded.mode, requirement=excluded.requirement, auto_clear_spec_gate=excluded.auto_clear_spec_gate, workflow_stage=excluded.workflow_stage, selected_skills=excluded.selected_skills, status=excluded.status, blocked=excluded.blocked, next_required=excluded.next_required, milestones=excluded.milestones, available_actions=excluded.available_actions, spec_path=excluded.spec_path, spec_commit=excluded.spec_commit, last_error=excluded.last_error, updated_at=excluded.updated_at`, state.ProjectID, boolInt(state.Active), state.Skill, state.Mode, state.Requirement, boolInt(state.AutoClearSpecGate), state.WorkflowStage, string(selectedSkills), state.Status, boolInt(state.Blocked), state.NextRequired, string(milestones), string(actions), state.SpecPath, state.SpecCommit, lastError, encodeTime(state.UpdatedAt))
+	_, err = r.db.ExecContext(ctx, `INSERT INTO gateway_AutoByTaste_states(project_id, active, skill, mode, requirement, auto_clear_spec_gate, workflow_stage, selected_skills, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET active=excluded.active, skill=excluded.skill, mode=excluded.mode, requirement=excluded.requirement, auto_clear_spec_gate=excluded.auto_clear_spec_gate, workflow_stage=excluded.workflow_stage, selected_skills=excluded.selected_skills, status=excluded.status, blocked=excluded.blocked, next_required=excluded.next_required, milestones=excluded.milestones, available_actions=excluded.available_actions, spec_path=excluded.spec_path, spec_commit=excluded.spec_commit, last_error=excluded.last_error, updated_at=excluded.updated_at`, state.ProjectID, boolInt(state.Active), state.Skill, state.Mode, state.Requirement, boolInt(state.AutoClearSpecGate), state.WorkflowStage, string(selectedSkills), state.Status, boolInt(state.Blocked), state.NextRequired, string(milestones), string(actions), state.SpecPath, state.SpecCommit, lastError, encodeTime(state.UpdatedAt))
 	return err
 }
 
-// SQLiteRepository.GetSuperpowerState returns superpower state for the SQLiteRepository receiver.
-func (r *SQLiteRepository) GetSuperpowerState(ctx context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT project_id, active, skill, mode, requirement, auto_clear_spec_gate, workflow_stage, selected_skills, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at FROM gateway_superpower_states WHERE project_id = ?`, projectID)
+// SQLiteRepository.GetAutoByTastetate returns AutoByTaste state for the SQLiteRepository receiver.
+func (r *SQLiteRepository) GetAutoByTastetate(ctx context.Context, projectID ProjectID) (AutoByTasteProjectState, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT project_id, active, skill, mode, requirement, auto_clear_spec_gate, workflow_stage, selected_skills, status, blocked, next_required, milestones, available_actions, spec_path, spec_commit, last_error, updated_at FROM gateway_AutoByTaste_states WHERE project_id = ?`, projectID)
 	var id, skill, mode, requirement, workflowStage, selectedSkillsJSON, status, nextRequired, milestonesJSON, actionsJSON, specPath, specCommit, lastErrorJSON, updated string
 	var active, autoClearSpecGate, blocked int
 	if err := row.Scan(&id, &active, &skill, &mode, &requirement, &autoClearSpecGate, &workflowStage, &selectedSkillsJSON, &status, &blocked, &nextRequired, &milestonesJSON, &actionsJSON, &specPath, &specCommit, &lastErrorJSON, &updated); err != nil {
 		if err == sql.ErrNoRows {
-			return SuperpowerProjectState{}, false, nil
+			return AutoByTasteProjectState{}, false, nil
 		}
-		return SuperpowerProjectState{}, false, err
+		return AutoByTasteProjectState{}, false, err
 	}
 	milestones := map[string]bool{}
 	if milestonesJSON != "" {
 		if err := json.Unmarshal([]byte(milestonesJSON), &milestones); err != nil {
-			return SuperpowerProjectState{}, false, err
+			return AutoByTasteProjectState{}, false, err
 		}
 	}
-	actions := []SuperpowerAction{}
+	actions := []AutoByTasteAction{}
 	if actionsJSON != "" {
 		if err := json.Unmarshal([]byte(actionsJSON), &actions); err != nil {
-			return SuperpowerProjectState{}, false, err
+			return AutoByTasteProjectState{}, false, err
 		}
 	}
 	selectedSkills := []string{}
 	if selectedSkillsJSON != "" {
 		if err := json.Unmarshal([]byte(selectedSkillsJSON), &selectedSkills); err != nil {
-			return SuperpowerProjectState{}, false, err
+			return AutoByTasteProjectState{}, false, err
 		}
 	}
-	var lastError *SuperpowerValidationError
+	var lastError *AutoByTasteValidationError
 	if lastErrorJSON != "" {
-		var decoded SuperpowerValidationError
+		var decoded AutoByTasteValidationError
 		if err := json.Unmarshal([]byte(lastErrorJSON), &decoded); err != nil {
-			return SuperpowerProjectState{}, false, err
+			return AutoByTasteProjectState{}, false, err
 		}
 		lastError = &decoded
 	}
-	return SuperpowerProjectState{ProjectID: ProjectID(id), Active: active == 1, Skill: skill, Mode: mode, Requirement: requirement, AutoClearSpecGate: autoClearSpecGate == 1, WorkflowStage: workflowStage, SelectedSkills: selectedSkills, Status: SuperpowerStatus(status), Blocked: blocked == 1, NextRequired: nextRequired, Milestones: milestones, AvailableActions: actions, SpecPath: specPath, SpecCommit: specCommit, LastError: lastError, UpdatedAt: decodeTime(updated)}, true, nil
+	return AutoByTasteProjectState{ProjectID: ProjectID(id), Active: active == 1, Skill: skill, Mode: mode, Requirement: requirement, AutoClearSpecGate: autoClearSpecGate == 1, WorkflowStage: workflowStage, SelectedSkills: selectedSkills, Status: AutoByTastetatus(status), Blocked: blocked == 1, NextRequired: nextRequired, Milestones: milestones, AvailableActions: actions, SpecPath: specPath, SpecCommit: specCommit, LastError: lastError, UpdatedAt: decodeTime(updated)}, true, nil
 }
 
 // nullableTimeString implements the nullable time string operation.

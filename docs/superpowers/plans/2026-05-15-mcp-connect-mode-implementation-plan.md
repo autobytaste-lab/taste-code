@@ -1,6 +1,6 @@
 # MCP Connect Mode Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the MCP Connect composer mode that turns a GitHub repository URL or remote MCP documentation URL into a confirmed, plugin-visible MCP client entry backed by global `mcpServers` settings.
 
@@ -59,7 +59,7 @@
 - `clients/flutter/tastecode_ui/lib/src/domain/workflow_modes.dart`
   - Add `TasteCodeUIMode.mcpConnect`, labels, icons, toggle order, placeholder/help helpers, and deterministic prompt transform.
 - `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_right_panel.dart`
-  - Include MCP Connect in mode state/status handling without opening Superpower panels.
+  - Include MCP Connect in mode state/status handling without opening AutoByTaste panels.
 - `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_turn_stream.dart`
   - Route MCP Connect mode input through `mcpConnectModePromptForInput` and display as `mcp connect: "<url>"`.
 - `clients/flutter/tastecode_ui/lib/src/components/composer.dart`
@@ -1795,8 +1795,8 @@ final mcpConnectMode = _uiMode == TasteCodeUIMode.mcpConnect;
 Replace the `modeInput` ternary with:
 
 ```dart
-final modeInput = superpowerMode
-    ? superpowerModePromptForInput(
+final modeInput = AutoByTasteMode
+    ? AutoByTasteModePromptForInput(
         typedInput,
         injectBrainstorming: injectBrainstorming,
       )
@@ -1813,8 +1813,8 @@ final modeInput = superpowerMode
 Replace the `displayText` ternary with:
 
 ```dart
-displayText: superpowerMode
-    ? superpowerModeDisplayText(
+displayText: AutoByTasteMode
+    ? AutoByTasteModeDisplayText(
         typedInput,
         injectedBrainstorming: injectBrainstorming,
       )
@@ -1828,7 +1828,7 @@ displayText: superpowerMode
             : typedInput,
 ```
 
-Do not set `chat.superpowerBootstrapped` for MCP Connect mode.
+Do not set `chat.AutoByTasteBootstrapped` for MCP Connect mode.
 
 - [ ] **Step 5: Update right-panel mode status**
 
@@ -1838,7 +1838,7 @@ In `clients/flutter/tastecode_ui/lib/src/app/taste_code_home_right_panel.dart`, 
 TasteCodeUIMode.mcpConnect => 'mcp connect mode',
 ```
 
-Do not include `mcpConnect` in `_superpowerTabAvailable` and do not auto-open the Superpower tab for it. If right panel should open, open plugin panel only after a generated client exists through existing plugin selection behavior.
+Do not include `mcpConnect` in `_AutoByTasteTabAvailable` and do not auto-open the AutoByTaste tab for it. If right panel should open, open plugin panel only after a generated client exists through existing plugin selection behavior.
 
 - [ ] **Step 6: Update composer placeholder/help copy**
 
@@ -2249,7 +2249,7 @@ Expected: commit succeeds.
 - Modify: `go/internal/mcpconnect/service_test.go`
 - Modify: `go/internal/commands/slash_commands_test.go`
 - Modify: `clients/flutter/tastecode_ui/test/mcp_connect_plugin_ui_test.dart`
-- Modify: `docs/superpowers/specs/2026-05-15-mcp-connect-mode-design.md` only if implementation intentionally deviates
+- Modify: `docs/AutoByTaste/specs/2026-05-15-mcp-connect-mode-design.md` only if implementation intentionally deviates
 
 - [ ] **Step 1: Add missing credentials connection test**
 

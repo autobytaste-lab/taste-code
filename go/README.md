@@ -729,7 +729,7 @@ Important files:
 The plugin code is split by boundary, not by feature name:
 
 - `internal/plugin` owns plugin manifests and lifecycle: it discovers `plugin.json`, validates descriptors, tracks enabled plugins, exposes manifest-declared direct tools, and fires lifecycle hooks.
-- `plugins/mcpservers` contains plugin-owned MCP server implementations such as Office Skills, Superpower, and Espressif docs.
+- `plugins/mcpservers` contains plugin-owned MCP server implementations such as Office Skills, AutoByTaste, and Espressif docs.
 - `internal/webui` owns plugin MCP guide generation, secret storage, and status DTO helpers used by the web UI.
 - `internal/plugintool` owns the helper framework for direct plugin tool binaries: JSON stdin/stdout, action dispatch, plugin-root resolution, and error redaction.
 
@@ -770,27 +770,27 @@ automation run metadata under `.tastecode/gsd/automation`. For fresh projects,
 phase. Runtime plugin execution passes the active workspace through
 `TASTECODE_WORKSPACE` and `TASTECODE_CWD` while keeping the tool process rooted
 at the plugin directory so bundled assets remain stable. The bundled
-`plugins/superpower` plugin vendors the Superpowers skill library from
-`obra/superpowers` and exposes `/superpower` (`/superpowers`) for full
+`plugins/AutoByTaste` plugin vendors the AutoByTaste skill library from
+`obra/AutoByTaste` and exposes `/AutoByTaste` (`/AutoByTaste`) for full
 software-development workflows such as brainstorming, writing plans, TDD,
 systematic debugging, subagent-driven development, code review, verification,
-and finishing a branch. `/superpower run ...` and direct skill-name shortcuts
+and finishing a branch. `/AutoByTaste run ...` and direct skill-name shortcuts
 load the selected skill and hand the resulting workflow prompt back into the
 assistant turn so the skill is applied live instead of shown as raw JSON.
 
-### Superpower workflow gates
+### AutoByTaste workflow gates
 
-Bundled Superpowers can be loaded with `/superpower`. The first runtime-gated
+Bundled AutoByTaste can be loaded with `/AutoByTaste`. The first runtime-gated
 workflow is brainstorming:
 
 ```sh
-/superpower run brainstorming
-/superpower status
+/AutoByTaste run brainstorming
+/AutoByTaste status
 ```
 
 While the brainstorming gate is active, implementation actions are blocked until
 the design spec is written, committed, self-reviewed, and approved for the
-`writing-plans` handoff. `/status`, `/superpower status`, the browser session API,
+`writing-plans` handoff. `/status`, `/AutoByTaste status`, the browser session API,
 and the Flutter client expose the active gate, blocked state, and next required
 milestone.
 
@@ -808,8 +808,8 @@ GSD shortcut:
 ```text
 /plugin run gsd autonomous_start
 /gsd new_project
-/superpower guide
-/superpower run systematic-debugging "login fails after release"
+/AutoByTaste guide
+/AutoByTaste run systematic-debugging "login fails after release"
 /video new "Launch short for our product"
 /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4
 /gsd run autonomous
@@ -1171,28 +1171,28 @@ curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
 Project file paths are resolved relative to the registered workspace and path escapes are rejected. Tool calls are audited and remain subject to the runtime tool executor and permission policy used by the configured gateway runtime bridge.
 
 
-### Project Superpower workflow APIs
+### Project AutoByTaste workflow APIs
 
-The local gateway exposes project-scoped Superpower workflow state for paired devices. V1 uses bundled Superpower workflows and validates milestone order before recording progress.
+The local gateway exposes project-scoped AutoByTaste workflow state for paired devices. V1 uses bundled AutoByTaste workflows and validates milestone order before recording progress.
 
 ```sh
 # Fetch state
 curl -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste
 
 # Start bundled brainstorming workflow
 curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"skill":"brainstorming"}' \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/start
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste/start
 
 # Complete the next required milestone
 curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"milestone":"context_explored","note":"Reviewed repository context"}' \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/milestones
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste/milestones
 
 # Stream state changes
 curl -N -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/events
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste/events
 ```

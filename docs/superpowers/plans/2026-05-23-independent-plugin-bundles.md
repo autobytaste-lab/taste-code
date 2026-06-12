@@ -1,6 +1,6 @@
 # Independent Plugin Bundles Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Implement a contract-first plugin host so TasteCode can validate, install, manage, and run independent local directory plugin bundles without linking plugin implementation code into the Go runtime.
 
@@ -914,7 +914,7 @@ case "plugin", "plugins":
   Purpose          validate, install, and manage local directory plugin bundles
   Contract         plugin.json plus executable files declared by the manifest
   Validation       static only; install does not execute plugin code
-  Related          /plugin · docs/superpowers/specs/2026-05-23-independent-plugin-bundles-design.md`
+  Related          /plugin · docs/AutoByTaste/specs/2026-05-23-independent-plugin-bundles-design.md`
 ```
 
 - [ ] **Step 6: Run CLI tests**

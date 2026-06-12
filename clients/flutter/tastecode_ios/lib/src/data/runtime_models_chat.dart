@@ -25,7 +25,7 @@ class ChatConversation {
   RuntimeContext? context;
   bool busy = false;
   bool stopRequested = false;
-  bool superpowerBootstrapped = false;
+  bool AutoByTasteBootstrapped = false;
   String activeInput = '';
   String status;
 
@@ -67,7 +67,7 @@ class ChatConversation {
         toolFeed.isEmpty &&
         queuedInputs.isEmpty &&
         activeAssistant == null &&
-        !superpowerBootstrapped &&
+        !AutoByTasteBootstrapped &&
         !busy;
   }
 }
@@ -419,21 +419,21 @@ bool shouldApplyStreamedWorkforceToChat({
   return chatHasWorkforceTracking(chat) || isDirectWorkforceEvent(workforce);
 }
 
-bool isUnknownSuperpowerCommandOutput({
+bool isUnknownAutoByTasteCommandOutput({
   required String activeInput,
   required String output,
 }) {
-  if (!isSuperpowerSlashPrompt(activeInput)) {
+  if (!isAutoByTastelashPrompt(activeInput)) {
     return false;
   }
   final normalized = output.trim().toLowerCase();
-  return normalized == 'unknown command: /superpower' ||
-      normalized == 'unknown command: /superpowers' ||
-      normalized.contains('unknown command /superpower') ||
-      normalized.contains('unknown command /superpowers');
+  return normalized == 'unknown command: /AutoByTaste' ||
+      normalized == 'unknown command: /AutoByTaste' ||
+      normalized.contains('unknown command /AutoByTaste') ||
+      normalized.contains('unknown command /AutoByTaste');
 }
 
-String superpowerBackendCompatibilityMessage() {
+String AutoByTasteBackendCompatibilityMessage() {
   return 'AutoByTaste mode needs a newer TasteCode runtime with the bundled '
       'AutoByTaste plugin enabled. Restart the TasteCode runtime from this '
       'workspace, then try AutoByTaste mode again.';

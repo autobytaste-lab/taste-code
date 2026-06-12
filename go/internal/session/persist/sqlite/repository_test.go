@@ -83,7 +83,7 @@ func TestRepositoryCreateAppendSnapshotAndLoad(t *testing.T) {
 
 	loaded.Session.Title = "Renamed"
 	loaded.Session.Compaction = &sessionpkg.SessionCompaction{Count: 1, RemovedMessageCount: 2, Summary: "summary"}
-	loaded.Session.Superpower = &sessionpkg.SuperpowerState{Active: true, Skill: "brainstorming", Status: "active"}
+	loaded.Session.AutoByTaste = &sessionpkg.AutoByTastetate{Active: true, Skill: "brainstorming", Status: "active"}
 	loaded.Session.Messages = append(loaded.Session.Messages, types.NewAssistant([]types.ContentBlock{types.NewTextBlock("assistant reply")}))
 	if err := repo.SaveSnapshot(ctx, loaded.Handle, loaded.Session); err != nil {
 		t.Fatalf("SaveSnapshot: %v", err)
@@ -102,8 +102,8 @@ func TestRepositoryCreateAppendSnapshotAndLoad(t *testing.T) {
 	if reloaded.Session.Compaction == nil || reloaded.Session.Compaction.Summary != "summary" {
 		t.Fatalf("compaction not preserved: %#v", reloaded.Session.Compaction)
 	}
-	if reloaded.Session.Superpower == nil || reloaded.Session.Superpower.Skill != "brainstorming" {
-		t.Fatalf("superpower not preserved: %#v", reloaded.Session.Superpower)
+	if reloaded.Session.AutoByTaste == nil || reloaded.Session.AutoByTaste.Skill != "brainstorming" {
+		t.Fatalf("AutoByTaste not preserved: %#v", reloaded.Session.AutoByTaste)
 	}
 }
 
@@ -252,7 +252,7 @@ func TestRepositoryTracksSchemaVersionAndImportsJSONLSources(t *testing.T) {
 		RemovedMessageCount: 5,
 		Summary:             "imported compaction",
 	}
-	sourceLoaded.Session.Superpower = &sessionpkg.SuperpowerState{
+	sourceLoaded.Session.AutoByTaste = &sessionpkg.AutoByTastetate{
 		Active: true,
 		Skill:  "brainstorming",
 		Status: "active",
@@ -300,8 +300,8 @@ func TestRepositoryTracksSchemaVersionAndImportsJSONLSources(t *testing.T) {
 	if loaded.Session.Compaction == nil || loaded.Session.Compaction.Summary != "imported compaction" {
 		t.Fatalf("imported compaction = %#v", loaded.Session.Compaction)
 	}
-	if loaded.Session.Superpower == nil || loaded.Session.Superpower.Skill != "brainstorming" {
-		t.Fatalf("imported superpower = %#v", loaded.Session.Superpower)
+	if loaded.Session.AutoByTaste == nil || loaded.Session.AutoByTaste.Skill != "brainstorming" {
+		t.Fatalf("imported AutoByTaste = %#v", loaded.Session.AutoByTaste)
 	}
 	sources, err := sqliteRepo.Sources(ctx, workspace, source.Handle.ID)
 	if err != nil {

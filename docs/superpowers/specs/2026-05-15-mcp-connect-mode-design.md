@@ -101,7 +101,7 @@ If a clear remote endpoint is found, MCP Connect proposes a remote MCP config. I
 
 - Add `mcpConnect` to `TasteCodeUIMode`.
 - Add label, icon, tooltip, and toggle order support.
-- Add helper functions similar to existing Superpower and Plugin MCP prompt helpers, but deterministic for MCP Connect.
+- Add helper functions similar to existing AutoByTaste and Plugin MCP prompt helpers, but deterministic for MCP Connect.
 
 ### Composer
 

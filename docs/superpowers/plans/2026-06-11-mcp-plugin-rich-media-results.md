@@ -1,6 +1,6 @@
 # MCP Plugin Rich Media Results Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build safe, manifest-gated rich media rendering for MCP/plugin tool results in TasteCode chat, supporting local-path audio/video/image result cards while preserving default tool rendering.
 
@@ -1625,7 +1625,7 @@ git commit -m "feat(ui): render plugin rich media tool results"
 ### Task 7: Final regression pass and documentation check
 
 **Files:**
-- Verify: `docs/superpowers/specs/2026-06-11-mcp-plugin-rich-media-results-design.md`
+- Verify: `docs/AutoByTaste/specs/2026-06-11-mcp-plugin-rich-media-results-design.md`
 - Verify: all modified Flutter files
 
 - [ ] **Step 1: Run focused regression tests**
@@ -1689,7 +1689,7 @@ Expected: chat shows title `Manual rich image`, badge `IMAGE`, plugin label `ima
 
 - [ ] **Step 5: Confirm spec coverage**
 
-Open `docs/superpowers/specs/2026-06-11-mcp-plugin-rich-media-results-design.md` and verify these requirements map to completed tasks:
+Open `docs/AutoByTaste/specs/2026-06-11-mcp-plugin-rich-media-results-design.md` and verify these requirements map to completed tasks:
 
 - audio/video/image display kinds: Tasks 1, 5, 6
 - provenance required: Tasks 2, 3, 6

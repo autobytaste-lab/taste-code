@@ -2,7 +2,7 @@
 
 ## Goal
 
-Create an agent-usable Superpower skill for TasteCode plugin creation and review. The skill will guide agents through an advisory contract for runtime safety and `tastecode_ui` right-panel UX consistency before they create, modify, or review plugins.
+Create an agent-usable AutoByTaste skill for TasteCode plugin creation and review. The skill will guide agents through an advisory contract for runtime safety and `tastecode_ui` right-panel UX consistency before they create, modify, or review plugins.
 
 The intended skill name is `tastecode-plugin-design`.
 

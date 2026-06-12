@@ -5,7 +5,7 @@ Status: Approved design pending user spec review
 
 ## Summary
 
-Build the first TestFlight beta of a production iPhone companion for TasteCode. The iPhone app connects to a TasteCode runtime running on the user's Mac, reachable on a public network through `./server.sh --tunnel`. The Mac remains the execution host. The iPhone is a secure remote workspace for chat, approvals, file/diff review, read-only terminal/tool output, and Superpower/GSD status/actions.
+Build the first TestFlight beta of a production iPhone companion for TasteCode. The iPhone app connects to a TasteCode runtime running on the user's Mac, reachable on a public network through `./server.sh --tunnel`. The Mac remains the execution host. The iPhone is a secure remote workspace for chat, approvals, file/diff review, read-only terminal/tool output, and AutoByTaste/GSD status/actions.
 
 This beta uses the existing Go runtime and Flutter client architecture. It does not introduce hosted cloud runtimes, account login, direct mobile editing, interactive terminal input, or a new iPhone navigation model.
 
@@ -42,7 +42,7 @@ Primary flow:
 5. User enters the pairing code.
 6. iPhone calls the pairing endpoint and stores the returned bearer token and paired runtime URL.
 7. iPhone connects to the public runtime URL and shows the current TasteCode workspace layout adapted for mobile.
-8. User can chat with TasteCode, view streamed tool output, approve or deny prompts, browse files, review diffs, see read-only terminal/tool output, and use Superpower/GSD status and safe actions.
+8. User can chat with TasteCode, view streamed tool output, approve or deny prompts, browse files, review diffs, see read-only terminal/tool output, and use AutoByTaste/GSD status and safe actions.
 9. When the app is backgrounded or closed, major runtime events trigger privacy-minimal APNs notifications through the TasteCode push relay.
 
 ## Architecture
@@ -86,7 +86,7 @@ The iPhone beta reuses the current Flutter layout and component model. It does n
 Mobile behavior:
 
 - Chat remains the central workspace.
-- Existing side, review, terminal, Superpower, and GSD areas stay conceptually the same.
+- Existing side, review, terminal, AutoByTaste, and GSD areas stay conceptually the same.
 - On narrow iPhone screens, panels may become inline expandable sections instead of side-by-side columns.
 - Review/diff content is optimized for reading, not editing.
 - File tree is browse/read-only.
@@ -101,7 +101,7 @@ Mobile behavior:
 | Files | Browse/read-only. |
 | Diffs | Review/read-only. |
 | Terminal | Read-only output only. |
-| Superpower/GSD | Status and safe workflow actions. |
+| AutoByTaste/GSD | Status and safe workflow actions. |
 | File editing | Out of scope. |
 | Terminal input | Out of scope. |
 | New navigation | Out of scope. |

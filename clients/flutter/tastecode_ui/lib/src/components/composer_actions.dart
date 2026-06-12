@@ -101,9 +101,9 @@ const _slashCommandGuideEntries = [
     icon: Icons.route_outlined,
   ),
   _SlashCommandGuideEntry(
-    command: '/superpower',
-    description: 'Use bundled Superpowers software-development skills.',
-    example: '/superpower bootstrap',
+    command: '/AutoByTaste',
+    description: 'Use bundled AutoByTaste software-development skills.',
+    example: '/AutoByTaste bootstrap',
     icon: Icons.bolt_outlined,
   ),
   _SlashCommandGuideEntry(

@@ -340,15 +340,15 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 				Submit:            submit,
 				SubmitChat:        submitChat,
 				TeamMonitorBroker: teamMonitorBroker,
-				SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+				AutoByTastetatus: func() runtimepkg.AutoByTastePublicStatus {
 					if rt == nil {
-						return runtimepkg.SuperpowerState{}.PublicStatus()
+						return runtimepkg.AutoByTastetate{}.PublicStatus()
 					}
-					return rt.SuperpowerState().PublicStatus()
+					return rt.AutoByTastetate().PublicStatus()
 				},
-				SetSuperpower: func(state runtimepkg.SuperpowerState) {
+				SetAutoByTaste: func(state runtimepkg.AutoByTastetate) {
 					if rt != nil {
-						rt.SetSuperpowerState(state)
+						rt.SetAutoByTastetate(state)
 					}
 				},
 				ProviderChoices: func() []webui.ProviderChoice {

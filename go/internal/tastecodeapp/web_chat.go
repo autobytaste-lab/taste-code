@@ -312,25 +312,25 @@ func formatWorkforceTeamCompletionMessage(team tui.BubbleREPLTeamStatus) string 
 	return strings.Join(lines, "\n")
 }
 
-// webChatManager.SuperpowerStatusForChat implements the superpower status for chat operation
+// webChatManager.AutoByTastetatusForChat implements the AutoByTaste status for chat operation
 // for the webChatManager receiver.
-func (m *webChatManager) SuperpowerStatusForChat(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
+func (m *webChatManager) AutoByTastetatusForChat(chatID string, workspaceRoot string) runtimepkg.AutoByTastePublicStatus {
 	state := m.Get(chatID, workspaceRoot)
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.runtime == nil {
-		return runtimepkg.SuperpowerState{}.PublicStatus()
+		return runtimepkg.AutoByTastetate{}.PublicStatus()
 	}
-	return state.runtime.SuperpowerState().PublicStatus()
+	return state.runtime.AutoByTastetate().PublicStatus()
 }
 
-// webChatManager.SetSuperpowerForChat sets superpower for chat for the webChatManager receiver.
-func (m *webChatManager) SetSuperpowerForChat(chatID string, workspaceRoot string, superpowerState runtimepkg.SuperpowerState) {
+// webChatManager.SetAutoByTasteForChat sets AutoByTaste for chat for the webChatManager receiver.
+func (m *webChatManager) SetAutoByTasteForChat(chatID string, workspaceRoot string, AutoByTastetate runtimepkg.AutoByTastetate) {
 	state := m.Get(chatID, workspaceRoot)
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.runtime != nil {
-		state.runtime.SetSuperpowerState(superpowerState)
+		state.runtime.SetAutoByTastetate(AutoByTastetate)
 	}
 }
 
@@ -413,8 +413,8 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 					return runAssistantTurnFor(ctx, buildGSDCodebaseMapLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
 				}
 			}
-			if isSuperpowerSlashCommand(input) && shouldRunSuperpowerLive(input, output) {
-				return runAssistantTurnFor(ctx, buildSuperpowerLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+			if isAutoByTastelashCommand(input) && shouldRunAutoByTasteLive(input, output) {
+				return runAssistantTurnFor(ctx, buildAutoByTasteLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
 			}
 			if shouldRunDoctorLive(input, output) {
 				return runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)

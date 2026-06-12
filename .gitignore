@@ -55,8 +55,8 @@ coverage/
 **/*.xcscmblueprint
 # Local runtime/session artifacts
 .DS_Store
-.superpowers/
-go/.superpowers/
+.AutoByTaste/
+go/.AutoByTaste/
 
 # Local environment variables and secrets
 .env

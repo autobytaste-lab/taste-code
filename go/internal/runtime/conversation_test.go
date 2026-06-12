@@ -2914,9 +2914,9 @@ func TestConversationRuntimeDoesNotRecordHookDeniedDiagnostics(t *testing.T) {
 	assertNoDiagnosticsSummary(t, root, sess.SessionID)
 }
 
-// TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics verifies the behavior covered
-// by conversation runtime does not record superpower gate diagnostics.
-func TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics(t *testing.T) {
+// TestConversationRuntimeDoesNotRecordAutoByTasteGateDiagnostics verifies the behavior covered
+// by conversation runtime does not record AutoByTaste gate diagnostics.
+func TestConversationRuntimeDoesNotRecordAutoByTasteGateDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(root)
 	recorder := NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{WorkspaceRoot: root, SessionID: sess.SessionID})
@@ -2925,18 +2925,18 @@ func TestConversationRuntimeDoesNotRecordSuperpowerGateDiagnostics(t *testing.T)
 		WithToolExecutor(fakeToolExecutor{output: "should not run", err: fmt.Errorf("should not record")}),
 		WithToolErrorDiagnostics(recorder),
 	)
-	rt.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(NewBundledBrainstormingAutoByTastetate())
 
 	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
 		ToolUseID: "tool-1",
 		ToolName:  "write_file",
-		ToolInput: `{"path":"docs/superpowers/plans/demo.md","content":"x"}`,
+		ToolInput: `{"path":"docs/AutoByTaste/plans/demo.md","content":"x"}`,
 	}, NewHookAbortSignal())
 	if err != nil {
 		t.Fatalf("executeTool: %v", err)
 	}
 	if blocks := result.ToolResults(); len(blocks) != 1 || !blocks[0].IsError {
-		t.Fatalf("expected superpower gate tool result, got %#v", result)
+		t.Fatalf("expected AutoByTaste gate tool result, got %#v", result)
 	}
 	assertNoDiagnosticsSummary(t, root, sess.SessionID)
 }
@@ -2987,14 +2987,14 @@ func TestExecuteToolInvalidatesPromptContextAfterMutatingTool(t *testing.T) {
 	}
 }
 
-// TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess verifies the behavior
-// covered by execute tool allows superpower implementation tool in danger full access.
-func TestExecuteToolAllowsSuperpowerImplementationToolInDangerFullAccess(t *testing.T) {
+// TestExecuteToolAllowsAutoByTasteImplementationToolInDangerFullAccess verifies the behavior
+// covered by execute tool allows AutoByTaste implementation tool in danger full access.
+func TestExecuteToolAllowsAutoByTasteImplementationToolInDangerFullAccess(t *testing.T) {
 	rt := New(session.New(), nil,
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
 		WithToolExecutor(fakeToolExecutor{output: "ok"}),
 	)
-	rt.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(NewBundledBrainstormingAutoByTastetate())
 
 	result, err := rt.executeTool(context.Background(), types.AssistantEvent{
 		ToolUseID: "tool-1",
@@ -3832,35 +3832,35 @@ func providerRequestMessagesText(messages []interface{}) string {
 	return out.String()
 }
 
-// TestSuperpowerAssistantPreflightBlocksImplementation verifies the behavior covered by
-// superpower assistant preflight blocks implementation.
-func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+// TestAutoByTasteAssistantPreflightBlocksImplementation verifies the behavior covered by
+// AutoByTaste assistant preflight blocks implementation.
+func TestAutoByTasteAssistantPreflightBlocksImplementation(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	blocked := state.CheckAssistantText("I will implement this by editing the runtime now.")
 	if !blocked.Blocked {
 		t.Fatalf("assistant implementation text should be blocked")
 	}
 }
 
-// TestRuntimeInfersSuperpowerSpecFromToolResult verifies the behavior covered by runtime
-// infers superpower spec from tool result.
-func TestRuntimeInfersSuperpowerSpecFromToolResult(t *testing.T) {
+// TestRuntimeInfersAutoByTastepecFromToolResult verifies the behavior covered by runtime
+// infers AutoByTaste spec from tool result.
+func TestRuntimeInfersAutoByTastepecFromToolResult(t *testing.T) {
 	sess := session.New()
 	r := New(sess, newConversationTestClient(t, "http://127.0.0.1:9"))
-	r.SetSuperpowerState(NewBundledBrainstormingSuperpowerState())
+	r.SetAutoByTastetate(NewBundledBrainstormingAutoByTastetate())
 
-	state := r.InferSuperpowerFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "wrote file")
+	state := r.InferAutoByTasteFromToolResult("write_file", `{"path":"docs/AutoByTaste/specs/2026-05-08-demo-design.md"}`, "wrote file")
 	if !state.MilestoneComplete(MilestoneSpecWritten) {
 		t.Fatalf("spec_written not inferred")
 	}
-	if got := r.SuperpowerState().SpecPath; got != "docs/superpowers/specs/2026-05-08-demo-design.md" {
+	if got := r.AutoByTastetate().SpecPath; got != "docs/AutoByTaste/specs/2026-05-08-demo-design.md" {
 		t.Fatalf("persisted spec path = %q", got)
 	}
 }
 
-// TestRuntimeInfersSuperpowerApprovalFromUserTurn verifies the behavior covered by runtime
-// infers superpower approval from user turn.
-func TestRuntimeInfersSuperpowerApprovalFromUserTurn(t *testing.T) {
+// TestRuntimeInfersAutoByTasteApprovalFromUserTurn verifies the behavior covered by runtime
+// infers AutoByTaste approval from user turn.
+func TestRuntimeInfersAutoByTasteApprovalFromUserTurn(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,
 			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
@@ -3872,17 +3872,17 @@ func TestRuntimeInfersSuperpowerApprovalFromUserTurn(t *testing.T) {
 
 	sess := session.New()
 	r := New(sess, newConversationTestClient(t, server.URL))
-	state := NewBundledBrainstormingSuperpowerState()
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
-	r.SetSuperpowerState(state)
+	r.SetAutoByTastetate(state)
 
 	if _, err := r.RunTurn(context.Background(), "approved, proceed"); err != nil {
 		t.Fatalf("RunTurn: %v", err)
 	}
-	got := r.SuperpowerState()
-	if got.Status != SuperpowerStatusCleared || got.Blocked {
+	got := r.AutoByTastetate()
+	if got.Status != AutoByTastetatusCleared || got.Blocked {
 		t.Fatalf("state not cleared: status=%q blocked=%v", got.Status, got.Blocked)
 	}
 	if !got.MilestoneComplete(MilestoneWritingPlansReady) {

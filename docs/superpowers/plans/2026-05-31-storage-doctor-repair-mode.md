@@ -1,6 +1,6 @@
 # Storage Doctor Repair Mode Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a safe `storage_doctor` repair mode that performs idempotent Badger migrations, returns before/after diagnostics, and clearly reports remaining blockers without deleting legacy rollback data.
 
@@ -28,7 +28,7 @@
 - Modify `go/internal/runtime/storage_migration_acceptance_test.go`
   - Add one old-workspace flow that uses `storage_doctor` repair mode as the public migration command.
 
-- Create `docs/superpowers/plans/2026-05-31-storage-doctor-repair-mode.md`
+- Create `docs/AutoByTaste/plans/2026-05-31-storage-doctor-repair-mode.md`
   - This plan.
 
 ---
@@ -654,7 +654,7 @@ Expected: Diff shows only repair report/API, tool routing, and tests. No legacy 
   - `go/internal/runtime/storage_status.go`
   - `go/internal/runtime/storage_doctor_test.go`
   - `go/internal/runtime/storage_migration_acceptance_test.go`
-  - `docs/superpowers/plans/2026-05-31-storage-doctor-repair-mode.md`
+  - `docs/AutoByTaste/plans/2026-05-31-storage-doctor-repair-mode.md`
 
 - [ ] **Step 1: Inspect status**
 
@@ -676,7 +676,7 @@ git -C /Users/dev/autobytaste/taste-code add \
   go/internal/runtime/storage_status.go \
   go/internal/runtime/storage_doctor_test.go \
   go/internal/runtime/storage_migration_acceptance_test.go \
-  docs/superpowers/plans/2026-05-31-storage-doctor-repair-mode.md
+  docs/AutoByTaste/plans/2026-05-31-storage-doctor-repair-mode.md
 ```
 
 Expected: Command exits 0.

@@ -81,10 +81,10 @@ type Config struct {
 	WorkforceStatus         func() *tui.BubbleREPLWorkforceEvent
 	WorkforceTeamCompleted  func(workspaceRoot string, team tui.BubbleREPLTeamStatus)
 	TeamMonitorBroker       *runtimepkg.TeamMonitorBroker
-	SuperpowerStatus        func() runtimepkg.SuperpowerPublicStatus
-	SetSuperpower           func(runtimepkg.SuperpowerState)
-	SuperpowerStatusForChat func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus
-	SetSuperpowerForChat    func(chatID string, workspaceRoot string, state runtimepkg.SuperpowerState)
+	AutoByTastetatus        func() runtimepkg.AutoByTastePublicStatus
+	SetAutoByTaste           func(runtimepkg.AutoByTastetate)
+	AutoByTastetatusForChat func(chatID string, workspaceRoot string) runtimepkg.AutoByTastePublicStatus
+	SetAutoByTasteForChat    func(chatID string, workspaceRoot string, state runtimepkg.AutoByTastetate)
 	Addr                    string
 	GRPCAddr                string
 	Stdout                  io.Writer
@@ -335,7 +335,7 @@ func newServer(cfg Config) *Server {
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace, cfg.WorkforceTeamCompleted)
 	server.bridgeTeamMonitorToWorkforceHub()
-	server.superpowerHub = newSuperpowerPubSub()
+	server.AutoByTasteHub = newAutoByTastePubSub()
 	server.rotatePairingLocked(time.Now())
 	return server
 }
@@ -399,7 +399,7 @@ type Server struct {
 	uiErrors      []uiErrorDTO
 
 	workforceHub  *workforcePubSub
-	superpowerHub *superpowerPubSub
+	AutoByTasteHub *AutoByTastePubSub
 
 	bundledServices *bundledServiceManager
 	audioInference  *AudioInferenceManager

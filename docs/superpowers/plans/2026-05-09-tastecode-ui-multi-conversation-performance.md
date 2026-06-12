@@ -1,6 +1,6 @@
 # TasteCode UI Multi-Conversation Performance Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Keep the active TasteCode Flutter conversation responsive while 6–10 background conversations stream, by retaining full renderable detail only for hydrated chats and compact summaries for background chats.
 
@@ -1297,7 +1297,7 @@ git commit -m "perf: isolate conversation message repaint work"
 
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
-- Modify: `docs/superpowers/plans/2026-05-09-tastecode-ui-multi-conversation-performance.md`
+- Modify: `docs/AutoByTaste/plans/2026-05-09-tastecode-ui-multi-conversation-performance.md`
 
 - [x] **Step 1: Add model-level performance smoke test**
 
@@ -1365,7 +1365,7 @@ Before committing the final implementation, record the completed verification in
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add clients/flutter/tastecode_ui/test/runtime_models_test.dart docs/superpowers/plans/2026-05-09-tastecode-ui-multi-conversation-performance.md
+git add clients/flutter/tastecode_ui/test/runtime_models_test.dart docs/AutoByTaste/plans/2026-05-09-tastecode-ui-multi-conversation-performance.md
 git commit -m "test: cover compact background conversation streams"
 ```
 ## Verification notes

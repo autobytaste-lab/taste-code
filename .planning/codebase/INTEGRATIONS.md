@@ -32,7 +32,7 @@ Evidence from README, Go dependencies, config/API tests, and provider route surf
 Live plugin roots:
 
 - `go/plugins/gsd` — GSD project/codebase/roadmap/autonomous workflow state.
-- `go/plugins/superpower` — vendored Superpowers software-development skills.
+- `go/plugins/AutoByTaste` — vendored AutoByTaste software-development skills.
 - `go/plugins/video` — short-form video planning, reframing, demos.
 - `go/plugins/voice` — STT/TTS/translation/dubbing/audio workflows.
 - `go/plugins/officeskills` — Office document/presentation/spreadsheet/Gmail skills.

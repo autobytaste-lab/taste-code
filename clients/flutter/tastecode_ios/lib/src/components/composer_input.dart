@@ -18,7 +18,7 @@ class _ComposerTextInput extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final superpowerMode = uiMode == TasteCodeUIMode.superpower;
+    final AutoByTasteMode = uiMode == TasteCodeUIMode.AutoByTaste;
     final inputStyle = DefaultTextStyle.of(context).style.copyWith(
           color: _text,
           fontSize: mobileLayout ? 15 : null,
@@ -44,7 +44,7 @@ class _ComposerTextInput extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (superpowerMode) ...[
+            if (AutoByTasteMode) ...[
               Padding(
                 padding: EdgeInsets.only(top: mobileLayout ? 9 : 0),
                 child: Container(
@@ -60,7 +60,7 @@ class _ComposerTextInput extends StatelessWidget {
                     ),
                   ),
                   child: const Text(
-                    'superpower:',
+                    'AutoByTaste:',
                     style: TextStyle(
                       color: _yellow,
                       fontSize: 12,
@@ -83,8 +83,8 @@ class _ComposerTextInput extends StatelessWidget {
                     : TextInputAction.newline,
                 style: inputStyle,
                 decoration: InputDecoration(
-                  hintText: superpowerMode
-                      ? 'Describe what Superpower should help with'
+                  hintText: AutoByTasteMode
+                      ? 'Describe what AutoByTaste should help with'
                       : mobileLayout
                           ? 'Ask TasteCode'
                           : 'Ask for follow-up changes or drop files',

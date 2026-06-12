@@ -1,6 +1,6 @@
 # Implementation plan: Chat plugin attachments
 
-Spec: `docs/superpowers/specs/2026-05-16-chat-plugin-attachments-design.md`
+Spec: `docs/AutoByTaste/specs/2026-05-16-chat-plugin-attachments-design.md`
 
 ## Goal
 

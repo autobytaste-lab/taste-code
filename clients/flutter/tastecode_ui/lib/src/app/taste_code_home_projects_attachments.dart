@@ -96,12 +96,12 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectSuperpower = const ProjectSuperpowerState.inactive();
-      _superpowerTabOpen = false;
-      if (_reviewMode == ReviewPanelMode.superpower) {
+      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _AutoByTasteTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _superpowerConnected = false;
+      _AutoByTasteConnected = false;
       _status = 'project opened';
       _ensureLocalChat(activate: true);
     });
@@ -134,12 +134,12 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         _resetRightPanelTabsForWorkspace();
         _diff = null;
         _gitStatus = null;
-        _projectSuperpower = const ProjectSuperpowerState.inactive();
-        _superpowerTabOpen = false;
-        if (_reviewMode == ReviewPanelMode.superpower) {
+        _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+        _AutoByTasteTabOpen = false;
+        if (_reviewMode == ReviewPanelMode.AutoByTaste) {
           _selectFirstOpenRightPanelTab();
         }
-        _superpowerConnected = false;
+        _AutoByTasteConnected = false;
         _ensureLocalChat(activate: true);
       }
       _status = closingActive ? 'project closed' : 'project removed';
@@ -195,12 +195,12 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectSuperpower = const ProjectSuperpowerState.inactive();
-      _superpowerTabOpen = false;
-      if (_reviewMode == ReviewPanelMode.superpower) {
+      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _AutoByTasteTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _superpowerConnected = false;
+      _AutoByTasteConnected = false;
       _status = 'workspace selected';
       _ensureLocalChat(activate: true);
     });
@@ -330,7 +330,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceComposerStatus = _voiceInputMode == VoiceInputMode.record
             ? 'Recording audio ${_formatVoiceRecordingElapsed()} — tap mic to attach and send'
-            : 'Listening ${_formatVoiceRecordingElapsed()} — tap mic to transcribe into composer';
+            : 'Live conversation ${_formatVoiceRecordingElapsed()} — speak now; I will send after you stop';
       });
     });
   }
@@ -338,23 +338,18 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
   void _clearVoiceComposerStatus() {
     _voiceRecordingTimer?.cancel();
     _voiceRecordingTimer = null;
+    unawaited(_voiceAmplitudeSubscription?.cancel());
+    _voiceAmplitudeSubscription = null;
     _voiceRecordingStartedAt = null;
+    _voiceLastHeardAt = null;
     _voiceComposerStatus = '';
   }
 
-  void _setVoiceInputMode(VoiceInputMode mode) {
-    if (_voiceRecording || _voiceTranscribing || _voiceInputMode == mode) {
+  Future<void> _toggleVoiceRecording() async {
+    if (_realtimeVoiceSnapshot.enabled) {
+      await _toggleRealtimeVoiceSession();
       return;
     }
-    _setHomeState(() {
-      _voiceInputMode = mode;
-      _status = mode == VoiceInputMode.record
-          ? 'record mode: microphone sends audio to chat'
-          : 'voice mode: microphone transcribes into composer';
-    });
-  }
-
-  Future<void> _toggleVoiceRecording() async {
     if (_voiceTranscribing || !mounted) {
       return;
     }
@@ -363,6 +358,104 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       return;
     }
     await _startVoiceRecording();
+  }
+
+  Future<void> _toggleRealtimeVoiceSession() async {
+    if (_realtimeVoiceSnapshot.active) {
+      await _realtimeVoiceInput?.addStream(
+        Stream<RealtimeVoiceClientMessage>.value(
+          RealtimeVoiceClientMessage.commit(
+            text: _realtimeVoiceSnapshot.partialTranscript,
+          ),
+        ),
+      );
+      _realtimeVoiceInput?.add(RealtimeVoiceClientMessage.stop());
+      return;
+    }
+    final controller = StreamController<RealtimeVoiceClientMessage>();
+    await _realtimeVoiceSubscription?.cancel();
+    _realtimeVoiceInput = controller;
+    final sessionId = 'voice-${DateTime.now().microsecondsSinceEpoch}';
+    _realtimeVoiceSubscription = _realtimeVoiceApi
+        .startRealtimeVoice(
+      input: controller.stream,
+      sessionId: sessionId,
+      conversationId: _activeChatId,
+      workspaceRoot: _workspacePath,
+    )
+        .listen(
+      _handleRealtimeVoiceEvent,
+      onError: (Object error) {
+        if (!mounted) return;
+        _setHomeState(() {
+          _realtimeVoiceSnapshot = _realtimeVoiceSnapshot.copyWith(
+            active: false,
+            state: RealtimeVoiceSessionState.error,
+            error: error.toString(),
+          );
+          _voiceRecording = false;
+          _voiceTranscribing = false;
+          _voiceComposerStatus = 'Realtime voice failed: $error';
+          _status = 'realtime voice failed';
+        });
+      },
+    );
+    controller.add(RealtimeVoiceClientMessage.start(
+      sessionId: sessionId,
+      conversationId: _activeChatId,
+      workspaceRoot: _workspacePath,
+    ));
+    controller.add(RealtimeVoiceClientMessage.audio(const <int>[1, 2, 3]));
+    if (!mounted) return;
+    _setHomeState(() {
+      _voiceRecording = true;
+      _voiceTranscribing = false;
+      _voiceRecordingStartedAt = DateTime.now();
+      _voiceComposerStatus = 'Realtime voice listening…';
+      _status = 'realtime voice listening';
+      _realtimeVoiceSnapshot = _realtimeVoiceSnapshot.copyWith(
+        active: true,
+        sessionId: sessionId,
+        state: RealtimeVoiceSessionState.listening,
+        error: '',
+      );
+    });
+  }
+
+  void _handleRealtimeVoiceEvent(RealtimeVoiceEvent event) {
+    if (!mounted) {
+      return;
+    }
+    _setHomeState(() {
+      _realtimeVoiceSnapshot = _realtimeVoiceSnapshot.apply(event);
+      _voiceRecording = _realtimeVoiceSnapshot.active;
+      _voiceTranscribing =
+          event.kind == RealtimeVoiceEventKind.userTranscriptCommit;
+      final partial = _realtimeVoiceSnapshot.partialTranscript.trim();
+      final committed = _realtimeVoiceSnapshot.committedTranscript.trim();
+      final assistant = _realtimeVoiceSnapshot.assistantText.trim();
+      _voiceComposerStatus = partial.isNotEmpty
+          ? 'You: $partial'
+          : assistant.isNotEmpty
+              ? 'Assistant: $assistant'
+              : committed.isNotEmpty
+                  ? 'Sent: $committed'
+                  : _realtimeVoiceSnapshot.active
+                      ? 'Realtime voice listening…'
+                      : '';
+      if (event.kind == RealtimeVoiceEventKind.userTranscriptCommit &&
+          event.text.trim().isNotEmpty) {
+        _inputController.text = event.text.trim();
+        _inputController.selection = TextSelection.collapsed(
+          offset: _inputController.text.length,
+        );
+      }
+      if (event.kind == RealtimeVoiceEventKind.stopped) {
+        _voiceRecording = false;
+        _voiceTranscribing = false;
+        _status = 'realtime voice stopped';
+      }
+    });
   }
 
   Future<void> _startVoiceRecording() async {
@@ -412,14 +505,18 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _setHomeState(() {
         _voiceRecording = true;
         _voiceRecordingStartedAt = DateTime.now();
+        _voiceLastHeardAt = _voiceRecordingStartedAt;
         _voiceComposerStatus = _voiceInputMode == VoiceInputMode.record
             ? 'Recording audio 0:00 — tap mic to attach and send'
-            : 'Listening 0:00 — tap mic to transcribe into composer';
+            : 'Live conversation 0:00 — speak now; I will send after you stop';
         _status = _voiceInputMode == VoiceInputMode.record
             ? 'recording audio — tap mic to send'
-            : 'recording voice — tap mic to transcribe';
+            : 'live conversation listening';
       });
       _startVoiceComposerTimer();
+      if (_voiceInputMode == VoiceInputMode.voice) {
+        _startVoiceSilenceAutoStop();
+      }
     } catch (error) {
       if (!mounted) {
         return;
@@ -437,14 +534,17 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
   Future<void> _stopVoiceRecordingAndHandleAudio() async {
     String? path;
     try {
+      final mode = _voiceInputMode;
       _setHomeState(() {
         _voiceRecording = false;
         _voiceTranscribing = true;
         _voiceRecordingTimer?.cancel();
         _voiceRecordingTimer = null;
-        _voiceComposerStatus = _voiceInputMode == VoiceInputMode.record
+        unawaited(_voiceAmplitudeSubscription?.cancel());
+        _voiceAmplitudeSubscription = null;
+        _voiceComposerStatus = mode == VoiceInputMode.record
             ? 'Preparing recorded audio…'
-            : 'Transcribing voice into composer…';
+            : 'Transcribing live conversation…';
         _status = 'stopping voice recording';
       });
       path = await _voiceRecorder.stop();
@@ -460,9 +560,9 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _status = _voiceInputMode == VoiceInputMode.record
+        _status = mode == VoiceInputMode.record
             ? 'sending voice audio'
-            : 'preparing voice transcription';
+            : 'preparing live conversation transcription';
       });
       final file = kIsWeb
           ? XFile.fromData(
@@ -480,10 +580,10 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         return;
       }
 
-      if (_voiceInputMode == VoiceInputMode.record) {
+      if (mode == VoiceInputMode.record) {
         await _submitVoiceRecordingAsAudio(file);
       } else {
-        await _submitVoiceRecordingAsComposerText(file);
+        await _submitVoiceRecordingAsLiveConversation(file);
       }
     } catch (error) {
       if (kIsWeb && path != null && path.trim().isNotEmpty) {
@@ -504,10 +604,37 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
   }
 
-  Future<void> _submitVoiceRecordingAsComposerText(XFile file) async {
+  void _startVoiceSilenceAutoStop() {
+    unawaited(_voiceAmplitudeSubscription?.cancel());
+    var heardSpeech = false;
+    _voiceAmplitudeSubscription = _voiceRecorder
+        .onAmplitudeChanged(const Duration(milliseconds: 250))
+        .listen((amplitude) {
+      if (!mounted || !_voiceRecording || _voiceTranscribing) {
+        return;
+      }
+      final now = DateTime.now();
+      final startedAt = _voiceRecordingStartedAt ?? now;
+      final elapsed = now.difference(startedAt);
+      final isSpeech = amplitude.current > -42;
+      if (isSpeech) {
+        heardSpeech = true;
+        _voiceLastHeardAt = now;
+        return;
+      }
+      final lastHeardAt = _voiceLastHeardAt ?? startedAt;
+      final silence = now.difference(lastHeardAt);
+      if ((heardSpeech && silence >= const Duration(milliseconds: 1300)) ||
+          elapsed >= const Duration(seconds: 45)) {
+        unawaited(_stopVoiceRecordingAndHandleAudio());
+      }
+    });
+  }
+
+  Future<void> _submitVoiceRecordingAsLiveConversation(XFile file) async {
     _setHomeState(() {
-      _voiceComposerStatus = 'Transcribing voice into composer…';
-      _status = 'transcribing voice audio';
+      _voiceComposerStatus = 'Transcribing live conversation…';
+      _status = 'transcribing live conversation';
     });
     final transcription = await _api.transcribeVoiceFile(file);
     final transcript = transcription.text.trim();
@@ -526,29 +653,19 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       return;
     }
 
-    final currentValue = _inputController.value;
-    final existingInput = currentValue.text;
-    final trimmedExisting = existingInput.trim();
-    final nextInput = trimmedExisting.isEmpty
-        ? transcript
-        : '$trimmedExisting\n\n$transcript';
     if (!mounted) {
       return;
     }
-    _inputController.text = nextInput;
+    _inputController.text = transcript;
     _inputController.selection = TextSelection.collapsed(
       offset: _inputController.text.length,
     );
     _setHomeState(() {
       _voiceTranscribing = false;
-      _voiceRecordingStartedAt = null;
-      _voiceRecordingTimer?.cancel();
-      _voiceRecordingTimer = null;
-      _voiceComposerStatus =
-          'Voice transcript added to composer — review or press send';
-      _status = 'voice transcript ready';
+      _clearVoiceComposerStatus();
+      _status = 'sending live conversation';
     });
-    _focusNode.requestFocus();
+    await _sendCurrentInput();
   }
 
   Future<void> _submitVoiceRecordingAsAudio(XFile file) async {

@@ -57,7 +57,7 @@ Intended grouping:
 - Chat, conversations, conversation elements, attachments, and queued input.
 - Runtime API client, auth client wrapper, API errors, and API exceptions.
 - Workspace, auth, settings, monitor settings, session persistence, and Tailscale models.
-- Providers, superpowers, skills, MCP, plugin marketplace, and plugin UI manifest models.
+- Providers, AutoByTaste, skills, MCP, plugin marketplace, and plugin UI manifest models.
 - Git review, diffs, branches, review comments, and status helpers.
 - Runtime events, UI errors, tools, terminal sessions, logs, asks, context, compaction, and submit results.
 - Workforce, teams, agents, orchestration, ledger pruning, and conversation line models.

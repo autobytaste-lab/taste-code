@@ -47,7 +47,7 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
       if (!sameWorkspacePath(workspacePath, _workspacePath)) {
         return;
       }
-      unawaited(_loadProjectSuperpower());
+      unawaited(_loadProjectAutoByTaste());
       unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
       _setHomeState(() {
         _projectRoot = files;

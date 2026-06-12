@@ -1,6 +1,6 @@
 # TasteCode UI Active Long-Turn Performance Governor Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Keep the Flutter macOS and web UI responsive during active long-running chat turns without changing the visible conversation experience.
 
@@ -1169,7 +1169,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "perf: contain stable convers
 ### Task 8: Final Regression and Manual Acceptance Checklist
 
 **Files:**
-- Modify: `docs/superpowers/plans/2026-05-16-tastecode-ui-active-long-turn-performance-governor.md` if test command outcomes or manual notes need recording.
+- Modify: `docs/AutoByTaste/plans/2026-05-16-tastecode-ui-active-long-turn-performance-governor.md` if test command outcomes or manual notes need recording.
 
 - [x] **Step 1: Run targeted Flutter test suite**
 
@@ -1224,7 +1224,7 @@ Run the Flutter web target and repeat the same long active turn scenario. Verify
 If this plan file was updated with actual manual verification notes, commit it:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/docs/superpowers/plans/2026-05-16-tastecode-ui-active-long-turn-performance-governor.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/docs/AutoByTaste/plans/2026-05-16-tastecode-ui-active-long-turn-performance-governor.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: record active long-turn performance verification"
 ```
 

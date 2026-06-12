@@ -119,7 +119,7 @@ When a turn starts, the runtime creates or updates the conversation summary. Flu
 
 ### Active chat events
 
-For the active chat, Flutter receives full events: text chunks, tool updates, asks, context, provider/superpower state, and completion. These update `ConversationDetail`. Streaming text remains buffered, but flushing should update only the active detail/listener rather than the whole app shell.
+For the active chat, Flutter receives full events: text chunks, tool updates, asks, context, provider/AutoByTaste state, and completion. These update `ConversationDetail`. Streaming text remains buffered, but flushing should update only the active detail/listener rather than the whole app shell.
 
 ### Background chat events
 

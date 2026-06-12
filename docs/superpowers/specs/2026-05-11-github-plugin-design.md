@@ -8,7 +8,7 @@ The design should let the plugin grow toward broad coverage of GitHub's official
 
 ## Context
 
-TasteCode already supports bundled plugins under `go/plugins`, loaded from `plugin.json` manifests. Existing examples include `video`, `voice`, and `superpower`. These plugins expose action-oriented tools through Python scripts and can declare host-rendered right-sidebar tabs using the `workflowPanel` renderer.
+TasteCode already supports bundled plugins under `go/plugins`, loaded from `plugin.json` manifests. Existing examples include `video`, `voice`, and `AutoByTaste`. These plugins expose action-oriented tools through Python scripts and can declare host-rendered right-sidebar tabs using the `workflowPanel` renderer.
 
 The Go runtime adapts manifest tools into agent-visible tools through `go/internal/runtime/plugin_tools.go`, while plugin execution in `go/internal/plugin/plugin.go` passes JSON input through stdin and environment variables. This makes a bundled Python tool the lowest-risk implementation path for the first GitHub plugin.
 

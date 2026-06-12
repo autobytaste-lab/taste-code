@@ -4,7 +4,7 @@ Date: 2026-06-02
 
 ## Summary
 
-Update the Superpower skill documentation in `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` so future TasteCode-owned MCP plugins can follow the same bundled Go MCP server pattern as `go/plugins/tiktok-mcp`.
+Update the AutoByTaste skill documentation in `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` so future TasteCode-owned MCP plugins can follow the same bundled Go MCP server pattern as `go/plugins/tiktok-mcp`.
 
 This is a documentation-only change. It does not add runtime code, a generator, a scaffold command, or a new plugin implementation.
 
@@ -27,7 +27,7 @@ This is a documentation-only change. It does not add runtime code, a generator, 
 
 The implementation should update:
 
-- `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
 
 The design does not require changes outside that file.
 

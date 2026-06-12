@@ -1,11 +1,11 @@
 {
   "manifestVersion": 2,
-  "name": "superpower",
-  "displayName": "Superpower",
+  "name": "AutoByTaste",
+  "displayName": "AutoByTaste",
   "version": "5.1.0",
-  "description": "Superpowers software-development skills from obra/superpowers: brainstorming, planning, TDD, debugging, review, worktrees, and delivery workflows.",
-  "homepage": "https://github.com/obra/superpowers",
-  "repository": "https://github.com/obra/superpowers",
+  "description": "AutoByTaste software-development skills from obra/AutoByTaste: brainstorming, planning, TDD, debugging, review, worktrees, and delivery workflows.",
+  "homepage": "https://github.com/obra/AutoByTaste",
+  "repository": "https://github.com/obra/AutoByTaste",
   "upstreamCommit": "f2cbfbefebbfef77321e4c9abc9e949826bea9d7",
   "defaultEnabled": true,
   "permissions": [
@@ -16,12 +16,12 @@
   "ui": {
     "rightSidebarTabs": [
       {
-        "id": "superpower",
-        "title": "Superpower",
+        "id": "AutoByTaste",
+        "title": "AutoByTaste",
         "icon": "bolt",
-        "description": "Load Superpowers skills, start guided brainstorming, or run Transformer mode for a complete software-development flow.",
+        "description": "Load AutoByTaste skills, start guided brainstorming, or run Transformer mode for a complete software-development flow.",
         "renderer": "workflowPanel",
-        "tool": "superpower",
+        "tool": "AutoByTaste",
         "inputLabel": "Requirement",
         "inputHint": "Example: make sign-in easier for customers",
         "defaultOpen": true,
@@ -53,8 +53,8 @@
   },
   "tools": [
     {
-      "name": "superpower",
-      "description": "Load and run Superpowers software-development skills vendored from github.com/obra/superpowers.",
+      "name": "AutoByTaste",
+      "description": "Load and run AutoByTaste software-development skills vendored from github.com/obra/AutoByTaste.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -78,11 +78,11 @@
               "plugin_mcp_build",
               "plugin_mcp_status"
             ],
-            "description": "Skill operation or guided workflow action. Use run to compose a skill prompt, transformer/transform/auto to start the full Superpower Transformer workflow, status to inspect bundled skill availability, and plugin_mcp_* actions to run the Plugin MCP Builder workflow."
+            "description": "Skill operation or guided workflow action. Use run to compose a skill prompt, transformer/transform/auto to start the full AutoByTaste Transformer workflow, status to inspect bundled skill availability, and plugin_mcp_* actions to run the Plugin MCP Builder workflow."
           },
           "name": {
             "type": "string",
-            "description": "Skill name such as using-superpowers, brainstorming, writing-plans, test-driven-development, systematic-debugging, subagent-driven-development, or finishing-a-development-branch."
+            "description": "Skill name such as using-AutoByTaste, brainstorming, writing-plans, test-driven-development, systematic-debugging, subagent-driven-development, or finishing-a-development-branch."
           },
           "query": {
             "type": "string",
@@ -135,20 +135,20 @@
           }
         }
       },
-      "command": "./bin/${platform}/superpower-tool",
+      "command": "./bin/${platform}/AutoByTaste-tool",
       "requiredPermission": "workspace-write"
     }
   ],
   "mcpServers": {
-    "superpower-skills-mcp": {
+    "AutoByTaste-skills-mcp": {
       "transport": "stdio",
-      "command": "./bin/${platform}/tastecode-superpower-skills-mcp",
+      "command": "./bin/${platform}/tastecode-AutoByTaste-skills-mcp",
       "args": [],
       "stdio_framing": "line",
       "smokeTests": [
         {
           "name": "guide",
-          "tool": "superpower_guide",
+          "tool": "AutoByTaste_guide",
           "input": {},
           "expect": {
             "success": true,
@@ -157,7 +157,7 @@
         },
         {
           "name": "status",
-          "tool": "superpower_status",
+          "tool": "AutoByTaste_status",
           "input": {},
           "expect": {
             "success": true,
@@ -166,7 +166,7 @@
         },
         {
           "name": "list",
-          "tool": "superpower_list",
+          "tool": "AutoByTaste_list",
           "input": {
             "max_results": 3
           },
@@ -177,7 +177,7 @@
         },
         {
           "name": "search",
-          "tool": "superpower_search",
+          "tool": "AutoByTaste_search",
           "input": {
             "query": "planning",
             "max_results": 2
@@ -189,9 +189,9 @@
         },
         {
           "name": "load",
-          "tool": "superpower_load",
+          "tool": "AutoByTaste_load",
           "input": {
-            "name": "using-superpowers"
+            "name": "using-AutoByTaste"
           },
           "expect": {
             "success": true,
@@ -200,9 +200,9 @@
         },
         {
           "name": "run",
-          "tool": "superpower_run",
+          "tool": "AutoByTaste_run",
           "input": {
-            "name": "using-superpowers",
+            "name": "using-AutoByTaste",
             "args": "smoke test"
           },
           "expect": {
@@ -212,7 +212,7 @@
         },
         {
           "name": "bootstrap",
-          "tool": "superpower_bootstrap",
+          "tool": "AutoByTaste_bootstrap",
           "input": {
             "args": "smoke test"
           },
@@ -223,7 +223,7 @@
         },
         {
           "name": "transformer",
-          "tool": "superpower_transformer",
+          "tool": "AutoByTaste_transformer",
           "input": {
             "requirement": "smoke test requirement"
           },
@@ -234,7 +234,7 @@
         },
         {
           "name": "plugin-mcp-status",
-          "tool": "superpower_plugin_mcp_status",
+          "tool": "AutoByTaste_plugin_mcp_status",
           "input": {},
           "expect": {
             "success": true,
@@ -250,12 +250,12 @@
       "toolsets": [
         {
           "name": "skills",
-          "description": "List, search, load, and run bundled Superpowers skills through the Go mcp-go stdio server.",
+          "description": "List, search, load, and run bundled AutoByTaste skills through the Go mcp-go stdio server.",
           "default": true
         },
         {
           "name": "workflow",
-          "description": "Guided Superpower workflows including bootstrap and Transformer mode through the Go mcp-go stdio server.",
+          "description": "Guided AutoByTaste workflows including bootstrap and Transformer mode through the Go mcp-go stdio server.",
           "default": true
         },
         {

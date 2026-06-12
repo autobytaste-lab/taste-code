@@ -1367,28 +1367,28 @@ func TestWebChatSlashCommandPathRunsDoctorLive(t *testing.T) {
 	}
 }
 
-// TestShouldRunSuperpowerLive verifies the behavior covered by should run superpower live.
-func TestShouldRunSuperpowerLive(t *testing.T) {
+// TestShouldRunAutoByTasteLive verifies the behavior covered by should run AutoByTaste live.
+func TestShouldRunAutoByTasteLive(t *testing.T) {
 	output := `{"ok":true,"skill":{"name":"systematic-debugging","prompt":"Use systematic debugging now."}}`
-	if !shouldRunSuperpowerLive(`/superpower run systematic-debugging "login fails"`, output) {
-		t.Fatal("expected /superpower run output to trigger live skill execution")
+	if !shouldRunAutoByTasteLive(`/AutoByTaste run systematic-debugging "login fails"`, output) {
+		t.Fatal("expected /AutoByTaste run output to trigger live skill execution")
 	}
-	if !shouldRunSuperpowerLive(`/superpower bootstrap "build todo app"`, output) {
-		t.Fatal("expected /superpower bootstrap output to trigger live skill execution")
+	if !shouldRunAutoByTasteLive(`/AutoByTaste bootstrap "build todo app"`, output) {
+		t.Fatal("expected /AutoByTaste bootstrap output to trigger live skill execution")
 	}
-	if !shouldRunSuperpowerLive(`/superpowers systematic-debugging "login fails"`, output) {
-		t.Fatal("expected /superpowers skill shortcut to trigger live skill execution")
+	if !shouldRunAutoByTasteLive(`/AutoByTaste systematic-debugging "login fails"`, output) {
+		t.Fatal("expected /AutoByTaste skill shortcut to trigger live skill execution")
 	}
-	if shouldRunSuperpowerLive(`/superpower list`, `{"ok":true,"skills":[]}`) {
-		t.Fatal("expected /superpower list to remain static output")
+	if shouldRunAutoByTasteLive(`/AutoByTaste list`, `{"ok":true,"skills":[]}`) {
+		t.Fatal("expected /AutoByTaste list to remain static output")
 	}
 }
 
-// TestShouldRunSuperpowerLiveWithRenderedPluginOutput verifies the behavior covered by should
-// run superpower live with rendered plugin output.
-func TestShouldRunSuperpowerLiveWithRenderedPluginOutput(t *testing.T) {
-	output := `Plugin tool: superpower
-  Plugin          superpower@bundled
+// TestShouldRunAutoByTasteLiveWithRenderedPluginOutput verifies the behavior covered by should
+// run AutoByTaste live with rendered plugin output.
+func TestShouldRunAutoByTasteLiveWithRenderedPluginOutput(t *testing.T) {
+	output := `Plugin tool: AutoByTaste
+  Plugin          AutoByTaste@bundled
   Status          ok
   Input
     {
@@ -1399,27 +1399,27 @@ func TestShouldRunSuperpowerLiveWithRenderedPluginOutput(t *testing.T) {
     {
       "ok": true,
       "skill": {
-        "name": "using-superpowers",
-        "prompt": "Use Superpowers now. Task/context: build todo app"
+        "name": "using-AutoByTaste",
+        "prompt": "Use AutoByTaste now. Task/context: build todo app"
       }
     }`
-	if !shouldRunSuperpowerLive(`/superpower bootstrap "build todo app"`, output) {
-		t.Fatal("expected rendered /superpower bootstrap output to trigger live skill execution")
+	if !shouldRunAutoByTasteLive(`/AutoByTaste bootstrap "build todo app"`, output) {
+		t.Fatal("expected rendered /AutoByTaste bootstrap output to trigger live skill execution")
 	}
-	prompt := extractSuperpowerPrompt(output)
+	prompt := extractAutoByTastePrompt(output)
 	if !strings.Contains(prompt, "Task/context: build todo app") {
 		t.Fatalf("unexpected extracted prompt: %q", prompt)
 	}
 }
 
-// TestBuildSuperpowerLivePromptUsesSkillPrompt verifies the behavior covered by build
-// superpower live prompt uses skill prompt.
-func TestBuildSuperpowerLivePromptUsesSkillPrompt(t *testing.T) {
+// TestBuildAutoByTasteLivePromptUsesSkillPrompt verifies the behavior covered by build
+// AutoByTaste live prompt uses skill prompt.
+func TestBuildAutoByTasteLivePromptUsesSkillPrompt(t *testing.T) {
 	output := `{"ok":true,"skill":{"name":"test-driven-development","prompt":"Use TDD. Task/context: add retry logic"}}`
-	prompt := buildSuperpowerLivePrompt(`/superpower run test-driven-development "add retry logic"`, output)
+	prompt := buildAutoByTasteLivePrompt(`/AutoByTaste run test-driven-development "add retry logic"`, output)
 	for _, want := range []string{
-		"Start live Superpower mode now.",
-		"/superpower run test-driven-development",
+		"Start live AutoByTaste mode now.",
+		"/AutoByTaste run test-driven-development",
 		"Use TDD. Task/context: add retry logic",
 		"real skill invocation",
 	} {
@@ -4404,14 +4404,14 @@ func TestGatewayCommandRecognized(t *testing.T) {
 	}
 }
 
-// TestNewGatewaySuperpowerService verifies the behavior covered by new gateway superpower service.
-func TestNewGatewaySuperpowerService(t *testing.T) {
+// TestNewGatewayAutoByTasteervice verifies the behavior covered by new gateway AutoByTaste service.
+func TestNewGatewayAutoByTasteervice(t *testing.T) {
 	repo := gatewaypkg.NewMemoryRepository()
 	now := time.Unix(1700000000, 0).UTC()
 	audit := gatewaypkg.NewAuditService(repo, func() time.Time { return now }, 0)
-	service := newGatewaySuperpowerService(repo, audit, func() time.Time { return now })
+	service := newGatewayAutoByTasteervice(repo, audit, func() time.Time { return now })
 	if service == nil {
-		t.Fatalf("expected superpower service")
+		t.Fatalf("expected AutoByTaste service")
 	}
 }
 

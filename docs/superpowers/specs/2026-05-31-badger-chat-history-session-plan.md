@@ -3,8 +3,8 @@
 Date: 2026-05-31
 Status: Draft implementation plan
 Related:
-- `docs/superpowers/specs/2026-05-30-badger-kv-data-migration-plan.md`
-- `docs/superpowers/specs/2026-05-30-badger-user-global-kvstore-design.md`
+- `docs/AutoByTaste/specs/2026-05-30-badger-kv-data-migration-plan.md`
+- `docs/AutoByTaste/specs/2026-05-30-badger-user-global-kvstore-design.md`
 
 ## Summary
 
@@ -151,7 +151,7 @@ type badgerSessionMeta struct {
     Model         string                    `json:"model,omitempty"`
     Compaction    *session.SessionCompaction `json:"compaction,omitempty"`
     ForkInfo      *session.SessionFork       `json:"fork,omitempty"`
-    Superpower    *session.SuperpowerState   `json:"superpower,omitempty"`
+    AutoByTaste    *session.AutoByTastetate   `json:"AutoByTaste,omitempty"`
     Status        string                    `json:"status"` // saved|archived
     ArchivedAtMS  uint64                    `json:"archived_at_ms,omitempty"`
     MessageCount  int                       `json:"message_count"`

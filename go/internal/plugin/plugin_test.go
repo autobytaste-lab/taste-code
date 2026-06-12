@@ -373,28 +373,28 @@ func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testi
 func TestPluginManagerBundledDiscoveryUsesManagedBinRoot(t *testing.T) {
 	dir := t.TempDir()
 	bundledRoot := filepath.Join(dir, "bundled")
-	pluginRoot := filepath.Join(bundledRoot, "superpower")
+	pluginRoot := filepath.Join(bundledRoot, "AutoByTaste")
 	binDir := filepath.Join(pluginRoot, "bin", PluginCommandPlatform())
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "superpower-tool"), []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(`{
-		"name":"superpower",
+		"name":"AutoByTaste",
 		"version":"1.0.0",
 		"description":"demo",
 		"defaultEnabled":true,
 		"permissions":["read","write","execute"],
-		"tools":[{"name":"superpower","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/superpower-tool","requiredPermission":"workspace-write"}],
-		"mcpServers":{"skills":{"transport":"stdio","command":"./bin/${platform}/superpower-tool","smokeTests":[{"name":"status","tool":"superpower_status","expect":{"success":true}}]}}
+		"tools":[{"name":"AutoByTaste","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/AutoByTaste-tool","requiredPermission":"workspace-write"}],
+		"mcpServers":{"skills":{"transport":"stdio","command":"./bin/${platform}/AutoByTaste-tool","smokeTests":[{"name":"status","tool":"AutoByTaste_status","expect":{"success":true}}]}}
 	}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	managedBinRoot := filepath.Join(dir, ".tastecode", "bin")
-	sourceToolPath := filepath.Join(pluginRoot, "bin", PluginCommandPlatform(), "superpower-tool")
+	sourceToolPath := filepath.Join(pluginRoot, "bin", PluginCommandPlatform(), "AutoByTaste-tool")
 	pm := NewPluginManagerWithConfig(&ManagerConfig{
 		ConfigHome:     filepath.Join(dir, ".tastecode"),
 		BundledRoot:    bundledRoot,
@@ -419,11 +419,11 @@ func TestPluginManagerBundledDiscoveryUsesManagedBinRoot(t *testing.T) {
 	if err := os.MkdirAll(managedBinRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyFile(filepath.Join(binDir, "superpower-tool"), filepath.Join(managedBinRoot, "superpower-tool")); err != nil {
+	if err := copyFile(filepath.Join(binDir, "AutoByTaste-tool"), filepath.Join(managedBinRoot, "AutoByTaste-tool")); err != nil {
 		t.Fatal(err)
 	}
 
-	managedToolPath := filepath.Join(managedBinRoot, "superpower-tool")
+	managedToolPath := filepath.Join(managedBinRoot, "AutoByTaste-tool")
 	pm2 := NewPluginManagerWithConfig(&ManagerConfig{
 		ConfigHome:     filepath.Join(dir, ".tastecode"),
 		BundledRoot:    bundledRoot,

@@ -85,7 +85,7 @@ Important manifest sections:
 | `lifecycle` | `init` and `shutdown` commands used to transition plugin health. |
 | `mcpServers` | MCP server declarations packaged by the plugin. |
 
-Bundled plugin manifests currently live under directories such as `go/plugins/github`, `go/plugins/video`, `go/plugins/voice`, `go/plugins/superpower`, `go/plugins/firecrawl`, and related plugin folders.
+Bundled plugin manifests currently live under directories such as `go/plugins/github`, `go/plugins/video`, `go/plugins/voice`, `go/plugins/AutoByTaste`, `go/plugins/firecrawl`, and related plugin folders.
 
 ## Discovery And Loading Flow
 
@@ -251,14 +251,14 @@ Current bundled examples:
 |---|---|---|---|
 | `gsd` | `./bin/gsd-tool` | `gsd-mcp` via `./bin/tastecode-gsd-mcp` | Workflow asset tools: status/list/search/load/run. |
 | `voice` | `./bin/voice-tool` | `voice-mcp` via `./bin/tastecode-voice-mcp` | Voice asset tools: status/list/search/load/plan. |
-| `superpower` | `./bin/superpower-tool` | Existing Superpower MCP declarations remain manifest-driven | Includes Plugin MCP Builder analysis/generation/acceptance flows. |
+| `AutoByTaste` | `./bin/AutoByTaste-tool` | Existing AutoByTaste MCP declarations remain manifest-driven | Includes Plugin MCP Builder analysis/generation/acceptance flows. |
 | `officeskills` | Manifest tool surface plus MCP helpers | `office-skills` via `./bin/tastecode-office-skills-mcp` | Uses content-length stdio framing and direct setup/status helper guidance. |
 
 Architectural implications:
 
 - The plugin manager does not need to know whether a tool is implemented in Go, Python, Node, or another runtime; it launches the manifest command from the plugin root.
 - Plugin-declared MCP servers should include explicit framing, smoke tests, and safe secret specs so provider startup and validation remain deterministic.
-- Native MCP repositories discovered by the Superpower Plugin MCP Builder are represented as MCP providers in generated plugin manifests. Generated local plugin tools are setup/status wrappers; model-callable domain tools come from MCP discovery after the provider starts.
+- Native MCP repositories discovered by the AutoByTaste Plugin MCP Builder are represented as MCP providers in generated plugin manifests. Generated local plugin tools are setup/status wrappers; model-callable domain tools come from MCP discovery after the provider starts.
 - Store/server packages for bundled MCP servers expose stable server names, commands, and tool-name lists so status payloads, manifests, and smoke tests can stay aligned.
 
 ## End-To-End Capability Matrix

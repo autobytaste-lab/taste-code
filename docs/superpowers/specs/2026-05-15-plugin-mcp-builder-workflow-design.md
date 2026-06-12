@@ -4,7 +4,7 @@ Date: 2026-05-15
 
 ## Summary
 
-Add a real Plugin MCP Builder workflow to TasteCode. The first shippable version accepts a GitHub or repository URL, clones it read-only into a controlled cache, analyzes whether it is a native MCP server or a wrapper candidate, generates or updates a TasteCode plugin bundle when confidence is high, and runs layered acceptance checks. The workflow complements the existing `tastecode-plugin-mcp-builder` Superpower skill by turning the skill guidance into repeatable tooling and structured reports.
+Add a real Plugin MCP Builder workflow to TasteCode. The first shippable version accepts a GitHub or repository URL, clones it read-only into a controlled cache, analyzes whether it is a native MCP server or a wrapper candidate, generates or updates a TasteCode plugin bundle when confidence is high, and runs layered acceptance checks. The workflow complements the existing `tastecode-plugin-mcp-builder` AutoByTaste skill by turning the skill guidance into repeatable tooling and structured reports.
 
 The builder reports explicit `ready`, `blocked`, `degraded`, `failed`, or `skipped` states instead of treating plugin manifest creation as completion. Acceptance is layered: static checks always run, raw MCP protocol checks run when safe and runnable, and TasteCode runtime checks run when a local runtime context is available.
 
@@ -33,12 +33,12 @@ The builder reports explicit `ready`, `blocked`, `degraded`, `failed`, or `skipp
 
 TasteCode already has several related pieces:
 
-- `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` documents plugin/MCP contracts, UI contracts, self-host workflows, and acceptance expectations.
+- `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md` documents plugin/MCP contracts, UI contracts, self-host workflows, and acceptance expectations.
 - `go/internal/plugin/plugin.go` supports plugin manifests, tools, UI declarations, and `mcpServers` declarations.
 - `go/internal/pluginmcp/coordinator.go` converts plugin-declared MCP servers into managed runtime server configs, resolves required secrets, discovers tools, and runs smoke tests.
-- `go/plugins/superpower/plugin.json` now declares a bundled Superpower MCP server with smoke tests.
-- `go/plugins/superpower/tools/superpower_mcp_server.py` and its tests show the expected pattern for a small bundled stdio MCP server plus manifest smoke-test coverage.
-- Existing docs under `docs/superpowers/specs` and `docs/superpowers/plans` describe plugin-owned MCP registration and MCP architecture.
+- `go/plugins/AutoByTaste/plugin.json` now declares a bundled AutoByTaste MCP server with smoke tests.
+- `go/plugins/AutoByTaste/tools/AutoByTaste_mcp_server.py` and its tests show the expected pattern for a small bundled stdio MCP server plus manifest smoke-test coverage.
+- Existing docs under `docs/AutoByTaste/specs` and `docs/AutoByTaste/plans` describe plugin-owned MCP registration and MCP architecture.
 
 The new builder should reuse these contracts rather than create a second MCP runtime.
 
@@ -85,7 +85,7 @@ Add a repeatable tool surface, initially as a plugin action, with actions such a
 - `build`: run clone, analyze, generate/update, acceptance, and report.
 - `status`: summarize previous runs and generated artifacts.
 
-This may live inside the existing Superpower plugin first, because the existing builder skill is bundled there. A later iteration may split it into a dedicated `plugin-mcp-builder` bundled plugin if the workflow grows large.
+This may live inside the existing AutoByTaste plugin first, because the existing builder skill is bundled there. A later iteration may split it into a dedicated `plugin-mcp-builder` bundled plugin if the workflow grows large.
 
 ### Repo Cache Manager
 
@@ -324,7 +324,7 @@ Use local fixture repositories:
 Extend or mirror existing tests where relevant:
 
 - `go/internal/pluginmcp/coordinator_test.go` for command resolution, smoke states, blocked states, and sanitized errors.
-- `go/plugins/superpower/tools/superpower_mcp_server_test.py` pattern for manifest smoke tools matching implemented MCP tools.
+- `go/plugins/AutoByTaste/tools/AutoByTaste_mcp_server_test.py` pattern for manifest smoke tools matching implemented MCP tools.
 - Builder-specific Python or Go tests for generated plugin bundles, acceptance JSON, and redaction.
 
 ## Success Criteria

@@ -1,6 +1,6 @@
 # tastecode_ui Chat History Switching Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix `tastecode_ui` so saved chat history messages render when selected, cached messages survive history switching, stale async loads cannot replace the active conversation, failures stay isolated, and New Chat still clears the active view.
 
@@ -23,7 +23,7 @@
 - Modify: `clients/flutter/tastecode_ui/test/widget_test.dart`
   - Add a focused fake chat-history runtime client.
   - Add widget tests for first open, switching cache, race safety, New Chat clearing, and isolated failure.
-- Reference: `docs/superpowers/specs/2026-05-11-tastecode-ui-chat-history-switching-design.md`
+- Reference: `docs/AutoByTaste/specs/2026-05-11-tastecode-ui-chat-history-switching-design.md`
   - Source design and acceptance criteria.
 
 ---
@@ -35,7 +35,7 @@
 
 - [ ] **Step 1: Add shared test helpers before `main()`**
 
-Insert these helpers after `switchToSuperpowerMode` and before `openFreshNewChat`:
+Insert these helpers after `switchToAutoByTasteMode` and before `openFreshNewChat`:
 
 ```dart
 Future<void> pumpDesktopTasteCodeApp(

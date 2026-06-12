@@ -5,9 +5,9 @@ Scope: code-reading analysis of the Flutter `tastecode_ui` client. This document
 
 Related docs:
 
-- `docs/superpowers/specs/2026-05-12-macos-long-conversation-lag-diagnostics-design.md`
-- `docs/superpowers/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md`
-- `docs/superpowers/specs/2026-05-09-tastecode-ui-multi-conversation-performance-design.md`
+- `docs/AutoByTaste/specs/2026-05-12-macos-long-conversation-lag-diagnostics-design.md`
+- `docs/AutoByTaste/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md`
+- `docs/AutoByTaste/specs/2026-05-09-tastecode-ui-multi-conversation-performance-design.md`
 
 ## Executive summary
 
@@ -178,7 +178,7 @@ Use this table to classify observed high CPU.
 
 2. **Use the existing runbook**
 
-   Follow `docs/superpowers/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md` and capture checkpoints at 0, 25, 50, 75, and 100 messages.
+   Follow `docs/AutoByTaste/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md` and capture checkpoints at 0, 25, 50, 75, and 100 messages.
 
 3. **Inspect `[chat_perf]` counters**
 

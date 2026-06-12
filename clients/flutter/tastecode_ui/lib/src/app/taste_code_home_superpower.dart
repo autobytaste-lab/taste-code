@@ -1,54 +1,54 @@
 // Extracted from taste_code_home.dart to keep home state maintainable.
 part of '../tastecode_ui.dart';
 
-extension _TasteCodeHomeSuperpower on _TasteCodeHomeState {
+extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
   String _selectedGatewayProjectID() {
     final workspace = _workspacePath;
     return normalizeWorkspacePath(workspace).hashCode.toString();
   }
 
-  Future<void> _loadProjectSuperpower() async {
+  Future<void> _loadProjectAutoByTaste() async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
     try {
-      final state = await _api.fetchProjectSuperpower(projectID);
+      final state = await _api.fetchProjectAutoByTaste(projectID);
       if (!mounted) {
         return;
       }
-      _setHomeState(() => _applyProjectSuperpowerState(state));
-      _subscribeProjectSuperpower(projectID);
+      _setHomeState(() => _applyProjectAutoByTastetate(state));
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       _setHomeState(() {
-        _superpowerConnected = false;
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_refresh_failed',
-          message: 'Superpower refresh failed',
+        _AutoByTasteConnected = false;
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_refresh_failed',
+          message: 'AutoByTaste refresh failed',
         );
       });
     }
   }
 
-  void _subscribeProjectSuperpower(String projectID) {
-    unawaited(_superpowerSubscription?.cancel());
-    _superpowerSubscription =
-        _api.streamProjectSuperpowerEvents(projectID).listen(
+  void _subscribeProjectAutoByTaste(String projectID) {
+    unawaited(_AutoByTasteubscription?.cancel());
+    _AutoByTasteubscription =
+        _api.streamProjectAutoByTasteEvents(projectID).listen(
       (event) {
         if (!mounted) {
           return;
         }
         _setHomeState(() {
-          if (shouldMarkSuperpowerStreamConnected(event)) {
-            _superpowerConnected = true;
+          if (shouldMarkAutoByTastetreamConnected(event)) {
+            _AutoByTasteConnected = true;
           }
           final state = event.state;
           if (state != null) {
-            _applyProjectSuperpowerState(state);
+            _applyProjectAutoByTastetate(state);
           }
         });
       },
@@ -56,26 +56,26 @@ extension _TasteCodeHomeSuperpower on _TasteCodeHomeState {
         if (!mounted) {
           return;
         }
-        _setHomeState(() => _superpowerConnected = false);
+        _setHomeState(() => _AutoByTasteConnected = false);
       },
       onDone: () {
         if (!mounted) {
           return;
         }
-        _setHomeState(() => _superpowerConnected = false);
+        _setHomeState(() => _AutoByTasteConnected = false);
       },
     );
   }
 
-  Future<void> _startProjectSuperpower(String requirement) async {
+  Future<void> _startProjectAutoByTaste(String requirement) async {
     final projectID = _selectedGatewayProjectID();
     final trimmedRequirement = requirement.trim();
     if (projectID.isEmpty) {
       return;
     }
-    _setHomeState(() => _superpowerBusy = true);
+    _setHomeState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(
+      final state = await _api.startProjectAutoByTaste(
         projectID,
         args: trimmedRequirement,
       );
@@ -84,15 +84,15 @@ extension _TasteCodeHomeSuperpower on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
-        _applyProjectSuperpowerState(state);
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _applyProjectAutoByTastetate(state);
       });
-      _subscribeProjectSuperpower(projectID);
+      _subscribeProjectAutoByTaste(projectID);
       unawaited(_submitPrompt(
         trimmedRequirement.isEmpty
-            ? superpowerWorkflowPrompt('brainstorm')
-            : superpowerRunPrompt('brainstorming', trimmedRequirement),
+            ? AutoByTasteWorkflowPrompt('brainstorm')
+            : AutoByTasteRunPrompt('brainstorming', trimmedRequirement),
         displayText: trimmedRequirement.isEmpty
             ? 'Start brainstorming'
             : 'Start brainstorming: $trimmedRequirement',
@@ -102,28 +102,28 @@ extension _TasteCodeHomeSuperpower on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_start_failed',
-          message: 'Superpower start failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_start_failed',
+          message: 'AutoByTaste start failed',
         );
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _superpowerBusy = false);
+        _setHomeState(() => _AutoByTasteBusy = false);
       }
     }
   }
 
-  Future<void> _startProjectTransformerSuperpower(String requirement) async {
+  Future<void> _startProjectTransformerAutoByTaste(String requirement) async {
     final projectID = _selectedGatewayProjectID();
     final trimmedRequirement = requirement.trim();
     if (projectID.isEmpty || trimmedRequirement.isEmpty) {
       return;
     }
-    _setHomeState(() => _superpowerBusy = true);
+    _setHomeState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(
+      final state = await _api.startProjectAutoByTaste(
         projectID,
         skill: 'brainstorming',
         args: trimmedRequirement,
@@ -134,88 +134,88 @@ extension _TasteCodeHomeSuperpower on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
-        _applyProjectSuperpowerState(state);
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _applyProjectAutoByTastetate(state);
       });
-      _subscribeProjectSuperpower(projectID);
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       _setHomeState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_transformer_start_failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_transformer_start_failed',
           message: 'Transformer mode start failed',
         );
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _superpowerBusy = false);
+        _setHomeState(() => _AutoByTasteBusy = false);
       }
     }
   }
 
-  Future<void> _requestProjectSuperpowerMilestone(String milestone) async {
+  Future<void> _requestProjectAutoByTasteMilestone(String milestone) async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
-    _setHomeState(() => _superpowerBusy = true);
+    _setHomeState(() => _AutoByTasteBusy = true);
     try {
       final state =
-          await _api.requestProjectSuperpowerMilestone(projectID, milestone);
+          await _api.requestProjectAutoByTasteMilestone(projectID, milestone);
       if (!mounted) {
         return;
       }
-      _setHomeState(() => _applyProjectSuperpowerState(state));
-      _subscribeProjectSuperpower(projectID);
+      _setHomeState(() => _applyProjectAutoByTastetate(state));
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       _setHomeState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_milestone_failed',
-          message: 'Superpower milestone update failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_milestone_failed',
+          message: 'AutoByTaste milestone update failed',
         );
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _superpowerBusy = false);
+        _setHomeState(() => _AutoByTasteBusy = false);
       }
     }
   }
 
-  Future<void> _approveProjectSuperpower() async {
+  Future<void> _approveProjectAutoByTaste() async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
-    _setHomeState(() => _superpowerBusy = true);
+    _setHomeState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.approveProjectSuperpower(projectID);
+      final state = await _api.approveProjectAutoByTaste(projectID);
       if (!mounted) {
         return;
       }
-      _setHomeState(() => _applyProjectSuperpowerState(state));
-      _subscribeProjectSuperpower(projectID);
+      _setHomeState(() => _applyProjectAutoByTastetate(state));
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       _setHomeState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_approval_failed',
-          message: 'Superpower approval failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_approval_failed',
+          message: 'AutoByTaste approval failed',
         );
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _superpowerBusy = false);
+        _setHomeState(() => _AutoByTasteBusy = false);
       }
     }
   }

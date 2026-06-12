@@ -19,7 +19,7 @@ Refactor TasteCode UI settings from a blocking popup into a first-class Settings
 ## Non-goals
 
 - Do not replace the existing plugin manager dialog.
-- Do not redesign unrelated right-panel tabs such as Todos, Review, GSD, or Superpower.
+- Do not redesign unrelated right-panel tabs such as Todos, Review, GSD, or AutoByTaste.
 - Do not change the backend settings file format.
 - Do not introduce autosave.
 - Do not remove the recursive JSON editor; move it behind Advanced JSON.

@@ -1,6 +1,6 @@
 # TasteCode UI Light Neutral Colors Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make the whole `tastecode_ui` light theme use a restrained neutral black/gray hierarchy while keeping semantic colors only for meaningful state.
 
@@ -23,10 +23,10 @@
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/conversation_header.dart`
   - Replace decorative light-mode header accent usage; keep online/offline semantic color.
 - Modify as needed after grep review: files under `clients/flutter/tastecode_ui/lib/src/components/`
-  - `conversation_activity.dart`, `conversation_artifacts.dart`, `conversation_ask.dart`, `conversation_message.dart`, `conversation_tool_assets.dart`, `conversation_tool_details.dart`, `conversation_workforce.dart`, `mcp_marketplace_beginner_view.dart`, `mcp_marketplace_connect_dialog.dart`, `mcp_provider_widgets.dart`, `plugin_marketplace_page.dart`, `plugin_marketplace_widgets.dart`, `plugin_sidebar_panel.dart`, `provider_settings_panel.dart`, `review_panel.dart`, `right_sidebar.dart`, `server_control.dart`, `sidebar_controls.dart`, `sidebar_history.dart`, `sidebar_projects.dart`, `sidebar_settings.dart`, `skill_badges.dart`, `skills_manager_page.dart`, `superpower_panel.dart`, `terminal_panel.dart`.
+  - `conversation_activity.dart`, `conversation_artifacts.dart`, `conversation_ask.dart`, `conversation_message.dart`, `conversation_tool_assets.dart`, `conversation_tool_details.dart`, `conversation_workforce.dart`, `mcp_marketplace_beginner_view.dart`, `mcp_marketplace_connect_dialog.dart`, `mcp_provider_widgets.dart`, `plugin_marketplace_page.dart`, `plugin_marketplace_widgets.dart`, `plugin_sidebar_panel.dart`, `provider_settings_panel.dart`, `review_panel.dart`, `right_sidebar.dart`, `server_control.dart`, `sidebar_controls.dart`, `sidebar_history.dart`, `sidebar_projects.dart`, `sidebar_settings.dart`, `skill_badges.dart`, `skills_manager_page.dart`, `AutoByTaste_panel.dart`, `terminal_panel.dart`.
 - Create: `clients/flutter/tastecode_ui/test/light_neutral_theme_test.dart`
   - Tests light palette/theme values and adaptive selected colors without screenshots.
-- Reference spec: `docs/superpowers/specs/2026-05-21-tastecode-ui-light-neutral-colors-design.md`
+- Reference spec: `docs/AutoByTaste/specs/2026-05-21-tastecode-ui-light-neutral-colors-design.md`
 
 ---
 
@@ -693,7 +693,7 @@ Expected: commit created with markdown/conversation component changes.
 - Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/plugin_*.dart`
 - Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/mcp_*.dart`
 - Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/skills_manager_page.dart`
-- Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
+- Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
 - Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/server_control.dart`
 - Modify as needed: `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
 
@@ -874,7 +874,7 @@ Expected: commit created with sidebars, panels, marketplace, settings, review, s
 ### Task 6: Final verification and acceptance evidence
 
 **Files:**
-- Read: `docs/superpowers/specs/2026-05-21-tastecode-ui-light-neutral-colors-design.md`
+- Read: `docs/AutoByTaste/specs/2026-05-21-tastecode-ui-light-neutral-colors-design.md`
 - Verify: `clients/flutter/tastecode_ui/lib/src/design/tokens.dart`
 - Verify: `clients/flutter/tastecode_ui/lib/src/components/`
 

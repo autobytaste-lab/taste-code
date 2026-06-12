@@ -432,7 +432,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         }
         break;
       case 'provider':
-      case 'superpower_state_changed':
+      case 'AutoByTaste_state_changed':
         break;
     }
 
@@ -456,11 +456,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
     final result = event.result;
     if (result != null) {
-      final output = isUnknownSuperpowerCommandOutput(
+      final output = isUnknownAutoByTasteCommandOutput(
         activeInput: chat.activeInput,
         output: result.output,
       )
-          ? superpowerBackendCompatibilityMessage()
+          ? AutoByTasteBackendCompatibilityMessage()
           : result.output;
       _applyFinalAssistantOutput(chat, assistant, output);
       for (final tool in result.tools) {
@@ -733,14 +733,14 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
             }
           }
           break;
-        case 'superpower_state_changed':
-          final superpower = event.superpower;
+        case 'AutoByTaste_state_changed':
+          final AutoByTaste = event.AutoByTaste;
           final session = _session;
-          if (superpower != null && session != null) {
-            _session = session.copyWith(superpower: superpower);
-            _applyRuntimeSuperpowerStatus(superpower);
+          if (AutoByTaste != null && session != null) {
+            _session = session.copyWith(AutoByTaste: AutoByTaste);
+            _applyRuntimeAutoByTastetatus(AutoByTaste);
             chat.status =
-                superpower.active ? superpower.label : 'superpower inactive';
+                AutoByTaste.active ? AutoByTaste.label : 'AutoByTaste inactive';
           }
           break;
         case 'provider':
@@ -839,11 +839,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
           final result = event.result;
           if (result != null) {
-            final output = isUnknownSuperpowerCommandOutput(
+            final output = isUnknownAutoByTasteCommandOutput(
               activeInput: chat.activeInput,
               output: result.output,
             )
-                ? superpowerBackendCompatibilityMessage()
+                ? AutoByTasteBackendCompatibilityMessage()
                 : result.output;
             _applyFinalAssistantOutput(chat, assistant, output);
             for (final tool in result.tools) {

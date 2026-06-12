@@ -1,4 +1,4 @@
-package superpowertool
+package AutoByTastetool
 
 import (
 	"bytes"
@@ -17,7 +17,7 @@ var gatedSkills = map[string]string{
 }
 
 var transformerSkills = []string{
-	"using-superpowers",
+	"using-AutoByTaste",
 	"brainstorming",
 	"writing-plans",
 	"test-driven-development",
@@ -29,7 +29,7 @@ var transformerSkills = []string{
 }
 
 var guideSkills = []string{
-	"using-superpowers",
+	"using-AutoByTaste",
 	"brainstorming",
 	"using-git-worktrees",
 	"writing-plans",
@@ -43,7 +43,7 @@ var guideSkills = []string{
 	"finishing-a-development-branch",
 }
 
-// Request is the JSON contract accepted by the Superpower plugin driver.
+// Request is the JSON contract accepted by the AutoByTaste plugin driver.
 // It intentionally stays permissive so existing Python-era callers can keep
 // sending action-specific fields while the Go implementation grows to full
 // parity.
@@ -139,7 +139,7 @@ func (r Runner) Handle(req Request) response {
 	case "plugin_mcp_status", "plugin_mcp_analyze_repo", "plugin_mcp_generate_bundle", "plugin_mcp_acceptance", "plugin_mcp_build":
 		return r.handleBuilder(action, req)
 	default:
-		return response{"ok": false, "error": "unknown Superpower action: " + action}
+		return response{"ok": false, "error": "unknown AutoByTaste action: " + action}
 	}
 }
 
@@ -209,7 +209,7 @@ func (r Runner) search(query string, maxResults int) response {
 }
 
 func (r Runner) guide() response {
-	bootstrap, err := r.loadSkill("using-superpowers")
+	bootstrap, err := r.loadSkill("using-AutoByTaste")
 	if err != nil {
 		return response{"ok": false, "error": err.Error()}
 	}
@@ -217,7 +217,7 @@ func (r Runner) guide() response {
 }
 
 func (r Runner) bootstrap(req Request) response {
-	skill, err := r.runPrompt("using-superpowers", promptFromRequest(req))
+	skill, err := r.runPrompt("using-AutoByTaste", promptFromRequest(req))
 	if err != nil {
 		return response{"ok": false, "error": err.Error()}
 	}
@@ -225,7 +225,7 @@ func (r Runner) bootstrap(req Request) response {
 }
 
 func (r Runner) run(req Request) response {
-	name := firstNonEmpty(req.Skill, req.Name, "using-superpowers")
+	name := firstNonEmpty(req.Skill, req.Name, "using-AutoByTaste")
 	skill, err := r.runPrompt(name, promptFromRequest(req))
 	if err != nil {
 		return response{"ok": false, "error": err.Error()}
@@ -243,7 +243,7 @@ func (r Runner) runPrompt(name string, prompt string) (map[string]any, error) {
 		return nil, err
 	}
 	task := strings.TrimSpace(prompt)
-	composed := fmt.Sprintf("Use the Superpowers skill `%s` for this work.\n\nSkill source: `%s`\n\n%s\n", skill.Name, skill.Path, strings.TrimSpace(skill.Content))
+	composed := fmt.Sprintf("Use the AutoByTaste skill `%s` for this work.\n\nSkill source: `%s`\n\n%s\n", skill.Name, skill.Path, strings.TrimSpace(skill.Content))
 	if task != "" {
 		composed += "\n\nTask/context:\n" + task + "\n"
 	}
@@ -299,7 +299,7 @@ func (r Runner) loadSkill(name string) (Skill, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Skill{}, fmt.Errorf("unknown bundled Superpower skill: %s", clean)
+			return Skill{}, fmt.Errorf("unknown bundled AutoByTaste skill: %s", clean)
 		}
 		return Skill{}, fmt.Errorf("could not read skill %s: %w", clean, err)
 	}
@@ -355,7 +355,7 @@ func parseSkill(fallbackName string, path string, content string) Skill {
 
 func safeSkillName(name string) (string, error) {
 	name = strings.TrimSpace(name)
-	name = strings.TrimPrefix(name, "superpowers:")
+	name = strings.TrimPrefix(name, "AutoByTaste:")
 	name = strings.TrimSuffix(name, ".md")
 	if name == "" {
 		return "", fmt.Errorf("skill name is required")
@@ -389,8 +389,8 @@ func inferPluginRoot() string {
 	for dir := wd; ; dir = filepath.Dir(dir) {
 		candidates := []string{
 			dir,
-			filepath.Join(dir, "plugins", "superpower"),
-			filepath.Join(dir, "go", "plugins", "superpower"),
+			filepath.Join(dir, "plugins", "AutoByTaste"),
+			filepath.Join(dir, "go", "plugins", "AutoByTaste"),
 		}
 		for _, candidate := range candidates {
 			if _, err := os.Stat(filepath.Join(candidate, "assets", "skills")); err == nil {
@@ -454,7 +454,7 @@ func previewForTerms(content string, terms []string) string {
 }
 
 func guideText() string {
-	lines := []string{"Superpower mode", "", "Use `/superpower run <skill> [task]` to load a workflow skill.", "Suggested full-development flow:"}
+	lines := []string{"AutoByTaste mode", "", "Use `/AutoByTaste run <skill> [task]` to load a workflow skill.", "Suggested full-development flow:"}
 	for i, name := range guideSkills {
 		lines = append(lines, fmt.Sprintf("%d. %s", i+1, name))
 	}
@@ -468,19 +468,19 @@ func transformerWorkflow(requirement string) map[string]any {
 		displayRequirement = "[missing requirement]"
 	}
 	prompt := strings.Join([]string{
-		"Start Superpower Transformer mode for this requirement.",
+		"Start AutoByTaste Transformer mode for this requirement.",
 		"",
 		"Requirement: " + displayRequirement,
 		"",
 		"Policy:",
 		"- Do not use GSD, ROADMAP.md, /gsd, /automation, or /autonomous for this workflow.",
-		"- Use bundled Superpower skills in sequence: spec, plan, TDD implementation, review, debug if needed, verification, finish.",
+		"- Use bundled AutoByTaste skills in sequence: spec, plan, TDD implementation, review, debug if needed, verification, finish.",
 		"- Ask the user only for clarification blockers, destructive actions, credentials, payments, deployment, or irreversible operations.",
 		"- After the spec is written, committed, and self-reviewed, Transformer mode auto-clears the final spec-review gate.",
 		"- Verification before completion is required.",
 	}, "\n")
 	return map[string]any{
-		"type":                 "superpower_transformer",
+		"type":                 "AutoByTaste_transformer",
 		"requirement":          requirement,
 		"mode":                 "transformer",
 		"auto_clear_spec_gate": true,

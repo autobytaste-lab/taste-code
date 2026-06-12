@@ -42,7 +42,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		return err
 	}
 	audit := gatewaypkg.NewAuditService(repo, time.Now, 7*24*time.Hour)
-	superpower := newGatewaySuperpowerService(repo, audit, time.Now)
+	AutoByTaste := newGatewayAutoByTasteervice(repo, audit, time.Now)
 	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
 		Repository:  repo,
 		Auth:        auth,
@@ -50,7 +50,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		Projects:    gatewaypkg.NewProjectService(repo, time.Now),
 		Workers:     gatewaypkg.NewWorkerManager(repo, time.Now),
 		Sandbox:     gatewaypkg.NewDefaultSandboxAdapter(),
-		Superpower:  superpower,
+		AutoByTaste:  AutoByTaste,
 		BindAddress: addr,
 		Version:     "0.1.2",
 	})
@@ -66,7 +66,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	return nil
 }
 
-// newGatewaySuperpowerService implements the new gateway superpower service operation.
-func newGatewaySuperpowerService(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.SuperpowerService {
-	return gatewaypkg.NewSuperpowerService(repo, gatewaypkg.NewBundledSuperpowerCatalog(), audit, clock)
+// newGatewayAutoByTasteervice implements the new gateway AutoByTaste service operation.
+func newGatewayAutoByTasteervice(repo gatewaypkg.Repository, audit *gatewaypkg.AuditService, clock gatewaypkg.Clock) *gatewaypkg.AutoByTasteervice {
+	return gatewaypkg.NewAutoByTasteervice(repo, gatewaypkg.NewBundledAutoByTasteCatalog(), audit, clock)
 }

@@ -2056,13 +2056,13 @@ class TasteCodeApi implements RuntimeApiClient {
     }
   }
 
-  Stream<ProjectSuperpowerStreamEvent> streamProjectSuperpowerEvents(
+  Stream<ProjectAutoByTastetreamEvent> streamProjectAutoByTasteEvents(
       String projectId) async* {
     final client = _streamClientFactory();
     final request = http.Request(
       'GET',
       _uri(
-        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/events',
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/events',
       ),
     );
     try {
@@ -2083,7 +2083,7 @@ class TasteCodeApi implements RuntimeApiClient {
           if (frame.trim().isEmpty) {
             continue;
           }
-          yield ProjectSuperpowerStreamEvent.fromSseFrame(frame);
+          yield ProjectAutoByTastetreamEvent.fromSseFrame(frame);
         }
       }
     } finally {
@@ -2091,8 +2091,8 @@ class TasteCodeApi implements RuntimeApiClient {
     }
   }
 
-  Stream<ProjectSuperpowerState> streamProjectSuperpower(String projectId) {
-    return streamProjectSuperpowerEvents(projectId)
+  Stream<ProjectAutoByTastetate> streamProjectAutoByTaste(String projectId) {
+    return streamProjectAutoByTasteEvents(projectId)
         .where((event) => event.state != null)
         .map((event) => event.state!);
   }
@@ -2469,18 +2469,18 @@ class TasteCodeApi implements RuntimeApiClient {
     }
   }
 
-  Future<ProjectSuperpowerState> fetchProjectSuperpower(
+  Future<ProjectAutoByTastetate> fetchProjectAutoByTaste(
       String projectId) async {
     final response = await _client.get(_uri(
-      '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower',
+      '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste',
     ));
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
   }
 
-  Future<ProjectSuperpowerState> startProjectSuperpower(
+  Future<ProjectAutoByTastetate> startProjectAutoByTaste(
     String projectId, {
     String skill = 'brainstorming',
     String args = '',
@@ -2492,7 +2492,7 @@ class TasteCodeApi implements RuntimeApiClient {
     }
     final response = await _client.post(
       _uri(
-        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/start',
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/start',
       ),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(body),
@@ -2500,10 +2500,10 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 201) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
   }
 
-  Future<ProjectSuperpowerState> requestProjectSuperpowerMilestone(
+  Future<ProjectAutoByTastetate> requestProjectAutoByTasteMilestone(
     String projectId,
     String milestone, {
     String note = '',
@@ -2512,7 +2512,7 @@ class TasteCodeApi implements RuntimeApiClient {
   }) async {
     final response = await _client.post(
       _uri(
-        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/milestones',
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/milestones',
       ),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
@@ -2525,16 +2525,16 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
   }
 
-  Future<ProjectSuperpowerState> approveProjectSuperpower(
+  Future<ProjectAutoByTastetate> approveProjectAutoByTaste(
     String projectId, {
     String note = 'approved',
   }) async {
     final response = await _client.post(
       _uri(
-        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/approve',
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/approve',
       ),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'note': note}),
@@ -2542,7 +2542,7 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
   }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');

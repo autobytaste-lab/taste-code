@@ -101,7 +101,7 @@ func (r *Repository) applySchema() error {
 			model TEXT NOT NULL DEFAULT '',
 			compaction_json TEXT NOT NULL DEFAULT '',
 			fork_json TEXT NOT NULL DEFAULT '',
-			superpower_json TEXT NOT NULL DEFAULT '',
+			AutoByTaste_json TEXT NOT NULL DEFAULT '',
 			status TEXT NOT NULL DEFAULT 'saved',
 			archived_at_ms INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY(workspace_root, session_id)
@@ -320,11 +320,11 @@ func (r *Repository) SaveSnapshot(ctx context.Context, handle persist.SessionHan
 	if err != nil {
 		return err
 	}
-	superpowerJSON, err := marshalOptional(sess.Superpower)
+	AutoByTasteJSON, err := marshalOptional(sess.AutoByTaste)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(workspace_root, session_id, created_at_ms, updated_at_ms, title, model, compaction_json, fork_json, superpower_json, status, archived_at_ms)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(workspace_root, session_id, created_at_ms, updated_at_ms, title, model, compaction_json, fork_json, AutoByTaste_json, status, archived_at_ms)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved', 0)
 		ON CONFLICT(workspace_root, session_id) DO UPDATE SET
 			created_at_ms=excluded.created_at_ms,
@@ -333,10 +333,10 @@ func (r *Repository) SaveSnapshot(ctx context.Context, handle persist.SessionHan
 			model=excluded.model,
 			compaction_json=excluded.compaction_json,
 			fork_json=excluded.fork_json,
-			superpower_json=excluded.superpower_json,
+			AutoByTaste_json=excluded.AutoByTaste_json,
 			status='saved',
 			archived_at_ms=0`,
-		workspaceRoot, sess.SessionID, sess.CreatedAtMS, sess.UpdatedAtMS, strings.TrimSpace(sess.Title), strings.TrimSpace(sess.Model), compactionJSON, forkJSON, superpowerJSON); err != nil {
+		workspaceRoot, sess.SessionID, sess.CreatedAtMS, sess.UpdatedAtMS, strings.TrimSpace(sess.Title), strings.TrimSpace(sess.Model), compactionJSON, forkJSON, AutoByTasteJSON); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM session_messages WHERE workspace_root = ? AND session_id = ?`, workspaceRoot, sess.SessionID); err != nil {
@@ -702,10 +702,10 @@ func (r *Repository) handle(workspaceRoot string, id string) persist.SessionHand
 
 // Repository.loadByID implements the load by id operation for the Repository receiver.
 func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id string, includeArchived bool) (*sessionpkg.Session, error) {
-	var title, model, compactionJSON, forkJSON, superpowerJSON string
+	var title, model, compactionJSON, forkJSON, AutoByTasteJSON string
 	var createdAt, updatedAt uint64
 	var archivedAt uint64
-	err := r.db.QueryRowContext(ctx, `SELECT created_at_ms, updated_at_ms, title, model, compaction_json, fork_json, superpower_json, archived_at_ms FROM sessions WHERE workspace_root = ? AND session_id = ?`, workspaceRoot, id).Scan(&createdAt, &updatedAt, &title, &model, &compactionJSON, &forkJSON, &superpowerJSON, &archivedAt)
+	err := r.db.QueryRowContext(ctx, `SELECT created_at_ms, updated_at_ms, title, model, compaction_json, fork_json, AutoByTaste_json, archived_at_ms FROM sessions WHERE workspace_root = ? AND session_id = ?`, workspaceRoot, id).Scan(&createdAt, &updatedAt, &title, &model, &compactionJSON, &forkJSON, &AutoByTasteJSON, &archivedAt)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("session not found: %s", id)
@@ -739,12 +739,12 @@ func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id stri
 		}
 		sess.ForkInfo = &fork
 	}
-	if superpowerJSON != "" {
-		var superpower sessionpkg.SuperpowerState
-		if err := json.Unmarshal([]byte(superpowerJSON), &superpower); err != nil {
+	if AutoByTasteJSON != "" {
+		var AutoByTaste sessionpkg.AutoByTastetate
+		if err := json.Unmarshal([]byte(AutoByTasteJSON), &AutoByTaste); err != nil {
 			return nil, err
 		}
-		sess.Superpower = &superpower
+		sess.AutoByTaste = &AutoByTaste
 	}
 	messages, err := r.loadMessages(ctx, workspaceRoot, id)
 	if err != nil {

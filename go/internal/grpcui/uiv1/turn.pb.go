@@ -830,27 +830,27 @@ func (x *TurnProvider) GetContextMax() uint32 {
 }
 
 type SubmitTurnResponse struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Seq            int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	Type           string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
-	Text           string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Reasoning      string                 `protobuf:"bytes,4,opt,name=reasoning,proto3" json:"reasoning,omitempty"`
-	Status         string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
-	FinishReason   string                 `protobuf:"bytes,6,opt,name=finish_reason,json=finishReason,proto3" json:"finish_reason,omitempty"`
-	Tool           *TurnTool              `protobuf:"bytes,7,opt,name=tool,proto3" json:"tool,omitempty"`
-	Ask            *TurnAsk               `protobuf:"bytes,8,opt,name=ask,proto3" json:"ask,omitempty"`
-	Context        *TurnContext           `protobuf:"bytes,9,opt,name=context,proto3" json:"context,omitempty"`
-	TokenSpeed     *TurnTokenSpeed        `protobuf:"bytes,10,opt,name=token_speed,json=tokenSpeed,proto3" json:"token_speed,omitempty"`
-	Compaction     *TurnCompaction        `protobuf:"bytes,11,opt,name=compaction,proto3" json:"compaction,omitempty"`
-	Provider       *TurnProvider          `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
-	ResultJson     string                 `protobuf:"bytes,13,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
-	WorkforceJson  string                 `protobuf:"bytes,14,opt,name=workforce_json,json=workforceJson,proto3" json:"workforce_json,omitempty"`
-	SuperpowerJson string                 `protobuf:"bytes,15,opt,name=superpower_json,json=superpowerJson,proto3" json:"superpower_json,omitempty"`
-	UiErrorsJson   string                 `protobuf:"bytes,16,opt,name=ui_errors_json,json=uiErrorsJson,proto3" json:"ui_errors_json,omitempty"`
-	Error          string                 `protobuf:"bytes,17,opt,name=error,proto3" json:"error,omitempty"`
-	DurationMs     int64                  `protobuf:"varint,18,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Seq             int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	Type            string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	Text            string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Reasoning       string                 `protobuf:"bytes,4,opt,name=reasoning,proto3" json:"reasoning,omitempty"`
+	Status          string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	FinishReason    string                 `protobuf:"bytes,6,opt,name=finish_reason,json=finishReason,proto3" json:"finish_reason,omitempty"`
+	Tool            *TurnTool              `protobuf:"bytes,7,opt,name=tool,proto3" json:"tool,omitempty"`
+	Ask             *TurnAsk               `protobuf:"bytes,8,opt,name=ask,proto3" json:"ask,omitempty"`
+	Context         *TurnContext           `protobuf:"bytes,9,opt,name=context,proto3" json:"context,omitempty"`
+	TokenSpeed      *TurnTokenSpeed        `protobuf:"bytes,10,opt,name=token_speed,json=tokenSpeed,proto3" json:"token_speed,omitempty"`
+	Compaction      *TurnCompaction        `protobuf:"bytes,11,opt,name=compaction,proto3" json:"compaction,omitempty"`
+	Provider        *TurnProvider          `protobuf:"bytes,12,opt,name=provider,proto3" json:"provider,omitempty"`
+	ResultJson      string                 `protobuf:"bytes,13,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	WorkforceJson   string                 `protobuf:"bytes,14,opt,name=workforce_json,json=workforceJson,proto3" json:"workforce_json,omitempty"`
+	AutobytasteJson string                 `protobuf:"bytes,15,opt,name=autobytaste_json,json=autobytasteJson,proto3" json:"autobytaste_json,omitempty"`
+	UiErrorsJson    string                 `protobuf:"bytes,16,opt,name=ui_errors_json,json=uiErrorsJson,proto3" json:"ui_errors_json,omitempty"`
+	Error           string                 `protobuf:"bytes,17,opt,name=error,proto3" json:"error,omitempty"`
+	DurationMs      int64                  `protobuf:"varint,18,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SubmitTurnResponse) Reset() {
@@ -981,9 +981,9 @@ func (x *SubmitTurnResponse) GetWorkforceJson() string {
 	return ""
 }
 
-func (x *SubmitTurnResponse) GetSuperpowerJson() string {
+func (x *SubmitTurnResponse) GetAutobytasteJson() string {
 	if x != nil {
-		return x.SuperpowerJson
+		return x.AutobytasteJson
 	}
 	return ""
 }
@@ -1086,7 +1086,7 @@ const file_proto_tastecode_ui_v1_turn_proto_rawDesc = "" +
 	"\x0fprovider_health\x18\x03 \x01(\tR\x0eproviderHealth\x12%\n" +
 	"\x0eprovider_error\x18\x04 \x01(\tR\rproviderError\x12\x1f\n" +
 	"\vcontext_max\x18\x05 \x01(\rR\n" +
-	"contextMax\"\xc8\x05\n" +
+	"contextMax\"\xca\x05\n" +
 	"\x12SubmitTurnResponse\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x12\n" +
@@ -1106,8 +1106,8 @@ const file_proto_tastecode_ui_v1_turn_proto_rawDesc = "" +
 	"\bprovider\x18\f \x01(\v2\x1d.tastecode.ui.v1.TurnProviderR\bprovider\x12\x1f\n" +
 	"\vresult_json\x18\r \x01(\tR\n" +
 	"resultJson\x12%\n" +
-	"\x0eworkforce_json\x18\x0e \x01(\tR\rworkforceJson\x12'\n" +
-	"\x0fsuperpower_json\x18\x0f \x01(\tR\x0esuperpowerJson\x12$\n" +
+	"\x0eworkforce_json\x18\x0e \x01(\tR\rworkforceJson\x12)\n" +
+	"\x10autobytaste_json\x18\x0f \x01(\tR\x0fautobytasteJson\x12$\n" +
 	"\x0eui_errors_json\x18\x10 \x01(\tR\fuiErrorsJson\x12\x14\n" +
 	"\x05error\x18\x11 \x01(\tR\x05error\x12\x1f\n" +
 	"\vduration_ms\x18\x12 \x01(\x03R\n" +

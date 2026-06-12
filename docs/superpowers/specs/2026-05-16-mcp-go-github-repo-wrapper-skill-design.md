@@ -4,7 +4,7 @@ Date: 2026-05-16
 
 ## Goal
 
-Add a new bundled Superpower skill named `mcp-go` that guides agents when a user provides a GitHub URL and asks to create a local MCP server wrapper using `github.com/mark3labs/mcp-go`.
+Add a new bundled AutoByTaste skill named `mcp-go` that guides agents when a user provides a GitHub URL and asks to create a local MCP server wrapper using `github.com/mark3labs/mcp-go`.
 
 This is a documentation/process skill only. It does not add a new executable tool, scaffold generator, Flutter UI, Go runtime feature, or plugin manifest action.
 
@@ -12,14 +12,14 @@ This is a documentation/process skill only. It does not add a new executable too
 
 Create one new skill file:
 
-- `go/plugins/superpower/assets/skills/mcp-go/SKILL.md`
+- `go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md`
 
-The skill should be discoverable through the existing Superpower skill scanner, which loads bundled skills from `go/plugins/superpower/assets/skills/*/SKILL.md`.
+The skill should be discoverable through the existing AutoByTaste skill scanner, which loads bundled skills from `go/plugins/AutoByTaste/assets/skills/*/SKILL.md`.
 
 Out of scope:
 
 - Adding Python builder actions.
-- Modifying `go/plugins/superpower/plugin.json`.
+- Modifying `go/plugins/AutoByTaste/plugin.json`.
 - Generating MCP server code during this change.
 - Adding a TasteCode plugin marketplace workflow.
 - Exposing write, delete, deploy, admin, or arbitrary shell/file/network operations in the default wrapper design.
@@ -47,7 +47,7 @@ The skill should be used when the user says or implies:
 - "Create an MCP wrapper for `https://github.com/...`."
 - "Expose this repo's CLI/API through MCP in Go."
 
-The frontmatter description must be trigger-focused and specific to this scenario. It should not summarize the whole workflow in the description, because bundled Superpower guidance warns that process summaries in descriptions can cause agents to skip the full skill body.
+The frontmatter description must be trigger-focused and specific to this scenario. It should not summarize the whole workflow in the description, because bundled AutoByTaste guidance warns that process summaries in descriptions can cause agents to skip the full skill body.
 
 ## Workflow
 
@@ -141,16 +141,16 @@ Reports should include recovery steps, such as providing a supported URL, granti
 
 Because this is a skill-only change, verification should focus on skill discovery and content quality:
 
-- The Superpower tool can list/load/search the bundled `mcp-go` skill.
+- The AutoByTaste tool can list/load/search the bundled `mcp-go` skill.
 - Frontmatter is valid and includes `name: mcp-go`.
 - The description is trigger-focused and does not summarize the workflow.
 - The skill content has no unresolved placeholders.
 - The safety rules and wrapper contract do not contradict each other.
-- Existing Superpower tests continue to pass if run.
+- Existing AutoByTaste tests continue to pass if run.
 
 ## Acceptance Criteria
 
-- `go/plugins/superpower/assets/skills/mcp-go/SKILL.md` exists.
+- `go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md` exists.
 - The skill name is exactly `mcp-go`.
 - The skill is focused on GitHub repo URL to local read-only `mcp-go` wrapper workflows.
 - The skill requires local clone and inspection when tools/network allow it.

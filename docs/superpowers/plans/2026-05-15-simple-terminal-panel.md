@@ -1,6 +1,6 @@
 # Simple Terminal Panel Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Remove the redundant per-pane terminal header and make the embedded terminal body visually flat and minimal while preserving terminal controls and split behavior.
 
@@ -18,7 +18,7 @@
   - Flattens `_TerminalPane` decoration while preserving `TerminalView` behavior.
 - Create: `clients/flutter/tastecode_ui/test/terminal_panel_test.dart`
   - Focused widget tests for top-bar visibility, redundant header removal, split dividers, and selection callbacks.
-- Read-only reference: `docs/superpowers/specs/2026-05-15-simple-terminal-panel-design.md`
+- Read-only reference: `docs/AutoByTaste/specs/2026-05-15-simple-terminal-panel-design.md`
   - Approved design and acceptance criteria.
 
 ---

@@ -107,7 +107,7 @@ func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	gitCmd(t, repo, "commit", "-m", "feature one")
 	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
 	gitCmd(t, repo, "add", "docs/spec.md")
-	gitCmd(t, repo, "commit", "-m", "superpower spec")
+	gitCmd(t, repo, "commit", "-m", "AutoByTaste spec")
 
 	summary, err := ReviewDiffSummary(ctx, repo)
 	if err != nil {

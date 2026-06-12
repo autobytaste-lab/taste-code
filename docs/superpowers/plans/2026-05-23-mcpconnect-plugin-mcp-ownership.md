@@ -1,6 +1,6 @@
 # MCP Connect Plugin MCP Ownership Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make `mcpconnect` responsible for registering and managing TasteCode MCP servers declared in `plugin.json`, while removing `mcpservers` and `mcpserverutil` package ownership.
 
@@ -126,7 +126,7 @@ Current uncertainty: runtime startup call sites for `PluginManager.EnabledMCPSer
 - [ ] Move server implementation code to neutral package such as `go/internal/tastecodemcp/<server>` or remove if replaced.
 - [ ] Inline or neutralize helper utilities without creating `mcpserverutil`.
 - [ ] Update command imports.
-- [ ] Run `go test ./internal/tastecodemcp/... ./cmd/office-skill-tool ./cmd/tastecode-espressif-docs-mcp ./cmd/tastecode-office-skills-mcp ./cmd/tastecode-superpower-skills-mcp`.
+- [ ] Run `go test ./internal/tastecodemcp/... ./cmd/office-skill-tool ./cmd/tastecode-espressif-docs-mcp ./cmd/tastecode-office-skills-mcp ./cmd/tastecode-AutoByTaste-skills-mcp`.
 - [ ] Commit `refactor(mcp): remove plugin-owned mcp server packages`.
 
 ## Task 8: Add Boundary Tests

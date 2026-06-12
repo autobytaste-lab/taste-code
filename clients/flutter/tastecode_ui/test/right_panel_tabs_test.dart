@@ -196,8 +196,8 @@ void main() {
           gsdTabOpen: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.gsd,
       );
@@ -213,8 +213,8 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.todos,
       );
@@ -231,8 +231,8 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.settings,
       );
@@ -249,8 +249,8 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.todos,
       );
@@ -268,14 +268,14 @@ void main() {
           gsdTabOpen: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.review,
       );
     });
 
-    test('falls back to GSD before Superpower when defaults are closed', () {
+    test('falls back to GSD before AutoByTaste when defaults are closed', () {
       expect(
         effectiveReviewPanelMode(
           mode: ReviewPanelMode.todos,
@@ -285,8 +285,8 @@ void main() {
           gsdTabOpen: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
         ReviewPanelMode.gsd,
       );
@@ -296,40 +296,40 @@ void main() {
         () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: true,
           reviewTabOpen: true,
           gsdTabAvailable: false,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
-        ReviewPanelMode.superpower,
+        ReviewPanelMode.AutoByTaste,
       );
     });
 
     test(
-        'falls back to Todos before Superpower when selected Superpower is closed',
+        'falls back to Todos before AutoByTaste when selected AutoByTaste is closed',
         () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: true,
           reviewTabOpen: true,
           gsdTabAvailable: false,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.todos,
       );
     });
 
-    test('falls back to Superpower when Todos, Review, and GSD are closed', () {
+    test('falls back to AutoByTaste when Todos, Review, and GSD are closed', () {
       expect(
         effectiveReviewPanelMode(
           mode: ReviewPanelMode.todos,
@@ -339,10 +339,10 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
-        ReviewPanelMode.superpower,
+        ReviewPanelMode.AutoByTaste,
       );
     });
 
@@ -350,40 +350,40 @@ void main() {
         () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: false,
           reviewTabOpen: false,
           gsdTabAvailable: true,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: true,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.markdown,
       );
     });
 
     test(
-        'falls back when selected Superpower is unavailable even if open flag is true',
+        'falls back when selected AutoByTaste is unavailable even if open flag is true',
         () {
       expect(
         effectiveReviewPanelMode(
-          mode: ReviewPanelMode.superpower,
+          mode: ReviewPanelMode.AutoByTaste,
           todosTabOpen: true,
           reviewTabOpen: true,
           gsdTabAvailable: false,
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: true,
         ),
         ReviewPanelMode.todos,
       );
     });
 
-    test('selects Superpower when it is the only available open workflow tab',
+    test('selects AutoByTaste when it is the only available open workflow tab',
         () {
       expect(
         effectiveReviewPanelMode(
@@ -394,10 +394,10 @@ void main() {
           gsdTabOpen: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: true,
-          superpowerTabOpen: true,
+          AutoByTasteTabAvailable: true,
+          AutoByTasteTabOpen: true,
         ),
-        ReviewPanelMode.superpower,
+        ReviewPanelMode.AutoByTaste,
       );
     });
 
@@ -412,8 +412,8 @@ void main() {
           hasPluginTabs: true,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.plugin,
       );
@@ -430,8 +430,8 @@ void main() {
           hasPluginTabs: false,
           hasBrowserTabs: false,
           hasMarkdownTabs: false,
-          superpowerTabAvailable: false,
-          superpowerTabOpen: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
         ),
         ReviewPanelMode.review,
       );
@@ -465,11 +465,11 @@ void main() {
     });
   });
 
-  group('Superpower right-sidebar tab ownership', () {
+  group('AutoByTaste right-sidebar tab ownership', () {
     PluginSummaryItem pluginWithTab({
       required String name,
       required String tabId,
-      String title = 'Superpower',
+      String title = 'AutoByTaste',
     }) {
       return PluginSummaryItem.fromJson({
         'id': name,
@@ -490,10 +490,10 @@ void main() {
     }
 
     test('dedicated AutoByTaste plugin tab is filtered from plugin tabs', () {
-      final plugin = pluginWithTab(name: 'superpower', tabId: 'superpower');
+      final plugin = pluginWithTab(name: 'AutoByTaste', tabId: 'AutoByTaste');
       final tab = plugin.ui.rightSidebarTabs.single;
 
-      expect(isDedicatedSuperpowerPluginTab(plugin, tab), isTrue);
+      expect(isDedicatedAutoByTastePluginTab(plugin, tab), isTrue);
       expect(isDedicatedBuiltinPluginTab(plugin, tab), isTrue);
       expect(pluginRightSidebarTabs([plugin]), isEmpty);
     });
@@ -519,7 +519,7 @@ void main() {
       );
       final tab = plugin.ui.rightSidebarTabs.single;
 
-      expect(isDedicatedSuperpowerPluginTab(plugin, tab), isFalse);
+      expect(isDedicatedAutoByTastePluginTab(plugin, tab), isFalse);
       expect(isDedicatedTailscalePluginTab(plugin, tab), isFalse);
       expect(isDedicatedBuiltinPluginTab(plugin, tab), isFalse);
       expect(pluginRightSidebarTabs([plugin]), hasLength(1));

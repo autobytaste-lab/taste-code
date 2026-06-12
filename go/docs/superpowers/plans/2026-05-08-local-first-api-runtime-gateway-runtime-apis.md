@@ -1,6 +1,6 @@
 # Local-First API Runtime Gateway Runtime APIs Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Extend the completed local-first gateway foundation with authenticated project-scoped session, SSE event, file, and tool execution APIs.
 
@@ -12,7 +12,7 @@
 
 ## Scope check
 
-The prior plan `docs/superpowers/plans/2026-05-08-local-first-api-runtime-gateway.md` is implemented and `go test ./...` passes as of this plan creation. This continuation covers only the next working slice: gateway runtime sessions, one-shot message events, project-bounded file read/write, and project-scoped tool execution. It intentionally does not implement cloud broker sync, remote mobile UI, or full LLM streaming parity.
+The prior plan `docs/AutoByTaste/plans/2026-05-08-local-first-api-runtime-gateway.md` is implemented and `go test ./...` passes as of this plan creation. This continuation covers only the next working slice: gateway runtime sessions, one-shot message events, project-bounded file read/write, and project-scoped tool execution. It intentionally does not implement cloud broker sync, remote mobile UI, or full LLM streaming parity.
 
 ## File structure
 

@@ -164,11 +164,11 @@ func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
 	}
 }
 
-// TestSuperpowerPayloadFromText verifies the behavior covered by superpower payload from text.
-func TestSuperpowerPayloadFromText(t *testing.T) {
-	payload, err := superpowerPayloadFromText(`run systematic-debugging "login fails"`)
+// TestAutoByTastePayloadFromText verifies the behavior covered by AutoByTaste payload from text.
+func TestAutoByTastePayloadFromText(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText(`run systematic-debugging "login fails"`)
 	if err != nil {
-		t.Fatalf("superpowerPayloadFromText returned error: %v", err)
+		t.Fatalf("AutoByTastePayloadFromText returned error: %v", err)
 	}
 	var decoded map[string]interface{}
 	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
@@ -1184,24 +1184,24 @@ func TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace(t *testing.T) 
 	}
 }
 
-func TestCommandRegistryPluginRunBundledSuperpowerUsesManagedBinRoot(t *testing.T) {
+func TestCommandRegistryPluginRunBundledAutoByTasteUsesManagedBinRoot(t *testing.T) {
 	tmp := t.TempDir()
 	bundledRoot := filepath.Join(tmp, "bundled")
-	pluginRoot := filepath.Join(bundledRoot, "superpower")
+	pluginRoot := filepath.Join(bundledRoot, "AutoByTaste")
 	binDir := filepath.Join(pluginRoot, "bin", pluginpkg.PluginCommandPlatform())
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "superpower-tool"), []byte("#!/bin/sh\nprintf 'source-tree binary should not run'\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh\nprintf 'source-tree binary should not run'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{
-		"name":"superpower",
+		"name":"AutoByTaste",
 		"version":"1.0.0",
 		"description":"demo",
 		"defaultEnabled":true,
 		"permissions":["read","write","execute"],
-		"tools":[{"name":"superpower","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/superpower-tool","requiredPermission":"workspace-write"}]
+		"tools":[{"name":"AutoByTaste","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/AutoByTaste-tool","requiredPermission":"workspace-write"}]
 	}`
 	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
@@ -1209,7 +1209,7 @@ func TestCommandRegistryPluginRunBundledSuperpowerUsesManagedBinRoot(t *testing.
 
 	configHome := filepath.Join(tmp, ".tastecode")
 	managedBinRoot := filepath.Join(configHome, "bin")
-	managedToolPath := filepath.Join(managedBinRoot, "superpower-tool")
+	managedToolPath := filepath.Join(managedBinRoot, "AutoByTaste-tool")
 	if err := os.MkdirAll(filepath.Dir(managedToolPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1230,18 +1230,18 @@ func TestCommandRegistryPluginRunBundledSuperpowerUsesManagedBinRoot(t *testing.
 		t.Fatalf("discovered plugins = %d, want 1", len(discovered))
 	}
 	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
-	out, err := reg.Execute(`/plugin run superpower {"action":"status"}`)
+	out, err := reg.Execute(`/plugin run AutoByTaste {"action":"status"}`)
 	if err != nil {
-		t.Fatalf("execute /plugin run superpower: %v", err)
+		t.Fatalf("execute /plugin run AutoByTaste: %v", err)
 	}
-	if !strings.Contains(out, "Plugin tool: superpower") || !strings.Contains(out, "Status          ok") {
+	if !strings.Contains(out, "Plugin tool: AutoByTaste") || !strings.Contains(out, "Status          ok") {
 		t.Fatalf("unexpected plugin run output:\n%s", out)
 	}
 	if !strings.Contains(out, managedToolPath) {
-		t.Fatalf("bundled superpower should execute managed binary %q, output:\n%s", managedToolPath, out)
+		t.Fatalf("bundled AutoByTaste should execute managed binary %q, output:\n%s", managedToolPath, out)
 	}
 	if strings.Contains(out, pluginRoot+string(os.PathSeparator)+"bin") {
-		t.Fatalf("bundled superpower should not execute source-tree bin dir %q, output:\n%s", filepath.Join(pluginRoot, "bin"), out)
+		t.Fatalf("bundled AutoByTaste should not execute source-tree bin dir %q, output:\n%s", filepath.Join(pluginRoot, "bin"), out)
 	}
 }
 
@@ -1438,9 +1438,9 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 }
 
-// TestCommandRegistrySuperpowerShortcutUsesBundledPluginEndToEnd verifies the behavior covered
-// by command registry superpower shortcut uses bundled plugin end to end.
-func TestCommandRegistrySuperpowerShortcutUsesBundledPluginEndToEnd(t *testing.T) {
+// TestCommandRegistryAutoByTastehortcutUsesBundledPluginEndToEnd verifies the behavior covered
+// by command registry AutoByTaste shortcut uses bundled plugin end to end.
+func TestCommandRegistryAutoByTastehortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = repoPluginsRoot(t)
@@ -1451,23 +1451,23 @@ func TestCommandRegistrySuperpowerShortcutUsesBundledPluginEndToEnd(t *testing.T
 	}
 	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
 
-	bootstrap, err := reg.Execute(`/superpower bootstrap "Build a todo app"`)
+	bootstrap, err := reg.Execute(`/AutoByTaste bootstrap "Build a todo app"`)
 	if err != nil {
-		t.Fatalf("execute /superpower bootstrap: %v", err)
+		t.Fatalf("execute /AutoByTaste bootstrap: %v", err)
 	}
-	for _, want := range []string{`"ok": true`, `"name": "using-superpowers"`, `"prompt":`, "Build a todo app"} {
+	for _, want := range []string{`"ok": true`, `"name": "using-AutoByTaste"`, `"prompt":`, "Build a todo app"} {
 		if !strings.Contains(bootstrap, want) {
-			t.Fatalf("unexpected bundled superpower bootstrap output missing %q:\n%s", want, bootstrap)
+			t.Fatalf("unexpected bundled AutoByTaste bootstrap output missing %q:\n%s", want, bootstrap)
 		}
 	}
 
-	debug, err := reg.Execute(`/superpower run systematic-debugging "login fails"`)
+	debug, err := reg.Execute(`/AutoByTaste run systematic-debugging "login fails"`)
 	if err != nil {
-		t.Fatalf("execute /superpower run: %v", err)
+		t.Fatalf("execute /AutoByTaste run: %v", err)
 	}
 	for _, want := range []string{`"ok": true`, `"name": "systematic-debugging"`, `"prompt":`, "login fails"} {
 		if !strings.Contains(debug, want) {
-			t.Fatalf("unexpected bundled superpower debug output missing %q:\n%s", want, debug)
+			t.Fatalf("unexpected bundled AutoByTaste debug output missing %q:\n%s", want, debug)
 		}
 	}
 }
@@ -2979,9 +2979,9 @@ func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 }
 
-// TestSuperpowerPayloadStatus verifies the behavior covered by superpower payload status.
-func TestSuperpowerPayloadStatus(t *testing.T) {
-	payload, err := superpowerPayloadFromText("status")
+// TestAutoByTastePayloadStatus verifies the behavior covered by AutoByTaste payload status.
+func TestAutoByTastePayloadStatus(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText("status")
 	if err != nil {
 		t.Fatalf("payload: %v", err)
 	}
@@ -2990,9 +2990,9 @@ func TestSuperpowerPayloadStatus(t *testing.T) {
 	}
 }
 
-// TestSuperpowerRunBrainstormingActivatesRuntimeGate verifies the behavior covered by
-// superpower run brainstorming activates runtime gate.
-func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
+// TestAutoByTasteRunBrainstormingActivatesRuntimeGate verifies the behavior covered by
+// AutoByTaste run brainstorming activates runtime gate.
+func TestAutoByTasteRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = repoPluginsRoot(t)
@@ -3009,22 +3009,22 @@ func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
 	}
 	reg := NewCommandRegistry(ctx)
-	_, err := reg.handleSuperpower("run brainstorming", ctx)
+	_, err := reg.handleAutoByTaste("run brainstorming", ctx)
 	if err != nil {
 		t.Fatalf("handle: %v", err)
 	}
-	state := rt.SuperpowerState()
+	state := rt.AutoByTastetate()
 	if state.Skill != "brainstorming" || !state.Blocked {
 		t.Fatalf("state not active: %+v", state)
 	}
 }
 
-// TestSuperpowerGateBlocksImplementationSlashCommand verifies the behavior covered by
-// superpower gate blocks implementation slash command.
-func TestSuperpowerGateBlocksImplementationSlashCommand(t *testing.T) {
+// TestAutoByTasteGateBlocksImplementationSlashCommand verifies the behavior covered by
+// AutoByTaste gate blocks implementation slash command.
+func TestAutoByTasteGateBlocksImplementationSlashCommand(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	reg := NewCommandRegistry(&CommandContext{
 		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
 	})
@@ -3032,20 +3032,20 @@ func TestSuperpowerGateBlocksImplementationSlashCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /team: %v", err)
 	}
-	if !strings.Contains(out, "Superpower gate blocked /team") || !strings.Contains(out, "context_explored") {
+	if !strings.Contains(out, "AutoByTaste gate blocked /team") || !strings.Contains(out, "context_explored") {
 		t.Fatalf("unexpected block output: %s", out)
 	}
 }
 
-// TestSuperpowerStatusRendersActiveGate verifies the behavior covered by superpower status
+// TestAutoByTastetatusRendersActiveGate verifies the behavior covered by AutoByTaste status
 // renders active gate.
-func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
+func TestAutoByTastetatusRendersActiveGate(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
-	out, err := reg.handleSuperpower("status", ctx)
+	out, err := reg.handleAutoByTaste("status", ctx)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -3054,28 +3054,28 @@ func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
 	}
 }
 
-// TestStatusIncludesSuperpowerGate verifies the behavior covered by status includes superpower gate.
-func TestStatusIncludesSuperpowerGate(t *testing.T) {
+// TestStatusIncludesAutoByTasteGate verifies the behavior covered by status includes AutoByTaste gate.
+func TestStatusIncludesAutoByTasteGate(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
 	out, err := reg.Execute("/status")
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if !strings.Contains(out, "Superpower: brainstorming") || !strings.Contains(out, "Blocked: true") {
+	if !strings.Contains(out, "AutoByTaste: brainstorming") || !strings.Contains(out, "Blocked: true") {
 		t.Fatalf("unexpected output: %s", out)
 	}
 }
 
-// TestSuperpowerPayloadFromTextTransformer verifies the behavior covered by superpower payload
+// TestAutoByTastePayloadFromTextTransformer verifies the behavior covered by AutoByTaste payload
 // from text transformer.
-func TestSuperpowerPayloadFromTextTransformer(t *testing.T) {
-	payload, err := superpowerPayloadFromText(`transformer "build pairing recovery"`)
+func TestAutoByTastePayloadFromTextTransformer(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText(`transformer "build pairing recovery"`)
 	if err != nil {
-		t.Fatalf("superpowerPayloadFromText: %v", err)
+		t.Fatalf("AutoByTastePayloadFromText: %v", err)
 	}
 	if !strings.Contains(payload, `"action":"transformer"`) {
 		t.Fatalf("payload missing action: %s", payload)
@@ -3085,10 +3085,10 @@ func TestSuperpowerPayloadFromTextTransformer(t *testing.T) {
 	}
 }
 
-// TestSuperpowerTransformerAliases verifies the behavior covered by superpower transformer aliases.
-func TestSuperpowerTransformerAliases(t *testing.T) {
+// TestAutoByTasteTransformerAliases verifies the behavior covered by AutoByTaste transformer aliases.
+func TestAutoByTasteTransformerAliases(t *testing.T) {
 	for _, action := range []string{"transform", "auto"} {
-		payload, err := superpowerPayloadFromText(action + ` "build pairing recovery"`)
+		payload, err := AutoByTastePayloadFromText(action + ` "build pairing recovery"`)
 		if err != nil {
 			t.Fatalf("%s payload: %v", action, err)
 		}
@@ -3098,9 +3098,9 @@ func TestSuperpowerTransformerAliases(t *testing.T) {
 	}
 }
 
-// TestSuperpowerTransformerActivatesRuntimeGate verifies the behavior covered by superpower
+// TestAutoByTasteTransformerActivatesRuntimeGate verifies the behavior covered by AutoByTaste
 // transformer activates runtime gate.
-func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
+func TestAutoByTasteTransformerActivatesRuntimeGate(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = repoPluginsRoot(t)
@@ -3118,25 +3118,25 @@ func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
 	}
 	reg := NewCommandRegistry(ctx)
 
-	out, err := reg.handleSuperpower(`transformer "build pairing recovery"`, ctx)
+	out, err := reg.handleAutoByTaste(`transformer "build pairing recovery"`, ctx)
 	if err != nil {
 		t.Fatalf("handle transformer: %v", err)
 	}
-	if !strings.Contains(out, `"type": "superpower_transformer"`) {
+	if !strings.Contains(out, `"type": "AutoByTaste_transformer"`) {
 		t.Fatalf("output missing transformer workflow: %s", out)
 	}
 	if !strings.Contains(out, "Do not use GSD") {
 		t.Fatalf("output missing no-GSD policy: %s", out)
 	}
 
-	state := rt.SuperpowerState()
-	if state.Skill != "brainstorming" || state.Mode != runtime.SuperpowerModeTransformer {
+	state := rt.AutoByTastetate()
+	if state.Skill != "brainstorming" || state.Mode != runtime.AutoByTasteModeTransformer {
 		t.Fatalf("unexpected transformer state: %+v", state)
 	}
 	if state.Requirement != "build pairing recovery" {
 		t.Fatalf("requirement = %q", state.Requirement)
 	}
-	if !state.AutoClearSpecGate || state.WorkflowStage != runtime.SuperpowerStageSpec {
+	if !state.AutoClearSpecGate || state.WorkflowStage != runtime.AutoByTastetageSpec {
 		t.Fatalf("transformer metadata missing: %+v", state)
 	}
 	if !state.Blocked || state.NextRequired != string(runtime.MilestoneContextExplored) {
@@ -3144,9 +3144,9 @@ func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
 	}
 }
 
-// TestSuperpowerTransformerAliasActivation verifies the behavior covered by superpower
+// TestAutoByTasteTransformerAliasActivation verifies the behavior covered by AutoByTaste
 // transformer alias activation.
-func TestSuperpowerTransformerAliasActivation(t *testing.T) {
+func TestAutoByTasteTransformerAliasActivation(t *testing.T) {
 	for _, action := range []string{"transform", "auto"} {
 		t.Run(action, func(t *testing.T) {
 			workspace := t.TempDir()
@@ -3166,33 +3166,33 @@ func TestSuperpowerTransformerAliasActivation(t *testing.T) {
 			}
 			reg := NewCommandRegistry(ctx)
 
-			_, err := reg.handleSuperpower(action+` "build pairing recovery"`, ctx)
+			_, err := reg.handleAutoByTaste(action+` "build pairing recovery"`, ctx)
 			if err != nil {
 				t.Fatalf("handle %s: %v", action, err)
 			}
-			state := rt.SuperpowerState()
-			if state.Mode != runtime.SuperpowerModeTransformer || state.Requirement != "build pairing recovery" {
+			state := rt.AutoByTastetate()
+			if state.Mode != runtime.AutoByTasteModeTransformer || state.Requirement != "build pairing recovery" {
 				t.Fatalf("unexpected state for %s: %+v", action, state)
 			}
 		})
 	}
 }
 
-// TestSuperpowerStatusRendersTransformerMetadata verifies the behavior covered by superpower
+// TestAutoByTastetatusRendersTransformerMetadata verifies the behavior covered by AutoByTaste
 // status renders transformer metadata.
-func TestSuperpowerStatusRendersTransformerMetadata(t *testing.T) {
+func TestAutoByTastetatusRendersTransformerMetadata(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState("build pairing recovery"))
+	rt.SetAutoByTastetate(runtime.NewTransformerAutoByTastetate("build pairing recovery"))
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
 
-	out, err := reg.handleSuperpower("status", ctx)
+	out, err := reg.handleAutoByTaste("status", ctx)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	for _, want := range []string{
-		"Superpower: brainstorming · gate active",
+		"AutoByTaste: brainstorming · gate active",
 		"Mode: transformer",
 		"Stage: spec",
 		"Requirement: build pairing recovery",

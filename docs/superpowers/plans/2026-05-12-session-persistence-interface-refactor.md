@@ -34,7 +34,7 @@ Status: partially implemented. The runtime-facing repository boundary now exists
 - Added a Web/Flutter session persistence management surface: `/api/session-persistence` reports JSONL/SQLite/Postgres configuration status, runs JSONL-to-SQLite migration and SQLite-to-JSONL restore actions, and the Settings panel exposes refresh/migrate/restore controls with result feedback.
 - Documented repository archive/delete semantics: archive removes sessions from active load/list results while adapters may either move archived data or retain archived rows for `IncludeArchived`; delete is hard removal.
 - Tightened todo-store binding so logical session IDs win over JSONL persistence paths in runtime/Web helper flows, leaving path-derived todo IDs only as an explicit legacy fallback.
-- Added SQLite retry/idempotency coverage for JSONL import, including prompt history, compaction metadata, Superpower state, source-record upserts, and source cleanup on delete.
+- Added SQLite retry/idempotency coverage for JSONL import, including prompt history, compaction metadata, AutoByTaste state, source-record upserts, and source cleanup on delete.
 - Marked direct JSONL path APIs (`WithPersistencePath`, `PersistencePath`, `SaveToPath`, `LoadFromPath`) as deprecated compatibility APIs for the JSONL adapter and explicit import/debug/export flows.
 - Reworked the Web `/api/sessions` endpoint to list sessions through the configured repository instead of walking JSONL files, while preserving legacy `path` fields for JSONL-backed sessions.
 - Added env-gated Postgres multi-connection append stress coverage to exercise advisory transaction locking under concurrent repository instances.
@@ -84,7 +84,7 @@ Introduce a session persistence boundary with three layers:
 1. **Domain model**
    - `session.Session`
    - `types.ConversationMessage`
-   - compaction, fork, prompt history, superpower metadata
+   - compaction, fork, prompt history, AutoByTaste metadata
    - no direct file or database writes from domain mutation methods
 
 2. **Repository interface**
@@ -187,7 +187,7 @@ Every backend must preserve:
 - compaction metadata
 - fork metadata
 - prompt history
-- superpower state
+- AutoByTaste state
 - model/provider metadata where present
 - idempotent behavior for retries where practical
 
@@ -205,7 +205,7 @@ sessions(
   model TEXT NOT NULL DEFAULT '',
   compaction_json TEXT NOT NULL DEFAULT '',
   fork_json TEXT NOT NULL DEFAULT '',
-  superpower_json TEXT NOT NULL DEFAULT '',
+  AutoByTaste_json TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'saved',
   archived_at_ms INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(workspace_root, session_id)

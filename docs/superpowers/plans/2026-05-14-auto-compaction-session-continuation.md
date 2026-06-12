@@ -1,6 +1,6 @@
 # Auto-Compaction Session Continuation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Ensure auto-compaction is an internal continuation checkpoint, so UI turns continue automatically after weak post-compaction progress text or fail with an explicit diagnostic instead of silently returning to ready.
 

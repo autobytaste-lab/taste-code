@@ -817,7 +817,7 @@ void main() {
   test('GSD mode helpers label, toggle, and insert build-plan prompts', () {
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.defaultMode), 'Default');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.gsd), 'GSD');
-    expect(tasteCodeUIModeLabel(TasteCodeUIMode.superpower), 'AutoByTaste');
+    expect(tasteCodeUIModeLabel(TasteCodeUIMode.AutoByTaste), 'AutoByTaste');
     expect(tasteCodeUIModeLabel(TasteCodeUIMode.design), 'Design');
     expect(
       tasteCodeUIModeTooltip(TasteCodeUIMode.defaultMode),
@@ -829,10 +829,10 @@ void main() {
     );
     expect(
       toggledTasteCodeUIMode(TasteCodeUIMode.gsd),
-      TasteCodeUIMode.superpower,
+      TasteCodeUIMode.AutoByTaste,
     );
     expect(
-      toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
+      toggledTasteCodeUIMode(TasteCodeUIMode.AutoByTaste),
       TasteCodeUIMode.design,
     );
     expect(
@@ -868,9 +868,9 @@ void main() {
   });
 
   test(
-    'ProjectSuperpowerState parses status, milestones, actions, and validation',
+    'ProjectAutoByTastetate parses status, milestones, actions, and validation',
     () {
-      final state = ProjectSuperpowerState.fromJson({
+      final state = ProjectAutoByTastetate.fromJson({
         'project_id': 'proj-1',
         'active': true,
         'skill': 'brainstorming',
@@ -886,7 +886,7 @@ void main() {
           },
         ],
         'last_error': {
-          'code': 'superpower_milestone_blocked',
+          'code': 'AutoByTaste_milestone_blocked',
           'message': 'blocked',
           'missing_prerequisites': ['context_explored'],
         },
@@ -901,8 +901,8 @@ void main() {
     },
   );
 
-  test('ProjectSuperpowerState.withError preserves active workflow fields', () {
-    final active = ProjectSuperpowerState.fromJson({
+  test('ProjectAutoByTastetate.withError preserves active workflow fields', () {
+    final active = ProjectAutoByTastetate.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -920,9 +920,9 @@ void main() {
     });
 
     final failed = active.withError(
-      const SuperpowerValidationError(
-        code: 'superpower_refresh_failed',
-        message: 'Superpower refresh failed',
+      const AutoByTasteValidationError(
+        code: 'AutoByTaste_refresh_failed',
+        message: 'AutoByTaste refresh failed',
       ),
     );
 
@@ -932,12 +932,12 @@ void main() {
     expect(failed.nextRequired, 'context_explored');
     expect(failed.milestones['context_explored'], isFalse);
     expect(failed.availableActions, hasLength(1));
-    expect(failed.lastError?.code, 'superpower_refresh_failed');
-    expect(failed.lastError?.message, 'Superpower refresh failed');
+    expect(failed.lastError?.code, 'AutoByTaste_refresh_failed');
+    expect(failed.lastError?.message, 'AutoByTaste refresh failed');
   });
 
-  test('ProjectSuperpowerState.withoutError clears stale errors', () {
-    const errored = ProjectSuperpowerState(
+  test('ProjectAutoByTastetate.withoutError clears stale errors', () {
+    const errored = ProjectAutoByTastetate(
       projectId: 'proj-1',
       active: true,
       skill: 'brainstorming',
@@ -946,9 +946,9 @@ void main() {
       nextRequired: 'context_explored',
       milestones: {'context_explored': false},
       availableActions: [],
-      lastError: SuperpowerValidationError(
-        code: 'superpower_start_failed',
-        message: 'Superpower start failed',
+      lastError: AutoByTasteValidationError(
+        code: 'AutoByTaste_start_failed',
+        message: 'AutoByTaste start failed',
       ),
     );
 
@@ -960,9 +960,9 @@ void main() {
   });
 
   test(
-    'ProjectSuperpowerState helpers expose badges and enabled milestones',
+    'ProjectAutoByTastetate helpers expose badges and enabled milestones',
     () {
-      final state = ProjectSuperpowerState.fromJson({
+      final state = ProjectAutoByTastetate.fromJson({
         'project_id': 'proj-1',
         'active': true,
         'skill': 'brainstorming',
@@ -976,17 +976,17 @@ void main() {
         },
       });
 
-      expect(superpowerStatusLabel(state.status), 'Awaiting review');
+      expect(AutoByTastetatusLabel(state.status), 'Awaiting review');
       expect(
-        canRequestSuperpowerMilestone(state, 'user_review_approved'),
+        canRequestAutoByTasteMilestone(state, 'user_review_approved'),
         isTrue,
       );
-      expect(canRequestSuperpowerMilestone(state, 'design_approved'), isFalse);
+      expect(canRequestAutoByTasteMilestone(state, 'design_approved'), isFalse);
     },
   );
 
-  test('ProjectSuperpowerStreamEvent parses ready frames without state', () {
-    final event = ProjectSuperpowerStreamEvent.fromSseFrame(
+  test('ProjectAutoByTastetreamEvent parses ready frames without state', () {
+    final event = ProjectAutoByTastetreamEvent.fromSseFrame(
       'event: ready\n'
       'data: {"project_id":"proj-1"}',
     );
@@ -997,13 +997,13 @@ void main() {
     expect(event.connected, isTrue);
   });
 
-  test('ProjectSuperpowerStreamEvent parses state frames', () {
-    final event = ProjectSuperpowerStreamEvent.fromSseFrame(
-      'event: superpower_state_changed\n'
-      'data: {"type":"superpower_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
+  test('ProjectAutoByTastetreamEvent parses state frames', () {
+    final event = ProjectAutoByTastetreamEvent.fromSseFrame(
+      'event: AutoByTaste_state_changed\n'
+      'data: {"type":"AutoByTaste_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
     );
 
-    expect(event.type, 'superpower_state_changed');
+    expect(event.type, 'AutoByTaste_state_changed');
     expect(event.projectId, 'proj-1');
     expect(event.connected, isTrue);
     expect(event.state?.active, isTrue);
@@ -1011,31 +1011,31 @@ void main() {
   });
 
   test(
-    'Superpower stream connection helper treats state events as connected',
+    'AutoByTaste stream connection helper treats state events as connected',
     () {
-      final stateEvent = ProjectSuperpowerStreamEvent.fromSseFrame(
-        'event: superpower_state_changed\n'
+      final stateEvent = ProjectAutoByTastetreamEvent.fromSseFrame(
+        'event: AutoByTaste_state_changed\n'
         'data: {"state":{"project_id":"proj-1","active":true,"status":"active"}}',
       );
-      const namedEvent = ProjectSuperpowerStreamEvent(
+      const namedEvent = ProjectAutoByTastetreamEvent(
         type: 'heartbeat',
         projectId: 'proj-1',
         connected: false,
       );
-      const emptyEvent = ProjectSuperpowerStreamEvent(
+      const emptyEvent = ProjectAutoByTastetreamEvent(
         type: '',
         projectId: '',
         connected: false,
       );
 
-      expect(shouldMarkSuperpowerStreamConnected(stateEvent), isTrue);
-      expect(shouldMarkSuperpowerStreamConnected(namedEvent), isTrue);
-      expect(shouldMarkSuperpowerStreamConnected(emptyEvent), isFalse);
+      expect(shouldMarkAutoByTastetreamConnected(stateEvent), isTrue);
+      expect(shouldMarkAutoByTastetreamConnected(namedEvent), isTrue);
+      expect(shouldMarkAutoByTastetreamConnected(emptyEvent), isFalse);
     },
   );
 
   test(
-    'TasteCodeApi sends Superpower milestone requests to project endpoint',
+    'TasteCodeApi sends AutoByTaste milestone requests to project endpoint',
     () async {
       final client = _CaptureJsonClient(
         statusCode: 200,
@@ -1050,7 +1050,7 @@ void main() {
       );
       final api = TasteCodeApi(baseUrl: 'http://runtime.test', client: client);
 
-      final state = await api.requestProjectSuperpowerMilestone(
+      final state = await api.requestProjectAutoByTasteMilestone(
         'proj 1',
         'spec_written',
         note: 'done',
@@ -1062,7 +1062,7 @@ void main() {
       expect(client.method, 'POST');
       expect(
         client.path,
-        '/api/gateway/projects/proj%201/superpower/milestones',
+        '/api/gateway/projects/proj%201/AutoByTaste/milestones',
       );
       expect(client.body['milestone'], 'spec_written');
       expect(client.body['note'], 'done');
@@ -1072,7 +1072,7 @@ void main() {
   );
 
   test(
-    'TasteCodeApi.startProjectSuperpower sends brainstorming requirement',
+    'TasteCodeApi.startProjectAutoByTaste sends brainstorming requirement',
     () async {
       final client = _CaptureJsonClient(
         statusCode: 201,
@@ -1093,14 +1093,14 @@ void main() {
         client: client,
       );
 
-      final state = await api.startProjectSuperpower(
+      final state = await api.startProjectAutoByTaste(
         'proj-1',
         args: 'make sign-in easier',
       );
 
       expect(state.requirement, 'make sign-in easier');
       expect(client.method, 'POST');
-      expect(client.path, '/api/gateway/projects/proj-1/superpower/start');
+      expect(client.path, '/api/gateway/projects/proj-1/AutoByTaste/start');
       expect(client.body, {
         'skill': 'brainstorming',
         'args': 'make sign-in easier',
@@ -1109,7 +1109,7 @@ void main() {
   );
 
   test(
-    'TasteCodeApi.startProjectSuperpower can request transformer mode',
+    'TasteCodeApi.startProjectAutoByTaste can request transformer mode',
     () async {
       final client = _CaptureJsonClient(
         statusCode: 201,
@@ -1133,7 +1133,7 @@ void main() {
         client: client,
       );
 
-      final state = await api.startProjectSuperpower(
+      final state = await api.startProjectAutoByTaste(
         'proj-1',
         skill: 'brainstorming',
         args: 'build pairing recovery',
@@ -1143,7 +1143,7 @@ void main() {
       expect(state.isTransformer, isTrue);
       expect(state.requirement, 'build pairing recovery');
       expect(client.method, 'POST');
-      expect(client.path, '/api/gateway/projects/proj-1/superpower/start');
+      expect(client.path, '/api/gateway/projects/proj-1/AutoByTaste/start');
       expect(client.body, {
         'skill': 'brainstorming',
         'args': 'build pairing recovery',
@@ -1152,11 +1152,11 @@ void main() {
     },
   );
 
-  test('TasteCodeApi parses project Superpower SSE state frames', () async {
+  test('TasteCodeApi parses project AutoByTaste SSE state frames', () async {
     final streamClient = _CaptureStreamClient(
       statusCode: 200,
       responseBody:
-          'event: superpower_state\n'
+          'event: AutoByTaste_state\n'
           'data: {"state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active"}}\n\n',
     );
     final api = TasteCodeApi(
@@ -1164,14 +1164,14 @@ void main() {
       streamClientFactory: () => streamClient,
     );
 
-    final states = await api.streamProjectSuperpower('proj 1').toList();
+    final states = await api.streamProjectAutoByTaste('proj 1').toList();
 
     expect(states.single.projectId, 'proj-1');
     expect(states.single.skill, 'brainstorming');
     expect(streamClient.method, 'GET');
     expect(
       streamClient.path,
-      '/api/gateway/projects/proj%201/superpower/events',
+      '/api/gateway/projects/proj%201/AutoByTaste/events',
     );
     expect(streamClient.closed, isTrue);
   });
@@ -1293,8 +1293,8 @@ void main() {
     },
   );
 
-  test('RuntimeSuperpowerStatus parses active gate status', () {
-    final status = RuntimeSuperpowerStatus.fromJson({
+  test('RuntimeAutoByTastetatus parses active gate status', () {
+    final status = RuntimeAutoByTastetatus.fromJson({
       'active': true,
       'skill': 'brainstorming',
       'gate': 'brainstorming_hard_gate',
@@ -1310,13 +1310,13 @@ void main() {
     expect(status.label, 'brainstorming · gate active');
   });
 
-  test('RuntimeSuperpowerStatus handles missing object as inactive', () {
-    final status = RuntimeSuperpowerStatus.fromJson(null);
+  test('RuntimeAutoByTastetatus handles missing object as inactive', () {
+    final status = RuntimeAutoByTastetatus.fromJson(null);
     expect(status.active, isFalse);
-    expect(status.label, 'Superpower inactive');
+    expect(status.label, 'AutoByTaste inactive');
   });
 
-  test('RuntimeSession parses superpower status from session payload', () {
+  test('RuntimeSession parses AutoByTaste status from session payload', () {
     final session = RuntimeSession.fromJson({
       'model': 'gpt-5',
       'provider': 'codex',
@@ -1328,7 +1328,7 @@ void main() {
       'providerError': '',
       'contextUsed': 0,
       'contextMax': 256000,
-      'superpower': {
+      'AutoByTaste': {
         'active': true,
         'skill': 'brainstorming',
         'gate': 'brainstorming_hard_gate',
@@ -1338,22 +1338,22 @@ void main() {
       },
     });
 
-    expect(session.superpower.active, isTrue);
-    expect(session.superpower.label, 'brainstorming · gate active');
+    expect(session.AutoByTaste.active, isTrue);
+    expect(session.AutoByTaste.label, 'brainstorming · gate active');
   });
 
-  test('RuntimeEvent parses streamed superpower status', () {
+  test('RuntimeEvent parses streamed AutoByTaste status', () {
     final event = RuntimeEvent.fromJson({
-      'type': 'superpower_state_changed',
-      'superpower': {
+      'type': 'AutoByTaste_state_changed',
+      'AutoByTaste': {
         'active': true,
         'skill': 'brainstorming',
         'status': 'awaiting_user_review',
       },
     });
 
-    expect(event.superpower?.active, isTrue);
-    expect(event.superpower?.label, 'brainstorming · awaiting user review');
+    expect(event.AutoByTaste?.active, isTrue);
+    expect(event.AutoByTaste?.label, 'brainstorming · awaiting user review');
   });
 
   test('fresh chat context resets usage but keeps model max window', () {
@@ -1945,7 +1945,7 @@ void main() {
     final approval = RuntimeAsk(
       id: 'ask-approve',
       question:
-          'Approve this Superpower design and continue to implementation?',
+          'Approve this AutoByTaste design and continue to implementation?',
       options: const [],
       multiple: false,
     );
@@ -2240,31 +2240,31 @@ void main() {
     expect(chat.messages.first.role, MessageRole.user);
     expect(chat.messages.last.role, MessageRole.assistant);
     expect(chat.preview, 'Done');
-    expect(chat.superpowerBootstrapped, isFalse);
+    expect(chat.AutoByTasteBootstrapped, isFalse);
   });
 
-  test('ProjectChatConversation infers saved Superpower bootstrap', () {
+  test('ProjectChatConversation infers saved AutoByTaste bootstrap', () {
     final slashConversation = ProjectChatConversation.fromJson({
       'chatId': 'session-1',
-      'title': 'Superpower',
+      'title': 'AutoByTaste',
       'messages': [
-        {'role': 'user', 'text': '/superpower run brainstorming "Build UI"'},
+        {'role': 'user', 'text': '/AutoByTaste run brainstorming "Build UI"'},
       ],
     });
     final displayConversation = ProjectChatConversation.fromJson({
       'chatId': 'session-2',
-      'title': 'Superpower display',
+      'title': 'AutoByTaste display',
       'messages': [
-        {'role': 'user', 'text': 'superpower: "Build UI"'},
+        {'role': 'user', 'text': 'AutoByTaste: "Build UI"'},
       ],
     });
 
     expect(
-      slashConversation.toChatConversation().superpowerBootstrapped,
+      slashConversation.toChatConversation().AutoByTasteBootstrapped,
       isTrue,
     );
     expect(
-      displayConversation.toChatConversation().superpowerBootstrapped,
+      displayConversation.toChatConversation().AutoByTasteBootstrapped,
       isTrue,
     );
   });
@@ -4308,8 +4308,8 @@ diff --git a/README.md b/README.md
     );
   });
 
-  test('ProjectSuperpowerState parses transformer metadata', () {
-    final state = ProjectSuperpowerState.fromJson({
+  test('ProjectAutoByTastetate parses transformer metadata', () {
+    final state = ProjectAutoByTastetate.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -4332,8 +4332,8 @@ diff --git a/README.md b/README.md
     expect(state.isTransformer, isTrue);
   });
 
-  test('Runtime superpower status converts to active project panel state', () {
-    final status = RuntimeSuperpowerStatus.fromJson({
+  test('Runtime AutoByTaste status converts to active project panel state', () {
+    final status = RuntimeAutoByTastetatus.fromJson({
       'active': true,
       'skill': 'systematic-debugging',
       'mode': 'guided',
@@ -4351,7 +4351,7 @@ diff --git a/README.md b/README.md
       'selected_skills': ['systematic-debugging'],
     });
 
-    final state = projectSuperpowerStateFromRuntimeStatus(
+    final state = projectAutoByTastetateFromRuntimeStatus(
       status,
       projectId: 'proj-1',
     );
@@ -4370,8 +4370,8 @@ diff --git a/README.md b/README.md
     expect(state.selectedSkills, ['systematic-debugging']);
   });
 
-  test('RuntimeSuperpowerStatus parses transformer metadata', () {
-    final status = RuntimeSuperpowerStatus.fromJson({
+  test('RuntimeAutoByTastetatus parses transformer metadata', () {
+    final status = RuntimeAutoByTastetatus.fromJson({
       'active': true,
       'skill': 'brainstorming',
       'mode': 'transformer',

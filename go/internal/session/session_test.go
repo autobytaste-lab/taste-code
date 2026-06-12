@@ -679,23 +679,23 @@ func TestCurrentTimestampMonotonic(t *testing.T) {
 	}
 }
 
-// TestSessionPersistsSuperpowerState verifies the behavior covered by session persists
-// superpower state.
-func TestSessionPersistsSuperpowerState(t *testing.T) {
+// TestSessionPersistsAutoByTastetate verifies the behavior covered by session persists
+// AutoByTaste state.
+func TestSessionPersistsAutoByTastetate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")
 	sess := New()
-	sess.Superpower = &SuperpowerState{
+	sess.AutoByTaste = &AutoByTastetate{
 		Active:            true,
 		Skill:             "brainstorming",
 		SourceType:        "bundled",
-		SourcePath:        "/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/brainstorming/SKILL.md",
+		SourcePath:        "/Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/brainstorming/SKILL.md",
 		Gate:              "brainstorming_hard_gate",
 		Mode:              "transformer",
 		Requirement:       "build pairing recovery",
 		AutoClearSpecGate: true,
 		WorkflowStage:     "planning",
-		SelectedSkills:    []string{"using-superpowers", "brainstorming", "writing-plans"},
+		SelectedSkills:    []string{"using-AutoByTaste", "brainstorming", "writing-plans"},
 		Status:            "active",
 		Blocked:           true,
 		NextRequired:      "context_explored",
@@ -710,19 +710,19 @@ func TestSessionPersistsSuperpowerState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if loaded.Superpower == nil || !loaded.Superpower.Active {
-		t.Fatalf("superpower state not loaded: %+v", loaded.Superpower)
+	if loaded.AutoByTaste == nil || !loaded.AutoByTaste.Active {
+		t.Fatalf("AutoByTaste state not loaded: %+v", loaded.AutoByTaste)
 	}
-	if loaded.Superpower.Skill != "brainstorming" || !loaded.Superpower.Blocked {
-		t.Fatalf("unexpected state: %+v", loaded.Superpower)
+	if loaded.AutoByTaste.Skill != "brainstorming" || !loaded.AutoByTaste.Blocked {
+		t.Fatalf("unexpected state: %+v", loaded.AutoByTaste)
 	}
-	if loaded.Superpower.Mode != "transformer" ||
-		loaded.Superpower.Requirement != "build pairing recovery" ||
-		!loaded.Superpower.AutoClearSpecGate ||
-		loaded.Superpower.WorkflowStage != "planning" {
-		t.Fatalf("transformer metadata not preserved: %+v", loaded.Superpower)
+	if loaded.AutoByTaste.Mode != "transformer" ||
+		loaded.AutoByTaste.Requirement != "build pairing recovery" ||
+		!loaded.AutoByTaste.AutoClearSpecGate ||
+		loaded.AutoByTaste.WorkflowStage != "planning" {
+		t.Fatalf("transformer metadata not preserved: %+v", loaded.AutoByTaste)
 	}
-	if got := strings.Join(loaded.Superpower.SelectedSkills, ","); got != "using-superpowers,brainstorming,writing-plans" {
+	if got := strings.Join(loaded.AutoByTaste.SelectedSkills, ","); got != "using-AutoByTaste,brainstorming,writing-plans" {
 		t.Fatalf("selected skills = %q", got)
 	}
 }

@@ -1,6 +1,6 @@
 # Production iPhone Public Runtime Beta Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship the first TestFlight-ready iPhone beta that connects to a Mac-hosted TasteCode runtime over a public tunnel with pairing-code auth, current-layout mobile usability, sandbox-safe Mac startup handoff, and privacy-minimal push notification plumbing.
 
@@ -1727,7 +1727,7 @@ Create `docs/testflight/iphone-public-runtime-beta-checklist.md`:
 - Browse files read-only.
 - Review diffs read-only.
 - Open terminal output and confirm it is read-only.
-- Open Superpower/GSD status and run safe workflow actions.
+- Open AutoByTaste/GSD status and run safe workflow actions.
 
 ## Push Notifications
 
@@ -1767,7 +1767,7 @@ Start the runtime and Cloudflare Tunnel from the macOS Server Control panel with
 Pair the iPhone with the short-lived code shown in Server Control. When a public
 URL is available, the iPhone app prefers it over LAN URLs. The first beta supports
 chat, approvals, read-only file/diff review, read-only terminal/tool output, and
-Superpower/GSD status/actions. Direct file editing and interactive terminal input
+AutoByTaste/GSD status/actions. Direct file editing and interactive terminal input
 are intentionally out of scope.
 
 Push notifications use a TasteCode relay with privacy-minimal payloads. Full

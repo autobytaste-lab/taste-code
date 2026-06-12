@@ -224,7 +224,7 @@ Examples:
 
 ```text
 office_skill_tool
-superpower_tool
+AutoByTaste_tool
 espressif_docs_tool
 ```
 
@@ -238,7 +238,7 @@ Examples:
 
 ```text
 ./bin/office-skill-tool
-./bin/superpower-tool
+./bin/AutoByTaste-tool
 ./bin/espressif-docs-tool
 ```
 
@@ -385,4 +385,4 @@ After the Office Skills template passes, future plugins migrate by following the
 6. Update manifest and UI workflow panel declarations.
 7. Add direct tool, MCP, and manifest tests.
 
-Plugins with existing Go MCP packages, such as Superpower and Espressif, should be prioritized after Office Skills. More complex plugins should migrate after the direct-tool framework proves stable.
+Plugins with existing Go MCP packages, such as AutoByTaste and Espressif, should be prioritized after Office Skills. More complex plugins should migrate after the direct-tool framework proves stable.

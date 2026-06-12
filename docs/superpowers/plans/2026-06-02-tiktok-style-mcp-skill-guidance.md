@@ -1,18 +1,18 @@
 # TikTok-Style MCP Skill Guidance Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Update the Plugin MCP Builder skill documentation so future bundled Go MCP plugins follow the canonical `go/plugins/tiktok-mcp` pattern.
 
 **Architecture:** This is a documentation-only change to one skill file. The implementation adds an early routing rule in `Choose The Extension Shape`, then strengthens the existing `Bundled Plugin-Owned Go MCP Server Pattern` section so it explicitly requires TikTok-based artifact alignment, companion operational guide coverage, verification, and recovery guidance.
 
-**Tech Stack:** Markdown skill documentation, repository-local Superpower assets, shell verification with `rg`, `sed`, and `git diff`.
+**Tech Stack:** Markdown skill documentation, repository-local AutoByTaste assets, shell verification with `rg`, `sed`, and `git diff`.
 
 ---
 
 ## File Structure
 
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
   - Responsibility: advisory skill instructions for agents creating or reviewing TasteCode plugins, MCP integrations, and plugin-owned MCP servers.
   - Planned changes:
     - Add a TikTok-style routing rule near `## Choose The Extension Shape`.
@@ -24,7 +24,7 @@
   - Responsibility: canonical MCP tool registration and family organization.
 - Read-only reference: `go/plugins/tiktok-mcp/assets/skills/tiktok-mcp/SKILL.md`
   - Responsibility: canonical companion operational guide shape.
-- Read-only reference: `docs/superpowers/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
+- Read-only reference: `docs/AutoByTaste/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
   - Responsibility: approved design spec.
 
 No tests are created because this is a documentation-only skill change. Verification is text-based and checks that required guidance is present without incomplete wording or accidental scope expansion.
@@ -34,22 +34,22 @@ No tests are created because this is a documentation-only skill change. Verifica
 ### Task 1: Add Early TikTok-Style Routing Rule
 
 **Files:**
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
-- Reference: `docs/superpowers/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Reference: `docs/AutoByTaste/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
 
 - [ ] **Step 1: Inspect the current extension-shape section**
 
 Run:
 
 ```bash
-sed -n '34,70p' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+sed -n '34,70p' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes `## Choose The Extension Shape`, the MCP/plugin/both rules, and the classification table.
 
 - [ ] **Step 2: Insert the routing rule before `Before editing, classify the target explicitly:`**
 
-In `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`, find this exact paragraph:
+In `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`, find this exact paragraph:
 
 ```markdown
 Avoid duplicating existing built-in tools. Prefer existing runtime APIs over shelling out unless the external project only exposes a CLI.
@@ -72,7 +72,7 @@ Before editing, classify the target explicitly:
 Run:
 
 ```bash
-sed -n '40,76p' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+sed -n '40,76p' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes the new paragraph and still includes `Before editing, classify the target explicitly:` followed by the table.
@@ -82,7 +82,7 @@ Expected: output includes the new paragraph and still includes `Before editing, 
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: route tiktok-style mcp plugin requests"
 ```
 
@@ -93,7 +93,7 @@ Expected: commit succeeds with one modified file.
 ### Task 2: Strengthen the Bundled Go MCP Contract
 
 **Files:**
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
 - Reference: `go/plugins/tiktok-mcp/plugin.json`
 - Reference: `go/plugins/tiktok-mcp/server.go`
 - Reference: `go/plugins/tiktok-mcp/config.go`
@@ -104,14 +104,14 @@ Expected: commit succeeds with one modified file.
 Run:
 
 ```bash
-sed -n '200,330p' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+sed -n '200,330p' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output starts near `### Bundled Plugin-Owned Go MCP Server Pattern` and includes current companion guide, repository shape, manifest, Go server, and acceptance guidance.
 
 - [ ] **Step 2: Replace the opening paragraph with stricter canonical-reference language**
 
-In `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`, find:
+In `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`, find:
 
 ```markdown
 Use the `go/plugins/tiktok-mcp` implementation as the reference shape when TasteCode should ship and own a local MCP server binary instead of wrapping an external `npx`, Docker, or remote HTTP provider. This is appropriate when the integration needs a curated, versioned tool surface, local token storage, OAuth helpers, mockable API clients, or Go tests in the TasteCode repo.
@@ -187,7 +187,7 @@ go/plugins/<name>-mcp/
 Run:
 
 ```bash
-rg -n "canonical reference shape|required contract|companion guide, tests|assets/skills/<name>-mcp/SKILL.md" /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+rg -n "canonical reference shape|required contract|companion guide, tests|assets/skills/<name>-mcp/SKILL.md" /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes all four phrases from the edited section.
@@ -197,7 +197,7 @@ Expected: output includes all four phrases from the edited section.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: strengthen bundled go mcp contract"
 ```
 
@@ -208,7 +208,7 @@ Expected: commit succeeds with one modified file.
 ### Task 3: Strengthen Companion Guide Requirements
 
 **Files:**
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
 - Reference: `go/plugins/tiktok-mcp/assets/skills/tiktok-mcp/SKILL.md`
 
 - [ ] **Step 1: Inspect the current companion guide bullet list**
@@ -216,14 +216,14 @@ Expected: commit succeeds with one modified file.
 Run:
 
 ```bash
-sed -n '210,250p' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+sed -n '210,250p' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes `The guide must reference the implementation, not an imagined API surface:` and the companion guide bullet list.
 
 - [ ] **Step 2: Replace the guide bullet list with the approved stricter list**
 
-In `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`, find the bullet list under:
+In `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`, find the bullet list under:
 
 ```markdown
 The guide must reference the implementation, not an imagined API surface:
@@ -248,7 +248,7 @@ Replace the entire bullet list, from `- use the manifest-derived runtime server 
 Run:
 
 ```bash
-rg -n "missing bundled binary|unresolved relative commands|stdio framing mismatches|PKCE failures|TasteCode runtime discovery failures" /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+rg -n "missing bundled binary|unresolved relative commands|stdio framing mismatches|PKCE failures|TasteCode runtime discovery failures" /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes one line with the strengthened troubleshooting bullet.
@@ -258,7 +258,7 @@ Expected: output includes one line with the strengthened troubleshooting bullet.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: require mcp companion guide coverage"
 ```
 
@@ -269,15 +269,15 @@ Expected: commit succeeds with one modified file.
 ### Task 4: Strengthen Verification and Acceptance Guidance
 
 **Files:**
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
-- Reference: `docs/superpowers/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Reference: `docs/AutoByTaste/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
 
 - [ ] **Step 1: Inspect current build and runtime acceptance bullets**
 
 Run:
 
 ```bash
-sed -n '315,350p' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+sed -n '315,350p' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes `Build and runtime acceptance for this pattern:` and its bullet list.
@@ -315,7 +315,7 @@ Final review for this pattern: compare `plugin.json`, `server.go`, `config.go`, 
 Run:
 
 ```bash
-rg -n "manifest-derived runtime server name|Final review for this pattern|plugin.json.*server.go.*config.go" /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+rg -n "manifest-derived runtime server name|Final review for this pattern|plugin.json.*server.go.*config.go" /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output includes the generic `mcp` discovery bullet and final review paragraph.
@@ -325,7 +325,7 @@ Expected: output includes the generic `mcp` discovery bullet and final review pa
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: verify tiktok-style mcp artifacts"
 ```
 
@@ -336,15 +336,15 @@ Expected: commit succeeds with one modified file.
 ### Task 5: Final Documentation Review
 
 **Files:**
-- Modify: `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
-- Reference: `docs/superpowers/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
+- Modify: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`
+- Reference: `docs/AutoByTaste/specs/2026-06-02-tiktok-style-mcp-skill-design.md`
 
 - [ ] **Step 1: Scan for incomplete or vague wording**
 
 Run:
 
 ```bash
-rg -n -i 'TBD|TODO|FIXME|placeholder|maybe|should probably|unclear|implement later|fill in details' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md || true
+rg -n -i 'TBD|TODO|FIXME|placeholder|maybe|should probably|unclear|implement later|fill in details' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md || true
 ```
 
 Expected: no output, or only pre-existing unrelated text. If output points to new text from this plan, rewrite that text before continuing.
@@ -354,7 +354,7 @@ Expected: no output, or only pre-existing unrelated text. If output points to ne
 Run:
 
 ```bash
-rg -n "go/plugins/tiktok-mcp|bundled plugin-owned Go MCP server|companion guide|assets/skills/<name>-mcp/SKILL.md|manifest-derived runtime server name|Raw protocol smoke|Final review for this pattern|documentation-only|generator" /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+rg -n "go/plugins/tiktok-mcp|bundled plugin-owned Go MCP server|companion guide|assets/skills/<name>-mcp/SKILL.md|manifest-derived runtime server name|Raw protocol smoke|Final review for this pattern|documentation-only|generator" /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: output demonstrates that the skill now covers routing to TikTok-style bundled MCP, canonical reference, companion guide, manifest-derived server names, raw smoke testing, artifact final review, and no generator/scaffold scope. If `documentation-only` or `generator` does not appear, do not force those exact words into the skill; confirm instead that no generator/scaffold instruction was added.
@@ -364,7 +364,7 @@ Expected: output demonstrates that the skill now covers routing to TikTok-style 
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code diff -- /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code diff -- /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 ```
 
 Expected: diff only changes skill documentation. It must not modify runtime code, generator behavior, plugin manifests, or `go/plugins/tiktok-mcp` implementation files.
@@ -374,7 +374,7 @@ Expected: diff only changes skill documentation. It must not modify runtime code
 If Step 1 or Step 3 required fixes, run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: polish tiktok-style mcp guidance"
 ```
 
@@ -394,7 +394,7 @@ Final report should include:
 
 ```text
 Implemented documentation-only TikTok-style MCP skill guidance.
-Changed: go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
+Changed: go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md
 Verified: routing rule, canonical TikTok reference, companion guide requirement, artifact alignment, verification/testing, and recovery coverage.
 Tests: text verification with rg/sed/git diff; no code tests required for docs-only change.
 ```
@@ -420,5 +420,5 @@ Completeness scan:
 Consistency check:
 
 - All paths use repository paths in the plan body and absolute paths in runnable shell commands.
-- The only modified implementation target is `go/plugins/superpower/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`.
+- The only modified implementation target is `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-mcp-builder/SKILL.md`.
 - Commit messages are documentation-scoped and do not imply runtime or generator work.

@@ -1,6 +1,6 @@
 # Friendly Agent Team Status UI Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace the technical default agent team monitor in chat with a calm inline friendly summary and friendly-first details dialog.
 
@@ -22,7 +22,7 @@
   - Keep `showFixedMonitor` false so latest assistant messages are not suppressing inline workforce status.
 - Create: `clients/flutter/tastecode_ui/test/friendly_workforce_status_ui_test.dart`
   - Widget tests for role/status labels, no fixed monitor, details dialog, completed receipt, hidden technical details, and partial-data fallback.
-- Reference only: `docs/superpowers/specs/2026-05-21-friendly-agent-team-status-ui-design.md`
+- Reference only: `docs/AutoByTaste/specs/2026-05-21-friendly-agent-team-status-ui-design.md`
   - Source design spec.
 
 ---

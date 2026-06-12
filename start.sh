@@ -422,7 +422,7 @@ if [[ "$START_SERVER" == "1" ]]; then
     cd "$ROOT_DIR"
     TASTECODE_WEB_HOST="$HOST" \
     TASTECODE_WEB_PORT="$PORT" \
-    TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="$ROOT_DIR/.tastecode/badger-sessions-web" \
+    TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$ROOT_DIR/.tastecode/badger-sessions-web-${PORT}}" \
     "$SERVER_SCRIPT" --host "$HOST" --port "$PORT" ${SERVER_ARGS[@]+"${SERVER_ARGS[@]}"}
   ) &
   SERVER_PID="$!"

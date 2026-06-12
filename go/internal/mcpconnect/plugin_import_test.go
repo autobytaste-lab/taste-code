@@ -104,7 +104,7 @@ func TestImportPluginMCPServersUsesStablePluginManifestNameID(t *testing.T) {
 
 func TestImportPluginMCPServersIsIdempotent(t *testing.T) {
 	registry := NewRegistry(t.TempDir() + "/clients.json")
-	imports := []PluginMCPImport{{PluginID: "superpower", PluginName: "Superpower", DeclaredName: "skills", Active: true}}
+	imports := []PluginMCPImport{{PluginID: "AutoByTaste", PluginName: "AutoByTaste", DeclaredName: "skills", Active: true}}
 	if _, err := ImportPluginMCPServers(registry, imports); err != nil {
 		t.Fatalf("first import: %v", err)
 	}

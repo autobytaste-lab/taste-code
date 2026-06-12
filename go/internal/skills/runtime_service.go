@@ -235,7 +235,7 @@ func (s Service) bundledSkillRoots() []Root {
 			continue
 		}
 		seenBases[base] = struct{}{}
-		pushRoot(&roots, filepath.Join(base, "assets", "skills"), "bundled superpower", "skill", false)
+		pushRoot(&roots, filepath.Join(base, "assets", "skills"), "bundled AutoByTaste", "skill", false)
 		pluginsRoot := filepath.Join(base, "plugins")
 		entries, err := os.ReadDir(pluginsRoot)
 		if err != nil {
@@ -385,7 +385,7 @@ func skillSource(item Skill) string {
 		return "project"
 	case item.Project:
 		return "compatibility"
-	case strings.HasPrefix(origin, "bundled ") || strings.Contains(origin, "superpower") || strings.Contains(path, "/assets/skills/"):
+	case strings.HasPrefix(origin, "bundled ") || strings.Contains(origin, "AutoByTaste") || strings.Contains(path, "/assets/skills/"):
 		return "bundled"
 	case strings.Contains(origin, "plugin"):
 		return "plugin"
@@ -407,7 +407,7 @@ func bundledSkillProvider(item Skill) string {
 			return slugify(pluginPart)
 		}
 	}
-	return "superpower"
+	return "AutoByTaste"
 }
 
 // shortPathID implements the short path id operation.

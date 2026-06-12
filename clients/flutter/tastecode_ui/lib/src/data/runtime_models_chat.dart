@@ -182,7 +182,7 @@ class ChatConversation {
   bool busy = false;
   bool stopRequested = false;
   bool inactiveStreamTextCompacted = false;
-  bool superpowerBootstrapped = false;
+  bool AutoByTasteBootstrapped = false;
   bool contextOverLimitNoticeShown = false;
   String activeInput = '';
   String status;
@@ -244,7 +244,7 @@ class ChatConversation {
         toolFeed.isEmpty &&
         queuedInputs.isEmpty &&
         activeAssistant == null &&
-        !superpowerBootstrapped &&
+        !AutoByTasteBootstrapped &&
         !busy;
   }
 }
@@ -734,8 +734,8 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
     r'^Start live AutoByTaste mode:\s*(.+)$',
     r'^Start AutoByTaste workflow:\s*(.+)$',
     // Backward compatibility for existing chat history entries.
-    r'^Start live Superpower mode:\s*(.+)$',
-    r'^Start Superpower workflow:\s*(.+)$',
+    r'^Start live AutoByTaste mode:\s*(.+)$',
+    r'^Start AutoByTaste workflow:\s*(.+)$',
   ]) {
     final match = RegExp(pattern, caseSensitive: false).firstMatch(compact);
     final prompt = match?.group(1)?.trim() ?? '';
@@ -747,8 +747,8 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
   if (compact == 'Start brainstorming' ||
       compact == 'Start live AutoByTaste mode' ||
       compact == 'Start AutoByTaste workflow' ||
-      compact == 'Start live Superpower mode' ||
-      compact == 'Start Superpower workflow') {
+      compact == 'Start live AutoByTaste mode' ||
+      compact == 'Start AutoByTaste workflow') {
     return fallbackCompact;
   }
   return trimmed;
@@ -1606,21 +1606,21 @@ bool shouldApplyStreamedWorkforceToChat({
       isDirectWorkforceEvent(workforce);
 }
 
-bool isUnknownSuperpowerCommandOutput({
+bool isUnknownAutoByTasteCommandOutput({
   required String activeInput,
   required String output,
 }) {
-  if (!isSuperpowerSlashPrompt(activeInput)) {
+  if (!isAutoByTastelashPrompt(activeInput)) {
     return false;
   }
   final normalized = output.trim().toLowerCase();
-  return normalized == 'unknown command: /superpower' ||
-      normalized == 'unknown command: /superpowers' ||
-      normalized.contains('unknown command /superpower') ||
-      normalized.contains('unknown command /superpowers');
+  return normalized == 'unknown command: /AutoByTaste' ||
+      normalized == 'unknown command: /AutoByTaste' ||
+      normalized.contains('unknown command /AutoByTaste') ||
+      normalized.contains('unknown command /AutoByTaste');
 }
 
-String superpowerBackendCompatibilityMessage() {
+String AutoByTasteBackendCompatibilityMessage() {
   return 'AutoByTaste mode needs a newer TasteCode runtime with the bundled '
       'AutoByTaste plugin enabled. Restart the TasteCode runtime from this '
       'workspace, then try AutoByTaste mode again.';

@@ -1823,31 +1823,31 @@ func TestRailwayMCPConfigAction(t *testing.T) {
 	}
 }
 
-// TestSuperpowerGateBlocksImplementationTool verifies the behavior covered by superpower gate
+// TestAutoByTasteGateBlocksImplementationTool verifies the behavior covered by AutoByTaste gate
 // blocks implementation tool.
-func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteGateBlocksImplementationTool(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`)
 	if !result.Blocked {
 		t.Fatalf("write_file should be blocked")
 	}
 }
 
-// TestSuperpowerGateAllowsImplementationToolInDangerFullAccess verifies the behavior covered
-// by superpower gate allows implementation tool in danger full access.
-func TestSuperpowerGateAllowsImplementationToolInDangerFullAccess(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+// TestAutoByTasteGateAllowsImplementationToolInDangerFullAccess verifies the behavior covered
+// by AutoByTaste gate allows implementation tool in danger full access.
+func TestAutoByTasteGateAllowsImplementationToolInDangerFullAccess(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`, PermissionDangerFull)
 	if result.Blocked {
 		t.Fatalf("write_file should be allowed in danger full access: %+v", result)
 	}
 }
 
-// TestSuperpowerGateAllowsSpecWrite verifies the behavior covered by superpower gate allows
+// TestAutoByTasteGateAllowsSpecWrite verifies the behavior covered by AutoByTaste gate allows
 // spec write.
-func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	result := state.CheckToolAllowed("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
+func TestAutoByTasteGateAllowsSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	result := state.CheckToolAllowed("write_file", `{"path":"docs/AutoByTaste/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
 	if result.Blocked {
 		t.Fatalf("spec write should be allowed: %+v", result)
 	}

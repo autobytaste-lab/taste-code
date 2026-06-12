@@ -53,7 +53,7 @@ const (
 	AuditWorkerStopped       AuditEventType = "worker_stopped"
 	AuditFileOperation       AuditEventType = "file_operation"
 	AuditToolOperation       AuditEventType = "tool_operation"
-	AuditSuperpowerOperation AuditEventType = "superpower_operation"
+	AuditAutoByTasteOperation AuditEventType = "AutoByTaste_operation"
 )
 
 type LocalUser struct {
@@ -163,40 +163,40 @@ type GatewayError struct {
 	Details   map[string]any `json:"details,omitempty"`
 }
 
-type SuperpowerStatus string
+type AutoByTastetatus string
 
 const (
-	SuperpowerStatusInactive SuperpowerStatus = "inactive"
-	SuperpowerStatusActive   SuperpowerStatus = "active"
-	SuperpowerStatusBlocked  SuperpowerStatus = "blocked"
-	SuperpowerStatusCleared  SuperpowerStatus = "cleared"
+	AutoByTastetatusInactive AutoByTastetatus = "inactive"
+	AutoByTastetatusActive   AutoByTastetatus = "active"
+	AutoByTastetatusBlocked  AutoByTastetatus = "blocked"
+	AutoByTastetatusCleared  AutoByTastetatus = "cleared"
 )
 
-type SuperpowerSourceType string
+type AutoByTasteourceType string
 
-type SuperpowerGate string
+type AutoByTasteGate string
 
 const (
-	SuperpowerSourceBundled SuperpowerSourceType = "bundled"
+	AutoByTasteourceBundled AutoByTasteourceType = "bundled"
 
-	SuperpowerGateBrainstorming SuperpowerGate = "brainstorming_hard_gate"
+	AutoByTasteGateBrainstorming AutoByTasteGate = "brainstorming_hard_gate"
 )
 
-type SuperpowerAction struct {
+type AutoByTasteAction struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Skill       string `json:"skill"`
 	Description string `json:"description,omitempty"`
 }
 
-type SuperpowerValidationError struct {
+type AutoByTasteValidationError struct {
 	Code                 string   `json:"code"`
 	Message              string   `json:"message"`
 	Milestone            string   `json:"milestone,omitempty"`
 	MissingPrerequisites []string `json:"missing_prerequisites,omitempty"`
 }
 
-type SuperpowerProjectState struct {
+type AutoByTasteProjectState struct {
 	ProjectID         ProjectID                  `json:"project_id"`
 	Active            bool                       `json:"active"`
 	Skill             string                     `json:"skill"`
@@ -205,13 +205,13 @@ type SuperpowerProjectState struct {
 	AutoClearSpecGate bool                       `json:"auto_clear_spec_gate,omitempty"`
 	WorkflowStage     string                     `json:"workflow_stage,omitempty"`
 	SelectedSkills    []string                   `json:"selected_skills,omitempty"`
-	Status            SuperpowerStatus           `json:"status"`
+	Status            AutoByTastetatus           `json:"status"`
 	Blocked           bool                       `json:"blocked"`
 	NextRequired      string                     `json:"next_required,omitempty"`
 	Milestones        map[string]bool            `json:"milestones"`
-	AvailableActions  []SuperpowerAction         `json:"available_actions,omitempty"`
+	AvailableActions  []AutoByTasteAction         `json:"available_actions,omitempty"`
 	SpecPath          string                     `json:"spec_path,omitempty"`
 	SpecCommit        string                     `json:"spec_commit,omitempty"`
-	LastError         *SuperpowerValidationError `json:"last_error,omitempty"`
+	LastError         *AutoByTasteValidationError `json:"last_error,omitempty"`
 	UpdatedAt         time.Time                  `json:"updated_at"`
 }

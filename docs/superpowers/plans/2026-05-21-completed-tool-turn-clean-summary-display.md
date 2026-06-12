@@ -1,6 +1,6 @@
 # Completed Tool Turn Clean Summary Display Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make completed assistant tool turns render as clean compact summaries only, with no visible assistant-detail text or tool-call rows, while preserving running-turn and non-tool assistant behavior.
 

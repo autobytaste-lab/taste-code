@@ -1,6 +1,6 @@
 # DeepSeek Dedicated Chat Completions Client Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a dedicated DeepSeek chat-completions client that supports streaming, non-streaming, thinking/reasoning content, tool calls, JSON output, streamed usage chunks, and app-level provider dispatch.
 

@@ -1,10 +1,10 @@
-# Superpower Live State Reliability Implementation Plan
+# AutoByTaste Live State Reliability Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make Superpower Start/Refresh/action state updates reliable in the right sidebar even when live SSE updates are disconnected.
+**Goal:** Make AutoByTaste Start/Refresh/action state updates reliable in the right sidebar even when live SSE updates are disconnected.
 
-**Architecture:** REST responses become the authoritative source of Superpower state. SSE is treated as an optional freshness channel whose failures only affect a connection indicator and never clear active workflow state. The work is split into small model/API helpers, Flutter state lifecycle updates, and gateway/client regression tests.
+**Architecture:** REST responses become the authoritative source of AutoByTaste state. SSE is treated as an optional freshness channel whose failures only affect a connection indicator and never clear active workflow state. The work is split into small model/API helpers, Flutter state lifecycle updates, and gateway/client regression tests.
 
 **Tech Stack:** Flutter/Dart client, `package:http`, Flutter widget/unit tests, Go gateway tests, in-memory gateway repository.
 
@@ -13,23 +13,23 @@
 ## File structure
 
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
-  - Add small helpers to preserve Superpower state with visible errors.
+  - Add small helpers to preserve AutoByTaste state with visible errors.
   - Add a typed SSE event model or parser helper so `ready` frames can be represented without pretending they are state updates.
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
   - Make Start/Refresh/milestone/approval apply REST-returned state immediately.
   - Keep active state on failures.
   - Restart SSE after successful REST calls.
   - Make live connection state separate from workflow state.
-- Modify: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
+- Modify: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
   - Reuse existing warning-card display through `state.lastError`; no layout redesign.
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
-  - Add unit tests for Superpower state error-preservation helper and SSE `ready` parsing.
-- Create: `clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart`
+  - Add unit tests for AutoByTaste state error-preservation helper and SSE `ready` parsing.
+- Create: `clients/flutter/tastecode_ui/test/AutoByTaste_state_lifecycle_test.dart`
   - Add focused tests for pure helper functions that model Start/Refresh/SSE state transitions without needing a full app harness.
-- Modify: `go/internal/gateway/server_superpower_test.go`
+- Modify: `go/internal/gateway/server_AutoByTaste_test.go`
   - Add start-then-fetch regression test for gateway persistence consistency.
 
-## Task 1: Add Superpower state helper methods and tests
+## Task 1: Add AutoByTaste state helper methods and tests
 
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart:2028-2152`
@@ -37,11 +37,11 @@
 
 - [x] **Step 1: Write failing tests for error preservation helpers**
 
-Append these tests near the existing `ProjectSuperpowerState parses status, milestones, actions, and validation` test in `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
+Append these tests near the existing `ProjectAutoByTastetate parses status, milestones, actions, and validation` test in `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
 ```dart
-test('ProjectSuperpowerState.withError preserves active workflow fields', () {
-  final active = ProjectSuperpowerState.fromJson({
+test('ProjectAutoByTastetate.withError preserves active workflow fields', () {
+  final active = ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -59,9 +59,9 @@ test('ProjectSuperpowerState.withError preserves active workflow fields', () {
   });
 
   final failed = active.withError(
-    const SuperpowerValidationError(
-      code: 'superpower_refresh_failed',
-      message: 'Superpower refresh failed',
+    const AutoByTasteValidationError(
+      code: 'AutoByTaste_refresh_failed',
+      message: 'AutoByTaste refresh failed',
     ),
   );
 
@@ -71,12 +71,12 @@ test('ProjectSuperpowerState.withError preserves active workflow fields', () {
   expect(failed.nextRequired, 'context_explored');
   expect(failed.milestones['context_explored'], isFalse);
   expect(failed.availableActions, hasLength(1));
-  expect(failed.lastError?.code, 'superpower_refresh_failed');
-  expect(failed.lastError?.message, 'Superpower refresh failed');
+  expect(failed.lastError?.code, 'AutoByTaste_refresh_failed');
+  expect(failed.lastError?.message, 'AutoByTaste refresh failed');
 });
 
-test('ProjectSuperpowerState.withoutError clears stale errors', () {
-  const errored = ProjectSuperpowerState(
+test('ProjectAutoByTastetate.withoutError clears stale errors', () {
+  const errored = ProjectAutoByTastetate(
     projectId: 'proj-1',
     active: true,
     skill: 'brainstorming',
@@ -85,9 +85,9 @@ test('ProjectSuperpowerState.withoutError clears stale errors', () {
     nextRequired: 'context_explored',
     milestones: {'context_explored': false},
     availableActions: [],
-    lastError: SuperpowerValidationError(
-      code: 'superpower_start_failed',
-      message: 'Superpower start failed',
+    lastError: AutoByTasteValidationError(
+      code: 'AutoByTaste_start_failed',
+      message: 'AutoByTaste start failed',
     ),
   );
 
@@ -105,17 +105,17 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerState.withError preserves active workflow fields'
+flutter test test/runtime_models_test.dart --plain-name 'ProjectAutoByTastetate.withError preserves active workflow fields'
 ```
 
-Expected: FAIL with an error that `withError` is not defined for `ProjectSuperpowerState`.
+Expected: FAIL with an error that `withError` is not defined for `ProjectAutoByTastetate`.
 
-- [x] **Step 3: Add helper methods to `ProjectSuperpowerState`**
+- [x] **Step 3: Add helper methods to `ProjectAutoByTastetate`**
 
-In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, inside `class ProjectSuperpowerState` after the field declarations, add:
+In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, inside `class ProjectAutoByTastetate` after the field declarations, add:
 
 ```dart
-  ProjectSuperpowerState copyWith({
+  ProjectAutoByTastetate copyWith({
     String? projectId,
     bool? active,
     String? skill,
@@ -123,14 +123,14 @@ In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, inside `clas
     bool? blocked,
     String? nextRequired,
     Map<String, bool>? milestones,
-    List<SuperpowerActionItem>? availableActions,
+    List<AutoByTasteActionItem>? availableActions,
     String? specPath,
     String? specCommit,
     String? message,
-    SuperpowerValidationError? lastError,
+    AutoByTasteValidationError? lastError,
     bool clearLastError = false,
   }) {
-    return ProjectSuperpowerState(
+    return ProjectAutoByTastetate(
       projectId: projectId ?? this.projectId,
       active: active ?? this.active,
       skill: skill ?? this.skill,
@@ -146,11 +146,11 @@ In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, inside `clas
     );
   }
 
-  ProjectSuperpowerState withError(SuperpowerValidationError error) {
+  ProjectAutoByTastetate withError(AutoByTasteValidationError error) {
     return copyWith(lastError: error);
   }
 
-  ProjectSuperpowerState withoutError() {
+  ProjectAutoByTastetate withoutError() {
     return copyWith(clearLastError: true);
   }
 ```
@@ -161,8 +161,8 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerState.withError preserves active workflow fields'
-flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerState.withoutError clears stale errors'
+flutter test test/runtime_models_test.dart --plain-name 'ProjectAutoByTastetate.withError preserves active workflow fields'
+flutter test test/runtime_models_test.dart --plain-name 'ProjectAutoByTastetate.withoutError clears stale errors'
 ```
 
 Expected: both tests PASS.
@@ -173,10 +173,10 @@ Run:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "test: add superpower state error helpers"
+git -C /Users/dev/autobytaste/taste-code commit -m "test: add AutoByTaste state error helpers"
 ```
 
-## Task 2: Add typed Superpower SSE event parsing
+## Task 2: Add typed AutoByTaste SSE event parsing
 
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart:1489-1538`
@@ -187,8 +187,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "test: add superpower state e
 Append these tests to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
 ```dart
-test('ProjectSuperpowerStreamEvent parses ready frames without state', () {
-  final event = ProjectSuperpowerStreamEvent.fromSseFrame(
+test('ProjectAutoByTastetreamEvent parses ready frames without state', () {
+  final event = ProjectAutoByTastetreamEvent.fromSseFrame(
     'event: ready\n'
     'data: {"project_id":"proj-1"}',
   );
@@ -199,13 +199,13 @@ test('ProjectSuperpowerStreamEvent parses ready frames without state', () {
   expect(event.connected, isTrue);
 });
 
-test('ProjectSuperpowerStreamEvent parses state frames', () {
-  final event = ProjectSuperpowerStreamEvent.fromSseFrame(
-    'event: superpower_state_changed\n'
-    'data: {"type":"superpower_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
+test('ProjectAutoByTastetreamEvent parses state frames', () {
+  final event = ProjectAutoByTastetreamEvent.fromSseFrame(
+    'event: AutoByTaste_state_changed\n'
+    'data: {"type":"AutoByTaste_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
   );
 
-  expect(event.type, 'superpower_state_changed');
+  expect(event.type, 'AutoByTaste_state_changed');
   expect(event.projectId, 'proj-1');
   expect(event.connected, isTrue);
   expect(event.state?.active, isTrue);
@@ -219,25 +219,25 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerStreamEvent parses ready frames without state'
+flutter test test/runtime_models_test.dart --plain-name 'ProjectAutoByTastetreamEvent parses ready frames without state'
 ```
 
-Expected: FAIL with an error that `ProjectSuperpowerStreamEvent` is not defined.
+Expected: FAIL with an error that `ProjectAutoByTastetreamEvent` is not defined.
 
-- [x] **Step 3: Add `ProjectSuperpowerStreamEvent` model**
+- [x] **Step 3: Add `ProjectAutoByTastetreamEvent` model**
 
-In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, after `class SuperpowerValidationError`, add:
+In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, after `class AutoByTasteValidationError`, add:
 
 ```dart
-class ProjectSuperpowerStreamEvent {
-  const ProjectSuperpowerStreamEvent({
+class ProjectAutoByTastetreamEvent {
+  const ProjectAutoByTastetreamEvent({
     required this.type,
     required this.projectId,
     required this.connected,
     this.state,
   });
 
-  factory ProjectSuperpowerStreamEvent.fromSseFrame(String frame) {
+  factory ProjectAutoByTastetreamEvent.fromSseFrame(String frame) {
     final eventLine = frame
         .split('\n')
         .firstWhere((line) => line.startsWith('event:'), orElse: () => '');
@@ -250,7 +250,7 @@ class ProjectSuperpowerStreamEvent {
         .map((line) => line.substring(5).trim())
         .join('\n');
     if (dataLines.isEmpty) {
-      return ProjectSuperpowerStreamEvent(
+      return ProjectAutoByTastetreamEvent(
         type: eventType,
         projectId: '',
         connected: eventType == 'ready',
@@ -258,33 +258,33 @@ class ProjectSuperpowerStreamEvent {
     }
     final decoded = _jsonMap(jsonDecode(dataLines));
     final stateJson = decoded['state'];
-    return ProjectSuperpowerStreamEvent(
+    return ProjectAutoByTastetreamEvent(
       type: _string(decoded['type']).isEmpty ? eventType : _string(decoded['type']),
       projectId: _string(decoded['project_id']),
       connected: true,
-      state: stateJson == null ? null : ProjectSuperpowerState.fromJson(stateJson),
+      state: stateJson == null ? null : ProjectAutoByTastetate.fromJson(stateJson),
     );
   }
 
   final String type;
   final String projectId;
   final bool connected;
-  final ProjectSuperpowerState? state;
+  final ProjectAutoByTastetate? state;
 }
 ```
 
 - [x] **Step 4: Add event stream API while preserving existing state stream API**
 
-In `TasteCodeApi`, replace `streamProjectSuperpower` with these two methods:
+In `TasteCodeApi`, replace `streamProjectAutoByTaste` with these two methods:
 
 ```dart
-  Stream<ProjectSuperpowerStreamEvent> streamProjectSuperpowerEvents(
+  Stream<ProjectAutoByTastetreamEvent> streamProjectAutoByTasteEvents(
       String projectId) async* {
     final client = _streamClientFactory();
     final request = http.Request(
       'GET',
       _uri(
-        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/events',
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/events',
       ),
     );
     try {
@@ -305,7 +305,7 @@ In `TasteCodeApi`, replace `streamProjectSuperpower` with these two methods:
           if (frame.trim().isEmpty) {
             continue;
           }
-          yield ProjectSuperpowerStreamEvent.fromSseFrame(frame);
+          yield ProjectAutoByTastetreamEvent.fromSseFrame(frame);
         }
       }
     } finally {
@@ -313,8 +313,8 @@ In `TasteCodeApi`, replace `streamProjectSuperpower` with these two methods:
     }
   }
 
-  Stream<ProjectSuperpowerState> streamProjectSuperpower(String projectId) {
-    return streamProjectSuperpowerEvents(projectId)
+  Stream<ProjectAutoByTastetate> streamProjectAutoByTaste(String projectId) {
+    return streamProjectAutoByTasteEvents(projectId)
         .where((event) => event.state != null)
         .map((event) => event.state!);
   }
@@ -326,8 +326,8 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerStreamEvent parses ready frames without state'
-flutter test test/runtime_models_test.dart --plain-name 'ProjectSuperpowerStreamEvent parses state frames'
+flutter test test/runtime_models_test.dart --plain-name 'ProjectAutoByTastetreamEvent parses ready frames without state'
+flutter test test/runtime_models_test.dart --plain-name 'ProjectAutoByTastetreamEvent parses state frames'
 ```
 
 Expected: both tests PASS.
@@ -338,25 +338,25 @@ Run:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: parse superpower stream events"
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: parse AutoByTaste stream events"
 ```
 
-## Task 3: Extract pure Superpower lifecycle reducer helpers
+## Task 3: Extract pure AutoByTaste lifecycle reducer helpers
 
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
-- Create: `clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart`
+- Create: `clients/flutter/tastecode_ui/test/AutoByTaste_state_lifecycle_test.dart`
 
 - [x] **Step 1: Write failing lifecycle helper tests**
 
-Create `clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart` with:
+Create `clients/flutter/tastecode_ui/test/AutoByTaste_state_lifecycle_test.dart` with:
 
 ```dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
-ProjectSuperpowerState activeBrainstormingState() {
-  return ProjectSuperpowerState.fromJson({
+ProjectAutoByTastetate activeBrainstormingState() {
+  return ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -368,37 +368,37 @@ ProjectSuperpowerState activeBrainstormingState() {
 }
 
 void main() {
-  test('applySuperpowerRestState clears stale errors from successful state', () {
+  test('applyAutoByTasteRestState clears stale errors from successful state', () {
     final previous = activeBrainstormingState().withError(
-      const SuperpowerValidationError(
-        code: 'superpower_refresh_failed',
-        message: 'Superpower refresh failed',
+      const AutoByTasteValidationError(
+        code: 'AutoByTaste_refresh_failed',
+        message: 'AutoByTaste refresh failed',
       ),
     );
 
-    final next = applySuperpowerRestState(previous, activeBrainstormingState());
+    final next = applyAutoByTasteRestState(previous, activeBrainstormingState());
 
     expect(next.active, isTrue);
     expect(next.lastError, isNull);
   });
 
-  test('preserveSuperpowerStateOnFailure keeps active state and attaches error', () {
+  test('preserveAutoByTastetateOnFailure keeps active state and attaches error', () {
     final previous = activeBrainstormingState();
 
-    final next = preserveSuperpowerStateOnFailure(
+    final next = preserveAutoByTastetateOnFailure(
       previous,
-      code: 'superpower_refresh_failed',
-      message: 'Superpower refresh failed',
+      code: 'AutoByTaste_refresh_failed',
+      message: 'AutoByTaste refresh failed',
     );
 
     expect(next.active, isTrue);
     expect(next.skill, 'brainstorming');
-    expect(next.lastError?.code, 'superpower_refresh_failed');
+    expect(next.lastError?.code, 'AutoByTaste_refresh_failed');
   });
 
-  test('superpower tab should open for active REST state', () {
-    expect(shouldOpenSuperpowerTabForState(activeBrainstormingState()), isTrue);
-    expect(shouldOpenSuperpowerTabForState(const ProjectSuperpowerState.inactive()), isFalse);
+  test('AutoByTaste tab should open for active REST state', () {
+    expect(shouldOpenAutoByTasteTabForState(activeBrainstormingState()), isTrue);
+    expect(shouldOpenAutoByTasteTabForState(const ProjectAutoByTastetate.inactive()), isFalse);
   });
 }
 ```
@@ -409,35 +409,35 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/superpower_state_lifecycle_test.dart
+flutter test test/AutoByTaste_state_lifecycle_test.dart
 ```
 
 Expected: FAIL because the helper functions are not defined.
 
 - [x] **Step 3: Add pure helper functions**
 
-In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, after `ProjectSuperpowerStreamEvent`, add:
+In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, after `ProjectAutoByTastetreamEvent`, add:
 
 ```dart
-ProjectSuperpowerState applySuperpowerRestState(
-  ProjectSuperpowerState previous,
-  ProjectSuperpowerState next,
+ProjectAutoByTastetate applyAutoByTasteRestState(
+  ProjectAutoByTastetate previous,
+  ProjectAutoByTastetate next,
 ) {
   return next.withoutError();
 }
 
-ProjectSuperpowerState preserveSuperpowerStateOnFailure(
-  ProjectSuperpowerState previous, {
+ProjectAutoByTastetate preserveAutoByTastetateOnFailure(
+  ProjectAutoByTastetate previous, {
   required String code,
   required String message,
 }) {
-  return previous.withError(SuperpowerValidationError(
+  return previous.withError(AutoByTasteValidationError(
     code: code,
     message: message,
   ));
 }
 
-bool shouldOpenSuperpowerTabForState(ProjectSuperpowerState state) {
+bool shouldOpenAutoByTasteTabForState(ProjectAutoByTastetate state) {
   return state.active;
 }
 ```
@@ -448,7 +448,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/superpower_state_lifecycle_test.dart
+flutter test test/AutoByTaste_state_lifecycle_test.dart
 ```
 
 Expected: PASS.
@@ -458,8 +458,8 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "test: cover superpower state lifecycle helpers"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_state_lifecycle_test.dart
+git -C /Users/dev/autobytaste/taste-code commit -m "test: cover AutoByTaste state lifecycle helpers"
 ```
 
 ## Task 4: Update Flutter app lifecycle to use REST-authoritative state
@@ -468,9 +468,9 @@ git -C /Users/dev/autobytaste/taste-code commit -m "test: cover superpower state
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart:1760-1845`
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart:2814-2830`
 
-- [x] **Step 1: Update `_loadProjectSuperpower` failure behavior**
+- [x] **Step 1: Update `_loadProjectAutoByTaste` failure behavior**
 
-In `clients/flutter/tastecode_ui/lib/main.dart`, replace the `catch` block in `_loadProjectSuperpower` with:
+In `clients/flutter/tastecode_ui/lib/main.dart`, replace the `catch` block in `_loadProjectAutoByTaste` with:
 
 ```dart
     } catch (_) {
@@ -478,35 +478,35 @@ In `clients/flutter/tastecode_ui/lib/main.dart`, replace the `catch` block in `_
         return;
       }
       setState(() {
-        _superpowerConnected = false;
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_refresh_failed',
-          message: 'Superpower refresh failed',
+        _AutoByTasteConnected = false;
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_refresh_failed',
+          message: 'AutoByTaste refresh failed',
         );
       });
     }
 ```
 
-- [x] **Step 2: Update `_subscribeProjectSuperpower` to consume typed events**
+- [x] **Step 2: Update `_subscribeProjectAutoByTaste` to consume typed events**
 
-Replace `_subscribeProjectSuperpower` with:
+Replace `_subscribeProjectAutoByTaste` with:
 
 ```dart
-  void _subscribeProjectSuperpower(String projectID) {
-    unawaited(_superpowerSubscription?.cancel());
-    _superpowerSubscription = _api.streamProjectSuperpowerEvents(projectID).listen(
+  void _subscribeProjectAutoByTaste(String projectID) {
+    unawaited(_AutoByTasteubscription?.cancel());
+    _AutoByTasteubscription = _api.streamProjectAutoByTasteEvents(projectID).listen(
       (event) {
         if (!mounted) {
           return;
         }
         setState(() {
           if (event.connected) {
-            _superpowerConnected = true;
+            _AutoByTasteConnected = true;
           }
           final state = event.state;
           if (state != null) {
-            _applyProjectSuperpowerState(state);
+            _applyProjectAutoByTastetate(state);
           }
         });
       },
@@ -514,71 +514,71 @@ Replace `_subscribeProjectSuperpower` with:
         if (!mounted) {
           return;
         }
-        setState(() => _superpowerConnected = false);
+        setState(() => _AutoByTasteConnected = false);
       },
       onDone: () {
         if (!mounted) {
           return;
         }
-        setState(() => _superpowerConnected = false);
+        setState(() => _AutoByTasteConnected = false);
       },
     );
   }
 ```
 
-- [x] **Step 3: Update `_startProjectSuperpower` success and failure behavior**
+- [x] **Step 3: Update `_startProjectAutoByTaste` success and failure behavior**
 
-Replace `_startProjectSuperpower` with:
+Replace `_startProjectAutoByTaste` with:
 
 ```dart
-  Future<void> _startProjectSuperpower() async {
+  Future<void> _startProjectAutoByTaste() async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
-    setState(() => _superpowerBusy = true);
+    setState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(projectID);
+      final state = await _api.startProjectAutoByTaste(projectID);
       if (!mounted) {
         return;
       }
       setState(() {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
-        _applyProjectSuperpowerState(state);
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _applyProjectAutoByTastetate(state);
       });
-      _subscribeProjectSuperpower(projectID);
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_start_failed',
-          message: 'Superpower start failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_start_failed',
+          message: 'AutoByTaste start failed',
         );
       });
     } finally {
       if (mounted) {
-        setState(() => _superpowerBusy = false);
+        setState(() => _AutoByTasteBusy = false);
       }
     }
   }
 ```
 
-- [x] **Step 4: Update `_applyProjectSuperpowerState` to clear stale errors from successful REST/SSE state**
+- [x] **Step 4: Update `_applyProjectAutoByTastetate` to clear stale errors from successful REST/SSE state**
 
-Replace `_applyProjectSuperpowerState` with:
+Replace `_applyProjectAutoByTastetate` with:
 
 ```dart
-  void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
-    _projectSuperpower = applySuperpowerRestState(_projectSuperpower, state);
-    if (shouldOpenSuperpowerTabForState(state)) {
-      _superpowerTabOpen = true;
-      if (_uiMode == TasteCodeUIMode.superpower) {
-        _reviewMode = ReviewPanelMode.superpower;
+  void _applyProjectAutoByTastetate(ProjectAutoByTastetate state) {
+    _projectAutoByTaste = applyAutoByTasteRestState(_projectAutoByTaste, state);
+    if (shouldOpenAutoByTasteTabForState(state)) {
+      _AutoByTasteTabOpen = true;
+      if (_uiMode == TasteCodeUIMode.AutoByTaste) {
+        _reviewMode = ReviewPanelMode.AutoByTaste;
       }
     }
   }
@@ -586,7 +586,7 @@ Replace `_applyProjectSuperpowerState` with:
 
 - [x] **Step 5: Update milestone failure behavior**
 
-In `_requestProjectSuperpowerMilestone`, add a `catch` before `finally`:
+In `_requestProjectAutoByTasteMilestone`, add a `catch` before `finally`:
 
 ```dart
     } catch (_) {
@@ -594,17 +594,17 @@ In `_requestProjectSuperpowerMilestone`, add a `catch` before `finally`:
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_milestone_failed',
-          message: 'Superpower milestone update failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_milestone_failed',
+          message: 'AutoByTaste milestone update failed',
         );
       });
 ```
 
 - [x] **Step 6: Update approval failure behavior**
 
-In `_approveProjectSuperpower`, add a `catch` before `finally`:
+In `_approveProjectAutoByTaste`, add a `catch` before `finally`:
 
 ```dart
     } catch (_) {
@@ -612,10 +612,10 @@ In `_approveProjectSuperpower`, add a `catch` before `finally`:
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_approval_failed',
-          message: 'Superpower approval failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_approval_failed',
+          message: 'AutoByTaste approval failed',
         );
       });
 ```
@@ -629,7 +629,7 @@ cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
 flutter analyze lib/main.dart lib/src/data/runtime_models.dart
 ```
 
-Expected: no new errors from the edited Superpower code.
+Expected: no new errors from the edited AutoByTaste code.
 
 - [x] **Step 8: Run focused Flutter tests**
 
@@ -637,7 +637,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart test/superpower_state_lifecycle_test.dart test/superpower_panel_test.dart test/right_panel_tabs_test.dart
+flutter test test/runtime_models_test.dart test/AutoByTaste_state_lifecycle_test.dart test/AutoByTaste_panel_test.dart test/right_panel_tabs_test.dart
 ```
 
 Expected: PASS.
@@ -647,24 +647,24 @@ Expected: PASS.
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "fix: keep superpower state independent of live stream"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_state_lifecycle_test.dart
+git -C /Users/dev/autobytaste/taste-code commit -m "fix: keep AutoByTaste state independent of live stream"
 ```
 
 ## Task 5: Add gateway start-then-fetch regression test
 
 **Files:**
-- Modify: `go/internal/gateway/server_superpower_test.go`
+- Modify: `go/internal/gateway/server_AutoByTaste_test.go`
 
 - [x] **Step 1: Write failing or regression test for start then fetch**
 
-Add this test after `TestServerSuperpowerStartMilestoneAndApprove` in `go/internal/gateway/server_superpower_test.go`:
+Add this test after `TestServerAutoByTastetartMilestoneAndApprove` in `go/internal/gateway/server_AutoByTaste_test.go`:
 
 ```go
-func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
-	server, credential, project := newSuperpowerServerFixture(t)
+func TestServerAutoByTastetartThenFetchReturnsActiveState(t *testing.T) {
+	server, credential, project := newAutoByTasteerverFixture(t)
 
-	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/AutoByTaste/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
 	startReq.Header.Set("Authorization", "Bearer "+credential)
 	startRec := httptest.NewRecorder()
 	server.ServeHTTP(startRec, startReq)
@@ -672,7 +672,7 @@ func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
 		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
 	}
 
-	fetchReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/superpower", nil)
+	fetchReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/AutoByTaste", nil)
 	fetchReq.Header.Set("Authorization", "Bearer "+credential)
 	fetchRec := httptest.NewRecorder()
 	server.ServeHTTP(fetchRec, fetchReq)
@@ -680,7 +680,7 @@ func TestServerSuperpowerStartThenFetchReturnsActiveState(t *testing.T) {
 		t.Fatalf("fetch status = %d body=%s", fetchRec.Code, fetchRec.Body.String())
 	}
 
-	var state SuperpowerProjectState
+	var state AutoByTasteProjectState
 	if err := json.Unmarshal(fetchRec.Body.Bytes(), &state); err != nil {
 		t.Fatalf("decode fetch state: %v", err)
 	}
@@ -702,7 +702,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'TestServerSuperpowerStartThenFetchReturnsActiveState|TestServerSuperpowerStartMilestoneAndApprove|TestServerSuperpowerEventsOnce'
+go test ./internal/gateway -run 'TestServerAutoByTastetartThenFetchReturnsActiveState|TestServerAutoByTastetartMilestoneAndApprove|TestServerAutoByTasteEventsOnce'
 ```
 
 Expected: PASS. If this fails, fix the gateway persistence/project-ID defect before continuing, keeping changes limited to the failing behavior.
@@ -712,8 +712,8 @@ Expected: PASS. If this fails, fix the gateway persistence/project-ID defect bef
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/server_superpower_test.go
-git -C /Users/dev/autobytaste/taste-code commit -m "test: verify superpower start fetch consistency"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/server_AutoByTaste_test.go
+git -C /Users/dev/autobytaste/taste-code commit -m "test: verify AutoByTaste start fetch consistency"
 ```
 
 ## Task 6: Final verification
@@ -727,7 +727,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart test/superpower_state_lifecycle_test.dart test/superpower_panel_test.dart test/right_panel_tabs_test.dart
+flutter test test/runtime_models_test.dart test/AutoByTaste_state_lifecycle_test.dart test/AutoByTaste_panel_test.dart test/right_panel_tabs_test.dart
 ```
 
 Expected: PASS.
@@ -738,7 +738,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run Superpower
+go test ./internal/gateway -run AutoByTaste
 ```
 
 Expected: PASS.
@@ -758,15 +758,15 @@ Expected: clean working tree after task commits, or only unrelated pre-existing 
 Report:
 
 ```text
-Implemented Superpower live state reliability:
+Implemented AutoByTaste live state reliability:
 - REST Start/Refresh/action state is applied immediately.
 - SSE ready/state events are parsed separately.
 - SSE disconnect preserves active workflow state.
 - Gateway start->fetch consistency is covered.
 
 Verification:
-- flutter test runtime_models/superpower_state_lifecycle/superpower_panel/right_panel_tabs: PASS
-- go test ./internal/gateway -run Superpower: PASS
+- flutter test runtime_models/AutoByTaste_state_lifecycle/AutoByTaste_panel/right_panel_tabs: PASS
+- go test ./internal/gateway -run AutoByTaste: PASS
 ```
 
 ## Self-review
@@ -783,6 +783,6 @@ Placeholder scan:
 - No `TBD`, `TODO`, `fill in later`, or unspecified implementation steps remain.
 
 Type consistency:
-- `ProjectSuperpowerState.withError`, `withoutError`, and `copyWith` are introduced before helpers use them.
-- `ProjectSuperpowerStreamEvent` is introduced before `streamProjectSuperpowerEvents` and `_subscribeProjectSuperpower` use it.
+- `ProjectAutoByTastetate.withError`, `withoutError`, and `copyWith` are introduced before helpers use them.
+- `ProjectAutoByTastetreamEvent` is introduced before `streamProjectAutoByTasteEvents` and `_subscribeProjectAutoByTaste` use it.
 - Lifecycle helper names match all later task references.

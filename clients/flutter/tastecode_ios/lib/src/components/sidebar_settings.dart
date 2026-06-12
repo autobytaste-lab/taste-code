@@ -293,6 +293,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _teamIsolateWorkspace = true;
   String _teamPrivacy = 'allow_cloud';
   bool _monitorEnabled = false;
+  bool _audioInferenceEnabled = true;
+  bool _audioSpeakAloudTurnActivitySummary = false;
   bool _tailscaleEnabled = false;
   bool _tailscaleEphemeral = true;
   bool _tailscaleServeRuntimeAPI = true;
@@ -392,6 +394,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         : 'allow_cloud';
     final monitor = workspace.monitor;
     _monitorEnabled = monitor.enabled;
+    final audioInference = workspace.audioInference;
+    _audioInferenceEnabled = audioInference.enabled;
+    _audioSpeakAloudTurnActivitySummary =
+        audioInference.speakAloudTurnActivitySummary;
     _monitorCoordinatorController.text = monitor.coordinatorURL;
     _monitorRuntimeIdController.text = monitor.runtimeID;
     _monitorNameController.text = monitor.name;
@@ -575,6 +581,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         labels: current.monitor.labels,
         snapshotIntervalMs: snapshot,
         queueSize: queue,
+      ),
+      audioInference: AudioInferenceSettings(
+        enabled: _audioInferenceEnabled,
+        speakAloudTurnActivitySummary: _audioSpeakAloudTurnActivitySummary,
+        speakAloudVoice: current.audioInference.speakAloudVoice,
       ),
       tailscale: TailscaleSettingsView(
         enabled: _tailscaleEnabled,
@@ -1096,6 +1107,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             _SettingsMetaPill(label: 'Team Agents'),
             _SettingsMetaPill(label: 'Model Routing'),
             _SettingsMetaPill(label: 'Monitor / Runtime'),
+            _SettingsMetaPill(label: 'Audio'),
             _SettingsMetaPill(label: 'Tailscale'),
             _SettingsMetaPill(label: 'Advanced JSON'),
           ],
@@ -1288,6 +1300,45 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               const SizedBox(height: 8),
               for (final entry in monitorSecrets) _settingsSecretRow(entry),
             ],
+          ],
+        ),
+      ),
+      _SettingsSection(
+        title: 'Audio Inference',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              title: const Text('Enabled', style: TextStyle(color: _text)),
+              subtitle: const Text(
+                'Allow local audio inference features.',
+                style: TextStyle(color: _muted, fontSize: 12),
+              ),
+              value: _audioInferenceEnabled,
+              activeThumbColor: _yellow,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                        _audioInferenceEnabled = value;
+                        _structuredDirty = true;
+                      }),
+            ),
+            SwitchListTile(
+              title: const Text('Speak turn activity summaries',
+                  style: TextStyle(color: _text)),
+              subtitle: const Text(
+                'Read assistant turn activity summaries aloud when audio inference is enabled.',
+                style: TextStyle(color: _muted, fontSize: 12),
+              ),
+              value: _audioSpeakAloudTurnActivitySummary,
+              activeThumbColor: _yellow,
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() {
+                        _audioSpeakAloudTurnActivitySummary = value;
+                        _structuredDirty = true;
+                      }),
+            ),
           ],
         ),
       ),

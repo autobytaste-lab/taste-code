@@ -144,8 +144,8 @@ func NewCommandRegistry(ctx *CommandContext) *CommandRegistry {
 	reg.Register(&SlashCommand{Name: "plugins", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "marketplace", Description: "Manage plugins", Handler: reg.handlePlugin})
 	reg.Register(&SlashCommand{Name: "gsd", Description: "Interact with the bundled GSD plugin", Handler: reg.handleGSD})
-	reg.Register(&SlashCommand{Name: "superpower", Description: "Use bundled Superpowers software-development skills", Handler: reg.handleSuperpower})
-	reg.Register(&SlashCommand{Name: "superpowers", Description: "Use bundled Superpowers software-development skills", Handler: reg.handleSuperpower})
+	reg.Register(&SlashCommand{Name: "AutoByTaste", Description: "Use bundled AutoByTaste software-development skills", Handler: reg.handleAutoByTaste})
+	reg.Register(&SlashCommand{Name: "AutoByTaste", Description: "Use bundled AutoByTaste software-development skills", Handler: reg.handleAutoByTaste})
 	reg.Register(&SlashCommand{Name: "video", Description: "Plan or build short-form video workflows", Handler: reg.handleVideo})
 	reg.Register(&SlashCommand{Name: "voice", Description: "Plan or execute speech, TTS, dubbing, and audio workflows", Handler: reg.handleVoice})
 	reg.Register(&SlashCommand{Name: "memory", Description: "Inspect loaded instruction memory files", Handler: reg.handleMemory})
@@ -244,7 +244,7 @@ func (r *CommandRegistry) Execute(input string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown command: /%s", name)
 	}
-	if message, blocked := commandBlockedBySuperpowerGate(name, r.ctx); blocked {
+	if message, blocked := commandBlockedByAutoByTasteGate(name, r.ctx); blocked {
 		return message, nil
 	}
 
@@ -257,8 +257,8 @@ func (r *CommandRegistry) Execute(input string) (string, error) {
 	return result, err
 }
 
-// commandBlockedBySuperpowerGate implements the command blocked by superpower gate operation.
-func commandBlockedBySuperpowerGate(commandName string, ctx *CommandContext) (string, bool) {
+// commandBlockedByAutoByTasteGate implements the command blocked by AutoByTaste gate operation.
+func commandBlockedByAutoByTasteGate(commandName string, ctx *CommandContext) (string, bool) {
 	if ctx == nil || ctx.ActiveRuntime == nil {
 		return "", false
 	}
@@ -266,11 +266,11 @@ func commandBlockedBySuperpowerGate(commandName string, ctx *CommandContext) (st
 	if rt == nil {
 		return "", false
 	}
-	result := rt.SuperpowerState().CheckToolAllowed(commandNameToGateTool(commandName), "")
+	result := rt.AutoByTastetate().CheckToolAllowed(commandNameToGateTool(commandName), "")
 	if !result.Blocked {
 		return "", false
 	}
-	return fmt.Sprintf("Superpower gate blocked /%s: %s Next required: %s", commandName, result.Message, result.NextRequired), true
+	return fmt.Sprintf("AutoByTaste gate blocked /%s: %s Next required: %s", commandName, result.Message, result.NextRequired), true
 }
 
 // commandNameToGateTool implements the command name to gate tool operation.
@@ -348,7 +348,7 @@ func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string
 	sb.WriteString(fmt.Sprintf("Permission mode: %s\n", ctx.PermissionMode))
 	if rt := activeRuntime(ctx); rt != nil {
 		sb.WriteString(fmt.Sprintf("Estimated context tokens: %d\n", rt.EstimatedTokens()))
-		sb.WriteString(renderSuperpowerStatus(rt.SuperpowerState().PublicStatus()))
+		sb.WriteString(renderAutoByTastetatus(rt.AutoByTastetate().PublicStatus()))
 		sb.WriteString("\n")
 	}
 	if ctx.Version != "" {
@@ -2512,56 +2512,56 @@ func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, e
 	return executePluginToolSlash(ctx, "gsd", payload)
 }
 
-// CommandRegistry.handleSuperpower implements the handle superpower operation for the
+// CommandRegistry.handleAutoByTaste implements the handle AutoByTaste operation for the
 // CommandRegistry receiver.
-func (r *CommandRegistry) handleSuperpower(args string, ctx *CommandContext) (string, error) {
+func (r *CommandRegistry) handleAutoByTaste(args string, ctx *CommandContext) (string, error) {
 	args = strings.TrimSpace(args)
 	if strings.EqualFold(args, "status") {
 		if rt := activeRuntime(ctx); rt != nil {
-			return renderSuperpowerStatus(rt.SuperpowerState().PublicStatus()), nil
+			return renderAutoByTastetatus(rt.AutoByTastetate().PublicStatus()), nil
 		}
-		return renderSuperpowerStatus(runtime.SuperpowerState{}.PublicStatus()), nil
+		return renderAutoByTastetatus(runtime.AutoByTastetate{}.PublicStatus()), nil
 	}
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /superpower <action> [args]\nExamples:\n  /superpower guide\n  /superpower list\n  /superpower search debugging\n  /superpower load test-driven-development\n  /superpower run brainstorming \"Build a CLI notes app\"\n  /superpower transformer \"Build a pairing recovery screen\"\n  /superpower auto \"Fix flaky login test\"\n  /superpower run writing-plans docs/superpowers/specs/feature-design.md\n  /superpower run systematic-debugging \"login fails after release\"\n\nTransformer mode is Superpower-native and does not use GSD.\nAliases: /superpowers\nEquivalent to: /plugin run superpower <action> [args]", nil
+		return "Usage: /AutoByTaste <action> [args]\nExamples:\n  /AutoByTaste guide\n  /AutoByTaste list\n  /AutoByTaste search debugging\n  /AutoByTaste load test-driven-development\n  /AutoByTaste run brainstorming \"Build a CLI notes app\"\n  /AutoByTaste transformer \"Build a pairing recovery screen\"\n  /AutoByTaste auto \"Fix flaky login test\"\n  /AutoByTaste run writing-plans docs/AutoByTaste/specs/feature-design.md\n  /AutoByTaste run systematic-debugging \"login fails after release\"\n\nTransformer mode is AutoByTaste-native and does not use GSD.\nAliases: /AutoByTaste\nEquivalent to: /plugin run AutoByTaste <action> [args]", nil
 	}
-	payload, err := superpowerPayloadFromText(args)
+	payload, err := AutoByTastePayloadFromText(args)
 	if err != nil {
 		return err.Error(), nil
 	}
-	output, err := executePluginToolSlash(ctx, "superpower", payload)
+	output, err := executePluginToolSlash(ctx, "AutoByTaste", payload)
 	if err != nil {
 		return output, err
 	}
 	if ctx != nil && ctx.ActiveRuntime != nil {
-		if requirement, ok := superpowerRunActivatesTransformer(args); ok {
+		if requirement, ok := AutoByTasteRunActivatesTransformer(args); ok {
 			if rt := ctx.ActiveRuntime(); rt != nil {
-				rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState(requirement))
+				rt.SetAutoByTastetate(runtime.NewTransformerAutoByTastetate(requirement))
 			}
-		} else if superpowerRunActivatesBrainstorming(args) {
+		} else if AutoByTasteRunActivatesBrainstorming(args) {
 			if rt := ctx.ActiveRuntime(); rt != nil {
-				rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+				rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 			}
 		}
 	}
 	return output, nil
 }
 
-// renderSuperpowerStatus implements the render superpower status operation.
-func renderSuperpowerStatus(status runtime.SuperpowerPublicStatus) string {
-	if !status.Active || status.Status == runtime.SuperpowerStatusInactive {
-		return "Superpower: inactive"
+// renderAutoByTastetatus implements the render AutoByTaste status operation.
+func renderAutoByTastetatus(status runtime.AutoByTastePublicStatus) string {
+	if !status.Active || status.Status == runtime.AutoByTastetatusInactive {
+		return "AutoByTaste: inactive"
 	}
 	state := "gate active"
 	switch status.Status {
-	case runtime.SuperpowerStatusAwaitingUserReview:
+	case runtime.AutoByTastetatusAwaitingUserReview:
 		state = "awaiting user review"
-	case runtime.SuperpowerStatusCleared:
+	case runtime.AutoByTastetatusCleared:
 		state = "cleared"
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Superpower: %s · %s", status.Skill, state))
+	sb.WriteString(fmt.Sprintf("AutoByTaste: %s · %s", status.Skill, state))
 	if status.Mode != "" {
 		sb.WriteString(fmt.Sprintf("\n  Mode: %s", status.Mode))
 	}
@@ -2699,8 +2699,8 @@ func gsdPayloadFromText(input string) (string, error) {
 	}
 }
 
-// superpowerPayloadFromText implements the superpower payload from text operation.
-func superpowerPayloadFromText(input string) (string, error) {
+// AutoByTastePayloadFromText implements the AutoByTaste payload from text operation.
+func AutoByTastePayloadFromText(input string) (string, error) {
 	input = strings.TrimSpace(input)
 	if input == "" || strings.HasPrefix(input, "{") {
 		return pluginPayloadFromText(input)
@@ -2760,8 +2760,8 @@ func superpowerPayloadFromText(input string) (string, error) {
 	}
 }
 
-// superpowerRunActivatesBrainstorming implements the superpower run activates brainstorming operation.
-func superpowerRunActivatesBrainstorming(args string) bool {
+// AutoByTasteRunActivatesBrainstorming implements the AutoByTaste run activates brainstorming operation.
+func AutoByTasteRunActivatesBrainstorming(args string) bool {
 	fields, err := shellFields(strings.TrimSpace(args))
 	if err != nil || len(fields) < 2 {
 		return false
@@ -2770,8 +2770,8 @@ func superpowerRunActivatesBrainstorming(args string) bool {
 	return (action == "run" || action == "use" || action == "skill") && strings.EqualFold(fields[1], "brainstorming")
 }
 
-// superpowerRunActivatesTransformer implements the superpower run activates transformer operation.
-func superpowerRunActivatesTransformer(args string) (string, bool) {
+// AutoByTasteRunActivatesTransformer implements the AutoByTaste run activates transformer operation.
+func AutoByTasteRunActivatesTransformer(args string) (string, bool) {
 	fields, err := shellFields(strings.TrimSpace(args))
 	if err != nil || len(fields) == 0 {
 		return "", false

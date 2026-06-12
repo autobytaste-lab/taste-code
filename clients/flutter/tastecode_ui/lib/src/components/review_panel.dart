@@ -52,11 +52,11 @@ class _ReviewPanel extends StatelessWidget {
     required this.onShowProviderAndModelChanged,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
-    required this.superpowerState,
-    required this.superpowerConnected,
-    required this.superpowerBusy,
-    required this.superpowerTabAvailable,
-    required this.superpowerTabOpen,
+    required this.AutoByTastetate,
+    required this.AutoByTasteConnected,
+    required this.AutoByTasteBusy,
+    required this.AutoByTasteTabAvailable,
+    required this.AutoByTasteTabOpen,
     required this.onModeChanged,
     required this.onReviewDiffScopeChanged,
     required this.onSelectMarkdown,
@@ -70,11 +70,11 @@ class _ReviewPanel extends StatelessWidget {
     required this.onSubmitBrowserElementPrompt,
     required this.onCloseMode,
     required this.onRestoreMode,
-    required this.onStartSuperpower,
-    required this.onStartTransformerSuperpower,
-    required this.onRequestSuperpowerMilestone,
-    required this.onApproveSuperpower,
-    required this.onRefreshSuperpower,
+    required this.onStartAutoByTaste,
+    required this.onStartTransformerAutoByTaste,
+    required this.onRequestAutoByTasteMilestone,
+    required this.onApproveAutoByTaste,
+    required this.onRefreshAutoByTaste,
     required this.onRunPluginAction,
     required this.onCloseMarkdown,
     required this.onRefresh,
@@ -143,11 +143,11 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
-  final ProjectSuperpowerState superpowerState;
-  final bool superpowerConnected;
-  final bool superpowerBusy;
-  final bool superpowerTabAvailable;
-  final bool superpowerTabOpen;
+  final ProjectAutoByTastetate AutoByTastetate;
+  final bool AutoByTasteConnected;
+  final bool AutoByTasteBusy;
+  final bool AutoByTasteTabAvailable;
+  final bool AutoByTasteTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
   final ValueChanged<String> onSelectMarkdown;
@@ -165,11 +165,11 @@ class _ReviewPanel extends StatelessWidget {
   ) onSubmitBrowserElementPrompt;
   final ValueChanged<ReviewPanelMode> onCloseMode;
   final ValueChanged<ReviewPanelMode> onRestoreMode;
-  final Future<void> Function(String requirement) onStartSuperpower;
-  final Future<void> Function(String requirement) onStartTransformerSuperpower;
-  final Future<void> Function(String milestone) onRequestSuperpowerMilestone;
-  final Future<void> Function() onApproveSuperpower;
-  final Future<void> Function() onRefreshSuperpower;
+  final Future<void> Function(String requirement) onStartAutoByTaste;
+  final Future<void> Function(String requirement) onStartTransformerAutoByTaste;
+  final Future<void> Function(String milestone) onRequestAutoByTasteMilestone;
+  final Future<void> Function() onApproveAutoByTaste;
+  final Future<void> Function() onRefreshAutoByTaste;
   final Future<void> Function(
     PluginSummaryItem plugin,
     PluginRightSidebarTabItem tab,
@@ -229,8 +229,8 @@ class _ReviewPanel extends StatelessWidget {
       hasPluginTabs: visiblePluginTabs.isNotEmpty,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
       hasBrowserTabs: browserTabs.isNotEmpty || mode == ReviewPanelMode.browser,
-      superpowerTabAvailable: superpowerTabAvailable,
-      superpowerTabOpen: superpowerTabOpen,
+      AutoByTasteTabAvailable: AutoByTasteTabAvailable,
+      AutoByTasteTabOpen: AutoByTasteTabOpen,
     );
     final headerTotals = effectiveMode == ReviewPanelMode.review
         ? (reviewDiffScope == ReviewDiffScope.latestTurn
@@ -361,21 +361,21 @@ class _ReviewPanel extends StatelessWidget {
         onClose: () => onCloseMode(ReviewPanelMode.gsd),
       ),
       RightSidebarTabDescriptor(
-        id: 'superpower',
-        mode: ReviewPanelMode.superpower,
+        id: 'AutoByTaste',
+        mode: ReviewPanelMode.AutoByTaste,
         label: 'AutoByTaste',
         icon: Icons.bolt,
-        available: superpowerTabAvailable,
-        open: superpowerTabOpen,
-        selected: effectiveMode == ReviewPanelMode.superpower,
+        available: AutoByTasteTabAvailable,
+        open: AutoByTasteTabOpen,
+        selected: effectiveMode == ReviewPanelMode.AutoByTaste,
         restorable: true,
         group: RightSidebarTabGroup.workflow,
-        subtitle: 'Superpower workflow',
+        subtitle: 'AutoByTaste workflow',
         useCase: 'Run skill-driven workflows with milestones and approvals.',
         guide:
-            'Start a Superpower when you want a disciplined workflow. Use milestones for checkpoints and approve when the planned step is ready.',
-        onTap: () => onModeChanged(ReviewPanelMode.superpower),
-        onClose: () => onCloseMode(ReviewPanelMode.superpower),
+            'Start a AutoByTaste when you want a disciplined workflow. Use milestones for checkpoints and approve when the planned step is ready.',
+        onTap: () => onModeChanged(ReviewPanelMode.AutoByTaste),
+        onClose: () => onCloseMode(ReviewPanelMode.AutoByTaste),
       ),
       for (final item in pluginTabs)
         RightSidebarTabDescriptor(
@@ -648,7 +648,7 @@ class _ReviewPanel extends StatelessWidget {
                       )
                     else if (effectiveMode == ReviewPanelMode.tailscale)
                       const SizedBox.shrink()
-                    else if (effectiveMode == ReviewPanelMode.superpower)
+                    else if (effectiveMode == ReviewPanelMode.AutoByTaste)
                       Row(
                         children: [
                           Icon(Icons.bolt,
@@ -656,7 +656,7 @@ class _ReviewPanel extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Superpower workflow',
+                              'AutoByTaste workflow',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -669,8 +669,8 @@ class _ReviewPanel extends StatelessWidget {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              superpowerState.active
-                                  ? superpowerState.status
+                              AutoByTastetate.active
+                                  ? AutoByTastetate.status
                                   : 'inactive',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -833,22 +833,22 @@ class _ReviewPanel extends StatelessWidget {
                                                   )
                                                 : effectiveMode ==
                                                         ReviewPanelMode
-                                                            .superpower
-                                                    ? SuperpowerPanel(
-                                                        state: superpowerState,
+                                                            .AutoByTaste
+                                                    ? AutoByTastePanel(
+                                                        state: AutoByTastetate,
                                                         connected:
-                                                            superpowerConnected,
-                                                        busy: superpowerBusy,
+                                                            AutoByTasteConnected,
+                                                        busy: AutoByTasteBusy,
                                                         onStart:
-                                                            onStartSuperpower,
+                                                            onStartAutoByTaste,
                                                         onStartTransformer:
-                                                            onStartTransformerSuperpower,
+                                                            onStartTransformerAutoByTaste,
                                                         onRequestMilestone:
-                                                            onRequestSuperpowerMilestone,
+                                                            onRequestAutoByTasteMilestone,
                                                         onApprove:
-                                                            onApproveSuperpower,
+                                                            onApproveAutoByTaste,
                                                         onRefresh:
-                                                            onRefreshSuperpower,
+                                                            onRefreshAutoByTaste,
                                                       )
                                                     : effectiveMode ==
                                                             ReviewPanelMode

@@ -62,16 +62,16 @@ func TestMemoryRepositoryOwnerDeviceProjectAudit(t *testing.T) {
 	}
 }
 
-// TestMemoryRepositorySavesProjectSuperpowerState verifies the behavior covered by memory
-// repository saves project superpower state.
-func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
+// TestMemoryRepositorySavesProjectAutoByTastetate verifies the behavior covered by memory
+// repository saves project AutoByTaste state.
+func TestMemoryRepositorySavesProjectAutoByTastetate(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
-	state := SuperpowerProjectState{
+	state := AutoByTasteProjectState{
 		ProjectID:    ProjectID("proj-1"),
 		Active:       true,
 		Skill:        "brainstorming",
-		Status:       SuperpowerStatusActive,
+		Status:       AutoByTastetatusActive,
 		Blocked:      true,
 		NextRequired: "context_explored",
 		Milestones: map[string]bool{
@@ -80,12 +80,12 @@ func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
 		UpdatedAt: time.Unix(1700000000, 0).UTC(),
 	}
 
-	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
-		t.Fatalf("SaveSuperpowerState: %v", err)
+	if err := repo.SaveAutoByTastetate(ctx, state); err != nil {
+		t.Fatalf("SaveAutoByTastetate: %v", err)
 	}
-	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	got, ok, err := repo.GetAutoByTastetate(ctx, ProjectID("proj-1"))
 	if err != nil {
-		t.Fatalf("GetSuperpowerState: %v", err)
+		t.Fatalf("GetAutoByTastetate: %v", err)
 	}
 	if !ok {
 		t.Fatalf("expected state to be found")
@@ -98,9 +98,9 @@ func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
 	}
 
 	got.Milestones["context_explored"] = true
-	gotAgain, _, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	gotAgain, _, err := repo.GetAutoByTastetate(ctx, ProjectID("proj-1"))
 	if err != nil {
-		t.Fatalf("GetSuperpowerState again: %v", err)
+		t.Fatalf("GetAutoByTastetate again: %v", err)
 	}
 	if gotAgain.Milestones["context_explored"] {
 		t.Fatalf("repository leaked mutable milestone map")

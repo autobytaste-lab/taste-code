@@ -3297,7 +3297,7 @@ _PluginLogoStyle _pluginLogoStyle(PluginSummaryItem? plugin) {
       border: Color(0x22ffffff),
     );
   }
-  if (label.contains('superpower')) {
+  if (label.contains('AutoByTaste')) {
     return const _PluginLogoStyle(
       icon: Icons.bolt,
       background: Color(0xff202124),

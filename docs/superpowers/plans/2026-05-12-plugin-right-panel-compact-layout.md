@@ -1,6 +1,6 @@
 # Plugin Right-Panel Compact Layout Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a reusable compact dashboard layout for existing plugin right-panel tabs so mixed plugin content is easy to use in limited desktop space.
 
@@ -12,7 +12,7 @@
 
 ## Scope Check
 
-This plan implements the approved design spec at `docs/superpowers/specs/2026-05-12-plugin-right-panel-compact-layout-design.md`. The spec is a single subsystem: the visual layout of existing plugin right-panel tabs. It explicitly excludes a new plugin API/schema, mobile-first behavior, new runtime command types, and a full right-panel tab strip redesign.
+This plan implements the approved design spec at `docs/AutoByTaste/specs/2026-05-12-plugin-right-panel-compact-layout-design.md`. The spec is a single subsystem: the visual layout of existing plugin right-panel tabs. It explicitly excludes a new plugin API/schema, mobile-first behavior, new runtime command types, and a full right-panel tab strip redesign.
 
 ## File Structure
 
@@ -27,7 +27,7 @@ This plan implements the approved design spec at `docs/superpowers/specs/2026-05
 - Create: `clients/flutter/tastecode_ui/test/plugin_sidebar_panel_test.dart`
   - Widget tests for compact dashboard behavior using exported `main.dart` types and helper builders.
 - Modify: `clients/flutter/tastecode_ui/test/right_panel_tabs_test.dart`
-  - No functional changes planned. Run it as a regression suite because plugin tab mode selection and Superpower filtering are adjacent behavior.
+  - No functional changes planned. Run it as a regression suite because plugin tab mode selection and AutoByTaste filtering are adjacent behavior.
 
 ## Verification Commands
 
@@ -1291,7 +1291,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat: add compact plugin rig
 
 **Files:**
 - Create: `clients/flutter/tastecode_ui/docs/plugin-right-panel-compact-layout.md`
-- Test: `docs/superpowers/specs/2026-05-12-plugin-right-panel-compact-layout-design.md`
+- Test: `docs/AutoByTaste/specs/2026-05-12-plugin-right-panel-compact-layout-design.md`
 
 - [x] **Step 1: Create concise plugin author documentation**
 
@@ -1347,7 +1347,7 @@ A plugin tab follows the compact layout when:
 Run:
 
 ```bash
-rg -n "fits in the desktop right panel|Logs and advanced options start collapsed|Header status fits on one line" /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/docs/plugin-right-panel-compact-layout.md /Users/dev/autobytaste/taste-code/docs/superpowers/specs/2026-05-12-plugin-right-panel-compact-layout-design.md
+rg -n "fits in the desktop right panel|Logs and advanced options start collapsed|Header status fits on one line" /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/docs/plugin-right-panel-compact-layout.md /Users/dev/autobytaste/taste-code/docs/AutoByTaste/specs/2026-05-12-plugin-right-panel-compact-layout-design.md
 ```
 
 Expected: output contains matching checklist lines from both files.

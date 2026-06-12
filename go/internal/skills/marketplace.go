@@ -468,7 +468,7 @@ func (s MarketplaceService) resolveTasteCodeSkillsCollection(repository string) 
 	for _, base := range NewService(s.workspace).bundledSkillBaseDirs() {
 		for _, candidate := range []string{
 			filepath.Join(base, "plugins", "tastecode", "assets", "skills"),
-			filepath.Join(base, "plugins", "superpower", "assets", "skills"),
+			filepath.Join(base, "plugins", "AutoByTaste", "assets", "skills"),
 			filepath.Join(base, "assets", "skills"),
 		} {
 			if info, err := os.Stat(candidate); err == nil && info.IsDir() {

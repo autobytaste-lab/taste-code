@@ -1,6 +1,6 @@
 # Cross-Platform Desktop Release Script Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a script-first desktop release system where local users and GitHub Actions call `scripts/build_release.sh` with a validated `.env.release` spec and receive normalized artifacts, checksum files, and `release.json`.
 
@@ -1021,7 +1021,7 @@ Expected: commit succeeds with only the workflow change.
 - Verify: `scripts/build_ubuntu_desktop_release.sh`
 - Verify: `scripts/test_build_release.py`
 - Verify: `.github/workflows/release.yml`
-- Verify: `docs/superpowers/specs/2026-06-02-cross-platform-desktop-release-script-design.md`
+- Verify: `docs/AutoByTaste/specs/2026-06-02-cross-platform-desktop-release-script-design.md`
 
 - [ ] **Step 1: Run all release script checks**
 

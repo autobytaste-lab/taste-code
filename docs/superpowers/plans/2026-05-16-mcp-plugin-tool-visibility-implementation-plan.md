@@ -4,7 +4,7 @@
 
 Make MCP plugin tool visibility match the approved design: plugin enable/disable state must control which plugin MCP tools are exposed to the runtime model, the plugin marketplace must display discovered tools clearly, and backend/frontend tests must lock the behavior down without leaking secrets.
 
-Approved design: `docs/superpowers/specs/2026-05-16-mcp-plugin-tool-visibility-design.md`
+Approved design: `docs/AutoByTaste/specs/2026-05-16-mcp-plugin-tool-visibility-design.md`
 
 ## Current State Notes
 

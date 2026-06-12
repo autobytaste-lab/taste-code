@@ -1,6 +1,6 @@
 # Conversation RPC Phase 0 Baseline Instrumentation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add privacy-safe baseline diagnostics for the current Flutter legacy chat flow so later conversation RPC migration phases can be compared without changing behavior.
 

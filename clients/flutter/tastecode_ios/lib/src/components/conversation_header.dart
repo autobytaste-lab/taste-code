@@ -7,7 +7,7 @@ class _Header extends StatelessWidget {
     required this.projectName,
     required this.diff,
     required this.status,
-    required this.superpower,
+    required this.AutoByTaste,
     required this.serverOnline,
     required this.serverStatusDetail,
     required this.leftSidebarVisible,
@@ -33,7 +33,7 @@ class _Header extends StatelessWidget {
   final String projectName;
   final RuntimeDiff? diff;
   final String status;
-  final RuntimeSuperpowerStatus? superpower;
+  final RuntimeAutoByTastetatus? AutoByTaste;
   final bool serverOnline;
   final String serverStatusDetail;
   final bool leftSidebarVisible;
@@ -179,8 +179,8 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
-            if (!narrow && (superpower?.active ?? false)) ...[
-              _SuperpowerGateBadge(status: superpower!),
+            if (!narrow && (AutoByTaste?.active ?? false)) ...[
+              _AutoByTasteGateBadge(status: AutoByTaste!),
               const SizedBox(width: 8),
             ],
             if (!narrow)
@@ -248,10 +248,10 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _SuperpowerGateBadge extends StatelessWidget {
-  const _SuperpowerGateBadge({required this.status});
+class _AutoByTasteGateBadge extends StatelessWidget {
+  const _AutoByTasteGateBadge({required this.status});
 
-  final RuntimeSuperpowerStatus status;
+  final RuntimeAutoByTastetatus status;
 
   @override
   Widget build(BuildContext context) {

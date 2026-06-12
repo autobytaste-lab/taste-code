@@ -1,6 +1,6 @@
 # Central Go Runtime Smart Monitor Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a read-only central Go runtime monitor MVP with authenticated runtime ingest, SQLite-backed history, read APIs, a minimal Go-served dashboard, and an opt-in runtime-side streaming agent.
 
@@ -1520,7 +1520,7 @@ git commit -m "feat: wire runtime monitor agent"
 ### Task 9: Final integration verification and docs polish
 
 **Files:**
-- Modify: `docs/superpowers/plans/2026-05-09-central-go-runtime-smart-monitor.md` only if implementation discoveries require plan corrections before execution continues.
+- Modify: `docs/AutoByTaste/plans/2026-05-09-central-go-runtime-smart-monitor.md` only if implementation discoveries require plan corrections before execution continues.
 - No product docs are required for v1 beyond CLI help unless the implementing worker adds a README snippet.
 
 - [ ] **Step 1: Run targeted package tests**

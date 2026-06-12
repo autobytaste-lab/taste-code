@@ -1,6 +1,6 @@
 # Built-In Browser Preview Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build local/dev-server Browser preview tabs with explicit element Inspect/select mode that sends selected-element change requests directly to chat.
 
@@ -12,7 +12,7 @@
 
 ## Scope and sequencing
 
-This plan implements the approved spec at `docs/superpowers/specs/2026-05-10-tastecode-ui-built-in-browser-preview-design.md` as one feature. It touches only the Flutter UI and tests. It does not implement source-map/source-file mapping, arbitrary remote browsing, manual address-bar entry, or localhost port probing.
+This plan implements the approved spec at `docs/AutoByTaste/specs/2026-05-10-tastecode-ui-built-in-browser-preview-design.md` as one feature. It touches only the Flutter UI and tests. It does not implement source-map/source-file mapping, arbitrary remote browsing, manual address-bar entry, or localhost port probing.
 
 Work on the existing branch and avoid mixing unrelated modified files into commits. Before each commit, run `git -C /Users/dev/autobytaste/taste-code status --short` and stage only files listed in that task.
 

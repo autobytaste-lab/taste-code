@@ -305,7 +305,7 @@ const SubmitTurnResponse$json = {
     },
     {'1': 'result_json', '3': 13, '4': 1, '5': 9, '10': 'resultJson'},
     {'1': 'workforce_json', '3': 14, '4': 1, '5': 9, '10': 'workforceJson'},
-    {'1': 'superpower_json', '3': 15, '4': 1, '5': 9, '10': 'superpowerJson'},
+    {'1': 'autobytaste_json', '3': 15, '4': 1, '5': 9, '10': 'autobytasteJson'},
     {'1': 'ui_errors_json', '3': 16, '4': 1, '5': 9, '10': 'uiErrorsJson'},
     {'1': 'error', '3': 17, '4': 1, '5': 9, '10': 'error'},
     {'1': 'duration_ms', '3': 18, '4': 1, '5': 3, '10': 'durationMs'},
@@ -324,6 +324,6 @@ final $typed_data.Uint8List submitTurnResponseDescriptor = $convert.base64Decode
     '1wYWN0aW9uGAsgASgLMh8udGFzdGVjb2RlLnVpLnYxLlR1cm5Db21wYWN0aW9uUgpjb21wYWN0'
     'aW9uEjkKCHByb3ZpZGVyGAwgASgLMh0udGFzdGVjb2RlLnVpLnYxLlR1cm5Qcm92aWRlclIIcH'
     'JvdmlkZXISHwoLcmVzdWx0X2pzb24YDSABKAlSCnJlc3VsdEpzb24SJQoOd29ya2ZvcmNlX2pz'
-    'b24YDiABKAlSDXdvcmtmb3JjZUpzb24SJwoPc3VwZXJwb3dlcl9qc29uGA8gASgJUg5zdXBlcn'
-    'Bvd2VySnNvbhIkCg51aV9lcnJvcnNfanNvbhgQIAEoCVIMdWlFcnJvcnNKc29uEhQKBWVycm9y'
-    'GBEgASgJUgVlcnJvchIfCgtkdXJhdGlvbl9tcxgSIAEoA1IKZHVyYXRpb25Ncw==');
+    'b24YDiABKAlSDXdvcmtmb3JjZUpzb24SKQoQYXV0b2J5dGFzdGVfanNvbhgPIAEoCVIPYXV0b2'
+    'J5dGFzdGVKc29uEiQKDnVpX2Vycm9yc19qc29uGBAgASgJUgx1aUVycm9yc0pzb24SFAoFZXJy'
+    'b3IYESABKAlSBWVycm9yEh8KC2R1cmF0aW9uX21zGBIgASgDUgpkdXJhdGlvbk1z');

@@ -33,7 +33,7 @@ The Flutter UI already has a right-panel browser tab model:
 
 - `_BrowserPanelTab` represents one browser target with `id`, `uri`, and `title`.
 - `ReviewPanelMode.browser` participates in the existing right-panel selection/fallback model.
-- `_ReviewPanel` renders browser tabs alongside Todos, Review, Settings, GSD, Superpower, plugin, and markdown tabs.
+- `_ReviewPanel` renders browser tabs alongside Todos, Review, Settings, GSD, AutoByTaste, plugin, and markdown tabs.
 - `_BrowserPanelView` loads a tab URL with `WebViewController` and `WebViewWidget`.
 - Browser tabs are closable and selected through the existing right-sidebar tab strip.
 
@@ -260,7 +260,7 @@ Add or update tests for the following areas.
 - Opening the same local URL twice selects the existing Browser tab rather than duplicating it.
 - Browser tabs remain closable.
 - Closing a Browser tab falls back to the next open right-panel tab using existing behavior.
-- Existing markdown, plugin, Settings, GSD, Superpower, Todos, and Review tab behavior is not regressed.
+- Existing markdown, plugin, Settings, GSD, AutoByTaste, Todos, and Review tab behavior is not regressed.
 
 ### Inspect and formatter tests
 

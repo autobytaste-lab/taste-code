@@ -1,6 +1,6 @@
 # TasteCode UI RenderFlex Overflow Fix Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Eliminate the captured TasteCode UI `RenderFlex overflowed by 2.8 pixels on the right` error and harden the composer metadata/footer layout against narrow-width and long-label overflow regressions.
 

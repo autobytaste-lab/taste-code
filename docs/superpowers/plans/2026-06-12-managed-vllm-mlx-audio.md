@@ -1,6 +1,6 @@
 # Managed vLLM-MLX Audio Server Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build TasteCode-managed local vLLM-MLX audio inference lifecycle APIs, preserve `/api/voice/transcribe`, and add a basic `/api/inference/audio/speech` TTS proxy.
 
@@ -1560,7 +1560,7 @@ cd /Users/dev/autobytaste/taste-code && git add go/internal/webui && git commit 
 ### Task 8: Final verification, manual notes, and full Go test sweep
 
 **Files:**
-- Modify: `docs/superpowers/specs/2026-06-12-managed-vllm-mlx-audio-design.md` only if implementation discoveries require a small correction.
+- Modify: `docs/AutoByTaste/specs/2026-06-12-managed-vllm-mlx-audio-design.md` only if implementation discoveries require a small correction.
 - No code changes expected unless verification catches a bug.
 
 - [ ] **Step 1: Run package tests for touched areas**
@@ -1641,7 +1641,7 @@ cd /Users/dev/autobytaste/taste-code && git add go/internal/webui/audio_inferenc
 If verification fixes documentation only:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code && git add docs/superpowers/specs/2026-06-12-managed-vllm-mlx-audio-design.md docs/superpowers/plans/2026-06-12-managed-vllm-mlx-audio.md && git commit -m "docs: clarify audio inference verification"
+cd /Users/dev/autobytaste/taste-code && git add docs/AutoByTaste/specs/2026-06-12-managed-vllm-mlx-audio-design.md docs/AutoByTaste/plans/2026-06-12-managed-vllm-mlx-audio.md && git commit -m "docs: clarify audio inference verification"
 ```
 
 If verification touches both code and docs, use both `git add` commands before a single commit with message `fix: verify audio inference integration`.

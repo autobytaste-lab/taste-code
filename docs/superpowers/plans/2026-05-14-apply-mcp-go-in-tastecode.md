@@ -123,7 +123,7 @@ TasteCode has rich context artifacts that map naturally to MCP resources:
 - knowledge graph summaries and exports
 - session transcripts
 - task/team status
-- planning docs under `.planning/` and `docs/superpowers/plans/`
+- planning docs under `.planning/` and `docs/AutoByTaste/plans/`
 - tool registry/status information
 
 `mcp-go` resources could expose these as read-only context:

@@ -5,7 +5,7 @@ Status: Approved design
 
 ## Summary
 
-TasteCode should add **Plan Mode** as a first-class composer chat mode alongside Superpower, Plugin MCP, and MCP Connect. Plan Mode is a planning-safe mode: it can inspect project context, search files, read relevant code, compact long planning context, and save Markdown planning artifacts, but it cannot change implementation files or run destructive actions.
+TasteCode should add **Plan Mode** as a first-class composer chat mode alongside AutoByTaste, Plugin MCP, and MCP Connect. Plan Mode is a planning-safe mode: it can inspect project context, search files, read relevant code, compact long planning context, and save Markdown planning artifacts, but it cannot change implementation files or run destructive actions.
 
 The mode gives users a safe way to ask TasteCode to understand a codebase deeply and produce plans/specs before implementation starts.
 
@@ -60,7 +60,7 @@ Suggested mode model:
 
 ```text
 normal
-superpower
+AutoByTaste
 pluginMcp
 mcpConnect
 plan
@@ -116,7 +116,7 @@ Plan Mode may create or update Markdown planning artifacts only when all constra
 Allowed paths should be restricted to approved planning directories, such as:
 
 ```text
-docs/superpowers/specs/
+docs/AutoByTaste/specs/
 docs/plans/
 .planning/
 ```
@@ -124,7 +124,7 @@ docs/plans/
 Recommended defaults:
 
 ```text
-docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md
+docs/AutoByTaste/specs/YYYY-MM-DD-<topic>-design.md
 .planning/YYYY-MM-DD-<topic>-plan.md
 ```
 

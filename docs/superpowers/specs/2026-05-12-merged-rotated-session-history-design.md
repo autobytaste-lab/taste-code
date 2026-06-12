@@ -85,7 +85,7 @@ The merged session uses:
 - `WorkspaceRoot`: canonical loaded workspace root
 - `ForkInfo`: newest non-nil value
 - `Compaction`: newest non-nil value
-- `Superpower`: newest non-nil value
+- `AutoByTaste`: newest non-nil value
 - `PromptHistory`: deduplicated union, sorted by timestamp and text
 - `persistencePath`: canonical active `.jsonl` path
 

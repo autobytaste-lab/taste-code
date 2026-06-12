@@ -42,7 +42,7 @@ The first version captures only tool execution errors. It does not capture provi
 
 Introduce a focused runtime component named `ToolErrorDiagnosticsRecorder`, responsible for persistence and grouping. It should be optional on `ConversationRuntime`, similar to `SessionTracer`, and wired through a constructor option such as `WithToolErrorDiagnostics(recorder)`.
 
-`ConversationRuntime.executeTool` is the integration point. It already has the necessary context after hooks, permission checks, Superpower gates, and `executeToolCall`. On error, it can provide:
+`ConversationRuntime.executeTool` is the integration point. It already has the necessary context after hooks, permission checks, AutoByTaste gates, and `executeToolCall`. On error, it can provide:
 
 - session ID and workspace root
 - current iteration
@@ -53,7 +53,7 @@ Introduce a focused runtime component named `ToolErrorDiagnosticsRecorder`, resp
 - error text
 - duration
 
-Diagnostics recording must happen only for actual execution errors from `executeToolCall`. Tool results that are errors because of permission rejection, hook cancellation, hook denial, or Superpower gate blocking are outside v1 scope.
+Diagnostics recording must happen only for actual execution errors from `executeToolCall`. Tool results that are errors because of permission rejection, hook cancellation, hook denial, or AutoByTaste gate blocking are outside v1 scope.
 
 Plugin tool failures should be included because `executeToolCall` covers both plugin tools and built-in executor tools. The event should include `plugin_tool: true` when the failure comes from a plugin tool and `plugin_tool: false` otherwise. If the implementation cannot determine this without changing `executeToolCall`, add that small metadata return path as part of the feature.
 
@@ -207,7 +207,7 @@ Runtime tests:
 
 - `ConversationRuntime.executeTool` records a failure when a tool returns an error.
 - successful tool calls do not create diagnostics.
-- permission, hook, and Superpower gate denials do not create diagnostics in v1.
+- permission, hook, and AutoByTaste gate denials do not create diagnostics in v1.
 - diagnostics write failures do not change the model-visible tool result.
 
 CLI tests:

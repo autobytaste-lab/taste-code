@@ -7,7 +7,7 @@ class _TasteCodeHomeShellState {
     required this.title,
     required this.projectName,
     required this.status,
-    required this.superpower,
+    required this.AutoByTaste,
     required this.serverOnline,
     required this.serverStatusDetail,
     required this.darkPanelsMode,
@@ -39,7 +39,7 @@ class _TasteCodeHomeShellState {
   final String title;
   final String projectName;
   final String status;
-  final RuntimeSuperpowerStatus? superpower;
+  final RuntimeAutoByTastetatus? AutoByTaste;
   final bool serverOnline;
   final String serverStatusDetail;
   final bool darkPanelsMode;
@@ -208,7 +208,7 @@ class _HomeShellHeader extends StatelessWidget {
       title: state.title,
       projectName: state.projectName,
       status: state.status,
-      superpower: state.superpower,
+      AutoByTaste: state.AutoByTaste,
       serverOnline: state.serverOnline,
       serverStatusDetail: state.serverStatusDetail,
       darkPanelsMode: state.darkPanelsMode,

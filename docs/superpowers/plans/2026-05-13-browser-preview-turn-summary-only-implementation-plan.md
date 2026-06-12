@@ -4,7 +4,7 @@
 
 Ensure conversation/tool-call output never shows URL-derived “Open Browser” actions inside expanded tool details or individual tool rows. Browser preview actions should be rendered only by the collapsed Turn Summary, using assistant summary text as the source of URL detection.
 
-Approved spec: `docs/superpowers/specs/2026-05-13-browser-preview-turn-summary-only-design.md`
+Approved spec: `docs/AutoByTaste/specs/2026-05-13-browser-preview-turn-summary-only-design.md`
 
 ## Current Findings
 

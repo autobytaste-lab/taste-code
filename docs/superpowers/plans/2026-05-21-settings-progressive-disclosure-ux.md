@@ -1,6 +1,6 @@
 # Settings Progressive Disclosure UX Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rework the TasteCode settings tab so every category has a bold scannable summary, common controls first, category-level Advanced disclosures, and inline saving for safe toggles/dropdowns.
 
@@ -1550,12 +1550,12 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/widget_test.dart test/runtime_models_test.dart test/superpower_panel_test.dart
+flutter test test/widget_test.dart test/runtime_models_test.dart test/AutoByTaste_panel_test.dart
 ```
 
 Expected: PASS.
 
-Note: Attempted and captured output in `.tastecode-tastecode-ui-task7-broad-test.log`; the run fails in existing non-settings expectations in `runtime_models_test.dart`/`superpower_panel_test.dart` (GSD mode mapping, activity summary status strings, tool metadata labels, and plugin workflow prompt wording), while the focused settings suite passes.
+Note: Attempted and captured output in `.tastecode-tastecode-ui-task7-broad-test.log`; the run fails in existing non-settings expectations in `runtime_models_test.dart`/`AutoByTaste_panel_test.dart` (GSD mode mapping, activity summary status strings, tool metadata labels, and plugin workflow prompt wording), while the focused settings suite passes.
 
 - [x] **Step 4: Inspect the final diff for accidental unrelated changes**
 

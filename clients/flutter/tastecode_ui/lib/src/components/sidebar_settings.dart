@@ -152,34 +152,6 @@ class _SettingsCategoryButton extends StatelessWidget {
   }
 }
 
-class _SettingsCategoryHeader extends StatelessWidget {
-  const _SettingsCategoryHeader({required this.category});
-
-  final _SettingsCategory category;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          category.label,
-          style: TextStyle(
-            color: context.tcPalette.text,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          category.description,
-          style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
-        ),
-      ],
-    );
-  }
-}
-
 enum _SettingsInlineSaveState { idle, saving, saved, error }
 
 class _SettingsCategoryHero extends StatelessWidget {
@@ -498,6 +470,7 @@ enum _SettingsCategory {
   security,
   agents,
   providers,
+  audio,
   runtime,
   remoteAccess,
   advanced,
@@ -516,6 +489,8 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Agents';
       case _SettingsCategory.providers:
         return 'Providers';
+      case _SettingsCategory.audio:
+        return 'Audio';
       case _SettingsCategory.runtime:
         return 'Runtime';
       case _SettingsCategory.remoteAccess:
@@ -537,6 +512,8 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Team agent defaults.';
       case _SettingsCategory.providers:
         return 'Model providers and keys.';
+      case _SettingsCategory.audio:
+        return 'Voice and audio inference.';
       case _SettingsCategory.runtime:
         return 'Monitor and sessions.';
       case _SettingsCategory.remoteAccess:
@@ -558,6 +535,8 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.groups_2_outlined;
       case _SettingsCategory.providers:
         return Icons.hub_outlined;
+      case _SettingsCategory.audio:
+        return Icons.record_voice_over_outlined;
       case _SettingsCategory.runtime:
         return Icons.monitor_heart_outlined;
       case _SettingsCategory.remoteAccess:
@@ -658,6 +637,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _teamIsolateWorkspace = true;
   String _teamPrivacy = 'allow_cloud';
   bool _monitorEnabled = false;
+  bool _audioInferenceEnabled = true;
+  bool _audioSpeakAloudTurnActivitySummary = false;
   bool _showProviderAndModel = true;
   bool _tailscaleEnabled = false;
   bool _tailscaleEphemeral = true;
@@ -794,6 +775,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         : 'allow_cloud';
     final monitor = workspace.monitor;
     _monitorEnabled = monitor.enabled;
+    final audioInference = workspace.audioInference;
+    _audioInferenceEnabled = audioInference.enabled;
+    _audioSpeakAloudTurnActivitySummary =
+        audioInference.speakAloudTurnActivitySummary;
     _showProviderAndModel = widget.showProviderAndModel;
     _monitorCoordinatorController.text = monitor.coordinatorURL;
     _monitorRuntimeIdController.text = monitor.runtimeID;
@@ -1060,6 +1045,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       teamAgent: current.teamAgent,
       monitor: current.monitor,
       tailscale: current.tailscale,
+      audioInference: current.audioInference,
       activeRuntime: activeRuntime,
       agentModelRouting: agentModelRouting,
       providers: providers,
@@ -1750,6 +1736,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       _SettingsCategory.notifications,
       _SettingsCategory.security,
       _SettingsCategory.agents,
+      _SettingsCategory.audio,
       _SettingsCategory.runtime,
       _SettingsCategory.remoteAccess,
       _SettingsCategory.advanced,
@@ -1805,88 +1792,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               compact: false,
               onTap: () => setState(() => _selectedCategory = category),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _settingsDisplayRow(String label, String value, {IconData? icon}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        color: const Color(0xff181818),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xff2a2a2d)),
-      ),
-      child: Row(
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 16, color: context.tcPalette.muted),
-            const SizedBox(width: 8),
-          ],
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: context.tcPalette.text, fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              value.trim().isEmpty ? 'Not set' : value.trim(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _settingsSwitchRow({
-    Key? key,
-    required String label,
-    required String description,
-    required bool value,
-    required ValueChanged<bool>? onChanged,
-  }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-      decoration: BoxDecoration(
-        color: const Color(0xff181818),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xff2a2a2d)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label,
-                    style:
-                        TextStyle(color: context.tcPalette.text, fontSize: 12)),
-                const SizedBox(height: 2),
-                Text(description,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: context.tcPalette.muted, fontSize: 11)),
-              ],
-            ),
-          ),
-          Switch(
-            key: key,
-            value: value,
-            activeThumbColor: context.tcPalette.text,
-            onChanged: onChanged,
-          ),
         ],
       ),
     );
@@ -2215,6 +2120,73 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
+  Widget _buildAudioSettings() {
+    return ListView(
+      primary: false,
+      children: [
+        _SettingsControlCard(
+          icon: Icons.graphic_eq_outlined,
+          title: 'Audio inference',
+          subtitle: _audioInferenceEnabled
+              ? 'Enable local audio inference features.'
+              : 'Audio inference is disabled.',
+          trailing: Switch(
+            key: const ValueKey(
+                'settings-inline-toggle-audio-inference-enabled'),
+            value: _audioInferenceEnabled,
+            activeThumbColor: context.tcPalette.text,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _audioInferenceEnabled;
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _audioInferenceEnabled = value,
+                      revert: () => _audioInferenceEnabled = previous,
+                    ));
+                  },
+          ),
+        ),
+        _SettingsControlCard(
+          icon: Icons.record_voice_over_outlined,
+          title: 'Speak turn activity summaries',
+          subtitle: 'Read completed turn activity summaries aloud.',
+          trailing: Switch(
+            key: const ValueKey(
+              'settings-inline-toggle-speak-aloud-turn-activity-summary',
+            ),
+            value: _audioSpeakAloudTurnActivitySummary,
+            activeThumbColor: context.tcPalette.text,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _audioSpeakAloudTurnActivitySummary;
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _audioSpeakAloudTurnActivitySummary = value,
+                      revert: () =>
+                          _audioSpeakAloudTurnActivitySummary = previous,
+                    ));
+                  },
+          ),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced audio settings',
+          subtitle: 'JSON keys saved under audioInference',
+          children: [
+            _settingsInfoRow(
+              'audioInference.enabled',
+              _audioInferenceEnabled ? 'true' : 'false',
+            ),
+            const SizedBox(height: 6),
+            _settingsInfoRow(
+              'audioInference.speakAloudTurnActivitySummary',
+              _audioSpeakAloudTurnActivitySummary ? 'true' : 'false',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildRuntimeSettings() {
     final secretMap = widget.settings?.workspace.secrets ??
         const <String, SettingsSecretState>{};
@@ -2474,6 +2446,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     final tailnet = workspace?.tailscale;
     final teamAgent = workspace?.teamAgent;
     final monitor = workspace?.monitor;
+    final audioInference = workspace?.audioInference;
     final providers = workspace?.providers ?? const <String, dynamic>{};
     final rawKeyCount = _settingsForm.length;
     switch (category) {
@@ -2547,6 +2520,21 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             value: _showProviderAndModel ? 'Shown' : 'Hidden',
           ),
         ]);
+      case _SettingsCategory.audio:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.graphic_eq_outlined,
+            label: 'Audio inference',
+            value: audioInference?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.record_voice_over_outlined,
+            label: 'Speak summaries',
+            value: audioInference?.speakAloudTurnActivitySummary == true
+                ? 'On'
+                : 'Off',
+          ),
+        ]);
       case _SettingsCategory.runtime:
         return _SettingsSummaryGrid(children: [
           _SettingsSummaryTile(
@@ -2608,6 +2596,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         break;
       case _SettingsCategory.providers:
         body = _buildProvidersSettings();
+        break;
+      case _SettingsCategory.audio:
+        body = _buildAudioSettings();
         break;
       case _SettingsCategory.runtime:
         body = _buildRuntimeSettings();
@@ -3988,31 +3979,6 @@ class _SettingsMiniButton extends StatelessWidget {
                 size: 17, color: onPressed == null ? tcLine : tcMuted),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SettingsCompactSaveButton extends StatelessWidget {
-  const _SettingsCompactSaveButton({
-    required this.saving,
-    required this.onPressed,
-  });
-
-  final bool saving;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return FilledButton.icon(
-      onPressed: onPressed,
-      icon: Icon(saving ? Icons.hourglass_empty : Icons.check, size: 14),
-      label: Text(saving ? 'Saving…' : 'Save'),
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 30),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
-        textStyle: const TextStyle(fontSize: 12, fontWeight: tcAppFontWeight),
       ),
     );
   }

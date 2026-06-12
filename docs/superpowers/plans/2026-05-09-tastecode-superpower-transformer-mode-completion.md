@@ -1,10 +1,10 @@
-# TasteCode Superpower Transformer Mode Completion Implementation Plan
+# TasteCode AutoByTaste Transformer Mode Completion Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Complete Transformer mode end-to-end so both CLI/TUI and Flutter `tastecode_ui` can start and observe the same Superpower Transformer workflow without GSD or a final manual spec-review gate.
+**Goal:** Complete Transformer mode end-to-end so both CLI/TUI and Flutter `tastecode_ui` can start and observe the same AutoByTaste Transformer workflow without GSD or a final manual spec-review gate.
 
-**Architecture:** Preserve the existing runtime, gateway, plugin, and Flutter state contract. Fill the remaining completion gaps with tests first: plugin payload coverage, CLI activation/status coverage, Flutter API support for `mode`, and a Flutter Superpower panel affordance for starting Transformer mode with a requirement. Keep normal brainstorming behavior unchanged.
+**Architecture:** Preserve the existing runtime, gateway, plugin, and Flutter state contract. Fill the remaining completion gaps with tests first: plugin payload coverage, CLI activation/status coverage, Flutter API support for `mode`, and a Flutter AutoByTaste panel affordance for starting Transformer mode with a requirement. Keep normal brainstorming behavior unchanged.
 
 **Tech Stack:** Go runtime/command/gateway tests, Python unittest for bundled plugin tool, Flutter/Dart models and widget tests.
 
@@ -14,19 +14,19 @@
 
 - Modify: `go/internal/commands/slash_commands_test.go`
   - Add command-level tests proving Transformer subcommands activate runtime state and render Transformer status.
-- Create: `go/plugins/superpower/tools/superpower_test.py`
+- Create: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
   - Add subprocess tests for plugin `transformer`, `transform`, and `auto` workflow payloads.
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
-  - Add optional `mode` to `TasteCodeApi.startProjectSuperpower` request bodies.
-- Modify: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
+  - Add optional `mode` to `TasteCodeApi.startProjectAutoByTaste` request bodies.
+- Modify: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
   - Convert the panel to a stateful widget with a Transformer requirement text field and start button when no workflow is active.
 - Modify: `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
-  - Thread a new `onStartTransformerSuperpower(String requirement)` callback into `SuperpowerPanel`.
+  - Thread a new `onStartTransformerAutoByTaste(String requirement)` callback into `AutoByTastePanel`.
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
-  - Add `_startProjectTransformerSuperpower(String requirement)` and wire it into `ReviewPanel`.
+  - Add `_startProjectTransformerAutoByTaste(String requirement)` and wire it into `ReviewPanel`.
 - Modify: `clients/flutter/tastecode_ui/test/runtime_models_test.dart`
   - Add API client request-body coverage for `mode: transformer`.
-- Modify: `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`
+- Modify: `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`
   - Add widget coverage for entering a Transformer requirement and invoking the callback.
 
 Existing runtime/gateway/session tests already cover most state transitions. Do not refactor those paths unless a test fails.
@@ -40,10 +40,10 @@ Existing runtime/gateway/session tests already cover most state transitions. Do 
 
 - [ ] **Step 1: Add a failing command activation test**
 
-Append this test after `TestSuperpowerRunBrainstormingActivatesRuntimeGate` in `go/internal/commands/slash_commands_test.go`:
+Append this test after `TestAutoByTasteRunBrainstormingActivatesRuntimeGate` in `go/internal/commands/slash_commands_test.go`:
 
 ```go
-func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
+func TestAutoByTasteTransformerActivatesRuntimeGate(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = repoPluginsRoot(t)
@@ -61,25 +61,25 @@ func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
 	}
 	reg := NewCommandRegistry(ctx)
 
-	out, err := reg.handleSuperpower(`transformer "build pairing recovery"`, ctx)
+	out, err := reg.handleAutoByTaste(`transformer "build pairing recovery"`, ctx)
 	if err != nil {
 		t.Fatalf("handle transformer: %v", err)
 	}
-	if !strings.Contains(out, `"type": "superpower_transformer"`) {
+	if !strings.Contains(out, `"type": "AutoByTaste_transformer"`) {
 		t.Fatalf("output missing transformer workflow: %s", out)
 	}
 	if !strings.Contains(out, "Do not use GSD") {
 		t.Fatalf("output missing no-GSD policy: %s", out)
 	}
 
-	state := rt.SuperpowerState()
-	if state.Skill != "brainstorming" || state.Mode != runtime.SuperpowerModeTransformer {
+	state := rt.AutoByTastetate()
+	if state.Skill != "brainstorming" || state.Mode != runtime.AutoByTasteModeTransformer {
 		t.Fatalf("unexpected transformer state: %+v", state)
 	}
 	if state.Requirement != "build pairing recovery" {
 		t.Fatalf("requirement = %q", state.Requirement)
 	}
-	if !state.AutoClearSpecGate || state.WorkflowStage != runtime.SuperpowerStageSpec {
+	if !state.AutoClearSpecGate || state.WorkflowStage != runtime.AutoByTastetageSpec {
 		t.Fatalf("transformer metadata missing: %+v", state)
 	}
 	if !state.Blocked || state.NextRequired != string(runtime.MilestoneContextExplored) {
@@ -93,7 +93,7 @@ func TestSuperpowerTransformerActivatesRuntimeGate(t *testing.T) {
 Append this test after the previous test:
 
 ```go
-func TestSuperpowerTransformerAliasActivation(t *testing.T) {
+func TestAutoByTasteTransformerAliasActivation(t *testing.T) {
 	for _, action := range []string{"transform", "auto"} {
 		t.Run(action, func(t *testing.T) {
 			workspace := t.TempDir()
@@ -113,12 +113,12 @@ func TestSuperpowerTransformerAliasActivation(t *testing.T) {
 			}
 			reg := NewCommandRegistry(ctx)
 
-			_, err := reg.handleSuperpower(action+` "build pairing recovery"`, ctx)
+			_, err := reg.handleAutoByTaste(action+` "build pairing recovery"`, ctx)
 			if err != nil {
 				t.Fatalf("handle %s: %v", action, err)
 			}
-			state := rt.SuperpowerState()
-			if state.Mode != runtime.SuperpowerModeTransformer || state.Requirement != "build pairing recovery" {
+			state := rt.AutoByTastetate()
+			if state.Mode != runtime.AutoByTasteModeTransformer || state.Requirement != "build pairing recovery" {
 				t.Fatalf("unexpected state for %s: %+v", action, state)
 			}
 		})
@@ -128,22 +128,22 @@ func TestSuperpowerTransformerAliasActivation(t *testing.T) {
 
 - [ ] **Step 3: Add status rendering coverage**
 
-Append this test after `TestSuperpowerStatusRendersActiveGate`:
+Append this test after `TestAutoByTastetatusRendersActiveGate`:
 
 ```go
-func TestSuperpowerStatusRendersTransformerMetadata(t *testing.T) {
+func TestAutoByTastetatusRendersTransformerMetadata(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState("build pairing recovery"))
+	rt.SetAutoByTastetate(runtime.NewTransformerAutoByTastetate("build pairing recovery"))
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
 
-	out, err := reg.handleSuperpower("status", ctx)
+	out, err := reg.handleAutoByTaste("status", ctx)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
 	for _, want := range []string{
-		"Superpower: brainstorming · gate active",
+		"AutoByTaste: brainstorming · gate active",
 		"Mode: transformer",
 		"Stage: spec",
 		"Requirement: build pairing recovery",
@@ -162,30 +162,30 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/commands -run 'TestSuperpowerTransformerActivatesRuntimeGate|TestSuperpowerTransformerAliasActivation|TestSuperpowerStatusRendersTransformerMetadata' -count=1
+go test ./internal/commands -run 'TestAutoByTasteTransformerActivatesRuntimeGate|TestAutoByTasteTransformerAliasActivation|TestAutoByTastetatusRendersTransformerMetadata' -count=1
 ```
 
 Expected before implementation: any missing command behavior fails. If these tests already pass, keep them as regression coverage.
 
 - [ ] **Step 5: Fix command behavior if needed**
 
-If the tests fail, update `go/internal/commands/slash_commands.go` so `handleSuperpower` activates Transformer state for `transformer`, `transform`, and `auto` after successful plugin execution:
+If the tests fail, update `go/internal/commands/slash_commands.go` so `handleAutoByTaste` activates Transformer state for `transformer`, `transform`, and `auto` after successful plugin execution:
 
 ```go
 if ctx != nil && ctx.ActiveRuntime != nil {
-	if requirement, ok := superpowerRunActivatesTransformer(args); ok {
+	if requirement, ok := AutoByTasteRunActivatesTransformer(args); ok {
 		if rt := ctx.ActiveRuntime(); rt != nil {
-			rt.SetSuperpowerState(runtime.NewTransformerSuperpowerState(requirement))
+			rt.SetAutoByTastetate(runtime.NewTransformerAutoByTastetate(requirement))
 		}
-	} else if superpowerRunActivatesBrainstorming(args) {
+	} else if AutoByTasteRunActivatesBrainstorming(args) {
 		if rt := ctx.ActiveRuntime(); rt != nil {
-			rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+			rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 		}
 	}
 }
 ```
 
-Ensure `renderSuperpowerStatus` includes `Mode`, `Stage`, and `Requirement` when those fields are present.
+Ensure `renderAutoByTastetatus` includes `Mode`, `Stage`, and `Requirement` when those fields are present.
 
 - [ ] **Step 6: Re-run command tests**
 
@@ -193,7 +193,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/commands -run 'TestSuperpowerTransformerActivatesRuntimeGate|TestSuperpowerTransformerAliasActivation|TestSuperpowerStatusRendersTransformerMetadata' -count=1
+go test ./internal/commands -run 'TestAutoByTasteTransformerActivatesRuntimeGate|TestAutoByTasteTransformerAliasActivation|TestAutoByTastetatusRendersTransformerMetadata' -count=1
 ```
 
 Expected: PASS.
@@ -203,7 +203,7 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add go/internal/commands/slash_commands.go go/internal/commands/slash_commands_test.go
-git commit -m "test: cover superpower transformer command activation"
+git commit -m "test: cover AutoByTaste transformer command activation"
 ```
 
 ---
@@ -211,11 +211,11 @@ git commit -m "test: cover superpower transformer command activation"
 ### Task 2: Add bundled plugin Transformer payload tests
 
 **Files:**
-- Create: `go/plugins/superpower/tools/superpower_test.py`
+- Create: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
 
 - [ ] **Step 1: Create failing Python plugin tests**
 
-Create `go/plugins/superpower/tools/superpower_test.py` with this content:
+Create `go/plugins/AutoByTaste/tools/AutoByTaste_test.py` with this content:
 
 ```python
 #!/usr/bin/env python3
@@ -228,7 +228,7 @@ import unittest
 from pathlib import Path
 
 
-TOOL = Path(__file__).with_name("superpower.py")
+TOOL = Path(__file__).with_name("AutoByTaste.py")
 
 
 def run_tool(payload: dict) -> dict:
@@ -245,12 +245,12 @@ def run_tool(payload: dict) -> dict:
     return json.loads(proc.stdout)
 
 
-class SuperpowerTransformerWorkflowTest(unittest.TestCase):
+class AutoByTasteTransformerWorkflowTest(unittest.TestCase):
     def test_transformer_workflow_payload(self) -> None:
         result = run_tool({"action": "transformer", "args": "build pairing recovery"})
         self.assertTrue(result["ok"])
         workflow = result["workflow"]
-        self.assertEqual(workflow["type"], "superpower_transformer")
+        self.assertEqual(workflow["type"], "AutoByTaste_transformer")
         self.assertEqual(workflow["mode"], "transformer")
         self.assertEqual(workflow["requirement"], "build pairing recovery")
         self.assertTrue(workflow["auto_clear_spec_gate"])
@@ -267,7 +267,7 @@ class SuperpowerTransformerWorkflowTest(unittest.TestCase):
         for action in ("transform", "auto"):
             with self.subTest(action=action):
                 workflow = run_tool({"action": action, "args": "fix flaky login"})["workflow"]
-                self.assertEqual(workflow["type"], "superpower_transformer")
+                self.assertEqual(workflow["type"], "AutoByTaste_transformer")
                 self.assertEqual(workflow["mode"], "transformer")
                 self.assertEqual(workflow["requirement"], "fix flaky login")
                 self.assertFalse(workflow["policy"]["use_gsd"])
@@ -275,7 +275,7 @@ class SuperpowerTransformerWorkflowTest(unittest.TestCase):
 
     def test_missing_requirement_stays_safe(self) -> None:
         workflow = run_tool({"action": "transformer"})["workflow"]
-        self.assertEqual(workflow["type"], "superpower_transformer")
+        self.assertEqual(workflow["type"], "AutoByTaste_transformer")
         self.assertEqual(workflow["mode"], "transformer")
         self.assertEqual(workflow["requirement"], "")
         self.assertIn("[missing requirement]", workflow["prompt"])
@@ -292,18 +292,18 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-python3 /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower_test.py
+python3 /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste_test.py
 ```
 
 Expected before implementation: FAIL if the plugin does not emit the required Transformer workflow payload or safe missing-requirement prompt.
 
 - [ ] **Step 3: Fix plugin payload if needed**
 
-If tests fail, update `go/plugins/superpower/tools/superpower.py` so `transformer_workflow(args)` returns this shape:
+If tests fail, update `go/plugins/AutoByTaste/tools/AutoByTaste.py` so `transformer_workflow(args)` returns this shape:
 
 ```python
 return {
-    "type": "superpower_transformer",
+    "type": "AutoByTaste_transformer",
     "requirement": requirement,
     "mode": "transformer",
     "auto_clear_spec_gate": True,
@@ -331,7 +331,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-python3 /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower_test.py
+python3 /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste_test.py
 ```
 
 Expected: PASS.
@@ -340,8 +340,8 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add go/plugins/superpower/tools/superpower.py go/plugins/superpower/tools/superpower_test.py
-git commit -m "test: cover superpower transformer plugin payload"
+git add go/plugins/AutoByTaste/tools/AutoByTaste.py go/plugins/AutoByTaste/tools/AutoByTaste_test.py
+git commit -m "test: cover AutoByTaste transformer plugin payload"
 ```
 
 ---
@@ -357,7 +357,7 @@ git commit -m "test: cover superpower transformer plugin payload"
 Append this test near the other `TasteCodeApi` tests in `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
 ```dart
-test('TasteCodeApi.startProjectSuperpower can request transformer mode', () async {
+test('TasteCodeApi.startProjectAutoByTaste can request transformer mode', () async {
   final requests = <http.Request>[];
   final client = _RecordingClient((request) async {
     requests.add(request);
@@ -381,7 +381,7 @@ test('TasteCodeApi.startProjectSuperpower can request transformer mode', () asyn
   });
   final api = TasteCodeApi(baseUrl: 'http://localhost:8765', client: client);
 
-  final state = await api.startProjectSuperpower(
+  final state = await api.startProjectAutoByTaste(
     'proj-1',
     skill: 'brainstorming',
     args: 'build pairing recovery',
@@ -391,7 +391,7 @@ test('TasteCodeApi.startProjectSuperpower can request transformer mode', () asyn
   expect(state.isTransformer, isTrue);
   expect(state.requirement, 'build pairing recovery');
   expect(requests, hasLength(1));
-  expect(requests.single.url.path, '/api/gateway/projects/proj-1/superpower/start');
+  expect(requests.single.url.path, '/api/gateway/projects/proj-1/AutoByTaste/start');
   expect(jsonDecode(requests.single.body), {
     'skill': 'brainstorming',
     'args': 'build pairing recovery',
@@ -433,17 +433,17 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart --plain-name 'TasteCodeApi.startProjectSuperpower can request transformer mode'
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart --plain-name 'TasteCodeApi.startProjectAutoByTaste can request transformer mode'
 ```
 
-Expected before implementation: FAIL because `startProjectSuperpower` does not accept a `mode` parameter.
+Expected before implementation: FAIL because `startProjectAutoByTaste` does not accept a `mode` parameter.
 
 - [ ] **Step 3: Add optional mode to the API method**
 
-In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, replace `startProjectSuperpower` with:
+In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, replace `startProjectAutoByTaste` with:
 
 ```dart
-  Future<ProjectSuperpowerState> startProjectSuperpower(
+  Future<ProjectAutoByTastetate> startProjectAutoByTaste(
     String projectId, {
     String skill = 'brainstorming',
     String args = '',
@@ -455,7 +455,7 @@ In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, replace `sta
     }
     final response = await _client.post(
       _uri(
-        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/start',
+        '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/start',
       ),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(body),
@@ -463,7 +463,7 @@ In `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`, replace `sta
     if (response.statusCode != 201) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
   }
 ```
 
@@ -473,7 +473,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart --plain-name 'TasteCodeApi.startProjectSuperpower can request transformer mode'
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart --plain-name 'TasteCodeApi.startProjectAutoByTaste can request transformer mode'
 ```
 
 Expected: PASS.
@@ -483,30 +483,30 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart clients/flutter/tastecode_ui/test/runtime_models_test.dart
-git commit -m "feat: allow ui to start transformer superpower mode"
+git commit -m "feat: allow ui to start transformer AutoByTaste mode"
 ```
 
 ---
 
-### Task 4: Add Flutter Superpower panel Transformer start affordance
+### Task 4: Add Flutter AutoByTaste panel Transformer start affordance
 
 **Files:**
-- Modify: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
-- Modify: `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`
+- Modify: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
+- Modify: `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`
 
 - [ ] **Step 1: Add a failing widget test for Transformer start**
 
-Append this test to `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`:
+Append this test to `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`:
 
 ```dart
-testWidgets('Superpower panel starts transformer mode with requirement',
+testWidgets('AutoByTaste panel starts transformer mode with requirement',
     (tester) async {
-  const state = ProjectSuperpowerState.inactive();
+  const state = ProjectAutoByTastetate.inactive();
   var startedRequirement = '';
 
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
-      body: SuperpowerPanel(
+      body: AutoByTastePanel(
         state: state,
         connected: true,
         busy: false,
@@ -524,7 +524,7 @@ testWidgets('Superpower panel starts transformer mode with requirement',
   expect(find.text('Start brainstorming'), findsOneWidget);
   expect(find.text('Start Transformer mode'), findsOneWidget);
   await tester.enterText(
-    find.byKey(const ValueKey('superpower-transformer-requirement')),
+    find.byKey(const ValueKey('AutoByTaste-transformer-requirement')),
     'build pairing recovery',
   );
   await tester.tap(find.text('Start Transformer mode'));
@@ -534,7 +534,7 @@ testWidgets('Superpower panel starts transformer mode with requirement',
 });
 ```
 
-Update the existing two `SuperpowerPanel` test constructions to include:
+Update the existing two `AutoByTastePanel` test constructions to include:
 
 ```dart
 onStartTransformer: (_) async {},
@@ -546,18 +546,18 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_panel_test.dart --plain-name 'Superpower panel starts transformer mode with requirement'
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart --plain-name 'AutoByTaste panel starts transformer mode with requirement'
 ```
 
-Expected before implementation: FAIL because `SuperpowerPanel` does not have `onStartTransformer` and no Transformer input/button exists.
+Expected before implementation: FAIL because `AutoByTastePanel` does not have `onStartTransformer` and no Transformer input/button exists.
 
-- [ ] **Step 3: Convert `SuperpowerPanel` to a stateful widget**
+- [ ] **Step 3: Convert `AutoByTastePanel` to a stateful widget**
 
-In `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`, replace the class header and fields with:
+In `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`, replace the class header and fields with:
 
 ```dart
-class SuperpowerPanel extends StatefulWidget {
-  const SuperpowerPanel({
+class AutoByTastePanel extends StatefulWidget {
+  const AutoByTastePanel({
     super.key,
     required this.state,
     required this.connected,
@@ -569,7 +569,7 @@ class SuperpowerPanel extends StatefulWidget {
     required this.onRefresh,
   });
 
-  final ProjectSuperpowerState state;
+  final ProjectAutoByTastetate state;
   final bool connected;
   final bool busy;
   final Future<void> Function() onStart;
@@ -592,10 +592,10 @@ class SuperpowerPanel extends StatefulWidget {
   };
 
   @override
-  State<SuperpowerPanel> createState() => _SuperpowerPanelState();
+  State<AutoByTastePanel> createState() => _AutoByTastePanelState();
 }
 
-class _SuperpowerPanelState extends State<SuperpowerPanel> {
+class _AutoByTastePanelState extends State<AutoByTastePanel> {
   final TextEditingController _transformerRequirementController =
       TextEditingController();
 
@@ -606,7 +606,7 @@ class _SuperpowerPanelState extends State<SuperpowerPanel> {
   }
 ```
 
-Inside `_SuperpowerPanelState`, change all references:
+Inside `_AutoByTastePanelState`, change all references:
 
 - `state` to `widget.state`
 - `connected` to `widget.connected`
@@ -615,7 +615,7 @@ Inside `_SuperpowerPanelState`, change all references:
 - `onRequestMilestone` to `widget.onRequestMilestone`
 - `onApprove` to `widget.onApprove`
 - `onRefresh` to `widget.onRefresh`
-- `_milestoneLabels` to `SuperpowerPanel.milestoneLabels`
+- `_milestoneLabels` to `AutoByTastePanel.milestoneLabels`
 
 - [ ] **Step 4: Replace `_startCard` with brainstorming and Transformer controls**
 
@@ -635,7 +635,7 @@ Replace `_startCard()` with:
         ),
         const SizedBox(height: 12),
         TextField(
-          key: const ValueKey('superpower-transformer-requirement'),
+          key: const ValueKey('AutoByTaste-transformer-requirement'),
           controller: _transformerRequirementController,
           enabled: !widget.busy,
           minLines: 1,
@@ -669,18 +669,18 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_panel_test.dart --plain-name 'Superpower panel starts transformer mode with requirement'
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart --plain-name 'AutoByTaste panel starts transformer mode with requirement'
 ```
 
 Expected: PASS.
 
-- [ ] **Step 6: Run all Superpower panel widget tests**
+- [ ] **Step 6: Run all AutoByTaste panel widget tests**
 
 Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_panel_test.dart
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart
 ```
 
 Expected: PASS.
@@ -689,8 +689,8 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart clients/flutter/tastecode_ui/test/superpower_panel_test.dart
-git commit -m "feat: add transformer start control to superpower panel"
+git add clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart
+git commit -m "feat: add transformer start control to AutoByTaste panel"
 ```
 
 ---
@@ -703,45 +703,45 @@ git commit -m "feat: add transformer start control to superpower panel"
 
 - [ ] **Step 1: Add callback field to ReviewPanel**
 
-In `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`, update the `ReviewPanel` constructor to require a new callback after `onStartSuperpower`:
+In `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`, update the `ReviewPanel` constructor to require a new callback after `onStartAutoByTaste`:
 
 ```dart
-    required this.onStartSuperpower,
-    required this.onStartTransformerSuperpower,
+    required this.onStartAutoByTaste,
+    required this.onStartTransformerAutoByTaste,
 ```
 
-Add the field near the existing Superpower callbacks:
+Add the field near the existing AutoByTaste callbacks:
 
 ```dart
-  final Future<void> Function() onStartSuperpower;
-  final Future<void> Function(String requirement) onStartTransformerSuperpower;
+  final Future<void> Function() onStartAutoByTaste;
+  final Future<void> Function(String requirement) onStartTransformerAutoByTaste;
 ```
 
-- [ ] **Step 2: Pass the callback to `SuperpowerPanel`**
+- [ ] **Step 2: Pass the callback to `AutoByTastePanel`**
 
-In the `SuperpowerPanel(` construction in `review_panel.dart`, add:
+In the `AutoByTastePanel(` construction in `review_panel.dart`, add:
 
 ```dart
                                 onStartTransformer:
-                                    onStartTransformerSuperpower,
+                                    onStartTransformerAutoByTaste,
 ```
 
-Keep the existing `onStart: onStartSuperpower` unchanged.
+Keep the existing `onStart: onStartAutoByTaste` unchanged.
 
 - [ ] **Step 3: Add main app Transformer start method**
 
-In `clients/flutter/tastecode_ui/lib/main.dart`, add this method immediately after `_startProjectSuperpower()`:
+In `clients/flutter/tastecode_ui/lib/main.dart`, add this method immediately after `_startProjectAutoByTaste()`:
 
 ```dart
-  Future<void> _startProjectTransformerSuperpower(String requirement) async {
+  Future<void> _startProjectTransformerAutoByTaste(String requirement) async {
     final projectID = _selectedGatewayProjectID();
     final trimmedRequirement = requirement.trim();
     if (projectID.isEmpty || trimmedRequirement.isEmpty) {
       return;
     }
-    setState(() => _superpowerBusy = true);
+    setState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(
+      final state = await _api.startProjectAutoByTaste(
         projectID,
         skill: 'brainstorming',
         args: trimmedRequirement,
@@ -752,25 +752,25 @@ In `clients/flutter/tastecode_ui/lib/main.dart`, add this method immediately aft
       }
       setState(() {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
-        _applyProjectSuperpowerState(state);
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _applyProjectAutoByTastetate(state);
       });
-      _subscribeProjectSuperpower(projectID);
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_transformer_start_failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_transformer_start_failed',
           message: 'Transformer mode start failed',
         );
       });
     } finally {
       if (mounted) {
-        setState(() => _superpowerBusy = false);
+        setState(() => _AutoByTasteBusy = false);
       }
     }
   }
@@ -781,13 +781,13 @@ In `clients/flutter/tastecode_ui/lib/main.dart`, add this method immediately aft
 In the `_buildReviewPanel()` `ReviewPanel(` call in `main.dart`, add:
 
 ```dart
-      onStartTransformerSuperpower: _startProjectTransformerSuperpower,
+      onStartTransformerAutoByTaste: _startProjectTransformerAutoByTaste,
 ```
 
 Place it immediately after:
 
 ```dart
-      onStartSuperpower: _startProjectSuperpower,
+      onStartAutoByTaste: _startProjectAutoByTaste,
 ```
 
 - [ ] **Step 5: Run static analysis for changed Flutter files**
@@ -801,13 +801,13 @@ flutter analyze
 
 Expected: no analyzer errors from the new callback wiring.
 
-- [ ] **Step 6: Run Superpower Flutter tests**
+- [ ] **Step 6: Run AutoByTaste Flutter tests**
 
 Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_panel_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart
 ```
 
 Expected: PASS.
@@ -833,7 +833,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime ./internal/session ./internal/commands ./internal/gateway -run 'Superpower|Transformer|transformer' -count=1
+go test ./internal/runtime ./internal/session ./internal/commands ./internal/gateway -run 'AutoByTaste|Transformer|transformer' -count=1
 ```
 
 Expected: PASS.
@@ -844,18 +844,18 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-python3 /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools/superpower_test.py
+python3 /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools/AutoByTaste_test.py
 ```
 
 Expected: PASS.
 
-- [ ] **Step 3: Run Flutter Superpower tests**
+- [ ] **Step 3: Run Flutter AutoByTaste tests**
 
 Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_panel_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_state_lifecycle_test.dart
+flutter test /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_state_lifecycle_test.dart
 ```
 
 Expected: PASS.
@@ -888,10 +888,10 @@ Run the command test path instead of starting a live user workflow:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/commands -run TestSuperpowerTransformerActivatesRuntimeGate -count=1 -v
+go test ./internal/commands -run TestAutoByTasteTransformerActivatesRuntimeGate -count=1 -v
 ```
 
-Expected output includes `PASS: TestSuperpowerTransformerActivatesRuntimeGate`.
+Expected output includes `PASS: TestAutoByTasteTransformerActivatesRuntimeGate`.
 
 - [ ] **Step 7: Inspect final diff for unrelated changes**
 
@@ -912,7 +912,7 @@ If Task 6 required additional fixes, commit them:
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add go clients/flutter/tastecode_ui
-git commit -m "fix: complete superpower transformer mode regressions"
+git commit -m "fix: complete AutoByTaste transformer mode regressions"
 ```
 
 If there were no additional fixes, do not create an empty commit.
@@ -923,4 +923,4 @@ If there were no additional fixes, do not create an empty commit.
 
 - Spec coverage: the plan covers CLI/TUI start/status, plugin payload, Flutter API start support, Flutter UI start/status affordance, shared gateway/runtime state through existing tests, normal brainstorming regression through existing tests, and no-GSD policy through plugin tests.
 - Placeholder scan: no TBD/TODO/fill-in-later steps are present.
-- Type consistency: the plan uses existing `ProjectSuperpowerState`, `TasteCodeApi.startProjectSuperpower`, `SuperpowerPanel`, `ReviewPanel`, and `runtime.NewTransformerSuperpowerState` names. New callback names are consistent across panel, review panel, and main app wiring.
+- Type consistency: the plan uses existing `ProjectAutoByTastetate`, `TasteCodeApi.startProjectAutoByTaste`, `AutoByTastePanel`, `ReviewPanel`, and `runtime.NewTransformerAutoByTastetate` names. New callback names are consistent across panel, review panel, and main app wiring.

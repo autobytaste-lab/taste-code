@@ -1,6 +1,6 @@
 # LM Studio Compact Chat Tools Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Fix LM Studio/local-provider chat turns so assistant text streams live, inline tool activity renders as one compact row, and repeated final assistant text is not shown or copied twice.
 
@@ -730,7 +730,7 @@ with:
 if (shouldInsertFinalAssistantOutput(assistant, result.output)) {
 ```
 
-Keep the existing `isUnknownSuperpowerCommandOutput(...)` block and `assistant.insertTextBeforeToolsWhenEmpty(output);` unchanged inside the condition.
+Keep the existing `isUnknownAutoByTasteCommandOutput(...)` block and `assistant.insertTextBeforeToolsWhenEmpty(output);` unchanged inside the condition.
 
 - [ ] **Step 2: Replace inactive done final-output condition**
 

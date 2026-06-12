@@ -20,17 +20,17 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
     _gsdTabOpen = false;
-    _superpowerTabOpen = false;
+    _AutoByTasteTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
   }
 
   bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
 
-  bool get _superpowerTabAvailable =>
-      _uiMode == TasteCodeUIMode.superpower ||
+  bool get _AutoByTasteTabAvailable =>
+      _uiMode == TasteCodeUIMode.AutoByTaste ||
       _uiMode == TasteCodeUIMode.featureManager ||
       _uiMode == TasteCodeUIMode.pluginMcp ||
-      _projectSuperpower.active;
+      _projectAutoByTaste.active;
 
   void _setUIMode(TasteCodeUIMode mode) {
     _setHomeState(() {
@@ -39,7 +39,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         TasteCodeUIMode.plan => 'plan mode',
         TasteCodeUIMode.design => 'design mode',
         TasteCodeUIMode.gsd => 'gsd mode',
-        TasteCodeUIMode.superpower => 'superpower mode',
+        TasteCodeUIMode.AutoByTaste => 'AutoByTaste mode',
         TasteCodeUIMode.featureManager => 'feature manager skill mode',
         TasteCodeUIMode.pluginMcp => 'plugin mcp skill mode',
         TasteCodeUIMode.mcpConnect => 'mcp connect mode',
@@ -49,37 +49,37 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         _rightPanelVisible = true;
         _gsdTabOpen = true;
         _reviewMode = ReviewPanelMode.gsd;
-      } else if (mode == TasteCodeUIMode.superpower ||
+      } else if (mode == TasteCodeUIMode.AutoByTaste ||
           mode == TasteCodeUIMode.featureManager ||
           mode == TasteCodeUIMode.pluginMcp) {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
       }
     });
-    if (mode == TasteCodeUIMode.superpower ||
+    if (mode == TasteCodeUIMode.AutoByTaste ||
         mode == TasteCodeUIMode.featureManager ||
         mode == TasteCodeUIMode.pluginMcp) {
-      unawaited(_loadProjectSuperpower());
+      unawaited(_loadProjectAutoByTaste());
     }
   }
 
-  void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
-    _projectSuperpower = applySuperpowerRestState(_projectSuperpower, state);
-    if (shouldOpenSuperpowerTabForState(state)) {
-      // Keep the Superpower tab available/open while a workflow is active, but
+  void _applyProjectAutoByTastetate(ProjectAutoByTastetate state) {
+    _projectAutoByTaste = applyAutoByTasteRestState(_projectAutoByTaste, state);
+    if (shouldOpenAutoByTasteTabForState(state)) {
+      // Keep the AutoByTaste tab available/open while a workflow is active, but
       // do not force it to become the selected tab on every status refresh.
-      // Explicit Superpower starts still select the tab at the call site.
-      _superpowerTabOpen = true;
+      // Explicit AutoByTaste starts still select the tab at the call site.
+      _AutoByTasteTabOpen = true;
     }
   }
 
-  void _applyRuntimeSuperpowerStatus(RuntimeSuperpowerStatus status) {
+  void _applyRuntimeAutoByTastetatus(RuntimeAutoByTastetatus status) {
     if (!status.active) {
       return;
     }
-    _applyProjectSuperpowerState(
-      projectSuperpowerStateFromRuntimeStatus(
+    _applyProjectAutoByTastetate(
+      projectAutoByTastetateFromRuntimeStatus(
         status,
         projectId: _selectedGatewayProjectID(),
       ),
@@ -100,8 +100,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       hasPluginTabs: _openPluginTabIds.isNotEmpty,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
-      superpowerTabAvailable: _superpowerTabAvailable,
-      superpowerTabOpen: _superpowerTabOpen,
+      AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
+      AutoByTasteTabOpen: _AutoByTasteTabOpen,
     );
     if (_reviewMode == ReviewPanelMode.markdown &&
         _markdownArtifactTabs.isNotEmpty &&
@@ -239,13 +239,13 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           message: 'Right panel refreshed',
           selectedCapabilityId: _rightPanelCapabilityIdForMode(_reviewMode),
         );
-      case RightPanelCommandType.startSuperpower:
+      case RightPanelCommandType.startAutoByTaste:
         final requirement = command.payloadString('requirement');
-        await _startProjectSuperpower(requirement);
+        await _startProjectAutoByTaste(requirement);
         return RightPanelCommandResult.ok(
           commandId: commandId,
-          message: 'Started Superpower workflow',
-          selectedCapabilityId: 'superpower',
+          message: 'Started AutoByTaste workflow',
+          selectedCapabilityId: 'AutoByTaste',
         );
       case RightPanelCommandType.runPluginAction:
         final result =
@@ -312,9 +312,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _gsdTabOpen;
           _gsdTabOpen = false;
           break;
-        case 'superpower':
-          closed = _superpowerTabOpen;
-          _superpowerTabOpen = false;
+        case 'AutoByTaste':
+          closed = _AutoByTasteTabOpen;
+          _AutoByTasteTabOpen = false;
           break;
         case 'browser':
           final target =
@@ -394,8 +394,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.gsd:
           _gsdTabOpen = true;
           break;
-        case ReviewPanelMode.superpower:
-          _superpowerTabOpen = true;
+        case ReviewPanelMode.AutoByTaste:
+          _AutoByTasteTabOpen = true;
           break;
         case ReviewPanelMode.plugin:
           if (_selectedPluginTabId.isNotEmpty) {
@@ -446,9 +446,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _gsdTabOpen = true;
           _reviewMode = ReviewPanelMode.gsd;
           break;
-        case 'superpower':
-          _superpowerTabOpen = true;
-          _reviewMode = ReviewPanelMode.superpower;
+        case 'AutoByTaste':
+          _AutoByTasteTabOpen = true;
+          _reviewMode = ReviewPanelMode.AutoByTaste;
           break;
         case 'browser':
           if (tabId.trim().isNotEmpty) {
@@ -490,7 +490,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'settings' ||
         id == 'tailscale' ||
         id == 'gsd' ||
-        id == 'superpower' ||
+        id == 'AutoByTaste' ||
         id == 'browser' ||
         (id == 'markdown' && _markdownArtifactTabs.isNotEmpty) ||
         (id == 'plugin' && _selectedPluginTabId.isNotEmpty);
@@ -520,8 +520,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'markdown';
       case ReviewPanelMode.browser:
         return 'browser';
-      case ReviewPanelMode.superpower:
-        return 'superpower';
+      case ReviewPanelMode.AutoByTaste:
+        return 'AutoByTaste';
       case ReviewPanelMode.plugin:
         return 'plugin';
     }

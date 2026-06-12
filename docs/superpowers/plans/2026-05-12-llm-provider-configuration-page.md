@@ -1,6 +1,6 @@
 # LLM Provider Configuration Page Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a TasteCode LLM provider configuration page inspired by the attached LobeHub settings screenshot: searchable provider list on the left, selected provider details on the right, write-only credential entry, connectivity check, model list management, and per-model enable toggles.
 

@@ -207,8 +207,8 @@ class RuntimeProviderModelFetchRequest {
       };
 }
 
-class ProjectSuperpowerState {
-  const ProjectSuperpowerState({
+class ProjectAutoByTastetate {
+  const ProjectAutoByTastetate({
     required this.projectId,
     required this.active,
     required this.skill,
@@ -228,7 +228,7 @@ class ProjectSuperpowerState {
     this.lastError,
   });
 
-  const ProjectSuperpowerState.inactive()
+  const ProjectAutoByTastetate.inactive()
       : projectId = '',
         active = false,
         skill = '',
@@ -247,10 +247,10 @@ class ProjectSuperpowerState {
         message = '',
         lastError = null;
 
-  factory ProjectSuperpowerState.fromJson(Object? json) {
+  factory ProjectAutoByTastetate.fromJson(Object? json) {
     final data = _jsonMap(json);
     final status = _string(data['status']);
-    return ProjectSuperpowerState(
+    return ProjectAutoByTastetate(
       projectId: _string(data['project_id']),
       active: data['active'] == true,
       skill: _string(data['skill']),
@@ -267,14 +267,14 @@ class ProjectSuperpowerState {
           entry.key: entry.value == true,
       },
       availableActions: _list(data['available_actions'])
-          .map((item) => SuperpowerActionItem.fromJson(item))
+          .map((item) => AutoByTasteActionItem.fromJson(item))
           .toList(),
       specPath: _string(data['spec_path']),
       specCommit: _string(data['spec_commit']),
       message: _string(data['message']),
       lastError: data['last_error'] == null
           ? null
-          : SuperpowerValidationError.fromJson(data['last_error']),
+          : AutoByTasteValidationError.fromJson(data['last_error']),
     );
   }
 
@@ -290,13 +290,13 @@ class ProjectSuperpowerState {
   final bool blocked;
   final String nextRequired;
   final Map<String, bool> milestones;
-  final List<SuperpowerActionItem> availableActions;
+  final List<AutoByTasteActionItem> availableActions;
   final String specPath;
   final String specCommit;
   final String message;
-  final SuperpowerValidationError? lastError;
+  final AutoByTasteValidationError? lastError;
 
-  ProjectSuperpowerState copyWith({
+  ProjectAutoByTastetate copyWith({
     String? projectId,
     bool? active,
     String? skill,
@@ -309,14 +309,14 @@ class ProjectSuperpowerState {
     bool? blocked,
     String? nextRequired,
     Map<String, bool>? milestones,
-    List<SuperpowerActionItem>? availableActions,
+    List<AutoByTasteActionItem>? availableActions,
     String? specPath,
     String? specCommit,
     String? message,
-    SuperpowerValidationError? lastError,
+    AutoByTasteValidationError? lastError,
     bool clearLastError = false,
   }) {
-    return ProjectSuperpowerState(
+    return ProjectAutoByTastetate(
       projectId: projectId ?? this.projectId,
       active: active ?? this.active,
       skill: skill ?? this.skill,
@@ -339,26 +339,26 @@ class ProjectSuperpowerState {
 
   bool get isTransformer => mode == 'transformer';
 
-  ProjectSuperpowerState withError(SuperpowerValidationError error) {
+  ProjectAutoByTastetate withError(AutoByTasteValidationError error) {
     return copyWith(lastError: error);
   }
 
-  ProjectSuperpowerState withoutError() {
+  ProjectAutoByTastetate withoutError() {
     return copyWith(clearLastError: true);
   }
 }
 
-class SuperpowerActionItem {
-  const SuperpowerActionItem({
+class AutoByTasteActionItem {
+  const AutoByTasteActionItem({
     required this.id,
     required this.label,
     this.skill = '',
     this.description = '',
   });
 
-  factory SuperpowerActionItem.fromJson(Object? json) {
+  factory AutoByTasteActionItem.fromJson(Object? json) {
     final data = _jsonMap(json);
-    return SuperpowerActionItem(
+    return AutoByTasteActionItem(
       id: _string(data['id']),
       label: _string(data['label']),
       skill: _string(data['skill']),
@@ -372,8 +372,8 @@ class SuperpowerActionItem {
   final String description;
 }
 
-class SuperpowerValidationError {
-  const SuperpowerValidationError({
+class AutoByTasteValidationError {
+  const AutoByTasteValidationError({
     required this.code,
     required this.message,
     this.milestone = '',
@@ -381,9 +381,9 @@ class SuperpowerValidationError {
     this.missingPrerequisites = const [],
   });
 
-  factory SuperpowerValidationError.fromJson(Object? json) {
+  factory AutoByTasteValidationError.fromJson(Object? json) {
     final data = _jsonMap(json);
-    return SuperpowerValidationError(
+    return AutoByTasteValidationError(
       code: _string(data['code']),
       message: _string(data['message']),
       milestone: _string(data['milestone']),
@@ -402,15 +402,15 @@ class SuperpowerValidationError {
   final List<String> missingPrerequisites;
 }
 
-class ProjectSuperpowerStreamEvent {
-  const ProjectSuperpowerStreamEvent({
+class ProjectAutoByTastetreamEvent {
+  const ProjectAutoByTastetreamEvent({
     required this.type,
     required this.projectId,
     required this.connected,
     this.state,
   });
 
-  factory ProjectSuperpowerStreamEvent.fromSseFrame(String frame) {
+  factory ProjectAutoByTastetreamEvent.fromSseFrame(String frame) {
     final eventLine = frame
         .split('\n')
         .firstWhere((line) => line.startsWith('event:'), orElse: () => '');
@@ -422,7 +422,7 @@ class ProjectSuperpowerStreamEvent {
         .map((line) => line.substring(5).trim())
         .join('\n');
     if (dataLines.isEmpty) {
-      return ProjectSuperpowerStreamEvent(
+      return ProjectAutoByTastetreamEvent(
         type: eventType,
         projectId: '',
         connected: eventType == 'ready',
@@ -430,50 +430,50 @@ class ProjectSuperpowerStreamEvent {
     }
     final decoded = _jsonMap(jsonDecode(dataLines));
     final stateJson = decoded['state'];
-    return ProjectSuperpowerStreamEvent(
+    return ProjectAutoByTastetreamEvent(
       type: _string(decoded['type']).isEmpty
           ? eventType
           : _string(decoded['type']),
       projectId: _string(decoded['project_id']),
       connected: true,
       state:
-          stateJson == null ? null : ProjectSuperpowerState.fromJson(stateJson),
+          stateJson == null ? null : ProjectAutoByTastetate.fromJson(stateJson),
     );
   }
 
   final String type;
   final String projectId;
   final bool connected;
-  final ProjectSuperpowerState? state;
+  final ProjectAutoByTastetate? state;
 }
 
-ProjectSuperpowerState applySuperpowerRestState(
-  ProjectSuperpowerState previous,
-  ProjectSuperpowerState next,
+ProjectAutoByTastetate applyAutoByTasteRestState(
+  ProjectAutoByTastetate previous,
+  ProjectAutoByTastetate next,
 ) {
   return next.withoutError();
 }
 
-ProjectSuperpowerState preserveSuperpowerStateOnFailure(
-  ProjectSuperpowerState previous, {
+ProjectAutoByTastetate preserveAutoByTastetateOnFailure(
+  ProjectAutoByTastetate previous, {
   required String code,
   required String message,
 }) {
-  return previous.withError(SuperpowerValidationError(
+  return previous.withError(AutoByTasteValidationError(
     code: code,
     message: message,
   ));
 }
 
-bool shouldMarkSuperpowerStreamConnected(ProjectSuperpowerStreamEvent event) {
+bool shouldMarkAutoByTastetreamConnected(ProjectAutoByTastetreamEvent event) {
   return event.connected || event.state != null || event.type.trim().isNotEmpty;
 }
 
-bool shouldOpenSuperpowerTabForState(ProjectSuperpowerState state) {
+bool shouldOpenAutoByTasteTabForState(ProjectAutoByTastetate state) {
   return state.active;
 }
 
-String superpowerStatusLabel(String status) {
+String AutoByTastetatusLabel(String status) {
   switch (status) {
     case 'active':
       return 'Active';
@@ -486,8 +486,8 @@ String superpowerStatusLabel(String status) {
   }
 }
 
-bool canRequestSuperpowerMilestone(
-  ProjectSuperpowerState state,
+bool canRequestAutoByTasteMilestone(
+  ProjectAutoByTastetate state,
   String milestone,
 ) {
   return state.nextRequired == milestone &&
@@ -495,14 +495,14 @@ bool canRequestSuperpowerMilestone(
           state.milestones[milestone] == false);
 }
 
-ProjectSuperpowerState projectSuperpowerStateFromRuntimeStatus(
-  RuntimeSuperpowerStatus status, {
+ProjectAutoByTastetate projectAutoByTastetateFromRuntimeStatus(
+  RuntimeAutoByTastetatus status, {
   required String projectId,
 }) {
   if (!status.active) {
-    return const ProjectSuperpowerState.inactive();
+    return const ProjectAutoByTastetate.inactive();
   }
-  return ProjectSuperpowerState(
+  return ProjectAutoByTastetate(
     projectId: projectId.trim(),
     active: status.active,
     skill: status.skill,
@@ -522,8 +522,8 @@ ProjectSuperpowerState projectSuperpowerStateFromRuntimeStatus(
   );
 }
 
-class RuntimeSuperpowerStatus {
-  const RuntimeSuperpowerStatus({
+class RuntimeAutoByTastetatus {
+  const RuntimeAutoByTastetatus({
     required this.active,
     required this.skill,
     required this.mode,
@@ -541,7 +541,7 @@ class RuntimeSuperpowerStatus {
     this.selectedSkills = const [],
   });
 
-  const RuntimeSuperpowerStatus.inactive()
+  const RuntimeAutoByTastetatus.inactive()
       : active = false,
         skill = '',
         mode = '',
@@ -558,11 +558,11 @@ class RuntimeSuperpowerStatus {
         milestones = const {},
         selectedSkills = const [];
 
-  factory RuntimeSuperpowerStatus.fromJson(Object? json) {
+  factory RuntimeAutoByTastetatus.fromJson(Object? json) {
     if (json is! Map) {
-      return const RuntimeSuperpowerStatus.inactive();
+      return const RuntimeAutoByTastetatus.inactive();
     }
-    return RuntimeSuperpowerStatus(
+    return RuntimeAutoByTastetatus(
       active: json['active'] == true,
       skill: _string(json['skill']),
       mode: _string(json['mode']),
@@ -602,14 +602,14 @@ class RuntimeSuperpowerStatus {
 
   String get label {
     if (!active) {
-      return 'Superpower inactive';
+      return 'AutoByTaste inactive';
     }
     final stateLabel = switch (status) {
       'awaiting_user_review' => 'awaiting user review',
       'cleared' => 'cleared',
       _ => 'gate active',
     };
-    final name = skill.trim().isEmpty ? 'Superpower' : skill.trim();
+    final name = skill.trim().isEmpty ? 'AutoByTaste' : skill.trim();
     if (mode == 'transformer') {
       return '$name · transformer · $stateLabel';
     }
@@ -631,8 +631,8 @@ class RuntimeSession {
     required this.providerError,
     required this.contextUsed,
     required this.contextMax,
-    RuntimeSuperpowerStatus? superpower,
-  }) : superpower = superpower ?? const RuntimeSuperpowerStatus.inactive();
+    RuntimeAutoByTastetatus? AutoByTaste,
+  }) : AutoByTaste = AutoByTaste ?? const RuntimeAutoByTastetatus.inactive();
 
   factory RuntimeSession.fromJson(Map<String, dynamic> json) {
     return RuntimeSession(
@@ -651,7 +651,7 @@ class RuntimeSession {
       providerError: _string(json['providerError']),
       contextUsed: _int(json['contextUsed']),
       contextMax: _int(json['contextMax']),
-      superpower: RuntimeSuperpowerStatus.fromJson(json['superpower']),
+      AutoByTaste: RuntimeAutoByTastetatus.fromJson(json['AutoByTaste']),
     );
   }
 
@@ -667,7 +667,7 @@ class RuntimeSession {
   final String providerError;
   final int contextUsed;
   final int contextMax;
-  final RuntimeSuperpowerStatus superpower;
+  final RuntimeAutoByTastetatus AutoByTaste;
 
   RuntimeSession copyWith({
     String? model,
@@ -676,7 +676,7 @@ class RuntimeSession {
     String? permissionMode,
     String? sessionBackend,
     String? sessionUri,
-    RuntimeSuperpowerStatus? superpower,
+    RuntimeAutoByTastetatus? AutoByTaste,
   }) {
     return RuntimeSession(
       model: model ?? this.model,
@@ -691,7 +691,7 @@ class RuntimeSession {
       providerError: providerError,
       contextUsed: contextUsed,
       contextMax: contextMax ?? this.contextMax,
-      superpower: superpower ?? this.superpower,
+      AutoByTaste: AutoByTaste ?? this.AutoByTaste,
     );
   }
 }
@@ -1452,24 +1452,24 @@ class ProjectChatConversation {
       activeSkills: activeSkills,
       createdAt: messages.isEmpty ? null : messages.first.createdAt,
     );
-    var superpowerBootstrapped = false;
+    var AutoByTasteBootstrapped = false;
     for (final message in messages) {
       chat.messages.add(message.toChatMessage());
-      if (_messageBootstrapsSuperpower(message)) {
-        superpowerBootstrapped = true;
+      if (_messageBootstrapsAutoByTaste(message)) {
+        AutoByTasteBootstrapped = true;
       }
     }
-    chat.superpowerBootstrapped = superpowerBootstrapped;
+    chat.AutoByTasteBootstrapped = AutoByTasteBootstrapped;
     return chat;
   }
 }
 
-bool _messageBootstrapsSuperpower(ProjectChatMessage message) {
+bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
   if (message.role.trim().toLowerCase() != 'user') {
     return false;
   }
   final text = message.text.trim();
-  return isSuperpowerSlashPrompt(text) || text.startsWith('superpower: "');
+  return isAutoByTastelashPrompt(text) || text.startsWith('AutoByTaste: "');
 }
 
 class ProjectChatMessage {
@@ -3352,10 +3352,10 @@ String pluginDisplayName(PluginSummaryItem plugin) {
       plugin.name.trim().isEmpty ? plugin.id.trim() : plugin.name.trim();
   final normalizedName = pluginName.toLowerCase();
   final normalizedId = plugin.id.trim().toLowerCase();
-  if (normalizedName == 'superpower' ||
-      normalizedName == 'superpowers' ||
-      normalizedId == 'superpower' ||
-      normalizedId.startsWith('superpower@')) {
+  if (normalizedName == 'AutoByTaste' ||
+      normalizedName == 'AutoByTaste' ||
+      normalizedId == 'AutoByTaste' ||
+      normalizedId.startsWith('AutoByTaste@')) {
     return 'AutoByTaste';
   }
   return pluginName;

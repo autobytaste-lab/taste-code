@@ -194,11 +194,11 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onShowProviderAndModelChanged: _setShowProviderAndModel,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
-      superpowerState: _projectSuperpower,
-      superpowerConnected: _superpowerConnected,
-      superpowerBusy: _superpowerBusy,
-      superpowerTabAvailable: _superpowerTabAvailable,
-      superpowerTabOpen: _superpowerTabOpen,
+      AutoByTastetate: _projectAutoByTaste,
+      AutoByTasteConnected: _AutoByTasteConnected,
+      AutoByTasteBusy: _AutoByTasteBusy,
+      AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
+      AutoByTasteTabOpen: _AutoByTasteTabOpen,
       onModeChanged: (mode) {
         _setHomeState(() {
           _reviewMode = mode;
@@ -216,8 +216,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _tailscaleTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
-          } else if (mode == ReviewPanelMode.superpower) {
-            _superpowerTabOpen = true;
+          } else if (mode == ReviewPanelMode.AutoByTaste) {
+            _AutoByTasteTabOpen = true;
           }
         });
       },
@@ -259,11 +259,11 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onSubmitBrowserElementPrompt: _submitBrowserElementPrompt,
       onCloseMode: _closeRightPanelMode,
       onRestoreMode: _restoreRightPanelMode,
-      onStartSuperpower: _startProjectSuperpower,
-      onStartTransformerSuperpower: _startProjectTransformerSuperpower,
-      onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
-      onApproveSuperpower: _approveProjectSuperpower,
-      onRefreshSuperpower: _loadProjectSuperpower,
+      onStartAutoByTaste: _startProjectAutoByTaste,
+      onStartTransformerAutoByTaste: _startProjectTransformerAutoByTaste,
+      onRequestAutoByTasteMilestone: _requestProjectAutoByTasteMilestone,
+      onApproveAutoByTaste: _approveProjectAutoByTaste,
+      onRefreshAutoByTaste: _loadProjectAutoByTaste,
       onRunPluginAction: _runPluginSidebarAction,
       onCloseMarkdown: (path) {
         _closeRightPanelCapability('markdown', tabId: path);

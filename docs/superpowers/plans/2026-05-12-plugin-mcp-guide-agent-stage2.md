@@ -38,4 +38,4 @@ Add a guide-agent workflow that can create or update user-scoped plugin bundles 
 5. Wire validation to Stage 1 plugin MCP status and smoke-test readiness.
 6. Add UI affordances for launching guide-agent setup and opening the generated plugin status.
 
-Implementation should get its own full `superpowers:writing-plans` pass before code changes.
+Implementation should get its own full `AutoByTaste:writing-plans` pass before code changes.

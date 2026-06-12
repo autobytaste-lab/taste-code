@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ios/main.dart';
 
-ProjectSuperpowerState activeSuperpowerState({
+ProjectAutoByTastetate activeAutoByTastetate({
   String nextRequired = 'context_explored',
   Map<String, bool>? milestones,
-  SuperpowerValidationError? error,
+  AutoByTasteValidationError? error,
 }) {
-  var state = ProjectSuperpowerState.fromJson({
+  var state = ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -27,9 +27,9 @@ ProjectSuperpowerState activeSuperpowerState({
   return state;
 }
 
-Future<void> pumpSuperpowerPanel(
+Future<void> pumpAutoByTastePanel(
   WidgetTester tester, {
-  required ProjectSuperpowerState state,
+  required ProjectAutoByTastetate state,
   bool connected = true,
   bool busy = false,
   Future<void> Function(String requirement)? onStart,
@@ -40,7 +40,7 @@ Future<void> pumpSuperpowerPanel(
 }) async {
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
-      body: SuperpowerPanel(
+      body: AutoByTastePanel(
         state: state,
         connected: connected,
         busy: busy,
@@ -55,9 +55,9 @@ Future<void> pumpSuperpowerPanel(
 }
 
 void main() {
-  testWidgets('Superpower panel renders status, milestone, and action',
+  testWidgets('AutoByTaste panel renders status, milestone, and action',
       (tester) async {
-    final state = ProjectSuperpowerState.fromJson({
+    final state = ProjectAutoByTastetate.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -74,7 +74,7 @@ void main() {
       ]
     });
     var requested = '';
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
       state: state,
       onRequestMilestone: (milestone) async {
@@ -82,7 +82,7 @@ void main() {
       },
     );
 
-    expect(find.text('Superpower'), findsOneWidget);
+    expect(find.text('AutoByTaste'), findsOneWidget);
     expect(find.text('brainstorming'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
     expect(find.text('Context explored'), findsOneWidget);
@@ -94,9 +94,9 @@ void main() {
     expect(requested, 'context_explored');
   });
 
-  testWidgets('Superpower panel renders transformer mode and stage',
+  testWidgets('AutoByTaste panel renders transformer mode and stage',
       (tester) async {
-    final state = ProjectSuperpowerState.fromJson({
+    final state = ProjectAutoByTastetate.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -118,7 +118,7 @@ void main() {
           'Transformer mode auto-cleared the spec gate; writing-plans is allowed.',
     });
 
-    await pumpSuperpowerPanel(tester, state: state);
+    await pumpAutoByTastePanel(tester, state: state);
     await tester.tap(find.text('Details'));
     await tester.pump();
 
@@ -129,12 +129,12 @@ void main() {
         find.text('Transformer auto-clears final spec review'), findsOneWidget);
   });
 
-  testWidgets('Superpower panel invokes start callback from start button',
+  testWidgets('AutoByTaste panel invokes start callback from start button',
       (tester) async {
-    const state = ProjectSuperpowerState.inactive();
+    const state = ProjectAutoByTastetate.inactive();
     var startedRequirement = '';
 
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
       state: state,
       onStart: (requirement) async {
@@ -148,12 +148,12 @@ void main() {
     expect(startedRequirement, '');
   });
 
-  testWidgets('Superpower panel passes requirement to brainstorming start',
+  testWidgets('AutoByTaste panel passes requirement to brainstorming start',
       (tester) async {
-    const state = ProjectSuperpowerState.inactive();
+    const state = ProjectAutoByTastetate.inactive();
     var startedRequirement = '';
 
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
       state: state,
       onStart: (requirement) async {
@@ -162,7 +162,7 @@ void main() {
     );
 
     await tester.enterText(
-      find.byKey(const ValueKey('superpower-transformer-requirement')),
+      find.byKey(const ValueKey('AutoByTaste-transformer-requirement')),
       'make sign-in easier',
     );
     await tester.pump();
@@ -172,12 +172,12 @@ void main() {
     expect(startedRequirement, 'make sign-in easier');
   });
 
-  testWidgets('Superpower panel starts transformer mode with requirement',
+  testWidgets('AutoByTaste panel starts transformer mode with requirement',
       (tester) async {
-    const state = ProjectSuperpowerState.inactive();
+    const state = ProjectAutoByTastetate.inactive();
     var startedRequirement = '';
 
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
       state: state,
       onStartTransformer: (requirement) async {
@@ -188,7 +188,7 @@ void main() {
     expect(find.text('Start brainstorming'), findsOneWidget);
     expect(find.text('Start Transformer mode'), findsOneWidget);
     await tester.enterText(
-      find.byKey(const ValueKey('superpower-transformer-requirement')),
+      find.byKey(const ValueKey('AutoByTaste-transformer-requirement')),
       'build pairing recovery',
     );
     await tester.pump();
@@ -198,9 +198,9 @@ void main() {
     expect(startedRequirement, 'build pairing recovery');
   });
 
-  testWidgets('Superpower panel shows current milestone before full checklist',
+  testWidgets('AutoByTaste panel shows current milestone before full checklist',
       (tester) async {
-    final state = activeSuperpowerState(
+    final state = activeAutoByTastetate(
       nextRequired: 'visual_companion_decided',
       milestones: {
         'context_explored': true,
@@ -209,7 +209,7 @@ void main() {
       },
     );
 
-    await pumpSuperpowerPanel(tester, state: state);
+    await pumpAutoByTastePanel(tester, state: state);
     await tester.tap(find.text('Steps'));
     await tester.pump();
 
@@ -227,11 +227,11 @@ void main() {
     expect(find.text('Clarifying questions complete'), findsOneWidget);
   });
 
-  testWidgets('Superpower panel hides disconnected warning when connected',
+  testWidgets('AutoByTaste panel hides disconnected warning when connected',
       (tester) async {
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
-      state: activeSuperpowerState(),
+      state: activeAutoByTastetate(),
       connected: true,
     );
 
@@ -241,11 +241,11 @@ void main() {
     );
   });
 
-  testWidgets('Superpower panel shows disconnected warning when disconnected',
+  testWidgets('AutoByTaste panel shows disconnected warning when disconnected',
       (tester) async {
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
-      state: activeSuperpowerState(),
+      state: activeAutoByTastetate(),
       connected: false,
     );
 
@@ -258,14 +258,14 @@ void main() {
     );
   });
 
-  testWidgets('Superpower panel renders validation errors inline',
+  testWidgets('AutoByTaste panel renders validation errors inline',
       (tester) async {
-    await pumpSuperpowerPanel(
+    await pumpAutoByTastePanel(
       tester,
-      state: activeSuperpowerState(
-        error: const SuperpowerValidationError(
-          code: 'superpower_refresh_failed',
-          message: 'Superpower refresh failed',
+      state: activeAutoByTastetate(
+        error: const AutoByTasteValidationError(
+          code: 'AutoByTaste_refresh_failed',
+          message: 'AutoByTaste refresh failed',
         ),
       ),
     );
@@ -274,6 +274,6 @@ void main() {
     await tester.pump();
 
     expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
-    expect(find.text('Superpower refresh failed'), findsOneWidget);
+    expect(find.text('AutoByTaste refresh failed'), findsOneWidget);
   });
 }

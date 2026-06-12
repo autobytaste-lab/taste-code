@@ -1,8 +1,8 @@
 # Conversation and Right Panel Tool Protocol Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development for parallel implementation, or superpowers:executing-plans for sequential implementation. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development for parallel implementation, or AutoByTaste:executing-plans for sequential implementation. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Refactor the Flutter UI so the conversation chat and right panel communicate through a common, typed protocol. The conversation remains the interface where users talk to the agent. The right panel becomes the tool surface the agent and user can operate: browser tabs, artifacts, settings, GSD, Superpower, review, todos, plugin tabs, and future tools.
+**Goal:** Refactor the Flutter UI so the conversation chat and right panel communicate through a common, typed protocol. The conversation remains the interface where users talk to the agent. The right panel becomes the tool surface the agent and user can operate: browser tabs, artifacts, settings, GSD, AutoByTaste, review, todos, plugin tabs, and future tools.
 
 **Architecture:** Introduce a right-panel capability registry and command dispatcher between conversation events and right-panel features. The existing `ReviewPanelMode`, `_ReviewPanel`, `_showBrowserInRightPanel`, markdown link handling, plugin right-sidebar tabs, and runtime stream handling remain the starting point, but direct ad hoc callbacks should gradually move behind a shared bridge.
 
@@ -18,7 +18,7 @@ The codebase already has several pieces of the desired model:
 - Clicking an HTTP markdown link calls `_handleMarkdownHref(...)`, which delegates to `onOpenBrowserTarget`.
 - `TasteCodeApp._showBrowserInRightPanel()` in `clients/flutter/tastecode_ui/lib/main.dart` creates `_BrowserPanelTab` entries and selects `ReviewPanelMode.browser`.
 - `_ReviewPanel` in `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart` builds tabs from `RightSidebarTabDescriptor<ReviewPanelMode>`.
-- Built-in tabs already include Todos, Review, Settings, GSD, Superpower, Markdown, Browser, and Plugin.
+- Built-in tabs already include Todos, Review, Settings, GSD, AutoByTaste, Markdown, Browser, and Plugin.
 - Plugin manifests already expose `ui.rightSidebarTabs` through `PluginRightSidebarTabItem`.
 - Runtime stream events are handled centrally by `TasteCodeApp._applyEventToChat(...)`.
 
@@ -64,7 +64,7 @@ Examples:
 - `markdown`: can `open_artifact`, `focus_tab`, `close_tab`.
 - `review`: can `show_file_diff`, `set_diff_scope`, `refresh`.
 - `settings`: can `open`, `show_section`, `reload`.
-- `superpower`: can `open`, `start_brainstorming`, `start_transformer`, `approve`.
+- `AutoByTaste`: can `open`, `start_brainstorming`, `start_transformer`, `approve`.
 - `plugin:<plugin-id>:<tab-id>`: can run actions declared by plugin manifest.
 
 ### 2. Commands
@@ -98,7 +98,7 @@ Required first-version command types:
 - `show_review_file`
 - `show_settings_section`
 - `run_plugin_action`
-- `start_superpower`
+- `start_AutoByTaste`
 - `refresh_panel`
 
 ### 3. Results
@@ -239,7 +239,7 @@ The snapshot is what lets users ask in chat: "What can I do in the right panel?"
 **Acceptance Criteria:**
 
 - Current browser/artifact behavior still works.
-- The executor can open Browser, Markdown, Review, Settings, GSD, Superpower, and Plugin tabs through commands.
+- The executor can open Browser, Markdown, Review, Settings, GSD, AutoByTaste, and Plugin tabs through commands.
 - Failed commands report a useful `RightPanelCommandResult.message`.
 
 ---
@@ -327,7 +327,7 @@ The snapshot is what lets users ask in chat: "What can I do in the right panel?"
 Right panel tools:
 - browser: open_url, focus_tab, close_tab. Selected: false. Open tabs: example.com.
 - settings: open, show_section. Open: false.
-- superpower: start_brainstorming, start_transformer, approve. Active: inactive.
+- AutoByTaste: start_brainstorming, start_transformer, approve. Active: inactive.
 ```
 
 - [ ] Decide transport:
@@ -404,7 +404,7 @@ class RightPanelSelection {
 
 - Adding a new right-panel tool no longer requires editing multiple enum branches in `main.dart`.
 - Existing tab close/restore/fallback behavior is unchanged.
-- Tests still cover fallback priority: Todos, Review, Settings, GSD, Superpower, Plugin, Markdown, Browser.
+- Tests still cover fallback priority: Todos, Review, Settings, GSD, AutoByTaste, Plugin, Markdown, Browser.
 
 ---
 
@@ -420,7 +420,7 @@ class RightPanelSelection {
 - [ ] Open `file:` targets only through artifact/file commands that resolve against workspace paths.
 - [ ] Require confirmation for commands that can mutate state or trigger external effects:
   - persistent settings save
-  - Superpower approval
+  - AutoByTaste approval
   - external browser open, if source is agent
   - plugin action marked dangerous in a future manifest field
 - [ ] Record source in each command result:
@@ -556,6 +556,6 @@ This order keeps the user-visible URL/browser behavior working from the first be
 - The conversation can open right-panel browser tabs through the same command path used by agents.
 - The right panel exposes a stable capability snapshot that can be included in conversation context.
 - Runtime/agent UI commands can open or focus safe right-panel tools without direct widget coupling.
-- Browser URL clicks, artifact links, Settings, GSD, Superpower, Review, Todos, Markdown, and Plugin tabs keep their current user-visible behavior.
+- Browser URL clicks, artifact links, Settings, GSD, AutoByTaste, Review, Todos, Markdown, and Plugin tabs keep their current user-visible behavior.
 - Invalid or unsafe commands fail safely and visibly.
 - Adding a new right-panel tool requires adding a capability and executor branch, not scattered conversation callbacks and enum conditionals.

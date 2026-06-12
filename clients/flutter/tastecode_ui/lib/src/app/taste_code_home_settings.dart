@@ -298,6 +298,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       teamAgent: current.teamAgent,
       monitor: current.monitor,
       tailscale: current.tailscale,
+      audioInference: current.audioInference,
       activeRuntime: activeRuntime,
       agentModelRouting: agentModelRouting,
       providers: providers,

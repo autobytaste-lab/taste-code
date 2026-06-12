@@ -1,6 +1,6 @@
 # macOS Long Conversation Lag Diagnostics Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add diagnostic-only instrumentation that helps explain macOS Flutter app slowdown after 50–100 mostly plain-text chat messages without changing chat behavior or logging message content.
 
@@ -942,18 +942,18 @@ Expected: commit succeeds and includes only the listed files.
 ### Task 5: Add a diagnostic runbook and final verification
 
 **Files:**
-- Create: `docs/superpowers/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md`
+- Create: `docs/AutoByTaste/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md`
 - Test: no new automated test file; run existing targeted tests and analyzer.
 
 - [ ] **Step 1: Create the diagnostic runbook**
 
-Create `docs/superpowers/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md` with this content:
+Create `docs/AutoByTaste/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md` with this content:
 
 ```markdown
 # macOS Long Conversation Lag Diagnostic Runbook
 
 Date: 2026-05-12
-Related design: `docs/superpowers/specs/2026-05-12-macos-long-conversation-lag-diagnostics-design.md`
+Related design: `docs/AutoByTaste/specs/2026-05-12-macos-long-conversation-lag-diagnostics-design.md`
 
 ## Purpose
 
@@ -1091,7 +1091,7 @@ git -C /Users/dev/autobytaste/taste-code diff -- \
   /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/app/taste_code_home_content.dart \
   /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/components/conversation_message.dart \
   /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/chat_performance_diagnostics_test.dart \
-  /Users/dev/autobytaste/taste-code/docs/superpowers/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md
+  /Users/dev/autobytaste/taste-code/docs/AutoByTaste/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md
 ```
 
 Expected: diagnostics code logs counts, lengths, booleans, roles, and indexes only. It does not log message text, queued input text, prompt content, response content, transcript content, tool output, or artifact paths.
@@ -1102,7 +1102,7 @@ Run:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add \
-  /Users/dev/autobytaste/taste-code/docs/superpowers/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md
+  /Users/dev/autobytaste/taste-code/docs/AutoByTaste/reports/2026-05-12-macos-long-conversation-lag-diagnostic-runbook.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: add macos chat lag diagnostic runbook"
 ```
 

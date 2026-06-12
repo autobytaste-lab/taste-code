@@ -17,7 +17,7 @@ separate Flutter desktop and iOS clients. The Go runtime provides the command-li
 one-shot prompt execution, session persistence, provider routing, tool execution,
 local runtime APIs, and project-scoped gateway APIs. The Flutter client connects
 to the same runtime API to provide a graphical chat, project sidebar, review
-panel, terminal panel, and Superpower workflow controls.
+panel, terminal panel, and AutoByTaste workflow controls.
 
 This repository contains the active implementation for:
 
@@ -50,7 +50,7 @@ This repository contains the active implementation for:
   [`docs/team-agent.md`](./docs/team-agent.md).
 - **Project-aware workflows** — git context, workspace files, review panels,
   markdown artifact tabs, local gateway project APIs, and project-scoped
-  Superpower workflow state.
+  AutoByTaste workflow state.
 - **Doctor diagnostics** — local health checks plus stored tool-error sessions,
   grouped issue summaries, generated `BUG_REPORT.md` files, and guided `--fix`
   flows from both the CLI and REPL slash command.
@@ -106,7 +106,7 @@ flutter run -d ios --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 ```
 
 The macOS UI includes a central chat, project/session sidebar, right-side review
-and Superpower panels, and a bottom terminal panel. The iOS UI owns the mobile
+and AutoByTaste panels, and a bottom terminal panel. The iOS UI owns the mobile
 pairing flow, APNs push bridge, and iPhone/iPad runner.
 
 ## Run the local monitor with Prometheus
@@ -181,7 +181,7 @@ The Go implementation is organized around these main packages:
 - `internal/tui` — terminal UI rendering and interaction.
 - `internal/webui` — local runtime API bridge for Flutter clients.
 - `internal/gateway` — project-scoped local gateway APIs, authentication,
-  repository storage, audit events, and Superpower workflow endpoints.
+  repository storage, audit events, and AutoByTaste workflow endpoints.
 - `internal/session` — session persistence and resume flows.
 - `internal/tools` — built-in tool implementations.
 - `internal/mcp`, `internal/plugin`, `internal/skills`, and `plugins/` —
@@ -199,7 +199,7 @@ the Go runtime started by `tastecode web` and provides:
 - diff/todo/markdown review panel with fallback totals from raw diffs,
 - terminal sessions,
 - provider and model controls,
-- Superpower mode with project-scoped workflow state and live gateway updates.
+- AutoByTaste mode with project-scoped workflow state and live gateway updates.
 
 See [`clients/flutter/tastecode_ui/README.md`](./clients/flutter/tastecode_ui/README.md)
 for macOS setup. The standalone iOS app lives in

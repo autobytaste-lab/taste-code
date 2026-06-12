@@ -57,7 +57,7 @@ files, shell, search, web, LSP"]
         MCP["MCP clients
 stdio, HTTP/SSE, WebSocket"]
         Plugins["Bundled plugins and skills
-superpower, GSD, voice, video, office, CAD
+AutoByTaste, GSD, voice, video, office, CAD
 local bin tools + MCP servers"]
         Agents["Workers, teams, automation
 parallel agent lanes
@@ -472,7 +472,7 @@ status/list/search/load/run"]
     Manager --> MCPTools["model-facing MCP tools"]
 ```
 
-GSD and Voice now follow this packaging path with local `./bin/*-tool` commands plus plugin-declared stdio MCP servers. Superpower's local tool is also a `./bin/superpower-tool` binary and includes the Plugin MCP Builder flow for generating provider-wrapper plugin bundles. Office Skills declares content-length stdio framing for its MCP server and reports server/command metadata from status.
+GSD and Voice now follow this packaging path with local `./bin/*-tool` commands plus plugin-declared stdio MCP servers. AutoByTaste's local tool is also a `./bin/AutoByTaste-tool` binary and includes the Plugin MCP Builder flow for generating provider-wrapper plugin bundles. Office Skills declares content-length stdio framing for its MCP server and reports server/command metadata from status.
 
 ## Team Orchestration Monitor Flow
 

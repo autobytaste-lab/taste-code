@@ -343,7 +343,7 @@ Monitor rule:
 
 - Alert when a diagnostics notification is written.
 - Alert when one tool has more than 5 failures in 15 minutes.
-- Separate expected policy denials from real tool failures; permission-denied, hook-denied, and Superpower-gate-denied paths are intentionally not recorded as repairable diagnostics.
+- Separate expected policy denials from real tool failures; permission-denied, hook-denied, and AutoByTaste-gate-denied paths are intentionally not recorded as repairable diagnostics.
 
 ### Provider/API instability
 

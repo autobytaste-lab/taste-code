@@ -1,6 +1,6 @@
 # Live TUI Tool Call Action Sentences Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make live Bubble Tea TUI tool-call rows show safe plain-English action sentences for known built-in tools instead of raw JSON-like input summaries.
 
@@ -71,7 +71,7 @@ func TestFormatLiveToolActionKnownTools(t *testing.T) {
 		{"glob search", BubbleREPLToolBlock{Name: "glob_search", Input: `{"pattern":"**/*tui*.go"}`, Running: true}, "Finding files matching **/*tui*.go"},
 		{"bash", BubbleREPLToolBlock{Name: "bash", Input: `{"command":"go test ./go/internal/tui"}`, Running: true}, "Running go test ./go/internal/tui"},
 		{"todo", BubbleREPLToolBlock{Name: "todo_write", Input: `{"todos":[]}`, Running: true}, "Updating task list"},
-		{"superpower", BubbleREPLToolBlock{Name: "superpower", Input: `{"action":"run","name":"brainstorming"}`, Running: true}, "Running Superpower brainstorming"},
+		{"AutoByTaste", BubbleREPLToolBlock{Name: "AutoByTaste", Input: `{"action":"run","name":"brainstorming"}`, Running: true}, "Running AutoByTaste brainstorming"},
 		{"gsd", BubbleREPLToolBlock{Name: "gsd", Input: `{"action":"roadmap"}`, Running: true}, "Running GSD roadmap"},
 		{"team create", BubbleREPLToolBlock{Name: "team_create", Input: `{"name":"demo"}`, Running: true}, "Starting agent team"},
 		{"team get", BubbleREPLToolBlock{Name: "team_get", Input: `{"team_id":"abc"}`, Running: true}, "Checking agent team status"},
@@ -106,7 +106,7 @@ func TestFormatLiveToolActionFallbacks(t *testing.T) {
 		{"search missing", BubbleREPLToolBlock{Name: "rg", Input: `{}`, Running: true}, "Searching"},
 		{"glob missing", BubbleREPLToolBlock{Name: "glob_search", Input: `{}`, Running: true}, "Finding files"},
 		{"bash missing", BubbleREPLToolBlock{Name: "bash", Input: `{}`, Running: true}, "Running shell command"},
-		{"superpower missing", BubbleREPLToolBlock{Name: "superpower", Input: `{}`, Running: true}, "Running Superpower"},
+		{"AutoByTaste missing", BubbleREPLToolBlock{Name: "AutoByTaste", Input: `{}`, Running: true}, "Running AutoByTaste"},
 		{"gsd malformed", BubbleREPLToolBlock{Name: "gsd", Input: `{`, Running: true}, "Running GSD"},
 	}
 	for _, tt := range tests {
@@ -236,8 +236,8 @@ func FormatLiveToolAction(block BubbleREPLToolBlock) ToolDisplaySummary {
 		return ToolDisplaySummary{Action: compactLiveToolAction("Running " + command), Known: true}
 	case "todo_write", "todowrite", "todo":
 		return ToolDisplaySummary{Action: "Updating task list", Known: true}
-	case "superpower":
-		return formatNamedActionTool("Running Superpower", input)
+	case "AutoByTaste":
+		return formatNamedActionTool("Running AutoByTaste", input)
 	case "gsd":
 		return formatNamedActionTool("Running GSD", input)
 	case "team_create":

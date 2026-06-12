@@ -55,7 +55,7 @@ type BubbleREPLStreamEvent struct {
 	Compaction    *BubbleREPLCompactionEvent
 	Workforce     *BubbleREPLWorkforceEvent
 	Provider      *BubbleREPLProviderInfo
-	Superpower    *runtimepkg.SuperpowerPublicStatus
+	AutoByTaste    *runtimepkg.AutoByTastePublicStatus
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -198,7 +198,7 @@ type BubbleREPLSubmitResult struct {
 	Tools         []BubbleREPLToolBlock
 	ContextWindow BubbleREPLContextWindow
 	Provider      *BubbleREPLProviderInfo
-	Superpower    *runtimepkg.SuperpowerPublicStatus
+	AutoByTaste    *runtimepkg.AutoByTastePublicStatus
 }
 
 // BubbleREPLSubmit handles one submitted prompt or slash command.
@@ -257,7 +257,7 @@ type bubbleREPLModel struct {
 	workforceAgents    map[string]BubbleREPLAgentStatus
 	lastWorkforcePoll  time.Time
 	rightPanelTab      bubbleRightPanelTab
-	superpowerStatus   *runtimepkg.SuperpowerPublicStatus
+	AutoByTastetatus   *runtimepkg.AutoByTastePublicStatus
 	scroll             int
 	followTail         bool
 	showToolOutput     bool
@@ -384,8 +384,8 @@ type bubbleProviderMsg struct {
 	Provider BubbleREPLProviderInfo
 }
 
-type bubbleSuperpowerMsg struct {
-	Superpower runtimepkg.SuperpowerPublicStatus
+type bubbleAutoByTasteMsg struct {
+	AutoByTaste runtimepkg.AutoByTastePublicStatus
 }
 
 type bubbleClipboardMsg struct {
@@ -480,7 +480,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.turnPreviewImages = nil
 		m.turnSummaryIndex = -1
 		m.updateProviderInfo(msg.Result.Provider)
-		m.updateSuperpowerStatus(msg.Result.Superpower)
+		m.updateAutoByTastetatus(msg.Result.AutoByTaste)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -523,7 +523,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		finish := m.finish
 		m.streamCh = nil
 		m.updateProviderInfo(msg.Result.Provider)
-		m.updateSuperpowerStatus(msg.Result.Superpower)
+		m.updateAutoByTastetatus(msg.Result.AutoByTaste)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -622,8 +622,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bubbleProviderMsg:
 		m.updateProviderInfo(&msg.Provider)
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
-	case bubbleSuperpowerMsg:
-		m.updateSuperpowerStatus(&msg.Superpower)
+	case bubbleAutoByTasteMsg:
+		m.updateAutoByTastetatus(&msg.AutoByTaste)
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleClipboardMsg:
 		if msg.Err != nil {
@@ -1354,8 +1354,8 @@ func (e *bubbleStreamEmitter) Emit(event BubbleREPLStreamEvent) {
 	if event.Provider != nil {
 		e.send(bubbleProviderMsg{Provider: *event.Provider})
 	}
-	if event.Superpower != nil {
-		e.send(bubbleSuperpowerMsg{Superpower: *event.Superpower})
+	if event.AutoByTaste != nil {
+		e.send(bubbleAutoByTasteMsg{AutoByTaste: *event.AutoByTaste})
 	}
 }
 
@@ -2084,8 +2084,8 @@ func (m bubbleREPLModel) footer() string {
 	for _, workforceStatus := range m.workforceFooterLines() {
 		lines = append(lines, wrapFooterLine("  "+workforceStatus, m.width)...)
 	}
-	if superpowerStatus := m.superpowerFooterLine(); superpowerStatus != "" {
-		lines = append(lines, wrapFooterLine("  "+superpowerStatusStyle.Render("Superpower: "+superpowerStatus), m.width)...)
+	if AutoByTastetatus := m.AutoByTasteFooterLine(); AutoByTastetatus != "" {
+		lines = append(lines, wrapFooterLine("  "+AutoByTastetatusStyle.Render("AutoByTaste: "+AutoByTastetatus), m.width)...)
 	}
 	footerHelp := "  ·  ctrl+o details · pgup/pgdn input history · mouse scroll"
 	if m.shouldShowRightPanel() && m.cfg.WorkforceStatus != nil {
@@ -3438,31 +3438,31 @@ func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWin
 	}
 }
 
-// bubbleREPLModel.updateSuperpowerStatus implements the update superpower status operation for
+// bubbleREPLModel.updateAutoByTastetatus implements the update AutoByTaste status operation for
 // the bubbleREPLModel receiver.
-func (m *bubbleREPLModel) updateSuperpowerStatus(status *runtimepkg.SuperpowerPublicStatus) {
+func (m *bubbleREPLModel) updateAutoByTastetatus(status *runtimepkg.AutoByTastePublicStatus) {
 	if status == nil {
 		return
 	}
 	copy := *status
-	m.superpowerStatus = &copy
+	m.AutoByTastetatus = &copy
 }
 
-// bubbleREPLModel.superpowerFooterLine implements the superpower footer line operation for the
+// bubbleREPLModel.AutoByTasteFooterLine implements the AutoByTaste footer line operation for the
 // bubbleREPLModel receiver.
-func (m bubbleREPLModel) superpowerFooterLine() string {
-	if m.superpowerStatus == nil || !m.superpowerStatus.Active {
+func (m bubbleREPLModel) AutoByTasteFooterLine() string {
+	if m.AutoByTastetatus == nil || !m.AutoByTastetatus.Active {
 		return ""
 	}
-	label := strings.TrimSpace(m.superpowerStatus.Skill)
+	label := strings.TrimSpace(m.AutoByTastetatus.Skill)
 	if label == "" {
 		label = "active"
 	}
 	state := "gate active"
-	switch m.superpowerStatus.Status {
-	case runtimepkg.SuperpowerStatusAwaitingUserReview:
+	switch m.AutoByTastetatus.Status {
+	case runtimepkg.AutoByTastetatusAwaitingUserReview:
 		state = "awaiting review"
-	case runtimepkg.SuperpowerStatusCleared:
+	case runtimepkg.AutoByTastetatusCleared:
 		state = "cleared"
 	}
 	return label + " · " + state

@@ -12,7 +12,7 @@ void main() {
       contains('Feature Manager'),
     );
     expect(
-      toggledTasteCodeUIMode(TasteCodeUIMode.superpower),
+      toggledTasteCodeUIMode(TasteCodeUIMode.AutoByTaste),
       TasteCodeUIMode.featureManager,
     );
     expect(
@@ -35,7 +35,7 @@ void main() {
         'Add project timeline filters',
         injectFeatureManager: true,
       ),
-      '/superpower run tastecode-feature-manager "Add project timeline filters"',
+      '/AutoByTaste run tastecode-feature-manager "Add project timeline filters"',
     );
     expect(
       featureManagerModeDisplayText(
@@ -46,28 +46,28 @@ void main() {
     );
   });
 
-  test('Feature Manager mode preserves explicit superpower slash command', () {
+  test('Feature Manager mode preserves explicit AutoByTaste slash command', () {
     expect(
       shouldInjectFeatureManagerPrompt(
         featureManagerMode: true,
-        input: '/superpower run writing-plans',
+        input: '/AutoByTaste run writing-plans',
         hasAttachments: false,
       ),
       isFalse,
     );
     expect(
       featureManagerModePromptForInput(
-        '/superpower run writing-plans',
+        '/AutoByTaste run writing-plans',
         injectFeatureManager: false,
       ),
-      '/superpower run writing-plans',
+      '/AutoByTaste run writing-plans',
     );
     expect(
       featureManagerModeDisplayText(
-        '/superpower run writing-plans',
+        '/AutoByTaste run writing-plans',
         injectedFeatureManager: false,
       ),
-      '/superpower run writing-plans',
+      '/AutoByTaste run writing-plans',
     );
   });
 }

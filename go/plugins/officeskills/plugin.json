@@ -15,7 +15,7 @@
         "id": "officeskills",
         "title": "Office Skills",
         "icon": "extension",
-        "description": "Connect the bundled Office skills MCP server, then list, search, load, and run skills independently of Superpower.",
+        "description": "Connect the bundled Office skills MCP server, then list, search, load, and run skills independently of AutoByTaste.",
         "renderer": "workflowPanel",
         "tool": "office_skill_tool",
         "inputLabel": "Skill or search query",

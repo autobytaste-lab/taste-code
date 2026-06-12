@@ -1,6 +1,6 @@
 # Brain Provider Manager Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rename the Provider Manager user-facing area to Brain and split its page into Provider and Agent Brains tabs while preserving existing `agentModelRouting.responsibilities` save behavior.
 
@@ -684,7 +684,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-cat /Users/dev/autobytaste/taste-code/docs/superpowers/specs/2026-05-21-brain-provider-manager-design.md
+cat /Users/dev/autobytaste/taste-code/docs/AutoByTaste/specs/2026-05-21-brain-provider-manager-design.md
 ```
 
 Expected: the implementation matches the spec: Brain sidebar label, Provider and Agent Brains tabs, existing `agentModelRouting` save behavior, and no new top-level `brain` schema.

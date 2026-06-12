@@ -1,10 +1,10 @@
 # Skill Manager Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the approved Skill Manager: a Flutter Plugins-page skills hub backed by safe Go runtime APIs, with project skill editing and skill-scoped chats.
 
-**Architecture:** Add a focused Go runtime skill service on top of `internal/skills.Manager` for normalized catalog, read, create, update, copy, delete, and doctor operations. Add `/api/skills` web endpoints, then add Dart API models and a focused Flutter Skills tab/page that launches chats with persisted active skill stacks. Keep writes restricted to `<workspace>/.tastecode/skills/<slug>/SKILL.md` and preserve existing plugin and Superpowers behavior.
+**Architecture:** Add a focused Go runtime skill service on top of `internal/skills.Manager` for normalized catalog, read, create, update, copy, delete, and doctor operations. Add `/api/skills` web endpoints, then add Dart API models and a focused Flutter Skills tab/page that launches chats with persisted active skill stacks. Keep writes restricted to `<workspace>/.tastecode/skills/<slug>/SKILL.md` and preserve existing plugin and AutoByTaste behavior.
 
 **Tech Stack:** Go `net/http` runtime server, existing `go/internal/skills` package, Flutter/Dart app under `clients/flutter/tastecode_ui`, existing `RuntimeApi`, existing `ChatConversation`/turn streaming data flow, Flutter widget tests, Go unit/server tests.
 
@@ -564,7 +564,7 @@ func skillSource(item Skill) string {
 		return "compatibility"
 	case strings.Contains(origin, "plugin"):
 		return "plugin"
-	case strings.Contains(origin, "superpower") || strings.Contains(path, "/assets/skills/"):
+	case strings.Contains(origin, "AutoByTaste") || strings.Contains(path, "/assets/skills/"):
 		return "bundled"
 	default:
 		return "user"
@@ -2146,18 +2146,18 @@ git commit -m "feat: add skill scoped chat context"
 
 ---
 
-### Task 7: Bundled Superpowers and Plugin Skill Catalog Entries
+### Task 7: Bundled AutoByTaste and Plugin Skill Catalog Entries
 
 **Files:**
 - Modify: `go/internal/skills/runtime_service.go`
 - Modify: `go/internal/skills/runtime_service_test.go`
 
-- [x] **Step 1: Add failing test for bundled Superpowers catalog**
+- [x] **Step 1: Add failing test for bundled AutoByTaste catalog**
 
 Append to `runtime_service_test.go`:
 
 ```go
-func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
+func TestServiceListIncludesBundledAutoByTasteWhenAssetsPresent(t *testing.T) {
 	root := t.TempDir()
 	assets := filepath.Join(root, "assets", "skills", "writing-plans")
 	if err := os.MkdirAll(assets, 0o755); err != nil {
@@ -2189,7 +2189,7 @@ func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go && go test ./internal/skills -run TestServiceListIncludesBundledSuperpowersWhenAssetsPresent -count=1
+cd /Users/dev/autobytaste/taste-code/go && go test ./internal/skills -run TestServiceListIncludesBundledAutoByTasteWhenAssetsPresent -count=1
 ```
 
 Expected: FAIL unless current root discovery already includes `assets/skills`.
@@ -2199,9 +2199,9 @@ Expected: FAIL unless current root discovery already includes `assets/skills`.
 In `runtime_service.go`, add a helper:
 
 ```go
-func (s Service) bundledSuperpowerEntries() []CatalogEntry {
+func (s Service) bundledAutoByTasteEntries() []CatalogEntry {
 	root := filepath.Join(s.manager.cwd, "assets", "skills")
-	items, err := listRoot(Root{Path: root, Origin: "bundled superpowers", Format: "skill", Project: false})
+	items, err := listRoot(Root{Path: root, Origin: "bundled AutoByTaste", Format: "skill", Project: false})
 	if err != nil {
 		return nil
 	}
@@ -2211,7 +2211,7 @@ func (s Service) bundledSuperpowerEntries() []CatalogEntry {
 		entry.Source = "bundled"
 		entry.Editable = false
 		entry.ReadOnly = true
-		entry.ID = "bundled:superpower:" + entry.Slug
+		entry.ID = "bundled:AutoByTaste:" + entry.Slug
 		entries = append(entries, entry)
 	}
 	return entries
@@ -2221,7 +2221,7 @@ func (s Service) bundledSuperpowerEntries() []CatalogEntry {
 Update `List()` to append bundled entries and dedupe by `ID`:
 
 ```go
-entries = append(entries, s.bundledSuperpowerEntries()...)
+entries = append(entries, s.bundledAutoByTasteEntries()...)
 entries = dedupeCatalogEntries(entries)
 ```
 
@@ -2249,7 +2249,7 @@ Update `resolveCatalogEntry` to resolve against `List()` entries and read by `en
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go && go test ./internal/skills -run TestServiceListIncludesBundledSuperpowersWhenAssetsPresent -count=1
+cd /Users/dev/autobytaste/taste-code/go && go test ./internal/skills -run TestServiceListIncludesBundledAutoByTasteWhenAssetsPresent -count=1
 ```
 
 Expected: PASS.
@@ -2259,7 +2259,7 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add go/internal/skills/runtime_service.go go/internal/skills/runtime_service_test.go
-git commit -m "feat: include bundled superpower skills in catalog"
+git commit -m "feat: include bundled AutoByTaste skills in catalog"
 ```
 
 ---
@@ -2344,7 +2344,7 @@ Validation fix committed: replaced Skills Manager deprecated color opacity calls
 - Reuse existing Go `internal/skills.Manager`: Tasks 1, 2, 7.
 - Continue compatible root discovery: Task 2 uses `Manager.List()`; Task 7 adds bundled assets without removing roots.
 - TasteCode-native create/edit/delete under `.tastecode/skills/<slug>/SKILL.md`: Tasks 1 and 2.
-- Bundled Superpowers/plugin/read-only catalog entries: Task 7 covers bundled; plugin source is represented in normalized source handling and can be extended from existing plugin metadata without changing UI contracts.
+- Bundled AutoByTaste/plugin/read-only catalog entries: Task 7 covers bundled; plugin source is represented in normalized source handling and can be extended from existing plugin metadata without changing UI contracts.
 - Multiple active skills per chat in ordered stack: Task 6.
 - Persist skill chat metadata: Task 6.
 - File safety restrictions: Tasks 1 and 2 tests and `ensureManagedSkillPath`.

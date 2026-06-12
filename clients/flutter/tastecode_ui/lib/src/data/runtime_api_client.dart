@@ -546,7 +546,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
     };
     _addDecodedJson(data, 'result', event.resultJson);
     _addDecodedJson(data, 'workforce', event.workforceJson);
-    _addDecodedJson(data, 'superpower', event.superpowerJson);
+    _addDecodedJson(data, 'AutoByTaste', event.autobytasteJson);
     _addDecodedJson(data, 'uiErrors', event.uiErrorsJson);
     return data;
   }

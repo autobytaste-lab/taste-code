@@ -16,7 +16,7 @@ const (
 	defaultAudioSTTModel      = "mlx-community/whisper-large-v3-turbo"
 	defaultAudioTTSModel      = "mlx-community/Kokoro-82M-bf16"
 	defaultAudioTTSVoice      = "af_heart"
-	defaultAudioServerModel   = "mlx-community/Llama-3.2-1B-Instruct-4bit"
+	defaultAudioServerModel   = defaultAudioTTSModel
 )
 
 type audioInferenceConfig struct {

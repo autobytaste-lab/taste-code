@@ -339,7 +339,7 @@ Color _workflowModeColor(TasteCodeUIMode mode) {
       return const Color(0xff60a5fa);
     case TasteCodeUIMode.design:
       return const Color(0xff8fd3ff);
-    case TasteCodeUIMode.superpower:
+    case TasteCodeUIMode.AutoByTaste:
       return const Color(0xfff0d35a);
     case TasteCodeUIMode.featureManager:
       return const Color(0xffc084fc);
@@ -360,8 +360,8 @@ String _workflowModeDescription(TasteCodeUIMode mode) {
       return 'Research with search tools, inspect context, and return an implementation plan without edits.';
     case TasteCodeUIMode.design:
       return 'Design-first workspace and visual planning.';
-    case TasteCodeUIMode.superpower:
-      return 'Guided Superpower workflow with milestones.';
+    case TasteCodeUIMode.AutoByTaste:
+      return 'Guided AutoByTaste workflow with milestones.';
     case TasteCodeUIMode.featureManager:
       return 'Feature manager skill for specs, acceptance criteria, tests, and rollout notes.';
     case TasteCodeUIMode.pluginMcp:

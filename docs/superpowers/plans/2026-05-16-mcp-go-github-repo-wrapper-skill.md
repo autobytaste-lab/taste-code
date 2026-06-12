@@ -1,39 +1,39 @@
 # MCP-Go GitHub Repo Wrapper Skill Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add a bundled Superpower skill named `mcp-go` that guides agents through turning a GitHub repo URL into a local read-only MCP-Go wrapper server.
+**Goal:** Add a bundled AutoByTaste skill named `mcp-go` that guides agents through turning a GitHub repo URL into a local read-only MCP-Go wrapper server.
 
-**Architecture:** Add one focused skill document under the existing Superpower bundled skill directory and lock discovery/content behavior with Python unit tests near the Superpower tool. The skill will route implementation details to existing `mcp-go-server-builder` and TasteCode packaging details to `tastecode-plugin-mcp-builder` instead of adding executable behavior.
+**Architecture:** Add one focused skill document under the existing AutoByTaste bundled skill directory and lock discovery/content behavior with Python unit tests near the AutoByTaste tool. The skill will route implementation details to existing `mcp-go-server-builder` and TasteCode packaging details to `tastecode-plugin-mcp-builder` instead of adding executable behavior.
 
-**Tech Stack:** Markdown Superpower skill content, Python `unittest`, existing `go/plugins/superpower/tools/superpower.py` skill discovery.
+**Tech Stack:** Markdown AutoByTaste skill content, Python `unittest`, existing `go/plugins/AutoByTaste/tools/AutoByTaste.py` skill discovery.
 
 ---
 
 ## File Structure
 
-- Create: `go/plugins/superpower/assets/skills/mcp-go/SKILL.md`
+- Create: `go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md`
   - New process skill with frontmatter `name: mcp-go`.
   - Guides GitHub URL → local read-only MCP-Go wrapper workflow.
   - Requires local clone/inspection when tools and network allow it.
   - Requires a concrete MCP wrapper contract before implementation.
   - Cross-references `mcp-go-server-builder`, `tastecode-plugin-mcp-builder`, and `brainstorming`.
-- Modify: `go/plugins/superpower/tools/superpower_test.py`
-  - Add tests proving the skill can be loaded and searched through the existing Superpower tool.
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
+  - Add tests proving the skill can be loaded and searched through the existing AutoByTaste tool.
   - Add tests for required safety/content fragments in `SKILL.md`.
-- No changes: `go/plugins/superpower/plugin.json`, `go/plugins/superpower/tools/superpower.py`, Go runtime, Flutter UI, plugin builder executable actions.
+- No changes: `go/plugins/AutoByTaste/plugin.json`, `go/plugins/AutoByTaste/tools/AutoByTaste.py`, Go runtime, Flutter UI, plugin builder executable actions.
 
 ---
 
 ### Task 1: Add failing tests for `mcp-go` skill discovery and content
 
 **Files:**
-- Modify: `go/plugins/superpower/tools/superpower_test.py`
-- Future create: `go/plugins/superpower/assets/skills/mcp-go/SKILL.md`
+- Modify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
+- Future create: `go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md`
 
-- [ ] **Step 1: Add a new test class to `superpower_test.py`**
+- [ ] **Step 1: Add a new test class to `AutoByTaste_test.py`**
 
-Append this class before the final `if __name__ == "__main__":` block in `go/plugins/superpower/tools/superpower_test.py`:
+Append this class before the final `if __name__ == "__main__":` block in `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`:
 
 ```python
 class McpGoSkillTest(unittest.TestCase):
@@ -87,8 +87,8 @@ class McpGoSkillTest(unittest.TestCase):
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools
-python3 superpower_test.py McpGoSkillTest -v
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools
+python3 AutoByTaste_test.py McpGoSkillTest -v
 ```
 
 Expected: FAIL or ERROR for `skill not found: mcp-go` and/or missing `assets/skills/mcp-go/SKILL.md`.
@@ -98,22 +98,22 @@ Expected: FAIL or ERROR for `skill not found: mcp-go` and/or missing `assets/ski
 ### Task 2: Create the bundled `mcp-go` skill
 
 **Files:**
-- Create: `go/plugins/superpower/assets/skills/mcp-go/SKILL.md`
-- Test: `go/plugins/superpower/tools/superpower_test.py`
+- Create: `go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md`
+- Test: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
 
 - [ ] **Step 1: Create the skill directory**
 
 Run:
 
 ```bash
-mkdir -p /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/mcp-go
+mkdir -p /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/mcp-go
 ```
 
-Expected: directory exists at `go/plugins/superpower/assets/skills/mcp-go`.
+Expected: directory exists at `go/plugins/AutoByTaste/assets/skills/mcp-go`.
 
 - [ ] **Step 2: Write `SKILL.md`**
 
-Create `/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/mcp-go/SKILL.md` with exactly this content:
+Create `/Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md` with exactly this content:
 
 ```markdown
 ---
@@ -267,27 +267,27 @@ A blocker report should include what was inspected, why the wrapper is blocked, 
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools
-python3 superpower_test.py McpGoSkillTest -v
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools
+python3 AutoByTaste_test.py McpGoSkillTest -v
 ```
 
 Expected: PASS for all three `McpGoSkillTest` tests.
 
 ---
 
-### Task 3: Run the complete Superpower tool test suite and content checks
+### Task 3: Run the complete AutoByTaste tool test suite and content checks
 
 **Files:**
-- Verify: `go/plugins/superpower/tools/superpower_test.py`
-- Verify: `go/plugins/superpower/assets/skills/mcp-go/SKILL.md`
+- Verify: `go/plugins/AutoByTaste/tools/AutoByTaste_test.py`
+- Verify: `go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md`
 
-- [ ] **Step 1: Run the full Superpower unit tests**
+- [ ] **Step 1: Run the full AutoByTaste unit tests**
 
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools
-python3 superpower_test.py -v
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools
+python3 AutoByTaste_test.py -v
 ```
 
 Expected: PASS for all tests, including existing Transformer, manifest, plugin MCP builder skill, and new `McpGoSkillTest` tests.
@@ -297,7 +297,7 @@ Expected: PASS for all tests, including existing Transformer, manifest, plugin M
 Run:
 
 ```bash
-SKILL='/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/mcp-go/SKILL.md'
+SKILL='/Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md'
 rg -n 'TBD|TODO|FIXME|implement later|fill in details|Add appropriate|Write tests for the above|Similar to Task' "$SKILL" || true
 ```
 
@@ -308,9 +308,9 @@ Expected: no matches.
 Run:
 
 ```bash
-cd /Users/dev/autobytaste/taste-code/go/plugins/superpower/tools
-printf '%s' '{"action":"load","name":"mcp-go"}' | python3 superpower.py
-printf '%s' '{"action":"search","query":"github repo mcp-go wrapper","max_results":10}' | python3 superpower.py
+cd /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/tools
+printf '%s' '{"action":"load","name":"mcp-go"}' | python3 AutoByTaste.py
+printf '%s' '{"action":"search","query":"github repo mcp-go wrapper","max_results":10}' | python3 AutoByTaste.py
 ```
 
 Expected: both commands return JSON with `"ok": true`; the load output includes `"name": "mcp-go"`, and the search output includes a match named `mcp-go`.
@@ -321,11 +321,11 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add go/plugins/superpower/assets/skills/mcp-go/SKILL.md go/plugins/superpower/tools/superpower_test.py
-git commit -m "feat: add mcp-go repo wrapper skill" -- go/plugins/superpower/assets/skills/mcp-go/SKILL.md go/plugins/superpower/tools/superpower_test.py
+git add go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md go/plugins/AutoByTaste/tools/AutoByTaste_test.py
+git commit -m "feat: add mcp-go repo wrapper skill" -- go/plugins/AutoByTaste/assets/skills/mcp-go/SKILL.md go/plugins/AutoByTaste/tools/AutoByTaste_test.py
 ```
 
-Expected: a new commit containing only the new skill and the focused Superpower tests.
+Expected: a new commit containing only the new skill and the focused AutoByTaste tests.
 
 ---
 
@@ -334,10 +334,10 @@ Expected: a new commit containing only the new skill and the focused Superpower 
 Spec coverage:
 
 - New bundled skill path is covered by Task 2.
-- Discovery through existing Superpower scanner is covered by Task 1 and Task 3.
+- Discovery through existing AutoByTaste scanner is covered by Task 1 and Task 3.
 - Trigger-focused frontmatter is covered by `test_mcp_go_skill_loads_with_trigger_focused_frontmatter`.
 - Local clone/inspection, read-only default, MCP wrapper contract, safety rules, and blocker reporting are covered by the skill content in Task 2 and fragment tests in Task 1.
 - Cross-references to `mcp-go-server-builder`, `tastecode-plugin-mcp-builder`, and `brainstorming` are covered by Task 1.
-- No executable tooling or runtime behavior is added; the file structure explicitly keeps `plugin.json`, `superpower.py`, Go runtime, and Flutter UI unchanged.
+- No executable tooling or runtime behavior is added; the file structure explicitly keeps `plugin.json`, `AutoByTaste.py`, Go runtime, and Flutter UI unchanged.
 
 Placeholder scan targets are included in Task 3. Type/name consistency is straightforward: the skill directory, frontmatter name, test load name, and expected search result all use exactly `mcp-go`.

@@ -122,13 +122,17 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   String _skillsError = '';
   List<ChatAttachment> _pendingAttachments = const [];
   final AudioRecorder _voiceRecorder = AudioRecorder();
+  final RuntimeRealtimeVoiceApiClient _realtimeVoiceApi =
+      FakeRealtimeVoiceApiClient();
+  StreamController<RealtimeVoiceClientMessage>? _realtimeVoiceInput;
+  StreamSubscription<RealtimeVoiceEvent>? _realtimeVoiceSubscription;
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
-  ProjectSuperpowerState _projectSuperpower =
-      const ProjectSuperpowerState.inactive();
-  StreamSubscription<ProjectSuperpowerStreamEvent>? _superpowerSubscription;
-  bool _superpowerConnected = false;
-  bool _superpowerBusy = false;
+  ProjectAutoByTastetate _projectAutoByTaste =
+      const ProjectAutoByTastetate.inactive();
+  StreamSubscription<ProjectAutoByTastetreamEvent>? _AutoByTasteubscription;
+  bool _AutoByTasteConnected = false;
+  bool _AutoByTasteBusy = false;
   List<RuntimeLogSource> _developerLogSources = const [];
   RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
@@ -194,7 +198,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _settingsTabOpen = false;
   bool _tailscaleTabOpen = false;
   bool _gsdTabOpen = false;
-  bool _superpowerTabOpen = false;
+  bool _AutoByTasteTabOpen = false;
   final _openPluginTabIds = <String>{};
   final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
@@ -208,10 +212,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _adminLoginAttempted = false;
   bool _voiceRecording = false;
   bool _voiceTranscribing = false;
-  VoiceInputMode _voiceInputMode = VoiceInputMode.voice;
+  final VoiceInputMode _voiceInputMode = VoiceInputMode.voice;
   DateTime? _voiceRecordingStartedAt;
+  DateTime? _voiceLastHeardAt;
+  StreamSubscription<Amplitude>? _voiceAmplitudeSubscription;
   Timer? _voiceRecordingTimer;
   String _voiceComposerStatus = '';
+  RealtimeVoiceSnapshot _realtimeVoiceSnapshot = const RealtimeVoiceSnapshot(
+    enabled: bool.fromEnvironment('TASTECODE_REALTIME_VOICE_ENABLED'),
+  );
   String _pendingPronunciationMcpPrompt = '';
   final AudioPlayer _turnSummaryAudioPlayer = AudioPlayer();
 
@@ -360,13 +369,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     });
   }
 
-  /// Check if the browser tab is currently visible.
-  bool get _isTabVisible {
-    // For web, check document visibility API via JavaScript interop if available.
-    // Falls back to assuming visible when AppLifecycleState is resumed.
-    return true; // Will be refined with JS interop in future iterations
-  }
-
   @override
   void dispose() {
     for (final chatId in _pendingAssistantText.keys.toList()) {
@@ -382,6 +384,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _focusNode.dispose();
     _sidebarSearchFocusNode.dispose();
     unawaited(_voiceRecorder.dispose());
+    unawaited(_realtimeVoiceSubscription?.cancel());
+    unawaited(_realtimeVoiceInput?.close());
     unawaited(_turnSummaryAudioPlayer.dispose());
     _conversationSummariesRevision.dispose();
     _activeConversationRevision.dispose();
@@ -389,6 +393,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
     _voiceRecordingTimer?.cancel();
+    unawaited(_voiceAmplitudeSubscription?.cancel());
     _streamTextFlushTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
     _gitStatusRefreshTimer?.cancel();
@@ -397,7 +402,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _tabVisibilityCheckTimer?.cancel();
     _serverStatusTimer?.cancel();
     _workforceSnapshotTimer?.cancel();
-    _superpowerSubscription?.cancel();
+    _AutoByTasteubscription?.cancel();
     unawaited(_deepLinkSubscription?.cancel());
     if (widget.deepLinkBridge == null) {
       _deepLinkBridge?.dispose();
@@ -455,7 +460,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
                 : _activeChatTitle,
         projectName: _projectName,
         status: _status,
-        superpower: _session?.superpower,
+        AutoByTaste: _session?.AutoByTaste,
         serverOnline: _serverOnline,
         serverStatusDetail: _serverStatusDetail,
         darkPanelsMode: widget.darkPanelsMode,

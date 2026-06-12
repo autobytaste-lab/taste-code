@@ -1,6 +1,6 @@
 # Tailscale Go Runtime Remote Access Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Integrate Tailscale into the TasteCode Go runtime so operators can securely reach runtimes over a tailnet, inspect and manage tailnet devices, view users, and map TasteCode teams to Tailscale users/groups/tags without exposing local runtime ports to the public internet.
 

@@ -63,7 +63,7 @@ Live `plugin.json` inventory under `go/plugins/*`:
 - `go/plugins/gsd/plugin.json`
 - `go/plugins/higgsfield/plugin.json`
 - `go/plugins/officeskills/plugin.json`
-- `go/plugins/superpower/plugin.json`
+- `go/plugins/AutoByTaste/plugin.json`
 - `go/plugins/text-to-cad/plugin.json`
 - `go/plugins/video/plugin.json`
 - `go/plugins/voice/plugin.json`

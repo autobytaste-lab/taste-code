@@ -594,7 +594,7 @@ echo "Building TasteCode runtime"
 start_monitor_if_enabled
 start_firecrawl_if_enabled
 
-export TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="$ROOT_DIR/.tastecode/badger-sessions-web"
+export TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$ROOT_DIR/.tastecode/badger-sessions-web}"
 runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
 if [[ -n "$PUBLIC_BASE_URL" ]]; then
   runtime_args+=(--public-url "$PUBLIC_BASE_URL")

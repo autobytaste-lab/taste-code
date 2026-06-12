@@ -213,16 +213,16 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         );
       }
     }
-    final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
+    final AutoByTasteMode = _uiMode == TasteCodeUIMode.AutoByTaste;
     final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
     final featureManagerMode = _uiMode == TasteCodeUIMode.featureManager;
     final mcpConnectMode = _uiMode == TasteCodeUIMode.mcpConnect;
-    final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
-    final projectSuperpowerActive = _projectSuperpower.active;
-    final injectBrainstorming = shouldInjectSuperpowerBrainstormingPrompt(
-      superpowerMode: superpowerMode,
-      chatSuperpowerBootstrapped: chat.superpowerBootstrapped,
-      projectSuperpowerActive: projectSuperpowerActive,
+    final explicitAutoByTastePrompt = isAutoByTastelashPrompt(typedInput);
+    final projectAutoByTasteActive = _projectAutoByTaste.active;
+    final injectBrainstorming = shouldInjectAutoByTasteBrainstormingPrompt(
+      AutoByTasteMode: AutoByTasteMode,
+      chatAutoByTasteBootstrapped: chat.AutoByTasteBootstrapped,
+      projectAutoByTasteActive: projectAutoByTasteActive,
       input: promptInput,
       hasAttachments: attachments.isNotEmpty,
     );
@@ -236,8 +236,8 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       input: promptInput,
       hasAttachments: attachments.isNotEmpty,
     );
-    final modeInput = superpowerMode
-        ? superpowerModePromptForInput(
+    final modeInput = AutoByTasteMode
+        ? AutoByTasteModePromptForInput(
             promptInput,
             injectBrainstorming: injectBrainstorming,
           )
@@ -258,15 +258,15 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     if (injectBrainstorming ||
         injectPluginMcpBuilder ||
         injectFeatureManager ||
-        explicitSuperpowerPrompt ||
-        ((superpowerMode || pluginMcpMode || featureManagerMode) &&
-            projectSuperpowerActive)) {
-      chat.superpowerBootstrapped = true;
+        explicitAutoByTastePrompt ||
+        ((AutoByTasteMode || pluginMcpMode || featureManagerMode) &&
+            projectAutoByTasteActive)) {
+      chat.AutoByTasteBootstrapped = true;
     }
     await _queueInputForActiveChat(
       input: rawInput,
-      displayText: superpowerMode
-          ? superpowerModeDisplayText(
+      displayText: AutoByTasteMode
+          ? AutoByTasteModeDisplayText(
               promptInput,
               injectedBrainstorming: injectBrainstorming,
             )

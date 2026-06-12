@@ -1,6 +1,6 @@
 # TUI Tool Call Display Modes Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Make the Go terminal TUI show one non-technical compact activity line per tool loop by default while preserving raw per-tool details in expanded mode.
 
@@ -20,7 +20,7 @@ The working tree already contains modified files unrelated to this tool-call dis
 
 Before executing this plan, inspect `git status --short` and `git diff -- go/internal/tui/bubble_repl_test.go`. Do not revert or overwrite the existing theme-related changes. When committing, stage only the files named in each task.
 
-Approved design spec: `docs/superpowers/specs/2026-06-07-tui-tool-call-display-design.md`.
+Approved design spec: `docs/AutoByTaste/specs/2026-06-07-tui-tool-call-display-design.md`.
 
 ## File Structure
 
@@ -268,7 +268,7 @@ func TestCompactToolLoopActivityPhrase(t *testing.T) {
 		{"failed bash", []bubbleEntry{{ToolName: "grep_search"}, {ToolName: "bash", IsError: true}}, "Running checks"},
 		{"task list", []bubbleEntry{{ToolName: "todo_write"}}, "Updating task list"},
 		{"agent", []bubbleEntry{{ToolName: "team_create"}}, "Coordinating agents"},
-		{"workflow", []bubbleEntry{{ToolName: "superpower"}}, "Running workflow"},
+		{"workflow", []bubbleEntry{{ToolName: "AutoByTaste"}}, "Running workflow"},
 		{"unknown", []bubbleEntry{{ToolName: "custom_plugin"}}, "Working"},
 	}
 	for _, tt := range tests {
@@ -381,7 +381,7 @@ func compactToolCategory(name string) string {
 		return "task"
 	case "team_create", "team_get", "team_list", "team_status", "team_orchestrate", "team_cleanup", "team_delete", "agent", "task_create", "autonomous":
 		return "agent"
-	case "superpower", "gsd":
+	case "AutoByTaste", "gsd":
 		return "workflow"
 	default:
 		return ""
@@ -778,7 +778,7 @@ Expected: commit succeeds without staging unrelated non-test files.
 ### Task 5: Final verification and documentation check
 
 **Files:**
-- Read: `docs/superpowers/specs/2026-06-07-tui-tool-call-display-design.md`
+- Read: `docs/AutoByTaste/specs/2026-06-07-tui-tool-call-display-design.md`
 - Verify: `go/internal/tui/bubble_repl_render_tools.go`
 - Verify: `go/internal/tui/bubble_repl_test.go`
 - Verify: `go/internal/tui/tool_display_test.go`
@@ -810,7 +810,7 @@ Expected: PASS.
 Run:
 
 ```bash
-rg -n 'TBD|TODO|FIXME|placeholder|implement later|fill in details' /home/anonymouse/autobytaste-lab/taste-code/go/internal/tui /home/anonymouse/autobytaste-lab/taste-code/docs/superpowers/plans/2026-06-07-tui-tool-call-display-modes.md
+rg -n 'TBD|TODO|FIXME|placeholder|implement later|fill in details' /home/anonymouse/autobytaste-lab/taste-code/go/internal/tui /home/anonymouse/autobytaste-lab/taste-code/docs/AutoByTaste/plans/2026-06-07-tui-tool-call-display-modes.md
 ```
 
 Expected: no matches in the new implementation or plan, except existing unrelated repository text if present. If the scan reports an existing unrelated match, inspect it and do not change it as part of this plan.

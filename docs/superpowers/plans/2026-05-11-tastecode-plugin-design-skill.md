@@ -1,18 +1,18 @@
 # TasteCode Plugin Design Skill Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add a reusable Superpower `SKILL.md` that agents can use when creating or reviewing TasteCode plugins for runtime safety and `tastecode_ui` right-panel UX consistency.
+**Goal:** Add a reusable AutoByTaste `SKILL.md` that agents can use when creating or reviewing TasteCode plugins for runtime safety and `tastecode_ui` right-panel UX consistency.
 
-**Architecture:** Create one new bundled Superpower skill under `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`. The skill is documentation/workflow only: advisory guidance, creation and review workflows, runtime and right-panel checklists, and structured outputs. Verification uses existing Superpower plugin loading/search behavior; no runtime, Flutter, or plugin loader code changes are needed.
+**Architecture:** Create one new bundled AutoByTaste skill under `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`. The skill is documentation/workflow only: advisory guidance, creation and review workflows, runtime and right-panel checklists, and structured outputs. Verification uses existing AutoByTaste plugin loading/search behavior; no runtime, Flutter, or plugin loader code changes are needed.
 
-**Tech Stack:** Markdown, Superpower bundled skill assets, existing `superpower` tool/load/search behavior, git.
+**Tech Stack:** Markdown, AutoByTaste bundled skill assets, existing `AutoByTaste` tool/load/search behavior, git.
 
 ---
 
 ## File Structure
 
-- Create: `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`
+- Create: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`
   - Defines the new agent-usable skill frontmatter, usage guidance, context exploration, runtime contract, right-panel UI/UX contract, creation workflow, review workflow, output formats, and advisory severity.
 - No production Go, Python, Dart, Flutter, runtime loader, plugin manifest, or test files are modified in this first implementation.
 
@@ -21,21 +21,21 @@
 ### Task 1: Add the bundled TasteCode plugin design skill
 
 **Files:**
-- Create: `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`
+- Create: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`
 
 - [ ] **Step 1: Create the skill directory**
 
 Run:
 
 ```bash
-mkdir -p /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-design
+mkdir -p /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design
 ```
 
 Expected: command exits successfully with no output.
 
 - [ ] **Step 2: Write the new `SKILL.md`**
 
-Create `/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md` with exactly this content:
+Create `/Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md` with exactly this content:
 
 ```markdown
 ---
@@ -255,7 +255,7 @@ Expected: file exists with valid YAML frontmatter and Markdown content.
 Run:
 
 ```bash
-sed -n '1,260p' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md
+sed -n '1,260p' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md
 ```
 
 Expected: output starts with:
@@ -286,28 +286,28 @@ Expected: output includes these headings:
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md
 git -C /Users/dev/autobytaste/taste-code commit -m "feat: add tastecode plugin design skill"
 ```
 
-Expected: commit succeeds and includes only `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`.
+Expected: commit succeeds and includes only `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`.
 
 ---
 
-### Task 2: Verify the skill is discoverable by the Superpower plugin
+### Task 2: Verify the skill is discoverable by the AutoByTaste plugin
 
 **Files:**
-- Read: `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`
+- Read: `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`
 
-- [ ] **Step 1: Load the skill through the Superpower tool**
+- [ ] **Step 1: Load the skill through the AutoByTaste tool**
 
-Run this in the TasteCode session using the available Superpower tool:
+Run this in the TasteCode session using the available AutoByTaste tool:
 
 ```text
-/superpower load tastecode-plugin-design
+/AutoByTaste load tastecode-plugin-design
 ```
 
-If using direct tool access instead of a slash command, call the Superpower tool with:
+If using direct tool access instead of a slash command, call the AutoByTaste tool with:
 
 ```json
 {
@@ -316,17 +316,17 @@ If using direct tool access instead of a slash command, call the Superpower tool
 }
 ```
 
-Expected: the tool returns `ok: true`, `name: tastecode-plugin-design`, and the skill content from `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`.
+Expected: the tool returns `ok: true`, `name: tastecode-plugin-design`, and the skill content from `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`.
 
-- [ ] **Step 2: Search for the skill through the Superpower tool**
+- [ ] **Step 2: Search for the skill through the AutoByTaste tool**
 
-Run this in the TasteCode session using the available Superpower tool:
+Run this in the TasteCode session using the available AutoByTaste tool:
 
 ```text
-/superpower search "plugin design"
+/AutoByTaste search "plugin design"
 ```
 
-If using direct tool access instead of a slash command, call the Superpower tool with:
+If using direct tool access instead of a slash command, call the AutoByTaste tool with:
 
 ```json
 {
@@ -343,7 +343,7 @@ Expected: search results include `tastecode-plugin-design`.
 Run:
 
 ```bash
-grep -nE 'UNFINISHED_MARKER_A|UNFINISHED_MARKER_B|UNFINISHED_MARKER_C' /Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md || true
+grep -nE 'UNFINISHED_MARKER_A|UNFINISHED_MARKER_B|UNFINISHED_MARKER_C' /Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md || true
 ```
 
 Expected: no output. Lines inside output templates may include literal `...`; those are acceptable because they instruct agents to replace placeholders in their own reports.
@@ -364,14 +364,14 @@ Expected: no uncommitted changes from this plan remain. Pre-existing unrelated w
 
 Spec coverage:
 
-- Agent-usable `SKILL.md`: Task 1 creates `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`.
+- Agent-usable `SKILL.md`: Task 1 creates `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`.
 - Creation and review support: Task 1 includes separate creation and review workflows plus output formats.
 - Runtime safety contract: Task 1 includes `Runtime Contract For All Plugins`.
 - `tastecode_ui` right-panel UX consistency: Task 1 includes `Right-Panel UI/UX Contract`.
 - Advisory-only behavior: Task 1 includes advisory severity and future enforcement sections; no code/test/runtime gates are modified.
 - Clear compliance output: Task 1 includes concrete creation and review output formats.
 - No code/runtime/UI/test changes: File structure and tasks only create the skill Markdown file.
-- Discoverability: Task 2 verifies load/search through the Superpower tool.
+- Discoverability: Task 2 verifies load/search through the AutoByTaste tool.
 
 Placeholder scan:
 
@@ -381,5 +381,5 @@ Placeholder scan:
 Type/path consistency:
 
 - Skill name is consistently `tastecode-plugin-design`.
-- Skill file path is consistently `go/plugins/superpower/assets/skills/tastecode-plugin-design/SKILL.md`.
+- Skill file path is consistently `go/plugins/AutoByTaste/assets/skills/tastecode-plugin-design/SKILL.md`.
 - Commit message is consistently `feat: add tastecode plugin design skill`.

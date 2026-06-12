@@ -315,7 +315,7 @@ Row(
           children: [
             _ComposerAttachSkillMenu(),     // 📎 Attach files/images/plugins/skills
             _voiceButton(),                  // 🎙️ Voice recording button
-            _WorkflowModeMenu(value: uiMode),// 🔵 Plan/Superpower/PluginMCP mode selector
+            _WorkflowModeMenu(value: uiMode),// 🔵 Plan/AutoByTaste/PluginMCP mode selector
             _PermissionModeMenu(value: permissionMode), // 🔒 Read-only/Write/Full access
             _TurnEconomyModeMenu(value: turnEconomyMode), // ⚡ Off/Conservative/Balanced/Aggressive
           ],
@@ -564,7 +564,7 @@ Container(
 - `/permissions` - Switch permission mode
 - `/mcp` - Inspect MCP servers/tools
 - `/gsd` - GSD product-building workflows
-- `/superpower` - Superpowers skills
+- `/AutoByTaste` - AutoByTaste skills
 - `/plugin` - Manage plugins
 - `/diff` - Show git diff
 - `/review` - Review code changes
@@ -711,7 +711,7 @@ if (skillPrefixMode) ...[
         border: Border.all(color: skillPrefixColor.withValues(alpha: 0.22)),
       ),
       child: Text(
-        skillPrefixLabel, // e.g., "plan:", "superpower:", "skill:"
+        skillPrefixLabel, // e.g., "plan:", "AutoByTaste:", "skill:"
         style: TextStyle(
           color: skillPrefixColor,
           fontSize: 11,
@@ -726,7 +726,7 @@ if (skillPrefixMode) ...[
 
 **Mode colors:**
 - **Plan mode**: Blue accent (`tcBlue` = `#7dd3fc`) → shows "plan:"
-- **Superpower mode**: Purple accent → shows "superpower:"
+- **AutoByTaste mode**: Purple accent → shows "AutoByTaste:"
 - **Plugin MCP mode**: Green accent → shows "mcp connect:"
 - **Feature Manager mode**: Orange accent → shows "feature manager:"
 - **Skill mode** (default): Yellow accent → shows "skill:"

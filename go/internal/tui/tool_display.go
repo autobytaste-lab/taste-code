@@ -46,8 +46,8 @@ func FormatLiveToolAction(block BubbleREPLToolBlock) ToolDisplaySummary {
 		return ToolDisplaySummary{Action: compactLiveToolAction("Running " + command), Known: true}
 	case "todo_write", "todowrite", "todo":
 		return ToolDisplaySummary{Action: "Updating task list", Known: true}
-	case "superpower":
-		return formatNamedActionTool("Running Superpower", input)
+	case "AutoByTaste":
+		return formatNamedActionTool("Running AutoByTaste", input)
 	case "gsd":
 		return formatNamedActionTool("Running GSD", input)
 	case "team_create":

@@ -182,9 +182,9 @@ func TestServiceCopyReadOnlySkillToProject(t *testing.T) {
 	}
 }
 
-// TestServiceListIncludesBundledSuperpowersWhenAssetsPresent verifies the behavior covered by
-// service list includes bundled superpowers when assets present.
-func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
+// TestServiceListIncludesBundledAutoByTasteWhenAssetsPresent verifies the behavior covered by
+// service list includes bundled AutoByTaste when assets present.
+func TestServiceListIncludesBundledAutoByTasteWhenAssetsPresent(t *testing.T) {
 	root := t.TempDir()
 	assets := filepath.Join(root, "assets", "skills", "writing-plans")
 	if err := os.MkdirAll(assets, 0o755); err != nil {
@@ -201,7 +201,7 @@ func TestServiceListIncludesBundledSuperpowersWhenAssetsPresent(t *testing.T) {
 	}
 	for _, entry := range entries {
 		if entry.Name == "writing-plans" {
-			if entry.ID != "bundled:superpower:writing-plans" || entry.Source != "bundled" || !entry.ReadOnly || entry.Editable {
+			if entry.ID != "bundled:AutoByTaste:writing-plans" || entry.Source != "bundled" || !entry.ReadOnly || entry.Editable {
 				t.Fatalf("bundled entry = %#v", entry)
 			}
 			detail, err := svc.Get(entry.ID)
@@ -278,7 +278,7 @@ func TestServiceListIncludesCheckoutBundledSkillsFromAnyWorkspace(t *testing.T) 
 		"bundled:officeskills:spreadsheets",
 		"bundled:officeskills:presentations",
 		"bundled:officeskills:gmail",
-		"bundled:superpower:writing-plans",
+		"bundled:AutoByTaste:writing-plans",
 	} {
 		entry, ok := found[id]
 		if !ok {

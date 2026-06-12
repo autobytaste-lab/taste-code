@@ -2,7 +2,7 @@
 
 ## Problem
 
-TasteCode UI conversations can stop after automatic context compaction without showing a clear reason. The observed symptom is that the chat returns to `ready` after a normal-looking assistant message, but the current task has not actually continued. This affects all TasteCode UI conversations, including normal chat, Superpower mode, and long tool-using tasks.
+TasteCode UI conversations can stop after automatic context compaction without showing a clear reason. The observed symptom is that the chat returns to `ready` after a normal-looking assistant message, but the current task has not actually continued. This affects all TasteCode UI conversations, including normal chat, AutoByTaste mode, and long tool-using tasks.
 
 The root behavior to fix is not the UI status transition by itself. The runtime is treating a weak post-compaction assistant response as a completed turn. From the user's perspective, this silently stops the current session.
 

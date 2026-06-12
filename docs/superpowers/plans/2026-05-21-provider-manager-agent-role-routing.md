@@ -1,6 +1,6 @@
 # Provider Manager Agent Role Routing Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a dedicated Agent Roles section to Provider Manager that edits ordered model-entry fallbacks in `agentModelRouting.responsibilities` and automatically maintains `agentModelRouting.enabled`.
 

@@ -1,6 +1,6 @@
 # TasteCode UI Long-Task Performance Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Improve `tastecode_ui` responsiveness for long-running streaming tasks, concurrent sessions, and large chat histories without changing visible UX.
 
@@ -1110,7 +1110,7 @@ git -C /Users/dev/autobytaste/taste-code commit -m "test: cover long assistant r
 ## Task 9: Run full Flutter verification and document manual profiling
 
 **Files:**
-- Create: `docs/superpowers/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md`
+- Create: `docs/AutoByTaste/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md`
 
 - [ ] **Step 1: Run focused Flutter test suite**
 
@@ -1125,7 +1125,7 @@ Expected: PASS.
 
 - [ ] **Step 2: Create manual profiling checklist**
 
-Create `docs/superpowers/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md` with:
+Create `docs/AutoByTaste/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md` with:
 
 ```markdown
 # TasteCode UI Long-Task Performance Manual Profiling
@@ -1193,7 +1193,7 @@ Expected: PASS or only pre-existing warnings unrelated to files changed in this 
 Run:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add docs/superpowers/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md
+git -C /Users/dev/autobytaste/taste-code add docs/AutoByTaste/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md
 git -C /Users/dev/autobytaste/taste-code commit -m "docs: add tastecode ui performance profiling checklist"
 ```
 
@@ -1228,7 +1228,7 @@ Expected: PASS.
 Run:
 
 ```bash
-rg -n "TBD|TODO|FIXME|PLACEHOLDER|implement later" /Users/dev/autobytaste/taste-code/docs/superpowers/plans/2026-05-15-tastecode-ui-long-task-performance.md /Users/dev/autobytaste/taste-code/docs/superpowers/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md
+rg -n "TBD|TODO|FIXME|PLACEHOLDER|implement later" /Users/dev/autobytaste/taste-code/docs/AutoByTaste/plans/2026-05-15-tastecode-ui-long-task-performance.md /Users/dev/autobytaste/taste-code/docs/AutoByTaste/manual-tests/2026-05-15-tastecode-ui-long-task-performance.md
 ```
 
 Expected: no output.
@@ -1238,7 +1238,7 @@ Expected: no output.
 If Step 1 or Step 2 required fixes, commit them:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui /Users/dev/autobytaste/taste-code/docs/superpowers
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui /Users/dev/autobytaste/taste-code/docs/AutoByTaste
 git -C /Users/dev/autobytaste/taste-code commit -m "fix: polish tastecode ui performance instrumentation"
 ```
 

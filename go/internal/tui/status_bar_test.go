@@ -50,14 +50,14 @@ func TestFullLineWithBranchAndBudget(t *testing.T) {
 	}
 }
 
-// TestFormatPlainShowsSuperpowerStatus verifies the behavior covered by format plain shows
-// superpower status.
-func TestFormatPlainShowsSuperpowerStatus(t *testing.T) {
+// TestFormatPlainShowsAutoByTastetatus verifies the behavior covered by format plain shows
+// AutoByTaste status.
+func TestFormatPlainShowsAutoByTastetatus(t *testing.T) {
 	bar := DefaultStatusBar()
-	bar.Superpower = "brainstorming · gate active"
+	bar.AutoByTaste = "brainstorming · gate active"
 	line := bar.FormatPlain(200)
-	if !strings.Contains(line, "Superpower:brainstorming · gate active") {
-		t.Fatalf("expected superpower status in status line, got: %s", line)
+	if !strings.Contains(line, "AutoByTaste:brainstorming · gate active") {
+		t.Fatalf("expected AutoByTaste status in status line, got: %s", line)
 	}
 }
 

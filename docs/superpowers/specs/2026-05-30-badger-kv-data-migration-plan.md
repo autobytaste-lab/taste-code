@@ -2,7 +2,7 @@
 
 Date: 2026-05-30
 Status: Draft implementation plan
-Related design: `docs/superpowers/specs/2026-05-30-badger-user-global-kvstore-design.md`
+Related design: `docs/AutoByTaste/specs/2026-05-30-badger-user-global-kvstore-design.md`
 
 ## Summary
 

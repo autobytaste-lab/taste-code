@@ -541,16 +541,16 @@ func TestServeDoesNotStartTunnelWhenAddressIsInUse(t *testing.T) {
 	}
 }
 
-// TestSessionIncludesSuperpowerStatus verifies the behavior covered by session includes
-// superpower status.
-func TestSessionIncludesSuperpowerStatus(t *testing.T) {
-	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
+// TestSessionIncludesAutoByTastetatus verifies the behavior covered by session includes
+// AutoByTaste status.
+func TestSessionIncludesAutoByTastetatus(t *testing.T) {
+	state := runtimepkg.NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(runtimepkg.MilestoneContextExplored)
 	handler := NewHandler(Config{
 		Submit:    noopSubmit,
-		SessionID: "session-superpower",
+		SessionID: "session-AutoByTaste",
 		CWD:       t.TempDir(),
-		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+		AutoByTastetatus: func() runtimepkg.AutoByTastePublicStatus {
 			return state.PublicStatus()
 		},
 	})
@@ -566,11 +566,11 @@ func TestSessionIncludesSuperpowerStatus(t *testing.T) {
 	if err := json.NewDecoder(strings.NewReader(raw)).Decode(&body); err != nil {
 		t.Fatalf("decode session: %v", err)
 	}
-	if !body.Superpower.Active || body.Superpower.Skill != "brainstorming" || body.Superpower.NextRequired == "" {
-		t.Fatalf("unexpected superpower status: %+v", body.Superpower)
+	if !body.AutoByTaste.Active || body.AutoByTaste.Skill != "brainstorming" || body.AutoByTaste.NextRequired == "" {
+		t.Fatalf("unexpected AutoByTaste status: %+v", body.AutoByTaste)
 	}
-	if !strings.Contains(raw, `"superpower"`) {
-		t.Fatalf("response missing superpower key: %s", raw)
+	if !strings.Contains(raw, `"AutoByTaste"`) {
+		t.Fatalf("response missing AutoByTaste key: %s", raw)
 	}
 }
 
@@ -5468,15 +5468,15 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	}
 	runTestGit(t, repo, "add", "README.md")
 	runTestGit(t, repo, "commit", "-m", "feature")
-	specPath := filepath.Join(repo, "docs", "superpowers", "specs", "demo-design.md")
+	specPath := filepath.Join(repo, "docs", "AutoByTaste", "specs", "demo-design.md")
 	if err := os.MkdirAll(filepath.Dir(specPath), 0o755); err != nil {
 		t.Fatalf("mkdir spec dir: %v", err)
 	}
 	if err := os.WriteFile(specPath, []byte("spec\n"), 0o644); err != nil {
 		t.Fatalf("write spec: %v", err)
 	}
-	runTestGit(t, repo, "add", "docs/superpowers/specs/demo-design.md")
-	runTestGit(t, repo, "commit", "-m", "superpower spec")
+	runTestGit(t, repo, "add", "docs/AutoByTaste/specs/demo-design.md")
+	runTestGit(t, repo, "commit", "-m", "AutoByTaste spec")
 
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: repo})
 	req := httptest.NewRequest(http.MethodGet, "/api/diff", nil)
@@ -5492,7 +5492,7 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	if !resp.HasChanges {
 		t.Fatalf("HasChanges = false, body = %s", rec.Body.String())
 	}
-	if !strings.Contains(resp.Diff, "docs/superpowers/specs/demo-design.md") {
+	if !strings.Contains(resp.Diff, "docs/AutoByTaste/specs/demo-design.md") {
 		t.Fatalf("diff should include committed spec change, got:\n%s", resp.Diff)
 	}
 }
@@ -6835,13 +6835,13 @@ func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *test
 	}
 }
 
-// TestTurnEndpointStreamsSuperpowerStateChanged verifies the behavior covered by turn endpoint
-// streams superpower state changed.
-func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
-	state := runtimepkg.NewBundledBrainstormingSuperpowerState()
+// TestTurnEndpointStreamsAutoByTastetateChanged verifies the behavior covered by turn endpoint
+// streams AutoByTaste state changed.
+func TestTurnEndpointStreamsAutoByTastetateChanged(t *testing.T) {
+	state := runtimepkg.NewBundledBrainstormingAutoByTastetate()
 	handler := NewHandler(Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
-			emit(tui.BubbleREPLStreamEvent{Superpower: &state})
+			emit(tui.BubbleREPLStreamEvent{AutoByTaste: &state})
 			return tui.BubbleREPLSubmitResult{}, nil
 		},
 	})
@@ -6861,15 +6861,15 @@ func TestTurnEndpointStreamsSuperpowerStateChanged(t *testing.T) {
 	}
 	found := false
 	for _, event := range events {
-		if event.Type == "superpower_state_changed" {
+		if event.Type == "AutoByTaste_state_changed" {
 			found = true
-			if event.Superpower == nil || !event.Superpower.Active || event.Superpower.Skill != "brainstorming" {
-				t.Fatalf("unexpected superpower stream event: %+v", event.Superpower)
+			if event.AutoByTaste == nil || !event.AutoByTaste.Active || event.AutoByTaste.Skill != "brainstorming" {
+				t.Fatalf("unexpected AutoByTaste stream event: %+v", event.AutoByTaste)
 			}
 		}
 	}
 	if !found {
-		t.Fatalf("missing superpower_state_changed event: %#v", events)
+		t.Fatalf("missing AutoByTaste_state_changed event: %#v", events)
 	}
 }
 
@@ -7375,21 +7375,21 @@ func TestEmitPushEventSendsAfterDeviceRegistration(t *testing.T) {
 	}
 }
 
-// TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState verifies the behavior covered
-// by gateway project superpower start transformer uses runtime state.
-func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) {
-	var saved runtimepkg.SuperpowerState
+// TestGatewayProjectAutoByTastetartTransformerUsesRuntimeState verifies the behavior covered
+// by gateway project AutoByTaste start transformer uses runtime state.
+func TestGatewayProjectAutoByTastetartTransformerUsesRuntimeState(t *testing.T) {
+	var saved runtimepkg.AutoByTastetate
 	handler := NewHandler(Config{
 		Submit: noopSubmit,
-		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+		AutoByTastetatus: func() runtimepkg.AutoByTastePublicStatus {
 			return saved.PublicStatus()
 		},
-		SetSuperpower: func(state runtimepkg.SuperpowerState) {
+		SetAutoByTaste: func(state runtimepkg.AutoByTastetate) {
 			saved = state
 		},
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj%201/superpower/start", strings.NewReader(`{"skill":"brainstorming","mode":"transformer","args":"build pairing recovery"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj%201/AutoByTaste/start", strings.NewReader(`{"skill":"brainstorming","mode":"transformer","args":"build pairing recovery"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -7402,26 +7402,26 @@ func TestGatewayProjectSuperpowerStartTransformerUsesRuntimeState(t *testing.T) 
 	if body["project_id"] != "proj 1" || body["mode"] != "transformer" || body["requirement"] != "build pairing recovery" {
 		t.Fatalf("unexpected transformer response: %#v", body)
 	}
-	if saved.Mode != runtimepkg.SuperpowerModeTransformer || saved.Requirement != "build pairing recovery" || !saved.AutoClearSpecGate {
+	if saved.Mode != runtimepkg.AutoByTasteModeTransformer || saved.Requirement != "build pairing recovery" || !saved.AutoClearSpecGate {
 		t.Fatalf("unexpected saved state: %+v", saved)
 	}
 }
 
-// TestGatewayProjectSuperpowerStartIsScopedByChatID verifies the behavior covered by gateway
-// project superpower start is scoped by chat id.
-func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
-	states := map[string]runtimepkg.SuperpowerState{}
+// TestGatewayProjectAutoByTastetartIsScopedByChatID verifies the behavior covered by gateway
+// project AutoByTaste start is scoped by chat id.
+func TestGatewayProjectAutoByTastetartIsScopedByChatID(t *testing.T) {
+	states := map[string]runtimepkg.AutoByTastetate{}
 	handler := NewHandler(Config{
 		Submit: noopSubmit,
-		SuperpowerStatusForChat: func(chatID string, workspaceRoot string) runtimepkg.SuperpowerPublicStatus {
+		AutoByTastetatusForChat: func(chatID string, workspaceRoot string) runtimepkg.AutoByTastePublicStatus {
 			return states[chatID].PublicStatus()
 		},
-		SetSuperpowerForChat: func(chatID string, workspaceRoot string, state runtimepkg.SuperpowerState) {
+		SetAutoByTasteForChat: func(chatID string, workspaceRoot string, state runtimepkg.AutoByTastetate) {
 			states[chatID] = state
 		},
 	})
 
-	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/superpower/start", strings.NewReader(`{"skill":"brainstorming","args":"chat a requirement","chatId":"chat-a"}`))
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/AutoByTaste/start", strings.NewReader(`{"skill":"brainstorming","args":"chat a requirement","chatId":"chat-a"}`))
 	startRec := httptest.NewRecorder()
 	handler.ServeHTTP(startRec, startReq)
 	if startRec.Code != http.StatusCreated {
@@ -7434,7 +7434,7 @@ func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
 		t.Fatalf("chat-b should not be mutated: %+v", states["chat-b"])
 	}
 
-	chatAReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/proj/superpower?chatId=chat-a", nil)
+	chatAReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/proj/AutoByTaste?chatId=chat-a", nil)
 	chatARec := httptest.NewRecorder()
 	handler.ServeHTTP(chatARec, chatAReq)
 	if chatARec.Code != http.StatusOK {
@@ -7448,7 +7448,7 @@ func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
 		t.Fatalf("unexpected chat-a response: %#v", chatABody)
 	}
 
-	chatBReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/proj/superpower?chatId=chat-b", nil)
+	chatBReq := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/proj/AutoByTaste?chatId=chat-b", nil)
 	chatBRec := httptest.NewRecorder()
 	handler.ServeHTTP(chatBRec, chatBReq)
 	if chatBRec.Code != http.StatusOK {
@@ -7458,21 +7458,21 @@ func TestGatewayProjectSuperpowerStartIsScopedByChatID(t *testing.T) {
 	if err := json.NewDecoder(chatBRec.Body).Decode(&chatBBody); err != nil {
 		t.Fatalf("decode chat-b response: %v", err)
 	}
-	if chatBBody["status"] != string(runtimepkg.SuperpowerStatusInactive) || chatBBody["skill"] == "brainstorming" {
-		t.Fatalf("new chat should have inactive default superpower state, got %#v", chatBBody)
+	if chatBBody["status"] != string(runtimepkg.AutoByTastetatusInactive) || chatBBody["skill"] == "brainstorming" {
+		t.Fatalf("new chat should have inactive default AutoByTaste state, got %#v", chatBBody)
 	}
 }
 
-// TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart verifies the behavior covered by
-// gateway project superpower events stay open and publish start.
-func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
-	var saved runtimepkg.SuperpowerState
+// TestGatewayProjectAutoByTasteEventsStayOpenAndPublishStart verifies the behavior covered by
+// gateway project AutoByTaste events stay open and publish start.
+func TestGatewayProjectAutoByTasteEventsStayOpenAndPublishStart(t *testing.T) {
+	var saved runtimepkg.AutoByTastetate
 	handler := NewHandler(Config{
 		Submit: noopSubmit,
-		SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+		AutoByTastetatus: func() runtimepkg.AutoByTastePublicStatus {
 			return saved.PublicStatus()
 		},
-		SetSuperpower: func(state runtimepkg.SuperpowerState) {
+		SetAutoByTaste: func(state runtimepkg.AutoByTastetate) {
 			saved = state
 		},
 	})
@@ -7481,13 +7481,13 @@ func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/gateway/projects/proj-1/superpower/events", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/gateway/projects/proj-1/AutoByTaste/events", nil)
 	if err != nil {
 		t.Fatalf("create request: %v", err)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("subscribe superpower events: %v", err)
+		t.Fatalf("subscribe AutoByTaste events: %v", err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -7530,9 +7530,9 @@ func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 	case <-time.After(80 * time.Millisecond):
 	}
 
-	startResp, err := http.Post(server.URL+"/api/gateway/projects/proj-1/superpower/start", "application/json", strings.NewReader(`{"skill":"brainstorming","args":"make sign-in easier"}`))
+	startResp, err := http.Post(server.URL+"/api/gateway/projects/proj-1/AutoByTaste/start", "application/json", strings.NewReader(`{"skill":"brainstorming","args":"make sign-in easier"}`))
 	if err != nil {
-		t.Fatalf("start superpower: %v", err)
+		t.Fatalf("start AutoByTaste: %v", err)
 	}
 	defer startResp.Body.Close()
 	if startResp.StatusCode != http.StatusCreated {
@@ -7542,7 +7542,7 @@ func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 
 	select {
 	case frame := <-frames:
-		if frame.event != "superpower_state_changed" || frame.data["project_id"] != "proj-1" {
+		if frame.event != "AutoByTaste_state_changed" || frame.data["project_id"] != "proj-1" {
 			t.Fatalf("unexpected state frame: %#v", frame)
 		}
 		state, ok := frame.data["state"].(map[string]any)
@@ -7558,11 +7558,11 @@ func TestGatewayProjectSuperpowerEventsStayOpenAndPublishStart(t *testing.T) {
 	cancel()
 }
 
-// TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState verifies the behavior covered
-// by gateway project superpower start requires writable runtime state.
-func TestGatewayProjectSuperpowerStartRequiresWritableRuntimeState(t *testing.T) {
+// TestGatewayProjectAutoByTastetartRequiresWritableRuntimeState verifies the behavior covered
+// by gateway project AutoByTaste start requires writable runtime state.
+func TestGatewayProjectAutoByTastetartRequiresWritableRuntimeState(t *testing.T) {
 	handler := NewHandler(Config{Submit: noopSubmit})
-	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/superpower/start", strings.NewReader(`{"skill":"brainstorming"}`))
+	req := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/proj/AutoByTaste/start", strings.NewReader(`{"skill":"brainstorming"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {

@@ -13,7 +13,7 @@ type Repository interface {
 	WorkerRepository
 	SessionRepository
 	AuditRepository
-	SuperpowerRepository
+	AutoByTasteRepository
 	RuntimeAuthRepository
 }
 
@@ -52,9 +52,9 @@ type AuditRepository interface {
 	DeleteAuditEventsBefore(context.Context, string) (int64, error)
 }
 
-type SuperpowerRepository interface {
-	SaveSuperpowerState(context.Context, SuperpowerProjectState) error
-	GetSuperpowerState(context.Context, ProjectID) (SuperpowerProjectState, bool, error)
+type AutoByTasteRepository interface {
+	SaveAutoByTastetate(context.Context, AutoByTasteProjectState) error
+	GetAutoByTastetate(context.Context, ProjectID) (AutoByTasteProjectState, bool, error)
 }
 
 type RuntimeAuthRepository interface {
@@ -79,7 +79,7 @@ type MemoryRepository struct {
 	workers             map[WorkerID]WorkerRecord
 	sessions            map[SessionID]GatewaySession
 	audit               []AuditEvent
-	superpower          map[ProjectID]SuperpowerProjectState
+	AutoByTaste          map[ProjectID]AutoByTasteProjectState
 	runtimeUsers        map[RuntimeUserID]RuntimeUser
 	runtimeIdentities   map[RuntimeIdentityID]RuntimeIdentity
 	runtimeAuthSessions map[RuntimeAuthSessionID]RuntimeAuthSession
@@ -93,7 +93,7 @@ func NewMemoryRepository() *MemoryRepository {
 		workers:             map[WorkerID]WorkerRecord{},
 		sessions:            map[SessionID]GatewaySession{},
 		audit:               []AuditEvent{},
-		superpower:          map[ProjectID]SuperpowerProjectState{},
+		AutoByTaste:          map[ProjectID]AutoByTasteProjectState{},
 		runtimeUsers:        map[RuntimeUserID]RuntimeUser{},
 		runtimeIdentities:   map[RuntimeIdentityID]RuntimeIdentity{},
 		runtimeAuthSessions: map[RuntimeAuthSessionID]RuntimeAuthSession{},
@@ -274,8 +274,8 @@ func (r *MemoryRepository) DeleteAuditEventsBefore(_ context.Context, cutoff str
 	return deleted, nil
 }
 
-// cloneSuperpowerState implements the clone superpower state operation.
-func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
+// cloneAutoByTastetate implements the clone AutoByTaste state operation.
+func cloneAutoByTastetate(state AutoByTasteProjectState) AutoByTasteProjectState {
 	clone := state
 	if state.Milestones != nil {
 		clone.Milestones = make(map[string]bool, len(state.Milestones))
@@ -286,7 +286,7 @@ func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
 		clone.Milestones = map[string]bool{}
 	}
 	if state.AvailableActions != nil {
-		clone.AvailableActions = append([]SuperpowerAction(nil), state.AvailableActions...)
+		clone.AvailableActions = append([]AutoByTasteAction(nil), state.AvailableActions...)
 	}
 	if state.SelectedSkills != nil {
 		clone.SelectedSkills = append([]string(nil), state.SelectedSkills...)
@@ -301,24 +301,24 @@ func cloneSuperpowerState(state SuperpowerProjectState) SuperpowerProjectState {
 	return clone
 }
 
-// MemoryRepository.SaveSuperpowerState persists data for superpower state for the
+// MemoryRepository.SaveAutoByTastetate persists data for AutoByTaste state for the
 // MemoryRepository receiver.
-func (r *MemoryRepository) SaveSuperpowerState(_ context.Context, state SuperpowerProjectState) error {
+func (r *MemoryRepository) SaveAutoByTastetate(_ context.Context, state AutoByTasteProjectState) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.superpower[state.ProjectID] = cloneSuperpowerState(state)
+	r.AutoByTaste[state.ProjectID] = cloneAutoByTastetate(state)
 	return nil
 }
 
-// MemoryRepository.GetSuperpowerState returns superpower state for the MemoryRepository receiver.
-func (r *MemoryRepository) GetSuperpowerState(_ context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
+// MemoryRepository.GetAutoByTastetate returns AutoByTaste state for the MemoryRepository receiver.
+func (r *MemoryRepository) GetAutoByTastetate(_ context.Context, projectID ProjectID) (AutoByTasteProjectState, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state, ok := r.superpower[projectID]
+	state, ok := r.AutoByTaste[projectID]
 	if !ok {
-		return SuperpowerProjectState{}, false, nil
+		return AutoByTasteProjectState{}, false, nil
 	}
-	return cloneSuperpowerState(state), true, nil
+	return cloneAutoByTastetate(state), true, nil
 }
 
 // cloneRuntimeIdentity implements the clone runtime identity operation.

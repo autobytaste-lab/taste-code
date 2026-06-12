@@ -123,12 +123,12 @@ func buildDoctorLivePrompt(command string, output string) string {
 	return b.String()
 }
 
-// shouldRunSuperpowerLive implements the should run superpower live operation.
-func shouldRunSuperpowerLive(input string, output string) bool {
-	if !isSuperpowerSlashCommand(input) {
+// shouldRunAutoByTasteLive implements the should run AutoByTaste live operation.
+func shouldRunAutoByTasteLive(input string, output string) bool {
+	if !isAutoByTastelashCommand(input) {
 		return false
 	}
-	prompt := extractSuperpowerPrompt(output)
+	prompt := extractAutoByTastePrompt(output)
 	if strings.TrimSpace(prompt) == "" {
 		return false
 	}
@@ -145,9 +145,9 @@ func shouldRunSuperpowerLive(input string, output string) bool {
 	}
 }
 
-// extractSuperpowerPrompt implements the extract superpower prompt operation.
-func extractSuperpowerPrompt(output string) string {
-	if prompt := extractSuperpowerPromptFromJSON(output); prompt != "" {
+// extractAutoByTastePrompt implements the extract AutoByTaste prompt operation.
+func extractAutoByTastePrompt(output string) string {
+	if prompt := extractAutoByTastePromptFromJSON(output); prompt != "" {
 		return prompt
 	}
 	for offset := 0; offset < len(output); {
@@ -156,7 +156,7 @@ func extractSuperpowerPrompt(output string) string {
 			break
 		}
 		offset += index
-		if prompt := extractSuperpowerPromptFromJSON(output[offset:]); prompt != "" {
+		if prompt := extractAutoByTastePromptFromJSON(output[offset:]); prompt != "" {
 			return prompt
 		}
 		offset++
@@ -164,8 +164,8 @@ func extractSuperpowerPrompt(output string) string {
 	return ""
 }
 
-// extractSuperpowerPromptFromJSON implements the extract superpower prompt from json operation.
-func extractSuperpowerPromptFromJSON(output string) string {
+// extractAutoByTastePromptFromJSON implements the extract AutoByTaste prompt from json operation.
+func extractAutoByTastePromptFromJSON(output string) string {
 	var decoded struct {
 		OK    bool `json:"ok"`
 		Skill *struct {
@@ -182,18 +182,18 @@ func extractSuperpowerPromptFromJSON(output string) string {
 	return strings.TrimSpace(decoded.Skill.Prompt)
 }
 
-// buildSuperpowerLivePrompt implements the build superpower live prompt operation.
-func buildSuperpowerLivePrompt(command string, output string) string {
-	prompt := extractSuperpowerPrompt(output)
+// buildAutoByTasteLivePrompt implements the build AutoByTaste live prompt operation.
+func buildAutoByTasteLivePrompt(command string, output string) string {
+	prompt := extractAutoByTastePrompt(output)
 	if prompt == "" {
 		prompt = strings.TrimSpace(output)
 	}
 	var b strings.Builder
-	b.WriteString("Start live Superpower mode now.\n\n")
+	b.WriteString("Start live AutoByTaste mode now.\n\n")
 	b.WriteString("The user ran: ")
 	b.WriteString(strings.TrimSpace(command))
 	b.WriteString("\n\n")
-	b.WriteString("Use the bundled Superpowers skill content below as the active workflow guidance. User instructions, repository instructions, and local TasteCode safety rules remain higher priority when they conflict.\n\n")
+	b.WriteString("Use the bundled AutoByTaste skill content below as the active workflow guidance. User instructions, repository instructions, and local TasteCode safety rules remain higher priority when they conflict.\n\n")
 	b.WriteString(prompt)
 	b.WriteString("\n\nTasteCode adaptation:\n")
 	b.WriteString("- Treat this as a real skill invocation, not a static summary. Apply the skill to the user's task now.\n")

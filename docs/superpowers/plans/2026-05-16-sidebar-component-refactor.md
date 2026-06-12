@@ -1,6 +1,6 @@
 # Sidebar Component Refactor Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Split `clients/flutter/tastecode_ui/lib/src/components/sidebar.dart` into smaller focused component part files while preserving existing UI behavior exactly.
 
@@ -65,7 +65,7 @@ Validation files/commands:
 **Files:**
 - Read: `clients/flutter/tastecode_ui/lib/src/components/sidebar.dart`
 - Read: `clients/flutter/tastecode_ui/lib/src/tastecode_ui.dart`
-- Read: `docs/superpowers/specs/2026-05-16-sidebar-component-refactor-design.md`
+- Read: `docs/AutoByTaste/specs/2026-05-16-sidebar-component-refactor-design.md`
 
 - [ ] **Step 1: Confirm the working tree before touching code**
 

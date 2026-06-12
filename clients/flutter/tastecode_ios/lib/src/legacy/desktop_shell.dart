@@ -446,11 +446,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   List<ChatAttachment> _pendingAttachments = const [];
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
-  ProjectSuperpowerState _projectSuperpower =
-      const ProjectSuperpowerState.inactive();
-  StreamSubscription<ProjectSuperpowerStreamEvent>? _superpowerSubscription;
-  bool _superpowerConnected = false;
-  bool _superpowerBusy = false;
+  ProjectAutoByTastetate _projectAutoByTaste =
+      const ProjectAutoByTastetate.inactive();
+  StreamSubscription<ProjectAutoByTastetreamEvent>? _AutoByTasteubscription;
+  bool _AutoByTasteConnected = false;
+  bool _AutoByTasteBusy = false;
   List<RuntimeLogSource> _developerLogSources = const [];
   RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
@@ -497,7 +497,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   bool _reviewTabOpen = true;
   bool _settingsTabOpen = false;
   bool _gsdTabOpen = false;
-  bool _superpowerTabOpen = false;
+  bool _AutoByTasteTabOpen = false;
   final _openPluginTabIds = <String>{};
   final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
@@ -803,7 +803,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _streamTextFlushTimer?.cancel();
     _autoDiffRefreshTimer?.cancel();
     _serverStatusTimer?.cancel();
-    _superpowerSubscription?.cancel();
+    _AutoByTasteubscription?.cancel();
     for (final subscription in _workforceSubscriptions.values) {
       unawaited(subscription.cancel());
     }
@@ -963,7 +963,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _serverStatusDetail = detail;
       if (session != null) {
         _session = session;
-        _applyRuntimeSuperpowerStatus(session.superpower);
+        _applyRuntimeAutoByTastetatus(session.AutoByTaste);
       }
       if (_status == 'runtime offline' || _status == 'reconnecting') {
         _status = _busy ? 'running' : 'ready';
@@ -1463,48 +1463,48 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     return normalizeWorkspacePath(workspace).hashCode.toString();
   }
 
-  Future<void> _loadProjectSuperpower() async {
+  Future<void> _loadProjectAutoByTaste() async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
     try {
-      final state = await _api.fetchProjectSuperpower(projectID);
+      final state = await _api.fetchProjectAutoByTaste(projectID);
       if (!mounted) {
         return;
       }
-      setState(() => _applyProjectSuperpowerState(state));
-      _subscribeProjectSuperpower(projectID);
+      setState(() => _applyProjectAutoByTastetate(state));
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _superpowerConnected = false;
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_refresh_failed',
-          message: 'Superpower refresh failed',
+        _AutoByTasteConnected = false;
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_refresh_failed',
+          message: 'AutoByTaste refresh failed',
         );
       });
     }
   }
 
-  void _subscribeProjectSuperpower(String projectID) {
-    unawaited(_superpowerSubscription?.cancel());
-    _superpowerSubscription =
-        _api.streamProjectSuperpowerEvents(projectID).listen(
+  void _subscribeProjectAutoByTaste(String projectID) {
+    unawaited(_AutoByTasteubscription?.cancel());
+    _AutoByTasteubscription =
+        _api.streamProjectAutoByTasteEvents(projectID).listen(
       (event) {
         if (!mounted) {
           return;
         }
         setState(() {
-          if (shouldMarkSuperpowerStreamConnected(event)) {
-            _superpowerConnected = true;
+          if (shouldMarkAutoByTastetreamConnected(event)) {
+            _AutoByTasteConnected = true;
           }
           final state = event.state;
           if (state != null) {
-            _applyProjectSuperpowerState(state);
+            _applyProjectAutoByTastetate(state);
           }
         });
       },
@@ -1512,26 +1512,26 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         if (!mounted) {
           return;
         }
-        setState(() => _superpowerConnected = false);
+        setState(() => _AutoByTasteConnected = false);
       },
       onDone: () {
         if (!mounted) {
           return;
         }
-        setState(() => _superpowerConnected = false);
+        setState(() => _AutoByTasteConnected = false);
       },
     );
   }
 
-  Future<void> _startProjectSuperpower(String requirement) async {
+  Future<void> _startProjectAutoByTaste(String requirement) async {
     final projectID = _selectedGatewayProjectID();
     final trimmedRequirement = requirement.trim();
     if (projectID.isEmpty) {
       return;
     }
-    setState(() => _superpowerBusy = true);
+    setState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(
+      final state = await _api.startProjectAutoByTaste(
         projectID,
         args: trimmedRequirement,
       );
@@ -1540,15 +1540,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       setState(() {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
-        _applyProjectSuperpowerState(state);
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _applyProjectAutoByTastetate(state);
       });
-      _subscribeProjectSuperpower(projectID);
+      _subscribeProjectAutoByTaste(projectID);
       unawaited(_submitPrompt(
         trimmedRequirement.isEmpty
-            ? superpowerWorkflowPrompt('brainstorm')
-            : superpowerRunPrompt('brainstorming', trimmedRequirement),
+            ? AutoByTasteWorkflowPrompt('brainstorm')
+            : AutoByTasteRunPrompt('brainstorming', trimmedRequirement),
         displayText: trimmedRequirement.isEmpty
             ? 'Start brainstorming'
             : 'Start brainstorming: $trimmedRequirement',
@@ -1558,28 +1558,28 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_start_failed',
-          message: 'Superpower start failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_start_failed',
+          message: 'AutoByTaste start failed',
         );
       });
     } finally {
       if (mounted) {
-        setState(() => _superpowerBusy = false);
+        setState(() => _AutoByTasteBusy = false);
       }
     }
   }
 
-  Future<void> _startProjectTransformerSuperpower(String requirement) async {
+  Future<void> _startProjectTransformerAutoByTaste(String requirement) async {
     final projectID = _selectedGatewayProjectID();
     final trimmedRequirement = requirement.trim();
     if (projectID.isEmpty || trimmedRequirement.isEmpty) {
       return;
     }
-    setState(() => _superpowerBusy = true);
+    setState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.startProjectSuperpower(
+      final state = await _api.startProjectAutoByTaste(
         projectID,
         skill: 'brainstorming',
         args: trimmedRequirement,
@@ -1590,88 +1590,88 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       }
       setState(() {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
-        _applyProjectSuperpowerState(state);
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
+        _applyProjectAutoByTastetate(state);
       });
-      _subscribeProjectSuperpower(projectID);
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_transformer_start_failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_transformer_start_failed',
           message: 'Transformer mode start failed',
         );
       });
     } finally {
       if (mounted) {
-        setState(() => _superpowerBusy = false);
+        setState(() => _AutoByTasteBusy = false);
       }
     }
   }
 
-  Future<void> _requestProjectSuperpowerMilestone(String milestone) async {
+  Future<void> _requestProjectAutoByTasteMilestone(String milestone) async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
-    setState(() => _superpowerBusy = true);
+    setState(() => _AutoByTasteBusy = true);
     try {
       final state =
-          await _api.requestProjectSuperpowerMilestone(projectID, milestone);
+          await _api.requestProjectAutoByTasteMilestone(projectID, milestone);
       if (!mounted) {
         return;
       }
-      setState(() => _applyProjectSuperpowerState(state));
-      _subscribeProjectSuperpower(projectID);
+      setState(() => _applyProjectAutoByTastetate(state));
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_milestone_failed',
-          message: 'Superpower milestone update failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_milestone_failed',
+          message: 'AutoByTaste milestone update failed',
         );
       });
     } finally {
       if (mounted) {
-        setState(() => _superpowerBusy = false);
+        setState(() => _AutoByTasteBusy = false);
       }
     }
   }
 
-  Future<void> _approveProjectSuperpower() async {
+  Future<void> _approveProjectAutoByTaste() async {
     final projectID = _selectedGatewayProjectID();
     if (projectID.isEmpty) {
       return;
     }
-    setState(() => _superpowerBusy = true);
+    setState(() => _AutoByTasteBusy = true);
     try {
-      final state = await _api.approveProjectSuperpower(projectID);
+      final state = await _api.approveProjectAutoByTaste(projectID);
       if (!mounted) {
         return;
       }
-      setState(() => _applyProjectSuperpowerState(state));
-      _subscribeProjectSuperpower(projectID);
+      setState(() => _applyProjectAutoByTastetate(state));
+      _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _projectSuperpower = preserveSuperpowerStateOnFailure(
-          _projectSuperpower,
-          code: 'superpower_approval_failed',
-          message: 'Superpower approval failed',
+        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+          _projectAutoByTaste,
+          code: 'AutoByTaste_approval_failed',
+          message: 'AutoByTaste approval failed',
         );
       });
     } finally {
       if (mounted) {
-        setState(() => _superpowerBusy = false);
+        setState(() => _AutoByTasteBusy = false);
       }
     }
   }
@@ -1721,7 +1721,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       if (!sameWorkspacePath(workspacePath, _workspacePath)) {
         return;
       }
-      unawaited(_loadProjectSuperpower());
+      unawaited(_loadProjectAutoByTaste());
       unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
       setState(() {
         _projectRoot = files;
@@ -2282,8 +2282,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
     final display = displayText?.trim();
     if (display != null) {
-      if (isSuperpowerSlashPrompt(trimmed)) {
-        _activeChat.superpowerBootstrapped = true;
+      if (isAutoByTastelashPrompt(trimmed)) {
+        _activeChat.AutoByTasteBootstrapped = true;
       }
       await _queueInputForActiveChat(
         input: trimmed,
@@ -2859,14 +2859,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     _reviewTabOpen = true;
     _settingsTabOpen = false;
     _gsdTabOpen = false;
-    _superpowerTabOpen = false;
+    _AutoByTasteTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
   }
 
   bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
 
-  bool get _superpowerTabAvailable =>
-      _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
+  bool get _AutoByTasteTabAvailable =>
+      _uiMode == TasteCodeUIMode.AutoByTaste || _projectAutoByTaste.active;
 
   void _setUIMode(TasteCodeUIMode mode) {
     setState(() {
@@ -2874,40 +2874,40 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _status = switch (mode) {
         TasteCodeUIMode.design => 'design mode',
         TasteCodeUIMode.gsd => 'gsd mode',
-        TasteCodeUIMode.superpower => 'superpower mode',
+        TasteCodeUIMode.AutoByTaste => 'AutoByTaste mode',
         TasteCodeUIMode.defaultMode => 'default mode',
       };
       if (mode == TasteCodeUIMode.gsd) {
         _rightPanelVisible = true;
         _gsdTabOpen = true;
         _reviewMode = ReviewPanelMode.gsd;
-      } else if (mode == TasteCodeUIMode.superpower) {
+      } else if (mode == TasteCodeUIMode.AutoByTaste) {
         _rightPanelVisible = true;
-        _superpowerTabOpen = true;
-        _reviewMode = ReviewPanelMode.superpower;
+        _AutoByTasteTabOpen = true;
+        _reviewMode = ReviewPanelMode.AutoByTaste;
       }
     });
-    if (mode == TasteCodeUIMode.superpower) {
-      unawaited(_loadProjectSuperpower());
+    if (mode == TasteCodeUIMode.AutoByTaste) {
+      unawaited(_loadProjectAutoByTaste());
     }
   }
 
-  void _applyProjectSuperpowerState(ProjectSuperpowerState state) {
-    _projectSuperpower = applySuperpowerRestState(_projectSuperpower, state);
-    if (shouldOpenSuperpowerTabForState(state)) {
-      // Keep the Superpower tab available/open while a workflow is active, but
+  void _applyProjectAutoByTastetate(ProjectAutoByTastetate state) {
+    _projectAutoByTaste = applyAutoByTasteRestState(_projectAutoByTaste, state);
+    if (shouldOpenAutoByTasteTabForState(state)) {
+      // Keep the AutoByTaste tab available/open while a workflow is active, but
       // do not force it to become the selected tab on every status refresh.
-      // Explicit Superpower starts still select the tab at the call site.
-      _superpowerTabOpen = true;
+      // Explicit AutoByTaste starts still select the tab at the call site.
+      _AutoByTasteTabOpen = true;
     }
   }
 
-  void _applyRuntimeSuperpowerStatus(RuntimeSuperpowerStatus status) {
+  void _applyRuntimeAutoByTastetatus(RuntimeAutoByTastetatus status) {
     if (!status.active) {
       return;
     }
-    _applyProjectSuperpowerState(
-      projectSuperpowerStateFromRuntimeStatus(
+    _applyProjectAutoByTastetate(
+      projectAutoByTastetateFromRuntimeStatus(
         status,
         projectId: _selectedGatewayProjectID(),
       ),
@@ -2925,8 +2925,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       hasPluginTabs: _openPluginTabIds.isNotEmpty,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
-      superpowerTabAvailable: _superpowerTabAvailable,
-      superpowerTabOpen: _superpowerTabOpen,
+      AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
+      AutoByTasteTabOpen: _AutoByTasteTabOpen,
     );
     if (_reviewMode == ReviewPanelMode.markdown &&
         _markdownArtifactTabs.isNotEmpty &&
@@ -3058,13 +3058,13 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           message: 'Right panel refreshed',
           selectedCapabilityId: _rightPanelCapabilityIdForMode(_reviewMode),
         );
-      case RightPanelCommandType.startSuperpower:
+      case RightPanelCommandType.startAutoByTaste:
         final requirement = command.payloadString('requirement');
-        await _startProjectSuperpower(requirement);
+        await _startProjectAutoByTaste(requirement);
         return RightPanelCommandResult.ok(
           commandId: commandId,
-          message: 'Started Superpower workflow',
-          selectedCapabilityId: 'superpower',
+          message: 'Started AutoByTaste workflow',
+          selectedCapabilityId: 'AutoByTaste',
         );
       case RightPanelCommandType.runPluginAction:
         final result =
@@ -3107,9 +3107,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           _gsdTabOpen = true;
           _reviewMode = ReviewPanelMode.gsd;
           break;
-        case 'superpower':
-          _superpowerTabOpen = true;
-          _reviewMode = ReviewPanelMode.superpower;
+        case 'AutoByTaste':
+          _AutoByTasteTabOpen = true;
+          _reviewMode = ReviewPanelMode.AutoByTaste;
           break;
         case 'browser':
           if (tabId.trim().isNotEmpty) {
@@ -3146,7 +3146,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         id == 'review' ||
         id == 'settings' ||
         id == 'gsd' ||
-        id == 'superpower' ||
+        id == 'AutoByTaste' ||
         (id == 'browser' && _browserTabs.isNotEmpty) ||
         (id == 'markdown' && _markdownArtifactTabs.isNotEmpty) ||
         (id == 'plugin' && _selectedPluginTabId.isNotEmpty);
@@ -3170,8 +3170,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         return 'markdown';
       case ReviewPanelMode.browser:
         return 'browser';
-      case ReviewPanelMode.superpower:
-        return 'superpower';
+      case ReviewPanelMode.AutoByTaste:
+        return 'AutoByTaste';
       case ReviewPanelMode.plugin:
         return 'plugin';
     }
@@ -3364,12 +3364,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectSuperpower = const ProjectSuperpowerState.inactive();
-      _superpowerTabOpen = false;
-      if (_reviewMode == ReviewPanelMode.superpower) {
+      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _AutoByTasteTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _superpowerConnected = false;
+      _AutoByTasteConnected = false;
       _status = 'project opened';
       _ensureLocalChat(activate: true);
     });
@@ -3400,12 +3400,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _resetRightPanelTabsForWorkspace();
         _diff = null;
         _gitStatus = null;
-        _projectSuperpower = const ProjectSuperpowerState.inactive();
-        _superpowerTabOpen = false;
-        if (_reviewMode == ReviewPanelMode.superpower) {
+        _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+        _AutoByTasteTabOpen = false;
+        if (_reviewMode == ReviewPanelMode.AutoByTaste) {
           _selectFirstOpenRightPanelTab();
         }
-        _superpowerConnected = false;
+        _AutoByTasteConnected = false;
         _ensureLocalChat(activate: true);
       }
       _status = closingActive ? 'project closed' : 'project removed';
@@ -3460,12 +3460,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectSuperpower = const ProjectSuperpowerState.inactive();
-      _superpowerTabOpen = false;
-      if (_reviewMode == ReviewPanelMode.superpower) {
+      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _AutoByTasteTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _superpowerConnected = false;
+      _AutoByTasteConnected = false;
       _status = 'workspace selected';
       _ensureLocalChat(activate: true);
     });
@@ -3707,32 +3707,32 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
-    final superpowerMode = _uiMode == TasteCodeUIMode.superpower;
-    final explicitSuperpowerPrompt = isSuperpowerSlashPrompt(typedInput);
-    final projectSuperpowerActive = _projectSuperpower.active;
-    final injectBrainstorming = shouldInjectSuperpowerBrainstormingPrompt(
-      superpowerMode: superpowerMode,
-      chatSuperpowerBootstrapped: chat.superpowerBootstrapped,
-      projectSuperpowerActive: projectSuperpowerActive,
+    final AutoByTasteMode = _uiMode == TasteCodeUIMode.AutoByTaste;
+    final explicitAutoByTastePrompt = isAutoByTastelashPrompt(typedInput);
+    final projectAutoByTasteActive = _projectAutoByTaste.active;
+    final injectBrainstorming = shouldInjectAutoByTasteBrainstormingPrompt(
+      AutoByTasteMode: AutoByTasteMode,
+      chatAutoByTasteBootstrapped: chat.AutoByTasteBootstrapped,
+      projectAutoByTasteActive: projectAutoByTasteActive,
       input: typedInput,
       hasAttachments: attachments.isNotEmpty,
     );
-    final modeInput = superpowerMode
-        ? superpowerModePromptForInput(
+    final modeInput = AutoByTasteMode
+        ? AutoByTasteModePromptForInput(
             typedInput,
             injectBrainstorming: injectBrainstorming,
           )
         : typedInput;
     final rawInput = composePromptWithAttachments(modeInput, attachments);
     if (injectBrainstorming ||
-        explicitSuperpowerPrompt ||
-        (superpowerMode && projectSuperpowerActive)) {
-      chat.superpowerBootstrapped = true;
+        explicitAutoByTastePrompt ||
+        (AutoByTasteMode && projectAutoByTasteActive)) {
+      chat.AutoByTasteBootstrapped = true;
     }
     await _queueInputForActiveChat(
       input: rawInput,
-      displayText: superpowerMode
-          ? superpowerModeDisplayText(
+      displayText: AutoByTasteMode
+          ? AutoByTasteModeDisplayText(
               typedInput,
               injectedBrainstorming: injectBrainstorming,
             )
@@ -4103,7 +4103,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         break;
       case 'context':
       case 'provider':
-      case 'superpower_state_changed':
+      case 'AutoByTaste_state_changed':
         break;
     }
 
@@ -4124,11 +4124,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     final result = event.result;
     if (result != null) {
       if (assistant.text.trim().isEmpty && result.output.trim().isNotEmpty) {
-        final output = isUnknownSuperpowerCommandOutput(
+        final output = isUnknownAutoByTasteCommandOutput(
           activeInput: chat.activeInput,
           output: result.output,
         )
-            ? superpowerBackendCompatibilityMessage()
+            ? AutoByTasteBackendCompatibilityMessage()
             : result.output;
         assistant.insertTextBeforeToolsWhenEmpty(output);
       }
@@ -4218,14 +4218,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             chat.context = event.context;
           }
           break;
-        case 'superpower_state_changed':
-          final superpower = event.superpower;
+        case 'AutoByTaste_state_changed':
+          final AutoByTaste = event.AutoByTaste;
           final session = _session;
-          if (superpower != null && session != null) {
-            _session = session.copyWith(superpower: superpower);
-            _applyRuntimeSuperpowerStatus(superpower);
+          if (AutoByTaste != null && session != null) {
+            _session = session.copyWith(AutoByTaste: AutoByTaste);
+            _applyRuntimeAutoByTastetatus(AutoByTaste);
             chat.status =
-                superpower.active ? superpower.label : 'superpower inactive';
+                AutoByTaste.active ? AutoByTaste.label : 'AutoByTaste inactive';
           }
           break;
         case 'provider':
@@ -4316,11 +4316,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           if (result != null) {
             if (assistant.text.trim().isEmpty &&
                 result.output.trim().isNotEmpty) {
-              final output = isUnknownSuperpowerCommandOutput(
+              final output = isUnknownAutoByTasteCommandOutput(
                 activeInput: chat.activeInput,
                 output: result.output,
               )
-                  ? superpowerBackendCompatibilityMessage()
+                  ? AutoByTasteBackendCompatibilityMessage()
                   : result.output;
               assistant.insertTextBeforeToolsWhenEmpty(output);
             }
@@ -4674,7 +4674,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
               projectName: _projectName,
               diff: _diff,
               status: _status,
-              superpower: _session?.superpower,
+              AutoByTaste: _session?.AutoByTaste,
               serverOnline: _serverOnline,
               serverStatusDetail: _serverStatusDetail,
               leftSidebarVisible: mobileLayout || _leftSidebarVisible,
@@ -5078,11 +5078,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
-      superpowerState: _projectSuperpower,
-      superpowerConnected: _superpowerConnected,
-      superpowerBusy: _superpowerBusy,
-      superpowerTabAvailable: _superpowerTabAvailable,
-      superpowerTabOpen: _superpowerTabOpen,
+      AutoByTastetate: _projectAutoByTaste,
+      AutoByTasteConnected: _AutoByTasteConnected,
+      AutoByTasteBusy: _AutoByTasteBusy,
+      AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
+      AutoByTasteTabOpen: _AutoByTasteTabOpen,
       onModeChanged: (mode) {
         setState(() {
           _reviewMode = mode;
@@ -5094,8 +5094,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
-          } else if (mode == ReviewPanelMode.superpower) {
-            _superpowerTabOpen = true;
+          } else if (mode == ReviewPanelMode.AutoByTaste) {
+            _AutoByTasteTabOpen = true;
           }
         });
       },
@@ -5152,8 +5152,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _settingsTabOpen = false;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = false;
-          } else if (mode == ReviewPanelMode.superpower) {
-            _superpowerTabOpen = false;
+          } else if (mode == ReviewPanelMode.AutoByTaste) {
+            _AutoByTasteTabOpen = false;
           } else if (mode == ReviewPanelMode.plugin) {
             _openPluginTabIds.remove(_selectedPluginTabId);
           }
@@ -5172,8 +5172,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
             _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
-          } else if (mode == ReviewPanelMode.superpower) {
-            _superpowerTabOpen = true;
+          } else if (mode == ReviewPanelMode.AutoByTaste) {
+            _AutoByTasteTabOpen = true;
           } else if (mode == ReviewPanelMode.plugin &&
               _selectedPluginTabId.isNotEmpty) {
             _openPluginTabIds.add(_selectedPluginTabId);
@@ -5182,11 +5182,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
           _rightPanelVisible = true;
         });
       },
-      onStartSuperpower: _startProjectSuperpower,
-      onStartTransformerSuperpower: _startProjectTransformerSuperpower,
-      onRequestSuperpowerMilestone: _requestProjectSuperpowerMilestone,
-      onApproveSuperpower: _approveProjectSuperpower,
-      onRefreshSuperpower: _loadProjectSuperpower,
+      onStartAutoByTaste: _startProjectAutoByTaste,
+      onStartTransformerAutoByTaste: _startProjectTransformerAutoByTaste,
+      onRequestAutoByTasteMilestone: _requestProjectAutoByTasteMilestone,
+      onApproveAutoByTaste: _approveProjectAutoByTaste,
+      onRefreshAutoByTaste: _loadProjectAutoByTaste,
       onRunPluginAction: _runPluginSidebarAction,
       onCloseMarkdown: (path) {
         setState(() {

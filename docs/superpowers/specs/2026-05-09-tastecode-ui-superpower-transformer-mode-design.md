@@ -1,20 +1,20 @@
-# TasteCode UI Superpower Transformer Mode Design
+# TasteCode UI AutoByTaste Transformer Mode Design
 
 ## Summary
 
-Transformer mode is a Superpower-native autonomous workflow for `tastecode_ui`. It lets a user provide a requirement once, then guides the assistant through the bundled Superpower skills from requirement intake to verified completion without requiring advisor/admin approval prompts or a final manual spec-review approval pause.
+Transformer mode is a AutoByTaste-native autonomous workflow for `tastecode_ui`. It lets a user provide a requirement once, then guides the assistant through the bundled AutoByTaste skills from requirement intake to verified completion without requiring advisor/admin approval prompts or a final manual spec-review approval pause.
 
-Transformer mode does not use GSD, roadmap phases, or `.planning/ROADMAP.md`. It lives in the Superpower workflow layer and orchestrates existing Superpower skills: brainstorming, writing-plans, test-driven-development, review, debugging, verification, and branch finishing.
+Transformer mode does not use GSD, roadmap phases, or `.planning/ROADMAP.md`. It lives in the AutoByTaste workflow layer and orchestrates existing AutoByTaste skills: brainstorming, writing-plans, test-driven-development, review, debugging, verification, and branch finishing.
 
 ## Goals
 
-- Add a Superpower-native mode named `transformer` for requirement-to-completion work.
-- Support slash commands such as `/superpower transformer "build X"`, with aliases `/superpower transform` and `/superpower auto`.
-- Preserve Superpowers discipline: context exploration, clarification when required, design/spec, implementation plan, TDD, code review, debugging, and verification.
+- Add a AutoByTaste-native mode named `transformer` for requirement-to-completion work.
+- Support slash commands such as `/AutoByTaste transformer "build X"`, with aliases `/AutoByTaste transform` and `/AutoByTaste auto`.
+- Preserve AutoByTaste discipline: context exploration, clarification when required, design/spec, implementation plan, TDD, code review, debugging, and verification.
 - Automatically clear the final brainstorming spec-review gate after the spec is written, committed, and self-reviewed.
 - Avoid advisor/admin approval prompts for normal coding progress.
 - Ask the user only for clarification blockers, destructive actions, credentials, payments, deployment, or irreversible operations.
-- Keep normal `/superpower bootstrap` and `/superpower run brainstorming` behavior unchanged.
+- Keep normal `/AutoByTaste bootstrap` and `/AutoByTaste run brainstorming` behavior unchanged.
 
 ## Non-goals
 
@@ -29,10 +29,10 @@ Transformer mode does not use GSD, roadmap phases, or `.planning/ROADMAP.md`. It
 A user starts Transformer mode from the UI or CLI:
 
 ```text
-/superpower transformer "add a mobile pairing recovery screen"
+/AutoByTaste transformer "add a mobile pairing recovery screen"
 ```
 
-The command starts a live Superpower workflow and reports:
+The command starts a live AutoByTaste workflow and reports:
 
 ```text
 Transformer mode started.
@@ -63,10 +63,10 @@ After the assistant writes, commits, and self-reviews the spec, the runtime auto
 Transformer mode follows this sequence:
 
 1. Receive user requirement.
-2. Activate Superpower state in `transformer` mode.
-3. Use `using-superpowers` and `brainstorming` to explore context and produce a focused design/spec.
+2. Activate AutoByTaste state in `transformer` mode.
+3. Use `using-AutoByTaste` and `brainstorming` to explore context and produce a focused design/spec.
 4. Ask clarification questions only if the requirement cannot safely produce a spec.
-5. Write the spec to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`.
+5. Write the spec to `docs/AutoByTaste/specs/YYYY-MM-DD-<topic>-design.md`.
 6. Commit the spec.
 7. Self-review the spec for placeholders, contradictions, scope problems, and ambiguity.
 8. Auto-clear the final user-review milestone.
@@ -83,7 +83,7 @@ Transformer mode follows this sequence:
 Transformer mode selects this skill chain by default:
 
 ```text
-using-superpowers
+using-AutoByTaste
 brainstorming
 writing-plans
 test-driven-development
@@ -98,54 +98,54 @@ It may include `subagent-driven-development` when the implementation plan has in
 
 ## Runtime state design
 
-Extend Superpower runtime state with mode and workflow metadata.
+Extend AutoByTaste runtime state with mode and workflow metadata.
 
 ```go
-type SuperpowerMode string
+type AutoByTasteMode string
 
 const (
-    SuperpowerModeSkill       SuperpowerMode = "skill"
-    SuperpowerModeTransformer SuperpowerMode = "transformer"
+    AutoByTasteModeSkill       AutoByTasteMode = "skill"
+    AutoByTasteModeTransformer AutoByTasteMode = "transformer"
 )
 
-type SuperpowerWorkflowStage string
+type AutoByTasteWorkflowStage string
 
 const (
-    SuperpowerStageSpec           SuperpowerWorkflowStage = "spec"
-    SuperpowerStagePlanning       SuperpowerWorkflowStage = "planning"
-    SuperpowerStageImplementation SuperpowerWorkflowStage = "implementation"
-    SuperpowerStageReview         SuperpowerWorkflowStage = "review"
-    SuperpowerStageDebugging      SuperpowerWorkflowStage = "debugging"
-    SuperpowerStageVerification   SuperpowerWorkflowStage = "verification"
-    SuperpowerStageFinished       SuperpowerWorkflowStage = "finished"
+    AutoByTastetageSpec           AutoByTasteWorkflowStage = "spec"
+    AutoByTastetagePlanning       AutoByTasteWorkflowStage = "planning"
+    AutoByTastetageImplementation AutoByTasteWorkflowStage = "implementation"
+    AutoByTastetageReview         AutoByTasteWorkflowStage = "review"
+    AutoByTastetageDebugging      AutoByTasteWorkflowStage = "debugging"
+    AutoByTastetageVerification   AutoByTasteWorkflowStage = "verification"
+    AutoByTastetageFinished       AutoByTasteWorkflowStage = "finished"
 )
 ```
 
-Add fields to `SuperpowerState`:
+Add fields to `AutoByTastetate`:
 
 ```go
-Mode              SuperpowerMode          `json:"mode,omitempty"`
+Mode              AutoByTasteMode          `json:"mode,omitempty"`
 Requirement       string                  `json:"requirement,omitempty"`
 AutoClearSpecGate bool                    `json:"auto_clear_spec_gate,omitempty"`
-WorkflowStage     SuperpowerWorkflowStage `json:"workflow_stage,omitempty"`
+WorkflowStage     AutoByTasteWorkflowStage `json:"workflow_stage,omitempty"`
 SelectedSkills    []string                `json:"selected_skills,omitempty"`
 ```
 
-Normal Superpower skill usage should keep `Mode` empty or `skill`, and should keep `AutoClearSpecGate` false.
+Normal AutoByTaste skill usage should keep `Mode` empty or `skill`, and should keep `AutoClearSpecGate` false.
 
 ## State constructor
 
 Add a constructor for Transformer mode:
 
 ```go
-func NewTransformerSuperpowerState(requirement string) SuperpowerState {
-    state := NewBundledBrainstormingSuperpowerState()
-    state.Mode = SuperpowerModeTransformer
+func NewTransformerAutoByTastetate(requirement string) AutoByTastetate {
+    state := NewBundledBrainstormingAutoByTastetate()
+    state.Mode = AutoByTasteModeTransformer
     state.Requirement = strings.TrimSpace(requirement)
     state.AutoClearSpecGate = true
-    state.WorkflowStage = SuperpowerStageSpec
+    state.WorkflowStage = AutoByTastetageSpec
     state.SelectedSkills = []string{
-        "using-superpowers",
+        "using-AutoByTaste",
         "brainstorming",
         "writing-plans",
         "test-driven-development",
@@ -184,30 +184,30 @@ writing_plans_ready = true
 and clears the gate:
 
 ```go
-if s.Mode == SuperpowerModeTransformer &&
+if s.Mode == AutoByTasteModeTransformer &&
    s.AutoClearSpecGate &&
    s.MilestoneComplete(MilestoneSpecWritten) &&
    s.MilestoneComplete(MilestoneSpecCommitted) &&
    s.MilestoneComplete(MilestoneSpecSelfReviewed) {
     if s.Milestones == nil {
-        s.Milestones = map[SuperpowerMilestone]bool{}
+        s.Milestones = map[AutoByTasteMilestone]bool{}
     }
     s.Milestones[MilestoneUserReviewApproved] = true
     s.Milestones[MilestoneWritingPlansReady] = true
-    s.Status = SuperpowerStatusCleared
+    s.Status = AutoByTastetatusCleared
     s.Blocked = false
     s.NextRequired = string(MilestoneWritingPlansReady)
-    s.WorkflowStage = SuperpowerStagePlanning
+    s.WorkflowStage = AutoByTastetagePlanning
     s.Message = "Transformer mode auto-cleared the spec gate; writing-plans is allowed."
     return
 }
 ```
 
-This preserves the normal manual approval behavior for non-Transformer Superpower sessions.
+This preserves the normal manual approval behavior for non-Transformer AutoByTaste sessions.
 
 ## Plugin command design
 
-Extend `go/plugins/superpower/tools/superpower.py` with actions:
+Extend `go/plugins/AutoByTaste/tools/AutoByTaste.py` with actions:
 
 ```text
 transformer
@@ -221,12 +221,12 @@ The action returns a structured workflow payload, for example:
 {
   "ok": true,
   "workflow": {
-    "type": "superpower_transformer",
+    "type": "AutoByTaste_transformer",
     "requirement": "build X",
     "mode": "transformer",
     "auto_clear_spec_gate": true,
     "skills": [
-      "using-superpowers",
+      "using-AutoByTaste",
       "brainstorming",
       "writing-plans",
       "test-driven-development",
@@ -250,32 +250,32 @@ The payload should include a prompt instructing the assistant to follow the work
 
 ## Slash command design
 
-Extend `/superpower` parsing so these commands activate Transformer mode:
+Extend `/AutoByTaste` parsing so these commands activate Transformer mode:
 
 ```text
-/superpower transformer "requirement"
-/superpower transform "requirement"
-/superpower auto "requirement"
+/AutoByTaste transformer "requirement"
+/AutoByTaste transform "requirement"
+/AutoByTaste auto "requirement"
 ```
 
 The slash command handler should:
 
 1. Parse the subcommand and requirement.
-2. Call the Superpower plugin action to build the workflow payload.
-3. Activate runtime state using `NewTransformerSuperpowerState(requirement)`.
+2. Call the AutoByTaste plugin action to build the workflow payload.
+3. Activate runtime state using `NewTransformerAutoByTastetate(requirement)`.
 4. Persist session state.
 5. Return the workflow prompt to the assistant/user.
 
-Normal `/superpower bootstrap`, `/superpower run`, `/superpower load`, and `/superpower list` behavior remains unchanged.
+Normal `/AutoByTaste bootstrap`, `/AutoByTaste run`, `/AutoByTaste load`, and `/AutoByTaste list` behavior remains unchanged.
 
 ## tastecode_ui integration
 
-`tastecode_ui` should display Transformer mode in the same Superpower status surfaces that currently show live Superpower gate state.
+`tastecode_ui` should display Transformer mode in the same AutoByTaste status surfaces that currently show live AutoByTaste gate state.
 
 The UI should distinguish:
 
 ```text
-Superpower: brainstorming
+AutoByTaste: brainstorming
 Mode: transformer
 Stage: spec/planning/implementation/review/debugging/verification/finished
 Policy: auto-clears final spec review
@@ -314,13 +314,13 @@ Add runtime unit tests for:
 2. Transformer mode auto-clears after spec written, committed, and self-reviewed.
 3. Transformer mode sets `WorkflowStage` to `planning` after auto-clear.
 4. Transformer mode persists and restores through session state.
-5. `/superpower transformer` activates Transformer runtime state.
-6. `/superpower auto` and `/superpower transform` aliases behave the same.
+5. `/AutoByTaste transformer` activates Transformer runtime state.
+6. `/AutoByTaste auto` and `/AutoByTaste transform` aliases behave the same.
 7. UI status rendering shows Transformer mode and stage when present.
 
 Add plugin tests or command tests for:
 
-- `superpower.py` returns a `superpower_transformer` workflow payload.
+- `AutoByTaste.py` returns a `AutoByTaste_transformer` workflow payload.
 - Missing requirement returns a helpful error or prompt.
 - The payload explicitly sets `use_gsd` to false.
 
@@ -328,7 +328,7 @@ Add plugin tests or command tests for:
 
 1. Add state fields, constants, constructor, and auto-clear logic.
 2. Add tests for state transitions.
-3. Add Superpower plugin workflow action.
+3. Add AutoByTaste plugin workflow action.
 4. Wire slash command activation.
 5. Update `tastecode_ui` to render Transformer mode/stage.
 6. Add command/UI regression tests.
@@ -336,10 +336,10 @@ Add plugin tests or command tests for:
 
 ## Acceptance criteria
 
-- `/superpower transformer "build X"` starts Transformer mode.
+- `/AutoByTaste transformer "build X"` starts Transformer mode.
 - Transformer mode does not call or require GSD.
 - Transformer mode auto-clears the final spec-review gate only after spec write, commit, and self-review are complete.
-- Normal Superpower brainstorming still requires manual user approval.
+- Normal AutoByTaste brainstorming still requires manual user approval.
 - The assistant continues from spec to planning automatically in Transformer mode.
 - Final verification remains required before completion claims.
 - `tastecode_ui` clearly displays Transformer mode and current workflow stage.

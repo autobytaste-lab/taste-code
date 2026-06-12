@@ -46,13 +46,13 @@ func isGSDSlashCommand(input string) bool {
 	return len(fields) > 0 && fields[0] == "/gsd"
 }
 
-// isSuperpowerSlashCommand implements the is superpower slash command operation.
-func isSuperpowerSlashCommand(input string) bool {
+// isAutoByTastelashCommand implements the is AutoByTaste slash command operation.
+func isAutoByTastelashCommand(input string) bool {
 	fields := strings.Fields(strings.ToLower(strings.TrimSpace(input)))
 	if len(fields) == 0 {
 		return false
 	}
-	return fields[0] == "/superpower" || fields[0] == "/superpowers"
+	return fields[0] == "/AutoByTaste" || fields[0] == "/AutoByTaste"
 }
 
 // shouldSuppressGSDStaticTUIOutput implements the should suppress gsd static tui output operation.

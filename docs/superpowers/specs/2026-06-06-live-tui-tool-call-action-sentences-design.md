@@ -33,10 +33,10 @@ When the TUI receives a live tool event, it should render an action sentence suc
 - `Searching for "ToolUseID" in go/internal/tui`
 - `Finding files matching **/*tui*.go`
 - `Running go test ./go/internal/tui`
-- `Writing docs/superpowers/specs/example-design.md`
+- `Writing docs/AutoByTaste/specs/example-design.md`
 - `Editing go/internal/tui/tool_display.go`
 - `Updating task list`
-- `Running Superpower brainstorming`
+- `Running AutoByTaste brainstorming`
 - `Running GSD roadmap`
 - `Starting agent team`
 - `Checking agent team status`
@@ -106,13 +106,13 @@ Tool: `todo_write`
 
 - Display: `Updating task list`
 
-### Superpower and GSD tools
+### AutoByTaste and GSD tools
 
-Tools: `superpower`, `gsd`
+Tools: `AutoByTaste`, `gsd`
 
 - Use safe short `action`, `name`, or similarly high-signal fields.
-- Examples: `Running Superpower brainstorming`, `Running GSD roadmap`
-- Fallbacks: `Running Superpower`, `Running GSD`
+- Examples: `Running AutoByTaste brainstorming`, `Running GSD roadmap`
+- Fallbacks: `Running AutoByTaste`, `Running GSD`
 
 ### Team and agent tools
 

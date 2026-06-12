@@ -114,7 +114,7 @@ Use fixed-width ordinals, for example `%020d`, so lexicographic iteration preser
 - `model`
 - `compaction_json`
 - `fork_json`
-- `superpower_json`
+- `AutoByTaste_json`
 - `message_count`
 - `prompt_count`
 - `status`
@@ -287,7 +287,7 @@ Backend tests:
 - Mirror repository dual-write success.
 - Mirror degraded behavior when JSONL write fails.
 - Read fallback from JSONL repairs RocksDB.
-- Restore RocksDB to JSONL preserves messages, prompt history, compaction, fork, superpower, title, and model.
+- Restore RocksDB to JSONL preserves messages, prompt history, compaction, fork, AutoByTaste, title, and model.
 
 Web/API tests:
 

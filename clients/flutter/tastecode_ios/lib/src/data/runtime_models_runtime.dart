@@ -56,9 +56,9 @@ class RuntimeEvent {
   RuntimeProvider? get provider => data['provider'] == null
       ? null
       : RuntimeProvider.fromJson(_jsonMap(data['provider']));
-  RuntimeSuperpowerStatus? get superpower => data['superpower'] == null
+  RuntimeAutoByTastetatus? get AutoByTaste => data['AutoByTaste'] == null
       ? null
-      : RuntimeSuperpowerStatus.fromJson(data['superpower']);
+      : RuntimeAutoByTastetatus.fromJson(data['AutoByTaste']);
   RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
       ? null
       : RuntimeUIErrorSummary.fromJson(_jsonMap(data['uiErrors']));

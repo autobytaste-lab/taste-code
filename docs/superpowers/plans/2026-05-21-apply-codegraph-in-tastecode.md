@@ -190,7 +190,7 @@ Deliverables:
 
 Acceptance:
 
-- This plan exists under `docs/superpowers/plans/`.
+- This plan exists under `docs/AutoByTaste/plans/`.
 - It names concrete source files and risk areas.
 - It does not change runtime behavior.
 

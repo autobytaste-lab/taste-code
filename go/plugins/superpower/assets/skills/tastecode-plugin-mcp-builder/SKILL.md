@@ -46,13 +46,13 @@ Before editing, classify the target explicitly:
 | --- | --- | --- |
 | "add a GitHub/Jira/Linear/Notion plugin" | Plugin + MCP unless only prompt guidance is requested | Plugin appears in `/api/plugins`, the plugin manager, right-panel tabs if declared, and the conversation tool list; MCP setup/status explains credentials and discovery. |
 | "add MCP server for X" | MCP-only unless a workflow UI is requested | Settings/preset and `mcp` discovery work; no plugin tab is expected unless a plugin manifest is added. |
-| "add a workflow/mode/skill" | Plugin-only or Superpower skill | Tool/action works from conversation and optional right-panel tab; no external MCP auth implied. |
+| "add a workflow/mode/skill" | Plugin-only or AutoByTaste skill | Tool/action works from conversation and optional right-panel tab; no external MCP auth implied. |
 
 Do not treat a plugin manifest as complete until the runtime can load it, the assistant can call its tool by the documented name, and the UI surfaces declared by `ui.rightSidebarTabs` are visible when enabled.
 
 ## Plugin MCP Builder Workflow
 
-When the user asks to build a Plugin MCP integration from a GitHub or repository URL, use the real builder workflow before claiming the integration is complete. Prefer the `superpower` tool actions:
+When the user asks to build a Plugin MCP integration from a GitHub or repository URL, use the real builder workflow before claiming the integration is complete. Prefer the `AutoByTaste` tool actions:
 
 - `plugin_mcp_analyze_repo` to clone and classify the repository.
 - `plugin_mcp_generate_bundle` to explicitly generate a bounded TasteCode setup/status plugin bundle from a saved `analysis.json`.
@@ -459,7 +459,7 @@ Follow existing UI conventions:
 - Do not put instructional prose in the UI when labels, controls, and state can communicate the workflow.
 - Keep long text from overflowing buttons, tabs, chips, and right-panel rows.
 - Preserve tab lifecycle helpers: `pluginRightSidebarTabs`, `pluginRightSidebarTabKey`, open/selected/close/restore behavior.
-- Respect dedicated built-in tabs such as Superpower, GSD, Todos, Review, Settings, Browser, and Markdown.
+- Respect dedicated built-in tabs such as AutoByTaste, GSD, Todos, Review, Settings, Browser, and Markdown.
 
 If the manifest needs a new icon string, update `pluginSidebarIcon` and add a focused Flutter test for the mapping.
 

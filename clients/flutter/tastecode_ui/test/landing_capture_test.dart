@@ -89,7 +89,7 @@ void main() {
       await tester.tap(_modeToggleFinder());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 160));
-      await _captureFrame(tester, 'tastecode-ui-real-03-superpower');
+      await _captureFrame(tester, 'tastecode-ui-real-03-AutoByTaste');
 
       await tester.tap(find.byTooltip('Server control').first);
       await tester.pump();

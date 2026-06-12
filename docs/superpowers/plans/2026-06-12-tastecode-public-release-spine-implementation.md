@@ -1,6 +1,6 @@
 # TasteCode Public Release Spine Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build the first public-release onboarding spine so the macOS Flutter app can read one runtime readiness contract and guide users through runtime, provider/model, plugin/MCP, workspace, and first-chat readiness.
 
