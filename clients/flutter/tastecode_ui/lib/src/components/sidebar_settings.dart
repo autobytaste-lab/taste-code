@@ -53,12 +53,14 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: const Color(0xff181818),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xff2a2a2d)),
+          color: context.tcPalette.elevatedPanel,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: context.tcPalette.line.withValues(alpha: 0.58),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,44 +95,56 @@ class _SettingsCategoryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background =
-        selected ? context.tcPalette.selectedFill : Colors.transparent;
-    final borderColor =
-        selected ? context.tcPalette.selectedBorder : Colors.transparent;
-    final foreground =
-        selected ? context.tcPalette.text : context.tcPalette.muted;
-    return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(11),
-      child: InkWell(
-        key: ValueKey('settings-nav-${category.label}'),
-        borderRadius: BorderRadius.circular(11),
-        onTap: onTap,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 10 : 9,
-            vertical: compact ? 8 : 9,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: borderColor),
-          ),
-          child: Row(
-            mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-            children: [
-              Icon(category.icon, size: 16, color: foreground),
-              const SizedBox(width: 8),
-              Text(
-                category.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : tcAppFontWeight,
+    final palette = context.tcPalette;
+    final background = selected
+        ? palette.selectedFill
+            .withValues(alpha: palette.darkPanels ? 0.72 : 0.95)
+        : Colors.transparent;
+    final hoverColor = palette.softGrey.withValues(alpha: 0.18);
+    final borderColor = selected
+        ? palette.selectedBorder.withValues(alpha: 0.62)
+        : Colors.transparent;
+    final foreground = selected ? palette.text : palette.muted;
+    final iconColor = selected ? palette.blue : palette.muted;
+    return Padding(
+      padding: EdgeInsets.only(right: compact ? 6 : 0, bottom: compact ? 0 : 3),
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: ValueKey('settings-nav-${category.label}'),
+          borderRadius: BorderRadius.circular(10),
+          hoverColor: hoverColor,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 11 : 10,
+              vertical: compact ? 8 : 9,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+              children: [
+                Icon(category.icon, size: 16, color: iconColor),
+                const SizedBox(width: 9),
+                Text(
+                  category.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    letterSpacing: selected ? 0 : -0.05,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1605,12 +1619,56 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
       );
     }
+    final palette = context.tcPalette;
     return AlertDialog(
-      backgroundColor: context.tcPalette.surface,
-      title: Text('TasteCode settings',
-          style: TextStyle(color: context.tcPalette.text)),
+      backgroundColor: palette.surface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(22, 18, 18, 10),
+      contentPadding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      actionsPadding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: palette.line.withValues(alpha: 0.56)),
+      ),
+      title: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: palette.selectedFill,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(Icons.settings_outlined, size: 16, color: palette.text),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Settings',
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Manage TasteCode preferences and runtime configuration.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: palette.muted, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
       content: SizedBox(
-        width: 760,
+        width: 860,
         height: 660,
         child: _buildSettingsContent(),
       ),
@@ -1651,13 +1709,33 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             ],
           );
         }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(width: 178, child: nav),
-            const SizedBox(width: 14),
-            Expanded(child: content),
-          ],
+        return Container(
+          decoration: BoxDecoration(
+            color: context.tcPalette.sidebarBackground.withValues(alpha: 0.62),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: context.tcPalette.line.withValues(alpha: 0.45),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(width: 198, child: nav),
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: context.tcPalette.line.withValues(alpha: 0.5),
+              ),
+              Expanded(
+                child: Container(
+                  color: context.tcPalette.surface,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                  child: content,
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -1703,24 +1781,30 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
     return Container(
       key: const ValueKey('settings-category-nav'),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.25),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tcLine.withValues(alpha: 0.55)),
-      ),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+      color: context.tcPalette.sidebarBackground,
       child: ListView(
         primary: false,
         children: [
-          for (final category in categories) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+            child: Text(
+              'Settings',
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          for (final category in categories)
             _SettingsCategoryButton(
               category: category,
               selected: category == _selectedCategory,
               compact: false,
               onTap: () => setState(() => _selectedCategory = category),
             ),
-            const SizedBox(height: 4),
-          ],
         ],
       ),
     );

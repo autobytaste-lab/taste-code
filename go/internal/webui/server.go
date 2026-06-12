@@ -330,6 +330,7 @@ func newServer(cfg Config) *Server {
 		pushRelay:        noopPushRelay{},
 		pushStatus:       pushStatus{Enabled: true},
 		bundledServices:  newBundledServiceManager(),
+		audioInference:   NewAudioInferenceManager(resolveAudioInferenceConfig(cfg.CWD)),
 		chatSummaryCache: make(map[chatSummaryCacheKey]cachedChatSummary),
 	}
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace, cfg.WorkforceTeamCompleted)
@@ -401,6 +402,7 @@ type Server struct {
 	superpowerHub *superpowerPubSub
 
 	bundledServices *bundledServiceManager
+	audioInference  *AudioInferenceManager
 
 	chatSummaryMu    sync.Mutex
 	chatSummaryCache map[chatSummaryCacheKey]cachedChatSummary
