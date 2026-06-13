@@ -39,6 +39,22 @@ KOKORO_VOICES = [
 
 CHATTERBOX_VOICES = ["default"]  # Uses reference audio for voice
 
+# OpenAI-compatible voice aliases accepted by many clients. Map them to
+# stable local Kokoro voices instead of passing unsupported voice names through
+# to mlx-audio, where they fail later as a generic 500.
+OPENAI_KOKORO_VOICE_ALIASES = {
+    "alloy": "af_heart",
+    "ash": "am_adam",
+    "ballad": "af_bella",
+    "coral": "af_sarah",
+    "echo": "am_michael",
+    "fable": "bf_emma",
+    "nova": "af_nicole",
+    "onyx": "bm_george",
+    "sage": "af_sky",
+    "shimmer": "bf_isabella",
+}
+
 
 @dataclass
 class AudioOutput:
@@ -268,6 +284,29 @@ class TTSEngine:
         generator.__call__ = patched_call
         generator._tastecode_shape_patch = True
 
+    def normalize_voice(self, voice: str | None) -> str:
+        """Return a voice supported by the active TTS model family.
+
+        Local TTS is exposed through an OpenAI-compatible endpoint, so clients
+        often send OpenAI voices such as ``alloy``. Kokoro does not understand
+        those names directly. Normalize known aliases and fall back to a safe
+        default for unsupported values to keep the endpoint usable.
+        """
+        requested = (voice or "").strip()
+        requested_lower = requested.lower()
+        if self._model_family == "kokoro":
+            if requested in KOKORO_VOICES:
+                return requested
+            if requested_lower in OPENAI_KOKORO_VOICE_ALIASES:
+                mapped = OPENAI_KOKORO_VOICE_ALIASES[requested_lower]
+                logger.info("Mapped OpenAI TTS voice %r to Kokoro voice %r", requested, mapped)
+                return mapped
+            logger.warning("Unsupported Kokoro TTS voice %r; falling back to af_heart", requested)
+            return "af_heart"
+        if self._model_family == "chatterbox":
+            return requested if requested in CHATTERBOX_VOICES else "default"
+        return requested or "default"
+
     def generate(
         self,
         text: str,
@@ -294,6 +333,7 @@ class TTSEngine:
             import mlx.core as mx
 
             self._ensure_kokoro_espeak_compat()
+            voice = self.normalize_voice(voice)
             audio_chunks = []
             sample_rate = 24000  # Default for most models
 
@@ -358,6 +398,7 @@ class TTSEngine:
             self.load()
 
         sample_rate = 24000
+        voice = self.normalize_voice(voice)
 
         for result in self.model.generate(
             text=text,

@@ -1,166 +1,5 @@
 part of '../tastecode_ui.dart';
 
-class _McpProviderList extends StatelessWidget {
-  const _McpProviderList({
-    required this.providers,
-    required this.busyId,
-    required this.compact,
-    required this.onOpen,
-    required this.onToggle,
-  });
-
-  final List<McpProviderItem> providers;
-  final String? busyId;
-  final bool compact;
-  final ValueChanged<McpProviderItem> onOpen;
-  final ValueChanged<McpProviderItem> onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    if (compact) {
-      return Column(
-        children: [
-          for (final provider in providers)
-            _McpProviderCard(
-              provider: provider,
-              busyId: busyId,
-              onOpen: () => onOpen(provider),
-              onToggle: () => onToggle(provider),
-            ),
-        ],
-      );
-    }
-    final left = <McpProviderItem>[];
-    final right = <McpProviderItem>[];
-    for (var i = 0; i < providers.length; i += 1) {
-      (i.isEven ? left : right).add(providers[i]);
-    }
-    Widget columnFor(List<McpProviderItem> items) {
-      return Column(
-        children: [
-          for (final provider in items)
-            _McpProviderCard(
-              provider: provider,
-              busyId: busyId,
-              onOpen: () => onOpen(provider),
-              onToggle: () => onToggle(provider),
-            ),
-        ],
-      );
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: columnFor(left)),
-        const SizedBox(width: 24),
-        Expanded(child: columnFor(right)),
-      ],
-    );
-  }
-}
-
-class _McpProviderCard extends StatelessWidget {
-  const _McpProviderCard({
-    required this.provider,
-    required this.busyId,
-    required this.onOpen,
-    required this.onToggle,
-  });
-
-  final McpProviderItem provider;
-  final String? busyId;
-  final VoidCallback onOpen;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final busy = busyId == 'mcp-provider:${provider.id}';
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onOpen,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 60),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            child: Row(
-              children: [
-                _McpProviderStatusIcon(provider: provider, size: 38),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _McpProviderCardTitle(provider: provider),
-                      const SizedBox(height: 4),
-                      _McpProviderCardSubtitle(provider: provider),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _PluginInstallControl(
-                  enabled: provider.active,
-                  busy: busy,
-                  onTap: onToggle,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _McpProviderCardTitle extends StatelessWidget {
-  const _McpProviderCardTitle({required this.provider});
-
-  final McpProviderItem provider;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      provider.displayName,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        color: context.tcPalette.text,
-        fontSize: 13,
-        fontWeight: tcAppFontWeight,
-        height: 1.1,
-        letterSpacing: 0,
-      ),
-    );
-  }
-}
-
-class _McpProviderCardSubtitle extends StatelessWidget {
-  const _McpProviderCardSubtitle({required this.provider});
-
-  final McpProviderItem provider;
-
-  @override
-  Widget build(BuildContext context) {
-    final description = provider.description.trim();
-    final subtitle =
-        description.isNotEmpty ? description : 'No description provided';
-    return Text(
-      subtitle,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: Color(0xffababab),
-        fontSize: 12,
-        fontWeight: tcAppFontWeight,
-        height: 1.16,
-      ),
-    );
-  }
-}
-
 class _McpProviderCardMeta extends StatelessWidget {
   const _McpProviderCardMeta({
     required this.provider,
@@ -176,20 +15,21 @@ class _McpProviderCardMeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labels = [
+      _mcpProviderOriginLabel(provider.origin),
+      toolText,
+      promptText,
+      resourceText,
+    ];
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        _McpProviderPill(
-          label: _mcpProviderStatusLabel(provider),
-          color: _mcpProviderStatusColor(provider),
-        ),
-        _McpProviderPill(label: _mcpProviderOriginLabel(provider.origin)),
-        if (provider.transport.trim().isNotEmpty)
-          _McpProviderPill(label: provider.transport.trim()),
-        _McpProviderPill(label: toolText),
-        if (provider.promptCount > 0) _McpProviderPill(label: promptText),
-        if (provider.resourceCount > 0) _McpProviderPill(label: resourceText),
+        for (final label in labels)
+          _McpProviderPill(
+            label: label,
+            color: context.tcPalette.softGrey,
+          ),
       ],
     );
   }
@@ -1407,29 +1247,6 @@ String _mcpNextActionText(McpNextAction action) {
     if (action.url.trim().isNotEmpty) action.url.trim(),
   ];
   return parts.isEmpty ? 'Review provider setup.' : parts.join(' · ');
-}
-
-String _mcpProviderStatusLabel(McpProviderItem provider) {
-  if (provider.isBlocked) {
-    return 'Needs secret';
-  }
-  if (provider.isDisabled) {
-    return 'Disabled';
-  }
-  switch (provider.status) {
-    case 'ready':
-      return 'Ready';
-    case 'configured':
-      return 'Configured';
-    case 'failed':
-      return 'Failed';
-    case 'degraded':
-      return 'Degraded';
-    case 'starting':
-      return 'Starting';
-    default:
-      return provider.status.trim().isEmpty ? 'Configured' : provider.status;
-  }
 }
 
 Color _mcpProviderStatusColor(McpProviderItem provider) {

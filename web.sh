@@ -46,6 +46,23 @@ WEBUI_DOMAIN="code.autobytaste.uk"
 CLOUDFLARED_CONFIG="$SCRIPT_DIR/.tastecode/cloudflared-tastecode.yml"
 CLOUDFLARED_LOG="$SCRIPT_DIR/.tastecode/cloudflared.log"
 
+platform_home_dir() {
+  case "$(uname -s 2>/dev/null || printf 'unknown')" in
+    Darwin|Linux)
+      printf '%s\n' "${HOME:?HOME is required to locate user-scoped config}"
+      ;;
+    MINGW*|MSYS*|CYGWIN*)
+      printf '%s\n' "${USERPROFILE:-${HOME:?USERPROFILE or HOME is required to locate user-scoped config}}"
+      ;;
+    *)
+      printf '%s\n' "${HOME:?HOME is required to locate user-scoped config}"
+      ;;
+  esac
+}
+
+USER_HOME_DIR="$(platform_home_dir)"
+CLOUDFLARED_CREDENTIALS_FILE="${TASTECODE_CLOUDFLARED_CREDENTIALS_FILE:-$USER_HOME_DIR/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json}"
+
 # Tunnel mode: auto, on, or off
 TUNNEL_MODE="${TASTECODE_WEB_TUNNEL:-auto}"
 PUBLIC_MODE="${TASTECODE_WEB_PUBLIC:-}"
@@ -387,7 +404,7 @@ else
   # Update the cloudflared configuration file for domain-published tunnels
   cat > "$CLOUDFLARED_CONFIG" <<EOF
 tunnel: 0544b173-a247-4d2a-a431-a65a0c5bd95b
-credentials-file: ${HOME}/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json
+credentials-file: ${CLOUDFLARED_CREDENTIALS_FILE}
 
 ingress:
   # Backend API - routes to Go runtime on port 8765
@@ -417,7 +434,7 @@ EOF
   echo "Cloudflare tunnel config written to: $CLOUDFLARED_CONFIG"
   
   # Verify credentials file exists
-  CREDENTIALS_FILE="${HOME}/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json"
+  CREDENTIALS_FILE="$CLOUDFLARED_CREDENTIALS_FILE"
   if [[ ! -f "$CREDENTIALS_FILE" ]]; then
     echo "error: Cloudflare tunnel credentials not found at $CREDENTIALS_FILE" >&2
     echo "Run 'cloudflared tunnel login' to authenticate and create the credentials file." >&2
@@ -495,15 +512,12 @@ EOF
   echo "Press Ctrl+C to stop all services."
   echo "=========================================="
 
-  # Wait for both the API server and cloudflared
-  wait "$API_PID" &
-  WAIT_PID=$!
-  trap 'kill $WAIT_PID > /dev/null 2>&1 || true; kill $CLOUDFLARED_PID > /dev/null 2>&1 || true; wait' INT TERM
+  trap cleanup INT TERM
   
-  # Monitor until user interrupts or processes exit
-  while kill -0 "$API_PID" > /dev/null 2>&1 && kill -0 "$CLOUDFLARED_PID" > /dev/null 2>&1; do
+  # Monitor until user interrupts or a required process exits.
+  while kill -0 "$API_PID" > /dev/null 2>&1 \
+    && kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1 \
+    && kill -0 "$CLOUDFLARED_PID" > /dev/null 2>&1; do
     sleep 1
   done
-  
-  wait $WAIT_PID > /dev/null 2>&1 || true
 fi

@@ -446,7 +446,13 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
   }
 
-  Future<void> _openMcpMarketplaceDialog() async {
+  Future<void> _openMcpRawMarketplaceDialog() async {
+    await _openMcpMarketplaceCatalogDialog(beginnerConnect: false);
+  }
+
+  Future<void> _openMcpMarketplaceCatalogDialog({
+    required bool beginnerConnect,
+  }) async {
     if (_busyId != null) {
       return;
     }
@@ -472,7 +478,11 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     if (template == null || !mounted) {
       return;
     }
-    await _openMcpMarketplaceInstallDialog(template);
+    if (beginnerConnect) {
+      await _openBeginnerMcpConnectDialog(template);
+    } else {
+      await _openMcpMarketplaceInstallDialog(template);
+    }
   }
 
   Future<void> _openMcpMarketplaceInstallDialog(
@@ -618,7 +628,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               ),
               onTap: () {
                 Navigator.of(context).pop();
-                unawaited(_openMcpMarketplaceDialog());
+                unawaited(_openMcpRawMarketplaceDialog());
               },
             ),
             ListTile(
@@ -1390,35 +1400,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     return '';
   }
 
-  List<McpProviderItem> _filteredMcpProviders() {
-    final query = _searchController.text.trim().toLowerCase();
-    final items = _mcpProviders.where((provider) {
-      if (query.isEmpty) {
-        return true;
-      }
-      final haystack = [
-        provider.id,
-        provider.displayName,
-        provider.description,
-        provider.origin,
-        provider.runtimeName,
-        provider.transport,
-        provider.status,
-        provider.availableToolNames.join(' '),
-      ].join(' ').toLowerCase();
-      return haystack.contains(query);
-    }).toList();
-    items.sort((a, b) {
-      if (a.active != b.active) {
-        return a.active ? -1 : 1;
-      }
-      return a.displayName.toLowerCase().compareTo(
-            b.displayName.toLowerCase(),
-          );
-    });
-    return items;
-  }
-
   McpProviderItem? _selectedMcpProvider() {
     final id = _selectedMcpProviderId.trim();
     if (id.isEmpty) {
@@ -1554,7 +1535,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                   final content = selectedProvider == null
                       ? _buildMcpProvidersContent(
                           compact: compact,
-                          providers: _filteredMcpProviders(),
                         )
                       : _buildMcpProviderDetailContent(
                           compact: compact,
@@ -2132,29 +2112,30 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
   }
 
-  Widget _buildMcpProvidersContent({
-    required bool compact,
-    required List<McpProviderItem> providers,
-  }) {
-    final loading = _busyId == '__mcp_providers__' && !_mcpProvidersLoaded;
-    return McpMarketplaceBeginnerView(
-      compact: compact,
-      templates: _mcpCatalogTemplates,
-      providers: providers,
-      busyId: _busyId,
-      loading: loading || _busyId == '__mcp_catalog__',
-      error: _error ?? '',
-      onConnect: (template) =>
-          unawaited(_openBeginnerMcpConnectDialog(template)),
-      onAdvanced: _busyId == null ? _openMcpAdvancedMenu : () {},
-      onLoadMarketplace: () {
-        if (_busyId == null) {
-          unawaited(_loadMcpMarketplaceCatalogForView());
-          if (!_mcpProvidersLoaded) {
-            unawaited(_refreshMcpProviders());
-          }
-        }
-      },
+  Widget _buildMcpProvidersContent({required bool compact}) {
+    final catalogLoading = _busyId == '__mcp_catalog__';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_mcpDoctor != null) ...[
+          _McpProviderReadinessBanner(doctor: _mcpDoctor!),
+          SizedBox(height: compact ? 12 : 16),
+        ],
+        McpMarketplaceBeginnerView(
+          compact: compact,
+          templates: _mcpCatalogTemplates,
+          providers: _mcpProviders,
+          busyId: _busyId,
+          loading: catalogLoading,
+          error: _error ?? '',
+          onConnect: (template) => unawaited(
+            _openBeginnerMcpConnectDialog(template),
+          ),
+          onAdvanced: _openMcpAdvancedMenu,
+          onLoadMarketplace: () =>
+              unawaited(_loadMcpMarketplaceCatalogForView()),
+        ),
+      ],
     );
   }
 

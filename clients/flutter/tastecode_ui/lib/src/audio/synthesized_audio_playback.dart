@@ -3,7 +3,7 @@ part of '../tastecode_ui.dart';
 Future<void> playSynthesizedWavBytes(
     AudioPlayer audioPlayer, Uint8List bytes) async {
   if (kIsWeb) {
-    await audioPlayer.play(BytesSource(bytes));
+    await playWebSynthesizedWavBytes(bytes);
     return;
   }
 

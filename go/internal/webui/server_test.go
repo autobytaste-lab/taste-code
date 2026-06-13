@@ -8376,3 +8376,42 @@ func TestPluginMCPStatusResponseUsesDeclaredToolsWithoutDiscovery(t *testing.T) 
 		t.Fatalf("unexpected servers/smoke tests: %+v", resp.Servers)
 	}
 }
+
+func TestVoiceTranscribePreflightAllowsMobileMultipartHeaders(t *testing.T) {
+	handler := NewHandler(Config{
+		Submit:             noopSubmit,
+		Provider:           "local",
+		ProviderHealth:     "ok",
+		SessionID:          "session-voice-preflight",
+		CWD:                t.TempDir(),
+		PermissionMode:     "workspace-write",
+		PublicBaseURL:      "https://backend.autobytaste.uk",
+		RequirePairingAuth: true,
+	})
+
+	req := httptest.NewRequest(http.MethodOptions, "/api/voice/transcribe", nil)
+	req.Host = "backend.autobytaste.uk"
+	req.Header.Set("Origin", "https://code.autobytaste.uk")
+	req.Header.Set("Access-Control-Request-Method", "POST")
+	req.Header.Set("Access-Control-Request-Headers", "authorization, content-type, x-requested-with")
+	req.Header.Set("Access-Control-Request-Private-Network", "true")
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d body=%s, want 204", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Fatalf("Access-Control-Allow-Origin = %q, want *", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "authorization, content-type, x-requested-with" {
+		t.Fatalf("Access-Control-Allow-Headers = %q", got)
+	}
+	if got := rec.Header().Get("Access-Control-Allow-Private-Network"); got != "true" {
+		t.Fatalf("Access-Control-Allow-Private-Network = %q, want true", got)
+	}
+	if got := rec.Header().Get("Access-Control-Max-Age"); got != "600" {
+		t.Fatalf("Access-Control-Max-Age = %q, want 600", got)
+	}
+}

@@ -20,3 +20,38 @@ Future<Uint8List> readWebAudioBlobUrl(String url) async {
 void revokeWebAudioBlobUrl(String url) {
   html.Url.revokeObjectUrl(url);
 }
+
+final Set<html.AudioElement> _activeSynthesizedAudioElements =
+    <html.AudioElement>{};
+
+/// Plays synthesized speech bytes on web using an explicit audio MIME type.
+///
+/// The audioplayers web BytesSource path can create a blob without enough type
+/// information for browser decoding, which makes valid WAV speech fail to
+/// start in some browsers. Creating the object URL here with `audio/wav` keeps
+/// the synthesized response decodable on web.
+Future<void> playWebSynthesizedWavBytes(Uint8List bytes) async {
+  final blob = html.Blob(<Object>[bytes], 'audio/wav');
+  final url = html.Url.createObjectUrlFromBlob(blob);
+  final audio = html.AudioElement(url)
+    ..preload = 'auto'
+    ..autoplay = false;
+
+  void cleanup() {
+    _activeSynthesizedAudioElements.remove(audio);
+    audio.pause();
+    audio.src = '';
+    html.Url.revokeObjectUrl(url);
+  }
+
+  _activeSynthesizedAudioElements.add(audio);
+  audio.onEnded.first.then<void>((_) => cleanup());
+  audio.onError.first.then<void>((_) => cleanup());
+
+  try {
+    await audio.play();
+  } catch (_) {
+    cleanup();
+    rethrow;
+  }
+}

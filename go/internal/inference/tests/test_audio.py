@@ -98,6 +98,48 @@ class TestTTSEngine:
         voices = kokoro.get_voices()
         assert "af_heart" in voices
 
+    def test_normalize_openai_voice_alias_for_kokoro(self):
+        """OpenAI-compatible voices map to local Kokoro voices."""
+        from vllm_mlx.audio.tts import TTSEngine
+
+        engine = TTSEngine("mlx-community/Kokoro-82M-bf16")
+        assert engine.normalize_voice("alloy") == "af_heart"
+        assert engine.normalize_voice("NOVA") == "af_nicole"
+
+    def test_normalize_unsupported_kokoro_voice_falls_back(self):
+        """Unsupported Kokoro voices use a safe default instead of crashing."""
+        from vllm_mlx.audio.tts import TTSEngine
+
+        engine = TTSEngine("mlx-community/Kokoro-82M-bf16")
+        assert engine.normalize_voice("not-a-voice") == "af_heart"
+        assert engine.normalize_voice("") == "af_heart"
+
+    def test_generate_passes_normalized_voice_to_model(self, monkeypatch):
+        """Generation sends the mapped voice to the underlying mlx-audio model."""
+        from vllm_mlx.audio.tts import TTSEngine
+
+        seen = {}
+
+        class FakeResult:
+            audio = [0.0, 0.1]
+            sample_rate = 24000
+
+        class FakeModel:
+            def generate(self, **kwargs):
+                seen.update(kwargs)
+                yield FakeResult()
+
+        monkeypatch.setattr(TTSEngine, "_ensure_kokoro_espeak_compat", lambda self: None)
+        engine = TTSEngine("mlx-community/Kokoro-82M-bf16")
+        engine.model = FakeModel()
+        engine._loaded = True
+
+        audio = engine.generate("Hello", voice="alloy")
+
+        assert seen["voice"] == "af_heart"
+        assert audio.sample_rate == 24000
+        assert audio.audio.size == 2
+
     def test_audio_output(self):
         """Test AudioOutput dataclass."""
         from vllm_mlx.audio.tts import AudioOutput
