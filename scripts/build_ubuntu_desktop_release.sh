@@ -34,15 +34,11 @@ fi
 runtime_dir="$FLUTTER_APP/linux/runner/resources/tastecode-runtime"
 mkdir -p "$runtime_dir"
 
-echo "==> Building TasteCode runtime for linux/$GOARCH"
-(
-  cd "$GO_APP"
-  GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 \
-    go build -trimpath -ldflags="-s -w" \
-    -o "$runtime_dir/tastecode" \
-    ./cmd/tastecode
-)
-chmod +x "$runtime_dir/tastecode"
+echo "==> Staging TasteCode runtime bundle for Ubuntu"
+"$ROOT/scripts/stage_runtime_bundle.sh" \
+  --platform ubuntu \
+  --arch "$ARCH" \
+  --output "$runtime_dir"
 
 echo "==> Building Flutter Linux release"
 flutter_args=(
@@ -74,6 +70,7 @@ fi
 rm -rf "$PACKAGE_ROOT"
 mkdir -p "$APP_PAYLOAD" "$PACKAGE_ROOT/DEBIAN" "$PACKAGE_ROOT/usr/bin"
 cp -R "$build_bundle/." "$APP_PAYLOAD/"
+"$ROOT/scripts/verify_desktop_bundle.sh" --platform ubuntu --bundle "$APP_PAYLOAD"
 
 cat > "$PACKAGE_ROOT/DEBIAN/control" <<EOF
 Package: tastecode
@@ -85,6 +82,16 @@ Maintainer: TasteCode <dev@tastecode.ai>
 Description: TasteCode desktop application
  TasteCode desktop application with bundled runtime.
 EOF
+
+cat > "$PACKAGE_ROOT/DEBIAN/postinst" <<'EOF'
+#!/usr/bin/env sh
+set -e
+if [ -x /opt/tastecode/tastecode-runtime/install_runtime_dependencies.sh ]; then
+  /opt/tastecode/tastecode-runtime/install_runtime_dependencies.sh || true
+fi
+exit 0
+EOF
+chmod 0755 "$PACKAGE_ROOT/DEBIAN/postinst"
 
 cat > "$PACKAGE_ROOT/usr/bin/tastecode" <<'EOF'
 #!/usr/bin/env sh

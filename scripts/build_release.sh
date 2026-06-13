@@ -19,14 +19,12 @@ require_value() {
   fi
 }
 
-if [[ ! -f "$ENV_FILE" ]]; then
-  error ".env.release not found at repo root"
+if [[ "${TASTECODE_RELEASE_SKIP_ENV_FILE:-}" != "1" && -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
 fi
-
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
 
 required=(
   TASTECODE_RELEASE_KIND
@@ -57,10 +55,10 @@ esac
 
 case "$TASTECODE_RELEASE_PLATFORM:$TASTECODE_RELEASE_PACKAGE" in
   windows:installer) extension="exe" ;;
-  macos:app) extension="zip" ;;
+  macos:installer) extension="dmg" ;;
   ubuntu:deb) extension="deb" ;;
   windows:*) error "invalid package \"$TASTECODE_RELEASE_PACKAGE\" for platform \"windows\"; expected \"installer\"" ;;
-  macos:*) error "invalid package \"$TASTECODE_RELEASE_PACKAGE\" for platform \"macos\"; expected \"app\"" ;;
+  macos:*) error "invalid package \"$TASTECODE_RELEASE_PACKAGE\" for platform \"macos\"; expected \"installer\"" ;;
   ubuntu:*) error "invalid package \"$TASTECODE_RELEASE_PACKAGE\" for platform \"ubuntu\"; expected \"deb\"" ;;
   *) error "invalid release platform/package combination" ;;
 esac

@@ -16,7 +16,7 @@ const _bundledRuntimeDisabled = bool.fromEnvironment(
 Future<String?> _startBundledRuntimeIfAvailable() async {
   if (kIsWeb ||
       _bundledRuntimeDisabled ||
-      !(io.Platform.isMacOS || io.Platform.isWindows)) {
+      !(io.Platform.isMacOS || io.Platform.isWindows || io.Platform.isLinux)) {
     return null;
   }
 
@@ -31,7 +31,9 @@ Future<String?> _startBundledRuntimeIfAvailable() async {
   }
 
   final supportDir = await _bundledRuntimeSupportDirectory();
-  final logFile = io.File('${supportDir.path}/tastecode-runtime.log');
+  final logFile = io.File(
+      '${supportDir.path}${io.Platform.pathSeparator}tastecode-runtime.log');
+  final configDir = await _bundledRuntimeConfigDirectory();
   final process = await io.Process.start(
     executable.path,
     [
@@ -48,6 +50,9 @@ Future<String?> _startBundledRuntimeIfAvailable() async {
     environment: {
       'TASTECODE_DESKTOP_BUNDLED': '1',
       'TASTECODE_DEV_AUTH': '1',
+      'TASTECODE_CONFIG_DIR': configDir.path,
+      'TASTECODE_STATE_DIR': supportDir.path,
+      'TASTECODE_AUDIO_INFERENCE_CWD': _bundledRuntimeDataPath('inference'),
     },
   );
   unawaited(_pipeRuntimeLogs(process, logFile));
@@ -78,6 +83,13 @@ io.File? _bundledRuntimeExecutable() {
       io.File('${executableDir.path}\\tastecode-runtime\\tastecode.exe'),
       io.File('${executableDir.path}\\tastecode.exe'),
     ]);
+  } else if (io.Platform.isLinux) {
+    candidates.addAll([
+      io.File('${executableDir.path}/tastecode-runtime/tastecode'),
+      io.File(
+          '${executableDir.path}/../lib/tastecode/tastecode-runtime/tastecode'),
+      io.File('${executableDir.path}/tastecode'),
+    ]);
   }
 
   for (final candidate in candidates) {
@@ -88,16 +100,45 @@ io.File? _bundledRuntimeExecutable() {
   return null;
 }
 
+String _bundledRuntimeDataPath(String name) {
+  final resolvedExecutable = io.File(io.Platform.resolvedExecutable);
+  final executableDir = resolvedExecutable.parent;
+
+  if (io.Platform.isMacOS) {
+    final contentsDir = executableDir.parent;
+    return '${contentsDir.path}/Resources/tastecode-runtime/$name';
+  }
+  if (io.Platform.isWindows) {
+    return '${executableDir.path}\\tastecode-runtime\\$name';
+  }
+  if (io.Platform.isLinux) {
+    final direct =
+        io.Directory('${executableDir.path}/tastecode-runtime/$name');
+    if (direct.existsSync()) {
+      return direct.path;
+    }
+    return '${executableDir.path}/../lib/tastecode/tastecode-runtime/$name';
+  }
+  return name;
+}
+
 Future<io.Directory> _bundledRuntimeSupportDirectory() async {
-  final root = _bundledRuntimeSupportRoot();
-  final directory = io.Directory(root);
+  final directory = io.Directory(_bundledRuntimeSupportRoot());
   if (!await directory.exists()) {
     await directory.create(recursive: true);
   }
   return directory;
 }
 
-String _bundledRuntimeSupportRoot() {
+Future<io.Directory> _bundledRuntimeConfigDirectory() async {
+  final directory = io.Directory(_bundledRuntimeConfigRoot());
+  if (!await directory.exists()) {
+    await directory.create(recursive: true);
+  }
+  return directory;
+}
+
+String _bundledRuntimeConfigRoot() {
   if (io.Platform.isWindows) {
     final appData = io.Platform.environment['APPDATA'];
     if (appData != null && appData.trim().isNotEmpty) {
@@ -113,6 +154,44 @@ String _bundledRuntimeSupportRoot() {
   final home = io.Platform.environment['HOME'];
   if (home == null || home.trim().isEmpty) {
     return '${io.Directory.systemTemp.path}/TasteCode';
+  }
+  if (io.Platform.isLinux) {
+    final xdgConfig = io.Platform.environment['XDG_CONFIG_HOME'];
+    if (xdgConfig != null && xdgConfig.trim().isNotEmpty) {
+      return '$xdgConfig/tastecode';
+    }
+    return '$home/.config/tastecode';
+  }
+  return '$home/Library/Application Support/TasteCode';
+}
+
+String _bundledRuntimeSupportRoot() {
+  if (io.Platform.isWindows) {
+    final localAppData = io.Platform.environment['LOCALAPPDATA'];
+    if (localAppData != null && localAppData.trim().isNotEmpty) {
+      return '$localAppData\\TasteCode';
+    }
+    final appData = io.Platform.environment['APPDATA'];
+    if (appData != null && appData.trim().isNotEmpty) {
+      return '$appData\\TasteCode';
+    }
+    final userProfile = io.Platform.environment['USERPROFILE'];
+    if (userProfile != null && userProfile.trim().isNotEmpty) {
+      return '$userProfile\\AppData\\Local\\TasteCode';
+    }
+    return '${io.Directory.systemTemp.path}\\TasteCode';
+  }
+
+  final home = io.Platform.environment['HOME'];
+  if (home == null || home.trim().isEmpty) {
+    return '${io.Directory.systemTemp.path}/TasteCode';
+  }
+  if (io.Platform.isLinux) {
+    final xdgState = io.Platform.environment['XDG_STATE_HOME'];
+    if (xdgState != null && xdgState.trim().isNotEmpty) {
+      return '$xdgState/tastecode';
+    }
+    return '$home/.local/state/tastecode';
   }
   return '$home/Library/Application Support/TasteCode';
 }

@@ -15,6 +15,10 @@ set -euo pipefail
 #   ./start.sh -- --debug
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/tastecode-env.sh
+source "$ROOT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$ROOT_DIR"
+ROOT_DIR="$TASTECODE_SOURCE_DIR"
 SERVER_SCRIPT="$ROOT_DIR/server.sh"
 MACOS_CLIENT_SCRIPT="$ROOT_DIR/client.sh"
 WEB_CLIENT_SCRIPT="$ROOT_DIR/web.sh"
@@ -27,7 +31,7 @@ CLIENT="${TASTECODE_START_CLIENT:-macos}"
 TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
 GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-auto}"
 REUSE_SERVER="${TASTECODE_REUSE_SERVER:-false}"
-COMPOSE_FILE="$ROOT_DIR/deploy/monitor/prometheus.compose.yml"
+COMPOSE_FILE="${TASTECODE_MONITOR_COMPOSE_FILE:-$ROOT_DIR/deploy/monitor/prometheus.compose.yml}"
 GRAFANA_HOST="${TASTECODE_GRAFANA_HOST:-127.0.0.1}"
 GRAFANA_PORT="${TASTECODE_GRAFANA_PORT:-3000}"
 PROMETHEUS_HOST="${TASTECODE_PROMETHEUS_HOST:-127.0.0.1}"
@@ -422,7 +426,7 @@ if [[ "$START_SERVER" == "1" ]]; then
     cd "$ROOT_DIR"
     TASTECODE_WEB_HOST="$HOST" \
     TASTECODE_WEB_PORT="$PORT" \
-    TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$ROOT_DIR/.tastecode/badger-sessions-web-${PORT}}" \
+    TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$TASTECODE_STATE_DIR/badger-sessions-web-${PORT}}" \
     "$SERVER_SCRIPT" --host "$HOST" --port "$PORT" ${SERVER_ARGS[@]+"${SERVER_ARGS[@]}"}
   ) &
   SERVER_PID="$!"

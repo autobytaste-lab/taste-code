@@ -225,6 +225,13 @@ if (-not (Test-Path $AppExe)) {
   throw "Installed terminal executable was not found: $AppExe"
 }
 
+$DependencyInstaller = Join-Path $InstallDir 'tastecode-runtime\install_runtime_dependencies.ps1'
+if (Test-Path $DependencyInstaller) {
+  Write-Host ''
+  Write-Host 'Installing TasteCode runtime dependencies ...' -ForegroundColor Cyan
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File $DependencyInstaller
+}
+
 $TerminalExe = "$env:LocalAppData\Microsoft\WindowsApps\wt.exe"
 $ShortcutTarget = if (Test-Path $TerminalExe) { $TerminalExe } else { "$env:SystemRoot\System32\cmd.exe" }
 $ShortcutArgs = if (Test-Path $TerminalExe) { "-d `"$InstallDir`" `"$AppExe`"" } else { "/k `"$AppExe`"" }

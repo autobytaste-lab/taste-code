@@ -1,0 +1,304 @@
+{
+  "manifestVersion": 2,
+  "name": "gsd",
+  "displayName": "GSD",
+  "version": "1.39.0-rc.4",
+  "description": "Get Shit Done workflow assets exposed through Go direct tools and a plugin-owned mcp-go stdio server.",
+  "defaultEnabled": true,
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "tools": [
+    {
+      "name": "gsd",
+      "description": "Load GSD workflow assets and drive autonomous project planning, phase state, and roadmap execution in the active workspace.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "load",
+              "run",
+              "search",
+              "new_project",
+              "bootstrap",
+              "bootstrap_project",
+              "new_project_status",
+              "new_project_reset",
+              "new_project_finalize",
+              "new_project_answer",
+              "explore",
+              "scan",
+              "map",
+              "explore_codebase",
+              "map_codebase",
+              "codebase_explore",
+              "codebase",
+              "codebase_init",
+              "init_codebase",
+              "discovery_status",
+              "discovery_reset",
+              "discovery_finalize",
+              "finalize",
+              "roadmap",
+              "roadmap_analyze",
+              "state",
+              "phase",
+              "phase_status",
+              "begin_phase",
+              "phase_begin",
+              "complete_phase",
+              "phase_complete",
+              "autonomous_start",
+              "autonomous_status",
+              "autonomous_next",
+              "start",
+              "status",
+              "next",
+              "improve",
+              "autonomous_improve",
+              "improve_project",
+              "copy",
+              "copy_website",
+              "copy_site",
+              "website_copy",
+              "site_copy",
+              "clone_website",
+              "reference_website",
+              "debug",
+              "debugger"
+            ],
+            "description": "Asset operations or autonomous GSD workflow state actions."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "command",
+              "workflow",
+              "agent",
+              "reference"
+            ],
+            "description": "Asset type for load/search."
+          },
+          "name": {
+            "type": "string",
+            "description": "Asset name without .md, such as autonomous, plan-phase, execute-phase, or gsd-executor."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over bundled asset text."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional arguments to include when composing a run prompt."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Optional project objective seed for interactive new-project discovery."
+          },
+          "url": {
+            "type": "string",
+            "description": "Website URL for /gsd copy reference analysis and implementation."
+          },
+          "source_url": {
+            "type": "string",
+            "description": "Alias for url when starting a website copy session."
+          },
+          "website_url": {
+            "type": "string",
+            "description": "Alias for url when starting a website copy session."
+          },
+          "feature": {
+            "type": "string",
+            "description": "Optional target feature, page, or interaction to implement from the website reference."
+          },
+          "target": {
+            "type": "string",
+            "description": "Optional target feature or implementation focus for website copy."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Optional GSD copy mode such as implement, style, feature, or analyze."
+          },
+          "fidelity": {
+            "type": "string",
+            "description": "Optional website copy fidelity target. Defaults to as similar as possible within legal, brand, and project constraints."
+          },
+          "similarity": {
+            "type": "string",
+            "description": "Alias for fidelity when requesting high-similarity website copy."
+          },
+          "auto": {
+            "type": "boolean",
+            "description": "Skip interactive new-project discovery and create conservative planning files immediately."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Create planning files immediately using provided answers or objective."
+          },
+          "skip_questions": {
+            "type": "boolean",
+            "description": "Alias for skipping interactive new-project discovery."
+          },
+          "answers": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Captured interactive project discovery answers: project_vision, target_users, core_workflows, must_have_requirements, constraints, integrations, success_criteria, non_goals, open_questions."
+          },
+          "answer": {
+            "type": "string",
+            "description": "Answer text for the current interactive new-project discovery question."
+          },
+          "response": {
+            "type": "string",
+            "description": "Alias for answer."
+          },
+          "project_vision": {
+            "type": "string",
+            "description": "Captured answer for what is being built and why."
+          },
+          "target_users": {
+            "type": "string",
+            "description": "Captured answer for initial users and jobs to be done."
+          },
+          "core_workflows": {
+            "type": "string",
+            "description": "Captured core workflows, screens, commands, or APIs."
+          },
+          "must_have_requirements": {
+            "type": "string",
+            "description": "Captured non-negotiable first-version requirements."
+          },
+          "constraints": {
+            "type": "string",
+            "description": "Captured technical, business, deployment, budget, or deadline constraints."
+          },
+          "integrations": {
+            "type": "string",
+            "description": "Captured external integrations or services."
+          },
+          "success_criteria": {
+            "type": "string",
+            "description": "Captured verification and definition-of-done criteria."
+          },
+          "workspace": {
+            "type": "string",
+            "description": "Optional project workspace override. Defaults to the active TasteCode workspace."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Alias for workspace."
+          },
+          "planning_dir": {
+            "type": "string",
+            "description": "Planning directory path, relative to workspace unless absolute. Defaults to .planning."
+          },
+          "phase": {
+            "type": "string",
+            "description": "Roadmap phase number for phase operations."
+          },
+          "number": {
+            "type": "string",
+            "description": "Alias for phase."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "Optional autonomous run id for status/next."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./bin/gsd-tool",
+      "requiredPermission": "workspace-write"
+    }
+  ],
+  "mcpServers": {
+    "gsd-mcp": {
+      "transport": "stdio",
+      "command": "./bin/tastecode-gsd-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "smokeTests": [
+        {
+          "name": "status",
+          "tool": "gsd_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "gsd_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "gsd_search",
+          "input": {
+            "query": "autonomous",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "load",
+          "tool": "gsd_load",
+          "input": {
+            "name": "autonomous"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "run",
+          "tool": "gsd_run",
+          "input": {
+            "name": "autonomous",
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "assets",
+        "workflow"
+      ],
+      "toolsets": [
+        {
+          "name": "assets",
+          "description": "List, search, and load bundled GSD command, workflow, agent, and reference assets.",
+          "default": true
+        },
+        {
+          "name": "workflow",
+          "description": "Compose guidance from bundled GSD workflows for project planning and execution.",
+          "default": true
+        }
+      ]
+    }
+  }
+}

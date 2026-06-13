@@ -1,0 +1,56 @@
+
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from pronunciation_api.errors import LearningAPIError
+
+
+class LearningSTTClient:
+    """OpenAI-compatible speech-to-text client for the local vLLM-MLX audio server."""
+
+    def __init__(self) -> None:
+        self.base_url = os.getenv("LEARNING_STT_BASE_URL", os.getenv("LEARNING_TTS_BASE_URL", "http://127.0.0.1:8000")).rstrip("/")
+        self.model = os.getenv("LEARNING_STT_MODEL", "whisper-large-v3").strip() or "whisper-large-v3"
+        self.language = os.getenv("LEARNING_STT_LANGUAGE", "en").strip() or "en"
+        self.timeout_seconds = float(os.getenv("LEARNING_STT_TIMEOUT_SECONDS", os.getenv("LEARNING_HTTP_TIMEOUT_SECONDS", "120")))
+        self.api_key = os.getenv("LEARNING_STT_API_KEY", os.getenv("LEARNING_INFERENCE_API_KEY", "")).strip()
+
+    def transcribe_file(self, audio_path: str | Path, *, content_type: str | None = None) -> dict[str, Any]:
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        with open(audio_path, "rb") as handle:
+            files = {"file": (Path(audio_path).name, handle, content_type or "audio/wav")}
+            data = {"model": self.model, "language": self.language, "response_format": "json"}
+            try:
+                response = httpx.post(
+                    f"{self.base_url}/v1/audio/transcriptions",
+                    data=data,
+                    files=files,
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise LearningAPIError(
+                    "stt_unavailable",
+                    "The local English speech transcription endpoint is not available.",
+                    status_code=503,
+                    details={"base_url": self.base_url, "model": self.model, "error": str(exc)},
+                ) from exc
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise LearningAPIError("invalid_stt_json", "The local STT endpoint returned invalid JSON.", status_code=502) from exc
+        text = str(payload.get("text") or payload.get("transcription") or "").strip()
+        return {"text": text, "model": self.model, "model_source": self.base_url, "language": payload.get("language") or self.language, "raw": payload}
+
+    def transcribe_bytes(self, audio: bytes, *, suffix: str = ".wav", content_type: str | None = None) -> dict[str, Any]:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as handle:
+            handle.write(audio)
+            handle.flush()
+            return self.transcribe_file(handle.name, content_type=content_type)

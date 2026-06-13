@@ -9,7 +9,7 @@ test: check
 build: build-go build-flutter-macos build-flutter-ios
 
 check-scripts:
-	bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh scripts/build_release.sh scripts/build_macos_desktop_release.sh scripts/build_windows_desktop_release.sh scripts/build_ubuntu_desktop_release.sh scripts/proto_codegen.sh
+	bash -n server.sh client.sh web-client.sh web.sh web-dev.sh simulator.sh start.sh release.sh scripts/tastecode-env.sh scripts/release/common.sh scripts/release/web.sh scripts/release/desktop.sh scripts/release/mobile.sh scripts/release/install_runtime_dependencies.sh scripts/stage_runtime_bundle.sh scripts/verify_desktop_bundle.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh scripts/build_release.sh scripts/build_macos_desktop_release.sh scripts/build_windows_desktop_release.sh scripts/build_ubuntu_desktop_release.sh scripts/proto_codegen.sh
 
 check-release-scripts:
 	python3 scripts/test_build_release.py

@@ -2,14 +2,18 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RUNTIME_DIR="$ROOT_DIR/go"
+# shellcheck source=scripts/tastecode-env.sh
+source "$ROOT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$ROOT_DIR"
+ROOT_DIR="$TASTECODE_SOURCE_DIR"
+RUNTIME_DIR="$TASTECODE_RUNTIME_DIR"
 WEB_HOST="${TASTECODE_WEB_HOST:-0.0.0.0}"
 WEB_PORT="${TASTECODE_WEB_PORT:-8765}"
-SERVER_LOG="$ROOT_DIR/.tastecode/server-control.log"
-MONITOR_LOG="$ROOT_DIR/.tastecode/monitor-control.log"
-RUNTIME_BIN="$ROOT_DIR/.tastecode/tastecode-web"
-MONITOR_STORE="${TASTECODE_MONITOR_STORE:-$ROOT_DIR/.tastecode/monitor.sqlite}"
-LOCAL_SETTINGS="$ROOT_DIR/.tastecode/settings.local.json"
+SERVER_LOG="${TASTECODE_SERVER_LOG:-$TASTECODE_STATE_DIR/server-control.log}"
+MONITOR_LOG="${TASTECODE_MONITOR_LOG:-$TASTECODE_STATE_DIR/monitor-control.log}"
+RUNTIME_BIN="${TASTECODE_RUNTIME_BIN:-$TASTECODE_STATE_DIR/tastecode-web}"
+MONITOR_STORE="${TASTECODE_MONITOR_STORE:-$TASTECODE_STATE_DIR/monitor.sqlite}"
+LOCAL_SETTINGS="${TASTECODE_LOCAL_SETTINGS:-$TASTECODE_CONFIG_DIR/settings.local.json}"
 LOCAL_SETTINGS_BACKUP=""
 LOCAL_SETTINGS_EXISTED=0
 LOCAL_SETTINGS_WRITTEN=0
@@ -24,43 +28,14 @@ MONITOR_TOKEN="${TASTECODE_MONITOR_TOKEN:-tastecode-local-monitor}"
 MONITOR_RETENTION_DAYS="${TASTECODE_MONITOR_RETENTION_DAYS:-30}"
 MONITOR_RUNTIME_ID="${TASTECODE_MONITOR_RUNTIME_ID:-local-runtime-api}"
 MONITOR_RUNTIME_NAME="${TASTECODE_MONITOR_RUNTIME_NAME:-Local TasteCode runtime API}"
-FIRECRAWL_HELPER="$ROOT_DIR/.tastecode/firecrawl-local.sh"
-FIRECRAWL_LOG="$ROOT_DIR/.tastecode/firecrawl-local.log"
+FIRECRAWL_HELPER="${TASTECODE_FIRECRAWL_HELPER:-$TASTECODE_STATE_DIR/firecrawl-local.sh}"
+FIRECRAWL_LOG="${TASTECODE_FIRECRAWL_LOG:-$TASTECODE_STATE_DIR/firecrawl-local.log}"
 FIRECRAWL_MODE="${TASTECODE_FIRECRAWL_MODE:-}"
 FIRECRAWL_API_URL="${FIRECRAWL_API_URL:-}"
-FIRECRAWL_API_KEY_FILE="${FIRECRAWL_API_KEY_FILE:-$ROOT_DIR/.tastecode/firecrawl-api-key}"
+FIRECRAWL_API_KEY_FILE="${FIRECRAWL_API_KEY_FILE:-$TASTECODE_CONFIG_DIR/firecrawl-api-key}"
 FIRECRAWL_LOCAL_DEFAULT_API_URL="http://localhost:3002"
 PUBLIC_BASE_URL="${TASTECODE_PUBLIC_BASE_URL:-}"
 
-load_env_file() {
-  local env_file="$1"
-  [[ -f "$env_file" ]] || return 0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="${line#"${line%%[![:space:]]*}"}"
-    line="${line%"${line##*[![:space:]]}"}"
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    if [[ "$line" == export[[:space:]]* ]]; then
-      line="${line#export }"
-      line="${line#"${line%%[![:space:]]*}"}"
-    fi
-    [[ "$line" == *"="* ]] || continue
-    local key="${line%%=*}"
-    local value="${line#*=}"
-    key="${key%"${key##*[![:space:]]}"}"
-    value="${value#"${value%%[![:space:]]*}"}"
-    value="${value%"${value##*[![:space:]]}"}"
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
-    [[ -n "${!key:-}" || -z "$value" ]] && continue
-    if [[ ${#value} -ge 2 ]]; then
-      local first="${value:0:1}"
-      local last="${value: -1}"
-      if [[ "$first" == "$last" && ( "$first" == "\"" || "$first" == "'" ) ]]; then
-        value="${value:1:${#value}-2}"
-      fi
-    fi
-    export "$key=$value"
-  done < "$env_file"
-}
 
 load_env_file "$RUNTIME_DIR/.env"
 
@@ -207,7 +182,7 @@ case "$monitor_mode_normalized" in
 esac
 
 read_firecrawl_auto_setting() {
-  python3 - "$ROOT_DIR/.tastecode/settings.json" "$LOCAL_SETTINGS" <<'PY'
+  python3 - "${TASTECODE_SETTINGS:-$TASTECODE_CONFIG_DIR/settings.json}" "$LOCAL_SETTINGS" <<'PY'
 import json
 import os
 import sys
@@ -403,8 +378,8 @@ restore_local_settings() {
 }
 
 write_local_monitor_settings() {
-  mkdir -p "$ROOT_DIR/.tastecode"
-  LOCAL_SETTINGS_BACKUP="$ROOT_DIR/.tastecode/settings.local.backup.$(date +%Y%m%d%H%M%S).json"
+  mkdir -p "$(dirname "$LOCAL_SETTINGS")" "$TASTECODE_STATE_DIR"
+  LOCAL_SETTINGS_BACKUP="$TASTECODE_STATE_DIR/settings.local.backup.$(date +%Y%m%d%H%M%S).json"
 
   if [[ -f "$LOCAL_SETTINGS" ]]; then
     LOCAL_SETTINGS_EXISTED=1
@@ -418,7 +393,7 @@ write_local_monitor_settings() {
   monitor_connect_host="$(local_check_host "$MONITOR_HOST")"
   local coordinator_url="ws://${monitor_connect_host}:${MONITOR_PORT}/admin/monitor/v1/runtime-stream"
 
-  local session_badger_path="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$ROOT_DIR/.tastecode/badger-sessions-web}"
+  local session_badger_path="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$TASTECODE_STATE_DIR/badger-sessions-web}"
 
   python3 - "$LOCAL_SETTINGS" "$coordinator_url" "$MONITOR_TOKEN" "$MONITOR_RUNTIME_ID" "$MONITOR_RUNTIME_NAME" "$WEB_HOST" "$WEB_PORT" "$session_badger_path" <<'PY'
 import json
@@ -594,7 +569,7 @@ echo "Building TasteCode runtime"
 start_monitor_if_enabled
 start_firecrawl_if_enabled
 
-export TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$ROOT_DIR/.tastecode/badger-sessions-web}"
+export TASTECODE_SESSION_PERSISTENCE_BADGER_PATH="${TASTECODE_SESSION_PERSISTENCE_BADGER_PATH:-$TASTECODE_STATE_DIR/badger-sessions-web}"
 runtime_args=(web --host "$WEB_HOST" --port "$WEB_PORT")
 if [[ -n "$PUBLIC_BASE_URL" ]]; then
   runtime_args+=(--public-url "$PUBLIC_BASE_URL")

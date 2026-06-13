@@ -216,6 +216,13 @@ if (-not (Test-Path $AppExe)) {
   throw "Installed app executable was not found: $AppExe"
 }
 
+$DependencyInstaller = Join-Path $InstallDir 'tastecode-runtime\install_runtime_dependencies.ps1'
+if (Test-Path $DependencyInstaller) {
+  Write-Host ''
+  Write-Host 'Installing TasteCode runtime dependencies ...' -ForegroundColor Cyan
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File $DependencyInstaller
+}
+
 if ($CreateDesktopShortcut) {
   $Desktop = [Environment]::GetFolderPath('DesktopDirectory')
   New-Shortcut (Join-Path $Desktop "$AppName.lnk") $AppExe $InstallDir
@@ -729,6 +736,19 @@ Or let this script install the Build Tools workload:
 '@
 }
 
+function Copy-BundleTree([string]$Source, [string]$Destination) {
+  if (-not (Test-Path $Source)) { throw "Required bundle source missing: $Source" }
+  Remove-Item -Recurse -Force $Destination -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+  $RoboCopy = Get-Command robocopy.exe -ErrorAction SilentlyContinue
+  if ($RoboCopy) {
+    & $RoboCopy.Source $Source $Destination /MIR /XD .git .venv venv __pycache__ .pytest_cache .mypy_cache .ruff_cache .cache node_modules models data repositories /XF *.pyc
+    if ($LASTEXITCODE -gt 7) { throw "robocopy failed with exit code $LASTEXITCODE while copying $Source" }
+    return
+  }
+  Copy-Item -Path (Join-Path $Source '*') -Destination $Destination -Recurse -Force
+}
+
 $GoExe = Require-ResolvedCommand 'Go' ${function:Resolve-GoCommand} 'GoLang.Go' 'Install Go and ensure go.exe is on PATH.'
 $FlutterExe = Require-ResolvedCommand 'Flutter' ${function:Resolve-FlutterCommand} @('Google.Flutter', 'Flutter.Flutter') 'Install Flutter with Windows desktop support and ensure flutter.bat is on PATH.'
 Require-WindowsSymlinkSupport
@@ -739,7 +759,7 @@ $RuntimeDir = Join-Path $FlutterApp 'windows\runner\resources\tastecode-runtime'
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
 $RuntimeExe = Join-Path $RuntimeDir 'tastecode.exe'
 
-Write-Host "==> Building TasteCode runtime for windows/$GoArch"
+Write-Host "==> Staging TasteCode runtime bundle for windows/$GoArch"
 Push-Location $GoApp
 try {
   $env:GOOS = 'windows'
@@ -754,6 +774,96 @@ try {
   Remove-Item Env:\GOARCH -ErrorAction SilentlyContinue
   Remove-Item Env:\CGO_ENABLED -ErrorAction SilentlyContinue
 }
+
+Write-Host '==> Staging bundled plugins'
+Copy-BundleTree (Join-Path $GoApp 'plugins') (Join-Path $RuntimeDir 'plugins')
+Write-Host '==> Staging vendored inference sources'
+Copy-BundleTree (Join-Path $GoApp 'internal\inference') (Join-Path $RuntimeDir 'inference')
+@'
+Param(
+  [switch]$SkipPythonDeps
+)
+
+$ErrorActionPreference = 'Stop'
+$RuntimeDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InferenceDir = Join-Path $RuntimeDir 'inference'
+
+function Write-Step([string]$Message) {
+  Write-Host "==> $Message"
+}
+
+function Get-CommandPath([string]$Name) {
+  $Command = Get-Command $Name -ErrorAction SilentlyContinue
+  if ($Command) { return $Command.Source }
+  return $null
+}
+
+function Install-WithWinget([string[]]$PackageIds, [string]$Name) {
+  $Winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+  if (-not $Winget) {
+    Write-Warning "winget.exe is not available; cannot automatically install $Name."
+    return $false
+  }
+  foreach ($PackageId in $PackageIds) {
+    Write-Step "Installing $Name with winget ($PackageId)"
+    & $Winget.Source install --id $PackageId --exact --source winget --accept-package-agreements --accept-source-agreements
+    if ($LASTEXITCODE -eq 0) { return $true }
+    Write-Warning "winget failed to install $Name with package id '$PackageId' (exit code $LASTEXITCODE)."
+  }
+  return $false
+}
+
+function Ensure-Command([string]$Name, [string[]]$PackageIds) {
+  $Resolved = Get-CommandPath $Name
+  if ($Resolved) { return $Resolved }
+  [void](Install-WithWinget $PackageIds $Name)
+  $Resolved = Get-CommandPath $Name
+  if ($Resolved) { return $Resolved }
+  Write-Warning "$Name was not found after automatic installation. You may need to reopen PowerShell or install it manually."
+  return $null
+}
+
+if ($env:TASTECODE_SKIP_RUNTIME_DEPS -eq '1') {
+  Write-Step 'Skipping TasteCode runtime dependency installation (TASTECODE_SKIP_RUNTIME_DEPS=1)'
+  exit 0
+}
+
+$Node = Ensure-Command 'node.exe' @('OpenJS.NodeJS.LTS', 'OpenJS.NodeJS')
+$Npm = Ensure-Command 'npm.cmd' @('OpenJS.NodeJS.LTS', 'OpenJS.NodeJS')
+$Python = Ensure-Command 'python.exe' @('Python.Python.3.12', 'Python.Python.3.11')
+$Uv = Ensure-Command 'uv.exe' @('astral-sh.uv')
+
+if ((-not $Uv) -and $Python) {
+  Write-Step 'Installing uv with Python pip for the current user'
+  & $Python -m pip install --user uv
+  $Uv = Get-CommandPath 'uv.exe'
+}
+
+if ((-not $SkipPythonDeps) -and $Uv -and (Test-Path (Join-Path $InferenceDir 'pyproject.toml'))) {
+  Write-Step 'Installing TasteCode inference Python dependencies'
+  Push-Location $InferenceDir
+  try {
+    & $Uv sync --extra audio
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning 'uv sync --extra audio failed; retrying base dependency sync.'
+      & $Uv sync
+    }
+  } finally {
+    Pop-Location
+  }
+}
+
+Write-Step 'TasteCode runtime dependency installation complete'
+'@ | Set-Content -Path (Join-Path $RuntimeDir 'install_runtime_dependencies.ps1') -Encoding UTF8
+Copy-Item -Force (Join-Path $Root 'scripts\release\install_runtime_dependencies.sh') (Join-Path $RuntimeDir 'install_runtime_dependencies.sh')
+@{
+  platform = 'windows'
+  arch = $Arch
+  goos = 'windows'
+  goarch = $GoArch
+  executable = 'tastecode.exe'
+  includes = @('go-runtime', 'tui', 'bundled-plugins', 'inference', 'dependency-installer')
+} | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $RuntimeDir 'runtime-bundle.json') -Encoding UTF8
 
 Write-Host '==> Building Flutter Windows release'
 Push-Location $FlutterApp
@@ -800,8 +910,17 @@ New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 Copy-Item -Recurse -Force $BuildRelease $BundleDir
 
 $BundledRuntimeDir = Join-Path $BundleDir 'tastecode-runtime'
-New-Item -ItemType Directory -Force -Path $BundledRuntimeDir | Out-Null
-Copy-Item -Force $RuntimeExe (Join-Path $BundledRuntimeDir 'tastecode.exe')
+Remove-Item -Recurse -Force $BundledRuntimeDir -ErrorAction SilentlyContinue
+Copy-Item -Recurse -Force $RuntimeDir $BundledRuntimeDir
+
+$AppExe = Join-Path $BundleDir $AppExeName
+$RuntimeInBundle = Join-Path $BundledRuntimeDir 'tastecode.exe'
+if (-not (Test-Path $AppExe)) {
+  throw "Product bundle is missing the app executable: $AppExe"
+}
+if (-not (Test-Path $RuntimeInBundle)) {
+  throw "Product bundle is missing the bundled TasteCode runtime: $RuntimeInBundle"
+}
 
 $ZipPath = Join-Path $OutputDir "TasteCode-$Version-windows-$Arch.zip"
 Remove-Item -Force $ZipPath -ErrorAction SilentlyContinue
@@ -875,6 +994,7 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\tastecode-runtime\install_runtime_dependencies.ps1"""; StatusMsg: "Installing TasteCode runtime dependencies..."; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]

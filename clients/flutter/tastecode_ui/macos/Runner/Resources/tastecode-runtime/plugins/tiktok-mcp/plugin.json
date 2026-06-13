@@ -1,0 +1,105 @@
+{
+  "manifestVersion": 2,
+  "name": "tiktok-mcp",
+  "displayName": "TikTok MCP",
+  "version": "0.1.0",
+  "description": "Plugin-owned Go stdio MCP server for TikTok OAuth, Login Kit, Display API, Content Posting API, and Research API workflows.",
+  "homepage": "https://github.com/autobytaste-lab/mcp-tiktok",
+  "repository": "https://github.com/autobytaste-lab/mcp-tiktok",
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
+  "defaultEnabled": false,
+  "mcpServers": {
+    "tiktok": {
+      "transport": "stdio",
+      "command": "./bin/tiktok-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "env": {
+        "TIKTOK_CLIENT_KEY": {
+          "secret": false,
+          "required": false,
+          "prompt": "TikTok Developer client key. Prefer setting this in go/plugins/tiktok-mcp/.env."
+        },
+        "TIKTOK_CLIENT_SECRET": {
+          "secret": true,
+          "required": true,
+          "scope": "user",
+          "prompt": "TikTok Developer client secret. Prefer setting this in go/plugins/tiktok-mcp/.env."
+        },
+        "TIKTOK_REDIRECT_URI": {
+          "secret": false,
+          "required": false,
+          "value": "http://127.0.0.1:8765/api/oauth/tiktok/callback",
+          "prompt": "OAuth redirect URI configured in the TikTok Developer app. Defaults inside tiktok-mcp if omitted."
+        },
+        "TIKTOK_TOKEN_DIR": {
+          "secret": false,
+          "required": false,
+          "value": "${HOME}/.config/mcp-tiktok",
+          "prompt": "Directory used to store OAuth tokens with owner-only permissions."
+        },
+        "TIKTOK_API_BASE": {
+          "secret": false,
+          "required": false,
+          "value": "https://open.tiktokapis.com",
+          "prompt": "TikTok Open API base URL. Override only for tests or compatible proxies."
+        },
+        "TIKTOK_AUTH_BASE": {
+          "secret": false,
+          "required": false,
+          "value": "https://www.tiktok.com/v2/auth/authorize/",
+          "prompt": "TikTok OAuth authorization URL. Override only for tests or compatible proxies."
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "token-status",
+          "tool": "tiktok_token_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "oauth",
+        "login",
+        "display",
+        "posting",
+        "research"
+      ],
+      "toolsets": [
+        {
+          "name": "oauth",
+          "description": "Initialize OAuth, exchange authorization codes, refresh tokens, revoke tokens, and inspect token status.",
+          "default": true
+        },
+        {
+          "name": "login",
+          "description": "Read the authenticated user's TikTok Login Kit profile.",
+          "default": true
+        },
+        {
+          "name": "display",
+          "description": "Query and list videos and user information through TikTok Display API.",
+          "default": true
+        },
+        {
+          "name": "posting",
+          "description": "Get creator posting capabilities, initialize video/photo posts, and check publish status.",
+          "default": true
+        },
+        {
+          "name": "research",
+          "description": "Run TikTok Research API queries and hashtag/engagement helpers.",
+          "default": true
+        }
+      ]
+    }
+  }
+}

@@ -25,10 +25,13 @@ set -euo pipefail
 #       dev.autobytaste.uk → localhost:8765 (Go API) and localhost:8781 (Flutter Web UI)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$SCRIPT_DIR"
-APP_DIR="$SCRIPT_DIR/clients/flutter/tastecode_ui"
-RUNTIME_DIR="$SCRIPT_DIR/go"
-RUNTIME_BIN="$SCRIPT_DIR/.tastecode/tastecode-web-dev"
+# shellcheck source=scripts/tastecode-env.sh
+source "$SCRIPT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$SCRIPT_DIR"
+ROOT_DIR="$TASTECODE_SOURCE_DIR"
+APP_DIR="$TASTECODE_FLUTTER_APP_DIR"
+RUNTIME_DIR="$TASTECODE_RUNTIME_DIR"
+RUNTIME_BIN="${TASTECODE_RUNTIME_DEV_BIN:-$TASTECODE_STATE_DIR/tastecode-web-dev}"
 
 # --- Configuration (Development Ports & Domain) ---
 API_HOST="${TASTECODE_WEB_DEV_HOST:-0.0.0.0}"
@@ -38,8 +41,10 @@ WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_DEV_PORT:-8781}"
 
 # Domain-published tunnel configuration (development domain)
 DEV_DOMAIN="dev.autobytaste.uk"
-CLOUDFLARED_CONFIG="$SCRIPT_DIR/.tastecode/cloudflared-tastecode-dev.yml"
-CLOUDFLARED_LOG="$SCRIPT_DIR/.tastecode/cloudflared-dev.log"
+CLOUDFLARED_CONFIG="${TASTECODE_CLOUDFLARED_DEV_CONFIG:-$TASTECODE_CONFIG_DIR/cloudflared-tastecode-dev.yml}"
+CLOUDFLARED_LOG="${TASTECODE_CLOUDFLARED_DEV_LOG:-$TASTECODE_STATE_DIR/cloudflared-dev.log}"
+USER_HOME_DIR="$(platform_home_dir)"
+CLOUDFLARED_CREDENTIALS_FILE="${TASTECODE_CLOUDFLARED_CREDENTIALS_FILE:-$USER_HOME_DIR/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json}"
 
 # Tunnel mode: auto, on, or off
 TUNNEL_MODE="${TASTECODE_WEB_DEV_TUNNEL:-auto}"
@@ -197,7 +202,7 @@ echo "=== Starting TasteCode API Server (Dev) ==="
 echo "  Host: ${API_HOST}"
 echo "  Port: ${API_PORT}"
 
-mkdir -p "$SCRIPT_DIR/.tastecode"
+mkdir -p "$TASTECODE_STATE_DIR"
 
 # Build the Go runtime if needed or always rebuild for safety
 if [[ ! -f "$RUNTIME_BIN" ]] || [[ "$RUNTIME_DIR/cmd/tastecode/main.go" -nt "$RUNTIME_BIN" ]]; then
@@ -216,7 +221,7 @@ echo "Starting API server on ${API_HOST}:${API_PORT}..."
     --host "$API_HOST" \
     --port "$API_PORT" \
     --no-tunnel
-) > "$SCRIPT_DIR/.tastecode/api-server-dev.log" 2>&1 &
+) > "$TASTECODE_STATE_DIR/api-server-dev.log" 2>&1 &
 API_PID=$!
 
 # Wait for API server to be ready
@@ -224,8 +229,8 @@ echo "Waiting for API server to start..."
 api_ready=0
 for _ in {1..60}; do
   if ! kill -0 "$API_PID" > /dev/null 2>&1; then
-    echo "error: API server exited early. Log: $SCRIPT_DIR/.tastecode/api-server-dev.log" >&2
-    tail -50 "$SCRIPT_DIR/.tastecode/api-server-dev.log" >&2 || true
+    echo "error: API server exited early. Log: $TASTECODE_STATE_DIR/api-server-dev.log" >&2
+    tail -50 "$TASTECODE_STATE_DIR/api-server-dev.log" >&2 || true
     exit 1
   fi
   if port_open "127.0.0.1" "$API_PORT"; then
@@ -237,7 +242,7 @@ done
 
 if [[ "$api_ready" != "1" ]]; then
   echo "error: timed out waiting for API server at http://127.0.0.1:${API_PORT}" >&2
-  tail -50 "$SCRIPT_DIR/.tastecode/api-server-dev.log" >&2 || true
+  tail -50 "$TASTECODE_STATE_DIR/api-server-dev.log" >&2 || true
   exit 1
 fi
 
@@ -285,7 +290,7 @@ echo "  Host: ${WEB_APP_HOST}"
 echo "  Port: ${WEB_APP_PORT}"
 
 python3 -m http.server "$WEB_APP_PORT" --bind "$WEB_APP_HOST" --directory "$APP_DIR/build/web" \
-  > "$SCRIPT_DIR/.tastecode/flutter-web-dev.log" 2>&1 &
+  > "$TASTECODE_STATE_DIR/flutter-web-dev.log" 2>&1 &
 FLUTTER_STATIC_PID=$!
 
 # Wait for Flutter web server to be ready
@@ -293,8 +298,8 @@ echo "Waiting for Flutter web server to start..."
 flutter_ready=0
 for _ in {1..30}; do
   if ! kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1; then
-    echo "error: Flutter web server exited early. Log: $SCRIPT_DIR/.tastecode/flutter-web-dev.log" >&2
-    tail -50 "$SCRIPT_DIR/.tastecode/flutter-web-dev.log" >&2 || true
+    echo "error: Flutter web server exited early. Log: $TASTECODE_STATE_DIR/flutter-web-dev.log" >&2
+    tail -50 "$TASTECODE_STATE_DIR/flutter-web-dev.log" >&2 || true
     exit 1
   fi
   if port_open "127.0.0.1" "$WEB_APP_PORT"; then
@@ -306,7 +311,7 @@ done
 
 if [[ "$flutter_ready" != "1" ]]; then
   echo "error: timed out waiting for Flutter web server at http://127.0.0.1:${WEB_APP_PORT}" >&2
-  tail -50 "$SCRIPT_DIR/.tastecode/flutter-web-dev.log" >&2 || true
+  tail -50 "$TASTECODE_STATE_DIR/flutter-web-dev.log" >&2 || true
   exit 1
 fi
 
@@ -350,7 +355,7 @@ else
   # Update the cloudflared configuration file for domain-published tunnels
   cat > "$CLOUDFLARED_CONFIG" <<EOF
 tunnel: 0544b173-a247-4d2a-a431-a65a0c5bd95b
-credentials-file: ${HOME}/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json
+credentials-file: ${CLOUDFLARED_CREDENTIALS_FILE}
 
 ingress:
   # Backend API - routes to Go runtime on port 8766
@@ -380,7 +385,7 @@ EOF
   echo "Cloudflare tunnel config written to: $CLOUDFLARED_CONFIG"
   
   # Verify credentials file exists
-  CREDENTIALS_FILE="${HOME}/.cloudflared/0544b173-a247-4d2a-a431-a65a0c5bd95b.json"
+  CREDENTIALS_FILE="$CLOUDFLARED_CREDENTIALS_FILE"
   if [[ ! -f "$CREDENTIALS_FILE" ]]; then
     echo "error: Cloudflare tunnel credentials not found at $CREDENTIALS_FILE" >&2
     echo "Run 'cloudflared tunnel login' to authenticate and create the credentials file." >&2

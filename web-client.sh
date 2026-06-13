@@ -15,8 +15,13 @@ set -euo pipefail
 #   TASTECODE_FLUTTER_WEB_PORT=8888 ./web-client.sh
 #   TASTECODE_API_BASE=http://127.0.0.1:8765 ./web-client.sh
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/tastecode-env.sh
+source "$SCRIPT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$SCRIPT_DIR"
+
 # Runtime API that the Flutter app talks to. These mirror client.sh/web.sh defaults.
-API_HOST="${TASTECODE_WEB_HOST:-192.168.100.214}"
+API_HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 API_PORT="${TASTECODE_WEB_PORT:-8765}"
 API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${API_PORT}}"
 

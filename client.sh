@@ -9,8 +9,11 @@ set -euo pipefail
 #   TASTECODE_API_BASE=http://127.0.0.1:9876 ./client.sh
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$SCRIPT_DIR/clients/flutter/tastecode_ui"
-WEB_HOST="${TASTECODE_WEB_HOST:-192.168.100.214}"
+# shellcheck source=scripts/tastecode-env.sh
+source "$SCRIPT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$SCRIPT_DIR"
+APP_DIR="$TASTECODE_FLUTTER_APP_DIR"
+WEB_HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 WEB_PORT="${TASTECODE_WEB_PORT:-8765}"
 API_BASE="${TASTECODE_API_BASE:-http://${WEB_HOST}:${WEB_PORT}}"
 

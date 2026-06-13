@@ -1,0 +1,14 @@
+{
+  "platform": "macos",
+  "arch": "arm64",
+  "goos": "darwin",
+  "goarch": "arm64",
+  "executable": "tastecode",
+  "includes": [
+    "go-runtime",
+    "tui",
+    "bundled-plugins",
+    "inference",
+    "dependency-installer"
+  ]
+}
