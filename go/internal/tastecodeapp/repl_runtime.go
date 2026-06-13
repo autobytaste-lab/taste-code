@@ -245,7 +245,11 @@ func pluginManagerFromConfig(pluginConfig config.RuntimePluginConfig, configHome
 	if pluginConfig.RegistryPath != nil && strings.TrimSpace(*pluginConfig.RegistryPath) != "" {
 		cfg.RegistryPath = resolveConfigPath(cwd, *pluginConfig.RegistryPath)
 	}
-	if pluginConfig.BundledRoot != nil && strings.TrimSpace(*pluginConfig.BundledRoot) != "" {
+	if strings.TrimSpace(os.Getenv("TASTECODE_DESKTOP_BUNDLED")) == "1" {
+		if bundledRoot := findBundledPluginsRoot(cwd, configHome); bundledRoot != "" {
+			cfg.BundledRoot = bundledRoot
+		}
+	} else if pluginConfig.BundledRoot != nil && strings.TrimSpace(*pluginConfig.BundledRoot) != "" {
 		cfg.BundledRoot = resolveConfigPath(cwd, *pluginConfig.BundledRoot)
 	} else if bundledRoot := findBundledPluginsRoot(cwd, configHome); bundledRoot != "" {
 		cfg.BundledRoot = bundledRoot
@@ -305,32 +309,57 @@ func findProjectPluginsRoot(cwd string) string {
 
 // findBundledPluginsRoot implements the find bundled plugins root operation.
 func findBundledPluginsRoot(cwd string, configHome string) string {
-	if root := findProjectPluginsRoot(cwd); root != "" {
-		return root
+	preferRuntimeBundle := strings.TrimSpace(os.Getenv("TASTECODE_DESKTOP_BUNDLED")) == "1"
+	var runtimeCandidates []string
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		runtimeCandidates = append(runtimeCandidates,
+			filepath.Join(exeDir, "plugins"),
+			filepath.Join(exeDir, "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "Resources", "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "plugins"),
+			filepath.Join(exeDir, "..", "share", "tastecode", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "plugins"),
+		)
 	}
-
-	var candidates []string
+	var configCandidates []string
 	if strings.TrimSpace(configHome) != "" {
 		home := configHome
 		if filepath.Base(home) != ".tastecode" {
 			home = filepath.Join(home, ".tastecode")
 		}
-		candidates = append(candidates, filepath.Join(home, "plugins", "bundled"))
+		configCandidates = append(configCandidates, filepath.Join(home, "plugins", "bundled"))
 	}
-	if exe, err := os.Executable(); err == nil {
-		exeDir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(exeDir, "plugins"),
-			filepath.Join(exeDir, "..", "plugins"),
-			filepath.Join(exeDir, "..", "share", "tastecode", "plugins"),
-			filepath.Join(exeDir, "..", "lib", "tastecode", "plugins"),
-		)
+
+	if preferRuntimeBundle {
+		if root := firstPluginRootWithManifests(runtimeCandidates); root != "" {
+			return root
+		}
+		// Desktop release builds must not silently fall back to the developer
+		// workspace source tree. If the app bundle is missing bundled plugins,
+		// use a managed bundled root when present; otherwise report no bundled
+		// root so plugin discovery fails closed instead of executing source paths.
+		return firstPluginRootWithManifests(configCandidates)
+	}
+
+	if root := findProjectPluginsRoot(cwd); root != "" {
+		return root
+	}
+	if root := firstPluginRootWithManifests(configCandidates); root != "" {
+		return root
+	}
+	if root := firstPluginRootWithManifests(runtimeCandidates); root != "" {
+		return root
 	}
 	if _, sourceFile, _, ok := goruntime.Caller(0); ok {
 		sourceRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", ".."))
-		candidates = append(candidates, filepath.Join(sourceRoot, "plugins"))
+		return firstPluginRootWithManifests([]string{filepath.Join(sourceRoot, "plugins")})
 	}
+	return ""
+}
 
+func firstPluginRootWithManifests(candidates []string) string {
 	for _, candidate := range candidates {
 		if pluginRootHasManifests(candidate) {
 			return filepath.Clean(candidate)

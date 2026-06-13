@@ -10,6 +10,7 @@ Usage:
 
 Release families:
   web                   Build Flutter web release
+  web-serve             Serve built Flutter web release locally with bundled runtime
   desktop               Build installable desktop release for macOS, Windows, or Ubuntu
   mobile                Build Android or iOS release
 
@@ -43,6 +44,9 @@ shift
 case "$command" in
   web)
     exec "$ROOT/scripts/release/web.sh" "$@"
+    ;;
+  web-serve|serve-web)
+    exec "$ROOT/scripts/release/web-serve.sh" "$@"
     ;;
   desktop)
     exec "$ROOT/scripts/release/desktop.sh" "$@"

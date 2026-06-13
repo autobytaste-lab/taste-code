@@ -52,7 +52,7 @@ func isAutoByTastelashCommand(input string) bool {
 	if len(fields) == 0 {
 		return false
 	}
-	return fields[0] == "/AutoByTaste" || fields[0] == "/AutoByTaste"
+	return fields[0] == "/autobytaste"
 }
 
 // shouldSuppressGSDStaticTUIOutput implements the should suppress gsd static tui output operation.

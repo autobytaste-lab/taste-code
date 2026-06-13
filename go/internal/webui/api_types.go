@@ -15,29 +15,30 @@ import (
 )
 
 type sessionResponse struct {
-	Model           string                            `json:"model"`
-	Provider        string                            `json:"provider"`
-	ProviderHealth  string                            `json:"providerHealth,omitempty"`
-	ProviderError   string                            `json:"providerError,omitempty"`
-	SessionID       string                            `json:"sessionId"`
-	SessionBackend  string                            `json:"sessionBackend,omitempty"`
-	SessionURI      string                            `json:"sessionUri,omitempty"`
-	AutosavePath    string                            `json:"autosavePath,omitempty"`
-	PermissionMode  string                            `json:"permissionMode,omitempty"`
-	Theme           string                            `json:"theme,omitempty"`
-	CWD             string                            `json:"cwd,omitempty"`
-	BaseCommit      string                            `json:"baseCommit,omitempty"`
-	ReasoningEffort string                            `json:"reasoningEffort,omitempty"`
-	BroadCWDAllowed bool                              `json:"broadCwdAllowed,omitempty"`
-	ContextUsed     uint32                            `json:"contextUsed"`
-	ContextMax      uint32                            `json:"contextMax"`
-	AutoByTaste      runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste"`
+	Model           string                             `json:"model"`
+	Provider        string                             `json:"provider"`
+	ProviderHealth  string                             `json:"providerHealth,omitempty"`
+	ProviderError   string                             `json:"providerError,omitempty"`
+	SessionID       string                             `json:"sessionId"`
+	SessionBackend  string                             `json:"sessionBackend,omitempty"`
+	SessionURI      string                             `json:"sessionUri,omitempty"`
+	AutosavePath    string                             `json:"autosavePath,omitempty"`
+	PermissionMode  string                             `json:"permissionMode,omitempty"`
+	Theme           string                             `json:"theme,omitempty"`
+	CWD             string                             `json:"cwd,omitempty"`
+	BaseCommit      string                             `json:"baseCommit,omitempty"`
+	ReasoningEffort string                             `json:"reasoningEffort,omitempty"`
+	BroadCWDAllowed bool                               `json:"broadCwdAllowed,omitempty"`
+	ContextUsed     uint32                             `json:"contextUsed"`
+	ContextMax      uint32                             `json:"contextMax"`
+	AutoByTaste     runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste"`
 }
 
 type healthResponse struct {
 	OK             bool   `json:"ok"`
 	Status         string `json:"status"`
 	RuntimeReady   bool   `json:"runtimeReady"`
+	DesktopBundled bool   `json:"desktopBundled,omitempty"`
 	SessionID      string `json:"sessionId,omitempty"`
 	Provider       string `json:"provider,omitempty"`
 	ProviderHealth string `json:"providerHealth,omitempty"`
@@ -832,24 +833,24 @@ type terminalWSMessage struct {
 }
 
 type streamEvent struct {
-	Seq          int64                              `json:"seq,omitempty"`
-	Type         string                             `json:"type"`
-	Text         string                             `json:"text,omitempty"`
-	Reasoning    string                             `json:"reasoning,omitempty"`
-	Status       string                             `json:"status,omitempty"`
-	FinishReason string                             `json:"finishReason,omitempty"`
-	Tool         *toolDTO                           `json:"tool,omitempty"`
-	Ask          *askDTO                            `json:"ask,omitempty"`
-	Context      *contextDTO                        `json:"context,omitempty"`
-	TokenSpeed   *tokenSpeedDTO                     `json:"tokenSpeed,omitempty"`
-	Compaction   *compactionDTO                     `json:"compaction,omitempty"`
-	Workforce    *workforceDTO                      `json:"workforce,omitempty"`
-	Provider     *providerDTO                       `json:"provider,omitempty"`
-	AutoByTaste   *runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste,omitempty"`
-	UIErrors     *uiErrorSummaryDTO                 `json:"uiErrors,omitempty"`
-	Result       *submitResultDTO                   `json:"result,omitempty"`
-	Error        string                             `json:"error,omitempty"`
-	DurationMS   int64                              `json:"durationMs,omitempty"`
+	Seq          int64                               `json:"seq,omitempty"`
+	Type         string                              `json:"type"`
+	Text         string                              `json:"text,omitempty"`
+	Reasoning    string                              `json:"reasoning,omitempty"`
+	Status       string                              `json:"status,omitempty"`
+	FinishReason string                              `json:"finishReason,omitempty"`
+	Tool         *toolDTO                            `json:"tool,omitempty"`
+	Ask          *askDTO                             `json:"ask,omitempty"`
+	Context      *contextDTO                         `json:"context,omitempty"`
+	TokenSpeed   *tokenSpeedDTO                      `json:"tokenSpeed,omitempty"`
+	Compaction   *compactionDTO                      `json:"compaction,omitempty"`
+	Workforce    *workforceDTO                       `json:"workforce,omitempty"`
+	Provider     *providerDTO                        `json:"provider,omitempty"`
+	AutoByTaste  *runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste,omitempty"`
+	UIErrors     *uiErrorSummaryDTO                  `json:"uiErrors,omitempty"`
+	Result       *submitResultDTO                    `json:"result,omitempty"`
+	Error        string                              `json:"error,omitempty"`
+	DurationMS   int64                               `json:"durationMs,omitempty"`
 }
 
 type toolDTO struct {

@@ -44,6 +44,7 @@ echo "==> Building Flutter Linux release"
 flutter_args=(
   build linux --release
   --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
+  --dart-define=TASTECODE_APP_VERSION="$VERSION"
   --dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1
   --dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765
 )

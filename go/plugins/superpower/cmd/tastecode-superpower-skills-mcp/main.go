@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 
-	"github.com/autobytaste-lab/tastecode-go/plugins/mcpservers/AutoByTaste"
+	"github.com/autobytaste-lab/tastecode-go/plugins/mcpservers/superpower"
 	"github.com/mark3labs/mcp-go/server"
 )
 

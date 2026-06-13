@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/autobytaste-lab/tastecode-go/plugins/AutoByTaste/AutoByTastetool"
+	"github.com/autobytaste-lab/tastecode-go/plugins/superpower/superpowertool"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )

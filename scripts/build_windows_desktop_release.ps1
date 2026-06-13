@@ -871,6 +871,7 @@ try {
   $FlutterBuildArgs = @(
     'build', 'windows', '--release',
     '--dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765',
+    "--dart-define=TASTECODE_APP_VERSION=$Version",
     '--dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1',
     '--dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765'
   )

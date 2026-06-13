@@ -99,12 +99,35 @@ func defaultPluginManagerConfig() *plugin.ManagerConfig {
 			configHome = filepath.Join(home, ".tastecode")
 		}
 	}
-	return &plugin.ManagerConfig{
+	cfg := &plugin.ManagerConfig{
 		ConfigHome:     configHome,
 		InstallRoot:    filepath.Join(configHome, "plugins", "installed"),
 		BinRoot:        filepath.Join(configHome, "bin"),
+		BundledRoot:    defaultBundledPluginsRoot(),
 		EnabledPlugins: map[string]bool{},
 	}
+	return cfg
+}
+
+func defaultBundledPluginsRoot() string {
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		exeDir := filepath.Dir(exe)
+		candidates := []string{
+			filepath.Join(exeDir, "plugins"),
+			filepath.Join(exeDir, "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "Resources", "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "plugins"),
+			filepath.Join(exeDir, "..", "share", "tastecode", "plugins"),
+		}
+		for _, candidate := range candidates {
+			if pluginRootHasManifests(candidate) {
+				return filepath.Clean(candidate)
+			}
+		}
+	}
+	return ""
 }
 
 func writePluginOutput(stdout io.Writer, format cli.OutputFormat, payload map[string]any) error {

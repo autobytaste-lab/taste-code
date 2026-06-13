@@ -1989,17 +1989,19 @@ func resolveWebUIPath(base string, value string) string {
 
 // findWebUIBundledPluginsRoot implements the find web ui bundled plugins root operation.
 func findWebUIBundledPluginsRoot(cwd string, configHome string) string {
-	candidates := []string{}
+	preferRuntimeBundle := strings.TrimSpace(os.Getenv("TASTECODE_DESKTOP_BUNDLED")) == "1"
+	configuredCandidates := []string{}
 	if strings.TrimSpace(configHome) != "" {
-		candidates = append(candidates, filepath.Join(configHome, "plugins", "bundled"))
+		configuredCandidates = append(configuredCandidates, filepath.Join(configHome, "plugins", "bundled"))
 	}
+	workspaceCandidates := []string{}
 	if strings.TrimSpace(cwd) != "" {
 		abs, err := filepath.Abs(cwd)
 		if err != nil {
 			abs = cwd
 		}
 		for {
-			candidates = append(candidates,
+			workspaceCandidates = append(workspaceCandidates,
 				filepath.Join(abs, "plugins"),
 				filepath.Join(abs, "go", "plugins"),
 			)
@@ -2010,12 +2012,60 @@ func findWebUIBundledPluginsRoot(cwd string, configHome string) string {
 			abs = parent
 		}
 	}
+	candidates := configuredCandidates
+	if preferRuntimeBundle {
+		candidates = append(candidates, webUIExecutablePluginRootCandidates()...)
+		candidates = append(candidates, workspaceCandidates...)
+	} else {
+		candidates = append(candidates, workspaceCandidates...)
+		candidates = append(candidates, webUIExecutablePluginRootCandidates()...)
+	}
 	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			return candidate
+		if webUIPluginRootHasManifests(candidate) {
+			return filepath.Clean(candidate)
 		}
 	}
 	return ""
+}
+
+func webUIExecutablePluginRootCandidates() []string {
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		exeDir := filepath.Dir(exe)
+		return []string{
+			filepath.Join(exeDir, "plugins"),
+			filepath.Join(exeDir, "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "Resources", "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "plugins"),
+			filepath.Join(exeDir, "..", "share", "tastecode", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "tastecode-runtime", "plugins"),
+			filepath.Join(exeDir, "..", "lib", "tastecode", "plugins"),
+		}
+	}
+	return nil
+}
+
+func webUIPluginRootHasManifests(root string) bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return false
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		if _, err := os.Stat(filepath.Join(dir, "plugin.json")); err == nil {
+			return true
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".claude-plugin", "plugin.json")); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // Server.startEnabledBundledServices implements the start enabled bundled services operation

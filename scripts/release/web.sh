@@ -30,6 +30,7 @@ api_base="${TASTECODE_API_BASE:-/api}"
 output_dir="${TASTECODE_RELEASE_OUTPUT_DIR:-$ROOT/dist/releases/web}"
 release_arch="${TASTECODE_RELEASE_ARCH:-$(release_default_arch)}"
 release_platform="${TASTECODE_RELEASE_PLATFORM:-$(release_host_os)}"
+release_version="${TASTECODE_RELEASE_VERSION:-$(release_version "$ROOT")}"
 [[ "$release_platform" == "linux" ]] && release_platform="ubuntu"
 copy_output=1
 flutter_args=()
@@ -60,21 +61,26 @@ echo "==> Building TasteCode Flutter web release"
   flutter pub get
   flutter build web --release \
     --dart-define=TASTECODE_API_BASE="$api_base" \
+    --dart-define=TASTECODE_APP_VERSION="$release_version" \
     --dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1 \
     --dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765 \
-    "${flutter_args[@]}"
+    ${flutter_args[@]+"${flutter_args[@]}"}
 )
 
 if [[ "$copy_output" == "1" ]]; then
   rm -rf "$output_dir"
   mkdir -p "$output_dir"
   cp -R "$APP_DIR/build/web/." "$output_dir/"
+  cp "$ROOT/scripts/release/web-folder-serve.sh" "$output_dir/serve.sh"
+  chmod +x "$output_dir/serve.sh"
   "$ROOT/scripts/stage_runtime_bundle.sh" \
     --platform "$release_platform" \
     --arch "$release_arch" \
     --output "$output_dir/tastecode-runtime"
   echo "Web release: $output_dir"
 else
+  cp "$ROOT/scripts/release/web-folder-serve.sh" "$APP_DIR/build/web/serve.sh"
+  chmod +x "$APP_DIR/build/web/serve.sh"
   "$ROOT/scripts/stage_runtime_bundle.sh" \
     --platform "$release_platform" \
     --arch "$release_arch" \

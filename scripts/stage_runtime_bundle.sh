@@ -117,7 +117,66 @@ copy_tree() {
 }
 
 echo "==> Staging bundled plugins"
-copy_tree "$GO_APP/plugins" "$output/plugins"
+stage_sanitized_plugins() {
+  local src_root="$1"
+  local dest_root="$2"
+  [[ -d "$src_root" ]] || { echo "error: required bundle source missing: $src_root" >&2; exit 1; }
+  rm -rf "$dest_root"
+  mkdir -p "$dest_root"
+
+  local plugin_dir plugin_name dest
+  for plugin_dir in "$src_root"/*; do
+    [[ -d "$plugin_dir" ]] || continue
+    [[ -f "$plugin_dir/plugin.json" ]] || continue
+    plugin_name="$(basename "$plugin_dir")"
+    dest="$dest_root/$plugin_name"
+    mkdir -p "$dest"
+
+    cp "$plugin_dir/plugin.json" "$dest/plugin.json"
+
+    # Ship descriptive/plugin asset content and runnable artifacts only. Do not
+    # copy Go MCP implementation sources (for example go/plugins/mcpservers,
+    # plugin cmd/ packages, root *.go files, or package source directories) into
+    # desktop release bundles.
+    for top_level in assets bin; do
+      if [[ -e "$plugin_dir/$top_level" ]]; then
+        copy_tree "$plugin_dir/$top_level" "$dest/$top_level"
+      fi
+    done
+
+    for optional_file in install.sh README.md UPSTREAM-README.md SKILL.md LICENSE NOTICE; do
+      if [[ -f "$plugin_dir/$optional_file" ]]; then
+        cp "$plugin_dir/$optional_file" "$dest/$optional_file"
+      fi
+    done
+  done
+}
+stage_sanitized_plugins "$GO_APP/plugins" "$output/plugins"
+
+plugin_platform="$goos-$goarch"
+build_go_plugin() {
+  local package_path="$1"
+  local dest="$2"
+  mkdir -p "$(dirname "$dest")"
+  (
+    cd "$GO_APP"
+    GOOS="$goos" GOARCH="$goarch" CGO_ENABLED="$cgo_enabled" \
+      go build -trimpath -ldflags="-s -w" \
+      -o "$dest" \
+      "$package_path"
+  )
+  if [[ "$goos" != "windows" ]]; then
+    chmod +x "$dest"
+  fi
+}
+
+echo "==> Building bundled AutoByTaste plugin tools for $plugin_platform"
+build_go_plugin ./plugins/superpower/cmd/superpower-tool "$output/plugins/superpower/bin/$plugin_platform/AutoByTaste-tool"
+build_go_plugin ./plugins/superpower/cmd/tastecode-superpower-skills-mcp "$output/plugins/superpower/bin/$plugin_platform/tastecode-AutoByTaste-skills-mcp"
+if [[ "$goos" != "windows" ]]; then
+  ln -sf "$plugin_platform/AutoByTaste-tool" "$output/plugins/superpower/bin/AutoByTaste-tool"
+  ln -sf "$plugin_platform/tastecode-AutoByTaste-skills-mcp" "$output/plugins/superpower/bin/tastecode-AutoByTaste-skills-mcp"
+fi
 
 echo "==> Staging vendored inference sources"
 copy_tree "$GO_APP/internal/inference" "$output/inference"

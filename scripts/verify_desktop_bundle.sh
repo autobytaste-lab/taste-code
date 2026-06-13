@@ -62,7 +62,52 @@ if ! find "$runtime_dir/plugins" -name plugin.json -type f -print -quit | grep -
   echo "error: bundled plugins contain no plugin.json manifests: $runtime_dir/plugins" >&2
   exit 1
 fi
+
+plugin_source_leaks="$(
+  find "$runtime_dir/plugins" \
+    \( -type d \( -name cmd -o -name mcpservers -o -name superpowertool -o -name python -o -name node_modules -o -name .venv -o -name __pycache__ \) -print -prune \) \
+    -o \( -type f \( -name '*.go' -o -name '*_test.go' -o -name 'go.mod' -o -name 'go.sum' -o -name '*.ts' -o -name '*.tsx' -o -name 'package-lock.json' \) -not -path '*/assets/*' -print \) \
+    | head -50
+)"
+if [[ -n "$plugin_source_leaks" ]]; then
+  echo "error: bundled plugins contain implementation source files/directories:" >&2
+  echo "$plugin_source_leaks" >&2
+  exit 1
+fi
 [[ -f "$runtime_dir/inference/pyproject.toml" ]] || { echo "error: bundled inference pyproject.toml missing: $runtime_dir/inference/pyproject.toml" >&2; exit 1; }
+
+case "$platform" in
+  macos)
+    case "$(uname -m)" in
+      arm64|aarch64) plugin_platform="darwin-arm64" ;;
+      x86_64|amd64) plugin_platform="darwin-amd64" ;;
+      *) plugin_platform="darwin-arm64" ;;
+    esac
+    ;;
+  ubuntu|linux)
+    case "$(uname -m)" in
+      arm64|aarch64) plugin_platform="linux-arm64" ;;
+      x86_64|amd64) plugin_platform="linux-amd64" ;;
+      *) plugin_platform="linux-arm64" ;;
+    esac
+    ;;
+  windows)
+    plugin_platform="windows-arm64"
+    ;;
+  *)
+    plugin_platform=""
+    ;;
+esac
+if [[ -n "$plugin_platform" && -f "$runtime_dir/plugins/superpower/plugin.json" ]]; then
+  superpower_tool="$runtime_dir/plugins/superpower/bin/$plugin_platform/AutoByTaste-tool"
+  superpower_mcp="$runtime_dir/plugins/superpower/bin/$plugin_platform/tastecode-AutoByTaste-skills-mcp"
+  [[ -f "$superpower_tool" ]] || { echo "error: bundled AutoByTaste tool missing: $superpower_tool" >&2; exit 1; }
+  [[ -f "$superpower_mcp" ]] || { echo "error: bundled AutoByTaste MCP server missing: $superpower_mcp" >&2; exit 1; }
+  if [[ "$platform" != "windows" ]]; then
+    [[ -x "$superpower_tool" ]] || { echo "error: bundled AutoByTaste tool is not executable: $superpower_tool" >&2; exit 1; }
+    [[ -x "$superpower_mcp" ]] || { echo "error: bundled AutoByTaste MCP server is not executable: $superpower_mcp" >&2; exit 1; }
+  fi
+fi
 
 case "$platform" in
   macos|ubuntu|linux)

@@ -708,6 +708,13 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
     return base.replace(path: '/api/inference/audio/speak', query: '');
   }
 
+  Future<void> _stopSpeaking() async {
+    await _audioPlayer.stop();
+    if (mounted) {
+      setState(() => _isPlaying = false);
+    }
+  }
+
   Future<void> _speak() async {
     if (_isPlaying || _isLoading) return;
 
@@ -752,6 +759,31 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
     }
   }
 
+  Widget _buttonIcon(BuildContext context) {
+    if (_isPlaying) {
+      return Icon(
+        Icons.stop_circle_outlined,
+        size: 11,
+        color: context.tcPalette.muted,
+      );
+    }
+    if (_isLoading) {
+      return SizedBox(
+        width: 11,
+        height: 11,
+        child: CircularProgressIndicator(
+          strokeWidth: 1.5,
+          valueColor: AlwaysStoppedAnimation<Color>(context.tcPalette.muted),
+        ),
+      );
+    }
+    return Icon(
+      Icons.volume_up_outlined,
+      size: 11,
+      color: context.tcPalette.muted,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Tooltip(
@@ -760,14 +792,15 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
           : (_isLoading ? 'Synthesizing speech...' : 'Speak response'),
       child: InkWell(
         borderRadius: BorderRadius.circular(9),
-        onTap: () async {
-          if (_isPlaying) {
-            await _audioPlayer.stop();
-            setState(() => _isPlaying = false);
-          } else {
-            await _speak();
-          }
-        },
+        onTap: _isLoading
+            ? null
+            : () async {
+                if (_isPlaying) {
+                  await _stopSpeaking();
+                } else {
+                  await _speak();
+                }
+              },
         child: Container(
           width: 22,
           height: 22,
@@ -776,23 +809,7 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(9),
           ),
-          child: _isLoading || _isPlaying
-              ? SizedBox(
-                  width: 11,
-                  height: 11,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.5,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(context.tcPalette.muted),
-                  ),
-                )
-              : Icon(
-                  _isPlaying
-                      ? Icons.stop_circle_outlined
-                      : Icons.volume_up_outlined,
-                  size: 11,
-                  color: context.tcPalette.muted,
-                ),
+          child: _buttonIcon(context),
         ),
       ),
     );

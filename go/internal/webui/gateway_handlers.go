@@ -26,6 +26,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		OK:             true,
 		Status:         status,
 		RuntimeReady:   s.cfg.Submit != nil,
+		DesktopBundled: strings.TrimSpace(os.Getenv("TASTECODE_DESKTOP_BUNDLED")) == "1",
 		SessionID:      s.cfg.SessionID,
 		Provider:       s.cfg.Provider,
 		ProviderHealth: s.cfg.ProviderHealth,
@@ -332,6 +333,6 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		BroadCWDAllowed: s.cfg.BroadCWDAllowed,
 		ContextUsed:     s.cfg.ContextUsed,
 		ContextMax:      s.cfg.ContextMax,
-		AutoByTaste:      AutoByTaste,
+		AutoByTaste:     AutoByTaste,
 	})
 }

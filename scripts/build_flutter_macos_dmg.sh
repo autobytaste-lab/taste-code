@@ -45,7 +45,8 @@ mkdir -p "${OUTPUT_DIR}"
 echo "Building Flutter macOS app (${BUILD_MODE})..."
 (
   cd "${APP_DIR}"
-  flutter build macos --"${BUILD_MODE}"
+  flutter build macos --"${BUILD_MODE}" \
+    --dart-define=TASTECODE_APP_VERSION="${VERSION}"
 )
 
 if [[ ! -d "${APP_BUNDLE}" ]]; then

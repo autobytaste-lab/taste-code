@@ -55,6 +55,7 @@ echo "==> Building Flutter macOS release"
   cd "$FLUTTER_APP"
   flutter build macos --release \
     --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765 \
+    --dart-define=TASTECODE_APP_VERSION="$VERSION" \
     --dart-define=TASTECODE_BUNDLED_RUNTIME_HOST=127.0.0.1 \
     --dart-define=TASTECODE_BUNDLED_RUNTIME_PORT=8765
 )
@@ -69,6 +70,11 @@ mkdir -p "$app_payload/Contents/Resources"
 rm -rf "$app_payload/Contents/Resources/tastecode-runtime"
 cp -R "$runtime_bundle_src" "$app_payload/Contents/Resources/tastecode-runtime"
 "$ROOT/scripts/verify_desktop_bundle.sh" --platform macos --bundle "$app_payload"
+
+release_app_copy="$DIST/$APP_NAME"
+rm -rf "$release_app_copy"
+cp -R "$app_payload" "$release_app_copy"
+"$ROOT/scripts/verify_desktop_bundle.sh" --platform macos --bundle "$release_app_copy"
 
 # The DMG contains only the installable app and an Applications shortcut.
 # Build products and temporary staging stay outside the release output and are removed.

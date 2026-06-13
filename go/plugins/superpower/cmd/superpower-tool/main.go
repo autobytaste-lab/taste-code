@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/autobytaste-lab/tastecode-go/plugins/AutoByTaste/AutoByTastetool"
+	"github.com/autobytaste-lab/tastecode-go/plugins/superpower/superpowertool"
 )
 
 var version = "0.1.0"

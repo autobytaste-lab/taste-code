@@ -385,24 +385,41 @@ func envFirst(key string, fallback string) string {
 }
 
 func inferPluginRoot() string {
-	wd := mustGetwd()
-	for dir := wd; ; dir = filepath.Dir(dir) {
-		candidates := []string{
-			dir,
-			filepath.Join(dir, "plugins", "AutoByTaste"),
-			filepath.Join(dir, "go", "plugins", "AutoByTaste"),
-		}
-		for _, candidate := range candidates {
-			if _, err := os.Stat(filepath.Join(candidate, "assets", "skills")); err == nil {
-				return candidate
+	roots := make([]string, 0, 2)
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		roots = append(roots, filepath.Dir(exe))
+	}
+	roots = append(roots, mustGetwd())
+	seen := map[string]bool{}
+	for _, root := range roots {
+		for dir := root; ; dir = filepath.Dir(dir) {
+			if seen[dir] {
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					break
+				}
+				continue
+			}
+			seen[dir] = true
+			candidates := []string{
+				dir,
+				filepath.Join(dir, "plugins", "AutoByTaste"),
+				filepath.Join(dir, "plugins", "superpower"),
+				filepath.Join(dir, "go", "plugins", "AutoByTaste"),
+				filepath.Join(dir, "go", "plugins", "superpower"),
+			}
+			for _, candidate := range candidates {
+				if _, err := os.Stat(filepath.Join(candidate, "assets", "skills")); err == nil {
+					return candidate
+				}
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
 			}
 		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
 	}
-	return wd
+	return mustGetwd()
 }
 
 func mustGetwd() string {

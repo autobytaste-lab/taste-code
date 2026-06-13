@@ -200,10 +200,17 @@ Future<bool> _runtimeHealthCheck(String baseUrl) async {
   final client = io.HttpClient()
     ..connectionTimeout = const Duration(seconds: 1);
   try {
-    final request = await client.getUrl(Uri.parse('$baseUrl/api/session'));
+    final request = await client.getUrl(Uri.parse('$baseUrl/api/health'));
     final response = await request.close().timeout(const Duration(seconds: 2));
-    await response.drain<void>();
-    return response.statusCode == 200 || response.statusCode == 401;
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode != 200) {
+      return false;
+    }
+    final decoded = jsonDecode(body);
+    if (decoded is! Map<String, dynamic>) {
+      return false;
+    }
+    return decoded['ok'] == true && decoded['desktopBundled'] == true;
   } catch (_) {
     return false;
   } finally {
