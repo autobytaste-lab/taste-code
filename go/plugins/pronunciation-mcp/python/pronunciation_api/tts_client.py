@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 
+from pronunciation_api.env_config import DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS, DEFAULT_TTS_BASE_URL, DEFAULT_TTS_MODEL, env_bool, env_float, env_str
 from pronunciation_api.errors import LearningAPIError
 
 
@@ -67,11 +68,11 @@ def _extension_for_content_type(content_type: str) -> str:
 
 class LearningTTSClient:
     def __init__(self, *, base_url: str | None = None, model: str | None = None, timeout_seconds: float | None = None, cache_dir: str | Path | None = None) -> None:
-        self.base_url = (base_url or os.getenv("LEARNING_TTS_BASE_URL", "http://127.0.0.1:8000")).rstrip("/")
-        self.model = _resolve_tts_model(model or os.getenv("LEARNING_TTS_MODEL", "kokoro"))
-        self.timeout_seconds = timeout_seconds or float(os.getenv("LEARNING_HTTP_TIMEOUT_SECONDS", "60"))
+        self.base_url = (base_url or env_str("LEARNING_TTS_BASE_URL", DEFAULT_TTS_BASE_URL)).rstrip("/")
+        self.model = _resolve_tts_model(model or env_str("LEARNING_TTS_MODEL", DEFAULT_TTS_MODEL))
+        self.timeout_seconds = timeout_seconds or env_float("LEARNING_HTTP_TIMEOUT_SECONDS", float(DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS))
         self.service_dir = os.getenv("LEARNING_TTS_SERVICE_DIR", "").strip()
-        self.cache_enabled = os.getenv("LEARNING_TTS_CACHE_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
+        self.cache_enabled = env_bool("LEARNING_TTS_CACHE_ENABLED", True)
         configured_cache_dir = cache_dir or os.getenv("LEARNING_TTS_CACHE_DIR", "").strip()
         self.cache_dir = Path(configured_cache_dir).expanduser() if configured_cache_dir else _default_cache_dir()
 

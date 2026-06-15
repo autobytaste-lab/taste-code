@@ -16,18 +16,37 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from transformers import AutoModelForCTC, AutoProcessor, pipeline
+from transformers import AutoModelForCTC, AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 
 from pronunciation_api import learning_routes
+from pronunciation_api.env_config import (
+    DEFAULT_ALIGNMENT_MODEL_ID,
+    DEFAULT_CORS_ORIGINS,
+    DEFAULT_FALLBACK_ASR_MODEL_DIR,
+    DEFAULT_FALLBACK_ASR_MODEL_ID,
+    DEFAULT_LLM_MODEL_ID,
+    DEFAULT_MAX_AUDIO_BYTES,
+    DEFAULT_TTS_MODEL_ID,
+    DEFAULT_TTS_VOCODER_MODEL_ID,
+    DEFAULT_PRIMARY_ASR_MODEL_ID,
+    DEFAULT_STT_FALLBACK,
+    DEFAULT_STT_PROVIDER,
+    DEFAULT_VLM_MODEL_ID,
+    env_int,
+    env_path,
+    env_str,
+)
 from pronunciation_api.errors import LearningAPIError
 from pronunciation_api.stt_client import LearningSTTClient
+from pronunciation_api.pronunciation_provider import ctc_scorer_status
 
-DEFAULT_MODEL_ID = "facebook/wav2vec2-finetuned-pronunciation-correction"
-DEFAULT_MODEL_DIR = Path(__file__).resolve().parents[2] / "models" / "wav2vec2-finetuned-pronunciation-correction"
-MAX_AUDIO_BYTES = int(os.getenv("PRONUNCIATION_MAX_AUDIO_BYTES", str(10 * 1024 * 1024)))
+DEFAULT_MODEL_ID = DEFAULT_FALLBACK_ASR_MODEL_ID
+DEFAULT_MODEL_DIR = DEFAULT_FALLBACK_ASR_MODEL_DIR
+DEFAULT_ASR_MODEL_ID = DEFAULT_PRIMARY_ASR_MODEL_ID
+MAX_AUDIO_BYTES = env_int("PRONUNCIATION_MAX_AUDIO_BYTES", DEFAULT_MAX_AUDIO_BYTES)
 
 app = FastAPI(title="Pronunciation Local API", version="0.1.0")
-cors_origins = [origin.strip() for origin in os.getenv("LEARNING_CORS_ORIGINS", "http://127.0.0.1:5173").split(",") if origin.strip()]
+cors_origins = [origin.strip() for origin in env_str("LEARNING_CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",") if origin.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=cors_origins, allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 _asr: Any | None = None
 _model_source = ""
@@ -220,17 +239,48 @@ _WORD_RE = re.compile(r"[\w']+", re.UNICODE)
 
 
 def model_id() -> str:
-    return os.getenv("PRONUNCIATION_MODEL_ID", DEFAULT_MODEL_ID).strip() or DEFAULT_MODEL_ID
+    return env_str("PRONUNCIATION_MODEL_ID", DEFAULT_MODEL_ID)
+
+
+def configured_model_id(env_name: str, default: str) -> str:
+    return env_str(env_name, default)
+
+
+def recommended_model_stack() -> dict[str, str]:
+    return {
+        "asr_model_id": configured_model_id("PRONUNCIATION_ASR_MODEL_ID", DEFAULT_ASR_MODEL_ID),
+        "alignment_model_id": configured_model_id("PRONUNCIATION_ALIGNMENT_MODEL_ID", DEFAULT_ALIGNMENT_MODEL_ID),
+        "pronunciation_model_id": configured_model_id("PRONUNCIATION_PRONUNCIATION_MODEL_ID", configured_model_id("PRONUNCIATION_ALIGNMENT_MODEL_ID", DEFAULT_ALIGNMENT_MODEL_ID)),
+        "llm_model_id": configured_model_id("PRONUNCIATION_LLM_MODEL_ID", configured_model_id("LEARNING_CHAT_MODEL", DEFAULT_LLM_MODEL_ID)),
+        "tts_model_id": configured_model_id("PRONUNCIATION_TTS_MODEL_ID", DEFAULT_TTS_MODEL_ID),
+        "tts_vocoder_model_id": configured_model_id("PRONUNCIATION_TTS_VOCODER_MODEL_ID", DEFAULT_TTS_VOCODER_MODEL_ID),
+        "vision_language_model_id": configured_model_id("PRONUNCIATION_VLM_MODEL_ID", DEFAULT_VLM_MODEL_ID),
+    }
 
 
 def model_dir() -> Path:
-    configured = os.getenv("PRONUNCIATION_MODEL_DIR", "").strip()
-    return Path(configured).expanduser() if configured else DEFAULT_MODEL_DIR
+    return env_path("PRONUNCIATION_MODEL_DIR", DEFAULT_MODEL_DIR)
 
 
 def hf_api_token() -> str | None:
     token = os.getenv("HF_API_TOKEN", "").strip() or os.getenv("HUGGING_FACE_HUB_TOKEN", "").strip()
     return token or None
+
+
+def asr_model_id() -> str:
+    return env_str("PRONUNCIATION_ASR_MODEL_ID", env_str("PRONUNCIATION_MODEL_ID", DEFAULT_ASR_MODEL_ID))
+
+
+def asr_model_dir() -> Path:
+    default_dir = Path(__file__).resolve().parents[2] / "models" / "whisper-large-v3-turbo"
+    return env_path("PRONUNCIATION_ASR_MODEL_DIR", default_dir)
+
+
+def resolve_asr_model_source() -> str:
+    local_dir = asr_model_dir()
+    if local_dir.exists() and any(local_dir.iterdir()):
+        return str(local_dir)
+    return asr_model_id()
 
 
 def resolve_model_source() -> str:
@@ -244,13 +294,26 @@ def get_asr() -> Any:
     global _asr, _model_source
     if _asr is not None:
         return _asr
-    source = resolve_model_source()
+    provider = transcription_provider()
+    source = resolve_asr_model_source() if provider in {"local_transformers_whisper", "transformers_whisper", "local_whisper", "whisper_local"} else resolve_model_source()
     device = 0 if torch.cuda.is_available() else -1
     token = hf_api_token()
     load_kwargs = {"token": token} if token else {}
-    processor = AutoProcessor.from_pretrained(source, **load_kwargs)
-    model = AutoModelForCTC.from_pretrained(source, **load_kwargs)
-    _asr = pipeline("automatic-speech-recognition", model=model, tokenizer=processor.tokenizer, feature_extractor=processor.feature_extractor, device=device)
+    if provider in {"local_transformers_whisper", "transformers_whisper", "local_whisper", "whisper_local"}:
+        processor = AutoProcessor.from_pretrained(source, **load_kwargs)
+        model = AutoModelForSpeechSeq2Seq.from_pretrained(source, **load_kwargs)
+        _asr = pipeline(
+            "automatic-speech-recognition",
+            model=model,
+            tokenizer=processor.tokenizer,
+            feature_extractor=processor.feature_extractor,
+            device=device,
+            generate_kwargs={"language": "en", "task": "transcribe"},
+        )
+    else:
+        processor = AutoProcessor.from_pretrained(source, **load_kwargs)
+        model = AutoModelForCTC.from_pretrained(source, **load_kwargs)
+        _asr = pipeline("automatic-speech-recognition", model=model, tokenizer=processor.tokenizer, feature_extractor=processor.feature_extractor, device=device)
     _model_source = source
     return _asr
 
@@ -268,7 +331,11 @@ def _suffix_for_content_type(content_type: str | None) -> str:
         "audio/m4a": ".m4a",
         "audio/x-m4a": ".m4a",
         "audio/aac": ".aac",
+        "audio/ogg": ".ogg",
+        "audio/opus": ".opus",
+        "audio/webm": ".webm",
         "video/mp4": ".m4a",
+        "video/webm": ".webm",
     }
     return mapping.get(value, ".audio")
 
@@ -278,13 +345,32 @@ def _looks_like_mp4_container(audio: bytes) -> bool:
     return len(audio) >= 12 and audio[4:8] == b"ftyp"
 
 
+def _looks_like_webm_container(audio: bytes) -> bool:
+    # WebM is an EBML/Matroska container and starts with the EBML header.
+    return audio.startswith(b"\x1a\x45\xdf\xa3")
+
+
+def _looks_like_ogg_container(audio: bytes) -> bool:
+    return audio.startswith(b"OggS")
+
+
 def _needs_ffmpeg_conversion(audio: bytes, content_type: str | None, suffix: str) -> bool:
     normalized = (content_type or "").split(";", 1)[0].strip().lower()
-    if suffix in {".m4a", ".aac"}:
+    if suffix in {".m4a", ".aac", ".ogg", ".opus", ".webm"}:
         return True
-    if normalized in {"audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "video/mp4"}:
+    if normalized in {
+        "audio/mp4",
+        "audio/m4a",
+        "audio/x-m4a",
+        "audio/aac",
+        "audio/ogg",
+        "audio/opus",
+        "audio/webm",
+        "video/mp4",
+        "video/webm",
+    }:
         return True
-    return _looks_like_mp4_container(audio)
+    return _looks_like_mp4_container(audio) or _looks_like_webm_container(audio) or _looks_like_ogg_container(audio)
 
 
 def _normalize_words(text: str) -> list[str]:
@@ -600,7 +686,7 @@ def _normalize_audio_file(audio: bytes, content_type: str | None) -> tuple[str, 
 
 
 def transcription_provider() -> str:
-    return os.getenv("LEARNING_STT_PROVIDER", "vllm_mlx_whisper").strip().lower()
+    return env_str("LEARNING_STT_PROVIDER", DEFAULT_STT_PROVIDER).lower()
 
 
 def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str, Any]:
@@ -620,7 +706,7 @@ def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str,
                 result["transcription_provider"] = provider
                 return result
             except LearningAPIError:
-                if os.getenv("LEARNING_STT_FALLBACK", "wav2vec2").strip().lower() in {"", "none", "false", "0"}:
+                if env_str("LEARNING_STT_FALLBACK", DEFAULT_STT_FALLBACK).lower() in {"", "none", "false", "0"}:
                     raise
         asr = get_asr()
         result = asr(audio_path)
@@ -633,7 +719,10 @@ def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str,
         first = result[0]
         if isinstance(first, dict):
             text = str(first.get("text") or first.get("transcription") or "").strip()
-    return {"text": text, "model": model_id(), "model_source": _model_source or resolve_model_source(), "audio_normalization": normalization, "transcription_provider": "wav2vec2", "raw": result}
+    result_provider = provider
+    if provider in {"vllm_mlx_whisper", "vllm-mlx-whisper", "whisper", "learning_stt"} and env_str("LEARNING_STT_FALLBACK", DEFAULT_STT_FALLBACK).lower() not in {"", "none", "false", "0"}:
+        result_provider = "wav2vec2"
+    return {"text": text, "model": asr_model_id(), "model_source": _model_source or resolve_asr_model_source(), "audio_normalization": normalization, "transcription_provider": result_provider, "raw": result}
 
 
 app.state.transcribe_bytes = transcribe_bytes
@@ -680,13 +769,18 @@ def root() -> dict[str, Any]:
 @app.get("/health")
 def health() -> dict[str, Any]:
     local_dir = model_dir()
+    local_asr_dir = asr_model_dir()
     return {
         "ok": True,
         "model": model_id(),
         "model_dir": str(local_dir),
         "model_dir_exists": local_dir.exists(),
+        "asr_model": asr_model_id(),
+        "asr_model_dir": str(local_asr_dir),
+        "asr_model_dir_exists": local_asr_dir.exists(),
+        "transcription_provider": transcription_provider(),
         "model_loaded": _asr is not None,
-        "model_source": _model_source or resolve_model_source(),
+        "model_source": _model_source or resolve_asr_model_source(),
         "max_audio_bytes": MAX_AUDIO_BYTES,
         "api_source_file": API_SOURCE_FILE,
         "api_source_mtime": API_SOURCE_MTIME,
@@ -694,6 +788,19 @@ def health() -> dict[str, Any]:
         "supports_audio_normalization": ["audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac"],
         "learning_chat_base_url": learning_routes.get_chat_client().base_url,
         "learning_chat_model": learning_routes.get_chat_client().model,
+        "recommended_open_source_stack": recommended_model_stack(),
+        "local_ctc_scorer": ctc_scorer_status(),
+        "required_score_fields": [
+            "completeness_score",
+            "fluency_score",
+            "word_accuracy_score",
+            "transcript_score",
+            "pronunciation_score",
+        ],
+        "pronunciation_guardrails": {
+            "wrong_exact_target_word_cap": True,
+            "final_sound_focus": ["s", "z", "t", "d", "k", "g", "p", "b", "m", "n", "ŋ"],
+        },
     }
 
 
@@ -757,8 +864,8 @@ def pronunciation_test_data() -> dict[str, Any]:
 def main() -> None:
     import uvicorn
 
-    host = os.getenv("PRONUNCIATION_API_HOST", "127.0.0.1")
-    port = int(os.getenv("PRONUNCIATION_API_PORT", "18765"))
+    host = env_str("PRONUNCIATION_API_HOST", "127.0.0.1")
+    port = env_int("PRONUNCIATION_API_PORT", 18765)
     uvicorn.run("pronunciation_api.app:app", host=host, port=port, reload=False)
 
 

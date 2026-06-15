@@ -28,6 +28,7 @@ load_env_defaults() {
 }
 
 load_env_defaults "$PLUGIN_DIR/.env"
+cd "$PLUGIN_DIR"
 
 VENV_DIR="${PRONUNCIATION_VENV_DIR:-$PY_DIR/.venv}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"

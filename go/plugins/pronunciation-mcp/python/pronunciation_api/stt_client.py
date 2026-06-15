@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 
+from pronunciation_api.env_config import DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS, DEFAULT_PRIMARY_ASR_MODEL_ID, DEFAULT_TTS_BASE_URL, env_str
 from pronunciation_api.errors import LearningAPIError
 
 
@@ -13,10 +14,10 @@ class LearningSTTClient:
     """OpenAI-compatible speech-to-text client for the local vLLM-MLX audio server."""
 
     def __init__(self) -> None:
-        self.base_url = os.getenv("LEARNING_STT_BASE_URL", os.getenv("LEARNING_TTS_BASE_URL", "http://127.0.0.1:8000")).rstrip("/")
-        self.model = os.getenv("LEARNING_STT_MODEL", "whisper-large-v3").strip() or "whisper-large-v3"
-        self.language = os.getenv("LEARNING_STT_LANGUAGE", "en").strip() or "en"
-        self.timeout_seconds = float(os.getenv("LEARNING_STT_TIMEOUT_SECONDS", os.getenv("LEARNING_HTTP_TIMEOUT_SECONDS", "120")))
+        self.base_url = env_str("LEARNING_STT_BASE_URL", env_str("LEARNING_TTS_BASE_URL", DEFAULT_TTS_BASE_URL)).rstrip("/")
+        self.model = env_str("LEARNING_STT_MODEL", DEFAULT_PRIMARY_ASR_MODEL_ID.split("/")[-1])
+        self.language = env_str("LEARNING_STT_LANGUAGE", "en")
+        self.timeout_seconds = float(env_str("LEARNING_STT_TIMEOUT_SECONDS", env_str("LEARNING_HTTP_TIMEOUT_SECONDS", str(DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS))))
         self.api_key = os.getenv("LEARNING_STT_API_KEY", os.getenv("LEARNING_INFERENCE_API_KEY", "")).strip()
 
     def transcribe_file(self, audio_path: str | Path, *, content_type: str | None = None) -> dict[str, Any]:

@@ -94,25 +94,18 @@ class _OnboardingStatusCard extends StatelessWidget {
         : error.trim().isNotEmpty
             ? error.trim()
             : ready
-                ? 'Runtime, provider, workspace, and plugins are available for your first workflow.'
-                : 'Review runtime, model provider, workspace, and integration readiness before starting.';
+                ? 'Ready to use.'
+                : 'Complete the next setup step to start.';
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: palette.elevatedPanel,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
-            color:
-                ready ? palette.green.withValues(alpha: 0.35) : palette.line),
-        boxShadow: [
-          BoxShadow(
-            color: palette.shadow
-                .withValues(alpha: palette.darkPanels ? 0.0 : 0.08),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
+            color: ready
+                ? palette.green.withValues(alpha: 0.28)
+                : palette.line.withValues(alpha: 0.72)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,8 +113,8 @@ class _OnboardingStatusCard extends StatelessWidget {
           Row(
             children: [
               Icon(ready ? Icons.verified_rounded : Icons.task_alt_rounded,
-                  color: ready ? palette.green : palette.blue),
-              const SizedBox(width: 10),
+                  size: 18, color: ready ? palette.green : palette.blue),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   title,
@@ -145,43 +138,33 @@ class _OnboardingStatusCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             message,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: palette.muted,
-                  height: 1.35,
+                  height: 1.25,
                 ),
           ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _OnboardingPill(
-                  label: 'Runtime',
-                  ready: current?.runtime.ready == true,
-                  detail: current?.runtime.status ?? 'checking'),
-              _OnboardingPill(
-                  label: 'Provider',
-                  ready: current?.provider.ready == true,
-                  detail: current?.provider.status ?? 'checking'),
-              _OnboardingPill(
-                  label: 'Workspace',
-                  ready: current?.workspace.ready == true,
-                  detail: current?.workspace.status ?? 'checking'),
-              _OnboardingPill(
-                  label: 'Plugins',
-                  ready: current?.plugins.ready == true,
-                  detail: current == null
-                      ? 'checking'
-                      : '${current.plugins.readyCount}/${current.plugins.total} ready'),
-              _OnboardingPill(
-                  label: 'MCP',
-                  ready: current?.mcp.ready == true,
-                  detail: current == null ? 'checking' : current.mcp.status),
-            ],
-          ),
+          if (!ready) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _OnboardingPill(
+                    label: 'Provider',
+                    ready: current?.provider.ready == true,
+                    detail: current?.provider.status ?? 'checking'),
+                _OnboardingPill(
+                    label: 'Workspace',
+                    ready: current?.workspace.ready == true,
+                    detail: current?.workspace.status ?? 'checking'),
+              ],
+            ),
+          ],
           if (current?.diagnostics.isNotEmpty == true) ...[
             const SizedBox(height: 12),
             for (final diagnostic in current!.diagnostics.take(2))
@@ -208,11 +191,17 @@ class _OnboardingStatusCard extends StatelessWidget {
               ),
           ],
           if (current?.provider.ready != true) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 30),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                textStyle: const TextStyle(fontSize: 12),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: onOpenProviderSetup,
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: const Text('Configure provider'),
+              icon: const Icon(Icons.tune_rounded, size: 15),
+              label: const Text('Configure'),
             ),
           ],
         ],
@@ -237,7 +226,7 @@ class _OnboardingPill extends StatelessWidget {
     final palette = context.tcPalette;
     final color = ready ? palette.green : palette.muted;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(999),

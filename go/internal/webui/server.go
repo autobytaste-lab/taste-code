@@ -24,6 +24,7 @@ import (
 
 const DefaultAddr = config.DefaultWebUIHost + ":8765"
 const DefaultGRPCAddr = config.DefaultWebUIHost + ":8766"
+const DefaultPublicBaseURL = "https://code.autobytaste.uk"
 const maxTerminalBacklogBytes = 256 * 1024
 const pairedRuntimeTokenTTL = 30 * 24 * time.Hour
 
@@ -82,9 +83,9 @@ type Config struct {
 	WorkforceTeamCompleted  func(workspaceRoot string, team tui.BubbleREPLTeamStatus)
 	TeamMonitorBroker       *runtimepkg.TeamMonitorBroker
 	AutoByTastetatus        func() runtimepkg.AutoByTastePublicStatus
-	SetAutoByTaste           func(runtimepkg.AutoByTastetate)
+	SetAutoByTaste          func(runtimepkg.AutoByTastetate)
 	AutoByTastetatusForChat func(chatID string, workspaceRoot string) runtimepkg.AutoByTastePublicStatus
-	SetAutoByTasteForChat    func(chatID string, workspaceRoot string, state runtimepkg.AutoByTastetate)
+	SetAutoByTasteForChat   func(chatID string, workspaceRoot string, state runtimepkg.AutoByTastetate)
 	Addr                    string
 	GRPCAddr                string
 	Stdout                  io.Writer
@@ -337,6 +338,10 @@ func newServer(cfg Config) *Server {
 	server.bridgeTeamMonitorToWorkforceHub()
 	server.AutoByTasteHub = newAutoByTastePubSub()
 	server.rotatePairingLocked(time.Now())
+
+	// Initialize rate limiter for /api/turn
+	unauthMax, unauthRefill, authMax, authRefill := rateLimitsFromEnv()
+	server.turnRateLimiter = newRateLimiterMap(unauthMax, unauthRefill, authMax, authRefill)
 	return server
 }
 
@@ -398,9 +403,10 @@ type Server struct {
 	nextUIErrorID uint64
 	uiErrors      []uiErrorDTO
 
-	workforceHub  *workforcePubSub
+	workforceHub   *workforcePubSub
 	AutoByTasteHub *AutoByTastePubSub
 
+	turnRateLimiter  *rateLimiterMap
 	bundledServices *bundledServiceManager
 	audioInference  *AudioInferenceManager
 

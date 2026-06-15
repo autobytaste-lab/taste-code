@@ -9,6 +9,17 @@ export type PhonemeScore = {
   phoneme: string;
   score: number;
   ipa?: string | null;
+  start_time?: number | null;
+  end_time?: number | null;
+  duration?: number | null;
+  frame_start?: number | null;
+  frame_end?: number | null;
+  frame_count?: number | null;
+  gop?: number | null;
+  ctc_posterior?: number | null;
+  acoustic_score?: number | null;
+  alignment_source?: string | null;
+  scoring_source?: string | null;
   category?: 'vowel' | 'consonant' | 'other' | null;
   correct?: boolean;
   correctness?: 'correct' | 'needs_practice' | 'missing' | null;
@@ -30,6 +41,9 @@ export type PronunciationBreakdown = {
   sentence_phonemes?: PhonemeScore[];
   vowels?: SoundGroupSummary;
   consonants?: SoundGroupSummary;
+  frame_shift_ms?: number | null;
+  alignment_backend?: string | null;
+  scoring_backend?: string | null;
   overall_guide?: string | null;
 };
 
@@ -38,6 +52,14 @@ export type WordScore = {
   score: number;
   ipa?: string | null;
   expected_ipa?: string | null;
+  start_time?: number | null;
+  end_time?: number | null;
+  duration?: number | null;
+  acoustic_score?: number | null;
+  gop?: number | null;
+  ctc_posterior?: number | null;
+  alignment_source?: string | null;
+  scoring_source?: string | null;
   heard_as?: string | null;
   issue?: string | null;
   practice_tip?: string | null;
@@ -59,7 +81,24 @@ export type Feedback = {
   summary?: string | null;
   pronunciation?: string | null;
   next_practice?: string | null;
+  strengths?: string | null;
+  things_to_improve?: string | null;
+  model_answer?: string | null;
   teacher_notes?: TeacherNotes | null;
+};
+
+export type AssessmentContext = {
+  question?: string | null;
+  context_description?: string | null;
+  expected_answer?: string | null;
+  media_url?: string | null;
+  rubric?: 'xlms-short-answer-v1';
+};
+
+export type RequirementContextInput = {
+  contextDescription?: string;
+  expectedAnswer?: string;
+  mediaUrl?: string;
 };
 
 export type WritingResponse = {
@@ -68,6 +107,7 @@ export type WritingResponse = {
   answer: string;
   scores: { relevancy: number; grammar: number };
   feedback: Feedback;
+  context?: AssessmentContext | null;
   metadata: Record<string, unknown>;
 };
 
@@ -79,6 +119,7 @@ export type SpeakingResponse = {
   feedback: Feedback;
   pronunciation_breakdown: PronunciationBreakdown;
   recording: { replay_available: boolean; content_type?: string | null; audio_bytes?: number | null };
+  context?: AssessmentContext | null;
   metadata: Record<string, unknown>;
 };
 
@@ -90,6 +131,7 @@ export type PronunciationResponse = {
   words: WordScore[];
   pronunciation_breakdown: PronunciationBreakdown;
   feedback: Feedback;
+  context?: AssessmentContext | null;
   metadata: Record<string, unknown>;
 };
 
@@ -112,11 +154,18 @@ async function parseJsonResponse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-export async function checkWriting(prompt: string, answer: string, level: string) {
+export async function checkWriting(prompt: string, answer: string, level: string, context: RequirementContextInput = {}) {
   const response = await fetch(`${API_BASE}/v1/learning/writing/check`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, answer, level: level || undefined }),
+    body: JSON.stringify({
+      prompt,
+      answer,
+      level: level || undefined,
+      context_description: context.contextDescription || undefined,
+      expected_answer: context.expectedAnswer || undefined,
+      media_url: context.mediaUrl || undefined,
+    }),
   });
   return parseJsonResponse<WritingResponse>(response);
 }
@@ -131,19 +180,24 @@ function audioUploadName(prefix: string, audio: Blob) {
   return `${prefix}.webm`;
 }
 
-export async function checkSpeaking(prompt: string, audio: Blob, level: string) {
+export async function checkSpeaking(prompt: string, audio: Blob, level: string, context: RequirementContextInput = {}) {
   const form = new FormData();
   form.append('prompt', prompt);
   if (level) form.append('level', level);
+  if (context.contextDescription) form.append('context_description', context.contextDescription);
+  if (context.expectedAnswer) form.append('expected_answer', context.expectedAnswer);
+  if (context.mediaUrl) form.append('media_url', context.mediaUrl);
   form.append('audio', audio, audioUploadName('speaking', audio));
   const response = await fetch(`${API_BASE}/v1/learning/speaking/check`, { method: 'POST', body: form });
   return parseJsonResponse<SpeakingResponse>(response);
 }
 
-export async function checkPronunciation(targetText: string, audio: Blob, level: string) {
+export async function checkPronunciation(targetText: string, audio: Blob, level: string, context: RequirementContextInput = {}) {
   const form = new FormData();
   form.append('target_text', targetText);
   if (level) form.append('level', level);
+  if (context.contextDescription) form.append('context_description', context.contextDescription);
+  if (context.mediaUrl) form.append('media_url', context.mediaUrl);
   form.append('audio', audio, audioUploadName('pronunciation', audio));
   const response = await fetch(`${API_BASE}/v1/learning/pronunciation/check`, { method: 'POST', body: form });
   return parseJsonResponse<PronunciationResponse>(response);

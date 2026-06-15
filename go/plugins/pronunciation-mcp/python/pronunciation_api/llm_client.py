@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from pronunciation_api.env_config import DEFAULT_CHAT_BASE_URL, DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS, DEFAULT_LLM_MODEL_ID, env_float, env_str
 from pronunciation_api.errors import LearningAPIError
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
@@ -46,9 +47,9 @@ def parse_scoring_json(content: str) -> dict[str, Any]:
 
 class LearningChatClient:
     def __init__(self, *, base_url: str | None = None, model: str | None = None, timeout_seconds: float | None = None) -> None:
-        self.base_url = (base_url or os.getenv("LEARNING_CHAT_BASE_URL", "http://10.0.2.5:1234")).rstrip("/")
-        self.model = model or os.getenv("LEARNING_CHAT_MODEL", "local-chat-model")
-        self.timeout_seconds = timeout_seconds or float(os.getenv("LEARNING_HTTP_TIMEOUT_SECONDS", "60"))
+        self.base_url = (base_url or env_str("LEARNING_CHAT_BASE_URL", DEFAULT_CHAT_BASE_URL)).rstrip("/")
+        self.model = model or env_str("LEARNING_CHAT_MODEL", DEFAULT_LLM_MODEL_ID)
+        self.timeout_seconds = timeout_seconds or env_float("LEARNING_HTTP_TIMEOUT_SECONDS", float(DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS))
 
     def _post_chat(self, payload: dict[str, Any]) -> httpx.Response:
         response = httpx.post(f"{self.base_url}/v1/chat/completions", json=payload, timeout=self.timeout_seconds)

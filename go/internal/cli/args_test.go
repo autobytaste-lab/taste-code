@@ -850,6 +850,9 @@ func TestParseArgs_WebDefault(t *testing.T) {
 	if !w.AutoTunnel || w.CloudflareTunnel || w.NoTunnel {
 		t.Fatalf("tunnel defaults = auto:%t cloudflare:%t no:%t, want auto only", w.AutoTunnel, w.CloudflareTunnel, w.NoTunnel)
 	}
+	if w.PublicURL != "" {
+		t.Fatalf("public url = %q, want empty default from runtime", w.PublicURL)
+	}
 	if w.PermissionMode != config.PermissionDangerFullAccess {
 		t.Fatalf("permission mode = %v", w.PermissionMode)
 	}

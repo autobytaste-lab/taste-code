@@ -41,6 +41,12 @@ func (s *Server) handleTurn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "input is required"})
 		return
 	}
+	// Rate limit check — prevents /api/turn abuse (cost, CPU, model quota)
+	if s.turnRateLimiter != nil && !s.turnRateLimiter.Allow(r.RemoteAddr, true) {
+		w.Header().Set("Retry-After", "30")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded — try again in 30s"})
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming is not supported"})

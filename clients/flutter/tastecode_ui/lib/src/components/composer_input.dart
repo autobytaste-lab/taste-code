@@ -93,7 +93,8 @@ class _ComposerTextInput extends StatelessWidget {
           PasteTextIntent: CallbackAction<PasteTextIntent>(
             onInvoke: (intent) {
               unawaited(onPasteImage());
-              return Actions.invoke(context, intent);
+              unawaited(_pasteClipboardText(controller));
+              return null;
             },
           ),
         },
@@ -205,6 +206,33 @@ class _ComposerTextInput extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _pasteClipboardText(TextEditingController controller) async {
+  final data = await Clipboard.getData(Clipboard.kTextPlain);
+  final pastedText = data?.text;
+  if (pastedText == null || pastedText.isEmpty) {
+    return;
+  }
+
+  final value = controller.value;
+  final text = value.text;
+  final selection = value.selection;
+  final replacementRange = selection.isValid
+      ? TextRange(
+          start: math.max(0, math.min(selection.start, text.length)),
+          end: math.max(0, math.min(selection.end, text.length)),
+        )
+      : TextRange.collapsed(text.length);
+  final start = math.min(replacementRange.start, replacementRange.end);
+  final end = math.max(replacementRange.start, replacementRange.end);
+  final nextText = text.replaceRange(start, end, pastedText);
+  final cursorOffset = start + pastedText.length;
+
+  controller.value = TextEditingValue(
+    text: nextText,
+    selection: TextSelection.collapsed(offset: cursorOffset),
+  );
 }
 
 class _VoiceComposerLiveStatus extends StatelessWidget {

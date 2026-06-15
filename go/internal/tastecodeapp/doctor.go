@@ -20,6 +20,7 @@ import (
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	toolspkg "github.com/autobytaste-lab/tastecode-go/internal/tools"
+	"github.com/autobytaste-lab/tastecode-go/internal/webui"
 )
 
 // runDoctor implements the run doctor operation.
@@ -1063,6 +1064,9 @@ func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.Fi
 	if _, err := exec.LookPath("cloudflared"); err != nil {
 		return "", nil, fmt.Errorf("cloudflared is not installed or not on PATH")
 	}
+	if configPath, ok := cloudflaredNamedTunnelConfigPath(); ok {
+		return startCloudflareNamedTunnel(ctx, configPath, out)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	configFile, err := os.CreateTemp("", "tastecode-cloudflared-*.yml")
 	if err != nil {
@@ -1141,6 +1145,69 @@ func startCloudflareQuickTunnel(ctx context.Context, localURL string, out *os.Fi
 		cleanup()
 		return "", nil, ctx.Err()
 	}
+}
+
+// cloudflaredNamedTunnelConfigPath returns the managed tunnel config for the default
+// TasteCode domain. Set TASTECODE_CLOUDFLARED_CONFIG=off to force a quick
+// trycloudflare.com tunnel instead.
+func cloudflaredNamedTunnelConfigPath() (string, bool) {
+	configured := strings.TrimSpace(os.Getenv("TASTECODE_CLOUDFLARED_CONFIG"))
+	if strings.EqualFold(configured, "off") || strings.EqualFold(configured, "false") || strings.EqualFold(configured, "quick") {
+		return "", false
+	}
+	candidates := []string{}
+	if configured != "" {
+		candidates = append(candidates, os.ExpandEnv(configured))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(cwd, ".tastecode", "cloudflared-tastecode.yml"))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates, filepath.Join(home, ".tastecode", "cloudflared-tastecode.yml"))
+	}
+	for _, candidate := range candidates {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" {
+			continue
+		}
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, true
+		}
+	}
+	return "", false
+}
+
+func startCloudflareNamedTunnel(ctx context.Context, configPath string, out *os.File) (string, func(), error) {
+	ctx, cancel := context.WithCancel(ctx)
+	protocol := strings.TrimSpace(os.Getenv("TASTECODE_CLOUDFLARED_PROTOCOL"))
+	args := []string{"tunnel"}
+	if protocol != "" {
+		args = append(args, "--protocol", protocol)
+	}
+	args = append(args, "--config", configPath, "run")
+	cmd := exec.CommandContext(ctx, "cloudflared", args...)
+	cmd.Stdout = out
+	cmd.Stderr = out
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return "", nil, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	cleanup := func() {
+		cancel()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	if out != nil {
+		fmt.Fprintf(out, "Cloudflare named tunnel URL %s (config %s)\n", webui.DefaultPublicBaseURL, configPath)
+	}
+	return webui.DefaultPublicBaseURL, cleanup, nil
 }
 
 type doctorCheck struct {

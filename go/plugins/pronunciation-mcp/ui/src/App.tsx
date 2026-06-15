@@ -11,6 +11,7 @@ import {
   getReferenceSpeech,
   preloadReferenceSpeech,
   ReferenceVoice,
+  RequirementContextInput,
 } from './api';
 
 type Tab = 'writing' | 'speaking' | 'pronunciation';
@@ -91,12 +92,47 @@ const pronunciationExamples = [
 
 
 type WritingExample = {
+  title?: string;
   prompt: string;
   answer: string;
   level: string;
+  contextDescription?: string;
+  expectedAnswer?: string;
+  mediaUrl?: string;
 };
 
-const writingExamples: WritingExample[] = [
+type SpeakingExample = {
+  title: string;
+  prompt: string;
+  level: string;
+  contextDescription?: string;
+  expectedAnswer?: string;
+  mediaUrl?: string;
+};
+
+const requirementWritingExamples: WritingExample[] = [
+  { title: 'Bicycle short answer', prompt: '- How do you go to the museum?\n- ____________________ (bicycle)\nExample: I go by train.', answer: 'by bicycle', expectedAnswer: 'I go by bicycle.', level: 'A1' },
+  { title: 'From Japan', prompt: 'Where are you from? (Japan)', answer: 'I from Japan.', expectedAnswer: 'I am from Japan.', level: 'A1' },
+  { title: 'Brazil yes/no', prompt: 'Is she from Brazil? (✗)', answer: 'No, she is.', expectedAnswer: 'No, she is not.', level: 'A1' },
+  { title: 'Opposite sentence', prompt: 'Write a sentence using these words: cinema / opposite / school', answer: 'The cinema is opposite to the school', expectedAnswer: 'The cinema is opposite the school.', level: 'A2' },
+  { title: 'Younger comparison', prompt: 'Write a sentence using these words: I / young / my brother', answer: 'I’m younger than my brother.', expectedAnswer: 'I am younger than my brother.', level: 'A2' },
+  { title: 'Starts with fl', prompt: 'Write a word that starts with "fl"', answer: 'flow', expectedAnswer: 'A word beginning with fl, such as flower, fly, or flag.', level: 'A1' },
+  { title: 'Past milk question', prompt: 'Did you drink milk last night?', answer: 'No, I didn’t, but my brother does.', expectedAnswer: 'No, I didn’t. / Yes, I did.', level: 'A2' },
+  { title: 'Elephant vs mouse', prompt: 'Make a comparison: elephant vs mouse', answer: 'An elephant is biger than a mouse.', expectedAnswer: 'An elephant is bigger than a mouse.', level: 'A2' },
+  { title: 'Rainforest animals', prompt: 'Brazil is a big country in South America. It has the Amazon rainforest. Many animals live there: jaguars, monkeys, parrots, and snakes. The Amazon River is also home to pink dolphins.\n\nQuestion: Name two animals that live in the rainforest.', answer: 'jaguars and monkeys', expectedAnswer: 'Jaguars and monkeys live in the rainforest.', level: 'A2' },
+  { title: 'Look and write: zebra', prompt: 'What animal is it?', answer: "It's a zebra.", expectedAnswer: "It's a zebra.", mediaUrl: 'https://cdn-stg1.xlms.vn/public/LMS images/WW 2/1755231590-zz_zebra.jpg', level: 'A1' },
+];
+
+const requirementSpeakingExamples: SpeakingExample[] = [
+  { title: 'Yes/no: milk', prompt: 'Do you like milk?', expectedAnswer: 'Yes, I do. / No, I don’t.', contextDescription: 'Short answer speaking question. Student may answer yes/no, a phrase, or a short sentence.', level: 'A1' },
+  { title: 'Picture: Is it a doll?', prompt: 'Is it a doll?', expectedAnswer: 'No, it is not. / It is a train.', contextDescription: 'Teacher shows a picture of a train and asks if it is a doll. The expected meaning is no.', mediaUrl: 'https://cdn-stg1.xlms.vn/public/LMS images/WW 1/ww1-_lms_(1200_x_700_mm)/train.png', level: 'A1' },
+  { title: 'Picture: What are these?', prompt: 'What are these?', expectedAnswer: 'They are keyboards.', contextDescription: 'The answer should be a full sentence using “They are” and contain the target object from the picture.', mediaUrl: 'https://cdn-stg1.xlms.vn/public/LMS images/SMT 3/1753839526-these_are_your_keyboard.png', level: 'A1' },
+  { title: 'AI test: car picture', prompt: 'Is it a ball?', expectedAnswer: 'No, it is not.', contextDescription: 'Teacher shows a picture of a car and asks the student to confirm whether it is a ball. The expected answer is no. Do not infer yes from unclear audio.', level: 'A1' },
+  { title: 'Cookies', prompt: 'Do you like cookies?', expectedAnswer: 'Yes, I do. / No, I don’t.', contextDescription: 'Short answer speaking question.', level: 'A1' },
+];
+
+const demoWritingExamples: WritingExample[] = [
+  ...requirementWritingExamples,
   {
     prompt: 'Describe your favorite food.',
     answer: 'My favorite food is pizza because it is delicious.',
@@ -217,6 +253,16 @@ function phonemeCorrectLabel(sound: PhonemeScore) {
   return 'Practice';
 }
 
+function formatTimeRange(start?: number | null, end?: number | null) {
+  if (typeof start !== 'number' || typeof end !== 'number') return null;
+  return `${start.toFixed(2)}–${end.toFixed(2)}s`;
+}
+
+function formatPosterior(value?: number | null) {
+  if (typeof value !== 'number') return null;
+  return `${Math.round(value * 100)}%`;
+}
+
 function formatWordPhonemes(word: WordScore) {
   const phonemes = word.phonemes
     ?.map((sound) => sound.ipa || sound.phoneme)
@@ -261,6 +307,15 @@ function SoundGroup({ title, sounds, score, guide }: { title: string; sounds: Ph
                 <b>{sound.score}</b>
               </div>
               <small>{phonemeCorrectLabel(sound)} · {sound.category || 'sound'}{sound.word ? ` · in “${sound.word}”` : ''}{sound.heard_as ? ` · heard near “${sound.heard_as}”` : ''}</small>
+              {(sound.frame_start !== undefined || sound.gop !== undefined || sound.ctc_posterior !== undefined || sound.acoustic_score !== undefined) && (
+                <small>
+                  {formatTimeRange(sound.start_time, sound.end_time) || 'frame-level'}
+                  {typeof sound.frame_start === 'number' && typeof sound.frame_end === 'number' ? ` · frames ${sound.frame_start}-${sound.frame_end}` : ''}
+                  {typeof sound.gop === 'number' ? ` · GOP ${sound.gop.toFixed(2)}` : ''}
+                  {formatPosterior(sound.ctc_posterior) ? ` · CTC ${formatPosterior(sound.ctc_posterior)}` : ''}
+                  {typeof sound.acoustic_score === 'number' ? ` · acoustic ${sound.acoustic_score}` : ''}
+                </small>
+              )}
               {(sound.fix_guide || sound.mouth_tip) && <p>{sound.fix_guide || sound.mouth_tip}</p>}
             </article>
           ))}
@@ -282,6 +337,12 @@ function SoundBreakdown({ breakdown }: { breakdown?: PronunciationBreakdown | nu
         </div>
         <span className="ipa-badge">Sounds</span>
       </div>
+      {(breakdown.alignment_backend || breakdown.scoring_backend || breakdown.frame_shift_ms) && (
+        <p className="overall-guide">
+          Alignment: {breakdown.alignment_backend || 'estimated'} · Scoring: {breakdown.scoring_backend || 'GOP/CTC'}
+          {breakdown.frame_shift_ms ? ` · frame shift ${breakdown.frame_shift_ms}ms` : ''}
+        </p>
+      )}
       {breakdown.overall_guide && <p className="overall-guide">{breakdown.overall_guide}</p>}
       {!!sentencePhonemes.length && (
         <section className="sentence-phonemes">
@@ -332,6 +393,10 @@ function Words({ words }: { words: WordScore[] }) {
                   <b>Phonemes:</b> <code>/{phonemeText}/</code>
                 </p>
               )}
+              {formatTimeRange(word.start_time, word.end_time) && <p><b>Aligned time:</b> {formatTimeRange(word.start_time, word.end_time)} · {word.alignment_source || 'frame alignment'}</p>}
+              {(typeof word.gop === 'number' || typeof word.ctc_posterior === 'number' || typeof word.acoustic_score === 'number') && (
+                <p><b>Acoustic:</b> {typeof word.acoustic_score === 'number' ? `${word.acoustic_score}/100` : 'n/a'}{typeof word.gop === 'number' ? ` · GOP ${word.gop.toFixed(2)}` : ''}{formatPosterior(word.ctc_posterior) ? ` · CTC ${formatPosterior(word.ctc_posterior)}` : ''} · {word.scoring_source || 'GOP/CTC'}</p>
+              )}
               {word.heard_as && <p><b>Heard as:</b> {word.heard_as}</p>}
               {word.issue && <p><b>Focus:</b> {word.issue}</p>}
               {word.practice_tip && <p><b>Mouth tip:</b> {word.practice_tip}</p>}
@@ -340,7 +405,7 @@ function Words({ words }: { words: WordScore[] }) {
                 <div className="sound-row" aria-label={`Phonemes for ${word.word}`}>
                   {word.phonemes.map((sound, soundIndex) => (
                     <span key={`${word.word}-${sound.phoneme}-${soundIndex}`} className={`sound-chip ${scoreTone(sound.score)}`} title={sound.mouth_tip || undefined}>
-                      <small>Phoneme</small> <code>/{sound.ipa || sound.phoneme}/</code> <small>{sound.category?.[0]?.toUpperCase()} · {phonemeCorrectLabel(sound)}</small> <b>{sound.score}</b>
+                      <small>Phoneme</small> <code>/{sound.ipa || sound.phoneme}/</code> <small>{sound.category?.[0]?.toUpperCase()} · {phonemeCorrectLabel(sound)}{typeof sound.gop === 'number' ? ` · GOP ${sound.gop.toFixed(1)}` : ''}</small> <b>{sound.score}</b>
                     </span>
                   ))}
                 </div>
@@ -438,9 +503,13 @@ function ResultPanel({ result }: { result: LearningResponse | null }) {
 
 export function App() {
   const [tab, setTab] = useState<Tab>('pronunciation');
+  const writingExamples = [...requirementWritingExamples, ...demoWritingExamples];
   const [prompt, setPrompt] = useState(writingExamples[0].prompt);
   const [answer, setAnswer] = useState(writingExamples[0].answer);
   const [targetText, setTargetText] = useState('Do you like cookies?');
+  const [contextDescription, setContextDescription] = useState('Short-answer assessment. Check relevancy against the question/context and do not over-guess unclear audio.');
+  const [expectedAnswer, setExpectedAnswer] = useState('Yes, I do. / No, I don’t.');
+  const [mediaUrl, setMediaUrl] = useState('');
   const [referenceVoice, setReferenceVoice] = useState<ReferenceVoice>('boy');
   const [level, setLevel] = useState('A2');
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -580,9 +649,24 @@ export function App() {
     setPrompt(example.prompt);
     setAnswer(example.answer);
     setLevel(example.level);
+    setContextDescription(example.contextDescription ?? '');
+    setExpectedAnswer(example.expectedAnswer ?? '');
+    setMediaUrl(example.mediaUrl ?? '');
     setResult(null);
     setError('');
   }
+
+  function selectSpeakingExample(example: SpeakingExample) {
+    setPrompt(example.prompt);
+    setLevel(example.level);
+    setContextDescription(example.contextDescription ?? '');
+    setExpectedAnswer(example.expectedAnswer ?? '');
+    setMediaUrl(example.mediaUrl ?? '');
+    setResult(null);
+    setError('');
+  }
+
+  const requirementContext: RequirementContextInput = { contextDescription, expectedAnswer, mediaUrl };
 
   async function listenReference() {
     setError('');
@@ -645,12 +729,12 @@ export function App() {
           {tab === 'writing' && (
             <>
               <div className="example-box writing-tests">
-                <div className="section-head"><div><h3>20 writing test examples</h3><p>Click any card to load the prompt and sample answer for testing.</p></div></div>
+                <div className="section-head"><div><h3>Requirement writing examples + demos</h3><p>Loads question, student answer, expected answer, and media/context from Requirement.xlsx.</p></div></div>
                 <div className="writing-card-grid">
                   {writingExamples.map((example, index) => (
                     <button key={example.prompt} className={prompt === example.prompt ? 'writing-test-card active' : 'writing-test-card'} disabled={disabled} onClick={() => selectWritingExample(example)}>
                       <div className="writing-test-head">
-                        <b>Test {index + 1}</b>
+                        <b>{example.title || `Test ${index + 1}`}</b>
                         <span>{example.level}</span>
                       </div>
                       <h4>{example.prompt}</h4>
@@ -662,13 +746,20 @@ export function App() {
               </div>
               <label className="field">Prompt<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={disabled} /></label>
               <label className="field">Your answer<textarea value={answer} onChange={(event) => setAnswer(event.target.value)} disabled={disabled} /></label>
-              <button className="primary" disabled={disabled || !prompt.trim() || !answer.trim()} onClick={() => run(() => checkWriting(prompt, answer, level))}>✨ {info.action}</button>
+              <label className="field">Expected/model answer<textarea value={expectedAnswer} onChange={(event) => setExpectedAnswer(event.target.value)} disabled={disabled} /></label>
+              <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
+              <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} placeholder="image/audio URL from requirement" /></label>
+              <button className="primary" disabled={disabled || !prompt.trim() || !answer.trim()} onClick={() => run(() => checkWriting(prompt, answer, level, requirementContext))}>✨ {info.action}</button>
             </>
           )}
 
           {tab === 'speaking' && (
             <>
               <label className="field">Question<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={disabled} /></label>
+              <div className="example-box"><div className="section-head"><div><h3>Requirement speaking examples</h3><p>Use expected answer/context to prevent over-guessing from unclear audio.</p></div></div><div className="example-grid">{requirementSpeakingExamples.map((example, index) => (<button key={example.title} className={prompt === example.prompt ? 'example active' : 'example'} disabled={disabled} onClick={() => selectSpeakingExample(example)}><b>{index + 1}</b>{example.title}</button>))}</div></div>
+              <label className="field">Expected/model answer<textarea value={expectedAnswer} onChange={(event) => setExpectedAnswer(event.target.value)} disabled={disabled} /></label>
+              <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
+              <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} /></label>
               <div className="step-box"><b>1</b><span>Press Record and answer the question out loud.</span></div>
               <div className="button-row">
                 <button className="secondary" disabled={disabled} onClick={startRecording}>🎙️ Record</button>
@@ -681,13 +772,15 @@ export function App() {
                   <audio key={audioUrl} controls preload="metadata" playsInline src={audioUrl} />
                 </div>
               )}
-              <button className="primary" disabled={disabled || !audioBlob || !prompt.trim()} onClick={() => audioBlob && run(() => checkSpeaking(prompt, audioBlob, level))}>✅ {info.action}</button>
+              <button className="primary" disabled={disabled || !audioBlob || !prompt.trim()} onClick={() => audioBlob && run(() => checkSpeaking(prompt, audioBlob, level, requirementContext))}>✅ {info.action}</button>
             </>
           )}
 
           {tab === 'pronunciation' && (
             <>
               <label className="field">Practice sentence<textarea value={targetText} onChange={(event) => setTargetText(event.target.value)} disabled={disabled} /></label>
+              <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
+              <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} /></label>
               <div className="example-box">
                 <div className="section-head"><div><h3>20 test examples</h3><p>Choose a sentence with useful IPA contrasts, then listen and record.</p></div></div>
                 <div className="example-grid">
@@ -719,7 +812,7 @@ export function App() {
                   <audio key={audioUrl} controls preload="metadata" playsInline src={audioUrl} />
                 </div>
               )}
-              <button className="primary" disabled={disabled || !audioBlob || !targetText.trim()} onClick={() => audioBlob && run(() => checkPronunciation(targetText, audioBlob, level))}>✅ {info.action}</button>
+              <button className="primary" disabled={disabled || !audioBlob || !targetText.trim()} onClick={() => audioBlob && run(() => checkPronunciation(targetText, audioBlob, level, { contextDescription, mediaUrl }))}>✅ {info.action}</button>
             </>
           )}
 

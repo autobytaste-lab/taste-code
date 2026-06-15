@@ -42,25 +42,17 @@ type runtimeUploadConvertFunc func(inputPath string) (outputPath string, outputN
 var runtimeVoiceUploadConverter runtimeUploadConvertFunc = convertRuntimeVoiceUploadToWAV
 
 func (s *Server) audioInferenceConfig() audioInferenceConfig {
-	if s != nil && s.audioInference != nil {
-		return s.audioInference.Config()
-	}
-	workspaceRoot := ""
 	if s != nil {
-		workspaceRoot = s.cfg.CWD
+		return s.audioInferenceManager().Config()
 	}
-	return resolveAudioInferenceConfig(workspaceRoot)
+	return resolveAudioInferenceConfig("")
 }
 
 func (s *Server) readyAudioInferenceBaseURL(ctx context.Context) (string, audioInferenceStatus, error) {
-	if s != nil && s.audioInference != nil {
-		return s.audioInference.ReadyBaseURL(ctx)
-	}
-	workspaceRoot := ""
 	if s != nil {
-		workspaceRoot = s.cfg.CWD
+		return s.audioInferenceManager().ReadyBaseURL(ctx)
 	}
-	manager := NewAudioInferenceManager(resolveAudioInferenceConfig(workspaceRoot))
+	manager := NewAudioInferenceManager(resolveAudioInferenceConfig(""))
 	return manager.ReadyBaseURL(ctx)
 }
 

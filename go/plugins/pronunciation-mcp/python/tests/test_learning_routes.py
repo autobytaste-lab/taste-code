@@ -30,7 +30,7 @@ class FakeChatClient:
             }
         if "Create learner feedback from this pronunciation assessment" in joined:
             return {
-                "scores": {"pronunciation": 81, "accuracy": 79, "fluency": 83, "completeness": 90},
+                "scores": {"pronunciation": 81, "accuracy": 79, "word_accuracy": 79, "fluency": 83, "completeness": 90},
                 "feedback": {
                     "summary": "Your /iː/ in pizza needs more length, but the word is understandable.",
                     "pronunciation": "For /iː/, spread your lips slightly, lift the tongue high, and hold the vowel longer.",
@@ -81,7 +81,7 @@ class FakeProvider:
     def assess(self, *, target_text: str, recognized_text: str, audio: bytes, content_type: str | None) -> PronunciationAssessmentResult:
         return PronunciationAssessmentResult(
             recognized_text=recognized_text,
-            scores=PronunciationScores(pronunciation=81, accuracy=79, fluency=83, completeness=90),
+            scores=PronunciationScores(pronunciation=81, accuracy=79, word_accuracy=79, fluency=83, completeness=90),
             words=[WordScore(word="pizza", score=76, ipa="ˈpiːtsə", heard_as="pizza", practice_tip="Hold /iː/ longer.", phonemes=[])],
             breakdown=PronunciationBreakdown(words=[WordScore(word="pizza", score=76, ipa="ˈpiːtsə", heard_as="pizza", practice_tip="Hold /iː/ longer.", phonemes=[])]),
             raw={"fixture": True},
@@ -263,3 +263,42 @@ def test_existing_assess_transcript_still_works() -> None:
 
     assert response.status_code == 200
     assert response.json()["score"] == 100
+
+
+def test_health_exposes_open_source_model_stack() -> None:
+    client = TestClient(pronunciation_app.app)
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    stack = payload["recommended_open_source_stack"]
+    assert stack["asr_model_id"] == "openai/whisper-large-v3-turbo"
+    assert stack["alignment_model_id"] == "facebook/wav2vec2-large-960h-lv60-self"
+    assert "pronunciation_score" in payload["required_score_fields"]
+    assert payload["pronunciation_guardrails"]["wrong_exact_target_word_cap"] is True
+
+
+def test_pronunciation_check_caps_wrong_exact_target_word(monkeypatch) -> None:
+    monkeypatch.setattr(pronunciation_app, "transcribe_bytes", lambda audio, content_type=None: {"text": "car"})
+    pronunciation_app.app.state.transcribe_bytes = pronunciation_app.transcribe_bytes
+    monkeypatch.setattr(pronunciation_app.learning_routes, "get_chat_client", lambda: FakeChatClient())
+    monkeypatch.setattr(pronunciation_app.learning_routes, "get_pronunciation_provider", lambda: FakeProvider())
+    client = TestClient(pronunciation_app.app)
+
+    response = client.post(
+        "/v1/learning/pronunciation/check",
+        data={"target_text": "egg"},
+        files={"audio": ("recording.wav", b"fake-audio", "audio/wav")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["recognized_text"] == "car"
+    assert payload["scores"]["pronunciation_score"] == 0
+    assert payload["scores"]["word_accuracy_score"] == 0
+    assert payload["scores"]["completeness_score"] == 0
+    assert payload["scores"]["transcript_score"] > 0
+    assert payload["words"][0]["score"] == 0
+    assert payload["words"][0]["issue"] == "The spoken word does not match the target word."
+

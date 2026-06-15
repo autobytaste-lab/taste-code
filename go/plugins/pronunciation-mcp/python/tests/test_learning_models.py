@@ -44,6 +44,7 @@ def test_speaking_scores_have_required_metrics() -> None:
         grammar=72,
         pronunciation=81,
         accuracy=79,
+        word_accuracy=79,
         fluency=83,
         completeness=90,
     )
@@ -53,19 +54,31 @@ def test_speaking_scores_have_required_metrics() -> None:
         "grammar": 72,
         "pronunciation": 81,
         "accuracy": 79,
+        "word_accuracy": 79,
         "fluency": 83,
         "completeness": 90,
+        "pronunciation_score": 81,
+        "word_accuracy_score": 79,
+        "fluency_score": 83,
+        "completeness_score": 90,
+        "transcript_score": 79,
     }
 
 
 def test_pronunciation_scores_have_required_metrics() -> None:
-    scores = PronunciationScores(pronunciation=87, accuracy=85, fluency=88, completeness=91)
+    scores = PronunciationScores(pronunciation=87, accuracy=85, word_accuracy=85, fluency=88, completeness=91)
 
     assert scores.model_dump() == {
         "pronunciation": 87,
         "accuracy": 85,
+        "word_accuracy": 85,
         "fluency": 88,
         "completeness": 91,
+        "pronunciation_score": 87,
+        "word_accuracy_score": 85,
+        "fluency_score": 88,
+        "completeness_score": 91,
+        "transcript_score": 85,
     }
 
 

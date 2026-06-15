@@ -1107,6 +1107,7 @@ func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute
 // launchTeamAgentLane implements the launch team agent lane operation.
 func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, teamID, teamWorkspaceRoot string, publisher TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error) {
 	warnings := []string{}
+	routeLaunch := launch
 	var inheritanceWarnings []string
 	launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
 	warnings = append(warnings, inheritanceWarnings...)
@@ -1166,7 +1167,12 @@ func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, tea
 	if strings.TrimSpace(launch.OAuthTokenPath) != "" {
 		agentInput.OAuthTokenPath = &launch.OAuthTokenPath
 	}
-	routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
+	// Resolve model routing from the original lane request, before inheriting the
+	// parent Agent Brain route. Inherited parent provider/model values are ambient
+	// defaults for routing-disabled workspaces; treating them as explicit route
+	// overrides here prevents agentModelRouting/defaultProfile from selecting the
+	// configured sub-agent brain.
+	routeDecision, routeWarnings := resolveTeamAgentRoute(routeLaunch, launch)
 	warnings = append(warnings, routeWarnings...)
 	if routeDecision != nil {
 		logger.Default().Debug("team_create route selected",
@@ -1813,7 +1819,7 @@ func teamSettingsDocumentIsGeneratedDefault(doc map[string]interface{}) bool {
 }
 
 // resolveTeamAgentRoute implements the resolve team agent route operation.
-func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
+func resolveTeamAgentRoute(launch teamAgentLaunch, inheritedLaunch ...teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
 	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
 	if workspaceDir == "" {
 		cwd, err := os.Getwd()
@@ -1825,6 +1831,9 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 	cfg, err := config.LoadFromDir(workspaceDir)
 	if err != nil {
 		return nil, []string{fmt.Sprintf("task %s route skipped: load config: %v", launch.TaskID, err)}
+	}
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled && len(inheritedLaunch) > 0 {
+		launch = inheritedLaunch[0]
 	}
 	toolUsing := true
 	if launch.ToolUsing != nil {

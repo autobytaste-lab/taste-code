@@ -4,7 +4,7 @@ import os
 from pronunciation_api.stt_client import LearningSTTClient
 
 
-def test_learning_stt_client_defaults_to_whisper_large_v3(monkeypatch) -> None:
+def test_learning_stt_client_defaults_to_whisper_large_v3_turbo(monkeypatch) -> None:
     for key in [
         "LEARNING_STT_BASE_URL",
         "LEARNING_TTS_BASE_URL",
@@ -17,7 +17,7 @@ def test_learning_stt_client_defaults_to_whisper_large_v3(monkeypatch) -> None:
     client = LearningSTTClient()
 
     assert client.base_url == "http://127.0.0.1:8000"
-    assert client.model == "whisper-large-v3"
+    assert client.model == "whisper-large-v3-turbo"
     assert client.language == "en"
 
 

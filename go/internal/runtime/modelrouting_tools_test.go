@@ -111,7 +111,6 @@ func TestAgentToolRoutesWhenInputContainsMainAgentDefaults(t *testing.T) {
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
-	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest
@@ -188,7 +187,6 @@ func TestTeamCreateRoutesWhenParentDefaultsMatchMainAgentDefaults(t *testing.T) 
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
-	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest
@@ -273,6 +271,104 @@ func TestTeamCreateRoutesWhenParentDefaultsMatchMainAgentDefaults(t *testing.T) 
 	}
 }
 
+func TestTeamCreateUsesAgentBrainsFallbackWhenParentDefaultsDifferFromWorkspaceDefault(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configHome := filepath.Join(t.TempDir(), "config-home")
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
+	seen := make(chan tools.AgentOutput, 1)
+	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
+		seen <- job.Manifest
+		return nil
+	})
+	t.Cleanup(restore)
+
+	workspace := t.TempDir()
+	settingsDir := filepath.Join(workspace, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+		"defaultProvider":"openai",
+		"provider":"openai",
+		"model":"gpt-4o",
+		"baseURL":"https://api.openai.com/v1",
+		"providers":{
+			"openai":{"type":"openai","baseURL":"https://api.openai.com/v1","enabled":true},
+			"codex":{"type":"codex","baseURL":"https://chatgpt.com/backend-api/codex","auth":"oauth","oauthProvider":"codex","openAIAPI":"responses","enabled":true},
+			"deepseek-main":{"type":"openai-compatible","baseURL":"https://api.deepseek.com/v1","enabled":true,"priority":90}
+		},
+		"models":{
+			"agent-brains-fallback":{"provider":"deepseek-main","model":"deepseek-v4-flash","capabilities":["tool_call","reasoning"],"enabled":true,"quality":8,"speed":9,"cost":2},
+			"openai-main":{"provider":"openai","model":"gpt-4o","capabilities":["tool_call","reasoning"],"enabled":true,"quality":7,"speed":6,"cost":6},
+			"codex-parent":{"provider":"codex","model":"gpt-5.5","capabilities":["tool_call","reasoning"],"enabled":true,"quality":7,"speed":4,"cost":6}
+		},
+		"agentModelRouting":{"enabled":true,"defaultProfile":"agent-brains-fallback","responsibilities":{"implement":["openai-main"]}}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	teamJSON, err := handleTeamCreateBuiltinWithDefaults(
+		`{"name":"agent-brain-fallback","tasks":[{"prompt":"research options","description":"research lane","responsibility":"research","workspace_dir":"`+workspace+`"}]}`,
+		AgentDefaultRoute{
+			Provider:      "codex",
+			Model:         "gpt-5.5",
+			BaseURL:       "https://chatgpt.com/backend-api/codex",
+			OpenAIAPI:     "responses",
+			Auth:          "oauth",
+			OAuthProvider: "codex",
+		},
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("team_create failed: %v", err)
+	}
+	var teamResult struct {
+		Agents []struct {
+			Model        *string `json:"model"`
+			Provider     *string `json:"provider"`
+			BaseURL      *string `json:"base_url"`
+			ModelEntryID *string `json:"model_entry_id"`
+			SelectedBy   *string `json:"selected_by"`
+			ManifestFile string  `json:"manifest_file"`
+		} `json:"agents"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, teamJSON)
+	}
+	if len(teamResult.Warnings) != 0 || len(teamResult.Agents) != 1 {
+		t.Fatalf("unexpected team output: %+v raw=%s", teamResult, teamJSON)
+	}
+	agent := teamResult.Agents[0]
+	if stringPtrValue(agent.Model) != "deepseek-v4-flash" ||
+		stringPtrValue(agent.Provider) != "deepseek-main" ||
+		stringPtrValue(agent.BaseURL) != "https://api.deepseek.com/v1" ||
+		stringPtrValue(agent.ModelEntryID) != "agent-brains-fallback" ||
+		stringPtrValue(agent.SelectedBy) != "model_router" {
+		t.Fatalf("team lane should use Agent Brains fallback instead of inherited parent route, got %+v raw=%s", agent, teamJSON)
+	}
+	select {
+	case manifest := <-seen:
+		if stringPtrValue(manifest.Model) != "deepseek-v4-flash" || stringPtrValue(manifest.Provider) != "deepseek-main" || stringPtrValue(manifest.ModelEntryID) != "agent-brains-fallback" {
+			t.Fatalf("runner manifest should use Agent Brains fallback model: %+v", manifest)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for team agent manifest")
+	}
+}
+
 func TestAgentToolUsesAgentBrainsFallbackWhenNoRouteMatches(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -285,7 +381,6 @@ func TestAgentToolUsesAgentBrainsFallbackWhenNoRouteMatches(t *testing.T) {
 	}
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	t.Setenv("TASTECODE_AGENT_WORKTREE", "off")
-	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "false")
 	seen := make(chan tools.AgentOutput, 1)
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		seen <- job.Manifest

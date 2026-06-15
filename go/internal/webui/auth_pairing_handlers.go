@@ -16,11 +16,60 @@ import (
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
+// corsAllowedOrigins returns the set of allowed CORS origins.
+// Returns ["*"] for local/dev; otherwise uses the configured public base URL
+// plus common tunnel hostnames. Falls back to env var TASTECODE_CORS_ORIGINS (comma-separated).
+func corsAllowedOrigins() []string {
+	if v := strings.TrimSpace(os.Getenv("TASTECODE_CORS_ORIGINS")); v != "" {
+		var origins []string
+		for _, o := range strings.Split(v, ",") {
+			o = strings.TrimSpace(o)
+			if o != "" {
+				origins = append(origins, o)
+			}
+		}
+		if len(origins) > 0 {
+			return origins
+		}
+	}
+	publicURL := strings.TrimSpace(os.Getenv("TASTECODE_PUBLIC_BASE_URL"))
+	if publicURL == "" || isLoopbackURL(publicURL) {
+		return []string{"*"}
+	}
+	// Parse the public URL to extract the origin
+	parsed, err := url.Parse(publicURL)
+	if err != nil {
+		return []string{publicURL}
+	}
+	origin := parsed.Scheme + "://" + strings.TrimSuffix(parsed.Host, "/")
+	return []string{origin}
+}
+
 // withRuntimeAPICORS implements the with runtime apicors operation.
 func withRuntimeAPICORS(next http.Handler) http.Handler {
+	allowedOrigins := corsAllowedOrigins()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			// Use the request Origin if it's in our allowed list, otherwise fallback
+			requestOrigin := r.Header.Get("Origin")
+			var allowOrigin string
+			if requestOrigin != "" {
+				for _, o := range allowedOrigins {
+					if strings.EqualFold(o, "*") || strings.EqualFold(o, requestOrigin) {
+						allowOrigin = requestOrigin
+						break
+					}
+				}
+			}
+			if allowOrigin == "" {
+				// No matching origin — use wildcard or first allowed
+				if len(allowedOrigins) > 0 && strings.EqualFold(allowedOrigins[0], "*") {
+					allowOrigin = "*"
+				} else if len(allowedOrigins) > 0 {
+					allowOrigin = allowedOrigins[0]
+				}
+			}
+			w.Header().Set("Access-Control-Allow-Origin", allowOrigin)
 			allowHeaders := strings.TrimSpace(r.Header.Get("Access-Control-Request-Headers"))
 			if allowHeaders == "" {
 				allowHeaders = "Content-Type, Authorization, X-TasteCode-Confirm"

@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from pronunciation_api.errors import LearningAPIError, error_payload
 from pronunciation_api.learning_models import (
+    AssessmentContext,
     CheckMetadata,
     Feedback,
     PronunciationBreakdown,
@@ -95,6 +96,90 @@ def _compact_pronunciation_result(scores, words, breakdown: PronunciationBreakdo
 
 
 _WORD_RE = re.compile(r"[a-zA-Z']+")
+
+
+def _normalized_word_sequence(text: str) -> list[str]:
+    return [word.strip("'").lower() for word in _WORD_RE.findall(text or "") if word.strip("'")]
+
+
+def _looks_like_exact_pronunciation_task(target_text: str) -> bool:
+    words = _normalized_word_sequence(target_text)
+    return 0 < len(words) <= 3
+
+
+def _apply_exact_pronunciation_guardrail(provider_result, *, target_text: str, recognized_text: str):
+    """Prevent high pronunciation scores when a learner says the wrong target word.
+
+    This is intentionally conservative and applies only to short exact-repeat
+    pronunciation tasks. It preserves open speaking behavior while fixing the
+    requirement case where target "egg" and transcript "car" must score near 0.
+    """
+    if not _looks_like_exact_pronunciation_task(target_text):
+        return provider_result
+    target_words = _normalized_word_sequence(target_text)
+    heard_words = _normalized_word_sequence(recognized_text)
+    if not target_words:
+        return provider_result
+    exact_match = target_words == heard_words
+    if exact_match:
+        return provider_result
+    target_set = set(target_words)
+    heard_set = set(heard_words)
+    has_target_overlap = bool(target_set & heard_set)
+    if has_target_overlap:
+        return provider_result
+
+    from pronunciation_api.learning_models import PronunciationScores
+    from pronunciation_api.pronunciation_provider import PronunciationAssessmentResult
+
+    guarded_words = []
+    heard_text = " ".join(heard_words) if heard_words else None
+    for word in provider_result.words:
+        dumped = word.model_dump()
+        dumped["score"] = 0
+        dumped["heard_as"] = heard_text
+        dumped["issue"] = "The spoken word does not match the target word."
+        dumped["practice_tip"] = f"Try again and say: {target_text}."
+        for phoneme in dumped.get("phonemes", []) or []:
+            phoneme["score"] = 0
+            phoneme["correct"] = False
+            phoneme["correctness"] = "missing"
+            phoneme["heard_as"] = heard_text
+            phoneme["fix_guide"] = f"Listen to the target word and repeat: {target_text}."
+        guarded_words.append(type(word)(**dumped))
+    if not guarded_words:
+        guarded_words = provider_result.words
+
+    transcript_score = provider_result.scores.transcript_score or provider_result.scores.accuracy
+    guarded_scores = PronunciationScores(
+        pronunciation=0,
+        accuracy=0,
+        word_accuracy=0,
+        fluency=provider_result.scores.fluency,
+        completeness=0,
+        pronunciation_score=0,
+        word_accuracy_score=0,
+        fluency_score=provider_result.scores.fluency_score or provider_result.scores.fluency,
+        completeness_score=0,
+        transcript_score=transcript_score,
+    )
+    raw = dict(provider_result.raw)
+    raw["guardrail"] = {
+        "type": "wrong_exact_target_word",
+        "target_words": target_words,
+        "heard_words": heard_words,
+        "message": "Exact pronunciation target not present in transcript; pronunciation, word accuracy, and completeness were capped at 0.",
+    }
+    breakdown = provider_result.breakdown.model_copy(update={"words": guarded_words})
+    return PronunciationAssessmentResult(
+        recognized_text=provider_result.recognized_text,
+        scores=guarded_scores,
+        words=guarded_words,
+        breakdown=breakdown,
+        raw=raw,
+    )
+
+
 _BE_FORMS = {"am", "is", "are", "was", "were", "be", "been", "being"}
 _COMMON_VERBS = {
     "go": "went",
@@ -181,8 +266,9 @@ def _simple_correction(text: str) -> str:
     return corrected
 
 
-def _fallback_writing_result(prompt: str, answer: str, level: str | None) -> tuple[WritingScores, Feedback]:
-    relevancy = _overlap_score(prompt, answer)
+def _fallback_writing_result(prompt: str, answer: str, level: str | None, expected_answer: str | None = None) -> tuple[WritingScores, Feedback]:
+    relevancy_source = expected_answer or prompt
+    relevancy = _overlap_score(relevancy_source, answer)
     grammar = _grammar_score(answer)
     issues = _grammar_issues(answer)
     correction = _simple_correction(answer)
@@ -192,6 +278,9 @@ def _fallback_writing_result(prompt: str, answer: str, level: str | None) -> tup
         grammar=issue_text,
         suggested_correction=correction,
         summary="Checked with built-in feedback because the local chat model is offline.",
+        strengths="Good try! Your answer has some clear English words.",
+        things_to_improve=issue_text,
+        model_answer=expected_answer or correction,
         next_practice="Write one more sentence using the corrected version, then read it aloud slowly.",
         teacher_notes=TeacherNotes(
             correctness=f"Relevancy is {relevancy}/100 and grammar is {grammar}/100. This is a local fallback score for level {level or 'unspecified'}.",
@@ -202,8 +291,8 @@ def _fallback_writing_result(prompt: str, answer: str, level: str | None) -> tup
     )
 
 
-def _fallback_speaking_text_result(prompt: str, recognized_text: str, metrics: dict[str, int]) -> tuple[WritingScores, Feedback]:
-    scores, feedback = _fallback_writing_result(prompt, recognized_text or "", None)
+def _fallback_speaking_text_result(prompt: str, recognized_text: str, metrics: dict[str, int], expected_answer: str | None = None) -> tuple[WritingScores, Feedback]:
+    scores, feedback = _fallback_writing_result(prompt, recognized_text or "", None, expected_answer)
     if not recognized_text:
         scores = WritingScores(relevancy=20, grammar=20)
         feedback = Feedback(
@@ -225,25 +314,25 @@ def _fallback_speaking_text_result(prompt: str, recognized_text: str, metrics: d
     return scores, feedback
 
 
-def _score_writing_with_fallback(chat_client: LearningChatClient, *, prompt: str, answer: str, level: str | None) -> tuple[WritingScores, Feedback, str]:
+def _score_writing_with_fallback(chat_client: LearningChatClient, *, prompt: str, answer: str, level: str | None, context_description: str | None = None, expected_answer: str | None = None, media_url: str | None = None) -> tuple[WritingScores, Feedback, str]:
     try:
-        scored = chat_client.score(writing_scoring_messages(prompt=prompt, answer=answer, level=level))
+        scored = chat_client.score(writing_scoring_messages(prompt=prompt, answer=answer, level=level, context_description=context_description, expected_answer=expected_answer, media_url=media_url))
         return WritingScores(**scored["scores"]), Feedback(**_normalize_feedback_payload(scored["feedback"])), getattr(chat_client, "model", "unknown")
     except LearningAPIError as exc:
         if exc.code != "chat_unavailable":
             raise
-        scores, feedback = _fallback_writing_result(prompt, answer, level)
+        scores, feedback = _fallback_writing_result(prompt, answer, level, expected_answer)
         return scores, feedback, "built-in-fallback"
 
 
-def _score_speaking_text_with_fallback(chat_client: LearningChatClient, *, prompt: str, recognized_text: str, metrics: dict[str, int], level: str | None) -> tuple[WritingScores, Feedback, str]:
+def _score_speaking_text_with_fallback(chat_client: LearningChatClient, *, prompt: str, recognized_text: str, metrics: dict[str, int], level: str | None, context_description: str | None = None, expected_answer: str | None = None, media_url: str | None = None) -> tuple[WritingScores, Feedback, str]:
     try:
-        scored = chat_client.score(speaking_scoring_messages(prompt=prompt, recognized_text=recognized_text, pronunciation_metrics=metrics, level=level))
+        scored = chat_client.score(speaking_scoring_messages(prompt=prompt, recognized_text=recognized_text, pronunciation_metrics=metrics, level=level, context_description=context_description, expected_answer=expected_answer, media_url=media_url))
         return WritingScores(**scored["scores"]), Feedback(**_normalize_feedback_payload(scored["feedback"])), getattr(chat_client, "model", "unknown")
     except LearningAPIError as exc:
         if exc.code != "chat_unavailable":
             raise
-        scores, feedback = _fallback_speaking_text_result(prompt, recognized_text, metrics)
+        scores, feedback = _fallback_speaking_text_result(prompt, recognized_text, metrics, expected_answer)
         return scores, feedback, "built-in-fallback"
 
 
@@ -330,12 +419,14 @@ def writing_check(req: WritingCheckRequest) -> JSONResponse:
         prompt = _require_text(req.prompt, "missing_prompt", "prompt is required")
         answer = _require_text(req.answer, "missing_answer", "answer is required")
         chat_client = get_chat_client()
-        scores, feedback, model_name = _score_writing_with_fallback(chat_client, prompt=prompt, answer=answer, level=req.level)
+        context = AssessmentContext(question=prompt, context_description=req.context_description, expected_answer=req.expected_answer, media_url=req.media_url)
+        scores, feedback, model_name = _score_writing_with_fallback(chat_client, prompt=prompt, answer=answer, level=req.level, context_description=req.context_description, expected_answer=req.expected_answer, media_url=req.media_url)
         response = WritingCheckResponse(
             prompt=prompt,
             answer=answer,
             scores=scores,
             feedback=feedback,
+            context=context,
             metadata=CheckMetadata(model=model_name, feedback_language="en", level=req.level),
         )
         return JSONResponse(response.model_dump())
@@ -346,9 +437,18 @@ def writing_check(req: WritingCheckRequest) -> JSONResponse:
 
 
 @router.post("/speaking/check")
-async def speaking_check(request: Request, prompt: str = Form(...), audio: UploadFile = File(...), level: str | None = Form(default=None)) -> JSONResponse:
+async def speaking_check(
+    request: Request,
+    prompt: str = Form(...),
+    audio: UploadFile = File(...),
+    level: str | None = Form(default=None),
+    context_description: str | None = Form(default=None),
+    expected_answer: str | None = Form(default=None),
+    media_url: str | None = Form(default=None),
+) -> JSONResponse:
     try:
         prompt_text = _require_text(prompt, "missing_prompt", "prompt is required")
+        context = AssessmentContext(question=prompt_text, context_description=context_description, expected_answer=expected_answer, media_url=media_url)
         audio_bytes = await audio.read()
         if not audio_bytes:
             raise LearningAPIError("missing_audio", "audio is required", status_code=400)
@@ -358,7 +458,7 @@ async def speaking_check(request: Request, prompt: str = Form(...), audio: Uploa
         provider_result = provider.assess(target_text=recognized_text or prompt_text, recognized_text=recognized_text, audio=audio_bytes, content_type=audio.content_type)
         metrics = provider_result.scores.model_dump()
         chat_client = get_chat_client()
-        text_scores, text_feedback, model_name = _score_speaking_text_with_fallback(chat_client, prompt=prompt_text, recognized_text=recognized_text, metrics=metrics, level=level)
+        text_scores, text_feedback, model_name = _score_speaking_text_with_fallback(chat_client, prompt=prompt_text, recognized_text=recognized_text, metrics=metrics, level=level, context_description=context_description, expected_answer=expected_answer, media_url=media_url)
         pronunciation_feedback = _pronunciation_feedback_from_llm(
             chat_client=chat_client,
             target_text=recognized_text or prompt_text,
@@ -376,6 +476,7 @@ async def speaking_check(request: Request, prompt: str = Form(...), audio: Uploa
             scores=SpeakingScores(**text_scores.model_dump(), **metrics),
             feedback=Feedback(**feedback_payload),
             pronunciation_breakdown=provider_result.breakdown,
+            context=context,
             recording=RecordingMetadata(replay_available=True, content_type=audio.content_type, audio_bytes=len(audio_bytes)),
             metadata=CheckMetadata(
                 model=model_name,
@@ -394,9 +495,17 @@ async def speaking_check(request: Request, prompt: str = Form(...), audio: Uploa
 
 
 @router.post("/pronunciation/check")
-async def pronunciation_check(request: Request, target_text: str = Form(...), audio: UploadFile = File(...), level: str | None = Form(default=None)) -> JSONResponse:
+async def pronunciation_check(
+    request: Request,
+    target_text: str = Form(...),
+    audio: UploadFile = File(...),
+    level: str | None = Form(default=None),
+    context_description: str | None = Form(default=None),
+    media_url: str | None = Form(default=None),
+) -> JSONResponse:
     try:
         target = _require_text(target_text, "missing_target_text", "target_text is required")
+        context = AssessmentContext(question=target, context_description=context_description, expected_answer=target, media_url=media_url)
         audio_bytes = await audio.read()
         if not audio_bytes:
             raise LearningAPIError("missing_audio", "audio is required", status_code=400)
@@ -404,6 +513,7 @@ async def pronunciation_check(request: Request, target_text: str = Form(...), au
         recognized_text = str(transcription.get("text", "")).strip()
         provider = get_pronunciation_provider()
         provider_result = provider.assess(target_text=target, recognized_text=recognized_text, audio=audio_bytes, content_type=audio.content_type)
+        provider_result = _apply_exact_pronunciation_guardrail(provider_result, target_text=target, recognized_text=recognized_text)
         chat_client = get_chat_client()
         response = PronunciationCheckResponse(
             target_text=target,
@@ -411,6 +521,7 @@ async def pronunciation_check(request: Request, target_text: str = Form(...), au
             scores=provider_result.scores,
             words=provider_result.words,
             pronunciation_breakdown=provider_result.breakdown,
+            context=context,
             feedback=_pronunciation_feedback_from_llm(
                 chat_client=chat_client,
                 target_text=target,

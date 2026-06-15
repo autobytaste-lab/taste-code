@@ -41,7 +41,7 @@ type replWebUIOptions struct {
 	Submit                func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 	SubmitChat            func(context.Context, string, string, string, webui.ChatModelRoute, []webui.ChatAttachment, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 	AutoByTastetatus      func() runtimepkg.AutoByTastePublicStatus
-	SetAutoByTaste         func(runtimepkg.AutoByTastetate)
+	SetAutoByTaste        func(runtimepkg.AutoByTastetate)
 	ProviderChoices       func() []webui.ProviderChoice
 	ProviderModels        func(context.Context) ([]string, error)
 	CodexOAuthLogin       func(context.Context) (webui.ProviderAuthResult, error)
@@ -113,9 +113,9 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		WorkforceTeamCompleted:  options.WebChatManager.PersistWorkforceTeamCompletion,
 		TeamMonitorBroker:       options.TeamMonitorBroker,
 		AutoByTastetatus:        options.AutoByTastetatus,
-		SetAutoByTaste:           options.SetAutoByTaste,
+		SetAutoByTaste:          options.SetAutoByTaste,
 		AutoByTastetatusForChat: options.WebChatManager.AutoByTastetatusForChat,
-		SetAutoByTasteForChat:    options.WebChatManager.SetAutoByTasteForChat,
+		SetAutoByTasteForChat:   options.WebChatManager.SetAutoByTasteForChat,
 
 		Addr:              addr,
 		GRPCAddr:          grpcAddr,
@@ -144,13 +144,13 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		TailnetPolicyTags:    append([]string{}, cfg.FeatureConfig.Tailscale.Tags...),
 		TailnetPolicyPreview: tailnetPolicyPreview,
 
-		ProviderChoices:   options.ProviderChoices,
-		ProviderModels:    options.ProviderModels,
-		CodexOAuthLogin:   options.CodexOAuthLogin,
-		SwitchProvider:    options.SwitchProvider,
-		SetPermissionMode: options.SetPermissionMode,
-		PublicBaseURL:     publicBaseURL,
-		StartPublicTunnel: startPublicTunnel,
+		ProviderChoices:    options.ProviderChoices,
+		ProviderModels:     options.ProviderModels,
+		CodexOAuthLogin:    options.CodexOAuthLogin,
+		SwitchProvider:     options.SwitchProvider,
+		SetPermissionMode:  options.SetPermissionMode,
+		PublicBaseURL:      publicBaseURL,
+		StartPublicTunnel:  startPublicTunnel,
 		FlutterWebBuildDir: filepath.Join(options.UIConfig.CWD, "clients", "flutter", "tastecode_ui", "build", "web"),
 	})
 }

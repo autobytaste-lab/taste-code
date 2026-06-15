@@ -10,16 +10,23 @@ ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
     useMaterial3: true,
     brightness: palette.brightness,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: palette.darkPanels ? palette.yellow : palette.blue,
+      seedColor: palette.darkPanels ? palette.yellow : palette.green,
       brightness: palette.brightness,
-      primary: palette.darkPanels ? palette.yellow : palette.blue,
+      primary: palette.darkPanels ? palette.yellow : palette.green,
+      secondary: palette.blue,
       surface: palette.surface,
+      onSurface: palette.text,
+      outline: palette.line,
     ),
     scaffoldBackgroundColor: palette.appBackground,
     dividerColor: palette.line,
     fontFamily: palette.fontFamily,
     textTheme: tasteCodeTextTheme(baseTextTheme, palette),
-    iconTheme: IconThemeData(color: palette.muted, size: 19, weight: 200),
+    iconTheme: IconThemeData(
+      color: palette.darkPanels ? palette.muted : const Color(0xff4f5f4f),
+      size: 19,
+      weight: 200,
+    ),
     extensions: [TasteCodeLegacyTokenTheme(palette: palette)],
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -29,9 +36,9 @@ ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: palette.darkPanels ? palette.yellow : palette.blue,
+        backgroundColor: palette.darkPanels ? palette.yellow : palette.green,
         foregroundColor:
-            palette.darkPanels ? palette.appBackground : palette.text,
+            palette.darkPanels ? palette.appBackground : Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),

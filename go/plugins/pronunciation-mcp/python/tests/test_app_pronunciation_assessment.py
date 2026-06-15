@@ -188,3 +188,16 @@ def test_letter_prompt_matches_phonetic_model_output() -> None:
     assert assessment["band"] == "almost_there"
     assert assessment["word_highlights"][0]["status"] == "partial"
     assert assessment["unexpected_words"] == []
+
+
+def test_health_reports_local_open_source_scorer_status() -> None:
+    client = TestClient(pronunciation_app.app)
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["recommended_open_source_stack"]["alignment_model_id"]
+    assert payload["local_ctc_scorer"]["model_id"]
+    assert payload["local_ctc_scorer"]["model_dir"]
+    assert "pronunciation_score" in payload["required_score_fields"]
