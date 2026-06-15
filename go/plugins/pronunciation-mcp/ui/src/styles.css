@@ -226,3 +226,40 @@ textarea:focus, select:focus { border-color: var(--green); box-shadow: 0 0 0 4px
   .busy-banner { grid-template-columns: auto 1fr; }
   .busy-banner .progress { grid-column: 1 / -1; }
 }
+
+.flash-card {
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, #ffffff, #f5fbf2);
+  border: 1px solid #dce9d7;
+  box-shadow: 0 16px 40px rgba(31, 49, 35, .1);
+}
+.flash-card-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.flash-kicker { color: var(--green); font-weight: 950; letter-spacing: .08em; text-transform: uppercase; font-size: .76rem; }
+.level-pill { padding: 6px 10px; border-radius: 999px; background: var(--green); color: white; font-weight: 950; }
+.flash-card h3 { margin: 0; font-size: 1.45rem; }
+.flash-prompt { margin: 0; padding: 18px; border-radius: 20px; background: #fffdf7; border: 1px solid var(--border); font-size: 1.18rem; line-height: 1.45; font-weight: 850; white-space: pre-wrap; }
+.big-sentence { font-size: clamp(1.4rem, 3vw, 2.3rem); text-align: center; }
+.flash-media { max-width: min(100%, 420px); max-height: 240px; object-fit: contain; justify-self: center; border-radius: 18px; border: 1px solid var(--border); background: white; }
+.friendly-field textarea { min-height: 86px; font-size: 1.05rem; }
+.flash-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; }
+.simple-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.simple-steps span { padding: 10px 12px; border-radius: 999px; background: #eef7ef; color: var(--green-dark); font-weight: 900; text-align: center; border: 1px solid #cce8d4; }
+.picker-details, .advanced-details {
+  padding: 14px;
+  border-radius: 18px;
+  background: #f8faf5;
+  border: 1px solid #e2eadb;
+}
+.picker-details summary, .advanced-details summary { cursor: pointer; font-weight: 950; color: var(--green-dark); }
+.advanced-details { display: grid; gap: 12px; }
+.advanced-details[open] summary { margin-bottom: 12px; }
+.compact-grid { margin-top: 12px; max-height: 260px; overflow: auto; }
+
+@media (max-width: 520px) {
+  .simple-steps { grid-template-columns: 1fr; }
+  .flash-actions { justify-content: stretch; }
+  .flash-actions button { width: 100%; }
+}

@@ -503,7 +503,7 @@ function ResultPanel({ result }: { result: LearningResponse | null }) {
 
 export function App() {
   const [tab, setTab] = useState<Tab>('pronunciation');
-  const writingExamples = [...requirementWritingExamples, ...demoWritingExamples];
+  const writingExamples = demoWritingExamples;
   const [prompt, setPrompt] = useState(writingExamples[0].prompt);
   const [answer, setAnswer] = useState(writingExamples[0].answer);
   const [targetText, setTargetText] = useState('Do you like cookies?');
@@ -516,6 +516,10 @@ export function App() {
   const [audioUrl, setAudioUrl] = useState('');
   const [audioMimeType, setAudioMimeType] = useState('');
   const [result, setResult] = useState<LearningResponse | null>(null);
+  const [writingIndex, setWritingIndex] = useState(0);
+  const [speakingIndex, setSpeakingIndex] = useState(0);
+  const [pronunciationIndex, setPronunciationIndex] = useState(0);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<BusyKind>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -645,25 +649,52 @@ export function App() {
     setResult(null);
   }
 
-  function selectWritingExample(example: WritingExample) {
+  function resetIndependentTest() {
+    clearRecording();
+    setResult(null);
+    setError('');
+  }
+
+  function selectWritingExample(example: WritingExample, index = writingExamples.indexOf(example)) {
+    setWritingIndex(Math.max(0, index));
     setPrompt(example.prompt);
     setAnswer(example.answer);
     setLevel(example.level);
     setContextDescription(example.contextDescription ?? '');
     setExpectedAnswer(example.expectedAnswer ?? '');
     setMediaUrl(example.mediaUrl ?? '');
-    setResult(null);
-    setError('');
+    resetIndependentTest();
   }
 
-  function selectSpeakingExample(example: SpeakingExample) {
+  function selectSpeakingExample(example: SpeakingExample, index = requirementSpeakingExamples.indexOf(example)) {
+    setSpeakingIndex(Math.max(0, index));
     setPrompt(example.prompt);
     setLevel(example.level);
     setContextDescription(example.contextDescription ?? '');
     setExpectedAnswer(example.expectedAnswer ?? '');
     setMediaUrl(example.mediaUrl ?? '');
-    setResult(null);
-    setError('');
+    resetIndependentTest();
+  }
+
+  function selectPronunciationExample(example: string, index = pronunciationExamples.indexOf(example)) {
+    setPronunciationIndex(Math.max(0, index));
+    setTargetText(example);
+    resetIndependentTest();
+  }
+
+  function nextWritingExample() {
+    const next = (writingIndex + 1) % writingExamples.length;
+    selectWritingExample(writingExamples[next], next);
+  }
+
+  function nextSpeakingExample() {
+    const next = (speakingIndex + 1) % requirementSpeakingExamples.length;
+    selectSpeakingExample(requirementSpeakingExamples[next], next);
+  }
+
+  function nextPronunciationExample() {
+    const next = (pronunciationIndex + 1) % pronunciationExamples.length;
+    selectPronunciationExample(pronunciationExamples[next], next);
   }
 
   const requirementContext: RequirementContextInput = { contextDescription, expectedAnswer, mediaUrl };
@@ -691,7 +722,8 @@ export function App() {
       <header className="hero">
         <div>
           <span className="eyebrow">English Learning Lab</span>
-          <h1>Practice English with friendly AI feedback</h1>
+          <h1>Friendly flash-card practice</h1>
+          <p>Pick one card, test it, get feedback, then move to the next card. Every test starts clean and independent.</p>
         </div>
         <div className="api-pill" title={API_BASE}>API connected: {API_BASE}</div>
       </header>
@@ -728,91 +760,124 @@ export function App() {
 
           {tab === 'writing' && (
             <>
-              <div className="example-box writing-tests">
-                <div className="section-head"><div><h3>Requirement writing examples + demos</h3><p>Loads question, student answer, expected answer, and media/context from Requirement.xlsx.</p></div></div>
-                <div className="writing-card-grid">
+              <div className="flash-card">
+                <div className="flash-card-top">
+                  <span className="flash-kicker">Card {writingIndex + 1} of {writingExamples.length}</span>
+                  <span className="level-pill">{level}</span>
+                </div>
+                <h3>{writingExamples[writingIndex]?.title || 'Writing test'}</h3>
+                <p className="flash-prompt">{prompt}</p>
+                {mediaUrl && <img className="flash-media" src={mediaUrl} alt="Question media" />}
+                <label className="field friendly-field">Your answer<textarea value={answer} onChange={(event) => setAnswer(event.target.value)} disabled={disabled} /></label>
+                <div className="flash-actions">
+                  <button className="secondary" disabled={disabled} onClick={nextWritingExample}>Next card</button>
+                  <button className="primary" disabled={disabled || !prompt.trim() || !answer.trim()} onClick={() => run(() => checkWriting(prompt, answer, level, requirementContext))}>✨ Test this card</button>
+                </div>
+              </div>
+              <details className="picker-details">
+                <summary>Choose another writing flash card</summary>
+                <div className="writing-card-grid compact-grid">
                   {writingExamples.map((example, index) => (
-                    <button key={example.prompt} className={prompt === example.prompt ? 'writing-test-card active' : 'writing-test-card'} disabled={disabled} onClick={() => selectWritingExample(example)}>
-                      <div className="writing-test-head">
-                        <b>{example.title || `Test ${index + 1}`}</b>
-                        <span>{example.level}</span>
-                      </div>
-                      <h4>{example.prompt}</h4>
-                      <p>{example.answer}</p>
-                      <small>Click to test</small>
+                    <button key={`${example.prompt}-${index}`} className={writingIndex === index ? 'writing-test-card active' : 'writing-test-card'} disabled={disabled} onClick={() => selectWritingExample(example, index)}>
+                      <div className="writing-test-head"><b>{example.title || `Card ${index + 1}`}</b><span>{example.level}</span></div>
+                      <p>{example.prompt}</p>
                     </button>
                   ))}
                 </div>
-              </div>
-              <label className="field">Prompt<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Your answer<textarea value={answer} onChange={(event) => setAnswer(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Expected/model answer<textarea value={expectedAnswer} onChange={(event) => setExpectedAnswer(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} placeholder="image/audio URL from requirement" /></label>
-              <button className="primary" disabled={disabled || !prompt.trim() || !answer.trim()} onClick={() => run(() => checkWriting(prompt, answer, level, requirementContext))}>✨ {info.action}</button>
+              </details>
+              <details className="advanced-details" open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)}>
+                <summary>Teacher setup / advanced fields</summary>
+                <label className="field">Question<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Expected/model answer<textarea value={expectedAnswer} onChange={(event) => setExpectedAnswer(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} placeholder="image/audio URL from requirement" /></label>
+              </details>
             </>
           )}
 
           {tab === 'speaking' && (
             <>
-              <label className="field">Question<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={disabled} /></label>
-              <div className="example-box"><div className="section-head"><div><h3>Requirement speaking examples</h3><p>Use expected answer/context to prevent over-guessing from unclear audio.</p></div></div><div className="example-grid">{requirementSpeakingExamples.map((example, index) => (<button key={example.title} className={prompt === example.prompt ? 'example active' : 'example'} disabled={disabled} onClick={() => selectSpeakingExample(example)}><b>{index + 1}</b>{example.title}</button>))}</div></div>
-              <label className="field">Expected/model answer<textarea value={expectedAnswer} onChange={(event) => setExpectedAnswer(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} /></label>
-              <div className="step-box"><b>1</b><span>Press Record and answer the question out loud.</span></div>
-              <div className="button-row">
-                <button className="secondary" disabled={disabled} onClick={startRecording}>🎙️ Record</button>
-                <button className="danger" disabled={busy !== 'recording'} onClick={stopRecording}>⏹ Stop</button>
-              </div>
-              {audioUrl && (
-                <div className="replay-box">
-                  <b>Replay your recording</b>
-                  <small>{audioBlob ? `${Math.max(1, Math.round(audioBlob.size / 1024))} KB · ${audioMimeLabel(audioMimeType || audioBlob.type)}` : audioMimeLabel(audioMimeType)}</small>
-                  <audio key={audioUrl} controls preload="metadata" playsInline src={audioUrl} />
+              <div className="flash-card speaking-card">
+                <div className="flash-card-top"><span className="flash-kicker">Card {speakingIndex + 1} of {requirementSpeakingExamples.length}</span><span className="level-pill">{level}</span></div>
+                <h3>{requirementSpeakingExamples[speakingIndex]?.title || 'Speaking test'}</h3>
+                <p className="flash-prompt">{prompt}</p>
+                {mediaUrl && <img className="flash-media" src={mediaUrl} alt="Question media" />}
+                <div className="simple-steps"><span>1. Record</span><span>2. Stop</span><span>3. Test card</span></div>
+                <div className="button-row">
+                  <button className="secondary" disabled={disabled} onClick={startRecording}>🎙️ Record</button>
+                  <button className="danger" disabled={busy !== 'recording'} onClick={stopRecording}>⏹ Stop</button>
                 </div>
-              )}
-              <button className="primary" disabled={disabled || !audioBlob || !prompt.trim()} onClick={() => audioBlob && run(() => checkSpeaking(prompt, audioBlob, level, requirementContext))}>✅ {info.action}</button>
+                {audioUrl && (
+                  <div className="replay-box">
+                    <b>Replay your recording</b>
+                    <small>{audioBlob ? `${Math.max(1, Math.round(audioBlob.size / 1024))} KB · ${audioMimeLabel(audioMimeType || audioBlob.type)}` : audioMimeLabel(audioMimeType)}</small>
+                    <audio key={audioUrl} controls preload="metadata" playsInline src={audioUrl} />
+                  </div>
+                )}
+                <div className="flash-actions">
+                  <button className="secondary" disabled={disabled} onClick={nextSpeakingExample}>Next card</button>
+                  <button className="primary" disabled={disabled || !audioBlob || !prompt.trim()} onClick={() => audioBlob && run(() => checkSpeaking(prompt, audioBlob, level, requirementContext))}>✅ Test this card</button>
+                </div>
+              </div>
+              <details className="picker-details">
+                <summary>Choose another speaking flash card</summary>
+                <div className="example-grid compact-grid">{requirementSpeakingExamples.map((example, index) => (<button key={example.title} className={speakingIndex === index ? 'example active' : 'example'} disabled={disabled} onClick={() => selectSpeakingExample(example, index)}><b>{index + 1}</b>{example.title}</button>))}</div>
+              </details>
+              <details className="advanced-details" open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)}>
+                <summary>Teacher setup / advanced fields</summary>
+                <label className="field">Question<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Expected/model answer<textarea value={expectedAnswer} onChange={(event) => setExpectedAnswer(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} /></label>
+              </details>
             </>
           )}
 
           {tab === 'pronunciation' && (
             <>
-              <label className="field">Practice sentence<textarea value={targetText} onChange={(event) => setTargetText(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
-              <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} /></label>
-              <div className="example-box">
-                <div className="section-head"><div><h3>20 test examples</h3><p>Choose a sentence with useful IPA contrasts, then listen and record.</p></div></div>
-                <div className="example-grid">
+              <div className="flash-card pronunciation-card">
+                <div className="flash-card-top"><span className="flash-kicker">Card {pronunciationIndex + 1} of {pronunciationExamples.length}</span><span className="level-pill">Repeat</span></div>
+                <h3>Listen and repeat</h3>
+                <p className="flash-prompt big-sentence">{targetText}</p>
+                <label className="field small-field">
+                  <span>Speaker</span>
+                  <select value={referenceVoice} onChange={(event) => setReferenceVoice(event.target.value as ReferenceVoice)} disabled={disabled}>
+                    <option value="girl">Girl speaker</option>
+                    <option value="boy">Boy speaker</option>
+                  </select>
+                </label>
+                <div className="simple-steps"><span>1. Listen</span><span>2. Record</span><span>3. Test card</span></div>
+                <div className="button-row">
+                  <button className="secondary" disabled={disabled || !targetText.trim()} onClick={listenReference}>🔊 Listen</button>
+                  <button className="secondary" disabled={disabled} onClick={startRecording}>🎙️ Record</button>
+                  <button className="danger" disabled={busy !== 'recording'} onClick={stopRecording}>⏹ Stop</button>
+                </div>
+                {audioUrl && (
+                  <div className="replay-box">
+                    <b>Replay your recording</b>
+                    <small>{audioBlob ? `${Math.max(1, Math.round(audioBlob.size / 1024))} KB · ${audioMimeLabel(audioMimeType || audioBlob.type)}` : audioMimeLabel(audioMimeType)}</small>
+                    <audio key={audioUrl} controls preload="metadata" playsInline src={audioUrl} />
+                  </div>
+                )}
+                <div className="flash-actions">
+                  <button className="secondary" disabled={disabled} onClick={nextPronunciationExample}>Next card</button>
+                  <button className="primary" disabled={disabled || !audioBlob || !targetText.trim()} onClick={() => audioBlob && run(() => checkPronunciation(targetText, audioBlob, level, { contextDescription, mediaUrl }))}>✅ Test this card</button>
+                </div>
+              </div>
+              <details className="picker-details">
+                <summary>Choose another pronunciation flash card</summary>
+                <div className="example-grid compact-grid">
                   {pronunciationExamples.map((example, index) => (
-                    <button key={example} className={targetText === example ? 'example active' : 'example'} disabled={disabled} onClick={() => setTargetText(example)}>
-                      <b>{index + 1}</b>{example}
-                    </button>
+                    <button key={example} className={pronunciationIndex === index ? 'example active' : 'example'} disabled={disabled} onClick={() => selectPronunciationExample(example, index)}><b>{index + 1}</b>{example}</button>
                   ))}
                 </div>
-              </div>
-              <div className="step-box"><b>1</b><span>Listen to the native speaker.</span></div>
-              <label className="field small-field">
-                <span>Speaker for listen</span>
-                <select value={referenceVoice} onChange={(event) => setReferenceVoice(event.target.value as ReferenceVoice)} disabled={disabled}>
-                  <option value="girl">Girl speaker</option>
-                  <option value="boy">Boy speaker</option>
-                </select>
-              </label>
-              <button className="secondary" disabled={disabled || !targetText.trim()} onClick={listenReference}>🔊 Listen first ({referenceVoice})</button>
-              <div className="step-box"><b>2</b><span>Record yourself repeating the sentence.</span></div>
-              <div className="button-row">
-                <button className="secondary" disabled={disabled} onClick={startRecording}>🎙️ Record</button>
-                <button className="danger" disabled={busy !== 'recording'} onClick={stopRecording}>⏹ Stop</button>
-              </div>
-              {audioUrl && (
-                <div className="replay-box">
-                  <b>Replay your recording</b>
-                  <small>{audioBlob ? `${Math.max(1, Math.round(audioBlob.size / 1024))} KB · ${audioMimeLabel(audioMimeType || audioBlob.type)}` : audioMimeLabel(audioMimeType)}</small>
-                  <audio key={audioUrl} controls preload="metadata" playsInline src={audioUrl} />
-                </div>
-              )}
-              <button className="primary" disabled={disabled || !audioBlob || !targetText.trim()} onClick={() => audioBlob && run(() => checkPronunciation(targetText, audioBlob, level, { contextDescription, mediaUrl }))}>✅ {info.action}</button>
+              </details>
+              <details className="advanced-details" open={showAdvanced} onToggle={(event) => setShowAdvanced(event.currentTarget.open)}>
+                <summary>Teacher setup / advanced fields</summary>
+                <label className="field">Practice sentence<textarea value={targetText} onChange={(event) => setTargetText(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Context description<textarea value={contextDescription} onChange={(event) => setContextDescription(event.target.value)} disabled={disabled} /></label>
+                <label className="field">Media URL<input value={mediaUrl} onChange={(event) => setMediaUrl(event.target.value)} disabled={disabled} /></label>
+              </details>
             </>
           )}
 
