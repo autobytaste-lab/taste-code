@@ -31,9 +31,7 @@ if [[ ! -x "$VENV_DIR/bin/python" ]]; then
   exit 1
 fi
 
-# shellcheck source=/dev/null
-source "$VENV_DIR/bin/activate"
 export PYTHONPATH="$PY_DIR${PYTHONPATH:+:$PYTHONPATH}"
 export PRONUNCIATION_API_HOST="${PRONUNCIATION_API_HOST:-127.0.0.1}"
 export PRONUNCIATION_API_PORT="${PRONUNCIATION_API_PORT:-18765}"
-exec python -m pronunciation_api.app
+exec "$VENV_DIR/bin/python" -m pronunciation_api.app

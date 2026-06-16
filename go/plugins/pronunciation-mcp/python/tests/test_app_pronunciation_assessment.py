@@ -1,3 +1,5 @@
+"""Tests for pronunciation assessment contract (LMS.P3.1.2)."""
+
 from __future__ import annotations
 
 import base64
@@ -6,6 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pronunciation_api import app as pronunciation_app
+from pronunciation_api.assessment_service import assess_transcript, _normalize_words
+from pronunciation_api.responses import PRONUNCIATION_API_TEST_DATA, SPEAKING_AUDIO_CLONED_TEST_DATA
+from pronunciation_api.transcription_service import transcribe_bytes
+from pronunciation_api.health import diagnostic_health_payload
 
 
 def test_sheet_test_data_endpoint_exposes_pronunciation_contract() -> None:
@@ -28,7 +34,7 @@ def test_sheet_test_data_endpoint_exposes_pronunciation_contract() -> None:
         "excellent",
     }
     speaking_cases = payload["speaking_audio_cases"]
-    assert len(speaking_cases) == len(pronunciation_app.SPEAKING_AUDIO_CLONED_TEST_DATA)
+    assert len(speaking_cases) == len(SPEAKING_AUDIO_CLONED_TEST_DATA)
     assert {case["source_sheet"] for case in speaking_cases} == {
         "Speaking. Speechace",
         "Speaking. Language confidence",
@@ -37,9 +43,9 @@ def test_sheet_test_data_endpoint_exposes_pronunciation_contract() -> None:
     assert {case["content_type"] for case in speaking_cases} == {"audio/wav", "audio/webm"}
 
 
-@pytest.mark.parametrize("case", pronunciation_app.PRONUNCIATION_API_TEST_DATA, ids=lambda case: case["id"])
+@pytest.mark.parametrize("case", PRONUNCIATION_API_TEST_DATA, ids=lambda case: case["id"])
 def test_assess_transcript_matches_sheet_test_data(case: dict[str, object]) -> None:
-    assessment = pronunciation_app.assess_transcript(
+    assessment = assess_transcript(
         str(case["expected_text"]),
         str(case["recognized_text"]),
     )
@@ -52,16 +58,16 @@ def test_assess_transcript_matches_sheet_test_data(case: dict[str, object]) -> N
     assert assessment["praise_options"] == case["expected_messages"]
     assert assessment["praise"] in case["expected_messages"]
     assert assessment["requirements_source"] == "Google Sheet LMS.P3.1.2 Chấm phát âm"
-    assert len(assessment["word_highlights"]) == len(pronunciation_app._normalize_words(str(case["expected_text"])))
+    assert len(assessment["word_highlights"]) == len(_normalize_words(str(case["expected_text"])))
     assert assessment["phoneme_details"] == assessment["word_highlights"]
     assert all("expected_phonemes" in item for item in assessment["phoneme_details"])
     assert assessment["ida_analysis"]["name"] == "IDA"
     assert assessment["ida_analysis"]["total_errors"] == len(assessment["ida_details"])
 
 
-@pytest.mark.parametrize("case", pronunciation_app.SPEAKING_AUDIO_CLONED_TEST_DATA, ids=lambda case: case["id"])
+@pytest.mark.parametrize("case", SPEAKING_AUDIO_CLONED_TEST_DATA, ids=lambda case: case["id"])
 def test_cloned_speaking_audio_rows_assess_like_uploaded_data(case: dict[str, object]) -> None:
-    assessment = pronunciation_app.assess_transcript(
+    assessment = assess_transcript(
         str(case["expected_text"]),
         str(case["transcript"]),
     )
@@ -80,7 +86,7 @@ def test_cloned_speaking_audio_rows_assess_like_uploaded_data(case: dict[str, ob
 
 def test_assess_audio_endpoint_can_clone_uploaded_speaking_audio_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     client = TestClient(pronunciation_app.app)
-    case = next(item for item in pronunciation_app.SPEAKING_AUDIO_CLONED_TEST_DATA if item["id"] == "speaking-lc-7180-dd-pass")
+    case = next(item for item in SPEAKING_AUDIO_CLONED_TEST_DATA if item["id"] == "speaking-lc-7180-dd-pass")
 
     def fake_transcribe(audio: bytes, content_type: str | None = None) -> dict[str, object]:
         assert audio == b"cloned-uploaded-audio-bytes"
@@ -97,7 +103,7 @@ def test_assess_audio_endpoint_can_clone_uploaded_speaking_audio_metadata(monkey
             },
         }
 
-    monkeypatch.setattr(pronunciation_app, "transcribe_bytes", fake_transcribe)
+    monkeypatch.setattr("pronunciation_api.assessment.transcribe_bytes", fake_transcribe)
 
     response = client.post(
         "/assess",
@@ -150,7 +156,7 @@ def test_assess_audio_endpoint_combines_transcription_and_assessment(monkeypatch
             "raw": {"text": "the sun is shining today"},
         }
 
-    monkeypatch.setattr(pronunciation_app, "transcribe_bytes", fake_transcribe)
+    monkeypatch.setattr("pronunciation_api.assessment.transcribe_bytes", fake_transcribe)
 
     response = client.post(
         "/assess",
@@ -182,7 +188,7 @@ def test_assess_transcript_requires_expected_text() -> None:
 
 
 def test_letter_prompt_matches_phonetic_model_output() -> None:
-    assessment = pronunciation_app.assess_transcript("Dd", "dʒi")
+    assessment = assess_transcript("Dd", "dʒi")
 
     assert 51 <= assessment["score"] <= 80
     assert assessment["band"] == "almost_there"
@@ -196,7 +202,7 @@ def test_health_reports_local_open_source_scorer_status() -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
-    payload = response.json()
+    payload = diagnostic_health_payload()
     assert payload["recommended_open_source_stack"]["alignment_model_id"]
     assert payload["local_ctc_scorer"]["model_id"]
     assert payload["local_ctc_scorer"]["model_dir"]

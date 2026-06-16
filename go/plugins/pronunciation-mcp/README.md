@@ -33,7 +33,7 @@ See `STANDALONE.md` for setup, launcher, MCP client, UI, and troubleshooting ins
 1. **Go MCP server** (`bin/pronunciation-mcp`) for TasteCode/assistant tool calls.
 2. **Python FastAPI service** (`python/pronunciation_api`) for local speech, scoring, learning API, and test UI integration.
 
-The Go MCP server is intentionally thin. It does not load PyTorch or model weights. It accepts MCP JSON-RPC tool calls over stdio, reads audio from a file or base64 payload, posts the bytes to the configured FastAPI endpoint, and computes the compact MCP-facing pronunciation assessment from the transcript returned by that endpoint.
+The Go MCP server is intentionally thin. It does not load PyTorch or model weights. It accepts MCP JSON-RPC tool calls over stdio, reads audio from a file or base64 payload, and always delegates pronunciation scoring to the Python FastAPI `/assess` endpoint. Python is the single source of truth for assessment; if `/assess` is unavailable or returns an invalid assessment, the Go layer returns an error instead of using a fallback scorer.
 
 The Python API owns the heavier pipeline: audio normalization, speech-to-text, learning routes, word/phoneme scoring, optional CTC/GOP acoustic scoring, LLM feedback, and TTS reference speech.
 
@@ -120,7 +120,7 @@ Important note: older docs and runtime status can show `KoelLabs/xlsr-english-01
 5. Go sends raw bytes to `PRONUNCIATION_MODEL_URL` (`/transcribe` by default).
 6. FastAPI normalizes audio if needed, runs STT, and returns JSON with `text` plus model/provider metadata.
 7. Go extracts a transcript from `text`, `transcription`, `transcript`, `generated_text`, `label`, or `chunks[].text`.
-8. Go compares transcript with `expected_text` and returns the MCP assessment: score, recognized text, incorrect/missing/unexpected words, IDA-style insertion/deletion/alteration details, and recommendations.
+8. FastAPI `/assess` compares the transcript/audio with `expected_text` and returns the MCP assessment: score, recognized text, incorrect/missing/unexpected words, IDA-style insertion/deletion/alteration details, and recommendations.
 
 #### Learning pronunciation API `/v1/learning/pronunciation/check`
 
@@ -147,9 +147,17 @@ Important note: older docs and runtime status can show `KoelLabs/xlsr-english-01
 - Set `PRONUNCIATION_FFMPEG_BIN` when `ffmpeg` is not on `PATH`.
 - Temporary normalized audio files are created under a system temp directory and deleted after each request.
 
-### Health and introspection
+### Health, readiness, and diagnostics
 
-`GET /health` reports:
+`GET /health` is redacted by default so the private Python model API can be safely probed by local process managers. It reports only service liveness, model-loaded state, max audio bytes, ffmpeg availability, and whether diagnostics are enabled.
+
+Set `PRONUNCIATION_DIAGNOSTICS=1` only on a private/dev API to include detailed model ids, model directories, source file paths, chat settings, and scorer status.
+
+`GET /ready` returns 200 by default after the API process starts. Set `PRONUNCIATION_READY_REQUIRES_MODEL=1` when orchestration should treat the API as ready only after the ASR model is loaded.
+
+`POST /warmup` loads the ASR model on demand. Set `PRONUNCIATION_PRELOAD_MODEL=1` to warm on startup, or `PRONUNCIATION_ENABLE_WARMUP_ENDPOINT=0` to disable the warmup endpoint.
+
+With diagnostics enabled, `GET /health` also reports:
 
 - active fallback ASR model id and model directory,
 - whether the local model directory exists,

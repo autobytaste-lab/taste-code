@@ -1,0 +1,36 @@
+services:
+  pronunciation:
+    image: pronunciation-mcp:local
+    restart: unless-stopped
+    environment:
+      # Required: set these in .env before running docker compose.
+      PRONUNCIATION_AUTH_USERNAME: ${PRONUNCIATION_AUTH_USERNAME:?set PRONUNCIATION_AUTH_USERNAME}
+      PRONUNCIATION_AUTH_PASSWORD_SHA256: ${PRONUNCIATION_AUTH_PASSWORD_SHA256:?set PRONUNCIATION_AUTH_PASSWORD_SHA256}
+
+      # Cloudflare terminates HTTPS before forwarding through the tunnel.
+      PRONUNCIATION_HTTP_REQUIRE_HTTPS: "1"
+      PRONUNCIATION_HTTP_ALLOWED_ORIGINS: ${PRONUNCIATION_HTTP_ALLOWED_ORIGINS:?set PRONUNCIATION_HTTP_ALLOWED_ORIGINS, for example https://pronunciation.example.com}
+
+      # Listen only inside the Compose network. Do not publish this port to the host.
+      PRONUNCIATION_HTTP_HOST: 0.0.0.0
+      PRONUNCIATION_HTTP_PORT: 18766
+      PRONUNCIATION_API_HOST: 127.0.0.1
+      PRONUNCIATION_API_PORT: 18765
+      PRONUNCIATION_MODEL_URL: http://127.0.0.1:18765/transcribe
+    expose:
+      - "18766"
+    networks:
+      - pronunciation-private
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - pronunciation
+    networks:
+      - pronunciation-private
+
+networks:
+  pronunciation-private:
+    driver: bridge

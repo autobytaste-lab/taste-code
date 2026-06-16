@@ -15,7 +15,7 @@ usage() {
 Usage: scripts/verify_standalone.sh [bundle-dir]
 
 Checks a pronunciation-mcp standalone folder for required files, executable scripts,
-model directories, and host prerequisites. Defaults to the parent directory of this
+model directories, bundled Python/UI dependencies, and host prerequisites. Defaults to the parent directory of this
 script when bundle-dir is omitted.
 USAGE
 }
@@ -34,14 +34,21 @@ BUNDLE_DIR="$(cd "$BUNDLE_DIR" && pwd)"
 [[ -f "$BUNDLE_DIR/plugin.json" ]] || fail "missing plugin.json"
 [[ -f "$BUNDLE_DIR/README.md" ]] || fail "missing README.md"
 [[ -f "$BUNDLE_DIR/STANDALONE.md" ]] || fail "missing STANDALONE.md"
+[[ -f "$BUNDLE_DIR/Dockerfile" ]] || fail "missing Dockerfile"
+[[ -f "$BUNDLE_DIR/Dockerfile.dockerignore" ]] || fail "missing Dockerfile.dockerignore"
+[[ -f "$BUNDLE_DIR/.dockerignore" ]] || fail "missing .dockerignore"
+[[ -f "$BUNDLE_DIR/docker-compose.cloudflare-tunnel.yml" ]] || fail "missing docker-compose.cloudflare-tunnel.yml"
 [[ -f "$BUNDLE_DIR/.env.example" ]] || fail "missing .env.example"
 [[ -x "$BUNDLE_DIR/bin/pronunciation-mcp" ]] || fail "missing executable bin/pronunciation-mcp"
 [[ -f "$BUNDLE_DIR/python/requirements.txt" ]] || fail "missing python/requirements.txt"
 [[ -d "$BUNDLE_DIR/python/pronunciation_api" ]] || fail "missing python/pronunciation_api"
+[[ -d "$BUNDLE_DIR/python/.venv" ]] || fail "missing bundled Python dependencies: python/.venv"
+[[ -x "$BUNDLE_DIR/python/.venv/bin/python" ]] || fail "missing bundled Python executable: python/.venv/bin/python"
 [[ -f "$BUNDLE_DIR/ui/package.json" ]] || fail "missing ui/package.json"
 [[ -f "$BUNDLE_DIR/ui/index.html" ]] || fail "missing ui/index.html"
+[[ -d "$BUNDLE_DIR/ui/node_modules" ]] || fail "missing bundled UI dependencies: ui/node_modules"
 
-for script in setup_local_api.sh run_local_api.sh start_standalone.sh setup_ui.sh run_ui.sh verify_standalone.sh; do
+for script in setup_local_api.sh run_local_api.sh start_standalone.sh serve_http.sh setup_ui.sh run_ui.sh verify_standalone.sh package_standalone.sh docker_entrypoint.sh build_docker.sh; do
   [[ -x "$BUNDLE_DIR/scripts/$script" ]] || fail "missing executable scripts/$script"
 done
 
@@ -60,7 +67,7 @@ while IFS= read -r model || [[ -n "$model" ]]; do
   [[ -d "$BUNDLE_DIR/models/$model" ]] || warn "optional model directory not present: models/$model"
 done < "$OPTIONAL_MODELS_FILE"
 
-for excluded in python/.venv ui/node_modules .pytest_cache .tmp; do
+for excluded in .pytest_cache .tmp; do
   [[ ! -e "$BUNDLE_DIR/$excluded" ]] || fail "excluded artifact is present: $excluded"
 done
 
@@ -68,14 +75,14 @@ if find "$BUNDLE_DIR" \( -name '*.pid' -o -name '*.log' \) -print -quit | grep -
   fail "bundle contains runtime PID/log files"
 fi
 
-for cmd in python3 ffmpeg node npm; do
+for cmd in python3 ffmpeg node; do
   if ! command -v "$cmd" >/dev/null 2>&1; then
     warn "host prerequisite not found on PATH: $cmd"
   fi
 done
 
 if command -v python3 >/dev/null 2>&1; then
-  python3 -m pip --version >/dev/null 2>&1 || warn "python3 is present but python3 -m pip is unavailable"
+  python3 -m pip --version >/dev/null 2>&1 || warn "python3 is present but python3 -m pip is unavailable; bundled dependencies can run, but repair/setup cannot install missing packages"
 fi
 
 if [[ ! -f "$BUNDLE_DIR/.env" ]]; then

@@ -12,14 +12,16 @@ Install these before setup:
 - Node.js
 - npm
 
-The package does not include a Python runtime, Python virtualenv, or `node_modules`.
+The package includes the Python virtualenv used by the local FastAPI API and the UI `node_modules` dependency tree. It does not include a Python runtime, Node.js runtime, or `ffmpeg`; those still come from the host OS.
 
 ## Included components
 
 - `bin/pronunciation-mcp`: Go stdio MCP server.
 - `python/pronunciation_api`: local FastAPI model service.
+- `python/.venv`: bundled Python API dependency environment.
 - `models/`: bundled local model assets.
 - `ui/`: editable browser test UI source and optional built `dist` assets.
+- `ui/node_modules`: bundled UI dependency tree for offline UI setup/runs.
 - `scripts/`: setup, run, verification, and UI helper scripts.
 - `plugin.json`: MCP server manifest.
 
@@ -33,7 +35,7 @@ scripts/setup_local_api.sh
 scripts/setup_ui.sh
 ```
 
-`setup_local_api.sh` creates `python/.venv` and installs Python dependencies. If required model directories are already bundled, it skips model downloads.
+`setup_local_api.sh` uses the bundled `python/.venv` when its API dependencies are already present. If the environment is missing or incomplete, it recreates/repairs it with pip. If required model directories are already bundled, it skips model downloads.
 
 ## Start the local API
 
@@ -66,6 +68,221 @@ Default model endpoint:
 ```text
 PRONUNCIATION_MODEL_URL=http://127.0.0.1:18765/transcribe
 ```
+
+
+## Host as an independent HTTP service
+
+The standalone Go binary can also run as a long-lived HTTP service for non-MCP clients. Start the local model API first, then start the Go host service:
+
+```bash
+# Terminal 1: model endpoint used by pronunciation checks
+scripts/run_local_api.sh
+
+# Terminal 2: hostable pronunciation service
+export PRONUNCIATION_AUTH_USERNAME=teacher
+export PRONUNCIATION_AUTH_PASSWORD_SHA256="$(printf '%s' 'change-me' | shasum -a 256 | awk '{print $1}')"
+PRONUNCIATION_HTTP_HOST=127.0.0.1 PRONUNCIATION_HTTP_PORT=18766 scripts/serve_http.sh
+```
+
+Endpoints:
+
+- `GET /` — authenticated browser UI when built assets are available under `ui/dist`.
+- `GET /health` — unauthenticated lightweight liveness check with no model/runtime details.
+- `GET /status` — authenticated redacted service status; does not expose model names, endpoint URLs, filesystem paths, tokens, or runtime internals.
+- `POST /check` — authenticated JSON wrapper around `pronunciation_check`; returns assessment feedback without model/raw provider metadata.
+- `POST /v1/learning/pronunciation/check` — authenticated multipart upload endpoint used by the browser UI.
+- `POST /v1/learning/speaking/check` — authenticated multipart upload endpoint used by the browser UI.
+
+`/`, `/status`, `/check`, and the `/v1/learning/*` upload endpoints require HTTP Basic auth. Configure `PRONUNCIATION_AUTH_USERNAME` and `PRONUNCIATION_AUTH_PASSWORD_SHA256` before starting HTTP mode. Store only the SHA-256 password hash, not the plaintext password.
+
+Security defaults for hosted mode:
+
+- The service binds to `127.0.0.1` unless you explicitly set `PRONUNCIATION_HTTP_HOST=0.0.0.0`.
+- HTTP mode refuses `audio_path` by default, so remote callers cannot make the server read arbitrary local files. Use uploaded audio bytes/multipart audio instead.
+- Responses include browser hardening headers: CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, no-referrer, and restrictive permissions policy.
+- CORS is denied unless you set `PRONUNCIATION_HTTP_ALLOWED_ORIGINS` to the exact trusted origin list, for example `https://pronunciation.example.com`.
+- `/health` intentionally reveals only `status: ok`.
+
+For internet hosting, put the service behind a TLS reverse proxy such as Caddy, nginx, or a cloud load balancer. Do not expose the Python model API port. Expose only the Go service port. Use a long random password and keep firewall rules narrow.
+
+### Recommended secure production shape
+
+```text
+Internet
+  -> HTTPS reverse proxy, e.g. Caddy, nginx, or cloud load balancer
+  -> 127.0.0.1:18766 Go pronunciation HTTP/UI service
+  -> 127.0.0.1:18765 internal Python/FastAPI model API
+```
+
+Production rules:
+
+- Expose only the HTTPS reverse proxy to the internet, usually port `443`.
+- Keep the Go HTTP/UI service bound to `127.0.0.1:18766` unless a container/network boundary requires otherwise.
+- Keep the Python model API bound to `127.0.0.1:18765`; never publish it directly.
+- Set `PRONUNCIATION_HTTP_REQUIRE_HTTPS=1` when traffic reaches the Go service through HTTPS.
+- Set `PRONUNCIATION_HTTP_ALLOWED_ORIGINS` to the exact public origin, for example `https://pronunciation.example.com`.
+- Use HTTP Basic auth with a long random password and store only `PRONUNCIATION_AUTH_PASSWORD_SHA256`.
+- Firewall or security-group rules should block direct external access to ports `18765` and `18766`.
+
+Example Caddy reverse proxy:
+
+```caddyfile
+pronunciation.example.com {
+  reverse_proxy 127.0.0.1:18766
+}
+```
+
+Then start the Go service locally behind the proxy:
+
+```bash
+export PRONUNCIATION_AUTH_USERNAME=teacher
+export PRONUNCIATION_AUTH_PASSWORD_SHA256="$(printf '%s' 'use-a-long-random-password' | shasum -a 256 | awk '{print $1}')"
+export PRONUNCIATION_HTTP_HOST=127.0.0.1
+export PRONUNCIATION_HTTP_PORT=18766
+export PRONUNCIATION_HTTP_REQUIRE_HTTPS=1
+export PRONUNCIATION_HTTP_ALLOWED_ORIGINS=https://pronunciation.example.com
+scripts/serve_http.sh
+```
+
+Only set `PRONUNCIATION_HTTP_HOST=0.0.0.0` when a firewall or container port mapping limits who can reach it.
+
+Example:
+
+```bash
+curl http://127.0.0.1:18766/health
+
+curl -u teacher:change-me -s http://127.0.0.1:18766/status | python3 -m json.tool
+
+curl -u teacher:change-me -s http://127.0.0.1:18766/check   -H 'Content-Type: application/json'   -d '{
+    "audio_base64":"BASE64_AUDIO_BYTES",
+    "content_type":"audio/wav",
+    "expected_text":"hello taste code"
+  }' | python3 -m json.tool
+```
+
+`bin/pronunciation-mcp` still defaults to stdio MCP mode. HTTP mode is opt-in via `bin/pronunciation-mcp serve`, `bin/pronunciation-mcp http`, or `PRONUNCIATION_MCP_TRANSPORT=http`.
+
+## Run all-in-one Docker container
+
+The pronunciation MCP can also run as one Docker container. The image contains:
+
+- The Go HTTP pronunciation service.
+- The local Python/FastAPI model API.
+- `ffmpeg`.
+- Bundled model assets from `go/plugins/pronunciation-mcp/models`.
+- Built UI assets under `ui/dist` for packaging completeness.
+
+Build from the repository root so the Dockerfile can compile the Go module and copy the plugin assets:
+
+```bash
+docker build -f go/plugins/pronunciation-mcp/Dockerfile -t pronunciation-mcp:local .
+```
+
+Or use the helper from the source plugin directory:
+
+```bash
+go/plugins/pronunciation-mcp/scripts/build_docker.sh pronunciation-mcp:local
+```
+
+Run the all-in-one service:
+
+```bash
+PASS='change-me'
+HASH="$(printf '%s' "$PASS" | shasum -a 256 | awk '{print $1}')"
+
+docker run --rm \
+  -p 18766:18766 \
+  -e PRONUNCIATION_AUTH_USERNAME=teacher \
+  -e PRONUNCIATION_AUTH_PASSWORD_SHA256="$HASH" \
+  pronunciation-mcp:local
+```
+
+On Linux, `sha256sum` is also fine:
+
+```bash
+HASH="$(printf '%s' 'change-me' | sha256sum | awk '{print $1}')"
+```
+
+Container endpoints:
+
+- `GET http://127.0.0.1:18766/health` — unauthenticated liveness check.
+- `GET http://127.0.0.1:18766/status` — authenticated redacted service status.
+- `POST http://127.0.0.1:18766/check` — authenticated pronunciation check.
+
+Example:
+
+```bash
+curl http://127.0.0.1:18766/health
+curl -u teacher:change-me http://127.0.0.1:18766/status
+```
+
+The container starts the internal FastAPI model API on `127.0.0.1:18765` inside the container and exposes only the Go HTTP service on port `18766` by default. Override `PRONUNCIATION_HTTP_PORT`, `PRONUNCIATION_API_PORT`, or `PRONUNCIATION_MODEL_URL` only when you need a custom topology.
+
+### Secure Docker hosting with Cloudflare Tunnel
+
+For a public Docker deployment without opening inbound ports on the host, run the pronunciation container beside `cloudflared` on a private Docker network. Cloudflare terminates HTTPS and forwards traffic through the outbound tunnel to the Go HTTP/UI service. The Python model API remains private inside the pronunciation container.
+
+```text
+Browser
+  -> Cloudflare HTTPS + Access/WAF, optional but recommended
+  -> Cloudflare Tunnel outbound connection
+  -> Docker private network
+  -> pronunciation:18766 Go HTTP/UI service
+  -> 127.0.0.1:18765 internal Python/FastAPI model API inside pronunciation container
+```
+
+Security properties:
+
+- No host port publishing is required for the pronunciation service.
+- The compose file uses `expose: 18766`, not `ports:`, so Docker does not bind `18766` on the host.
+- The Python model API stays on `127.0.0.1:18765` inside the pronunciation container.
+- Keep application Basic auth enabled even when Cloudflare Access is enabled; this provides defense in depth.
+- Set Cloudflare Access, WAF, or Zero Trust policies on the public hostname when possible.
+
+Build the local image first:
+
+```bash
+docker build -f Dockerfile -t pronunciation-mcp:local .
+```
+
+Create `.env` next to `docker-compose.cloudflare-tunnel.yml`:
+
+```bash
+PASS='use-a-long-random-password'
+cat > .env <<EOF
+PRONUNCIATION_AUTH_USERNAME=teacher
+PRONUNCIATION_AUTH_PASSWORD_SHA256=$(printf '%s' "$PASS" | shasum -a 256 | awk '{print $1}')
+PRONUNCIATION_HTTP_ALLOWED_ORIGINS=https://pronunciation.example.com
+CLOUDFLARE_TUNNEL_TOKEN=replace-with-cloudflare-tunnel-token
+EOF
+```
+
+On Linux, `sha256sum` is also fine:
+
+```bash
+PRONUNCIATION_AUTH_PASSWORD_SHA256=$(printf '%s' "$PASS" | sha256sum | awk '{print $1}')
+```
+
+In Cloudflare Zero Trust, configure the tunnel public hostname to route to this private service URL:
+
+```text
+http://pronunciation:18766
+```
+
+Start both containers:
+
+```bash
+docker compose -f docker-compose.cloudflare-tunnel.yml up -d
+```
+
+Check status:
+
+```bash
+docker compose -f docker-compose.cloudflare-tunnel.yml ps
+docker compose -f docker-compose.cloudflare-tunnel.yml logs -f cloudflared
+```
+
+Do not add `ports: ["18766:18766"]` for the Cloudflare Tunnel deployment unless you also restrict it with host firewall rules. The tunnel only needs outbound network access.
 
 ## Browser UI
 

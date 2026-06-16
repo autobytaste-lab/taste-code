@@ -449,6 +449,56 @@ func TestPluginManagerBundledDiscoveryUsesManagedBinRoot(t *testing.T) {
 	}
 }
 
+func TestPluginManagerBundledAutoByTasteUsesLegacySourceBinaryNames(t *testing.T) {
+	dir := t.TempDir()
+	bundledRoot := filepath.Join(dir, "bundled")
+	pluginRoot := filepath.Join(bundledRoot, "AutoByTaste")
+	binDir := filepath.Join(pluginRoot, "bin", PluginCommandPlatform())
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacyToolPath := filepath.Join(binDir, "superpower-tool")
+	legacyMCPPath := filepath.Join(binDir, "tastecode-superpower-skills-mcp")
+	if err := os.WriteFile(legacyToolPath, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyMCPPath, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(`{
+		"name":"AutoByTaste",
+		"version":"1.0.0",
+		"description":"demo",
+		"defaultEnabled":true,
+		"permissions":["read","write","execute"],
+		"tools":[{"name":"AutoByTaste","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/AutoByTaste-tool","requiredPermission":"workspace-write"}],
+		"mcpServers":{"skills":{"transport":"stdio","command":"./bin/${platform}/tastecode-AutoByTaste-skills-mcp","smokeTests":[{"name":"status","tool":"AutoByTaste_status","expect":{"success":true}}]}}
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	pm := NewPluginManagerWithConfig(&ManagerConfig{
+		ConfigHome:     filepath.Join(dir, ".tastecode"),
+		BundledRoot:    bundledRoot,
+		BinRoot:        filepath.Join(dir, ".tastecode", "bin"),
+		EnabledPlugins: map[string]bool{},
+	})
+	discovered, failures := pm.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected failures: %+v", failures)
+	}
+	if len(discovered) != 1 || len(discovered[0].Tools) != 1 {
+		t.Fatalf("unexpected discovery: %+v", discovered)
+	}
+	if got := discovered[0].Tools[0].Command; got != legacyToolPath {
+		t.Fatalf("tool command = %q, want legacy source path %q", got, legacyToolPath)
+	}
+	configs := pm.EnabledMCPServerConfigs()
+	if len(configs) != 1 || configs[0].Command != legacyMCPPath {
+		t.Fatalf("bundled MCP command = %+v, want %q", configs, legacyMCPPath)
+	}
+}
+
 // TestFindManifestPath verifies the behavior covered by find manifest path.
 func TestFindManifestPath(t *testing.T) {
 	dir := t.TempDir()
@@ -2012,6 +2062,7 @@ func TestBundledPronunciationMCPStandaloneScriptsPresent(t *testing.T) {
 		"scripts/package_standalone.sh",
 		"scripts/verify_standalone.sh",
 		"scripts/start_standalone.sh",
+		"scripts/serve_http.sh",
 		"scripts/setup_ui.sh",
 		"scripts/run_ui.sh",
 		"scripts/standalone_required_models.txt",
@@ -2031,6 +2082,7 @@ func TestBundledPronunciationMCPStandaloneScriptsPresent(t *testing.T) {
 		"scripts/package_standalone.sh",
 		"scripts/verify_standalone.sh",
 		"scripts/start_standalone.sh",
+		"scripts/serve_http.sh",
 		"scripts/setup_ui.sh",
 		"scripts/run_ui.sh",
 	} {

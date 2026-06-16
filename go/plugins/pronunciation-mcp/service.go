@@ -35,10 +35,10 @@ type PronunciationService interface {
 
 type pronunciationService struct {
 	cfg    Config
-	client *PronunciationClient
+	client PythonClient
 }
 
-func NewPronunciationService(cfg Config, client *PronunciationClient) PronunciationService {
+func NewPronunciationService(cfg Config, client PythonClient) PronunciationService {
 	if client == nil {
 		client = NewPronunciationClient(cfg.ModelURL, cfg.HFToken, nil)
 	}

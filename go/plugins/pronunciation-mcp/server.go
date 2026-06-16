@@ -10,7 +10,7 @@ import (
 type Runtime struct {
 	cfg    Config
 	svc    PronunciationService
-	client *PronunciationClient
+	client  PythonClient
 }
 
 // NewRuntimeFromEnv creates a Runtime from environment variables.

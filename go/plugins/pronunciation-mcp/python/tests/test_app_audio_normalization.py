@@ -1,3 +1,5 @@
+"""Tests for audio normalization and transcription error handling."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,29 +11,36 @@ from fastapi.testclient import TestClient
 
 from pronunciation_api import app as pronunciation_app
 from pronunciation_api.errors import LearningAPIError
+from pronunciation_api.transcription_service import (
+    _normalize_audio_file,
+    transcribe_bytes,
+    shutil,
+    subprocess,
+)
+from pronunciation_api.health import diagnostic_health_payload
 
 
 def test_m4a_requires_ffmpeg_when_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pronunciation_app.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
 
     with pytest.raises(HTTPException) as exc:
-        pronunciation_app._normalize_audio_file(b"\x00\x00\x00\x18ftypM4A fake", "audio/m4a")
+        _normalize_audio_file(b"\x00\x00\x00\x18ftypM4A fake", "audio/m4a")
 
     assert exc.value.status_code == 415
     assert "ffmpeg" in str(exc.value.detail).lower()
 
 
 def test_m4a_conversion_uses_ffmpeg_and_returns_wav(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pronunciation_app.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/ffmpeg")
 
     def fake_run(command: list[str], **_kwargs: object) -> SimpleNamespace:
         output_path = Path(command[-1])
         output_path.write_bytes(b"RIFFfake-wave")
         return SimpleNamespace(returncode=0, stderr="", stdout="")
 
-    monkeypatch.setattr(pronunciation_app.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
 
-    audio_path, normalization, temp_dir = pronunciation_app._normalize_audio_file(
+    audio_path, normalization, temp_dir = _normalize_audio_file(
         b"\x00\x00\x00\x18ftypM4A fake",
         "audio/m4a",
     )
@@ -44,7 +53,7 @@ def test_m4a_conversion_uses_ffmpeg_and_returns_wav(monkeypatch: pytest.MonkeyPa
 
 
 def test_browser_container_audio_uses_ffmpeg_and_returns_wav(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pronunciation_app.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/ffmpeg")
     commands: list[list[str]] = []
 
     def fake_run(command: list[str], **_kwargs: object) -> SimpleNamespace:
@@ -53,9 +62,9 @@ def test_browser_container_audio_uses_ffmpeg_and_returns_wav(monkeypatch: pytest
         output_path.write_bytes(b"RIFFfake-wave")
         return SimpleNamespace(returncode=0, stderr="", stdout="")
 
-    monkeypatch.setattr(pronunciation_app.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
 
-    audio_path, normalization, temp_dir = pronunciation_app._normalize_audio_file(
+    audio_path, normalization, temp_dir = _normalize_audio_file(
         b"\x1a\x45\xdf\xa3fake-webm-opus",
         "audio/webm;codecs=opus",
     )
@@ -81,10 +90,10 @@ def test_browser_container_audio_detection_requires_ffmpeg_when_unavailable(
     audio: bytes,
     content_type: str | None,
 ) -> None:
-    monkeypatch.setattr(pronunciation_app.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
 
     with pytest.raises(HTTPException) as exc:
-        pronunciation_app._normalize_audio_file(audio, content_type)
+        _normalize_audio_file(audio, content_type)
 
     assert exc.value.status_code == 415
     assert "ffmpeg" in str(exc.value.detail).lower()
@@ -97,8 +106,8 @@ def test_non_m4a_audio_skips_conversion(monkeypatch: pytest.MonkeyPatch) -> None
         nonlocal called
         called = True
 
-    monkeypatch.setattr(pronunciation_app.subprocess, "run", fake_run)
-    audio_path, normalization, temp_dir = pronunciation_app._normalize_audio_file(b"RIFFfake-wave", "audio/wav")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    audio_path, normalization, temp_dir = _normalize_audio_file(b"RIFFfake-wave", "audio/wav")
     try:
         assert normalization == "original"
         assert audio_path.endswith("input.wav")
@@ -108,12 +117,13 @@ def test_non_m4a_audio_skips_conversion(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_unexpected_transcription_errors_return_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("pronunciation_api.transcription_service.DIAGNOSTICS_ENABLED", True)
     client = TestClient(pronunciation_app.app, raise_server_exceptions=False)
 
     def fail_transcribe(_audio: bytes, _content_type: str | None = None) -> dict[str, object]:
         raise RuntimeError("boom from model")
 
-    monkeypatch.setattr(pronunciation_app, "transcribe_bytes", fail_transcribe)
+    monkeypatch.setattr("pronunciation_api.transcription.transcribe_bytes", fail_transcribe)
 
     response = client.post("/transcribe", content=b"RIFFfake-wave", headers={"content-type": "audio/wav"})
 
@@ -122,13 +132,13 @@ def test_unexpected_transcription_errors_return_json(monkeypatch: pytest.MonkeyP
     assert payload["error"] == "TRANSCRIPTION_FAILED"
     assert payload["exception_type"] == "RuntimeError"
     assert "boom from model" in payload["detail"]
-    assert payload["source_file"].endswith("pronunciation_api/app.py")
+    assert payload["source_file"].endswith("pronunciation_api/transcription_service.py")
 
 
 def test_health_reports_running_source_file() -> None:
-    health = pronunciation_app.health()
+    health = diagnostic_health_payload()
 
-    assert health["api_source_file"].endswith("pronunciation_api/app.py")
+    assert health["api_source_file"].endswith("pronunciation_api/transcription_service.py")
     assert isinstance(health["api_source_mtime"], float)
 
 
@@ -143,11 +153,11 @@ def test_transcribe_prefers_whisper_without_silent_ctc_fallback(monkeypatch: pyt
     def fail_get_asr() -> object:
         raise AssertionError("wav2vec2 fallback should not run for user-visible transcript")
 
-    monkeypatch.setattr(pronunciation_app, "LearningSTTClient", lambda: FailingSTTClient())
-    monkeypatch.setattr(pronunciation_app, "get_asr", fail_get_asr)
+    monkeypatch.setattr("pronunciation_api.transcription_service.LearningSTTClient", lambda: FailingSTTClient())
+    monkeypatch.setattr("pronunciation_api.transcription_service.get_asr", fail_get_asr)
 
     with pytest.raises(LearningAPIError) as exc:
-        pronunciation_app.transcribe_bytes(b"RIFFfake-wave", "audio/wav")
+        transcribe_bytes(b"RIFFfake-wave", "audio/wav")
 
     assert exc.value.code == "stt_unavailable"
 
@@ -164,11 +174,11 @@ def test_transcribe_allows_explicit_wav2vec2_fallback(monkeypatch: pytest.Monkey
         def __call__(self, _audio_path: str) -> dict[str, str]:
             return {"text": "thecatissleeping"}
 
-    monkeypatch.setattr(pronunciation_app, "LearningSTTClient", lambda: FailingSTTClient())
-    monkeypatch.setattr(pronunciation_app, "get_asr", lambda: FakeASR())
-    monkeypatch.setattr(pronunciation_app, "_model_source", "fake-ctc-model")
+    monkeypatch.setattr("pronunciation_api.transcription_service.LearningSTTClient", lambda: FailingSTTClient())
+    monkeypatch.setattr("pronunciation_api.transcription_service.get_asr", lambda: FakeASR())
+    monkeypatch.setattr("pronunciation_api.transcription_service", "_model_source", "fake-ctc-model")
 
-    result = pronunciation_app.transcribe_bytes(b"RIFFfake-wave", "audio/wav")
+    result = transcribe_bytes(b"RIFFfake-wave", "audio/wav")
 
     assert result["text"] == "thecatissleeping"
     assert result["transcription_provider"] == "wav2vec2"

@@ -540,10 +540,43 @@ func resolvePluginRelativePathEntryWithBinRoot(pluginRoot, entry, binRoot string
 				return managedPath
 			}
 			sourceRel, _ := pluginBinSourceRelativePath(entry)
-			return filepath.Join(pluginRoot, "bin", sourceRel)
+			return resolvePluginSourceBinPath(pluginRoot, sourceRel)
 		}
 	}
 	return filepath.Join(pluginRoot, entry)
+}
+
+func resolvePluginSourceBinPath(pluginRoot, sourceRel string) string {
+	sourcePath := filepath.Join(pluginRoot, "bin", sourceRel)
+	if _, err := os.Stat(sourcePath); err == nil {
+		return sourcePath
+	}
+	for _, candidateRel := range compatiblePluginSourceBinRelativePaths(sourceRel) {
+		candidate := filepath.Join(pluginRoot, "bin", candidateRel)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return sourcePath
+}
+
+func compatiblePluginSourceBinRelativePaths(sourceRel string) []string {
+	platform := PluginCommandPlatform()
+	slashRel := filepath.ToSlash(sourceRel)
+	prefix := platform + "/"
+	if !strings.HasPrefix(slashRel, prefix) {
+		return nil
+	}
+	name := strings.TrimPrefix(slashRel, prefix)
+	legacyNames := map[string]string{
+		"AutoByTaste-tool":                 "superpower-tool",
+		"tastecode-AutoByTaste-skills-mcp": "tastecode-superpower-skills-mcp",
+	}
+	legacyName, ok := legacyNames[name]
+	if !ok {
+		return nil
+	}
+	return []string{filepath.FromSlash(prefix + legacyName)}
 }
 
 // resolvePluginRelativeShellCommand implements the resolve plugin relative shell command operation.
@@ -1085,10 +1118,10 @@ func resolveEntryWithBinRoot(root, entry, binRoot string) string {
 				return managedPath
 			}
 			sourceRel, _ := pluginBinSourceRelativePath(entry)
-			return filepath.Join(root, "bin", sourceRel)
+			return resolvePluginSourceBinPath(root, sourceRel)
 		}
 		sourceRel, _ := pluginBinSourceRelativePath(entry)
-		return filepath.Join(root, "bin", sourceRel)
+		return resolvePluginSourceBinPath(root, sourceRel)
 	}
 	if strings.HasPrefix(entry, "./") {
 		return entry

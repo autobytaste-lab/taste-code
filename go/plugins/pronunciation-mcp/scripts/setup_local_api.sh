@@ -33,11 +33,31 @@ cd "$PLUGIN_DIR"
 VENV_DIR="${PRONUNCIATION_VENV_DIR:-$PY_DIR/.venv}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
-"$PYTHON_BIN" -m venv "$VENV_DIR"
-# shellcheck source=/dev/null
-source "$VENV_DIR/bin/activate"
-python -m pip install --upgrade pip
-python -m pip install -r "$PY_DIR/requirements.txt"
+deps_ready() {
+  "$VENV_DIR/bin/python" - <<'PYDEPS' >/dev/null 2>&1
+import fastapi
+import uvicorn
+import multipart
+import pydantic
+import torch
+import transformers
+import huggingface_hub
+import accelerate
+import torchaudio
+import soundfile
+import librosa
+import httpx
+import sentencepiece
+PYDEPS
+}
+
+if [[ -x "$VENV_DIR/bin/python" ]] && deps_ready; then
+  echo "Bundled Python API dependencies are present at $VENV_DIR; skipping pip install."
+else
+  "$PYTHON_BIN" -m venv "$VENV_DIR"
+  "$VENV_DIR/bin/python" -m pip install --upgrade pip
+  "$VENV_DIR/bin/python" -m pip install -r "$PY_DIR/requirements.txt"
+fi
 REQUIRED_MODELS_FILE="$PLUGIN_DIR/scripts/standalone_required_models.txt"
 missing_required_model=0
 if [[ -f "$REQUIRED_MODELS_FILE" ]]; then
@@ -54,5 +74,5 @@ if [[ -f "$REQUIRED_MODELS_FILE" && "$missing_required_model" -eq 0 ]]; then
   echo "Required standalone model directories are present; skipping model download."
 else
   echo "One or more required standalone model directories are missing; running model downloader."
-  PYTHONPATH="$PY_DIR" python -m pronunciation_api.download_model
+  PYTHONPATH="$PY_DIR" "$VENV_DIR/bin/python" -m pronunciation_api.download_model
 fi
