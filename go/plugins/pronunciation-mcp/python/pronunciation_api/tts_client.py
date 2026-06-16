@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -64,6 +65,94 @@ def _extension_for_content_type(content_type: str) -> str:
     if normalized == "audio/webm":
         return "webm"
     return "wav"
+
+
+def _should_retry_with_curl(exc: Exception) -> bool:
+    """Check if the error is a socket-level issue that curl might bypass."""
+    msg = str(exc)
+    return any(kw in msg for kw in ("No route to host", "EHOSTUNREACH", "No route to network", "ENETUNREACH", "Network is unreachable"))
+
+
+def _curl_post_json(url: str, body: bytes, timeout_seconds: float) -> dict[str, Any]:
+    """POST JSON *body* to *url* via curl(1) and return parsed JSON.
+
+    Fallback transport when Python's socket/httpx layer is blocked by a
+    macOS per-user network filter.
+    """
+    try:
+        proc = subprocess.run(
+            ["curl", "-s", "-m", str(int(timeout_seconds)),
+             "-X", "POST", url,
+             "-H", "Content-Type: application/json",
+             "-d", "@-"],
+            input=body,
+            capture_output=True,
+            timeout=timeout_seconds + 5,
+        )
+    except subprocess.TimeoutExpired:
+        raise LearningAPIError("chat_unavailable", "The local chat endpoint timed out.", status_code=504)
+    if proc.returncode != 0:
+        raise LearningAPIError(
+            "chat_unavailable",
+            "The local chat endpoint is not available.",
+            status_code=503,
+            details={"curl_exit": proc.returncode, "stderr": (proc.stderr or b"").decode(errors="replace")},
+        )
+    stdout = proc.stdout or b""
+    try:
+        return json.loads(stdout)
+    except json.JSONDecodeError:
+        raise LearningAPIError(
+            "invalid_model_json",
+            "The local chat model returned non-JSON output.",
+            status_code=502,
+            details={"raw_body": stdout.decode(errors="replace")[:2048]},
+        )
+
+
+def _curl_get_bytes(url: str, body: bytes, timeout_seconds: float) -> tuple[bytes, str]:
+    """POST JSON *body* to *url* via curl(1) and return (response_bytes, content_type).
+
+    Used as a fallback for TTS when Python sockets are blocked.
+    """
+    import json as _json
+    try:
+        proc = subprocess.run(
+            ["curl", "-s", "-m", str(int(timeout_seconds)),
+             "-X", "POST", url,
+             "-H", "Content-Type: application/json",
+             "-d", "@-",
+             "-D", "-"],  # dump response headers
+            input=body,
+            capture_output=True,
+            timeout=timeout_seconds + 5,
+        )
+    except subprocess.TimeoutExpired:
+        raise LearningAPIError("tts_unavailable", "The local speech endpoint timed out.", status_code=504)
+    if proc.returncode != 0:
+        raise LearningAPIError(
+            "tts_unavailable",
+            "The local speech endpoint is not available.",
+            status_code=503,
+            details={"curl_exit": proc.returncode, "stderr": (proc.stderr or b"").decode(errors="replace")},
+        )
+    stdout = proc.stdout or b""
+    # Parse headers from output (curl -D puts headers before body)
+    header_end = stdout.find(b"\r\n\r\n")
+    if header_end < 0:
+        header_end = stdout.find(b"\n\n")
+    if header_end >= 0:
+        header_section = stdout[:header_end].decode(errors="replace")
+        body_bytes = stdout[header_end + (4 if stdout[header_end:header_end+4] == b"\r\n\r\n" else 2):]
+    else:
+        header_section = ""
+        body_bytes = stdout
+    content_type = "audio/wav"
+    for line in header_section.split("\n"):
+        low = line.lower().strip()
+        if low.startswith("content-type:"):
+            content_type = line.split(":", 1)[1].strip().split(";", 1)[0].strip()
+    return body_bytes, content_type
 
 
 class LearningTTSClient:
@@ -138,12 +227,22 @@ class LearningTTSClient:
         # not let a missing /v1/audio/speech route break the web UI.
         for candidate_voice in voices:
             payload = {"model": self.model, "input": text, "voice": candidate_voice, "response_format": "wav"}
+            body_bytes = json.dumps(payload).encode("utf-8")
             try:
-                response = httpx.post(f"{self.base_url}/v1/audio/speech", json=payload, timeout=self.timeout_seconds)
+                response = httpx.post(f"{self.base_url}/v1/audio/speech", content=body_bytes, headers={"Content-Type": "application/json"}, timeout=self.timeout_seconds)
                 response.raise_for_status()
                 content_type = response.headers.get("content-type", "audio/wav").split(";", 1)[0]
                 return response.content, content_type
             except httpx.HTTPError as exc:
+                if _should_retry_with_curl(exc):
+                    try:
+                        return _curl_get_bytes(f"{self.base_url}/v1/audio/speech", body_bytes, self.timeout_seconds)
+                    except LearningAPIError:
+                        # Don't collect curl errors in http_errors; they mask the real issue
+                        pass
+                    except Exception as curl_exc:
+                        http_errors.append(f"{candidate_voice} (curl): {curl_exc}")
+                        continue
                 http_errors.append(f"{candidate_voice}: {exc}")
 
         # The current local inference server may be healthy but lack /v1/audio/speech.

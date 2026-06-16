@@ -59,3 +59,7 @@ INFO:vllm_mlx.audio.stt:STT model loaded: mlx-community/whisper-large-v3-turbo
   0%|          | 0/100 [00:00<?, ?frames/s]100%|██████████| 100/100 [00:00<00:00, 506.44frames/s]100%|██████████| 100/100 [00:00<00:00, 506.14frames/s]
 ERROR:vllm_mlx.audio.stt:Transcription failed: unsupported file format
 ERROR:vllm_mlx.server:Transcription failed: unsupported file format
+INFO:httpx:HTTP Request: GET https://huggingface.co/api/models/mlx-community/Kokoro-82M-bf16/revision/main "HTTP/1.1 200 OK"
+Fetching 56 files:   0%|          | 0/56 [00:00<?, ?it/s]Fetching 56 files: 100%|██████████| 56/56 [00:00<00:00, 7212.90it/s]
+INFO:vllm_mlx.audio.tts:TTS model loaded: mlx-community/Kokoro-82M-bf16 (family: kokoro)
+WARNING:root:Language mismatch, loading bm_george voice into American English pipeline.

@@ -710,11 +710,6 @@ export function App() {
         <div className="api-pill" title={API_BASE}>API connected: {API_BASE}</div>
       </header>
 
-      <div className="progress-wrap" aria-label="Practice progress">
-        <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
-        <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
-      </div>
-
       <nav className="mode-tabs" aria-label="Practice modes">
         {(Object.keys(tabInfo) as Tab[]).map((key) => (
           <button key={key} className={tab === key ? 'active' : ''} onClick={() => switchTab(key)} disabled={disabled}>
@@ -754,6 +749,10 @@ export function App() {
                 <div className="flash-actions">
                   <button className="secondary" disabled={disabled} onClick={nextWritingExample}>Next card</button>
                   <button className="primary" disabled={disabled || !prompt.trim() || !answer.trim()} onClick={() => run(() => checkWriting(prompt, answer, level, requirementContext))}>✨ Test this card</button>
+                </div>
+                <div className="progress-wrap" aria-label="Practice progress">
+                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
+                  <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
               <details className="picker-details">
@@ -800,6 +799,10 @@ export function App() {
                   <button className="secondary" disabled={disabled} onClick={nextSpeakingExample}>Next card</button>
                   <button className="primary" disabled={disabled || !audioBlob || !prompt.trim()} onClick={() => audioBlob && run(() => checkSpeaking(prompt, audioBlob, level, requirementContext))}>✅ Test this card</button>
                 </div>
+                <div className="progress-wrap" aria-label="Practice progress">
+                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
+                  <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
+                </div>
               </div>
               <details className="picker-details">
                 <summary>Choose another speaking flash card</summary>
@@ -844,6 +847,10 @@ export function App() {
                 <div className="flash-actions">
                   <button className="secondary" disabled={disabled} onClick={nextPronunciationExample}>Next card</button>
                   <button className="primary" disabled={disabled || !audioBlob || !targetText.trim()} onClick={() => audioBlob && run(() => checkPronunciation(targetText, audioBlob, level, { contextDescription, mediaUrl }))}>✅ Test this card</button>
+                </div>
+                <div className="progress-wrap" aria-label="Practice progress">
+                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
+                  <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
               <details className="picker-details">
