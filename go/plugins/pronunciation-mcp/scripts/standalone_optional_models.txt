@@ -1,0 +1,4 @@
+gemma-3n-E2B-it
+Qwen2.5-VL-7B-Instruct
+speecht5_tts
+speecht5_hifigan
