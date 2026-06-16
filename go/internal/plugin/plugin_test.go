@@ -2000,3 +2000,47 @@ func copyFile(src, dst string) error {
 	}
 	return os.WriteFile(dst, data, 0755)
 }
+
+func TestBundledPronunciationMCPStandaloneScriptsPresent(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	pluginRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "plugins", "pronunciation-mcp"))
+	paths := []string{
+		"STANDALONE.md",
+		"scripts/package_standalone.sh",
+		"scripts/verify_standalone.sh",
+		"scripts/start_standalone.sh",
+		"scripts/setup_ui.sh",
+		"scripts/run_ui.sh",
+		"scripts/standalone_required_models.txt",
+		"scripts/standalone_optional_models.txt",
+	}
+	for _, rel := range paths {
+		path := filepath.Join(pluginRoot, rel)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("missing pronunciation standalone asset %s: %v", rel, err)
+		}
+		if info.IsDir() {
+			t.Fatalf("pronunciation standalone asset %s is a directory", rel)
+		}
+	}
+	for _, rel := range []string{
+		"scripts/package_standalone.sh",
+		"scripts/verify_standalone.sh",
+		"scripts/start_standalone.sh",
+		"scripts/setup_ui.sh",
+		"scripts/run_ui.sh",
+	} {
+		path := filepath.Join(pluginRoot, rel)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat executable standalone script %s: %v", rel, err)
+		}
+		if info.Mode()&0o111 == 0 {
+			t.Fatalf("standalone script %s is not executable: mode %v", rel, info.Mode())
+		}
+	}
+}

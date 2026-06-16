@@ -4,6 +4,18 @@
 
 The plugin is designed for private local use by default: the Go MCP server runs over stdio and calls a local FastAPI model service at `http://127.0.0.1:18765/transcribe`.
 
+## Standalone macOS folder bundle
+
+This plugin can be exported as a macOS standalone folder that runs outside the TasteCode repository. The standalone package includes the Go MCP binary, Python FastAPI service source, UI source, scripts, docs, manifest, and bundled local model directories.
+
+To create a bundle from this source tree:
+
+```bash
+scripts/package_standalone.sh /path/to/pronunciation-mcp-standalone
+```
+
+See `STANDALONE.md` for setup, launcher, MCP client, UI, and troubleshooting instructions.
+
 ## What it provides
 
 - A Go stdio MCP server: `bin/pronunciation-mcp`.
