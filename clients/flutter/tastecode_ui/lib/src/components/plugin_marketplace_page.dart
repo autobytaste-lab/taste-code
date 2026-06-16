@@ -2135,7 +2135,137 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           onLoadMarketplace: () =>
               unawaited(_loadMcpMarketplaceCatalogForView()),
         ),
+        SizedBox(height: compact ? 18 : 24),
+        _buildAdvancedMcpProviderList(compact: compact),
       ],
+    );
+  }
+
+  Widget _buildAdvancedMcpProviderList({required bool compact}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+                child: _PluginSectionHeader(label: 'MCP Marketplace')),
+            TextButton.icon(
+              onPressed: _busyId == null
+                  ? () => unawaited(_openMcpRawMarketplaceDialog())
+                  : null,
+              icon: const Icon(Icons.storefront_outlined, size: 16),
+              label: const Text('Marketplace'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_busyId == '__mcp_providers__' && _mcpProviders.isEmpty)
+          const Center(
+            child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        else if (_mcpProviders.isEmpty)
+          const _PluginEmptyState(label: 'No MCP providers configured.')
+        else
+          for (final provider in _mcpProviders) ...[
+            _buildAdvancedMcpProviderCard(provider),
+            SizedBox(height: compact ? 10 : 12),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildAdvancedMcpProviderCard(McpProviderItem provider) {
+    final busy = _busyId == 'mcp-provider:${provider.id}' ||
+        _busyId == 'mcp-provider-retry:${provider.id}' ||
+        _busyId == 'mcp-provider-oauth:${provider.id}';
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => setState(() => _selectedMcpProviderId = provider.id),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: context.tcPalette.panelSoft,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: context.tcPalette.line),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _McpProviderStatusIcon(provider: provider, size: 28),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    provider.displayName,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    provider.runtimeName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _McpProviderPill(
+                        label: provider.active && provider.isReady
+                            ? 'Ready'
+                            : provider.isDisabled
+                                ? 'Off'
+                                : provider.isBlocked
+                                    ? 'Blocked'
+                                    : provider.status.trim().isEmpty
+                                        ? 'Needs attention'
+                                        : provider.status,
+                        color: provider.isReady ? tcGreen : tcYellow,
+                      ),
+                      if (provider.needsSecrets)
+                        const _McpProviderPill(
+                          label: 'Needs secret',
+                          color: tcYellow,
+                        ),
+                      _McpProviderPill(
+                        label: _mcpProviderOriginLabel(provider.origin),
+                        color: context.tcPalette.softGrey,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (busy)
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Switch(
+                value: provider.active,
+                onChanged: _busyId == null
+                    ? (_) => unawaited(_toggleMcpProvider(provider))
+                    : null,
+              ),
+          ],
+        ),
+      ),
     );
   }
 

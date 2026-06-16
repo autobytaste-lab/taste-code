@@ -132,6 +132,46 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _loadPersistedSidebarPinnedChats() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final raw = preferences.getString(sidebarPinnedChatsKey) ?? '';
+      if (raw.trim().isEmpty) {
+        return;
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return;
+      }
+      final pinned = decoded
+          .map((item) => canonicalChatHistoryId('$item'))
+          .where((id) => id.trim().isNotEmpty)
+          .toSet();
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _pinnedSidebarChatIds = pinned;
+      });
+    } catch (_) {
+      // Ignore malformed local pinned-chat cache.
+    }
+  }
+
+  Future<void> _persistSidebarPinnedChats(Set<String> chatIds) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final payload = chatIds
+          .map(canonicalChatHistoryId)
+          .where((id) => id.trim().isNotEmpty)
+          .toList()
+        ..sort();
+      await preferences.setString(sidebarPinnedChatsKey, jsonEncode(payload));
+    } catch (_) {
+      // Pinned chats are a local convenience; ignore preference failures.
+    }
+  }
+
   Future<void> _persistSidebarProjects(List<SidebarProject> projects) async {
     try {
       final preferences = await SharedPreferences.getInstance();

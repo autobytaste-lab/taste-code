@@ -7,6 +7,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.standaloneChats,
     required this.historyByWorkspace,
     required this.expandedProjectPaths,
+    required this.pinnedChatIds,
     required this.historyLoadingWorkspaces,
     required this.searchController,
     required this.searchFocusNode,
@@ -21,6 +22,8 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onToggleProjectHistory,
     required this.onOpenHistory,
     required this.onOpenStandaloneChat,
+    required this.onTogglePinnedChat,
+    required this.isChatPinned,
     required this.onArchiveHistory,
     required this.onArchiveAllHistory,
     required this.onOpenSettings,
@@ -35,6 +38,7 @@ class _ProjectSidebar extends StatelessWidget {
   final List<ProjectChatHistoryItem> standaloneChats;
   final Map<String, List<ProjectChatHistoryItem>> historyByWorkspace;
   final Set<String> expandedProjectPaths;
+  final Set<String> pinnedChatIds;
   final Set<String> historyLoadingWorkspaces;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
@@ -49,6 +53,8 @@ class _ProjectSidebar extends StatelessWidget {
   final ValueChanged<SidebarProject> onToggleProjectHistory;
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
   final ValueChanged<ProjectChatHistoryItem> onOpenStandaloneChat;
+  final ValueChanged<ProjectChatHistoryItem> onTogglePinnedChat;
+  final bool Function(ProjectChatHistoryItem) isChatPinned;
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
   final VoidCallback onArchiveAllHistory;
   final VoidCallback onOpenSettings;
@@ -70,12 +76,35 @@ class _ProjectSidebar extends StatelessWidget {
       historyCount: totalHistoryCount,
     );
     final query = searchQuery.trim().toLowerCase();
+    bool matchesQuery(ProjectChatHistoryItem item) {
+      return item.title.toLowerCase().contains(query) ||
+          item.preview.toLowerCase().contains(query) ||
+          item.status.toLowerCase().contains(query);
+    }
+
     final filteredStandaloneChats = query.isEmpty
         ? standaloneChats
-        : standaloneChats.where((item) {
-            return item.title.toLowerCase().contains(query) ||
-                item.preview.toLowerCase().contains(query);
-          }).toList();
+        : standaloneChats.where(matchesQuery).toList();
+    final pinnedChatsById = <String, ProjectChatHistoryItem>{};
+    final standaloneChatIds = <String>{};
+    for (final item in standaloneChats) {
+      final chatId = canonicalChatHistoryId(item.chatId);
+      standaloneChatIds.add(chatId);
+      if (pinnedChatIds.contains(chatId)) {
+        pinnedChatsById[chatId] = item;
+      }
+    }
+    for (final history in historyByWorkspace.values) {
+      for (final item in history) {
+        final chatId = canonicalChatHistoryId(item.chatId);
+        if (pinnedChatIds.contains(chatId)) {
+          pinnedChatsById[chatId] = item;
+        }
+      }
+    }
+    final filteredPinnedChats = query.isEmpty
+        ? pinnedChatsById.values.toList()
+        : pinnedChatsById.values.where(matchesQuery).toList();
     final palette = context.tcPalette;
     return Container(
       color: palette.sidebarBackground,
@@ -115,6 +144,23 @@ class _ProjectSidebar extends StatelessWidget {
                   focusNode: searchFocusNode,
                   onChanged: onSearchChanged,
                 ),
+                if (filteredPinnedChats.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const _SidebarSectionHeader(title: 'Pinned'),
+                  for (final item in filteredPinnedChats)
+                    _StandaloneChatRow(
+                      key: ValueKey(
+                        'pinned-history-${canonicalChatHistoryId(item.chatId)}',
+                      ),
+                      item: item,
+                      pinned: true,
+                      onTap: standaloneChatIds
+                              .contains(canonicalChatHistoryId(item.chatId))
+                          ? onOpenStandaloneChat
+                          : onOpenHistory,
+                      onTogglePinned: onTogglePinnedChat,
+                    ),
+                ],
                 const SizedBox(height: 18),
                 _SidebarSectionHeader(
                   title: 'Projects',
@@ -128,8 +174,7 @@ class _ProjectSidebar extends StatelessWidget {
                     final filteredHistory = query.isEmpty
                         ? history
                         : history.where((item) {
-                            return item.title.toLowerCase().contains(query) ||
-                                item.preview.toLowerCase().contains(query);
+                            return matchesQuery(item);
                           }).toList();
                     final expanded = expandedProjectPaths.contains(projectPath);
                     final loading =
@@ -154,6 +199,8 @@ class _ProjectSidebar extends StatelessWidget {
                             onOpenHistory: onOpenHistory,
                             onArchiveHistory: onArchiveHistory,
                             onArchiveAllHistory: onArchiveAllHistory,
+                            onTogglePinned: onTogglePinnedChat,
+                            isPinned: isChatPinned,
                           ),
                       ],
                     );
@@ -194,10 +241,12 @@ class _ProjectSidebar extends StatelessWidget {
                   for (final item in filteredStandaloneChats)
                     _StandaloneChatRow(
                       key: ValueKey(
-                        'standalone-history-${canonicalProjectChatHistoryId(item.chatId)}',
+                        'standalone-history-${canonicalChatHistoryId(item.chatId)}',
                       ),
                       item: item,
+                      pinned: isChatPinned(item),
                       onTap: onOpenStandaloneChat,
+                      onTogglePinned: onTogglePinnedChat,
                     ),
                 ] else if (standaloneChats.isNotEmpty)
                   Padding(

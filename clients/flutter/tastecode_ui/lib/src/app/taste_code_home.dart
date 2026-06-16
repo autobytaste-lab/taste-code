@@ -114,6 +114,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   List<String> _modelChoices = const [];
   List<TodoListItem> _workspaceTodos = const [];
   List<SidebarProject> _extraProjects = const [];
+  Set<String> _pinnedSidebarChatIds = const {};
   List<PluginSummaryItem> _plugins = const [];
   List<SkillCatalogEntry> _skills = const [];
   SkillDetail? _selectedSkill;
@@ -242,6 +243,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _scrollController.addListener(_handleConversationScroll);
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
+    unawaited(_loadPersistedSidebarPinnedChats());
     _loadSession();
     _startServerStatusPolling();
     _startGitStatusRefreshPolling();

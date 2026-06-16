@@ -1,7 +1,0 @@
-# import config
-packagefile os=/Users/dev/Library/Caches/go-build/b0/b00d2c647dc505b3c99aaef909363ff21ecad12f4154fda15f3b3b491e422fcb-d
-packagefile reflect=/Users/dev/Library/Caches/go-build/af/afffd54dfca240a2fdb5b19861bb28a15b8636488d56e337333d9dd34a1e81b9-d
-packagefile testing=/Users/dev/Library/Caches/go-build/45/45e2c25060430d7ff7c0b4506ff81764b233aa3b028b92fac73338ad92a05e67-d
-packagefile testing/internal/testdeps=/Users/dev/Library/Caches/go-build/0a/0a8eda18e3fa09a534d0a3c8dfc93b0752694cfd0bbfc8fb2844b9a542a7dff1-d
-packagefile runtime=/Users/dev/Library/Caches/go-build/11/119adba2de89a46ac68c6b2b2b4ccc133a1bc9a592e2a6a0807bd635dfa15ab1-d
-packagefile github.com/autobytaste-lab/tastecode-go/internal/runtime=/Users/dev/autobytaste/taste-code/.tmp/go-test-tmp/go-build3111207787/b228/_pkg_.a

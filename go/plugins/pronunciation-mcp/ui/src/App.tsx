@@ -307,15 +307,7 @@ function SoundGroup({ title, sounds, score, guide }: { title: string; sounds: Ph
                 <b>{sound.score}</b>
               </div>
               <small>{phonemeCorrectLabel(sound)} · {sound.category || 'sound'}{sound.word ? ` · in “${sound.word}”` : ''}{sound.heard_as ? ` · heard near “${sound.heard_as}”` : ''}</small>
-              {(sound.frame_start !== undefined || sound.gop !== undefined || sound.ctc_posterior !== undefined || sound.acoustic_score !== undefined) && (
-                <small>
-                  {formatTimeRange(sound.start_time, sound.end_time) || 'frame-level'}
-                  {typeof sound.frame_start === 'number' && typeof sound.frame_end === 'number' ? ` · frames ${sound.frame_start}-${sound.frame_end}` : ''}
-                  {typeof sound.gop === 'number' ? ` · GOP ${sound.gop.toFixed(2)}` : ''}
-                  {formatPosterior(sound.ctc_posterior) ? ` · CTC ${formatPosterior(sound.ctc_posterior)}` : ''}
-                  {typeof sound.acoustic_score === 'number' ? ` · acoustic ${sound.acoustic_score}` : ''}
-                </small>
-              )}
+
               {(sound.fix_guide || sound.mouth_tip) && <p>{sound.fix_guide || sound.mouth_tip}</p>}
             </article>
           ))}
@@ -337,12 +329,6 @@ function SoundBreakdown({ breakdown }: { breakdown?: PronunciationBreakdown | nu
         </div>
         <span className="ipa-badge">Sounds</span>
       </div>
-      {(breakdown.alignment_backend || breakdown.scoring_backend || breakdown.frame_shift_ms) && (
-        <p className="overall-guide">
-          Alignment: {breakdown.alignment_backend || 'estimated'} · Scoring: {breakdown.scoring_backend || 'GOP/CTC'}
-          {breakdown.frame_shift_ms ? ` · frame shift ${breakdown.frame_shift_ms}ms` : ''}
-        </p>
-      )}
       {breakdown.overall_guide && <p className="overall-guide">{breakdown.overall_guide}</p>}
       {!!sentencePhonemes.length && (
         <section className="sentence-phonemes">
@@ -393,10 +379,6 @@ function Words({ words }: { words: WordScore[] }) {
                   <b>Phonemes:</b> <code>/{phonemeText}/</code>
                 </p>
               )}
-              {formatTimeRange(word.start_time, word.end_time) && <p><b>Aligned time:</b> {formatTimeRange(word.start_time, word.end_time)} · {word.alignment_source || 'frame alignment'}</p>}
-              {(typeof word.gop === 'number' || typeof word.ctc_posterior === 'number' || typeof word.acoustic_score === 'number') && (
-                <p><b>Acoustic:</b> {typeof word.acoustic_score === 'number' ? `${word.acoustic_score}/100` : 'n/a'}{typeof word.gop === 'number' ? ` · GOP ${word.gop.toFixed(2)}` : ''}{formatPosterior(word.ctc_posterior) ? ` · CTC ${formatPosterior(word.ctc_posterior)}` : ''} · {word.scoring_source || 'GOP/CTC'}</p>
-              )}
               {word.heard_as && <p><b>Heard as:</b> {word.heard_as}</p>}
               {word.issue && <p><b>Focus:</b> {word.issue}</p>}
               {word.practice_tip && <p><b>Mouth tip:</b> {word.practice_tip}</p>}
@@ -405,7 +387,7 @@ function Words({ words }: { words: WordScore[] }) {
                 <div className="sound-row" aria-label={`Phonemes for ${word.word}`}>
                   {word.phonemes.map((sound, soundIndex) => (
                     <span key={`${word.word}-${sound.phoneme}-${soundIndex}`} className={`sound-chip ${scoreTone(sound.score)}`} title={sound.mouth_tip || undefined}>
-                      <small>Phoneme</small> <code>/{sound.ipa || sound.phoneme}/</code> <small>{sound.category?.[0]?.toUpperCase()} · {phonemeCorrectLabel(sound)}{typeof sound.gop === 'number' ? ` · GOP ${sound.gop.toFixed(1)}` : ''}</small> <b>{sound.score}</b>
+                      <small>Phoneme</small> <code>/{sound.ipa || sound.phoneme}/</code> <small>{sound.category?.[0]?.toUpperCase()} · {phonemeCorrectLabel(sound)}</small> <b>{sound.score}</b>
                     </span>
                   ))}
                 </div>

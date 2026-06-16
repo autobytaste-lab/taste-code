@@ -177,10 +177,7 @@ String featureManagerPrompt([String context = '']) {
 
 bool isAutoByTastelashPrompt(String input) {
   final trimmed = input.trim().toLowerCase();
-  return trimmed == '/AutoByTaste' ||
-      trimmed.startsWith('/AutoByTaste ') ||
-      trimmed == '/AutoByTaste' ||
-      trimmed.startsWith('/AutoByTaste ');
+  return trimmed == '/autobytaste' || trimmed.startsWith('/autobytaste ');
 }
 
 bool shouldInjectAutoByTasteBrainstormingPrompt({

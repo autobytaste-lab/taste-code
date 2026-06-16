@@ -11,3 +11,4 @@ const tasteCodeAppVersion = String.fromEnvironment(
 const pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
 const sidebarProjectsKey = 'tastecode.sidebarProjects.v1';
+const sidebarPinnedChatsKey = 'tastecode.sidebarPinnedChats.v1';

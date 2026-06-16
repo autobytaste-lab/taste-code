@@ -4,11 +4,15 @@ class _StandaloneChatRow extends StatelessWidget {
   const _StandaloneChatRow({
     super.key,
     required this.item,
+    required this.pinned,
     required this.onTap,
+    required this.onTogglePinned,
   });
 
   final ProjectChatHistoryItem item;
+  final bool pinned;
   final ValueChanged<ProjectChatHistoryItem> onTap;
+  final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +25,11 @@ class _StandaloneChatRow extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              active ? Icons.chat_bubble : Icons.chat_bubble_outline,
+              pinned
+                  ? Icons.push_pin_rounded
+                  : active
+                      ? Icons.chat_bubble
+                      : Icons.chat_bubble_outline,
               size: 16,
               color: active ? context.tcPalette.text : context.tcPalette.muted,
             ),
@@ -35,9 +43,7 @@ class _StandaloneChatRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: active
-                          ? context.tcPalette.text
-                          : context.tcPalette.text,
+                      color: context.tcPalette.text,
                       fontSize: 13,
                       fontWeight: tcAppFontWeight,
                     ),
@@ -45,6 +51,11 @@ class _StandaloneChatRow extends StatelessWidget {
                   _ConversationStatusLine(item: item),
                 ],
               ),
+            ),
+            _SidebarChatOverflowMenu(
+              item: item,
+              pinned: pinned,
+              onTogglePinned: onTogglePinned,
             ),
           ],
         ),
@@ -142,6 +153,54 @@ IconData _sidebarConversationStatusIcon(ProjectChatHistoryItem item) {
   return Icons.info_outline;
 }
 
+class _SidebarChatOverflowMenu extends StatelessWidget {
+  const _SidebarChatOverflowMenu({
+    required this.item,
+    required this.pinned,
+    required this.onTogglePinned,
+  });
+
+  final ProjectChatHistoryItem item;
+  final bool pinned;
+  final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<_SidebarChatMenuAction>(
+      tooltip: 'Chat actions',
+      padding: EdgeInsets.zero,
+      iconSize: 17,
+      constraints: const BoxConstraints(minWidth: 180),
+      icon: Icon(Icons.more_horiz, size: 17, color: context.tcPalette.muted),
+      onSelected: (action) {
+        switch (action) {
+          case _SidebarChatMenuAction.togglePinned:
+            onTogglePinned(item);
+            break;
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: _SidebarChatMenuAction.togglePinned,
+          child: Row(
+            children: [
+              Icon(
+                pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+                size: 17,
+                color: context.tcPalette.text,
+              ),
+              const SizedBox(width: 10),
+              Text(pinned ? 'Unpin chat' : 'Pin chat'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum _SidebarChatMenuAction { togglePinned }
+
 class _ProjectHistoryTree extends StatefulWidget {
   const _ProjectHistoryTree({
     required this.history,
@@ -151,6 +210,8 @@ class _ProjectHistoryTree extends StatefulWidget {
     required this.onOpenHistory,
     required this.onArchiveHistory,
     required this.onArchiveAllHistory,
+    required this.onTogglePinned,
+    required this.isPinned,
   });
 
   final List<ProjectChatHistoryItem> history;
@@ -160,6 +221,8 @@ class _ProjectHistoryTree extends StatefulWidget {
   final ValueChanged<ProjectChatHistoryItem> onOpenHistory;
   final ValueChanged<ProjectChatHistoryItem> onArchiveHistory;
   final VoidCallback onArchiveAllHistory;
+  final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
+  final bool Function(ProjectChatHistoryItem) isPinned;
 
   @override
   State<_ProjectHistoryTree> createState() => _ProjectHistoryTreeState();
@@ -340,6 +403,8 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
           item: item,
           onTap: widget.onOpenHistory,
           onArchive: widget.onArchiveHistory,
+          pinned: widget.isPinned(item),
+          onTogglePinned: widget.onTogglePinned,
         ),
       );
     }
@@ -394,11 +459,15 @@ class _ProjectHistoryRow extends StatefulWidget {
     required this.item,
     required this.onTap,
     required this.onArchive,
+    required this.pinned,
+    required this.onTogglePinned,
   });
 
   final ProjectChatHistoryItem item;
   final ValueChanged<ProjectChatHistoryItem> onTap;
   final ValueChanged<ProjectChatHistoryItem> onArchive;
+  final bool pinned;
+  final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
 
   @override
   State<_ProjectHistoryRow> createState() => _ProjectHistoryRowState();
@@ -479,32 +548,43 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
               ),
               const SizedBox(width: 4),
               _HoverReveal(
-                visible: _hovered,
-                child: MouseRegion(
-                  onEnter: (_) => _setPointerInArchiveAction(true),
-                  onExit: (_) => _setPointerInArchiveAction(false),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (_) => _setPointerInArchiveAction(true),
-                    onTapCancel: () => _setPointerInArchiveAction(false),
-                    child: Tooltip(
-                      message:
-                          item.running ? 'Chat is running' : 'Archive chat',
-                      child: IconButton(
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                            width: 28, height: 28),
-                        padding: EdgeInsets.zero,
-                        onPressed:
-                            item.running ? null : () => _handleArchiveTap(item),
-                        icon: Icon(
-                          Icons.archive_outlined,
-                          size: 15,
-                          color: item.running ? tcLine : tcMuted,
+                visible: _hovered || widget.pinned,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _SidebarChatOverflowMenu(
+                      item: item,
+                      pinned: widget.pinned,
+                      onTogglePinned: widget.onTogglePinned,
+                    ),
+                    MouseRegion(
+                      onEnter: (_) => _setPointerInArchiveAction(true),
+                      onExit: (_) => _setPointerInArchiveAction(false),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (_) => _setPointerInArchiveAction(true),
+                        onTapCancel: () => _setPointerInArchiveAction(false),
+                        child: Tooltip(
+                          message:
+                              item.running ? 'Chat is running' : 'Archive chat',
+                          child: IconButton(
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints.tightFor(
+                                width: 28, height: 28),
+                            padding: EdgeInsets.zero,
+                            onPressed: item.running
+                                ? null
+                                : () => _handleArchiveTap(item),
+                            icon: Icon(
+                              Icons.archive_outlined,
+                              size: 15,
+                              color: item.running ? tcLine : tcMuted,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ],

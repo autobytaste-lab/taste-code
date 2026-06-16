@@ -4,12 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -33,6 +31,7 @@ func (r *Runtime) ServeHTTP(ctx context.Context) error {
 	mux.Handle("/check", r.withHTTPGuards(http.HandlerFunc(r.httpCheckHandler), true))
 	mux.Handle("/v1/learning/pronunciation/check", r.withHTTPGuards(http.HandlerFunc(r.httpLearningPronunciationCheckHandler), true))
 	mux.Handle("/v1/learning/speaking/check", r.withHTTPGuards(http.HandlerFunc(r.httpLearningSpeakingCheckHandler), true))
+	mux.Handle("/v1/learning/pronunciation/speech", r.withHTTPGuards(http.HandlerFunc(r.httpLearningSpeechHandler), true))
 	if r.cfg.HTTPServeUI {
 		mux.Handle("/", r.withHTTPGuards(r.httpUIHandler(), false))
 	}
@@ -124,41 +123,109 @@ func (r *Runtime) httpLearningSpeakingCheckHandler(w http.ResponseWriter, req *h
 	r.httpLearningAudioCheckHandler(w, req, "speaking")
 }
 
+// httpLearningSpeechHandler proxies TTS requests to the Python learning API.
+func (r *Runtime) httpLearningSpeechHandler(w http.ResponseWriter, req *http.Request) {
+	if req.Method != http.MethodPost {
+		writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use POST")
+		return
+	}
+	if !r.requireHTTPAuth(w, req) {
+		return
+	}
+	targetURL := r.learningAPIURL("/v1/learning/pronunciation/speech")
+	if targetURL == "" {
+		writeHTTPError(w, http.StatusServiceUnavailable, "LEARNING_API_UNCONFIGURED", "learning API URL is not configured")
+		return
+	}
+	proxyReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, req.Body)
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "PROXY_CREATE_FAILED", err.Error())
+		return
+	}
+	proxyReq.Header.Set("Content-Type", "application/json")
+	httpClient := &http.Client{Timeout: r.cfg.HTTPTimeout}
+	resp, err := httpClient.Do(proxyReq)
+	if err != nil {
+		writeHTTPError(w, http.StatusBadGateway, "LEARNING_API_UNREACHABLE", err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		writeHTTPError(w, resp.StatusCode, "SPEECH_FAILED", strings.TrimSpace(string(body)))
+		return
+	}
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "audio/wav"
+	}
+	audio, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "AUDIO_READ_FAILED", err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(audio)
+}
+
+func (r *Runtime) learningAPIURL(path string) string {
+	base := strings.TrimSpace(r.cfg.ModelURL)
+	if base == "" {
+		base = strings.TrimSpace(r.cfg.LocalAPIURL)
+	}
+	if base == "" {
+		return ""
+	}
+	base = strings.TrimSuffix(base, "/transcribe")
+	base = strings.TrimSuffix(base, "/")
+	return base + path
+}
+
 func (r *Runtime) httpLearningAudioCheckHandler(w http.ResponseWriter, req *http.Request, kind string) {
 	if req.Method != http.MethodPost {
 		writeHTTPError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use POST")
 		return
 	}
+	// Proxy the multipart request directly to the Python learning API,
+	// which returns the rich PronunciationCheckResponse with full
+	// scores, teacher_notes, word-level IPA/phoneme data, etc.
+	targetURL := r.learningAPIURL("/v1/learning/" + kind + "/check")
+	if targetURL == "" {
+		writeHTTPError(w, http.StatusServiceUnavailable, "LEARNING_API_UNCONFIGURED", "learning API URL is not configured")
+		return
+	}
 	defer req.Body.Close()
-	if err := req.ParseMultipartForm(r.cfg.MaxAudioBytes + 1024*1024); err != nil {
-		writeHTTPError(w, http.StatusBadRequest, "REQUEST_INVALID", err.Error())
-		return
-	}
-	audio, header, err := readMultipartAudio(req.MultipartForm, r.cfg.MaxAudioBytes)
+	proxyReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, targetURL, req.Body)
 	if err != nil {
-		writeHTTPError(w, http.StatusBadRequest, "AUDIO_INPUT_INVALID", err.Error())
+		writeHTTPError(w, http.StatusInternalServerError, "PROXY_CREATE_FAILED", err.Error())
 		return
 	}
-	expected := strings.TrimSpace(req.FormValue("target_text"))
-	if expected == "" {
-		expected = strings.TrimSpace(req.FormValue("prompt"))
+	proxyReq.Header.Set("Content-Type", req.Header.Get("Content-Type"))
+	httpClient := &http.Client{Timeout: r.cfg.HTTPTimeout}
+	resp, err := httpClient.Do(proxyReq)
+	if err != nil {
+		writeHTTPError(w, http.StatusBadGateway, "LEARNING_API_UNREACHABLE", err.Error())
+		return
 	}
-	contentType := header.Header.Get("Content-Type")
+	defer resp.Body.Close()
+	// Relay the Python learning API response directly to the frontend.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+	if err != nil {
+		writeHTTPError(w, http.StatusInternalServerError, "RESPONSE_READ_FAILED", err.Error())
+		return
+	}
+	if resp.StatusCode != http.StatusOK {
+		writeHTTPError(w, resp.StatusCode, "LEARNING_CHECK_FAILED", strings.TrimSpace(string(body)))
+		return
+	}
+	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
-		contentType = contentTypeForAudioSource(header.Filename)
+		contentType = "application/json"
 	}
-	payload, status := r.runHTTPCheck(req.Context(), httpCheckRequest{
-		AudioBase64:  base64.StdEncoding.EncodeToString(audio),
-		ExpectedText: expected,
-		ContentType:  contentType,
-		Language:     strings.TrimSpace(req.FormValue("language")),
-	})
-	if status != http.StatusOK || !payload.Success {
-		writeJSON(w, status, payload)
-		return
-	}
-	assessment, _ := payload.Data["assessment"].(map[string]any)
-	writeJSON(w, http.StatusOK, learningPayload(kind, expected, assessment))
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
 }
 
 func (r *Runtime) runHTTPCheck(ctx context.Context, input httpCheckRequest) (toolResponse, int) {
@@ -187,75 +254,6 @@ func (r *Runtime) runHTTPCheck(ctx context.Context, input httpCheckRequest) (too
 		data["language"] = svcReq.Language
 	}
 	return toolResponse{Success: true, Data: data}, http.StatusOK
-}
-
-func readMultipartAudio(form *multipart.Form, maxBytes int64) ([]byte, *multipart.FileHeader, error) {
-	if form == nil || form.File == nil {
-		return nil, nil, fmt.Errorf("missing multipart audio file")
-	}
-	files := form.File["audio"]
-	if len(files) == 0 {
-		return nil, nil, fmt.Errorf("missing multipart field: audio")
-	}
-	header := files[0]
-	if header.Size > maxBytes {
-		return nil, nil, fmt.Errorf("audio file is %d bytes; maximum is %d", header.Size, maxBytes)
-	}
-	file, err := header.Open()
-	if err != nil {
-		return nil, nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
-	if err != nil {
-		return nil, nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		return nil, nil, fmt.Errorf("audio file exceeds maximum of %d bytes", maxBytes)
-	}
-	return data, header, nil
-}
-
-func learningPayload(kind, expected string, assessment map[string]any) map[string]any {
-	recognized, _ := assessment["recognized_text"].(string)
-	score, _ := assessment["score"].(float64)
-	if score == 0 {
-		if scoreInt, ok := assessment["score"].(int); ok {
-			score = float64(scoreInt)
-		}
-	}
-	feedback := map[string]any{
-		"summary":       "Pronunciation assessment complete.",
-		"pronunciation": "Review the word-level notes and practice the highlighted sounds.",
-		"next_practice": "Repeat the target sentence slowly, then at natural speed.",
-	}
-	if recs, ok := assessment["recommendations"].([]any); ok && len(recs) > 0 {
-		parts := make([]string, 0, len(recs))
-		for _, rec := range recs {
-			if s, ok := rec.(string); ok && s != "" {
-				parts = append(parts, s)
-			}
-		}
-		if len(parts) > 0 {
-			feedback["next_practice"] = strings.Join(parts, " ")
-		}
-	}
-	payload := map[string]any{
-		"kind":                    kind,
-		"recognized_text":         recognized,
-		"scores":                  map[string]any{"overall": score},
-		"feedback":                feedback,
-		"pronunciation_breakdown": map[string]any{"words": []any{}},
-		"metadata":                map[string]any{},
-	}
-	if kind == "pronunciation" {
-		payload["target_text"] = expected
-		payload["words"] = []any{}
-	} else {
-		payload["prompt"] = expected
-		payload["recording"] = map[string]any{"replay_available": false}
-	}
-	return payload
 }
 
 func (r *Runtime) withHTTPGuards(next http.Handler, requireOrigin bool) http.Handler {
@@ -338,6 +336,14 @@ func (r *Runtime) applyCORS(w http.ResponseWriter, req *http.Request) bool {
 	if origin == "" {
 		return true
 	}
+	// Allow same-origin requests (browser may send Origin header
+	// when HTML tags use the "crossorigin" attribute).
+	if r.isSameOrigin(origin, req) {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Add("Vary", "Origin")
+		return true
+	}
 	if !r.originAllowed(origin) {
 		return false
 	}
@@ -350,13 +356,32 @@ func (r *Runtime) applyCORS(w http.ResponseWriter, req *http.Request) bool {
 func (r *Runtime) validRequestOrigin(req *http.Request) bool {
 	origin := strings.TrimSpace(req.Header.Get("Origin"))
 	if origin != "" {
+		if r.isSameOrigin(origin, req) {
+			return true
+		}
 		return r.originAllowed(origin)
 	}
 	referer := strings.TrimSpace(req.Header.Get("Referer"))
 	if referer != "" {
+		if r.isSameOrigin(referer, req) {
+			return true
+		}
 		return r.originAllowed(referer)
 	}
 	return true
+}
+
+func (r *Runtime) isSameOrigin(url string, req *http.Request) bool {
+	scheme := "http"
+	if req.TLS != nil {
+		scheme = "https"
+	}
+	expected := fmt.Sprintf("%s://%s", scheme, req.Host)
+	if url == expected {
+		return true
+	}
+	expectedWithSlash := expected + "/"
+	return strings.HasPrefix(url, expectedWithSlash)
 }
 
 func (r *Runtime) originAllowed(origin string) bool {

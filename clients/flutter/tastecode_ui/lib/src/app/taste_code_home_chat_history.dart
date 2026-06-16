@@ -24,6 +24,35 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _focusNode.requestFocus();
   }
 
+  bool _isSidebarChatPinned(ProjectChatHistoryItem item) {
+    return _pinnedSidebarChatIds.contains(
+      canonicalChatHistoryId(item.chatId),
+    );
+  }
+
+  void _toggleSidebarChatPinned(ProjectChatHistoryItem item) {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.trim().isEmpty) {
+      return;
+    }
+    late final bool pinned;
+    _setHomeState(() {
+      final next = Set<String>.from(_pinnedSidebarChatIds);
+      pinned = !next.remove(chatId);
+      if (pinned) {
+        next.add(chatId);
+      }
+      _pinnedSidebarChatIds = next;
+    });
+    unawaited(_persistSidebarPinnedChats(_pinnedSidebarChatIds));
+    if (mounted) {
+      showTasteCodeToast(
+        context,
+        pinned ? 'Pinned chat' : 'Unpinned chat',
+      );
+    }
+  }
+
   void _insertPrompt(String prompt) {
     if (_pluginsPageVisible || _providerManagerPageVisible) {
       _setHomeState(() {

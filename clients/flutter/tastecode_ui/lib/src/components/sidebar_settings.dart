@@ -204,6 +204,17 @@ class _SettingsCategoryHero extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  category.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.muted,
+                    fontSize: 10.5,
+                    height: 1.2,
+                  ),
+                ),
               ],
             ),
           ),
@@ -214,6 +225,81 @@ class _SettingsCategoryHero extends StatelessWidget {
               label: statusText!,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSummaryGrid extends StatelessWidget {
+  const _SettingsSummaryGrid({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      key: const ValueKey('settings-summary-grid'),
+      spacing: 8,
+      runSpacing: 8,
+      children: children,
+    );
+  }
+}
+
+class _SettingsSummaryTile extends StatelessWidget {
+  const _SettingsSummaryTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 118, maxWidth: 190),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(
+        color: context.tcPalette.subtleFill,
+        borderRadius: BorderRadius.circular(10),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: context.tcPalette.blue),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -420,6 +506,29 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Remote Access';
       case _SettingsCategory.advanced:
         return 'Advanced';
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case _SettingsCategory.profile:
+        return 'Workspace identity and scope.';
+      case _SettingsCategory.notifications:
+        return 'Small interface signals.';
+      case _SettingsCategory.security:
+        return 'Trust, privacy, and secrets.';
+      case _SettingsCategory.agents:
+        return 'Team agent defaults.';
+      case _SettingsCategory.providers:
+        return 'Model providers and keys.';
+      case _SettingsCategory.audio:
+        return 'Voice input and pronunciation helpers.';
+      case _SettingsCategory.runtime:
+        return 'Monitor and sessions.';
+      case _SettingsCategory.remoteAccess:
+        return 'Tailnet access.';
+      case _SettingsCategory.advanced:
+        return 'Raw settings JSON.';
     }
   }
 
@@ -1816,10 +1925,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               ),
             ),
             const SizedBox(height: 8),
-            _settingsInfoRow('Scope', _settingsScope),
+            _settingsInfoRow('Settings scope', _settingsScope),
             const SizedBox(height: 6),
             _settingsInfoRow(
-              'Path',
+              'Settings path',
               path.trim().isEmpty ? 'Default' : path,
             ),
             const SizedBox(height: 6),
@@ -2351,6 +2460,142 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
+  Widget _buildCategorySummary(_SettingsCategory category) {
+    final settings = widget.settings;
+    final workspace = settings?.workspace.settings;
+    final tailnet = workspace?.tailscale;
+    final teamAgent = workspace?.teamAgent;
+    final monitor = workspace?.monitor;
+    final providers = workspace?.providers ?? const <String, dynamic>{};
+    final rawKeyCount = _settingsForm.length;
+    switch (category) {
+      case _SettingsCategory.profile:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.account_tree_outlined,
+            label: 'Scope',
+            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.folder_outlined,
+            label: 'Path',
+            value: _settingsPath.trim().isEmpty ? 'Not set' : _settingsPath,
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.lock_outline,
+            label: 'Permission',
+            value: widget.permissionMode,
+          ),
+        ]);
+      case _SettingsCategory.notifications:
+        return const _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.notifications_none_outlined,
+            label: 'Updates',
+            value: 'On',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.mark_unread_chat_alt_outlined,
+            label: 'Chat badges',
+            value: 'On',
+          ),
+        ]);
+      case _SettingsCategory.security:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.verified_user_outlined,
+            label: 'Trust',
+            value: permissionModeLabel(widget.permissionMode),
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.vpn_lock_outlined,
+            label: 'Tailnet',
+            value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+        ]);
+      case _SettingsCategory.agents:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.groups_2_outlined,
+            label: 'Lanes',
+            value: '${teamAgent?.laneCount ?? 1}',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.cloud_outlined,
+            label: 'Privacy',
+            value: teamAgent?.privacy ?? 'allow_cloud',
+          ),
+        ]);
+      case _SettingsCategory.providers:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.hub_outlined,
+            label: 'Providers',
+            value: '${providers.length}',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.visibility_outlined,
+            label: 'Composer model',
+            value: _showProviderAndModel ? 'Shown' : 'Hidden',
+          ),
+        ]);
+      case _SettingsCategory.audio:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.record_voice_over_outlined,
+            label: 'Inference',
+            value: _audioInferenceEnabled ? 'Enabled' : 'Disabled',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.volume_up_outlined,
+            label: 'Speak summaries',
+            value: _audioSpeakAloudTurnActivitySummary ? 'On' : 'Off',
+          ),
+        ]);
+      case _SettingsCategory.runtime:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.monitor_heart_outlined,
+            label: 'Monitor status',
+            value: monitor?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.storage_outlined,
+            label: 'Persistence',
+            value: _sessionPersistenceStatus?.backend ?? 'Not loaded',
+          ),
+        ]);
+      case _SettingsCategory.remoteAccess:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.vpn_lock_outlined,
+            label: 'Tailscale',
+            value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.dns_outlined,
+            label: 'Hostname',
+            value: (tailnet?.hostname.trim().isNotEmpty ?? false)
+                ? tailnet!.hostname
+                : 'Not set',
+          ),
+        ]);
+      case _SettingsCategory.advanced:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.data_object_outlined,
+            label: 'Top-level keys',
+            value: '$rawKeyCount',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.account_tree_outlined,
+            label: 'Editing scope',
+            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
+          ),
+        ]);
+    }
+  }
+
   Widget _buildSelectedSettingsCategory() {
     Widget body;
     switch (_selectedCategory) {
@@ -2393,6 +2638,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               : null,
           statusState: _inlineSaveState,
         ),
+        const SizedBox(height: 8),
+        _buildCategorySummary(_selectedCategory),
         const SizedBox(height: 8),
         if (parseError.isNotEmpty) ...[
           _SettingsInlineMessage(
