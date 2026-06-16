@@ -38,4 +38,21 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 source "$VENV_DIR/bin/activate"
 python -m pip install --upgrade pip
 python -m pip install -r "$PY_DIR/requirements.txt"
-PYTHONPATH="$PY_DIR" python -m pronunciation_api.download_model
+REQUIRED_MODELS_FILE="$PLUGIN_DIR/scripts/standalone_required_models.txt"
+missing_required_model=0
+if [[ -f "$REQUIRED_MODELS_FILE" ]]; then
+  while IFS= read -r model || [[ -n "$model" ]]; do
+    [[ -n "$model" ]] || continue
+    if [[ ! -d "$PLUGIN_DIR/models/$model" ]]; then
+      missing_required_model=1
+      echo "Missing required model directory: models/$model" >&2
+    fi
+  done < "$REQUIRED_MODELS_FILE"
+fi
+
+if [[ -f "$REQUIRED_MODELS_FILE" && "$missing_required_model" -eq 0 ]]; then
+  echo "Required standalone model directories are present; skipping model download."
+else
+  echo "One or more required standalone model directories are missing; running model downloader."
+  PYTHONPATH="$PY_DIR" python -m pronunciation_api.download_model
+fi
