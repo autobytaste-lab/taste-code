@@ -286,7 +286,13 @@ func (r *Runtime) requireHTTPAuth(w http.ResponseWriter, req *http.Request) bool
 	username, password, ok := req.BasicAuth()
 	if !ok || !r.validHTTPBasicCredentials(username, password) {
 		w.Header().Set("WWW-Authenticate", `Basic realm="pronunciation", charset="UTF-8"`)
-		writeHTTPError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid username or password")
+		// For static asset requests, only send the 401 header with no body
+		// to avoid browser MIME type errors (e.g., application/json for .css).
+		if isStaticAssetPath(req.URL.Path) {
+			w.WriteHeader(http.StatusUnauthorized)
+		} else {
+			writeHTTPError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid username or password")
+		}
 		return false
 	}
 	return true
@@ -313,7 +319,7 @@ func (r *Runtime) setSecurityHeaders(w http.ResponseWriter) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Permissions-Policy", "camera=(), geolocation=(), payment=(), usb=(), serial=()")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	if r.cfg.HTTPRequireHTTPS {
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 	}
@@ -374,6 +380,8 @@ func (r *Runtime) validRequestOrigin(req *http.Request) bool {
 func (r *Runtime) isSameOrigin(url string, req *http.Request) bool {
 	scheme := "http"
 	if req.TLS != nil {
+		scheme = "https"
+	} else if fp := req.Header.Get("X-Forwarded-Proto"); fp == "https" {
 		scheme = "https"
 	}
 	expected := fmt.Sprintf("%s://%s", scheme, req.Host)
@@ -455,6 +463,22 @@ func validSHA256Hex(value string) bool {
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
+}
+
+// isStaticAssetPath returns true for request paths that look like
+// static web assets (e.g., .css, .js, .png, .svg, .ico, .woff2).
+// These are returned without a JSON body on 401 to avoid MIME type
+// errors in the browser (e.g., application/json for a .css request).
+func isStaticAssetPath(path string) bool {
+	switch filepath.Ext(path) {
+	case ".css", ".js", ".mjs", ".ts", ".tsx",
+		".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp",
+		".woff", ".woff2", ".ttf", ".eot",
+		".json", ".map",
+		".html", ".htm":
+		return true
+	}
+	return false
 }
 
 func writeHTTPError(w http.ResponseWriter, status int, code, message string) {
