@@ -20,8 +20,8 @@
 # Configuration (environment variables):
 #   DFLASH_ROOT              Path to dflash repo (default: /Users/dev/autobytaste/dflash/repo)
 #   DFLASH_VENV              Path to dflash venv (default: $DFLASH_ROOT/.venv)
-#   DFLASH_MODEL             Target model path/id (default: uses Gemma-4-26B MLX)
-#   DFLASH_DRAFT_MODEL       Draft model ID (default: z-lab/gemma-4-26B-A4B-it-DFlash)
+#   DFLASH_MODEL             Target model path/id (default: mlx-community/Llama-3.1-8B-Instruct)
+#   DFLASH_DRAFT_MODEL       Draft model ID (default: z-lab/LLaMA3.1-8B-Instruct-DFlash-UltraChat)
 #   DFLASH_SERVED_MODEL_NAME Name exposed in API (default: flash)
 #   DFLASH_PORT              Server port (default: 8090)
 #   DFLASH_HOST              Server host (default: 127.0.0.1)
@@ -29,6 +29,15 @@
 #   DFLASH_MAX_TOKENS        Default max tokens (default: 2048)
 #   DFLASH_INSTANCES         Model instances (default: 1)
 #   DFLASH_ENABLE_THINKING   Enable thinking/reasoning (default: 0)
+#
+# Notes:
+#   - vLLM / SGLang are NOT available on Apple Silicon (require CUDA).
+#   - This script uses the DFlash MLX server (dflash.server_mlx) which loads
+#     MLX-format models via mlx-lm on Apple Silicon.
+#   - The default target model (mlx-community/Llama-3.1-8B-Instruct) is the
+#     MLX-converted version of meta-llama/Llama-3.1-8B-Instruct.
+#   - The default draft model (z-lab/LLaMA3.1-8B-Instruct-DFlash-UltraChat)
+#     uses MLX-compatible weight names published by the z-lab team.
 #
 # The script also exports LEARNING_CHAT_BASE_URL for use with ./dev.sh.
 # ==============================================================================
@@ -46,11 +55,10 @@ DFLASH_PYTHON="$DFLASH_VENV/bin/python"
 # ---- Server settings --------------------------------------------------------
 DFLASH_HOST="${DFLASH_HOST:-127.0.0.1}"
 DFLASH_PORT="${DFLASH_PORT:-8090}"
-# Target model for DFlash speculative decoding. This should be a full-precision
-# or quantized MLX model supported by mlx-lm. The recommended pair for Gemma-4
-# is listed below; set DFLASH_MODEL to your local path or HF model ID.
-DFLASH_MODEL="${DFLASH_MODEL:-/Users/dev/.lmstudio/models/lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit}"
-DFLASH_DRAFT_MODEL="${DFLASH_DRAFT_MODEL:-z-lab/gemma-4-26B-A4B-it-DFlash}"
+# Target model for DFlash speculative decoding. This should be an MLX-format model
+# supported by mlx-lm.  Set DFLASH_MODEL to your local path or HF model ID.
+DFLASH_MODEL="${DFLASH_MODEL:-mlx-community/Llama-3.1-8B-Instruct}"
+DFLASH_DRAFT_MODEL="${DFLASH_DRAFT_MODEL:-z-lab/LLaMA3.1-8B-Instruct-DFlash-UltraChat}"
 DFLASH_SERVED_MODEL_NAME="${DFLASH_SERVED_MODEL_NAME:-flash}"
 DFLASH_BLOCK_SIZE="${DFLASH_BLOCK_SIZE:-0}"
 DFLASH_MAX_TOKENS="${DFLASH_MAX_TOKENS:-2048}"
@@ -103,8 +111,9 @@ check_prerequisites() {
         if [[ ! -d "$DFLASH_MODEL" ]]; then
             warn "Target model path not found: $DFLASH_MODEL"
             echo ""
-            echo "  To download the DFlash model pair for Gemma-4, run:"
-            echo "    huggingface-cli download lmstudio-community/gemma-4-26B-A4B-it-MLX-4bit --local-dir $DFLASH_MODEL"
+            echo "  To download the models, run:"
+            echo "    huggingface-cli download mlx-community/Llama-3.1-8B-Instruct"
+            echo "    huggingface-cli download z-lab/LLaMA3.1-8B-Instruct-DFlash-UltraChat"
             echo ""
             echo "  Available MLX models locally:"
             find /Users/dev/.lmstudio/models/lmstudio-community/ -maxdepth 1 -type d 2>/dev/null | sed 's/^/    /' || true
