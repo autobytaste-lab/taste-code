@@ -80,7 +80,7 @@ def test_forced_alignment_scores_missing_words_and_completeness() -> None:
     assert 0 < result.scores.word_accuracy < 100
     assert result.raw["mode"] == "frame_level_alignment_gop_ctc_acoustic"
     assert result.raw["alignment_backend"] in {"estimated_frame_alignment", "montreal_forced_aligner"}
-    assert result.raw["scoring_backend"] in {"wav2vec2_ctc_gop", "estimated_gop", "speechace_acoustic"}
+    assert result.raw["scoring_backend"] in {"wav2vec2_ctc_gop", "estimated_gop"}
     assert result.breakdown.frame_shift_ms == 20.0
     assert result.breakdown.alignment_backend == result.raw["alignment_backend"]
     assert result.words[0].start_time is not None

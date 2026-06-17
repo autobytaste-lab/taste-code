@@ -1,5 +1,4 @@
 
-import httpx
 import pytest
 
 from pronunciation_api.errors import LearningAPIError
@@ -13,14 +12,11 @@ def test_default_voice_resolves_to_installed_kokoro_voice() -> None:
     assert "af_heart" in _candidate_voices("default")
 
 
-def test_synthesize_retries_in_process_fallback_voice(monkeypatch, tmp_path) -> None:
-    client = LearningTTSClient(base_url="http://127.0.0.1:9", timeout_seconds=1, cache_dir=tmp_path)
+def test_synthesize_retries_fallback_voice(monkeypatch, tmp_path) -> None:
+    client = LearningTTSClient(timeout_seconds=1, cache_dir=tmp_path)
     calls: list[str] = []
 
-    def fake_post(*args, **kwargs):
-        raise httpx.ConnectError("offline")
-
-    def fake_in_process(*, text: str, voice: str):
+    def fake_kokoro(*, text: str, voice: str):
         calls.append(voice)
         if voice == "af_heart":
             raise RuntimeError("shape bug")
@@ -28,8 +24,7 @@ def test_synthesize_retries_in_process_fallback_voice(monkeypatch, tmp_path) -> 
             return b"RIFFok", "audio/wav"
         raise AssertionError(f"unexpected voice {voice}")
 
-    monkeypatch.setattr("pronunciation_api.tts_client.httpx.post", fake_post)
-    monkeypatch.setattr(client, "_synthesize_in_process", fake_in_process)
+    monkeypatch.setattr(client, "_synthesize_kokoro", fake_kokoro)
 
     audio, content_type = client.synthesize(text="hello world", voice="af_heart")
 
@@ -38,17 +33,13 @@ def test_synthesize_retries_in_process_fallback_voice(monkeypatch, tmp_path) -> 
     assert calls == ["af_heart", "bm_george"]
 
 
-def test_synthesize_reports_all_failures(monkeypatch) -> None:
-    client = LearningTTSClient(base_url="http://127.0.0.1:9", timeout_seconds=1)
+def test_synthesize_reports_all_failures(monkeypatch, tmp_path) -> None:
+    client = LearningTTSClient(timeout_seconds=1, cache_dir=tmp_path)
 
-    def fake_post(*args, **kwargs):
-        raise httpx.ConnectError("offline")
-
-    def fake_in_process(*, text: str, voice: str):
+    def fake_kokoro(*, text: str, voice: str):
         raise RuntimeError(f"failed {voice}")
 
-    monkeypatch.setattr("pronunciation_api.tts_client.httpx.post", fake_post)
-    monkeypatch.setattr(client, "_synthesize_in_process", fake_in_process)
+    monkeypatch.setattr(client, "_synthesize_kokoro", fake_kokoro)
 
     with pytest.raises(LearningAPIError) as exc:
         client.synthesize(text="hello", voice="default")
@@ -58,7 +49,7 @@ def test_synthesize_reports_all_failures(monkeypatch) -> None:
 
 
 def test_synthesize_uses_persistent_file_cache(tmp_path, monkeypatch) -> None:
-    client = LearningTTSClient(base_url="http://127.0.0.1:9", timeout_seconds=1, cache_dir=tmp_path)
+    client = LearningTTSClient(timeout_seconds=1, cache_dir=tmp_path)
     calls = 0
 
     def fake_uncached(*, text: str, voice: str):
@@ -79,7 +70,7 @@ def test_synthesize_uses_persistent_file_cache(tmp_path, monkeypatch) -> None:
 
 
 def test_synthesize_cache_key_respects_voice(tmp_path, monkeypatch) -> None:
-    client = LearningTTSClient(base_url="http://127.0.0.1:9", timeout_seconds=1, cache_dir=tmp_path)
+    client = LearningTTSClient(timeout_seconds=1, cache_dir=tmp_path)
     calls = 0
 
     def fake_uncached(*, text: str, voice: str):
@@ -99,4 +90,3 @@ def test_extension_for_content_type() -> None:
     assert _extension_for_content_type("audio/wav; charset=binary") == "wav"
     assert _extension_for_content_type("audio/mpeg") == "mp3"
     assert _extension_for_content_type("audio/ogg") == "ogg"
-

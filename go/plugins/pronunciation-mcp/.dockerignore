@@ -1,3 +1,4 @@
+config.json
 .env
 python/.venv
 python/**/__pycache__

@@ -13,6 +13,7 @@ go/plugins/*
 !go/plugins/pronunciation-mcp/
 !go/plugins/pronunciation-mcp/**
 
+go/plugins/pronunciation-mcp/config.json
 go/plugins/pronunciation-mcp/.env
 go/plugins/pronunciation-mcp/bin/pronunciation-mcp
 go/plugins/pronunciation-mcp/python/.venv

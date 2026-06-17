@@ -273,7 +273,7 @@ def test_health_exposes_open_source_model_stack() -> None:
     assert response.status_code == 200
     payload = response.json()
     stack = payload["recommended_open_source_stack"]
-    assert stack["asr_model_id"] == "openai/whisper-large-v3-turbo"
+    assert stack["asr_model_id"] == "openai/whisper-large-v3"
     assert stack["alignment_model_id"] == "facebook/wav2vec2-large-960h-lv60-self"
     assert "pronunciation_score" in payload["required_score_fields"]
     assert payload["pronunciation_guardrails"]["wrong_exact_target_word_cap"] is True

@@ -34,7 +34,9 @@ RUNTIME_DIR="$TASTECODE_RUNTIME_DIR"
 RUNTIME_BIN="${TASTECODE_RUNTIME_BIN:-$TASTECODE_STATE_DIR/tastecode-web}"
 
 # --- Configuration ---
-API_HOST="${TASTECODE_WEB_HOST:-0.0.0.0}"
+# Bind to 127.0.0.1 by default (tunnel-accessible, LAN-blocked).
+# Override with TASTECODE_WEB_HOST=0.0.0.0 for full LAN access.
+API_HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 API_PORT="${TASTECODE_WEB_PORT:-8765}"
 WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-127.0.0.1}"
 WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
@@ -42,6 +44,11 @@ WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
 # Admin password auth (required for public/tunnel access)
 export TASTECODE_ADMIN_USER="taste"
 export TASTECODE_ADMIN_PASSWORD="<REDACTED_ADMIN_PASSWORD>"
+
+# Shared secret header for tunnel-level authentication.
+# All /api/ requests must include: X-TasteCode-Secret: <value>
+# (except /api/health, /api/pairing*, /api/auth/*)
+export TASTECODE_SHARED_SECRET=""
 
 # Domain-published tunnel configuration
 BACKEND_DOMAIN="backend.autobytaste.uk"

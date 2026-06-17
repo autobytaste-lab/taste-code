@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from pronunciation_api.env_config import DEFAULT_CHAT_BASE_URL, DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS, DEFAULT_LLM_MODEL_ID, env_float, env_str
+from pronunciation_api.json_config import DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS, env_float, env_str
 from pronunciation_api.errors import LearningAPIError
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
@@ -98,8 +98,8 @@ def _curl_post(url: str, body: bytes, timeout_seconds: float) -> dict[str, Any]:
 
 class LearningChatClient:
     def __init__(self, *, base_url: str | None = None, model: str | None = None, timeout_seconds: float | None = None) -> None:
-        self.base_url = (base_url or env_str("LEARNING_CHAT_BASE_URL", DEFAULT_CHAT_BASE_URL)).rstrip("/")
-        self.model = model or env_str("LEARNING_CHAT_MODEL", DEFAULT_LLM_MODEL_ID)
+        self.base_url = (base_url or env_str("LEARNING_CHAT_BASE_URL", "http://127.0.0.1:8090")).rstrip("/")
+        self.model = model or env_str("LEARNING_CHAT_MODEL", "flash")
         self.timeout_seconds = timeout_seconds or env_float("LEARNING_HTTP_TIMEOUT_SECONDS", float(DEFAULT_LEARNING_HTTP_TIMEOUT_SECONDS))
 
     def _http_post(self, payload: dict[str, Any]) -> dict[str, Any]:

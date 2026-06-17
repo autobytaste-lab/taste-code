@@ -41,11 +41,11 @@ Before live pronunciation checks, set up and start the bundled local API:
 
 ```bash
 cd go/plugins/pronunciation-mcp
-./scripts/setup_local_api.sh
-./scripts/run_local_api.sh
+./dev.sh setup
+./dev.sh api
 ```
 
-`setup_local_api.sh` creates a Python venv, installs FastAPI/uvicorn/torch/transformers/audio dependencies, and downloads `KoelLabs/xlsr-english-01` into the plugin-local model directory. For `.m4a` / AAC phone recordings, install `ffmpeg` or set `PRONUNCIATION_FFMPEG_BIN` so the API can convert audio to mono 16 kHz WAV for the local model.
+`./dev.sh setup` creates a Python venv, installs FastAPI/uvicorn/torch/transformers/audio dependencies, and downloads the model into the plugin-local model directory. For `.m4a` / AAC phone recordings, install `ffmpeg` or set `PRONUNCIATION_FFMPEG_BIN` so the API can convert audio to mono 16 kHz WAV for the local model.
 
 Use `curl http://127.0.0.1:18765/health` to verify the service. The model loads lazily on first transcription.
 
@@ -103,7 +103,7 @@ Optional overrides:
 1. If the plugin is missing, verify `go/plugins/pronunciation-mcp/plugin.json` exists and the plugin is enabled in the plugin manager.
 2. If MCP discovery fails, verify `go/plugins/pronunciation-mcp/bin/pronunciation-mcp` exists and is executable, and that the manifest command resolves relative to the plugin root.
 3. If initialize/tools-list hangs, verify stdio framing is line/jsonl as declared.
-4. If `MODEL_INFERENCE_FAILED` returns connection refused, start `./scripts/run_local_api.sh` or set `PRONUNCIATION_MODEL_URL` to a running compatible endpoint.
+4. If `MODEL_INFERENCE_FAILED` returns connection refused, start `./dev.sh api` or set `PRONUNCIATION_MODEL_URL` to a running compatible endpoint.
 5. If setup/download fails with Hugging Face auth/permission errors, configure `HF_API_TOKEN` without printing it.
 6. If model loading is slow, wait for the first request; the local API loads the model lazily.
 7. If audio is rejected, keep only one of `audio_path` or `audio_base64`, check file size against `PRONUNCIATION_MAX_AUDIO_BYTES`, and set an accurate `content_type`. For `.m4a`/AAC errors, install ffmpeg or set `PRONUNCIATION_FFMPEG_BIN`.

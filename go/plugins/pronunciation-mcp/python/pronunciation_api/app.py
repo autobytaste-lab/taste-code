@@ -23,7 +23,7 @@ from pronunciation_api.transcription_service import (
     transcribe_bytes,
     warm_model,
 )
-from pronunciation_api.env_config import env_str, DEFAULT_CORS_ORIGINS
+from pronunciation_api.json_config import env_str, DEFAULT_CORS_ORIGINS
 
 app = FastAPI(title="Pronunciation Local API", version="0.1.0")
 
@@ -74,7 +74,7 @@ async def unexpected_exception_handler(_request: Request, exc: Exception) -> JSO
 def main() -> None:
     import uvicorn
 
-    from pronunciation_api.env_config import env_int, env_str
+    from pronunciation_api.json_config import env_int, env_str
 
     host = env_str("PRONUNCIATION_API_HOST", "127.0.0.1")
     port = env_int("PRONUNCIATION_API_PORT", 18765)

@@ -2,19 +2,69 @@ package main
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+// tokenBucket is a simple concurrency-safe token-bucket rate limiter
+// with no external dependencies.
+type tokenBucket struct {
+	mu       sync.Mutex
+	rate     float64
+	burst    float64
+	tokens   float64
+	lastTime time.Time
+}
+
+func newTokenBucket(rate, burst float64) *tokenBucket {
+	return &tokenBucket{
+		rate:     rate,
+		burst:    burst,
+		tokens:   burst,
+		lastTime: time.Now(),
+	}
+}
+
+// Allow reports whether one token can be consumed right now.
+func (tb *tokenBucket) Allow() bool {
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	now := time.Now()
+	elapsed := now.Sub(tb.lastTime).Seconds()
+	tb.lastTime = now
+	tb.tokens += elapsed * tb.rate
+	if tb.tokens > tb.burst {
+		tb.tokens = tb.burst
+	}
+	if tb.tokens >= 1.0 {
+		tb.tokens -= 1.0
+		return true
+	}
+	return false
+}
+
+// dailyCounter tracks a running count that resets every calendar day.
+type dailyCounter struct {
+	mu       sync.Mutex
+	date     string // YYYY-MM-DD
+	count    int
+	maxDaily int
+}
 
 type httpCheckRequest struct {
 	AudioPath    string `json:"audio_path,omitempty"`
@@ -259,15 +309,41 @@ func (r *Runtime) runHTTPCheck(ctx context.Context, input httpCheckRequest) (too
 func (r *Runtime) withHTTPGuards(next http.Handler, requireOrigin bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.setSecurityHeaders(w)
+
+		// IP allowlist check
+		if !r.isIPAllowed(req) {
+			r.logRequest(req, http.StatusForbidden, "")
+			writeHTTPError(w, http.StatusForbidden, "IP_FORBIDDEN", "your IP is not allowed")
+			return
+		}
+
+		// Rate limiting
+		isAudioEndpoint := strings.HasPrefix(req.URL.Path, "/check") ||
+			strings.HasPrefix(req.URL.Path, "/v1/learning/pronunciation/check") ||
+			strings.HasPrefix(req.URL.Path, "/v1/learning/speaking/check") ||
+			strings.HasPrefix(req.URL.Path, "/v1/learning/pronunciation/speech")
+		limiter := r.apiLimiter
+		if isAudioEndpoint {
+			limiter = r.audioLimiter
+		}
+		if !limiter.Allow() {
+			r.logRequest(req, http.StatusTooManyRequests, "")
+			w.Header().Set("Retry-After", "1")
+			writeHTTPError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many requests, slow down")
+			return
+		}
+
 		if req.Method == http.MethodOptions {
 			r.handlePreflight(w, req)
 			return
 		}
 		if requireOrigin && !r.validRequestOrigin(req) {
+			r.logRequest(req, http.StatusForbidden, "")
 			writeHTTPError(w, http.StatusForbidden, "ORIGIN_FORBIDDEN", "request origin is not allowed")
 			return
 		}
 		if !r.applyCORS(w, req) {
+			r.logRequest(req, http.StatusForbidden, "")
 			writeHTTPError(w, http.StatusForbidden, "ORIGIN_FORBIDDEN", "request origin is not allowed")
 			return
 		}
@@ -278,16 +354,131 @@ func (r *Runtime) withHTTPGuards(next http.Handler, requireOrigin bool) http.Han
 	})
 }
 
+// clientIP returns the client IP address, respecting X-Forwarded-For when
+// Cloudflare trust-proxy mode is enabled.
+func (r *Runtime) clientIP(req *http.Request) string {
+	if r.cfg.CFTrustProxy {
+		if fwd := req.Header.Get("X-Forwarded-For"); fwd != "" {
+			parts := strings.Split(fwd, ",")
+			if ip := strings.TrimSpace(parts[0]); ip != "" {
+				return ip
+			}
+		}
+		if cfIP := req.Header.Get("CF-Connecting-IP"); cfIP != "" {
+			return cfIP
+		}
+		if trueClient := req.Header.Get("True-Client-IP"); trueClient != "" {
+			return trueClient
+		}
+	}
+	host, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		return req.RemoteAddr
+	}
+	return host
+}
+
+// isIPAllowed checks the client IP against the configured IP allowlist.
+// If no allowlist is configured (empty), all IPs are allowed.
+func (r *Runtime) isIPAllowed(req *http.Request) bool {
+	allowedIPs := r.cfg.HTTPAllowedIPs
+	if len(allowedIPs) == 0 {
+		return true
+	}
+	clientIP := net.ParseIP(r.clientIP(req))
+	if clientIP == nil {
+		return false
+	}
+	for _, cidr := range allowedIPs {
+		_, cidrNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			continue
+		}
+		if cidrNet.Contains(clientIP) {
+			return true
+		}
+	}
+	return false
+}
+
+// logRequest emits a structured access log line to stderr.
+func (r *Runtime) logRequest(req *http.Request, status int, user string) {
+	host := r.clientIP(req)
+	if user == "" {
+		user = "-"
+	}
+	ua := req.UserAgent()
+	if ua == "" {
+		ua = "-"
+	}
+	// Log Cloudflare Access identity if available
+	cfUser := req.Header.Get("Cf-Access-Authenticated-User-Email")
+	cfID := req.Header.Get("Cf-Access-Authenticated-User-Id")
+	if cfUser != "" {
+		user = "cf:" + cfUser
+	} else if cfID != "" {
+		user = "cf:" + cfID
+	}
+	fmt.Fprintf(os.Stderr, "[PRONUNCIATION] %s | %s %s | %d | user=%s | ip=%s | ua=%s\n",
+		time.Now().Format(time.RFC3339),
+		req.Method, req.URL.Path, status, user, host, ua,
+	)
+}
+
+// requireHTTPAuth dispatches to the configured authentication mode.
 func (r *Runtime) requireHTTPAuth(w http.ResponseWriter, req *http.Request) bool {
-	if !r.httpAuthConfigured() {
-		writeHTTPError(w, http.StatusServiceUnavailable, "AUTH_NOT_CONFIGURED", "authentication is not configured")
+	mode := r.effectiveAuthMode()
+	switch mode {
+	case AuthModeCloudflare:
+		return r.requireCloudflareAuth(w, req)
+	case AuthModeHybrid:
+		// Try Cloudflare first, then fall back to Basic Auth
+		if r.tryCloudflareAuth(req) {
+			return true
+		}
+		return r.requireBasicAuth(w, req)
+	default:
+		return r.requireBasicAuth(w, req)
+	}
+}
+
+// effectiveAuthMode returns the auth mode to use, defaulting to "basic".
+func (r *Runtime) effectiveAuthMode() string {
+	if r.cfg.AuthMode == AuthModeCloudflare || r.cfg.AuthMode == AuthModeHybrid {
+		return r.cfg.AuthMode
+	}
+	// Auto-detect: if Cloudflare config is present, default to hybrid so
+	// existing Basic Auth still works while Cloudflare Access is being set up.
+	if r.cloudflareConfigured() {
+		return AuthModeHybrid
+	}
+	return AuthModeBasic
+}
+
+// httpAuthConfigured reports whether any authentication mechanism is configured.
+func (r *Runtime) httpAuthConfigured() bool {
+	return r.basicAuthConfigured() || r.cloudflareConfigured()
+}
+
+func (r *Runtime) basicAuthConfigured() bool {
+	return r.cfg.AuthUsername != "" && validSHA256Hex(r.cfg.AuthPasswordSHA256)
+}
+
+func (r *Runtime) cloudflareConfigured() bool {
+	return r.cfg.CFAccessAuthDomain != "" || r.cfg.CFPolicyAudience != "" ||
+		r.cfg.CFServiceTokenID != "" || r.cfg.CFServiceTokenSecret != ""
+}
+
+// requireBasicAuth enforces HTTP Basic Authentication.
+func (r *Runtime) requireBasicAuth(w http.ResponseWriter, req *http.Request) bool {
+	if !r.basicAuthConfigured() {
+		writeHTTPError(w, http.StatusServiceUnavailable, "AUTH_NOT_CONFIGURED", "basic authentication is not configured")
 		return false
 	}
 	username, password, ok := req.BasicAuth()
 	if !ok || !r.validHTTPBasicCredentials(username, password) {
+		r.logRequest(req, http.StatusUnauthorized, username)
 		w.Header().Set("WWW-Authenticate", `Basic realm="pronunciation", charset="UTF-8"`)
-		// For static asset requests, only send the 401 header with no body
-		// to avoid browser MIME type errors (e.g., application/json for .css).
 		if isStaticAssetPath(req.URL.Path) {
 			w.WriteHeader(http.StatusUnauthorized)
 		} else {
@@ -298,12 +489,8 @@ func (r *Runtime) requireHTTPAuth(w http.ResponseWriter, req *http.Request) bool
 	return true
 }
 
-func (r *Runtime) httpAuthConfigured() bool {
-	return r.cfg.AuthUsername != "" && validSHA256Hex(r.cfg.AuthPasswordSHA256)
-}
-
 func (r *Runtime) validHTTPBasicCredentials(username, password string) bool {
-	if !r.httpAuthConfigured() {
+	if !r.basicAuthConfigured() {
 		return false
 	}
 	passwordHash := sha256.Sum256([]byte(password))
@@ -311,6 +498,261 @@ func (r *Runtime) validHTTPBasicCredentials(username, password string) bool {
 	usernameOK := subtle.ConstantTimeCompare([]byte(username), []byte(r.cfg.AuthUsername)) == 1
 	passwordOK := subtle.ConstantTimeCompare([]byte(passwordHashHex), []byte(r.cfg.AuthPasswordSHA256)) == 1
 	return usernameOK && passwordOK
+}
+
+// requireCloudflareAuth enforces Cloudflare Zero Trust authentication.
+// It checks for a valid Access JWT or Service Token.
+func (r *Runtime) requireCloudflareAuth(w http.ResponseWriter, req *http.Request) bool {
+	if !r.cloudflareConfigured() {
+		writeHTTPError(w, http.StatusServiceUnavailable, "AUTH_NOT_CONFIGURED", "Cloudflare Access is not configured")
+		return false
+	}
+	if r.tryCloudflareAuth(req) {
+		return true
+	}
+	r.logRequest(req, http.StatusUnauthorized, "")
+	writeHTTPError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Cloudflare Access authentication failed")
+	return false
+}
+
+// tryCloudflareAuth attempts to authenticate via Cloudflare Access headers.
+// Returns true if any mechanism succeeds.
+func (r *Runtime) tryCloudflareAuth(req *http.Request) bool {
+	// 1. Validate Cf-Access-Jwt-Assertion header (JWT from Cloudflare Access)
+	if jwtVal := req.Header.Get("Cf-Access-Jwt-Assertion"); jwtVal != "" {
+		if r.validateCloudflareJWT(jwtVal) {
+			return true
+		}
+	}
+	// 2. Check Cf-Access-Authenticated-User-Email header (set by Cloudflare after validation)
+	if email := req.Header.Get("Cf-Access-Authenticated-User-Email"); email != "" {
+		return true
+	}
+	// 3. Validate Service Token via Cf-Access-Client-Id + Cf-Access-Client-Secret
+	if clientID := req.Header.Get("Cf-Access-Client-Id"); clientID != "" {
+		if r.validateServiceToken(clientID, req.Header.Get("Cf-Access-Client-Secret")) {
+			return true
+		}
+	}
+	// 4. For API clients: check Authorization: Bearer <token> matching service token
+	if auth := req.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		token := strings.TrimPrefix(auth, "Bearer ")
+		if r.cfg.CFServiceTokenSecret != "" && subtle.ConstantTimeCompare([]byte(token), []byte(r.cfg.CFServiceTokenSecret)) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// --- Cloudflare Access JWT Validation ---
+
+// cfPublicKey caches RSA public keys fetched from the Cloudflare Access JWKS endpoint.
+type cfPublicKey struct {
+	mu       sync.RWMutex
+	keys     map[string]*rsa.PublicKey // key ID -> public key
+	lastFetch time.Time
+}
+
+var cfKeyCache cfPublicKey
+
+// validateCloudflareJWT validates a Cloudflare Access JWT token.
+// It parses the JWT, fetches the JWKS, and validates the RSA signature.
+func (r *Runtime) validateCloudflareJWT(token string) bool {
+	if r.cfg.CFAccessAuthDomain == "" {
+		return false
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	// Parse header to get the key ID (kid)
+	headerJSON, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return false
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return false
+	}
+	if header.Alg != "RS256" && header.Alg != "RS384" && header.Alg != "RS512" {
+		return false
+	}
+	// Parse payload for claims validation
+	payloadJSON, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Iss string `json:"iss"`
+		Aud string `json:"aud"`
+		Exp int64  `json:"exp"`
+		Nbf int64  `json:"nbf,omitempty"`
+		Sub string `json:"sub,omitempty"`
+		Email string `json:"email,omitempty"`
+	}
+	if err := json.Unmarshal(payloadJSON, &claims); err != nil {
+		return false
+	}
+	// Validate issuer: must be https://<auth-domain>.cloudflareaccess.com
+	expectedIss := fmt.Sprintf("https://%s.cloudflareaccess.com", r.cfg.CFAccessAuthDomain)
+	if r.cfg.CFAccessAuthDomain != "" && claims.Iss != expectedIss {
+		// Also try without .cloudflareaccess.com suffix (custom auth domains)
+		expectedIss2 := fmt.Sprintf("https://%s", r.cfg.CFAccessAuthDomain)
+		if claims.Iss != expectedIss2 {
+			if !strings.HasPrefix(claims.Iss, "https://") || !strings.Contains(claims.Iss, r.cfg.CFAccessAuthDomain) {
+				return false
+			}
+		}
+	}
+	// Validate audience (Policy Audience Tag)
+	if r.cfg.CFPolicyAudience != "" && claims.Aud != r.cfg.CFPolicyAudience {
+		return false
+	}
+	// Validate expiration
+	now := time.Now().Unix()
+	if claims.Exp > 0 && now >= claims.Exp {
+		return false
+	}
+	// Validate not-before
+	if claims.Nbf > 0 && now < claims.Nbf {
+		return false
+	}
+	// Fetch the public key for this kid
+	pubKey, err := r.fetchCFPublicKey(header.Kid)
+	if err != nil {
+		return false
+	}
+	// Verify the signature
+	signingInput := parts[0] + "." + parts[1]
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	hashAlg := crypto.SHA256
+	if header.Alg == "RS384" {
+		hashAlg = crypto.SHA384
+	} else if header.Alg == "RS512" {
+		hashAlg = crypto.SHA512
+	}
+	h := hashAlg.New()
+	h.Write([]byte(signingInput))
+	digest := h.Sum(nil)
+	err = rsa.VerifyPKCS1v15(pubKey, hashAlg, digest, signature)
+	return err == nil
+}
+
+// fetchCFPublicKey fetches the JWKS from Cloudflare Access and returns the
+// RSA public key for the given key ID. Results are cached for 1 hour.
+func (r *Runtime) fetchCFPublicKey(kid string) (*rsa.PublicKey, error) {
+	cfKeyCache.mu.RLock()
+	if cached, ok := cfKeyCache.keys[kid]; ok && time.Since(cfKeyCache.lastFetch) < time.Hour {
+		cfKeyCache.mu.RUnlock()
+		return cached, nil
+	}
+	cfKeyCache.mu.RUnlock()
+
+	cfKeyCache.mu.Lock()
+	defer cfKeyCache.mu.Unlock()
+
+	// Double-check after acquiring write lock
+	if cached, ok := cfKeyCache.keys[kid]; ok && time.Since(cfKeyCache.lastFetch) < time.Hour {
+		return cached, nil
+	}
+
+	// Fetch JWKS from Cloudflare
+	jwksURL := fmt.Sprintf("https://%s/cdn-cgi/access/certs", r.cfg.CFAccessAuthDomain)
+	if !strings.HasPrefix(r.cfg.CFAccessAuthDomain, "http") {
+		jwksURL = fmt.Sprintf("https://%s.cloudflareaccess.com/cdn-cgi/access/certs", r.cfg.CFAccessAuthDomain)
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(jwksURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch JWKS: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read JWKS response: %w", err)
+	}
+
+	var jwks struct {
+		Keys []struct {
+			Kty string `json:"kty"`
+			Kid string `json:"kid"`
+			N   string `json:"n"`  // modulus
+			E   string `json:"e"`  // exponent
+			Alg string `json:"alg"`
+			Use string `json:"use"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(body, &jwks); err != nil {
+		return nil, fmt.Errorf("failed to parse JWKS: %w", err)
+	}
+
+	if cfKeyCache.keys == nil {
+		cfKeyCache.keys = make(map[string]*rsa.PublicKey)
+	}
+	for _, key := range jwks.Keys {
+		if key.Use != "" && key.Use != "sig" {
+			continue
+		}
+		if key.Kty != "RSA" {
+			continue
+		}
+		pubKey, err := rsaPublicKeyFromJWK(key.N, key.E)
+		if err != nil {
+			continue
+		}
+		cfKeyCache.keys[key.Kid] = pubKey
+	}
+	cfKeyCache.lastFetch = time.Now()
+
+	if pubKey, ok := cfKeyCache.keys[kid]; ok {
+		return pubKey, nil
+	}
+	return nil, fmt.Errorf("no public key found for kid: %s", kid)
+}
+
+// rsaPublicKeyFromJWK creates an *rsa.PublicKey from base64url-encoded
+// modulus (n) and exponent (e) values as used in JWK format.
+func rsaPublicKeyFromJWK(nB64, eB64 string) (*rsa.PublicKey, error) {
+	nBytes, err := base64.RawURLEncoding.DecodeString(nB64)
+	if err != nil {
+		return nil, err
+	}
+	eBytes, err := base64.RawURLEncoding.DecodeString(eB64)
+	if err != nil {
+		return nil, err
+	}
+	if len(eBytes) < 8 {
+		padding := make([]byte, 8-len(eBytes))
+		eBytes = append(padding, eBytes...)
+	}
+	e := new(big.Int).SetBytes(eBytes).Int64()
+	n := new(big.Int).SetBytes(nBytes)
+	return &rsa.PublicKey{N: n, E: int(e)}, nil
+}
+
+// validateServiceToken validates a Cloudflare Access Service Token.
+// The Client ID is checked against the configured token ID, and the
+// Client Secret is validated as a Bearer token against the configured secret.
+func (r *Runtime) validateServiceToken(clientID, clientSecret string) bool {
+	if r.cfg.CFServiceTokenID == "" || r.cfg.CFServiceTokenSecret == "" {
+		return false
+	}
+	// Cf-Access-Client-Id should match the configured service token ID
+	if subtle.ConstantTimeCompare([]byte(clientID), []byte(r.cfg.CFServiceTokenID)) != 1 {
+		return false
+	}
+	// Cf-Access-Client-Secret should match the configured service token secret
+	if subtle.ConstantTimeCompare([]byte(clientSecret), []byte(r.cfg.CFServiceTokenSecret)) != 1 {
+		return false
+	}
+	return true
 }
 
 func (r *Runtime) setSecurityHeaders(w http.ResponseWriter) {

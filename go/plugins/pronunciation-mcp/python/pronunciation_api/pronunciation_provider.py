@@ -7,18 +7,14 @@ import os
 import re
 import subprocess
 import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Protocol
 
-from pronunciation_api.env_config import (
+from pronunciation_api.json_config import (
     DEFAULT_ALIGNMENT_MODEL_DIR,
     DEFAULT_ALIGNMENT_MODEL_ID,
-    DEFAULT_PRONUNCIATION_PROVIDER,
     env_float,
     env_path,
     env_str,
@@ -181,37 +177,6 @@ def _wav2vec2_ctc_backend_enabled() -> bool:
 def _mfa_command() -> str | None:
     command = env_str("PRONUNCIATION_MFA_COMMAND", "")
     return command or None
-
-
-def _speechace_credentials() -> tuple[str, str] | None:
-    key = env_str("SPEECHACE_API_KEY", "")
-    url = env_str("SPEECHACE_API_URL", "https://api.speechace.co/api/scoring/text/v9/json")
-    return (url, key) if key else None
-
-
-def _speechace_payload(target_text: str, audio: bytes, content_type: str | None) -> dict[str, object] | None:
-    creds = _speechace_credentials()
-    if creds is None:
-        return None
-    url, key = creds
-    try:
-        boundary = "----tastecodepronunciationboundary"
-        audio_name = "recording.wav" if (content_type or "").lower().endswith("wav") else "recording.webm"
-        body = (
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\n{target_text}\r\n"
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"user_audio_file\"; filename=\"{audio_name}\"\r\n"
-            f"Content-Type: {content_type or 'application/octet-stream'}\r\n\r\n"
-        ).encode() + audio + f"\r\n--{boundary}--\r\n".encode()
-        request = urllib.request.Request(
-            f"{url}?key={urllib.parse.quote(key)}&dialect=en-us",
-            data=body,
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=env_float("SPEECHACE_TIMEOUT_SECONDS", 20.0)) as response:  # noqa: S310 - configured external API
-            return json.loads(response.read().decode("utf-8"))
-    except (OSError, TimeoutError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        return {"error": str(exc), "provider": "speechace"}
 
 
 def _mfa_alignment_payload(target_text: str, audio: bytes, content_type: str | None) -> dict[str, object] | None:
@@ -855,7 +820,7 @@ class LocalForcedAlignmentPronunciationProvider:
     This provider is intentionally local and deterministic: the route obtains
     recognized_text from the bundled transcription model, then this provider aligns
     target words against that transcript and emits word plus IPA-aware sound scores.
-    It satisfies the learning UI/API contract without external SpeechAce keys while
+    It satisfies the learning UI/API contract without an external forced aligner while
     keeping the provider seam ready for a true forced aligner.
     """
 
@@ -988,10 +953,9 @@ class LocalForcedAlignmentPronunciationProvider:
                 alignment=alignment,
             )
         word_timings = _estimate_word_timings(alignment, audio)
-        speechace_payload = _speechace_payload(target_text, audio, content_type)
         mfa_payload = _mfa_alignment_payload(target_text, audio, content_type)
         alignment_backend = "montreal_forced_aligner" if mfa_payload and "error" not in mfa_payload else "estimated_frame_alignment"
-        scoring_backend = "speechace_acoustic" if speechace_payload and "error" not in speechace_payload else ("wav2vec2_ctc_gop" if _wav2vec2_ctc_backend_enabled() else "estimated_gop")
+        scoring_backend = "wav2vec2_ctc_gop" if _wav2vec2_ctc_backend_enabled() else "estimated_gop"
         ctc_windows: list[tuple[str, float, float]] = []
         for word_index, (word, _heard_as, _score) in enumerate(alignment):
             word_start, word_end = word_timings[word_index] if word_index < len(word_timings) else (0.0, 0.0)
@@ -1119,8 +1083,7 @@ class LocalForcedAlignmentPronunciationProvider:
                 "frame_shift_ms": FRAME_SHIFT_MS,
                 "alignment_backend": alignment_backend,
                 "scoring_backend": scoring_backend,
-                "recommended_stack": ["Montreal Forced Aligner", "wav2vec2 CTC phoneme posterior", "GOP scoring", "SpeechAce acoustic scoring"],
-                "speechace": speechace_payload,
+                "recommended_stack": ["Montreal Forced Aligner", "wav2vec2 CTC phoneme posterior", "GOP scoring"],
                 "mfa": mfa_payload,
                 "audio_fluency": audio_metrics,
                 "acoustic_score": acoustic_score,
@@ -1155,8 +1118,8 @@ class DeterministicTestPronunciationProvider(LocalForcedAlignmentPronunciationPr
 
 
 def get_pronunciation_provider() -> PronunciationProvider:
-    provider = env_str("PRONUNCIATION_PROVIDER", DEFAULT_PRONUNCIATION_PROVIDER).lower()
-    if provider in {"forced_alignment", "local-forced-alignment", "local_forced_alignment", "frame_level", "frame-level", "gop", "wav2vec2", "mfa", "speechace"}:
+    provider = env_str("PRONUNCIATION_PROVIDER", "forced_alignment").lower()
+    if provider in {"forced_alignment", "local-forced-alignment", "local_forced_alignment", "frame_level", "frame-level", "gop", "wav2vec2", "mfa"}:
         return LocalForcedAlignmentPronunciationProvider()
     if provider == "deterministic-test":
         return DeterministicTestPronunciationProvider()
@@ -1164,5 +1127,5 @@ def get_pronunciation_provider() -> PronunciationProvider:
         "pronunciation_provider_unavailable",
         f"Pronunciation provider '{provider}' is not configured.",
         status_code=503,
-        details={"supported_providers": ["frame_level", "forced_alignment", "gop", "wav2vec2", "mfa", "speechace", "deterministic-test"]},
+        details={"supported_providers": ["frame_level", "forced_alignment", "gop", "wav2vec2", "mfa", "deterministic-test"]},
     )

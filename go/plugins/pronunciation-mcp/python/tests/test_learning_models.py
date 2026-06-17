@@ -42,26 +42,11 @@ def test_speaking_scores_have_required_metrics() -> None:
     scores = SpeakingScores(
         relevancy=88,
         grammar=72,
-        pronunciation=81,
-        accuracy=79,
-        word_accuracy=79,
-        fluency=83,
-        completeness=90,
     )
 
     assert scores.model_dump() == {
         "relevancy": 88,
         "grammar": 72,
-        "pronunciation": 81,
-        "accuracy": 79,
-        "word_accuracy": 79,
-        "fluency": 83,
-        "completeness": 90,
-        "pronunciation_score": 81,
-        "word_accuracy_score": 79,
-        "fluency_score": 83,
-        "completeness_score": 90,
-        "transcript_score": 79,
     }
 
 

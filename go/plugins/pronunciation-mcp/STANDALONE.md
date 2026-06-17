@@ -16,26 +16,32 @@ The package includes the Python virtualenv used by the local FastAPI API and the
 
 ## Included components
 
-- `bin/pronunciation-mcp`: Go stdio MCP server.
+- `bin/pronunciation-mcp` or `bin/pronunciation-mcp-linux`: Go MCP server.
 - `python/pronunciation_api`: local FastAPI model service.
-- `python/.venv`: bundled Python API dependency environment.
+- `python/.venv`: bundled Python API dependency environment (optional).
 - `models/`: bundled local model assets.
 - `ui/`: editable browser test UI source and optional built `dist` assets.
-- `ui/node_modules`: bundled UI dependency tree for offline UI setup/runs.
+- `ui/node_modules`: bundled UI dependency tree (optional).
 - `scripts/`: setup, run, verification, and UI helper scripts.
 - `plugin.json`: MCP server manifest.
+- `start.sh`: unified launcher for the bundle.
+- `STANDALONE_MANIFEST.json`: bundle metadata.
 
 ## Setup
 
 From the bundle root:
 
 ```bash
-scripts/verify_standalone.sh
-scripts/setup_local_api.sh
-scripts/setup_ui.sh
+scripts/verify.sh
 ```
 
-`setup_local_api.sh` uses the bundled `python/.venv` when its API dependencies are already present. If the environment is missing or incomplete, it recreates/repairs it with pip. If required model directories are already bundled, it skips model downloads.
+If verification passes, start the local API:
+
+```bash
+./start.sh
+```
+
+`start.sh` checks prerequisites, starts the Python FastAPI model service and the Go MCP/HTTP proxy. Press Ctrl-C to stop all services.
 
 ## Start the local API
 
@@ -76,12 +82,12 @@ The standalone Go binary can also run as a long-lived HTTP service for non-MCP c
 
 ```bash
 # Terminal 1: model endpoint used by pronunciation checks
-scripts/run_local_api.sh
+./start.sh api
 
 # Terminal 2: hostable pronunciation service
 export PRONUNCIATION_AUTH_USERNAME=teacher
 export PRONUNCIATION_AUTH_PASSWORD_SHA256="$(printf '%s' 'change-me' | shasum -a 256 | awk '{print $1}')"
-PRONUNCIATION_HTTP_HOST=127.0.0.1 PRONUNCIATION_HTTP_PORT=18766 scripts/serve_http.sh
+PRONUNCIATION_HTTP_HOST=127.0.0.1 PRONUNCIATION_HTTP_PORT=18766 ./start.sh proxy
 ```
 
 Endpoints:
@@ -141,7 +147,7 @@ export PRONUNCIATION_HTTP_HOST=127.0.0.1
 export PRONUNCIATION_HTTP_PORT=18766
 export PRONUNCIATION_HTTP_REQUIRE_HTTPS=1
 export PRONUNCIATION_HTTP_ALLOWED_ORIGINS=https://pronunciation.example.com
-scripts/serve_http.sh
+./start.sh proxy
 ```
 
 Only set `PRONUNCIATION_HTTP_HOST=0.0.0.0` when a firewall or container port mapping limits who can reach it.
@@ -175,13 +181,20 @@ The pronunciation MCP can also run as one Docker container. The image contains:
 Build from the repository root so the Dockerfile can compile the Go module and copy the plugin assets:
 
 ```bash
+./deploy.sh build pronunciation-mcp:local
+```
+
+Or directly with Docker:
+
+```bash
 docker build -f go/plugins/pronunciation-mcp/Dockerfile -t pronunciation-mcp:local .
 ```
 
-Or use the helper from the source plugin directory:
+If you have a pre-built release bundle, build from inside it:
 
 ```bash
-go/plugins/pronunciation-mcp/scripts/build_docker.sh pronunciation-mcp:local
+cd /path/to/release-bundle
+docker build -t pronunciation-mcp:release .
 ```
 
 Run the all-in-one service:
@@ -245,16 +258,31 @@ Build the local image first:
 docker build -f Dockerfile -t pronunciation-mcp:local .
 ```
 
-Create `.env` next to `docker-compose.cloudflare-tunnel.yml`:
+Create `config.json` next to `docker-compose.cloudflare-tunnel.yml`:
+
+```json
+{
+  "auth": {
+    "username": "teacher",
+    "password_sha256": "$(printf '%s' \"$PASS\" | shasum -a 256 | awk '{print $1}')"
+  },
+  "http": {
+    "allowed_origins": ["https://pronunciation.example.com"]
+  },
+  "server": {
+    "hf_api_token": "cloudflare-tunnel-token"
+  }
+}
+```
+
+Or use environment variables (which override config.json):
 
 ```bash
 PASS='use-a-long-random-password'
-cat > .env <<EOF
-PRONUNCIATION_AUTH_USERNAME=teacher
-PRONUNCIATION_AUTH_PASSWORD_SHA256=$(printf '%s' "$PASS" | shasum -a 256 | awk '{print $1}')
-PRONUNCIATION_HTTP_ALLOWED_ORIGINS=https://pronunciation.example.com
-CLOUDFLARE_TUNNEL_TOKEN=replace-with-cloudflare-tunnel-token
-EOF
+export PRONUNCIATION_AUTH_USERNAME=teacher
+export PRONUNCIATION_AUTH_PASSWORD_SHA256=$(printf '%s' "$PASS" | shasum -a 256 | awk '{print $1}')
+export PRONUNCIATION_HTTP_ALLOWED_ORIGINS=https://pronunciation.example.com
+export CLOUDFLARE_TUNNEL_TOKEN=replace-with-cloudflare-tunnel-token
 ```
 
 On Linux, `sha256sum` is also fine:
@@ -286,10 +314,16 @@ Do not add `ports: ["18766:18766"]` for the Cloudflare Tunnel deployment unless 
 
 ## Browser UI
 
-In a second terminal:
+If the bundle includes the UI dependencies, start the Vite dev server:
 
 ```bash
-scripts/run_ui.sh
+./start.sh ui
+```
+
+Or manually:
+
+```bash
+cd ui && npm run dev -- --host 127.0.0.1
 ```
 
 The UI uses the local API URL:
@@ -301,7 +335,7 @@ http://127.0.0.1:18765
 Override with:
 
 ```bash
-VITE_PRONUNCIATION_API_URL=http://127.0.0.1:18765 scripts/run_ui.sh
+VITE_PRONUNCIATION_API_URL=http://127.0.0.1:18765 cd ui && npm run dev -- --host 127.0.0.1
 ```
 
 ## Local-only inference
@@ -333,7 +367,8 @@ Start compatible local services separately if you need routes that depend on tho
 Run:
 
 ```bash
-scripts/setup_local_api.sh
+python3 -m venv python/.venv
+python/.venv/bin/pip install -r python/requirements.txt
 ```
 
 ### Missing required model directory
@@ -348,7 +383,7 @@ Check whether port `18765` is already in use:
 lsof -nP -iTCP:18765 -sTCP:LISTEN
 ```
 
-Stop the conflicting process or set `PRONUNCIATION_API_PORT` consistently in `.env` and MCP configuration.
+Stop the conflicting process or set `PRONUNCIATION_API_PORT` consistently in `config.json` and MCP configuration.
 
 ### UI setup fails
 
@@ -359,10 +394,10 @@ node --version
 npm --version
 ```
 
-Then rerun:
+Then rerun in the bundle root:
 
 ```bash
-scripts/setup_ui.sh
+cd ui && npm install && npm run build
 ```
 
 ### Optional TTS or chat endpoint unavailable

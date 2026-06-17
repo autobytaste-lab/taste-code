@@ -5,7 +5,7 @@ from pathlib import Path
 
 from transformers import AutoModelForCTC, AutoModelForSpeechSeq2Seq, AutoProcessor, AutoTokenizer
 
-from pronunciation_api.env_config import (
+from pronunciation_api.json_config import (
     DEFAULT_ALIGNMENT_MODEL_DIR,
     DEFAULT_ALIGNMENT_MODEL_ID,
     DEFAULT_FALLBACK_ASR_MODEL_DIR,

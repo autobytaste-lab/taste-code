@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  API_BASE,
   LearningResponse,
   PhonemeScore,
   PronunciationBreakdown,
@@ -504,6 +503,9 @@ export function App() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<BusyKind>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const startTime = useRef(0);
+  const timerHandle = useRef<ReturnType<typeof setInterval> | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const recordingStream = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -550,8 +552,20 @@ export function App() {
     preloadReferenceSpeech(targetText, referenceVoice);
   }, [targetText, referenceVoice]);
 
+  function formatElapsed(ms: number) {
+    const secs = Math.floor(ms / 1000);
+    const millis = ms % 1000;
+    if (secs >= 60) return `${Math.floor(secs / 60)}m ${secs % 60}s`;
+    return `${secs}.${String(millis).padStart(3, '0').slice(0, 2)}s`;
+  }
+
   async function run(action: () => Promise<LearningResponse>) {
     setError('');
+    setElapsed(0);
+    startTime.current = Date.now();
+    timerHandle.current = setInterval(() => {
+      setElapsed(Date.now() - startTime.current);
+    }, 100);
     setBusy('checking');
     try {
       setResult(await action());
@@ -559,6 +573,10 @@ export function App() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
+      if (timerHandle.current) {
+        clearInterval(timerHandle.current);
+        timerHandle.current = null;
+      }
     }
   }
 
@@ -707,7 +725,6 @@ export function App() {
           <h1>Friendly flash-card practice</h1>
           <p>Pick one card, test it, get feedback, then move to the next card. Every test starts clean and independent.</p>
         </div>
-        <div className="api-pill" title={API_BASE}>API connected: {API_BASE}</div>
       </header>
 
       <nav className="mode-tabs" aria-label="Practice modes">
@@ -751,7 +768,7 @@ export function App() {
                   <button className="primary" disabled={disabled || !prompt.trim() || !answer.trim()} onClick={() => run(() => checkWriting(prompt, answer, level, requirementContext))}>✨ Test this card</button>
                 </div>
                 <div className="progress-wrap" aria-label="Practice progress">
-                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
+                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}{busy === 'checking' ? <small className="elapsed"> ⏱ {formatElapsed(elapsed)}</small> : null}</span><b>{progress}%</b></div>
                   <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
@@ -800,7 +817,7 @@ export function App() {
                   <button className="primary" disabled={disabled || !audioBlob || !prompt.trim()} onClick={() => audioBlob && run(() => checkSpeaking(prompt, audioBlob, level, requirementContext))}>✅ Test this card</button>
                 </div>
                 <div className="progress-wrap" aria-label="Practice progress">
-                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
+                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}{busy === 'checking' ? <small className="elapsed"> ⏱ {formatElapsed(elapsed)}</small> : null}</span><b>{progress}%</b></div>
                   <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>
@@ -849,7 +866,7 @@ export function App() {
                   <button className="primary" disabled={disabled || !audioBlob || !targetText.trim()} onClick={() => audioBlob && run(() => checkPronunciation(targetText, audioBlob, level, { contextDescription, mediaUrl }))}>✅ Test this card</button>
                 </div>
                 <div className="progress-wrap" aria-label="Practice progress">
-                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}</span><b>{progress}%</b></div>
+                  <div className="progress-label"><span>{busy ? busyText[busy] : 'Ready to practice'}{busy === 'checking' ? <small className="elapsed"> ⏱ {formatElapsed(elapsed)}</small> : null}</span><b>{progress}%</b></div>
                   <div className="progress-bar"><span style={{ width: `${progress}%` }} /></div>
                 </div>
               </div>

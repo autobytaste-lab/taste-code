@@ -11,7 +11,7 @@ This plugin can be exported as a macOS standalone folder that runs outside the T
 To create a bundle from this source tree:
 
 ```bash
-scripts/package_standalone.sh /path/to/pronunciation-mcp-standalone
+./release.sh /path/to/pronunciation-mcp-standalone
 ```
 
 See `STANDALONE.md` for setup, launcher, MCP client, UI, and troubleshooting instructions.
@@ -44,7 +44,7 @@ TasteCode / Assistant / MCP client
         v
 Go MCP server: bin/pronunciation-mcp
   - main.go starts mark3labs/mcp-go stdio server
-  - config.go reads .env and PRONUNCIATION_* settings
+  - config.go reads config.json and PRONUNCIATION_* settings
   - server.go exposes pronunciation_status and pronunciation_check
   - client.go POSTs raw audio to PRONUNCIATION_MODEL_URL
         |
@@ -59,7 +59,7 @@ Python FastAPI API: python/pronunciation_api/app.py
         |
         +--> STT provider path
         |      default LEARNING_STT_PROVIDER=local_transformers_whisper
-        |      loads openai/whisper-large-v3-turbo from ./models/whisper-large-v3-turbo
+        |      loads openai/whisper-large-v3 from ./models/whisper-large-v3
         |      LEARNING_STT_FALLBACK=none by default; set wav2vec2 only to opt in to CTC fallback
         |
         +--> Pronunciation provider path
@@ -83,12 +83,12 @@ Python FastAPI API: python/pronunciation_api/app.py
 | --- | --- | --- |
 | Plugin manifest | `plugin.json` | Declares the bundled MCP server and plugin metadata. |
 | Go MCP entry point | `main.go` | Builds runtime config and serves the MCP server over stdio. |
-| Go configuration | `config.go` | Loads `.env`, `PRONUNCIATION_*`, `TASTECODE_*`, model URL, token presence, limits, and timeouts. |
+| Go configuration | `config.go` | Loads `config.json`, `PRONUNCIATION_*`, `TASTECODE_*`, model URL, token presence, limits, and timeouts. |
 | Go tools/runtime | `server.go` | Registers `pronunciation_status` and `pronunciation_check`; resolves audio paths/base64; runs compact transcript assessment for MCP responses. |
 | Go HTTP client | `client.go` | Sends audio bytes to the model API, adds optional bearer token, extracts transcript fields from JSON. |
 | FastAPI app | `python/pronunciation_api/app.py` | Defines `/health`, `/transcribe`, `/assess`, `/test-data`, OpenAI-style transcription, audio normalization, model loading, and router mounting. |
 | Learning API router | `python/pronunciation_api/learning_routes.py` | Implements `/v1/learning/writing/check`, `/speaking/check`, `/pronunciation/check`, and `/pronunciation/speech`. |
-| Pronunciation scorer | `python/pronunciation_api/pronunciation_provider.py` | Word alignment, IPA/sound breakdown, fluency features, SpeechAce/MFA optional seams, local wav2vec2 CTC/GOP scorer. |
+| Pronunciation scorer | `python/pronunciation_api/pronunciation_provider.py` | Word alignment, IPA/sound breakdown, fluency features, MFA optional seam, local wav2vec2 CTC/GOP scorer. |
 | Model downloader | `python/pronunciation_api/download_model.py` | Downloads model assets for ASR and/or scoring into plugin-local `models/` directories. |
 | Test UI | `ui/src/App.tsx`, `ui/src/api.ts` | Local browser UI for recording, example sentences, reference speech, and endpoint validation. |
 
@@ -100,7 +100,7 @@ There are several model roles. The active values are controlled by environment v
 | --- | --- | --- | --- |
 | Go MCP model id label | `KoelLabs/xlsr-english-01` | `PRONUNCIATION_MODEL_ID` | Informational label returned by `pronunciation_status` and MCP output. The Go server does not load this model directly. |
 | FastAPI fallback CTC ASR model | `facebook/wav2vec2-finetuned-pronunciation-correction` | `PRONUNCIATION_MODEL_ID` | Loaded by `transformers.AutoProcessor` + `AutoModelForCTC` if the configured learning STT provider is unavailable or fallback is used. |
-| Recommended ASR model | `openai/whisper-large-v3-turbo` | `PRONUNCIATION_ASR_MODEL_ID` / `PRONUNCIATION_ASR_MODEL_DIR` | Downloaded to `./models/whisper-large-v3-turbo` and loaded in-process by the FastAPI service for user-visible transcripts. |
+| Recommended ASR model | `openai/whisper-large-v3` | `PRONUNCIATION_ASR_MODEL_ID` / `PRONUNCIATION_ASR_MODEL_DIR` | Downloaded to `./models/whisper-large-v3` and loaded in-process by the FastAPI service for user-visible transcripts. |
 | Default STT provider | `local_transformers_whisper` | `LEARNING_STT_PROVIDER` | Fully local Transformers Whisper pipeline. `LEARNING_STT_FALLBACK=none` by default; set `wav2vec2` only if you accept CTC transcripts that may omit word spaces. |
 | Local CTC/GOP scoring model | `facebook/wav2vec2-large-960h-lv60-self` | `PRONUNCIATION_ALIGNMENT_MODEL_ID` / `PRONUNCIATION_ALIGNMENT_MODEL_DIR` | Optional frame-level acoustic scorer for per-sound posterior/GOP/acoustic scores. |
 | Learning feedback LLM | `google/gemma-4-e4b` | `LEARNING_CHAT_MODEL` / `LEARNING_CHAT_MODEL_DIR` | Downloaded as a local Hugging Face snapshot. Serve it with a local OpenAI-compatible server for JSON feedback; route code has deterministic fallbacks. |
@@ -275,14 +275,14 @@ From the plugin root:
 
 ```bash
 cd go/plugins/pronunciation-mcp
-./scripts/setup_local_api.sh
+./dev.sh setup
 ```
 
 The setup script creates a Python virtual environment, installs dependencies, and downloads the fully-local recommended open-source stack into plugin-local `./models/*` directories:
 
 ```json
 {
-  "asr_model_id": "openai/whisper-large-v3-turbo",
+  "asr_model_id": "openai/whisper-large-v3",
   "alignment_model_id": "facebook/wav2vec2-large-960h-lv60-self",
   "llm_model_id": "google/gemma-4-e4b",
   "vision_language_model_id": "Qwen/Qwen2.5-VL-7B-Instruct"
@@ -293,8 +293,8 @@ Download everything and serve the pronunciation API locally:
 
 ```bash
 cd go/plugins/pronunciation-mcp
-PRONUNCIATION_DOWNLOAD_MODE=all ./scripts/setup_local_api.sh
-./scripts/run_local_api.sh
+PRONUNCIATION_DOWNLOAD_MODE=all ./dev.sh setup
+./dev.sh api
 ```
 
 For smaller incremental downloads, set `PRONUNCIATION_DOWNLOAD_MODE=asr`, `alignment`, `llm`, `vlm`, `fallback`, or a comma-separated subset such as `asr,alignment`. The API itself loads Whisper locally for `/transcribe`; the Gemma and Qwen snapshots are downloaded for local OpenAI-compatible LLM/VLM servers to serve from disk.
@@ -302,7 +302,7 @@ For smaller incremental downloads, set `PRONUNCIATION_DOWNLOAD_MODE=asr`, `align
 Start the local API:
 
 ```bash
-./scripts/run_local_api.sh
+./dev.sh api
 ```
 
 Health check:
@@ -438,26 +438,26 @@ Install ffmpeg if phone recordings fail:
 brew install ffmpeg
 ```
 
-## Environment variables
+## Configuration
 
-A `.env` file can be placed beside the binary, in the plugin root, or supplied with `PRONUNCIATION_MCP_ENV_FILE`.
+The plugin uses `config.json` in the plugin root directory. Environment variables still override the JSON values at runtime, which is useful for Docker/k8s deployments.
 
 | Variable | Required | Secret | Default | Purpose |
 | --- | --- | --- | --- | --- |
 | `PRONUNCIATION_MODEL_URL` | No | No | `http://127.0.0.1:18765/transcribe` | Endpoint called by the Go MCP server. Override only for another compatible endpoint. |
 | `PRONUNCIATION_LOCAL_API_URL` | No | No | `http://127.0.0.1:18765/transcribe` | Local API URL reported by status output. |
-| `PRONUNCIATION_MODEL_ID` | No | No | Go status default: `KoelLabs/xlsr-english-01`; Python fallback ASR default: `facebook/wav2vec2-finetuned-pronunciation-correction` | Model id label in the Go MCP layer and fallback CTC ASR id in the Python API. Set explicitly in `.env` when you want both layers to report/use the same fallback ASR id. |
+| `PRONUNCIATION_MODEL_ID` | No | No | Go status default: `KoelLabs/xlsr-english-01`; Python fallback ASR default: `facebook/wav2vec2-finetuned-pronunciation-correction` | Model id label in the Go MCP layer and fallback CTC ASR id in the Python API. Set explicitly in `config.json` when you want both layers to report/use the same fallback ASR id. |
 | `PRONUNCIATION_MODEL_DIR` | No | No | Python fallback default: `models/wav2vec2-finetuned-pronunciation-correction`; Go default: unset | Optional local fallback ASR model directory. The Python API loads this directory when it exists and is non-empty. |
-| `PRONUNCIATION_ASR_MODEL_ID` | No | No | `openai/whisper-large-v3-turbo` | Recommended/open-source ASR role reported by `/health.recommended_open_source_stack`; used by surrounding STT setup when configured. |
+| `PRONUNCIATION_ASR_MODEL_ID` | No | No | `openai/whisper-large-v3` | Recommended/open-source ASR role reported by `/health.recommended_open_source_stack`; used by surrounding STT setup when configured. |
 | `LEARNING_STT_PROVIDER` | No | No | `vllm_mlx_whisper` | Primary transcription provider used by `transcribe_bytes()` before wav2vec2 fallback. |
-| `LEARNING_STT_MODEL` | No | No | `whisper-large-v3-turbo` | Model name sent to the OpenAI-compatible `/v1/audio/transcriptions` STT endpoint by `LearningSTTClient`. |
+| `LEARNING_STT_MODEL` | No | No | `whisper-large-v3` | Model name sent to the OpenAI-compatible `/v1/audio/transcriptions` STT endpoint by `LearningSTTClient`. Can also be set via `learning.stt_model` in `config.json`. Falls back to `models.asr.model_id` / `PRONUNCIATION_MODEL_ID`. |
 | `LEARNING_STT_FALLBACK` | No | No | `wav2vec2` | Fallback behavior when the primary learning STT provider fails. Use `none`, `false`, or `0` to disable fallback. |
 | `PRONUNCIATION_ALIGNMENT_MODEL_ID` | No | No | `facebook/wav2vec2-large-960h-lv60-self` | Hugging Face CTC model id used for local acoustic/GOP scoring. |
 | `PRONUNCIATION_ALIGNMENT_MODEL_DIR` | No | No | `models/wav2vec2-large-960h-lv60-self` | Optional local CTC acoustic scoring model directory. |
 | `PRONUNCIATION_WAV2VEC2_CTC` | No | No | `auto` | Enable local wav2vec2 CTC posterior/GOP scoring (`1`, `true`, `auto`) or disable (`0`, `false`). |
 | `PRONUNCIATION_DOWNLOAD_MODE` | No | No | `all` | Model download helper mode: `all`, `asr`, or `scoring`. |
-| `PRONUNCIATION_API_HOST` | No | No | `127.0.0.1` | Host used by `scripts/run_local_api.sh`. |
-| `PRONUNCIATION_API_PORT` | No | No | `18765` | Port used by `scripts/run_local_api.sh`. |
+| `PRONUNCIATION_API_HOST` | No | No | `127.0.0.1` | Host used by `./dev.sh api`. |
+| `PRONUNCIATION_API_PORT` | No | No | `18765` | Port used by `./dev.sh api`. |
 | `PRONUNCIATION_VENV_DIR` | No | No | `python/.venv` | Optional virtualenv location for setup/run scripts. |
 | `PRONUNCIATION_FFMPEG_BIN` | No | No | `ffmpeg` | ffmpeg executable used to normalize `.m4a`/AAC/MP4 audio. |
 | `PRONUNCIATION_MAX_AUDIO_BYTES` | No | No | `10485760` | Maximum accepted audio file/base64 size. |
@@ -466,8 +466,6 @@ A `.env` file can be placed beside the binary, in the plugin root, or supplied w
 | `LEARNING_CHAT_BASE_URL` | No | No | client default | OpenAI-compatible chat endpoint used by `LearningChatClient` for learning feedback. |
 | `LEARNING_CHAT_MODEL` | No | No | `Qwen/Qwen2.5-7B-Instruct` in health recommendation | Chat/feedback model name used by learning routes. |
 | `PRONUNCIATION_VLM_MODEL_ID` | No | No | `Qwen/Qwen2.5-VL-7B-Instruct` | Vision-language model label reported in the recommended stack. |
-| `SPEECHACE_API_KEY` | No | Yes | unset | Optional SpeechAce integration seam for pronunciation scoring. Not required for local scoring. |
-| `SPEECHACE_API_URL` | No | No | `https://api.speechace.co/api/scoring/text/v9/json` | Optional SpeechAce endpoint if `SPEECHACE_API_KEY` is set. |
 | `PRONUNCIATION_MFA_COMMAND` | No | No | unset | Optional Montreal Forced Aligner command template. Not required for default estimated alignment. |
 | `HF_API_TOKEN` | No | Yes | unset | Optional Hugging Face token for model download or authenticated hosted endpoints. |
 | `LEARNING_TTS_CACHE_ENABLED` | No | No | `1` | Enables the Python API disk cache for generated reference speech. Set to `0`/`false` to disable. |
@@ -537,7 +535,7 @@ Example teaching prompt:
 | Plugin is not discovered | Verify `plugin.json` exists and the plugin is enabled in the TasteCode plugin manager. |
 | MCP server fails to start | Build `bin/pronunciation-mcp` and confirm it is executable. |
 | `tools/list` hangs | Confirm the server uses line-delimited stdio JSON-RPC as declared in the manifest. |
-| `MODEL_INFERENCE_FAILED` or connection refused | Start `./scripts/run_local_api.sh` or set `PRONUNCIATION_MODEL_URL` to a running compatible endpoint. |
+| `MODEL_INFERENCE_FAILED` or connection refused | Start `./dev.sh api` or set `PRONUNCIATION_MODEL_URL` to a running compatible endpoint. |
 | Model download fails | Check network access and configure `HF_API_TOKEN` if the model endpoint requires authentication. |
 | First transcription is slow | Wait for lazy model loading to complete. Later requests should be faster. |
 | M4A/AAC recording fails | Install ffmpeg or set `PRONUNCIATION_FFMPEG_BIN` to the ffmpeg executable. |

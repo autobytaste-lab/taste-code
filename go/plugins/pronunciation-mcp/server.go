@@ -10,7 +10,11 @@ import (
 type Runtime struct {
 	cfg    Config
 	svc    PronunciationService
-	client  PythonClient
+	client PythonClient
+
+	apiLimiter     *tokenBucket
+	audioLimiter   *tokenBucket
+	dailyCheck     *dailyCounter
 }
 
 // NewRuntimeFromEnv creates a Runtime from environment variables.
@@ -28,11 +32,26 @@ func NewRuntime(cfg Config, httpClient *http.Client) *Runtime {
 		httpClient = &http.Client{Timeout: cfg.HTTPTimeout}
 	}
 	cl := NewPronunciationClient(cfg.ModelURL, cfg.HFToken, httpClient)
-	return &Runtime{
+	r := &Runtime{
 		cfg:    cfg,
 		client: cl,
 		svc:    NewPronunciationService(cfg, cl),
 	}
+	// Initialize rate limiters from config
+	rps := cfg.HTTPRateLimitPerSecond
+	burst := cfg.HTTPRateLimitBurst
+	if rps <= 0 {
+		rps = DefaultRatePerSecond
+	}
+	if burst <= 0 {
+		burst = DefaultRateBurst
+	}
+	r.apiLimiter = newTokenBucket(rps, float64(burst))
+	audioRPS := DefaultAudioRatePerSecond
+	audioBurst := DefaultAudioRateBurst
+	r.audioLimiter = newTokenBucket(audioRPS, float64(audioBurst))
+	r.dailyCheck = &dailyCounter{maxDaily: 0} // 0 = unlimited
+	return r
 }
 
 // NewServer creates an MCP server from the Runtime.

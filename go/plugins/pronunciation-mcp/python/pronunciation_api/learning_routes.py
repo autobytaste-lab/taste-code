@@ -454,6 +454,42 @@ async def speaking_check(
             raise LearningAPIError("missing_audio", "audio is required", status_code=400)
         transcription = request.app.state.transcribe_bytes(audio_bytes, audio.content_type)
         recognized_text = str(transcription.get("text", "")).strip()
+
+        # Silence guardrail: if ASR detected silence/no-speech, return early with
+        # zero scores and no pronunciation.  Avoids hallucinated words from
+        # background noise being fed to the pronunciation assessment provider.
+        if transcription.get("silence_guardrail") or transcription.get("raw", {}).get("silence_guardrail"):
+            zero_scores = SpeakingScores(relevancy=0, grammar=0)
+            empty_response = SpeakingCheckResponse(
+                prompt=prompt_text,
+                recognized_text="",
+                scores=zero_scores,
+                feedback=Feedback(
+                    summary="No speech detected. Please move closer to the microphone, reduce background noise, and try again.",
+                    pronunciation="",
+                    next_practice="Record again with clearer audio, then press Test.",
+                    teacher_notes=TeacherNotes(
+                        correctness="No transcript was produced; the audio energy was below the silence threshold.",
+                        detail="The speech-to-text system detected silence or very faint background noise only.",
+                        guide="Ask the learner to speak clearly and complete the full sentence without pausing.",
+                        voice_improvement="Speak closer to the microphone. Reduce background noise and echo.",
+                    ),
+                ),
+                pronunciation_breakdown=PronunciationBreakdown(
+                    words=[], vowels=None, consonants=None,
+                    alignment_backend=None, scoring_backend=None,
+                ),
+                context=context,
+                recording=RecordingMetadata(replay_available=True, content_type=audio.content_type, audio_bytes=len(audio_bytes)),
+                metadata=CheckMetadata(
+                    model="silence-guardrail",
+                    provider="silence-guardrail",
+                    feedback_language="en", level=level,
+                    audio_bytes=len(audio_bytes), content_type=audio.content_type,
+                ),
+            )
+            return JSONResponse(empty_response.model_dump())
+
         provider = get_pronunciation_provider()
         provider_result = provider.assess(target_text=recognized_text or prompt_text, recognized_text=recognized_text, audio=audio_bytes, content_type=audio.content_type)
         metrics = provider_result.scores.model_dump()
@@ -473,7 +509,7 @@ async def speaking_check(
         response = SpeakingCheckResponse(
             prompt=prompt_text,
             recognized_text=recognized_text,
-            scores=SpeakingScores(**text_scores.model_dump(), **metrics),
+            scores=SpeakingScores(**text_scores.model_dump()),
             feedback=Feedback(**feedback_payload),
             pronunciation_breakdown=provider_result.breakdown,
             context=context,
@@ -511,6 +547,48 @@ async def pronunciation_check(
             raise LearningAPIError("missing_audio", "audio is required", status_code=400)
         transcription = request.app.state.transcribe_bytes(audio_bytes, audio.content_type)
         recognized_text = str(transcription.get("text", "")).strip()
+
+        # Silence guardrail: if ASR detected silence/no-speech, return early with
+        # zero scores and no pronunciation.  Avoids hallucinated words from
+        # background noise being fed to the pronunciation assessment provider.
+        if transcription.get("silence_guardrail") or transcription.get("raw", {}).get("silence_guardrail"):
+            zero_scores = PronunciationScores(
+                pronunciation=0, accuracy=0, word_accuracy=0,
+                fluency=0, completeness=0,
+                pronunciation_score=0, word_accuracy_score=0,
+                fluency_score=0, completeness_score=0,
+                transcript_score=0,
+            )
+            empty_response = PronunciationCheckResponse(
+                target_text=target,
+                recognized_text="",
+                scores=zero_scores,
+                words=[],
+                pronunciation_breakdown=PronunciationBreakdown(
+                    words=[], vowels=None, consonants=None,
+                    alignment_backend=None, scoring_backend=None,
+                ),
+                context=context,
+                feedback=Feedback(
+                    summary="No speech detected. Please move closer to the microphone, reduce background noise, and try again.",
+                    pronunciation="",
+                    next_practice="Record again with clearer audio, then press Test.",
+                    teacher_notes=TeacherNotes(
+                        correctness="No transcript was produced; the audio energy was below the silence threshold.",
+                        detail="The speech-to-text system detected silence or very faint background noise only.",
+                        guide="Ask the learner to speak clearly and complete the full sentence without pausing.",
+                        voice_improvement="Speak closer to the microphone. Reduce background noise and echo.",
+                    ),
+                ),
+                metadata=CheckMetadata(
+                    model="silence-guardrail",
+                    provider="silence-guardrail",
+                    feedback_language="en", level=level,
+                    audio_bytes=len(audio_bytes), content_type=audio.content_type,
+                ),
+            )
+            return JSONResponse(empty_response.model_dump())
+
         provider = get_pronunciation_provider()
         provider_result = provider.assess(target_text=target, recognized_text=recognized_text, audio=audio_bytes, content_type=audio.content_type)
         provider_result = _apply_exact_pronunciation_guardrail(provider_result, target_text=target, recognized_text=recognized_text)

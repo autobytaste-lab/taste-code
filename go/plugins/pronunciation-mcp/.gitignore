@@ -2,11 +2,12 @@
 /bin/pronunciation-mcp
 /models/
 /.cache/
+/.serve/
 /python/.venv/
 /python/**/__pycache__/
 /python/**/*.pyc
 
-# Local secrets; keep .env.example tracked
+# Local secrets
 .env
 .env.*
-!.env.example
+/config.json

@@ -16,17 +16,14 @@ import torch
 from fastapi import HTTPException
 from transformers import AutoModelForCTC, AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
 
-from pronunciation_api.env_config import (
+from pronunciation_api.json_config import (
     DEFAULT_ALIGNMENT_MODEL_ID,
     DEFAULT_FALLBACK_ASR_MODEL_DIR,
     DEFAULT_FALLBACK_ASR_MODEL_ID,
     DEFAULT_LLM_MODEL_ID,
-    DEFAULT_MAX_AUDIO_BYTES,
     DEFAULT_TTS_MODEL_ID,
     DEFAULT_TTS_VOCODER_MODEL_ID,
     DEFAULT_PRIMARY_ASR_MODEL_ID,
-    DEFAULT_STT_FALLBACK,
-    DEFAULT_STT_PROVIDER,
     DEFAULT_VLM_MODEL_ID,
     env_bool,
     env_int,
@@ -40,13 +37,14 @@ from pronunciation_api.pronunciation_provider import ctc_scorer_status
 DEFAULT_MODEL_ID = DEFAULT_FALLBACK_ASR_MODEL_ID
 DEFAULT_MODEL_DIR = DEFAULT_FALLBACK_ASR_MODEL_DIR
 DEFAULT_ASR_MODEL_ID_CFG = DEFAULT_PRIMARY_ASR_MODEL_ID
-MAX_AUDIO_BYTES = env_int("PRONUNCIATION_MAX_AUDIO_BYTES", DEFAULT_MAX_AUDIO_BYTES)
+MAX_AUDIO_BYTES = env_int("PRONUNCIATION_MAX_AUDIO_BYTES", 10 * 1024 * 1024)
 
 API_SOURCE_FILE = str(Path(__file__).resolve())
 API_SOURCE_MTIME = Path(__file__).stat().st_mtime
 
 _asr: Any | None = None
 _model_source: str = ""
+_device: str = "cpu"
 DIAGNOSTICS_ENABLED = env_bool("PRONUNCIATION_DIAGNOSTICS", False)
 READY_REQUIRES_MODEL = env_bool("PRONUNCIATION_READY_REQUIRES_MODEL", False)
 PRELOAD_MODEL = env_bool("PRONUNCIATION_PRELOAD_MODEL", False)
@@ -93,7 +91,7 @@ def asr_model_id() -> str:
 
 
 def asr_model_dir() -> Path:
-    default_dir = Path(__file__).resolve().parents[2] / "models" / "whisper-large-v3-turbo"
+    default_dir = Path(__file__).resolve().parents[2] / "models" / "whisper-large-v3"
     return env_path("PRONUNCIATION_ASR_MODEL_DIR", default_dir)
 
 
@@ -112,12 +110,20 @@ def resolve_model_source() -> str:
 
 
 def get_asr() -> Any:
-    global _asr, _model_source  # noqa: PLW0603
+    global _asr, _model_source, _device  # noqa: PLW0603
     if _asr is not None:
         return _asr
     provider = transcription_provider()
     source = resolve_asr_model_source() if provider in {"local_transformers_whisper", "transformers_whisper", "local_whisper", "whisper_local"} else resolve_model_source()
-    device = 0 if torch.cuda.is_available() else -1
+    if torch.cuda.is_available():
+        device = 0
+        _device = "cuda:0"
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        device = "mps"
+        _device = "mps"
+    else:
+        device = -1
+        _device = "cpu"
     token = hf_api_token()
     load_kwargs = {"token": token} if token else {}
     if provider in {"local_transformers_whisper", "transformers_whisper", "local_whisper", "whisper_local"}:
@@ -140,7 +146,7 @@ def get_asr() -> Any:
 
 
 def transcription_provider() -> str:
-    return env_str("LEARNING_STT_PROVIDER", DEFAULT_STT_PROVIDER).lower()
+    return env_str("LEARNING_STT_PROVIDER", "local_transformers_whisper").lower()
 
 
 # ---------------------------------------------------------------------------
@@ -245,6 +251,90 @@ def _normalize_audio_file(audio: bytes, content_type: str | None) -> tuple[str, 
     return str(output_path), "ffmpeg_wav_16khz_mono", temp_dir
 
 
+# ---------------------------------------------------------------------------
+# Silence / low-energy detection on normalized PCM WAV audio
+# ---------------------------------------------------------------------------
+
+SILENCE_RMS_THRESHOLD = env_int("PRONUNCIATION_SILENCE_RMS_THRESHOLD", 3000)
+
+
+def _is_silent_wav(wav_path: str, rms_threshold: int = SILENCE_RMS_THRESHOLD) -> bool:
+    """Return True when the WAV file contains little or no speech energy.
+
+    Parses the WAV header to locate 16-bit mono PCM samples (the format that
+    ``_normalize_audio_file`` always produces) and computes RMS energy.  When the
+    RMS value is below *rms_threshold* the audio is treated as silence or
+    near-silence (keyboard taps, very faint room tone, etc.) and the ASR result
+    should be discarded.
+    """
+    import struct
+
+    global _last_silence_rms
+
+    try:
+        with open(wav_path, "rb") as fh:
+            header = fh.read(44)
+        if len(header) < 44:
+            return False  # too small to be a valid WAV
+        if header[0:4] != b"RIFF" or header[8:12] != b"WAVE":
+            return False  # not a WAV file
+        # fmt sub-chunk: offset 20 = audio format, 22 = channels, 24 = sample rate
+        # 34 = bits per sample
+        audio_format = struct.unpack_from("<H", header, 20)[0]
+        channels = struct.unpack_from("<H", header, 22)[0]
+        bits_per_sample = struct.unpack_from("<H", header, 34)[0]
+        if audio_format != 1 or channels != 1 or bits_per_sample != 16:
+            return False  # not the 16-bit mono PCM we expect; skip analysis
+        data_chunk_offset = 44
+        # Scan for the "data" chunk in case there are extra sub-chunks
+        with open(wav_path, "rb") as fh:
+            chunk_id = fh.read(4)
+            while chunk_id and len(chunk_id) == 4:
+                chunk_size = struct.unpack("<I", fh.read(4))[0]
+                if chunk_id == b"data":
+                    data_chunk_offset = fh.tell()
+                    data_size = chunk_size
+                    break
+                fh.seek(chunk_size, os.SEEK_CUR)
+                chunk_id = fh.read(4)
+            else:
+                return False  # no data chunk found
+            # Read samples
+            sample_bytes = fh.read(data_size)
+    except (OSError, struct.error, EOFError):
+        return False
+
+    if not sample_bytes:
+        return False
+
+    num_samples = len(sample_bytes) // 2
+    if num_samples < 40:  # less than ~2.5 ms at 16 kHz — too short to judge
+        return False
+
+    # Compute RMS from 16-bit signed little-endian samples
+    samples = struct.unpack_from(f"<{num_samples}h", sample_bytes, 0)
+    sum_sq = sum(s * s for s in samples)
+    rms = int((sum_sq / num_samples) ** 0.5) if num_samples else 0
+    _last_silence_rms = rms  # exposed for diagnostics below
+
+    return rms < rms_threshold
+
+
+# Expose latest RMS value for /diagnostics endpoints
+_last_silence_rms: int = 0
+
+
+def last_silence_rms() -> int:
+    return _last_silence_rms
+
+
+def silence_config() -> dict[str, object]:
+    return {
+        "rms_threshold": SILENCE_RMS_THRESHOLD,
+        "last_rms": _last_silence_rms,
+    }
+
+
 def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str, Any]:
     """Transcribe audio bytes via the configured provider (Whisper, Wav2Vec2, etc.)."""
     if not audio:
@@ -253,41 +343,66 @@ def transcribe_bytes(audio: bytes, content_type: str | None = None) -> dict[str,
         raise HTTPException(status_code=413, detail=f"audio payload is {len(audio)} bytes; maximum is {MAX_AUDIO_BYTES}")
 
     audio_path, normalization, temp_dir = _normalize_audio_file(audio, content_type)
+    is_silent = False
+    # Run silence check early so we can skip the ASR model call entirely
+    # when the file is a clean 16-bit mono WAV (our normalised format).
+    if normalization in ("ffmpeg_wav_16khz_mono", "original"):
+        is_silent = _is_silent_wav(audio_path)
     provider = transcription_provider()
     try:
-        if provider in {"vllm_mlx_whisper", "vllm-mlx-whisper", "whisper", "learning_stt"}:
+        if is_silent:
+            text = ""
+            result: dict[str, Any] = {"text": "", "silence_guardrail": True}
+        elif provider in {"vllm_mlx_whisper", "vllm-mlx-whisper", "whisper", "learning_stt"}:
             try:
                 result = LearningSTTClient().transcribe_file(audio_path, content_type="audio/wav")
                 result["audio_normalization"] = normalization
                 result["transcription_provider"] = provider
                 return result
             except LearningAPIError:
-                if env_str("LEARNING_STT_FALLBACK", DEFAULT_STT_FALLBACK).lower() in {"", "none", "false", "0"}:
+                if env_str("LEARNING_STT_FALLBACK", "none").lower() in {"", "none", "false", "0"}:
                     raise
-        asr = get_asr()
-        result = asr(audio_path)
+                text = ""
+                result = {"text": "", "fallback_triggered": True}
+        else:
+            asr = get_asr()
+            result = asr(audio_path)
+
+            raw_text = ""
+            if isinstance(result, dict):
+                raw_text = str(result.get("text") or result.get("transcription") or "").strip()
+            elif isinstance(result, list) and result:
+                first = result[0]
+                if isinstance(first, dict):
+                    raw_text = str(first.get("text") or first.get("transcription") or "").strip()
+
+            # Second pass: if the ASR model was allowed to run, check the audio
+            # energy on the already-loaded WAV file (which is always the
+            # normalised format at this point).  ASR models sometimes hallucinate
+            # short words from silence or background noise; discard the result
+            # when the energy is below threshold.
+            if raw_text and not is_silent:
+                is_silent = _is_silent_wav(audio_path)
+            text = "" if is_silent else raw_text
+            if is_silent:
+                result = {"text": "", "silence_guardrail": True, "original_raw": result}
     finally:
         temp_dir.cleanup()
 
-    text = ""
-    if isinstance(result, dict):
-        text = str(result.get("text") or result.get("transcription") or "").strip()
-    elif isinstance(result, list) and result:
-        first = result[0]
-        if isinstance(first, dict):
-            text = str(first.get("text") or first.get("transcription") or "").strip()
-
     result_provider = provider
-    if provider in {"vllm_mlx_whisper", "vllm-mlx-whisper", "whisper", "learning_stt"} and env_str("LEARNING_STT_FALLBACK", DEFAULT_STT_FALLBACK).lower() not in {"", "none", "false", "0"}:
+    if provider in {"vllm_mlx_whisper", "vllm-mlx-whisper", "whisper", "learning_stt"} and env_str("LEARNING_STT_FALLBACK", "none").lower() not in {"", "none", "false", "0"}:
         result_provider = "wav2vec2"
 
     return {
         "text": text,
         "model": asr_model_id(),
         "model_source": _model_source or resolve_asr_model_source(),
+        "device": _device,
         "audio_normalization": normalization,
         "transcription_provider": result_provider,
         "raw": result,
+        "silence_rms": _last_silence_rms,
+        "silence_threshold": SILENCE_RMS_THRESHOLD,
     }
 
 
@@ -299,4 +414,5 @@ def warm_model() -> dict[str, Any]:
         "model_loaded": asr is not None,
         "transcription_provider": transcription_provider(),
         "model_source": _model_source or resolve_asr_model_source(),
+        "device": _device,
     }

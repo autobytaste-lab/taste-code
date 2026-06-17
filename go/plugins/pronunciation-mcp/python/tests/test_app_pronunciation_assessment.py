@@ -36,11 +36,10 @@ def test_sheet_test_data_endpoint_exposes_pronunciation_contract() -> None:
     speaking_cases = payload["speaking_audio_cases"]
     assert len(speaking_cases) == len(SPEAKING_AUDIO_CLONED_TEST_DATA)
     assert {case["source_sheet"] for case in speaking_cases} == {
-        "Speaking. Speechace",
         "Speaking. Language confidence",
     }
     assert all(case["input_audio_url"].startswith("https://cdn-stg1.xlms.vn/") for case in speaking_cases)
-    assert {case["content_type"] for case in speaking_cases} == {"audio/wav", "audio/webm"}
+    assert {case["content_type"] for case in speaking_cases} == {"audio/wav"}
 
 
 @pytest.mark.parametrize("case", PRONUNCIATION_API_TEST_DATA, ids=lambda case: case["id"])

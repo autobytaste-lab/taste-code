@@ -101,6 +101,11 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Accept shared secret header as an alternative to token-based auth.
+		if s.validSharedSecretHeader(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.validPairingToken(bearerToken(r)) && !s.validRuntimeAuthToken(r) && !s.validAdminCredentials(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token or signed-in session required"})
 			return
@@ -420,6 +425,16 @@ func secureCompare(a, b string) bool {
 		hash |= a[i] ^ b[i]
 	}
 	return hash == 0
+}
+
+// validSharedSecretHeader checks if the request contains a valid shared secret header.
+func (s *Server) validSharedSecretHeader(r *http.Request) bool {
+	secret := os.Getenv("TASTECODE_SHARED_SECRET")
+	if secret == "" {
+		return false
+	}
+	header := strings.TrimSpace(r.Header.Get("X-TasteCode-Secret"))
+	return header != "" && secureCompare(header, secret)
 }
 
 // adminPasswordFromEnv returns TASTECODE_ADMIN_PASSWORD from the process

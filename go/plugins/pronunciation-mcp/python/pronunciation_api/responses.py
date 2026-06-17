@@ -63,7 +63,7 @@ PRONUNCIATION_API_TEST_DATA: list[dict[str, Any]] = [
 ]
 
 # Cloned from the uploaded workbook (2026).xlsx) for this request only.
-# Source sheets: "Speaking. Speechace" and "Speaking. Language confidence".
+# Source sheet: "Speaking. Language confidence".
 # These rows intentionally keep the real speaking audio metadata, expected prompt
 # text, student transcript, provider score, and teacher comment so the local API
 # has deterministic fixtures that mirror production speaking submissions without
@@ -134,35 +134,6 @@ SPEAKING_AUDIO_CLONED_TEST_DATA: list[dict[str, Any]] = [
         "teacher_comment": "Good job!",
         "provider_overall_score": 0,
         "provider_word_breakdown": "Dd\n d 0\n i 0\n d 0\n i 0",
-        "expected_local_band": "try_again",
-        "expected_local_color": "red",
-        "expected_local_score_range": [0, 50],
-    },
-    {
-        "id": "speaking-speechace-unscripted-cookies-webm",
-        "source_sheet": "Speaking. Speechace",
-        "question_id": "",
-        "input_id": "",
-        "question_type": "Speaking",
-        "title": "Listen and say the answer",
-        "types_of_content": "Unscripted",
-        "api_type": "Task question",
-        "audio_content": "Do you like cookies?",
-        "input_text": "",
-        "expected_text": "raise your hand",
-        "transcript": "car car",
-        "context": "Question: List a rule in the classroom. The answer contains \"raise your hand\"",
-        "prompt_audio_url": "https://cdn-stg1.xlms.vn/public/LMS audio/audio/EOW 2/W12_L2_Ex2_Do you like cookies_.wav",
-        "input_audio_url": "https://cdn-stg1.xlms.vn/homework-audio/1762781502-recording.webm",
-        "content_type": "audio/webm",
-        "teacher_score": 10,
-        "teacher_comment": "Con nói rất tốt",
-        "provider_pronunciation_score": 97,
-        "provider_task_score": 1,
-        "provider_fluency": 86,
-        "provider_grammar": 44,
-        "provider_coherence": 44,
-        "provider_vocabulary": 44,
         "expected_local_band": "try_again",
         "expected_local_color": "red",
         "expected_local_score_range": [0, 50],

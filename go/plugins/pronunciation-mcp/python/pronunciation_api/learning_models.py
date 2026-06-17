@@ -148,36 +148,6 @@ class WritingScores(ScoreModel):
 class SpeakingScores(ScoreModel):
     relevancy: int = Field(ge=0, le=100)
     grammar: int = Field(ge=0, le=100)
-    pronunciation: int = Field(ge=0, le=100)
-    accuracy: int = Field(ge=0, le=100)
-    word_accuracy: int = Field(default=0, ge=0, le=100)
-    fluency: int = Field(ge=0, le=100)
-    completeness: int = Field(ge=0, le=100)
-    pronunciation_score: int | None = Field(default=None, ge=0, le=100)
-    word_accuracy_score: int | None = Field(default=None, ge=0, le=100)
-    fluency_score: int | None = Field(default=None, ge=0, le=100)
-    completeness_score: int | None = Field(default=None, ge=0, le=100)
-    transcript_score: int | None = Field(default=None, ge=0, le=100)
-    acoustic_score: int | None = Field(default=None, ge=0, le=100)
-    phoneme_accuracy: int | None = Field(default=None, ge=0, le=100)
-
-    def model_dump(self, **kwargs: Any) -> dict[str, Any]:
-        kwargs.setdefault("exclude_none", True)
-        return super().model_dump(**kwargs)
-
-    @model_validator(mode="after")
-    def _populate_required_score_aliases(self) -> "SpeakingScores":
-        if self.pronunciation_score is None:
-            self.pronunciation_score = self.pronunciation
-        if self.word_accuracy_score is None:
-            self.word_accuracy_score = self.word_accuracy
-        if self.fluency_score is None:
-            self.fluency_score = self.fluency
-        if self.completeness_score is None:
-            self.completeness_score = self.completeness
-        if self.transcript_score is None:
-            self.transcript_score = self.accuracy
-        return self
 
 
 class PronunciationScores(ScoreModel):
