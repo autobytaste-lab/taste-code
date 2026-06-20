@@ -71,8 +71,14 @@ func (s *Server) onboardingStatus() onboardingStatusResponse {
 
 func (s *Server) onboardingProviderStatus() onboardingProviderStatus {
 	active := s.currentProviderResult(s.providersResponse().Providers)
-	provider := firstNonEmpty(active.Provider, active.ID, s.cfg.Provider)
-	model := firstNonEmpty(active.Model, s.cfg.Model)
+	configuredProvider := strings.TrimSpace(s.cfg.Provider)
+	configuredModel := strings.TrimSpace(s.cfg.Model)
+	provider := configuredProvider
+	model := configuredModel
+	if configuredProvider != "" || configuredModel != "" {
+		provider = firstNonEmpty(configuredProvider, active.Provider, active.ID)
+		model = firstNonEmpty(configuredModel, active.Model)
+	}
 	status := "configured"
 	ready := strings.TrimSpace(provider) != "" && strings.TrimSpace(model) != ""
 	if !ready {

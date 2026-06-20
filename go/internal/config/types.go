@@ -14,7 +14,6 @@ import (
 
 // DefaultSettingsJSON is the baseline settings file created for a new user or project config.
 const DefaultSettingsJSON = `{
-  "defaultProvider": "anthropic",
   "model": "",
   "baseURL": "",
   "modelCapabilities": {},
@@ -767,29 +766,38 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	userSettingsPath := filepath.Join(defaultConfigHome(), "settings.json")
 	targetIsUserSettings := sameSettingsPath(settingsPath, userSettingsPath)
 
-	settings["defaultProvider"] = id
+	delete(settings, "defaultProvider")
+	delete(settings, "baseURL")
+	delete(settings, "openAIAPI")
+	delete(settings, "conversationDisplay")
+	delete(settings, "auth")
+	delete(settings, "oauthProvider")
+	delete(settings, "oauthTokenEnv")
+	delete(settings, "oauthTokenPath")
 	setOrDeleteStringSetting(settings, "model", selection.Model)
-	setOrDeleteStringSetting(settings, "baseURL", selection.BaseURL)
-	setOrDeleteStringSetting(settings, "openAIAPI", selection.OpenAIAPI)
-	setOrDeleteStringSetting(settings, "conversationDisplay", selection.ConversationDisplay)
-	setOrDeleteStringSetting(settings, "auth", selection.Auth)
-	setOrDeleteStringSetting(settings, "oauthProvider", selection.OAuthProvider)
-	setOrDeleteStringSetting(settings, "oauthTokenEnv", selection.OAuthTokenEnv)
-	setOrDeleteStringSetting(settings, "oauthTokenPath", selection.OAuthTokenPath)
 
+	providers, _ := settings["providers"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["providers"] = providers
+	}
 	if endpointForSettings != nil {
-		providers, _ := settings["providers"].(map[string]interface{})
-		if providers == nil {
-			providers = make(map[string]interface{})
-			settings["providers"] = providers
-		}
 		providerSettings := providerEndpointSettingsMap(*endpointForSettings)
 		if secretAPIKey != "" && targetIsUserSettings {
 			providerSettings["apiKey"] = secretAPIKey
 		}
+		providerSettings["priority"] = nextProviderPriority(providers, id, providerSettings)
 		providers[id] = providerSettings
-	} else if secretAPIKey != "" && targetIsUserSettings {
-		setProviderAPIKeyInSettings(settings, id, secretAPIKey)
+	} else {
+		providerSettings, _ := providers[id].(map[string]interface{})
+		if providerSettings == nil {
+			providerSettings = map[string]interface{}{}
+		}
+		if secretAPIKey != "" && targetIsUserSettings {
+			providerSettings["apiKey"] = secretAPIKey
+		}
+		providerSettings["priority"] = nextProviderPriority(providers, id, providerSettings)
+		providers[id] = providerSettings
 	}
 
 	if err := writeSettingsMap(settingsPath, settings); err != nil {
@@ -805,6 +813,45 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 		SettingsPath: settingsPath,
 		Changed:      string(before) != string(after),
 	}, nil
+}
+
+// nextProviderPriority returns a priority greater than every other provider so
+// provider settings remain the single source of truth for the default: the
+// highest-priority enabled provider is the first/default provider.
+func nextProviderPriority(providers map[string]interface{}, selectedID string, selected map[string]interface{}) int {
+	maxPriority := 0
+	for id, raw := range providers {
+		if strings.TrimSpace(id) == strings.TrimSpace(selectedID) {
+			continue
+		}
+		if priority := providerSettingsMapPriority(raw); priority > maxPriority {
+			maxPriority = priority
+		}
+	}
+	if current := providerSettingsMapPriority(selected); current > maxPriority {
+		return current
+	}
+	return maxPriority + 1
+}
+
+func providerSettingsMapPriority(raw interface{}) int {
+	provider, ok := raw.(map[string]interface{})
+	if !ok {
+		return 0
+	}
+	for _, key := range []string{"priority", "order"} {
+		switch value := provider[key].(type) {
+		case int:
+			return value
+		case float64:
+			return int(value)
+		case string:
+			if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+				return parsed
+			}
+		}
+	}
+	return 0
 }
 
 // setOrDeleteStringSetting implements the set or delete string setting operation.

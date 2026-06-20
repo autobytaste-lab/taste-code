@@ -303,7 +303,11 @@ func (s *runtimeGRPCServer) StopTurn(ctx context.Context, req *uiv1.StopTurnRequ
 	if chatID == "" {
 		chatID = "default"
 	}
-	return &uiv1.StopTurnResponse{Stopped: s.server.cancelTurn(chatID)}, nil
+	workspaceRoot := strings.TrimSpace(req.GetWorkspaceRoot())
+	if workspaceRoot == "" {
+		workspaceRoot = strings.TrimSpace(s.server.cfg.CWD)
+	}
+	return &uiv1.StopTurnResponse{Stopped: s.server.cancelTurn(chatID, workspaceRoot)}, nil
 }
 
 func (s *Server) grpcChatHistoryWorkspaceRoot(root string) (string, bool) {

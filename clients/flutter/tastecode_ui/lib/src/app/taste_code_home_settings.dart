@@ -596,8 +596,6 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     final preferred = preferredEnabledProviderChoice(
       providers,
       _session,
-      defaultProvider:
-          _settings?.workspace.settings.activeRuntime.defaultProvider ?? '',
     );
     if (preferred == null) {
       if ((_session?.provider.trim().isEmpty ?? true) &&

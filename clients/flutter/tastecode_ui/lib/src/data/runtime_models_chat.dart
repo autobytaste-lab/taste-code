@@ -2040,9 +2040,8 @@ List<RuntimeProviderChoice> enabledProviderChoices(
 
 RuntimeProviderChoice? preferredEnabledProviderChoice(
   List<RuntimeProviderChoice> choices,
-  RuntimeSession? session, {
-  String defaultProvider = '',
-}) {
+  RuntimeSession? session,
+) {
   final enabled = enabledProviderChoices(choices);
   if (enabled.isEmpty) {
     return null;
@@ -2052,7 +2051,6 @@ RuntimeProviderChoice? preferredEnabledProviderChoice(
     return active;
   }
   final fallbackKeys = [
-    defaultProvider,
     session?.provider ?? '',
   ]
       .map((value) => value.trim().toLowerCase())

@@ -1137,7 +1137,7 @@ func TestAPIOptionsPreflightAllowsFlutterWebClient(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204: %s", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:3000" {
 		t.Fatalf("allow origin = %q", got)
 	}
 	if !strings.Contains(rec.Header().Get("Access-Control-Allow-Methods"), "POST") {
@@ -1500,8 +1500,15 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	if err := json.NewDecoder(getRec.Body).Decode(&listed); err != nil {
 		t.Fatalf("decode providers: %v", err)
 	}
-	if len(listed.Providers) != 2 || listed.Active.ID != "local" {
+	if len(listed.Providers) < 2 || listed.Active.ID != "local" {
 		t.Fatalf("unexpected providers response: %+v", listed)
+	}
+	listedIDs := map[string]bool{}
+	for _, provider := range listed.Providers {
+		listedIDs[provider.ID] = true
+	}
+	if !listedIDs["local"] || !listedIDs["codex"] {
+		t.Fatalf("expected explicit providers to be present: %+v", listed)
 	}
 
 	modelReq := httptest.NewRequest(http.MethodGet, "/api/providers/models", nil)
@@ -7099,6 +7106,70 @@ func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
 	}
 }
 
+func TestTurnEndpointRunsSameChatDifferentWorkspaceStreamsConcurrently(t *testing.T) {
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	handler := NewHandler(Config{
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+			if chatID == "shared-chat" && workspaceRoot == "/tmp/project-a" {
+				close(firstEntered)
+				select {
+				case <-releaseFirst:
+				case <-ctx.Done():
+					return tui.BubbleREPLSubmitResult{}, ctx.Err()
+				}
+			}
+			emit(tui.BubbleREPLStreamEvent{Text: workspaceRoot + ":" + input})
+			return tui.BubbleREPLSubmitResult{}, nil
+		},
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	firstDone := make(chan error, 1)
+	go func() {
+		res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"shared-chat","workspaceRoot":"/tmp/project-a","input":"first"}`))
+		if err != nil {
+			firstDone <- err
+			return
+		}
+		defer res.Body.Close()
+		_, err = io.ReadAll(res.Body)
+		firstDone <- err
+	}()
+
+	select {
+	case <-firstEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first workspace turn")
+	}
+
+	res, err := http.Post(server.URL+"/api/turn", "application/json", strings.NewReader(`{"chatId":"shared-chat","workspaceRoot":"/tmp/project-b","input":"second"}`))
+	if err != nil {
+		t.Fatalf("post second workspace turn: %v", err)
+	}
+	defer res.Body.Close()
+	var events []streamEvent
+	if err := scanNDJSON(res.Body, func(event streamEvent) error {
+		events = append(events, event)
+		return nil
+	}); err != nil {
+		t.Fatalf("scan second workspace stream: %v", err)
+	}
+	if hasEvent(events, "queued") || !hasEvent(events, "text") || !hasEvent(events, "done") {
+		t.Fatalf("same chat in different workspace should run independently without queued event: %#v", events)
+	}
+	close(releaseFirst)
+	select {
+	case err := <-firstDone:
+		if err != nil {
+			t.Fatalf("first workspace turn failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for first workspace stream completion")
+	}
+}
+
 // TestAskPromptRoundTrip verifies the behavior covered by ask prompt round trip.
 func TestAskPromptRoundTrip(t *testing.T) {
 	answerSeen := make(chan string, 1)
@@ -8402,8 +8473,8 @@ func TestVoiceTranscribePreflightAllowsMobileMultipartHeaders(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d body=%s, want 204", rec.Code, rec.Body.String())
 	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
-		t.Fatalf("Access-Control-Allow-Origin = %q, want *", got)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://code.autobytaste.uk" {
+		t.Fatalf("Access-Control-Allow-Origin = %q", got)
 	}
 	if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "authorization, content-type, x-requested-with" {
 		t.Fatalf("Access-Control-Allow-Headers = %q", got)

@@ -227,15 +227,18 @@ class ActiveRuntimeSettings {
   }
 
   Map<String, dynamic> toJson() => {
-        'defaultProvider': defaultProvider,
-        'model': model,
-        'baseURL': baseURL,
-        'openAIAPI': openAIAPI,
-        'conversationDisplay': conversationDisplay,
-        'auth': auth,
-        'oauthProvider': oauthProvider,
-        'oauthTokenEnv': oauthTokenEnv,
-        'oauthTokenPath': oauthTokenPath,
+        if (model.trim().isNotEmpty) 'model': model.trim(),
+        if (baseURL.trim().isNotEmpty) 'baseURL': baseURL.trim(),
+        if (openAIAPI.trim().isNotEmpty) 'openAIAPI': openAIAPI.trim(),
+        if (conversationDisplay.trim().isNotEmpty)
+          'conversationDisplay': conversationDisplay.trim(),
+        if (auth.trim().isNotEmpty) 'auth': auth.trim(),
+        if (oauthProvider.trim().isNotEmpty)
+          'oauthProvider': oauthProvider.trim(),
+        if (oauthTokenEnv.trim().isNotEmpty)
+          'oauthTokenEnv': oauthTokenEnv.trim(),
+        if (oauthTokenPath.trim().isNotEmpty)
+          'oauthTokenPath': oauthTokenPath.trim(),
         if (warnings.isNotEmpty) 'warnings': warnings,
       };
 }

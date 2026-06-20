@@ -270,6 +270,12 @@ func firstNonEmptyString(values ...string) string {
 func mergeDefaultMapEntries(defaults, configured map[string]any) map[string]any {
 	merged := cloneMap(defaults)
 	for key, value := range configured {
+		if defaultEntry, ok := merged[key].(map[string]any); ok {
+			if configuredEntry, ok := value.(map[string]any); ok {
+				merged[key] = mergeDefaultMapEntries(defaultEntry, configuredEntry)
+				continue
+			}
+		}
 		merged[key] = value
 	}
 	return merged

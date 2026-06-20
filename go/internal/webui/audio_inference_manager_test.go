@@ -104,7 +104,7 @@ func TestAudioInferenceStartReusesHealthyExternal(t *testing.T) {
 
 func TestAudioInferenceStartTimeoutIncludesLogs(t *testing.T) {
 	cmd := []string{os.Args[0], "-test.run=TestAudioInferenceHelperProcess", "--", "helper-sleep"}
-	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: "http://127.0.0.1:1", CWD: "/Users/dev/autobytaste/taste-code/go", Command: cmd})
+	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: "http://127.0.0.1:1", CWD: t.TempDir(), Command: cmd})
 	m.startTimeout = 150 * time.Millisecond
 	status := m.Start(context.Background())
 	if status.State != "unhealthy" && status.State != "exited" {
@@ -118,7 +118,7 @@ func TestAudioInferenceStartTimeoutIncludesLogs(t *testing.T) {
 
 func TestAudioInferenceStopOwnedProcess(t *testing.T) {
 	cmd := []string{os.Args[0], "-test.run=TestAudioInferenceHelperProcess", "--", "helper-sleep"}
-	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: "http://127.0.0.1:1", CWD: "/Users/dev/autobytaste/taste-code/go", Command: cmd})
+	m := NewAudioInferenceManager(audioInferenceConfig{Enabled: true, AutoStart: true, BaseURL: "http://127.0.0.1:1", CWD: t.TempDir(), Command: cmd})
 	m.startTimeout = 100 * time.Millisecond
 	_ = m.Start(context.Background())
 	status := m.Stop(context.Background())

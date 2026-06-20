@@ -438,7 +438,7 @@ func TestValidateWorkspaceSettingsPatchRejectsInvalidValues(t *testing.T) {
 
 func TestLoadWorkspaceSettingsViewMergesDefaultVLLMProvider(t *testing.T) {
 	workspace := t.TempDir()
-	settingsDir := filepath.Join(workspace, "/Users/ceo/workspace/taste-code/.tastecode")
+	settingsDir := filepath.Join(workspace, ".tastecode")
 	if err := os.MkdirAll(settingsDir, 0755); err != nil {
 		t.Fatal(err)
 	}

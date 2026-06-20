@@ -173,7 +173,7 @@ func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *
 
 // Server.chatTurnHub implements the chat turn hub operation for the Server receiver.
 func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot string, start time.Time) (*turnEventHub, bool) {
-	key := turnContextKey(chatID)
+	key := turnContextKey(chatID, workspaceRoot)
 	s.turnCancelMu.Lock()
 	if current, ok := s.activeTurns[key]; ok && current.Hub != nil {
 		if !current.Hub.Closed() || req.Resume {
@@ -208,7 +208,7 @@ func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot strin
 func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc, turnID uint64, chatID string, workspaceRoot string, req turnRequest, hub *turnEventHub, start time.Time) {
 	defer cancel(nil)
 	defer hub.Close()
-	defer s.finishChatTurn(chatID, turnID)
+	defer s.finishChatTurn(chatID, workspaceRoot, turnID)
 	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 
 	hub.Publish(streamEvent{Type: "start"})
@@ -1181,7 +1181,8 @@ func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
 	if chatID == "" {
 		chatID = "default"
 	}
-	if s.cancelTurn(chatID) {
+	workspaceRoot := firstNonEmpty(strings.TrimSpace(req.WorkspaceRoot), s.requestWorkspaceRoot(r))
+	if s.cancelTurn(chatID, workspaceRoot) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
 		return
 	}
@@ -1190,7 +1191,7 @@ func (s *Server) handleTurnStop(w http.ResponseWriter, r *http.Request) {
 
 // Server.beginTurnContext implements the begin turn context operation for the Server receiver.
 func (s *Server) beginTurnContext(parent context.Context, chatID string) (context.Context, func()) {
-	key := turnContextKey(chatID)
+	key := turnContextKey(chatID, "")
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -1214,8 +1215,8 @@ func (s *Server) beginTurnContext(parent context.Context, chatID string) (contex
 }
 
 // Server.finishChatTurn implements the finish chat turn operation for the Server receiver.
-func (s *Server) finishChatTurn(chatID string, turnID uint64) {
-	key := turnContextKey(chatID)
+func (s *Server) finishChatTurn(chatID string, workspaceRoot string, turnID uint64) {
+	key := turnContextKey(chatID, workspaceRoot)
 	s.turnCancelMu.Lock()
 	if current, ok := s.activeTurns[key]; ok && current.ID == turnID {
 		current.Cancel = nil
@@ -1237,8 +1238,8 @@ func (s *Server) finishChatTurn(chatID string, turnID uint64) {
 }
 
 // Server.cancelTurn implements the cancel turn operation for the Server receiver.
-func (s *Server) cancelTurn(chatID string) bool {
-	key := turnContextKey(chatID)
+func (s *Server) cancelTurn(chatID string, workspaceRoot string) bool {
+	key := turnContextKey(chatID, workspaceRoot)
 	s.turnCancelMu.Lock()
 	turn, ok := s.activeTurns[key]
 	if ok && turn.Cancel != nil {
@@ -1246,7 +1247,7 @@ func (s *Server) cancelTurn(chatID string) bool {
 	}
 	s.turnCancelMu.Unlock()
 	if !ok || turn.Cancel == nil {
-		logger.Default().Info("webui.chat_turn_stop_missed", "chat_id", chatID)
+		logger.Default().Info("webui.chat_turn_stop_missed", "chat_id", chatID, "cwd", workspaceRoot)
 		return false
 	}
 	logger.Default().Info("webui.chat_turn_stop_requested",
@@ -1260,12 +1261,16 @@ func (s *Server) cancelTurn(chatID string) bool {
 }
 
 // turnContextKey implements the turn context key operation.
-func turnContextKey(chatID string) string {
-	key := strings.TrimSpace(chatID)
-	if key == "" {
-		return "default"
+func turnContextKey(chatID string, workspaceRoot string) string {
+	chatKey := strings.TrimSpace(chatID)
+	if chatKey == "" {
+		chatKey = "default"
 	}
-	return key
+	rootKey := strings.TrimSpace(workspaceRoot)
+	if rootKey == "" {
+		return chatKey
+	}
+	return rootKey + "\x00" + chatKey
 }
 
 func turnContextCause(ctx context.Context) string {

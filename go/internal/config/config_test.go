@@ -573,18 +573,16 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	for key, want := range map[string]string{
-		"defaultProvider":     "codex",
-		"model":               "gpt-5.5",
-		"baseURL":             "https://api.openai.com/v1",
-		"openAIAPI":           "responses",
-		"conversationDisplay": "codex",
-		"auth":                "oauth",
-		"oauthProvider":       "codex",
-		"oauthTokenPath":      "/tmp/auth.json",
-		"permissionMode":      "danger-full-access",
+		"model":          "gpt-5.5",
+		"permissionMode": "danger-full-access",
 	} {
 		if got, _ := settings[key].(string); got != want {
 			t.Fatalf("%s = %q, want %q in %+v", key, got, want, settings)
+		}
+	}
+	for _, key := range []string{"defaultProvider", "baseURL", "openAIAPI", "conversationDisplay", "auth", "oauthProvider", "oauthTokenPath"} {
+		if _, ok := settings[key]; ok {
+			t.Fatalf("%s should be provider-scoped, not top-level, in %+v", key, settings)
 		}
 	}
 	providers := settings["providers"].(map[string]interface{})

@@ -2589,7 +2589,8 @@ Selected browser element context:
       'build a login flow',
     );
     expect(
-      chatHistoryDisplayTitle('Start live AutoByTaste mode: optimize scrolling'),
+      chatHistoryDisplayTitle(
+          'Start live AutoByTaste mode: optimize scrolling'),
       'optimize scrolling',
     );
 
@@ -2919,13 +2920,15 @@ Selected browser element context:
   test('chat conversation hides AutoByTaste launch prefixes', () {
     final brainstorming = QueuedChatInput(
       id: 1,
-      input: '/AutoByTaste run brainstorming --requirement "build a login flow"',
+      input:
+          '/AutoByTaste run brainstorming --requirement "build a login flow"',
       displayText: 'Start brainstorming: build a login flow',
       attachments: const [],
     );
     final liveMode = QueuedChatInput(
       id: 2,
-      input: '/AutoByTaste run brainstorming --requirement "optimize scrolling"',
+      input:
+          '/AutoByTaste run brainstorming --requirement "optimize scrolling"',
       displayText: 'Start live AutoByTaste mode: optimize scrolling',
       attachments: const [],
     );
@@ -4997,7 +5000,8 @@ Selected browser element context:
 
     expect(state.projectId, 'proj 1');
     expect(client.method, 'POST');
-    expect(client.path, '/api/gateway/projects/proj%201/AutoByTaste/milestones');
+    expect(
+        client.path, '/api/gateway/projects/proj%201/AutoByTaste/milestones');
     expect(client.body['milestone'], 'spec_written');
     expect(client.body['note'], 'done');
     expect(client.body['spec_path'], 'docs/spec.md');
@@ -9238,8 +9242,7 @@ diff --git a/README.md b/README.md
     expect(
       preferredEnabledProviderChoice(
         [disabled, legacy],
-        session,
-        defaultProvider: 'legacy',
+        session.copyWith(provider: 'legacy'),
       )?.id,
       'legacy',
     );

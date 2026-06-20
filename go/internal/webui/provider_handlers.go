@@ -769,7 +769,14 @@ func (s *Server) providerChoicesWithWorkspaceSettings(choices []ProviderChoice) 
 		}
 		ids = append(ids, trimmed)
 	}
-	sort.Strings(ids)
+	sort.SliceStable(ids, func(i, j int) bool {
+		leftPriority := providerSettingsPriority(providers[ids[i]])
+		rightPriority := providerSettingsPriority(providers[ids[j]])
+		if leftPriority != rightPriority {
+			return leftPriority > rightPriority
+		}
+		return ids[i] < ids[j]
+	})
 	for _, id := range ids {
 		if choice, ok := providerChoiceFromWorkspaceSettings(id, providers[id], ProviderChoice{}); ok {
 			out = append(out, choice)
@@ -829,6 +836,27 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 		choice.Detail = "configured provider profile"
 	}
 	return choice, true
+}
+
+func providerSettingsPriority(raw any) int {
+	provider, ok := raw.(map[string]any)
+	if !ok {
+		return 0
+	}
+	for _, key := range []string{"priority", "order"} {
+		switch value := provider[key].(type) {
+		case int:
+			return value
+		case float64:
+			return int(value)
+		case string:
+			var parsed int
+			if _, err := fmt.Sscanf(strings.TrimSpace(value), "%d", &parsed); err == nil {
+				return parsed
+			}
+		}
+	}
+	return 0
 }
 
 func providerSettingsString(values map[string]any, keys ...string) string {
