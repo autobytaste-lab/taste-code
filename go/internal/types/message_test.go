@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestMessageRole_MarshalUnmarshal verifies the behavior covered by message role marshal unmarshal.
 func TestMessageRole_MarshalUnmarshal(t *testing.T) {
 	roles := []MessageRole{
 		MessageRoleSystem, MessageRoleUser,
@@ -25,6 +26,7 @@ func TestMessageRole_MarshalUnmarshal(t *testing.T) {
 	}
 }
 
+// TestMessageRole_InvalidUnmarshal verifies the behavior covered by message role invalid unmarshal.
 func TestMessageRole_InvalidUnmarshal(t *testing.T) {
 	var r MessageRole
 	err := json.Unmarshal([]byte(`"invalid_role"`), &r)
@@ -33,6 +35,7 @@ func TestMessageRole_InvalidUnmarshal(t *testing.T) {
 	}
 }
 
+// TestNewTextBlock verifies the behavior covered by new text block.
 func TestNewTextBlock(t *testing.T) {
 	b := NewTextBlock("hello")
 	if b.Type != "text" || b.Text != "hello" {
@@ -40,6 +43,7 @@ func TestNewTextBlock(t *testing.T) {
 	}
 }
 
+// TestNewToolUseBlock verifies the behavior covered by new tool use block.
 func TestNewToolUseBlock(t *testing.T) {
 	b := NewToolUseBlock("t-1", "bash", "ls -la")
 	if b.Type != "tool_use" || b.ToolName != "bash" || b.ToolInput != "ls -la" {
@@ -47,6 +51,7 @@ func TestNewToolUseBlock(t *testing.T) {
 	}
 }
 
+// TestNewToolResultBlock verifies the behavior covered by new tool result block.
 func TestNewToolResultBlock(t *testing.T) {
 	b := NewToolResultBlock("t-1", "bash", "output", false)
 	if b.Type != "tool_result" || b.Output != "output" || b.IsError {
@@ -59,6 +64,7 @@ func TestNewToolResultBlock(t *testing.T) {
 	}
 }
 
+// TestNewUserText verifies the behavior covered by new user text.
 func TestNewUserText(t *testing.T) {
 	msg := NewUserText("hello world")
 	if msg.Role != MessageRoleUser || len(msg.Blocks) != 1 {
@@ -69,6 +75,27 @@ func TestNewUserText(t *testing.T) {
 	}
 }
 
+// TestNewUserTextParsesAttachments verifies the behavior covered by new user text parses attachments.
+func TestNewUserTextParsesAttachments(t *testing.T) {
+	msg := NewUserText("describe this\n\nAttached image: /tmp/screen.png\nAttached file: notes.pdf")
+	if msg.Role != MessageRoleUser || len(msg.Blocks) != 3 {
+		t.Fatalf("unexpected message: %+v", msg)
+	}
+	if msg.Blocks[0].Type != "text" || msg.Blocks[0].Text != "describe this" {
+		t.Fatalf("text block = %+v", msg.Blocks[0])
+	}
+	if msg.Blocks[1].Type != "image" || msg.Blocks[1].Path != "/tmp/screen.png" || msg.Blocks[1].FileName != "screen.png" {
+		t.Fatalf("image block = %+v", msg.Blocks[1])
+	}
+	if msg.Blocks[2].Type != "file" || msg.Blocks[2].Path != "notes.pdf" || msg.Blocks[2].FileName != "notes.pdf" {
+		t.Fatalf("file block = %+v", msg.Blocks[2])
+	}
+	if !msg.HasAttachment() {
+		t.Fatal("expected attachment")
+	}
+}
+
+// TestNewAssistant verifies the behavior covered by new assistant.
 func TestNewAssistant(t *testing.T) {
 	blocks := []ContentBlock{{Type: "text", Text: "hi"}}
 	msg := NewAssistant(blocks)
@@ -77,6 +104,7 @@ func TestNewAssistant(t *testing.T) {
 	}
 }
 
+// TestNewAssistantWithUsage verifies the behavior covered by new assistant with usage.
 func TestNewAssistantWithUsage(t *testing.T) {
 	usage := &TokenUsage{InputTokens: 10, OutputTokens: 5}
 	msg := NewAssistantWithUsage(nil, usage)
@@ -85,6 +113,7 @@ func TestNewAssistantWithUsage(t *testing.T) {
 	}
 }
 
+// TestNewToolResult verifies the behavior covered by new tool result.
 func TestNewToolResult(t *testing.T) {
 	msg := NewToolResult("t-1", "bash", "output", false)
 	if !msg.IsTool() || len(msg.Blocks) != 1 {
@@ -92,6 +121,7 @@ func TestNewToolResult(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_HasText verifies the behavior covered by conversation message has text.
 func TestConversationMessage_HasText(t *testing.T) {
 	msg := NewUserText("hello")
 	if !msg.HasText() {
@@ -104,6 +134,8 @@ func TestConversationMessage_HasText(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_TextContent verifies the behavior covered by conversation message
+// text content.
 func TestConversationMessage_TextContent(t *testing.T) {
 	msg := ConversationMessage{
 		Role: MessageRoleAssistant,
@@ -118,6 +150,7 @@ func TestConversationMessage_TextContent(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_ToolUses verifies the behavior covered by conversation message tool uses.
 func TestConversationMessage_ToolUses(t *testing.T) {
 	msg := ConversationMessage{
 		Blocks: []ContentBlock{
@@ -135,6 +168,8 @@ func TestConversationMessage_ToolUses(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_ToolResults verifies the behavior covered by conversation message
+// tool results.
 func TestConversationMessage_ToolResults(t *testing.T) {
 	msg := ConversationMessage{
 		Blocks: []ContentBlock{
@@ -152,6 +187,8 @@ func TestConversationMessage_ToolResults(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_RoleChecks verifies the behavior covered by conversation message
+// role checks.
 func TestConversationMessage_RoleChecks(t *testing.T) {
 	userMsg := NewUserText("hi")
 	if !userMsg.IsUser() || userMsg.IsAssistant() || userMsg.IsTool() {
@@ -169,6 +206,8 @@ func TestConversationMessage_RoleChecks(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_JSONRoundTrip verifies the behavior covered by conversation message
+// json round trip.
 func TestConversationMessage_JSONRoundTrip(t *testing.T) {
 	msg := NewUserText("hello world")
 	data, err := json.Marshal(msg)
@@ -185,6 +224,8 @@ func TestConversationMessage_JSONRoundTrip(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_JSONRoundTrip_WithUsage verifies the behavior covered by
+// conversation message json round trip with usage.
 func TestConversationMessage_JSONRoundTrip_WithUsage(t *testing.T) {
 	usage := &TokenUsage{InputTokens: 100, OutputTokens: 50, TotalTokens: 150}
 	msg := NewAssistantWithUsage([]ContentBlock{{Type: "text", Text: "response"}}, usage)
@@ -202,6 +243,8 @@ func TestConversationMessage_JSONRoundTrip_WithUsage(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_EmptyBlocks verifies the behavior covered by conversation message
+// empty blocks.
 func TestConversationMessage_EmptyBlocks(t *testing.T) {
 	msg := ConversationMessage{Role: MessageRoleUser, Blocks: []ContentBlock{}}
 	if msg.HasText() || len(msg.TextContent()) > 0 || len(msg.ToolUses()) != 0 || len(msg.ToolResults()) != 0 {
@@ -209,6 +252,8 @@ func TestConversationMessage_EmptyBlocks(t *testing.T) {
 	}
 }
 
+// TestConversationMessage_MixedBlocks verifies the behavior covered by conversation message
+// mixed blocks.
 func TestConversationMessage_MixedBlocks(t *testing.T) {
 	msg := ConversationMessage{
 		Role: MessageRoleAssistant,
@@ -227,5 +272,23 @@ func TestConversationMessage_MixedBlocks(t *testing.T) {
 	}
 	if len(msg.ToolUses()) != 1 || msg.ToolUses()[0].ToolName != "bash" {
 		t.Error("should have 1 tool use")
+	}
+}
+
+// TestNewToolResultWithImagesAddsImageBlocks verifies the behavior covered by new tool result
+// with images adds image blocks.
+func TestNewToolResultWithImagesAddsImageBlocks(t *testing.T) {
+	msg := NewToolResultWithImages("toolu_1", "macos_vm_service_screenshot", `{"success":true}`, false, []string{"/tmp/shot.png", " "})
+	if msg.Role != MessageRoleTool {
+		t.Fatalf("role = %q, want tool", msg.Role)
+	}
+	if len(msg.Blocks) != 2 {
+		t.Fatalf("blocks = %d, want 2", len(msg.Blocks))
+	}
+	if msg.Blocks[0].Type != "tool_result" {
+		t.Fatalf("first block type = %q, want tool_result", msg.Blocks[0].Type)
+	}
+	if msg.Blocks[1].Type != "image" || msg.Blocks[1].Path != "/tmp/shot.png" {
+		t.Fatalf("image block = %#v, want /tmp/shot.png image", msg.Blocks[1])
 	}
 }

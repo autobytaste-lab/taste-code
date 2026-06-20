@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestState_String verifies the behavior covered by state string.
 func TestState_String(t *testing.T) {
 	tests := []struct {
 		state State
@@ -27,6 +28,7 @@ func TestState_String(t *testing.T) {
 	}
 }
 
+// TestServerConfig_Struct verifies the behavior covered by server config struct.
 func TestServerConfig_Struct(t *testing.T) {
 	cfg := ServerConfig{
 		Name:    "test-server",
@@ -40,6 +42,7 @@ func TestServerConfig_Struct(t *testing.T) {
 	}
 }
 
+// TestMessage_Struct verifies the behavior covered by message struct.
 func TestMessage_Struct(t *testing.T) {
 	id := 1
 	msg := Message{
@@ -54,6 +57,7 @@ func TestMessage_Struct(t *testing.T) {
 	}
 }
 
+// TestMessage_WithError verifies the behavior covered by message with error.
 func TestMessage_WithError(t *testing.T) {
 	id := 2
 	msg := Message{
@@ -70,6 +74,7 @@ func TestMessage_WithError(t *testing.T) {
 	}
 }
 
+// TestClient_New verifies the behavior covered by client new.
 func TestClient_New(t *testing.T) {
 	cfg := ServerConfig{Name: "test", Command: "/bin/test"}
 	client := NewClient(cfg)
@@ -85,6 +90,7 @@ func TestClient_New(t *testing.T) {
 	}
 }
 
+// TestClient_Name verifies the behavior covered by client name.
 func TestClient_Name(t *testing.T) {
 	cfg := ServerConfig{Name: "my-server"}
 	client := NewClient(cfg)
@@ -94,6 +100,7 @@ func TestClient_Name(t *testing.T) {
 	}
 }
 
+// TestClient_State verifies the behavior covered by client state.
 func TestClient_State(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -103,6 +110,7 @@ func TestClient_State(t *testing.T) {
 	}
 }
 
+// TestClient_IsRunning verifies the behavior covered by client is running.
 func TestClient_IsRunning(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -112,6 +120,7 @@ func TestClient_IsRunning(t *testing.T) {
 	}
 }
 
+// TestNextID verifies the behavior covered by next id.
 func TestNextID(t *testing.T) {
 	id1 := nextID()
 	id2 := nextID()
@@ -120,6 +129,7 @@ func TestNextID(t *testing.T) {
 	}
 }
 
+// TestIntPtr verifies the behavior covered by int ptr.
 func TestIntPtr(t *testing.T) {
 	v := 42
 	p := intPtr(v)
@@ -128,6 +138,7 @@ func TestIntPtr(t *testing.T) {
 	}
 }
 
+// TestToolDefinition_Struct verifies the behavior covered by tool definition struct.
 func TestToolDefinition_Struct(t *testing.T) {
 	tool := ToolDefinition{
 		Name:        "search",
@@ -140,6 +151,7 @@ func TestToolDefinition_Struct(t *testing.T) {
 	}
 }
 
+// TestResourceDefinition_Struct verifies the behavior covered by resource definition struct.
 func TestResourceDefinition_Struct(t *testing.T) {
 	res := ResourceDefinition{
 		URI:         "file:///test.txt",
@@ -153,6 +165,7 @@ func TestResourceDefinition_Struct(t *testing.T) {
 	}
 }
 
+// TestCallToolResult_Struct verifies the behavior covered by call tool result struct.
 func TestCallToolResult_Struct(t *testing.T) {
 	errMsg := "something went wrong"
 	result := CallToolResult{
@@ -165,6 +178,7 @@ func TestCallToolResult_Struct(t *testing.T) {
 	}
 }
 
+// TestListToolsResponse_Struct verifies the behavior covered by list tools response struct.
 func TestListToolsResponse_Struct(t *testing.T) {
 	resp := ListToolsResponse{
 		Tools: []ToolDefinition{{Name: "tool1"}, {Name: "tool2"}},
@@ -175,6 +189,7 @@ func TestListToolsResponse_Struct(t *testing.T) {
 	}
 }
 
+// TestListResourcesResponse_Struct verifies the behavior covered by list resources response struct.
 func TestListResourcesResponse_Struct(t *testing.T) {
 	resp := ListResourcesResponse{
 		Resources: []ResourceDefinition{{URI: "file:///a.txt"}, {URI: "file:///b.txt"}},
@@ -185,11 +200,12 @@ func TestListResourcesResponse_Struct(t *testing.T) {
 	}
 }
 
+// TestInitializeResult_Struct verifies the behavior covered by initialize result struct.
 func TestInitializeResult_Struct(t *testing.T) {
 	result := InitializeResult{
 		ProtocolVersion: "2024-11-05",
 		Capabilities:    map[string]interface{}{"tools": true},
-		ServerInfo: ServerInfo{Name: "test-server", Version: "1.0"},
+		ServerInfo:      ServerInfo{Name: "test-server", Version: "1.0"},
 	}
 
 	if result.ProtocolVersion != "2024-11-05" || result.ServerInfo.Name != "test-server" {
@@ -197,6 +213,7 @@ func TestInitializeResult_Struct(t *testing.T) {
 	}
 }
 
+// TestServerInfo_Struct verifies the behavior covered by server info struct.
 func TestServerInfo_Struct(t *testing.T) {
 	info := ServerInfo{Name: "my-server", Version: "2.0"}
 	if info.Name != "my-server" || info.Version != "2.0" {
@@ -204,6 +221,7 @@ func TestServerInfo_Struct(t *testing.T) {
 	}
 }
 
+// TestClientProtocol_New verifies the behavior covered by client protocol new.
 func TestClientProtocol_New(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -217,6 +235,7 @@ func TestClientProtocol_New(t *testing.T) {
 	}
 }
 
+// TestClientProtocol_Lifecycle verifies the behavior covered by client protocol lifecycle.
 func TestClientProtocol_Lifecycle(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -231,6 +250,7 @@ func TestClientProtocol_Lifecycle(t *testing.T) {
 	}
 }
 
+// TestClientProtocol_ToolsResources verifies the behavior covered by client protocol tools resources.
 func TestClientProtocol_ToolsResources(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -241,6 +261,7 @@ func TestClientProtocol_ToolsResources(t *testing.T) {
 	}
 }
 
+// TestMessage_JSONRoundTrip verifies the behavior covered by message json round trip.
 func TestMessage_JSONRoundTrip(t *testing.T) {
 	id := 1
 	msg := Message{
@@ -266,6 +287,32 @@ func TestMessage_JSONRoundTrip(t *testing.T) {
 	}
 }
 
+// TestMcpToolCallParamsMarshalPreservesEmptyArguments verifies the behavior covered by mcp
+// tool call params marshal preserves empty arguments.
+func TestMcpToolCallParamsMarshalPreservesEmptyArguments(t *testing.T) {
+	data, err := json.Marshal(McpToolCallParams{
+		Name:      "echo",
+		Arguments: map[string]interface{}{},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	var decoded map[string]interface{}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	args, ok := decoded["arguments"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected arguments object in %s", string(data))
+	}
+	if len(args) != 0 {
+		t.Fatalf("expected empty arguments object, got %#v", args)
+	}
+}
+
+// TestMessage_JSONRoundTrip_WithError verifies the behavior covered by message json round trip
+// with error.
 func TestMessage_JSONRoundTrip_WithError(t *testing.T) {
 	id := 2
 	msg := Message{
@@ -291,6 +338,8 @@ func TestMessage_JSONRoundTrip_WithError(t *testing.T) {
 	}
 }
 
+// TestMessage_JSONRoundTrip_WithParams verifies the behavior covered by message json round
+// trip with params.
 func TestMessage_JSONRoundTrip_WithParams(t *testing.T) {
 	id := 3
 	msg := Message{
@@ -314,6 +363,8 @@ func TestMessage_JSONRoundTrip_WithParams(t *testing.T) {
 	}
 }
 
+// TestClientProtocol_Call_NotRunning verifies the behavior covered by client protocol call not
+// running.
 func TestClientProtocol_Call_NotRunning(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -326,6 +377,8 @@ func TestClientProtocol_Call_NotRunning(t *testing.T) {
 	}
 }
 
+// TestClientProtocol_CallTool_NotRunning verifies the behavior covered by client protocol call
+// tool not running.
 func TestClientProtocol_CallTool_NotRunning(t *testing.T) {
 	cfg := ServerConfig{Name: "test"}
 	client := NewClient(cfg)
@@ -338,6 +391,7 @@ func TestClientProtocol_CallTool_NotRunning(t *testing.T) {
 	}
 }
 
+// TestRespWithCallback verifies the behavior covered by resp with callback.
 func TestRespWithCallback(t *testing.T) {
 	ch := make(chan Message, 1)
 	msg := respWithCallback(42, ch)

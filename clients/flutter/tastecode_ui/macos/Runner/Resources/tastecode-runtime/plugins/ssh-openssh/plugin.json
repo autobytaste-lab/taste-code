@@ -1,0 +1,272 @@
+{
+  "manifestVersion": 2,
+  "name": "ssh-openssh",
+  "displayName": "SSH OpenSSH",
+  "version": "0.2.0",
+  "description": "Native OpenSSH plugin for SSH status, host/config management, remote command execution, cluster operations, file transfer, managed tunnels, key deployment, and health checks.",
+  "homepage": "https://github.com/badseal/ssh-skill",
+  "repository": "https://github.com/badseal/ssh-skill",
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
+  "defaultEnabled": false,
+  "tools": [
+    {
+      "name": "ssh_openssh",
+      "description": "Use native OpenSSH to inspect SSH readiness, manage ~/.ssh/config hosts, execute commands, run cluster operations, transfer files, manage tunnels, deploy keys, and run health checks. Uses SSH keys/agent by default; `batch_mode=false` permits interactive password/keyboard-interactive prompts when the host runtime has stdin/stderr attached.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "list_hosts",
+              "config_list",
+              "config_get",
+              "config_find",
+              "config_create",
+              "config_update",
+              "config_delete",
+              "execute",
+              "cluster_execute",
+              "upload",
+              "download",
+              "sftp_upload",
+              "sftp_download",
+              "server_transfer",
+              "tunnel_command",
+              "tunnel_start",
+              "tunnel_list",
+              "tunnel_status",
+              "tunnel_stop",
+              "tunnel_stop_all",
+              "deploy_public_key",
+              "health_check"
+            ]
+          },
+          "host": {
+            "type": "string",
+            "description": "OpenSSH Host alias or user@host target."
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Host aliases or user@host targets for action=cluster_execute."
+          },
+          "alias": {
+            "type": "string",
+            "description": "OpenSSH Host alias for config_* actions."
+          },
+          "query": {
+            "type": "string",
+            "description": "Search query for action=config_find."
+          },
+          "command": {
+            "type": "string",
+            "description": "Remote command for action=execute."
+          },
+          "local_path": {
+            "type": "string",
+            "description": "Local path for upload/download."
+          },
+          "remote_path": {
+            "type": "string",
+            "description": "Remote path for upload/download."
+          },
+          "source_host": {
+            "type": "string",
+            "description": "Source host for server_transfer."
+          },
+          "source_path": {
+            "type": "string",
+            "description": "Source path for server_transfer."
+          },
+          "dest_host": {
+            "type": "string",
+            "description": "Destination host for server_transfer."
+          },
+          "dest_path": {
+            "type": "string",
+            "description": "Destination path for server_transfer."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "hybrid"
+            ],
+            "description": "Server transfer mode. direct runs from source host; hybrid tries the native transfer command with a simple fallback."
+          },
+          "use_rsync": {
+            "type": "boolean",
+            "description": "Use rsync -az for server_transfer when available."
+          },
+          "recursive": {
+            "type": "boolean"
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7200
+          },
+          "batch_mode": {
+            "type": "boolean",
+            "description": "When true, pass BatchMode=yes so SSH never blocks for passwords. Defaults to true. When false for execute, omit BatchMode and attach stdin/stderr so OpenSSH can ask for password or keyboard-interactive authentication."
+          },
+          "max_workers": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64,
+            "description": "Maximum concurrent workers for cluster_execute."
+          },
+          "extra_ssh_args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra ssh options such as -J bastion or -i key. Arguments are passed directly without shell expansion; control characters are rejected."
+          },
+          "extra_scp_args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra scp options such as -P 2222 or -i key. Arguments are passed directly without shell expansion; control characters are rejected."
+          },
+          "extra_sftp_args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra sftp options. Arguments are passed directly without shell expansion; control characters are rejected."
+          },
+          "local_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "remote_host": {
+            "type": "string",
+            "description": "Remote host for tunnel_command. Defaults to 127.0.0.1."
+          },
+          "remote_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "tunnel_id": {
+            "type": "string",
+            "description": "Managed tunnel identifier for tunnel_status/tunnel_stop."
+          },
+          "config_path": {
+            "type": "string",
+            "description": "OpenSSH config path. Defaults to TASTECODE_SSH_CONFIG or ~/.ssh/config."
+          },
+          "host_name": {
+            "type": "string",
+            "description": "HostName value for config_create/config_update."
+          },
+          "user": {
+            "type": "string",
+            "description": "User value for config_create/config_update."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Port value for config_create/config_update."
+          },
+          "identity_file": {
+            "type": "string",
+            "description": "IdentityFile value for config_create/config_update."
+          },
+          "jump_host": {
+            "type": "string",
+            "description": "ProxyJump value for config_create/config_update."
+          },
+          "description": {
+            "type": "string",
+            "description": "TasteCode metadata comment for config_create/config_update."
+          },
+          "environment": {
+            "type": "string",
+            "description": "TasteCode environment metadata for config_create/config_update."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "TasteCode tags metadata for config_create/config_update."
+          },
+          "location": {
+            "type": "string",
+            "description": "TasteCode location metadata for config_create/config_update."
+          },
+          "control_master": {
+            "type": "string",
+            "description": "ControlMaster option for config_create/config_update, e.g. auto for OpenSSH connection reuse."
+          },
+          "control_path": {
+            "type": "string",
+            "description": "ControlPath option for config_create/config_update."
+          },
+          "control_persist": {
+            "type": "string",
+            "description": "ControlPersist option for config_create/config_update, e.g. 10m or yes."
+          },
+          "public_key": {
+            "type": "string",
+            "description": "Public key text for deploy_public_key."
+          },
+          "public_key_file": {
+            "type": "string",
+            "description": "Local public key file for deploy_public_key."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Allow config_create to replace an existing alias."
+          }
+        }
+      },
+      "command": "./bin/ssh-openssh-tool",
+      "requiredPermission": "danger-full-access"
+    }
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "ssh-openssh",
+        "title": "SSH",
+        "icon": "terminal",
+        "description": "Check OpenSSH readiness and run key-based remote operations.",
+        "renderer": "workflowPanel",
+        "tool": "ssh_openssh",
+        "inputLabel": "SSH task",
+        "inputHint": "Example: status or run build on windows-builder",
+        "actions": [
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status",
+            "primary": true
+          },
+          {
+            "id": "hosts",
+            "label": "Hosts",
+            "action": "list_hosts"
+          }
+        ]
+      }
+    ]
+  }
+}

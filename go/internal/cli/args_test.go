@@ -28,6 +28,7 @@ func TestParseArgs_HelpFlag(t *testing.T) {
 	}
 }
 
+// TestParseArgs_VersionFlag verifies the behavior covered by parse args version flag.
 func TestParseArgs_VersionFlag(t *testing.T) {
 	for _, args := range [][]string{
 		{"--version"},
@@ -44,6 +45,8 @@ func TestParseArgs_VersionFlag(t *testing.T) {
 	}
 }
 
+// TestParseArgs_HelpWithOutputFormat verifies the behavior covered by parse args help with
+// output format.
 func TestParseArgs_HelpWithOutputFormat(t *testing.T) {
 	action, err := ParseArgs([]string{"--help", "--output-format", "json"})
 	if err != nil {
@@ -58,6 +61,8 @@ func TestParseArgs_HelpWithOutputFormat(t *testing.T) {
 	}
 }
 
+// TestParseArgs_VersionWithOutputFormat verifies the behavior covered by parse args version
+// with output format.
 func TestParseArgs_VersionWithOutputFormat(t *testing.T) {
 	action, err := ParseArgs([]string{"--version", "--output-format", "json"})
 	if err != nil {
@@ -72,6 +77,7 @@ func TestParseArgs_VersionWithOutputFormat(t *testing.T) {
 	}
 }
 
+// TestRenderHelp verifies the behavior covered by render help.
 func TestRenderHelp(t *testing.T) {
 	help := RenderHelp()
 	if help == "" {
@@ -107,6 +113,9 @@ func TestRenderHelp(t *testing.T) {
 		"/expand",
 		"/history",
 		"/doctor",
+		"/doctor [session-id]",
+		"/doctor --fix [session-id|all]",
+		"stored tool-error sessions",
 		"Session shortcuts:",
 		"Examples:",
 	}
@@ -117,6 +126,7 @@ func TestRenderHelp(t *testing.T) {
 	}
 }
 
+// TestRenderHelpTopic verifies the behavior covered by render help topic.
 func TestRenderHelpTopic(t *testing.T) {
 	topics := []string{"status", "sandbox", "doctor", "acp", "acpx", "auth", "skills"}
 	for _, topic := range topics {
@@ -136,12 +146,254 @@ func TestRenderHelpTopic(t *testing.T) {
 	}
 }
 
+// TestRenderHelpTopic_ContainsUsage verifies the behavior covered by render help topic contains usage.
 func TestRenderHelpTopic_ContainsUsage(t *testing.T) {
 	for _, topic := range []string{"status", "sandbox", "doctor", "acp", "acpx", "auth", "skills"} {
 		help := RenderHelpTopic(topic)
 		if !strings.Contains(help, "Usage") {
 			t.Errorf("help topic %q should contain 'Usage'", topic)
 		}
+	}
+}
+
+// ─── Diagnostics ──────────────────────────────────────────────────────────────
+
+func TestParseArgsDoctor(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "" {
+		t.Fatalf("SessionID = %q, want empty", d.SessionID)
+	}
+	if d.OutputFormat != OutputText {
+		t.Fatalf("OutputFormat = %v, want text", d.OutputFormat)
+	}
+}
+
+// TestParseArgsDoctorSessionPositional verifies the behavior covered by parse args doctor
+// session positional.
+func TestParseArgsDoctorSessionPositional(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "session-123"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" {
+		t.Fatalf("SessionID = %q", d.SessionID)
+	}
+}
+
+// TestParseArgsDoctorSessionFlag verifies the behavior covered by parse args doctor session flag.
+func TestParseArgsDoctorSessionFlag(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--session", "session-123"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" {
+		t.Fatalf("SessionID = %q", d.SessionID)
+	}
+}
+
+// TestParseArgsDoctorSessionEqualsFlag verifies the behavior covered by parse args doctor
+// session equals flag.
+func TestParseArgsDoctorSessionEqualsFlag(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--session=session-123", "--json"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" {
+		t.Fatalf("SessionID = %q", d.SessionID)
+	}
+	if d.OutputFormat != OutputJSON {
+		t.Fatalf("OutputFormat = %v, want json", d.OutputFormat)
+	}
+}
+
+// TestParseArgsDoctorAgentAllow verifies the behavior covered by parse args doctor agent allow.
+func TestParseArgsDoctorAgentAllow(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "session-123", "--agent", "allow"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" || d.AgentMode != "allow" {
+		t.Fatalf("Doctor = %#v", d)
+	}
+}
+
+// TestParseArgsDoctorAgentAutoEquals verifies the behavior covered by parse args doctor agent
+// auto equals.
+func TestParseArgsDoctorAgentAutoEquals(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--agent=auto"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.AgentMode != "auto" {
+		t.Fatalf("AgentMode = %q, want auto", d.AgentMode)
+	}
+}
+
+// TestParseArgsDoctorBareAutoIsAgentMode verifies the behavior covered by parse args doctor
+// bare auto is agent mode.
+func TestParseArgsDoctorBareAutoIsAgentMode(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "auto"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "" || d.AgentMode != "auto" {
+		t.Fatalf("Doctor = %#v, want no session and AgentMode auto", d)
+	}
+}
+
+// TestParseArgsDoctorCurrentIsNotSessionID verifies the behavior covered by parse args doctor
+// current is not session id.
+func TestParseArgsDoctorCurrentIsNotSessionID(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "current"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "" {
+		t.Fatalf("SessionID = %q, want empty", d.SessionID)
+	}
+}
+
+// TestParseArgsDoctorFixAutoEquals verifies the behavior covered by parse args doctor fix auto equals.
+func TestParseArgsDoctorFixAutoEquals(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "--fix=auto"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.FixMode != "auto" {
+		t.Fatalf("FixMode = %q, want auto", d.FixMode)
+	}
+}
+
+// TestParseArgsDoctorFixAllow verifies the behavior covered by parse args doctor fix allow.
+func TestParseArgsDoctorFixAllow(t *testing.T) {
+	action, err := ParseArgs([]string{"doctor", "session-123", "--fix", "allow"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	d, ok := action.(*Doctor)
+	if !ok {
+		t.Fatalf("action = %T, want *Doctor", action)
+	}
+	if d.SessionID != "session-123" || d.FixMode != "allow" {
+		t.Fatalf("Doctor = %#v", d)
+	}
+}
+
+// TestParseArgsDoctorReportAll verifies the behavior covered by parse args doctor report all.
+func TestParseArgsDoctorReportAll(t *testing.T) {
+	for _, args := range [][]string{
+		{"doctor", "--report"},
+		{"doctor", "--report=all"},
+		{"doctor", "--report", "all"},
+		{"doctor", "report"},
+	} {
+		action, err := ParseArgs(args)
+		if err != nil {
+			t.Fatalf("ParseArgs(%v): %v", args, err)
+		}
+		d, ok := action.(*Doctor)
+		if !ok {
+			t.Fatalf("action = %T, want *Doctor", action)
+		}
+		if d.ReportMode != "all" || d.SessionID != "" || d.AgentMode != "" || d.FixMode != "" {
+			t.Fatalf("Doctor = %#v, want report all only", d)
+		}
+	}
+}
+
+// TestParseArgsDoctorReportRejectsSession verifies the behavior covered by parse args doctor
+// report rejects session.
+func TestParseArgsDoctorReportRejectsSession(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "session-123", "--report"})
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("expected report/session conflict error, got %v", err)
+	}
+}
+
+// TestParseArgsDoctorInvalidFixMode verifies the behavior covered by parse args doctor invalid
+// fix mode.
+func TestParseArgsDoctorInvalidFixMode(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "--fix", "deny"})
+	if err == nil || !strings.Contains(err.Error(), "expected allow or auto") {
+		t.Fatalf("expected invalid --fix value error, got %v", err)
+	}
+}
+
+// TestParseArgsDoctorInvalidAgentMode verifies the behavior covered by parse args doctor
+// invalid agent mode.
+func TestParseArgsDoctorInvalidAgentMode(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "--agent", "deny"})
+	if err == nil || !strings.Contains(err.Error(), "expected allow or auto") {
+		t.Fatalf("expected invalid --agent value error, got %v", err)
+	}
+}
+
+// TestParseArgsDoctorMissingSessionFlagValue verifies the behavior covered by parse args
+// doctor missing session flag value.
+func TestParseArgsDoctorMissingSessionFlagValue(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "--session"})
+	if err == nil || !strings.Contains(err.Error(), "missing value for --session") {
+		t.Fatalf("expected missing --session value error, got %v", err)
+	}
+}
+
+// TestParseArgsDoctorTooManySessionIDs verifies the behavior covered by parse args doctor too
+// many session i ds.
+func TestParseArgsDoctorTooManySessionIDs(t *testing.T) {
+	_, err := ParseArgs([]string{"doctor", "session-1", "session-2"})
+	if err == nil || !strings.Contains(err.Error(), "at most one session id") {
+		t.Fatalf("expected too many session ids error, got %v", err)
+	}
+}
+
+// TestParseArgsDiagnosticsCommandRemoved verifies the behavior covered by parse args
+// diagnostics command removed.
+func TestParseArgsDiagnosticsCommandRemoved(t *testing.T) {
+	action, err := ParseArgs([]string{"diagnostics"})
+	if err != nil {
+		t.Fatalf("ParseArgs diagnostics shorthand should fall through to prompt, got error: %v", err)
+	}
+	if _, ok := action.(*Prompt); !ok {
+		t.Fatalf("diagnostics command should be removed and parsed as prompt, got %T", action)
 	}
 }
 
@@ -161,6 +413,7 @@ func TestParseArgs_Model(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ModelEquals verifies the behavior covered by parse args model equals.
 func TestParseArgs_ModelEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--model=claude-sonnet-4-6", "hello"})
 	if err != nil {
@@ -175,6 +428,7 @@ func TestParseArgs_ModelEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ModelAlias_Opus verifies the behavior covered by parse args model alias opus.
 func TestParseArgs_ModelAlias_Opus(t *testing.T) {
 	action, err := ParseArgs([]string{"--model", "opus", "hello"})
 	if err != nil {
@@ -189,6 +443,7 @@ func TestParseArgs_ModelAlias_Opus(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ModelAlias_Sonnet verifies the behavior covered by parse args model alias sonnet.
 func TestParseArgs_ModelAlias_Sonnet(t *testing.T) {
 	action, err := ParseArgs([]string{"--model", "sonnet", "hello"})
 	if err != nil {
@@ -203,6 +458,7 @@ func TestParseArgs_ModelAlias_Sonnet(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ModelAlias_Haiku verifies the behavior covered by parse args model alias haiku.
 func TestParseArgs_ModelAlias_Haiku(t *testing.T) {
 	action, err := ParseArgs([]string{"--model", "haiku", "hello"})
 	if err != nil {
@@ -217,6 +473,8 @@ func TestParseArgs_ModelAlias_Haiku(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ModelAliasCaseInsensitive verifies the behavior covered by parse args model
+// alias case insensitive.
 func TestParseArgs_ModelAliasCaseInsensitive(t *testing.T) {
 	for _, alias := range []string{"OPUS", "Opus", "SONNET", "Haiku"} {
 		action, err := ParseArgs([]string{"--model", alias, "hello"})
@@ -233,6 +491,7 @@ func TestParseArgs_ModelAliasCaseInsensitive(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ModelMissingValue verifies the behavior covered by parse args model missing value.
 func TestParseArgs_ModelMissingValue(t *testing.T) {
 	_, err := ParseArgs([]string{"--model"})
 	if err == nil {
@@ -256,6 +515,7 @@ func TestParseArgs_OutputFormatJSON(t *testing.T) {
 	}
 }
 
+// TestParseArgs_OutputFormatText verifies the behavior covered by parse args output format text.
 func TestParseArgs_OutputFormatText(t *testing.T) {
 	action, err := ParseArgs([]string{"--output-format", "text", "hello"})
 	if err != nil {
@@ -270,6 +530,7 @@ func TestParseArgs_OutputFormatText(t *testing.T) {
 	}
 }
 
+// TestParseArgs_OutputFormatEquals verifies the behavior covered by parse args output format equals.
 func TestParseArgs_OutputFormatEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--output-format=json", "hello"})
 	if err != nil {
@@ -284,6 +545,7 @@ func TestParseArgs_OutputFormatEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_OutputFormatInvalid verifies the behavior covered by parse args output format invalid.
 func TestParseArgs_OutputFormatInvalid(t *testing.T) {
 	_, err := ParseArgs([]string{"--output-format", "xml"})
 	if err == nil {
@@ -291,6 +553,7 @@ func TestParseArgs_OutputFormatInvalid(t *testing.T) {
 	}
 }
 
+// TestParseOutputFormat verifies the behavior covered by parse output format.
 func TestParseOutputFormat(t *testing.T) {
 	tests := []struct {
 		input string
@@ -319,6 +582,7 @@ func TestParseOutputFormat(t *testing.T) {
 	}
 }
 
+// TestOutputFormatString verifies the behavior covered by output format string.
 func TestOutputFormatString(t *testing.T) {
 	tests := []struct {
 		f    OutputFormat
@@ -351,6 +615,8 @@ func TestParseArgs_PermissionMode(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PermissionModeEquals verifies the behavior covered by parse args permission
+// mode equals.
 func TestParseArgs_PermissionModeEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--permission-mode=workspace-write", "hello"})
 	if err != nil {
@@ -365,6 +631,8 @@ func TestParseArgs_PermissionModeEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DangerouslySkipPermissions verifies the behavior covered by parse args
+// dangerously skip permissions.
 func TestParseArgs_DangerouslySkipPermissions(t *testing.T) {
 	action, err := ParseArgs([]string{"--dangerously-skip-permissions", "hello"})
 	if err != nil {
@@ -379,6 +647,8 @@ func TestParseArgs_DangerouslySkipPermissions(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PermissionModeInvalid verifies the behavior covered by parse args permission
+// mode invalid.
 func TestParseArgs_PermissionModeInvalid(t *testing.T) {
 	_, err := ParseArgs([]string{"--permission-mode", "invalid"})
 	if err == nil {
@@ -386,6 +656,8 @@ func TestParseArgs_PermissionModeInvalid(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PermissionModeMissingValue verifies the behavior covered by parse args
+// permission mode missing value.
 func TestParseArgs_PermissionModeMissingValue(t *testing.T) {
 	_, err := ParseArgs([]string{"--permission-mode"})
 	if err == nil {
@@ -409,6 +681,8 @@ func TestParseArgs_PromptSubcommand(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PromptSubcommandWithModel verifies the behavior covered by parse args prompt
+// subcommand with model.
 func TestParseArgs_PromptSubcommandWithModel(t *testing.T) {
 	action, err := ParseArgs([]string{"--model", "sonnet", "prompt", "explain this"})
 	if err != nil {
@@ -426,6 +700,8 @@ func TestParseArgs_PromptSubcommandWithModel(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PromptSubcommandMissing verifies the behavior covered by parse args prompt
+// subcommand missing.
 func TestParseArgs_PromptSubcommandMissing(t *testing.T) {
 	_, err := ParseArgs([]string{"prompt"})
 	if err == nil {
@@ -433,6 +709,8 @@ func TestParseArgs_PromptSubcommandMissing(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PromptSubcommandWithFlags verifies the behavior covered by parse args prompt
+// subcommand with flags.
 func TestParseArgs_PromptSubcommandWithFlags(t *testing.T) {
 	action, err := ParseArgs([]string{
 		"prompt", "test prompt",
@@ -474,6 +752,8 @@ func TestParseArgs_BarePrompt(t *testing.T) {
 	}
 }
 
+// TestParseArgs_BarePromptWithModel verifies the behavior covered by parse args bare prompt
+// with model.
 func TestParseArgs_BarePromptWithModel(t *testing.T) {
 	action, err := ParseArgs([]string{"--model", "haiku", "hello world"})
 	if err != nil {
@@ -507,6 +787,7 @@ func TestParseArgs_ReplDefault(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ReplWithTheme verifies the behavior covered by parse args repl with theme.
 func TestParseArgs_ReplWithTheme(t *testing.T) {
 	action, err := ParseArgs([]string{"--theme", "dark"})
 	if err != nil {
@@ -521,6 +802,8 @@ func TestParseArgs_ReplWithTheme(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ReplWithReasoningEffort verifies the behavior covered by parse args repl with
+// reasoning effort.
 func TestParseArgs_ReplWithReasoningEffort(t *testing.T) {
 	action, err := ParseArgs([]string{"--reasoning-effort", "high"})
 	if err != nil {
@@ -535,6 +818,8 @@ func TestParseArgs_ReplWithReasoningEffort(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ReplWithAllowedTools verifies the behavior covered by parse args repl with
+// allowed tools.
 func TestParseArgs_ReplWithAllowedTools(t *testing.T) {
 	action, err := ParseArgs([]string{"--allowedTools", "bash,glob", "--allowed-tools", "read_file"})
 	if err != nil {
@@ -549,6 +834,7 @@ func TestParseArgs_ReplWithAllowedTools(t *testing.T) {
 	}
 }
 
+// TestParseArgs_WebDefault verifies the behavior covered by parse args web default.
 func TestParseArgs_WebDefault(t *testing.T) {
 	action, err := ParseArgs([]string{"web"})
 	if err != nil {
@@ -558,14 +844,21 @@ func TestParseArgs_WebDefault(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *Web, got %T", action)
 	}
-	if w.Host != "127.0.0.1" || w.Port != 8765 {
-		t.Fatalf("host/port = %s/%d, want 127.0.0.1/8765", w.Host, w.Port)
+	if w.Host != "0.0.0.0" || w.Port != 8765 {
+		t.Fatalf("host/port = %s/%d, want 0.0.0.0/8765", w.Host, w.Port)
+	}
+	if !w.AutoTunnel || w.CloudflareTunnel || w.NoTunnel {
+		t.Fatalf("tunnel defaults = auto:%t cloudflare:%t no:%t, want auto only", w.AutoTunnel, w.CloudflareTunnel, w.NoTunnel)
+	}
+	if w.PublicURL != "" {
+		t.Fatalf("public url = %q, want empty default from runtime", w.PublicURL)
 	}
 	if w.PermissionMode != config.PermissionDangerFullAccess {
 		t.Fatalf("permission mode = %v", w.PermissionMode)
 	}
 }
 
+// TestParseArgs_WebWithOptions verifies the behavior covered by parse args web with options.
 func TestParseArgs_WebWithOptions(t *testing.T) {
 	action, err := ParseArgs([]string{
 		"--model", "sonnet",
@@ -593,6 +886,8 @@ func TestParseArgs_WebWithOptions(t *testing.T) {
 	}
 }
 
+// TestParseArgs_WebRejectsInvalidPort verifies the behavior covered by parse args web rejects
+// invalid port.
 func TestParseArgs_WebRejectsInvalidPort(t *testing.T) {
 	_, err := ParseArgs([]string{"web", "--port", "70000"})
 	if err == nil {
@@ -600,6 +895,8 @@ func TestParseArgs_WebRejectsInvalidPort(t *testing.T) {
 	}
 }
 
+// TestParseArgs_GatewayAndDesktopAliasesMapToWeb verifies the behavior covered by parse args
+// gateway and desktop aliases map to web.
 func TestParseArgs_GatewayAndDesktopAliasesMapToWeb(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -610,13 +907,18 @@ func TestParseArgs_GatewayAndDesktopAliasesMapToWeb(t *testing.T) {
 			name: "gateway opens with public url",
 			args: []string{"gateway", "--open", "--public-url", "https://tastecode.example.com"},
 			want: func(w *Web) bool {
-				return w.Open && w.PublicURL == "https://tastecode.example.com" && !w.CloudflareTunnel
+				return w.Open && w.PublicURL == "https://tastecode.example.com" && w.AutoTunnel && !w.CloudflareTunnel
 			},
 		},
 		{
 			name: "desktop starts cloudflare tunnel",
 			args: []string{"desktop", "--cloudflare-tunnel", "--host", "0.0.0.0"},
-			want: func(w *Web) bool { return w.CloudflareTunnel && w.Host == "0.0.0.0" },
+			want: func(w *Web) bool { return w.CloudflareTunnel && !w.AutoTunnel && !w.NoTunnel && w.Host == "0.0.0.0" },
+		},
+		{
+			name: "web disables tunnel",
+			args: []string{"web", "--no-tunnel"},
+			want: func(w *Web) bool { return w.NoTunnel && !w.AutoTunnel && !w.CloudflareTunnel },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -635,6 +937,8 @@ func TestParseArgs_GatewayAndDesktopAliasesMapToWeb(t *testing.T) {
 	}
 }
 
+// TestParseArgs_GatewayAndDesktopHelpUseWebTopic verifies the behavior covered by parse args
+// gateway and desktop help use web topic.
 func TestParseArgs_GatewayAndDesktopHelpUseWebTopic(t *testing.T) {
 	for _, alias := range []string{"gateway", "desktop"} {
 		t.Run(alias, func(t *testing.T) {
@@ -666,6 +970,7 @@ func TestParseArgs_Status(t *testing.T) {
 	}
 }
 
+// TestParseArgs_StatusWithModel verifies the behavior covered by parse args status with model.
 func TestParseArgs_StatusWithModel(t *testing.T) {
 	action, err := ParseArgs([]string{"status", "--model", "opus"})
 	if err != nil {
@@ -680,6 +985,7 @@ func TestParseArgs_StatusWithModel(t *testing.T) {
 	}
 }
 
+// TestParseArgs_Sandbox verifies the behavior covered by parse args sandbox.
 func TestParseArgs_Sandbox(t *testing.T) {
 	action, err := ParseArgs([]string{"sandbox"})
 	if err != nil {
@@ -690,6 +996,7 @@ func TestParseArgs_Sandbox(t *testing.T) {
 	}
 }
 
+// TestParseArgs_Doctor verifies the behavior covered by parse args doctor.
 func TestParseArgs_Doctor(t *testing.T) {
 	action, err := ParseArgs([]string{"doctor"})
 	if err != nil {
@@ -700,6 +1007,7 @@ func TestParseArgs_Doctor(t *testing.T) {
 	}
 }
 
+// TestParseArgs_Auth verifies the behavior covered by parse args auth.
 func TestParseArgs_Auth(t *testing.T) {
 	action, err := ParseArgs([]string{"auth", "login", "--manual", "--token-path", "/tmp/auth.json"})
 	if err != nil {
@@ -714,6 +1022,7 @@ func TestParseArgs_Auth(t *testing.T) {
 	}
 }
 
+// TestParseArgs_Acp verifies the behavior covered by parse args acp.
 func TestParseArgs_Acp(t *testing.T) {
 	for _, args := range [][]string{
 		{"acp"},
@@ -731,6 +1040,7 @@ func TestParseArgs_Acp(t *testing.T) {
 	}
 }
 
+// TestParseArgs_Acpx verifies the behavior covered by parse args acpx.
 func TestParseArgs_Acpx(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -759,6 +1069,7 @@ func TestParseArgs_Acpx(t *testing.T) {
 	}
 }
 
+// TestParseArgs_State verifies the behavior covered by parse args state.
 func TestParseArgs_State(t *testing.T) {
 	action, err := ParseArgs([]string{"state"})
 	if err != nil {
@@ -797,6 +1108,7 @@ func TestParseArgs_Export(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportWithSession verifies the behavior covered by parse args export with session.
 func TestParseArgs_ExportWithSession(t *testing.T) {
 	action, err := ParseArgs([]string{"export", "--session", "my-session.jsonl"})
 	if err != nil {
@@ -811,6 +1123,8 @@ func TestParseArgs_ExportWithSession(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportWithSessionEquals verifies the behavior covered by parse args export
+// with session equals.
 func TestParseArgs_ExportWithSessionEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"export", "--session=my-session.jsonl"})
 	if err != nil {
@@ -825,6 +1139,7 @@ func TestParseArgs_ExportWithSessionEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportWithOutput verifies the behavior covered by parse args export with output.
 func TestParseArgs_ExportWithOutput(t *testing.T) {
 	action, err := ParseArgs([]string{"export", "--output", "/tmp/export.md"})
 	if err != nil {
@@ -839,6 +1154,8 @@ func TestParseArgs_ExportWithOutput(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportWithOutputShort verifies the behavior covered by parse args export with
+// output short.
 func TestParseArgs_ExportWithOutputShort(t *testing.T) {
 	action, err := ParseArgs([]string{"export", "-o", "/tmp/export.md"})
 	if err != nil {
@@ -853,6 +1170,8 @@ func TestParseArgs_ExportWithOutputShort(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportWithOutputEquals verifies the behavior covered by parse args export with
+// output equals.
 func TestParseArgs_ExportWithOutputEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"export", "--output=/tmp/export.md"})
 	if err != nil {
@@ -867,6 +1186,7 @@ func TestParseArgs_ExportWithOutputEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportWithBarePath verifies the behavior covered by parse args export with bare path.
 func TestParseArgs_ExportWithBarePath(t *testing.T) {
 	action, err := ParseArgs([]string{"export", "notes.txt"})
 	if err != nil {
@@ -881,6 +1201,8 @@ func TestParseArgs_ExportWithBarePath(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportMissingSessionValue verifies the behavior covered by parse args export
+// missing session value.
 func TestParseArgs_ExportMissingSessionValue(t *testing.T) {
 	_, err := ParseArgs([]string{"export", "--session"})
 	if err == nil {
@@ -888,10 +1210,27 @@ func TestParseArgs_ExportMissingSessionValue(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExportUnknownOption verifies the behavior covered by parse args export unknown option.
 func TestParseArgs_ExportUnknownOption(t *testing.T) {
 	_, err := ParseArgs([]string{"export", "--unknown"})
 	if err == nil {
 		t.Error("expected error for unknown export option")
+	}
+}
+
+// TestParseArgs_SessionPersistenceCommand verifies the behavior covered by parse args session
+// persistence command.
+func TestParseArgs_SessionPersistenceCommand(t *testing.T) {
+	action, err := ParseArgs([]string{"session", "migrate", "--sqlite-path", ".tastecode/sessions.sqlite"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	cmd, ok := action.(*SessionPersistenceCommand)
+	if !ok {
+		t.Fatal("expected *SessionPersistenceCommand")
+	}
+	if strings.Join(cmd.Args, " ") != "migrate --sqlite-path .tastecode/sessions.sqlite" {
+		t.Fatalf("args = %#v", cmd.Args)
 	}
 }
 
@@ -911,6 +1250,8 @@ func TestParseArgs_Resume(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ResumeWithSessionPath verifies the behavior covered by parse args resume with
+// session path.
 func TestParseArgs_ResumeWithSessionPath(t *testing.T) {
 	action, err := ParseArgs([]string{"--resume", "my-session.jsonl"})
 	if err != nil {
@@ -925,6 +1266,8 @@ func TestParseArgs_ResumeWithSessionPath(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ResumeWithSlashCommand verifies the behavior covered by parse args resume with
+// slash command.
 func TestParseArgs_ResumeWithSlashCommand(t *testing.T) {
 	action, err := ParseArgs([]string{"--resume", "latest", "/status"})
 	if err != nil {
@@ -939,6 +1282,8 @@ func TestParseArgs_ResumeWithSlashCommand(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ResumeWithMultipleSlashCommands verifies the behavior covered by parse args
+// resume with multiple slash commands.
 func TestParseArgs_ResumeWithMultipleSlashCommands(t *testing.T) {
 	action, err := ParseArgs([]string{"--resume", "latest", "/status", "/diff", "/export notes.txt"})
 	if err != nil {
@@ -956,6 +1301,7 @@ func TestParseArgs_ResumeWithMultipleSlashCommands(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ResumeWithEquals verifies the behavior covered by parse args resume with equals.
 func TestParseArgs_ResumeWithEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--resume=my-session.jsonl"})
 	if err != nil {
@@ -970,6 +1316,8 @@ func TestParseArgs_ResumeWithEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ResumeTrailingNonSlashCommand verifies the behavior covered by parse args
+// resume trailing non slash command.
 func TestParseArgs_ResumeTrailingNonSlashCommand(t *testing.T) {
 	_, err := ParseArgs([]string{"--resume", "latest", "not-a-slash-command"})
 	if err == nil {
@@ -989,6 +1337,7 @@ func TestParseArgs_SlashHelp(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SlashAgentsEmpty verifies the behavior covered by parse args slash agents empty.
 func TestParseArgs_SlashAgentsEmpty(t *testing.T) {
 	action, err := ParseArgs([]string{"/agents"})
 	if err != nil {
@@ -1003,6 +1352,7 @@ func TestParseArgs_SlashAgentsEmpty(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SlashMcpEmpty verifies the behavior covered by parse args slash mcp empty.
 func TestParseArgs_SlashMcpEmpty(t *testing.T) {
 	action, err := ParseArgs([]string{"/mcp"})
 	if err != nil {
@@ -1017,6 +1367,8 @@ func TestParseArgs_SlashMcpEmpty(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SlashInteractiveOnly verifies the behavior covered by parse args slash
+// interactive only.
 func TestParseArgs_SlashInteractiveOnly(t *testing.T) {
 	_, err := ParseArgs([]string{"/clear"})
 	if err == nil {
@@ -1024,6 +1376,8 @@ func TestParseArgs_SlashInteractiveOnly(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SlashClearErrorContainsCommandName verifies the behavior covered by parse args
+// slash clear error contains command name.
 func TestParseArgs_SlashClearErrorContainsCommandName(t *testing.T) {
 	_, err := ParseArgs([]string{"/clear"})
 	if err == nil {
@@ -1047,6 +1401,8 @@ func TestParseArgs_AgentsSubcommand(t *testing.T) {
 	}
 }
 
+// TestParseArgs_AgentsSubcommandWithArgs verifies the behavior covered by parse args agents
+// subcommand with args.
 func TestParseArgs_AgentsSubcommandWithArgs(t *testing.T) {
 	action, err := ParseArgs([]string{"agents", "list"})
 	if err != nil {
@@ -1061,6 +1417,7 @@ func TestParseArgs_AgentsSubcommandWithArgs(t *testing.T) {
 	}
 }
 
+// TestParseArgs_McpSubcommand verifies the behavior covered by parse args mcp subcommand.
 func TestParseArgs_McpSubcommand(t *testing.T) {
 	action, err := ParseArgs([]string{"mcp", "show", "my-server"})
 	if err != nil {
@@ -1075,6 +1432,7 @@ func TestParseArgs_McpSubcommand(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SkillsSubcommand verifies the behavior covered by parse args skills subcommand.
 func TestParseArgs_SkillsSubcommand(t *testing.T) {
 	action, err := ParseArgs([]string{"skills"})
 	if err != nil {
@@ -1086,6 +1444,8 @@ func TestParseArgs_SkillsSubcommand(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SkillsSubcommandWithDollarPrefix verifies the behavior covered by parse args
+// skills subcommand with dollar prefix.
 func TestParseArgs_SkillsSubcommandWithDollarPrefix(t *testing.T) {
 	action, err := ParseArgs([]string{"skills", "$write_file"})
 	if err != nil {
@@ -1110,6 +1470,8 @@ func TestParseArgs_DumpManifests(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DumpManifestsWithDir verifies the behavior covered by parse args dump
+// manifests with dir.
 func TestParseArgs_DumpManifestsWithDir(t *testing.T) {
 	action, err := ParseArgs([]string{"dump-manifests", "--manifests-dir", "/tmp/manifests"})
 	if err != nil {
@@ -1124,6 +1486,8 @@ func TestParseArgs_DumpManifestsWithDir(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DumpManifestsWithDirEquals verifies the behavior covered by parse args dump
+// manifests with dir equals.
 func TestParseArgs_DumpManifestsWithDirEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"dump-manifests", "--manifests-dir=/tmp/manifests"})
 	if err != nil {
@@ -1138,6 +1502,8 @@ func TestParseArgs_DumpManifestsWithDirEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DumpManifestsUnknownOption verifies the behavior covered by parse args dump
+// manifests unknown option.
 func TestParseArgs_DumpManifestsUnknownOption(t *testing.T) {
 	_, err := ParseArgs([]string{"dump-manifests", "--unknown"})
 	if err == nil {
@@ -1145,6 +1511,8 @@ func TestParseArgs_DumpManifestsUnknownOption(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DumpManifestsMissingDirValue verifies the behavior covered by parse args dump
+// manifests missing dir value.
 func TestParseArgs_DumpManifestsMissingDirValue(t *testing.T) {
 	_, err := ParseArgs([]string{"dump-manifests", "--manifests-dir"})
 	if err == nil {
@@ -1165,6 +1533,8 @@ func TestParseArgs_SystemPrompt(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SystemPromptWithCwd verifies the behavior covered by parse args system prompt
+// with cwd.
 func TestParseArgs_SystemPromptWithCwd(t *testing.T) {
 	action, err := ParseArgs([]string{"system-prompt", "--cwd", "/tmp/project"})
 	if err != nil {
@@ -1179,6 +1549,8 @@ func TestParseArgs_SystemPromptWithCwd(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SystemPromptWithDate verifies the behavior covered by parse args system prompt
+// with date.
 func TestParseArgs_SystemPromptWithDate(t *testing.T) {
 	action, err := ParseArgs([]string{"system-prompt", "--date", "2026-04-22"})
 	if err != nil {
@@ -1193,6 +1565,8 @@ func TestParseArgs_SystemPromptWithDate(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SystemPromptUnknownOption verifies the behavior covered by parse args system
+// prompt unknown option.
 func TestParseArgs_SystemPromptUnknownOption(t *testing.T) {
 	_, err := ParseArgs([]string{"system-prompt", "--unknown"})
 	if err == nil {
@@ -1200,6 +1574,8 @@ func TestParseArgs_SystemPromptUnknownOption(t *testing.T) {
 	}
 }
 
+// TestParseArgs_SystemPromptMissingCwdValue verifies the behavior covered by parse args system
+// prompt missing cwd value.
 func TestParseArgs_SystemPromptMissingCwdValue(t *testing.T) {
 	_, err := ParseArgs([]string{"system-prompt", "--cwd"})
 	if err == nil {
@@ -1247,6 +1623,8 @@ func TestParseArgs_ShortPromptFlag(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ShortPromptFlagMissing verifies the behavior covered by parse args short
+// prompt flag missing.
 func TestParseArgs_ShortPromptFlagMissing(t *testing.T) {
 	_, err := ParseArgs([]string{"-p"})
 	if err == nil {
@@ -1254,6 +1632,7 @@ func TestParseArgs_ShortPromptFlagMissing(t *testing.T) {
 	}
 }
 
+// TestParseArgs_PrintFlag verifies the behavior covered by parse args print flag.
 func TestParseArgs_PrintFlag(t *testing.T) {
 	action, err := ParseArgs([]string{"--print", "hello"})
 	if err != nil {
@@ -1284,6 +1663,7 @@ func TestParseArgs_Compact(t *testing.T) {
 	}
 }
 
+// TestParseArgs_BaseCommit verifies the behavior covered by parse args base commit.
 func TestParseArgs_BaseCommit(t *testing.T) {
 	action, err := ParseArgs([]string{"--base-commit", "abc123", "hello"})
 	if err != nil {
@@ -1298,6 +1678,7 @@ func TestParseArgs_BaseCommit(t *testing.T) {
 	}
 }
 
+// TestParseArgs_BaseCommitEquals verifies the behavior covered by parse args base commit equals.
 func TestParseArgs_BaseCommitEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--base-commit=abc123", "hello"})
 	if err != nil {
@@ -1312,6 +1693,8 @@ func TestParseArgs_BaseCommitEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_BaseCommitMissingValue verifies the behavior covered by parse args base commit
+// missing value.
 func TestParseArgs_BaseCommitMissingValue(t *testing.T) {
 	_, err := ParseArgs([]string{"--base-commit"})
 	if err == nil {
@@ -1319,6 +1702,7 @@ func TestParseArgs_BaseCommitMissingValue(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ReasoningEffort verifies the behavior covered by parse args reasoning effort.
 func TestParseArgs_ReasoningEffort(t *testing.T) {
 	action, err := ParseArgs([]string{"--reasoning-effort", "medium", "hello"})
 	if err != nil {
@@ -1333,6 +1717,8 @@ func TestParseArgs_ReasoningEffort(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ReasoningEffortEquals verifies the behavior covered by parse args reasoning
+// effort equals.
 func TestParseArgs_ReasoningEffortEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--reasoning-effort=low", "hello"})
 	if err != nil {
@@ -1347,6 +1733,8 @@ func TestParseArgs_ReasoningEffortEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ReasoningEffortInvalid verifies the behavior covered by parse args reasoning
+// effort invalid.
 func TestParseArgs_ReasoningEffortInvalid(t *testing.T) {
 	_, err := ParseArgs([]string{"--reasoning-effort", "extreme"})
 	if err == nil {
@@ -1354,6 +1742,7 @@ func TestParseArgs_ReasoningEffortInvalid(t *testing.T) {
 	}
 }
 
+// TestParseArgs_AllowBroadCwd verifies the behavior covered by parse args allow broad cwd.
 func TestParseArgs_AllowBroadCwd(t *testing.T) {
 	action, err := ParseArgs([]string{"--allow-broad-cwd", "hello"})
 	if err != nil {
@@ -1384,6 +1773,7 @@ func TestParseArgs_AllowedToolsLong(t *testing.T) {
 	}
 }
 
+// TestParseArgs_AllowedToolsHyphen verifies the behavior covered by parse args allowed tools hyphen.
 func TestParseArgs_AllowedToolsHyphen(t *testing.T) {
 	action, err := ParseArgs([]string{"--allowed-tools", "bash"})
 	if err != nil {
@@ -1398,6 +1788,7 @@ func TestParseArgs_AllowedToolsHyphen(t *testing.T) {
 	}
 }
 
+// TestParseArgs_AllowedToolsEquals verifies the behavior covered by parse args allowed tools equals.
 func TestParseArgs_AllowedToolsEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--allowed-tools=bash,glob"})
 	if err != nil {
@@ -1412,6 +1803,8 @@ func TestParseArgs_AllowedToolsEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_AllowedToolsMissingValue verifies the behavior covered by parse args allowed
+// tools missing value.
 func TestParseArgs_AllowedToolsMissingValue(t *testing.T) {
 	_, err := ParseArgs([]string{"--allowedTools"})
 	if err == nil {
@@ -1435,6 +1828,7 @@ func TestParseArgs_Theme(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ThemeEquals verifies the behavior covered by parse args theme equals.
 func TestParseArgs_ThemeEquals(t *testing.T) {
 	action, err := ParseArgs([]string{"--theme=dark"})
 	if err != nil {
@@ -1449,6 +1843,7 @@ func TestParseArgs_ThemeEquals(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ThemeMissingValue verifies the behavior covered by parse args theme missing value.
 func TestParseArgs_ThemeMissingValue(t *testing.T) {
 	_, err := ParseArgs([]string{"--theme"})
 	if err == nil {
@@ -1465,6 +1860,8 @@ func TestParseArgs_UnknownOption(t *testing.T) {
 	}
 }
 
+// TestParseArgs_UnknownOptionSuggestsHelp verifies the behavior covered by parse args unknown
+// option suggests help.
 func TestParseArgs_UnknownOptionSuggestsHelp(t *testing.T) {
 	_, err := ParseArgs([]string{"--unknwn"})
 	if err == nil {
@@ -1475,6 +1872,8 @@ func TestParseArgs_UnknownOptionSuggestsHelp(t *testing.T) {
 	}
 }
 
+// TestParseArgs_UnknownOptionSuggestsCloseMatch verifies the behavior covered by parse args
+// unknown option suggests close match.
 func TestParseArgs_UnknownOptionSuggestsCloseMatch(t *testing.T) {
 	_, err := ParseArgs([]string{"--helo"})
 	if err == nil {
@@ -1485,6 +1884,8 @@ func TestParseArgs_UnknownOptionSuggestsCloseMatch(t *testing.T) {
 	}
 }
 
+// TestParseArgs_UnknownOptionNoSuggestionForFar verifies the behavior covered by parse args
+// unknown option no suggestion for far.
 func TestParseArgs_UnknownOptionNoSuggestionForFar(t *testing.T) {
 	_, err := ParseArgs([]string{"--zzzzzzzzzzzzzzz"})
 	if err == nil {
@@ -1552,6 +1953,7 @@ func TestParseArgs_LocalHelpStatus(t *testing.T) {
 	}
 }
 
+// TestParseArgs_LocalHelpSandbox verifies the behavior covered by parse args local help sandbox.
 func TestParseArgs_LocalHelpSandbox(t *testing.T) {
 	action, err := ParseArgs([]string{"sandbox", "--help"})
 	if err != nil {
@@ -1562,6 +1964,7 @@ func TestParseArgs_LocalHelpSandbox(t *testing.T) {
 	}
 }
 
+// TestParseArgs_LocalHelpDoctor verifies the behavior covered by parse args local help doctor.
 func TestParseArgs_LocalHelpDoctor(t *testing.T) {
 	action, err := ParseArgs([]string{"doctor", "--help"})
 	if err != nil {
@@ -1572,6 +1975,7 @@ func TestParseArgs_LocalHelpDoctor(t *testing.T) {
 	}
 }
 
+// TestParseArgs_LocalHelpAcp verifies the behavior covered by parse args local help acp.
 func TestParseArgs_LocalHelpAcp(t *testing.T) {
 	action, err := ParseArgs([]string{"acp", "--help"})
 	if err != nil {
@@ -1582,6 +1986,8 @@ func TestParseArgs_LocalHelpAcp(t *testing.T) {
 	}
 }
 
+// TestParseArgs_LocalHelpInvalidTopic verifies the behavior covered by parse args local help
+// invalid topic.
 func TestParseArgs_LocalHelpInvalidTopic(t *testing.T) {
 	// For an unrecognized subcommand, --help is passed through and the
 	// whole thing becomes a bare prompt (no error is produced).
@@ -1594,6 +2000,8 @@ func TestParseArgs_LocalHelpInvalidTopic(t *testing.T) {
 	}
 }
 
+// TestParseArgs_LocalHelpWithShortFlag verifies the behavior covered by parse args local help
+// with short flag.
 func TestParseArgs_LocalHelpWithShortFlag(t *testing.T) {
 	action, err := ParseArgs([]string{"status", "-h"})
 	if err != nil {
@@ -1623,6 +2031,8 @@ func TestParseArgs_EnvPermissionMode(t *testing.T) {
 	}
 }
 
+// TestParseArgs_EnvPermissionModeInvalid verifies the behavior covered by parse args env
+// permission mode invalid.
 func TestParseArgs_EnvPermissionModeInvalid(t *testing.T) {
 	os.Setenv("TASTECODE_PERMISSION_MODE", "invalid-mode")
 	defer os.Unsetenv("TASTECODE_PERMISSION_MODE")
@@ -1641,6 +2051,8 @@ func TestParseArgs_EnvPermissionModeInvalid(t *testing.T) {
 	}
 }
 
+// TestParseArgs_ExplicitModeOverridesEnv verifies the behavior covered by parse args explicit
+// mode overrides env.
 func TestParseArgs_ExplicitModeOverridesEnv(t *testing.T) {
 	os.Setenv("TASTECODE_PERMISSION_MODE", "read-only")
 	defer os.Unsetenv("TASTECODE_PERMISSION_MODE")
@@ -1696,6 +2108,7 @@ func TestParseArgs_EmptyArgs(t *testing.T) {
 	}
 }
 
+// TestParseArgs_OnlyHelpFlag verifies the behavior covered by parse args only help flag.
 func TestParseArgs_OnlyHelpFlag(t *testing.T) {
 	action, err := ParseArgs([]string{"--help"})
 	if err != nil {
@@ -1706,6 +2119,8 @@ func TestParseArgs_OnlyHelpFlag(t *testing.T) {
 	}
 }
 
+// TestParseArgs_MultipleUnknownOptions verifies the behavior covered by parse args multiple
+// unknown options.
 func TestParseArgs_MultipleUnknownOptions(t *testing.T) {
 	_, err := ParseArgs([]string{"--foo", "--bar"})
 	if err == nil {
@@ -1713,6 +2128,7 @@ func TestParseArgs_MultipleUnknownOptions(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DashOnly verifies the behavior covered by parse args dash only.
 func TestParseArgs_DashOnly(t *testing.T) {
 	_, err := ParseArgs([]string{"-"})
 	if err == nil {
@@ -1720,6 +2136,7 @@ func TestParseArgs_DashOnly(t *testing.T) {
 	}
 }
 
+// TestParseArgs_DoubleDash verifies the behavior covered by parse args double dash.
 func TestParseArgs_DoubleDash(t *testing.T) {
 	_, err := ParseArgs([]string{"--"})
 	if err == nil {
@@ -1748,6 +2165,8 @@ func TestResolveModel(t *testing.T) {
 	}
 }
 
+// TestResolveModel_AliasCaseInsensitive verifies the behavior covered by resolve model alias
+// case insensitive.
 func TestResolveModel_AliasCaseInsensitive(t *testing.T) {
 	if got := resolveModel("OPUS"); got != "claude-opus-4-6" {
 		t.Errorf("resolveModel('OPUS') = %q, want 'claude-opus-4-6'", got)
@@ -1757,6 +2176,7 @@ func TestResolveModel_AliasCaseInsensitive(t *testing.T) {
 	}
 }
 
+// TestGetDefaultModel verifies the behavior covered by get default model.
 func TestGetDefaultModel(t *testing.T) {
 	if got := getDefaultModel(); got != "claude-opus-4-6" {
 		t.Errorf("getDefaultModel() = %q, want 'claude-opus-4-6'", got)
@@ -1827,6 +2247,8 @@ func TestDefaultConfigHome(t *testing.T) {
 	}
 }
 
+// TestDefaultConfigHome_UsesHomeDir verifies the behavior covered by default config home uses
+// home dir.
 func TestDefaultConfigHome_UsesHomeDir(t *testing.T) {
 	os.Unsetenv("TASTECODE_CONFIG_HOME")
 	got := defaultConfigHome()
@@ -1856,6 +2278,7 @@ func TestRenderHelp_ContainsAllSlashCommands(t *testing.T) {
 	}
 }
 
+// TestRenderHelp_ContainsExamples verifies the behavior covered by render help contains examples.
 func TestRenderHelp_ContainsExamples(t *testing.T) {
 	help := RenderHelp()
 	examples := []string{
@@ -1875,6 +2298,8 @@ func TestRenderHelp_ContainsExamples(t *testing.T) {
 	}
 }
 
+// TestRenderHelp_ContainsSessionShortcuts verifies the behavior covered by render help
+// contains session shortcuts.
 func TestRenderHelp_ContainsSessionShortcuts(t *testing.T) {
 	help := RenderHelp()
 	if !strings.Contains(help, "Session shortcuts:") {
@@ -1954,7 +2379,7 @@ func TestAllModelAliasesResolve(t *testing.T) {
 // ─── Integration: Reasoning effort validation ─────────────────────────────────
 
 func TestIsValidReasoningEffort(t *testing.T) {
-	valid := []string{"low", "medium", "high"}
+	valid := []string{"none", "minimal", "low", "medium", "high", "xhigh"}
 	for _, v := range valid {
 		if !isValidReasoningEffort(v) {
 			t.Errorf("'%s' should be valid", v)
@@ -1985,6 +2410,7 @@ func TestIsLocalHelpSubcommand(t *testing.T) {
 	}
 }
 
+// TestIsHelpFlag verifies the behavior covered by is help flag.
 func TestIsHelpFlag(t *testing.T) {
 	if !isHelpFlag("--help") {
 		t.Error("--help should be a help flag")
@@ -2022,6 +2448,8 @@ func TestParseSingleWordCommandAlias_AllAliases(t *testing.T) {
 	}
 }
 
+// TestParseSingleWordCommandAlias_Unknown verifies the behavior covered by parse single word
+// command alias unknown.
 func TestParseSingleWordCommandAlias_Unknown(t *testing.T) {
 	action := parseSingleWordCommandAlias("nonexistent", "", nil, OutputText)
 	if action != nil {
@@ -2044,6 +2472,8 @@ func TestParseDirectSlashCLIAction_Help(t *testing.T) {
 	}
 }
 
+// TestParseDirectSlashCLIAction_Agents verifies the behavior covered by parse direct slash cli
+// action agents.
 func TestParseDirectSlashCLIAction_Agents(t *testing.T) {
 	action, err := parseDirectSlashCLIAction(
 		[]string{"/agents"}, "", OutputText, nil,
@@ -2057,6 +2487,8 @@ func TestParseDirectSlashCLIAction_Agents(t *testing.T) {
 	}
 }
 
+// TestParseDirectSlashCLIAction_Mcp verifies the behavior covered by parse direct slash cli
+// action mcp.
 func TestParseDirectSlashCLIAction_Mcp(t *testing.T) {
 	action, err := parseDirectSlashCLIAction(
 		[]string{"/mcp"}, "", OutputText, nil,
@@ -2070,6 +2502,8 @@ func TestParseDirectSlashCLIAction_Mcp(t *testing.T) {
 	}
 }
 
+// TestParseDirectSlashCLIAction_InteractiveOnly verifies the behavior covered by parse direct
+// slash cli action interactive only.
 func TestParseDirectSlashCLIAction_InteractiveOnly(t *testing.T) {
 	_, err := parseDirectSlashCLIAction(
 		[]string{"/clear"}, "", OutputText, nil,
@@ -2096,6 +2530,7 @@ func TestParseResumeArgs(t *testing.T) {
 	}
 }
 
+// TestParseResumeArgs_WithCommands verifies the behavior covered by parse resume args with commands.
 func TestParseResumeArgs_WithCommands(t *testing.T) {
 	action, err := parseResumeArgs([]string{"latest", "/status", "/diff"}, OutputJSON)
 	if err != nil {
@@ -2116,6 +2551,8 @@ func TestParseResumeArgs_WithCommands(t *testing.T) {
 	}
 }
 
+// TestParseResumeArgs_NoSlashCommandAfterPath verifies the behavior covered by parse resume
+// args no slash command after path.
 func TestParseResumeArgs_NoSlashCommandAfterPath(t *testing.T) {
 	_, err := parseResumeArgs([]string{"latest", "not-slash"}, OutputText)
 	if err == nil {
@@ -2139,6 +2576,7 @@ func TestParseExportArgs_Defaults(t *testing.T) {
 	}
 }
 
+// TestParseExportArgs_AllOptions verifies the behavior covered by parse export args all options.
 func TestParseExportArgs_AllOptions(t *testing.T) {
 	action, err := parseExportArgs(
 		[]string{"--session", "my-session", "--output", "export.md"},
@@ -2179,6 +2617,8 @@ func TestParseSystemPromptArgs_Defaults(t *testing.T) {
 	}
 }
 
+// TestParseSystemPromptArgs_AllOptions verifies the behavior covered by parse system prompt
+// args all options.
 func TestParseSystemPromptArgs_AllOptions(t *testing.T) {
 	action, err := parseSystemPromptArgs(
 		[]string{"--cwd", "/tmp/project", "--date", "2026-04-22"},
@@ -2243,6 +2683,7 @@ func TestParseArgs_AgentsHelp(t *testing.T) {
 	}
 }
 
+// TestParseArgs_McpHelp verifies the behavior covered by parse args mcp help.
 func TestParseArgs_McpHelp(t *testing.T) {
 	action, err := ParseArgs([]string{"mcp", "--help"})
 	if err != nil {
@@ -2263,6 +2704,8 @@ func TestResolveModelAliasWithConfig_EmptyModel(t *testing.T) {
 	}
 }
 
+// TestResolveModelAliasWithConfig_BuiltinAlias verifies the behavior covered by resolve model
+// alias with config builtin alias.
 func TestResolveModelAliasWithConfig_BuiltinAlias(t *testing.T) {
 	resolved := resolveModelAliasWithConfig("opus")
 	if resolved != "claude-opus-4-6" {
@@ -2270,6 +2713,8 @@ func TestResolveModelAliasWithConfig_BuiltinAlias(t *testing.T) {
 	}
 }
 
+// TestResolveModelAliasWithConfig_CustomModel verifies the behavior covered by resolve model
+// alias with config custom model.
 func TestResolveModelAliasWithConfig_CustomModel(t *testing.T) {
 	resolved := resolveModelAliasWithConfig("custom-model-v1")
 	if resolved != "custom-model-v1" {
@@ -2296,6 +2741,8 @@ func TestCommandRegistry_RegisterAndHandle(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_UnknownCommand verifies the behavior covered by command registry unknown
+// command.
 func TestCommandRegistry_UnknownCommand(t *testing.T) {
 	reg := NewCommandRegistry()
 	result, ok := reg.Handle("/nonexistent")
@@ -2307,6 +2754,7 @@ func TestCommandRegistry_UnknownCommand(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_NonSlashInput verifies the behavior covered by command registry non slash input.
 func TestCommandRegistry_NonSlashInput(t *testing.T) {
 	reg := NewCommandRegistry()
 	_, ok := reg.Handle("hello world")
@@ -2315,6 +2763,7 @@ func TestCommandRegistry_NonSlashInput(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_Help verifies the behavior covered by command registry help.
 func TestCommandRegistry_Help(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
@@ -2338,6 +2787,8 @@ func TestCommandRegistry_Help(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_CaseInsensitive verifies the behavior covered by command registry case
+// insensitive.
 func TestCommandRegistry_CaseInsensitive(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
@@ -2351,6 +2802,8 @@ func TestCommandRegistry_CaseInsensitive(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_BuiltinCommands verifies the behavior covered by command registry
+// builtin commands.
 func TestCommandRegistry_BuiltinCommands(t *testing.T) {
 	reg := NewCommandRegistry()
 	registerBuiltinCommands(reg)
@@ -2378,6 +2831,7 @@ func TestCommandRegistry_BuiltinCommands(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_ModelCommand verifies the behavior covered by command registry model command.
 func TestCommandRegistry_ModelCommand(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
@@ -2402,6 +2856,7 @@ func TestCommandRegistry_ModelCommand(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_LaneCommand verifies the behavior covered by command registry lane command.
 func TestCommandRegistry_LaneCommand(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
@@ -2446,6 +2901,7 @@ func TestCommandRegistry_LaneCommand(t *testing.T) {
 	}
 }
 
+// TestCommandRegistry_ConfigCommand verifies the behavior covered by command registry config command.
 func TestCommandRegistry_ConfigCommand(t *testing.T) {
 	reg := NewCommandRegistry()
 	reg.Register(&SlashHandler{
@@ -2482,6 +2938,7 @@ func TestOutputFormatJSON_String(t *testing.T) {
 	}
 }
 
+// TestOutputFormatText_String verifies the behavior covered by output format text string.
 func TestOutputFormatText_String(t *testing.T) {
 	if OutputText.String() != "text" {
 		t.Errorf("OutputText.String() = %q, want %q", OutputText.String(), "text")
@@ -2505,6 +2962,7 @@ func TestPermissionModeConsistency(t *testing.T) {
 	}
 }
 
+// TestProviderConsistency verifies the behavior covered by provider consistency.
 func TestProviderConsistency(t *testing.T) {
 	providers := []config.Provider{
 		config.ProviderAnthropic,
@@ -2539,5 +2997,67 @@ func TestConfigLoaderDiscover_StandardPaths(t *testing.T) {
 		if entries[i].Source >= entries[i+1].Source {
 			t.Errorf("entries not in correct precedence order at index %d", i)
 		}
+	}
+}
+
+// TestParseMonitorCommand verifies the behavior covered by parse monitor command.
+func TestParseMonitorCommand(t *testing.T) {
+	action, err := ParseArgs([]string{"monitor", "--host", "127.0.0.1", "--port", "9999", "--token", "secret", "--retention-days", "14", "--pprof"})
+	if err != nil {
+		t.Fatalf("ParseArgs: %v", err)
+	}
+	monitor, ok := action.(*Monitor)
+	if !ok {
+		t.Fatalf("action = %T, want *Monitor", action)
+	}
+	if monitor.Host != "127.0.0.1" || monitor.Port != 9999 || monitor.Token != "secret" || monitor.RetentionDays != 14 || !monitor.Pprof {
+		t.Fatalf("monitor = %+v", monitor)
+	}
+}
+
+// TestParseMonitorCommandRejectsMissingToken verifies the behavior covered by parse monitor
+// command rejects missing token.
+func TestParseMonitorCommandRejectsMissingToken(t *testing.T) {
+	_, err := ParseArgs([]string{"monitor", "--host", "127.0.0.1"})
+	if err == nil || !strings.Contains(err.Error(), "--token is required") {
+		t.Fatalf("err = %v, want token required", err)
+	}
+}
+
+func TestParseArgsPluginValidate(t *testing.T) {
+	action, err := ParseArgs([]string{"plugin", "validate", "./dist/demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginAction, ok := action.(*PluginCommand)
+	if !ok {
+		t.Fatalf("expected *PluginCommand, got %T", action)
+	}
+	if pluginAction.Command != "validate" || len(pluginAction.Args) != 1 || pluginAction.Args[0] != "./dist/demo" {
+		t.Fatalf("unexpected plugin action: %#v", pluginAction)
+	}
+}
+
+func TestParseArgsPluginJSONList(t *testing.T) {
+	action, err := ParseArgs([]string{"--output-format", "json", "plugin", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginAction, ok := action.(*PluginCommand)
+	if !ok {
+		t.Fatalf("expected *PluginCommand, got %T", action)
+	}
+	if pluginAction.OutputFormat != OutputJSON {
+		t.Fatalf("expected JSON output, got %v", pluginAction.OutputFormat)
+	}
+	if pluginAction.Command != "list" {
+		t.Fatalf("expected list command, got %q", pluginAction.Command)
+	}
+}
+
+func TestParseArgsPluginRequiresCommand(t *testing.T) {
+	_, err := ParseArgs([]string{"plugin"})
+	if err == nil || !strings.Contains(err.Error(), "plugin command is required") {
+		t.Fatalf("expected helpful plugin command error, got %v", err)
 	}
 }

@@ -1,0 +1,16 @@
+version: v1
+plugins:
+  - plugin: go
+    out: go
+    opt:
+      - paths=import
+      - module=github.com/autobytaste-lab/tastecode-go
+  - plugin: go-grpc
+    out: go
+    opt:
+      - paths=import
+      - module=github.com/autobytaste-lab/tastecode-go
+  - plugin: dart
+    out: clients/flutter/tastecode_ui/lib/src/generated
+    opt:
+      - grpc

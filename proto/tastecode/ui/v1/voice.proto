@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package tastecode.ui.v1;
+
+option go_package = "github.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1;uiv1";
+
+message VoiceAudioFormat {
+  string encoding = 1;
+  int32 sample_rate = 2;
+  int32 channels = 3;
+}
+
+message RealtimeVoiceClientMessage {
+  string kind = 1;
+  string session_id = 2;
+  string conversation_id = 3;
+  string workspace_root = 4;
+  bytes audio = 5;
+  VoiceAudioFormat audio_format = 6;
+  string text = 7;
+}
+
+message RealtimeVoiceEvent {
+  string kind = 1;
+  string session_id = 2;
+  string conversation_id = 3;
+  string state = 4;
+  string text = 5;
+  bytes audio = 6;
+  VoiceAudioFormat audio_format = 7;
+  bool final = 8;
+  string error = 9;
+}
+
+service VoiceService {
+  rpc RealtimeVoice(stream RealtimeVoiceClientMessage) returns (stream RealtimeVoiceEvent);
+}

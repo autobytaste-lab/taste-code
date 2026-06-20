@@ -10,6 +10,8 @@ import (
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 )
 
+// TestWorkerHandlersUseRegistryLifecycle verifies the behavior covered by worker handlers use
+// registry lifecycle.
 func TestWorkerHandlersUseRegistryLifecycle(t *testing.T) {
 	defaultWorkerRegistry = NewWorkerRegistry()
 
@@ -65,6 +67,7 @@ func TestWorkerHandlersUseRegistryLifecycle(t *testing.T) {
 	}
 }
 
+// TestWorkerTrustGateLifecycle verifies the behavior covered by worker trust gate lifecycle.
 func TestWorkerTrustGateLifecycle(t *testing.T) {
 	defaultWorkerRegistry = NewWorkerRegistry()
 	createdJSON, err := handleWorkerCreate(`{"cwd":"/workspace/project"}`)
@@ -95,6 +98,7 @@ func TestWorkerTrustGateLifecycle(t *testing.T) {
 	}
 }
 
+// TestRemoteTriggerExecutesHTTP verifies the behavior covered by remote trigger executes http.
 func TestRemoteTriggerExecutesHTTP(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -117,6 +121,8 @@ func TestRemoteTriggerExecutesHTTP(t *testing.T) {
 	}
 }
 
+// TestWebSearchBuiltinReturnsRustCompatibleEnvelope verifies the behavior covered by web
+// search builtin returns rust compatible envelope.
 func TestWebSearchBuiltinReturnsRustCompatibleEnvelope(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("q") != "go migration" {
@@ -138,6 +144,7 @@ func TestWebSearchBuiltinReturnsRustCompatibleEnvelope(t *testing.T) {
 	}
 }
 
+// TestMcpBuiltinsUseRegistryState verifies the behavior covered by mcp builtins use registry state.
 func TestMcpBuiltinsUseRegistryState(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	desc := "demo resource"
@@ -183,6 +190,8 @@ func TestMcpBuiltinsUseRegistryState(t *testing.T) {
 	}
 }
 
+// TestMcpBuiltinsResolveGitHubAliases verifies the behavior covered by mcp builtins resolve
+// git hub aliases.
 func TestMcpBuiltinsResolveGitHubAliases(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	desc := "github resource"
@@ -211,6 +220,8 @@ func TestMcpBuiltinsResolveGitHubAliases(t *testing.T) {
 	}
 }
 
+// TestTaskHandlersUseRegistryLifecycle verifies the behavior covered by task handlers use
+// registry lifecycle.
 func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 
@@ -264,6 +275,8 @@ func TestTaskHandlersUseRegistryLifecycle(t *testing.T) {
 	}
 }
 
+// TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry verifies the behavior covered by run task
+// packet and team prompt tasks use task registry.
 func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)
@@ -293,7 +306,8 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 			Status       string `json:"status"`
 			ManifestFile string `json:"manifest_file"`
 		} `json:"agents"`
-		Status string `json:"status"`
+		Status     string `json:"status"`
+		UserReport string `json:"user_report"`
 	}
 	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
 		t.Fatalf("team_create output should decode: %v", err)
@@ -303,6 +317,10 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	}
 	if teamResult.Status != "running" {
 		t.Fatalf("team should be running when agent lanes are launched: %s", teamJSON)
+	}
+	if !strings.Contains(teamResult.UserReport, "parallel started with 2 agents") ||
+		!strings.Contains(teamResult.UserReport, "monitor progress in the sidebar") {
+		t.Fatalf("team_create should return compact user report, got %q in %s", teamResult.UserReport, teamJSON)
 	}
 	for _, agent := range teamResult.Agents {
 		if agent.TaskID == "" || agent.AgentID == "" || agent.Status != "running" || agent.ManifestFile == "" {
@@ -321,6 +339,56 @@ func TestRunTaskPacketAndTeamPromptTasksUseTaskRegistry(t *testing.T) {
 	}
 }
 
+// TestTeamCreateLaunchesDirectAgentDefinitions verifies the behavior covered by team create
+// launches direct agent definitions.
+func TestTeamCreateLaunchesDirectAgentDefinitions(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	installStubAgentRunner(t)
+	defaultTaskRegistry = taskregistry.NewTaskRegistry()
+	defaultTeamRegistry = NewTeamRegistry()
+
+	teamJSON, err := handleTeamCreateBuiltin(`{
+		"name":"codebase analysis",
+		"agents":[
+			{"name":"architecture","role":"architecture","description":"Map package boundaries and runtime entry points."},
+			{"name":"data-flow","role":"research","goal":"Trace data flow through team agent status APIs."},
+			{"name":"risk","role":"review","instructions":"Identify correctness risks and missing tests."},
+			{"name":"docs","role":"docs","task":"Summarize findings for maintainers."}
+		]
+	}`)
+	if err != nil {
+		t.Fatalf("team_create direct agents failed: %v", err)
+	}
+	var teamResult struct {
+		TaskCount  int      `json:"task_count"`
+		AgentCount int      `json:"agent_count"`
+		AgentIDs   []string `json:"agent_ids"`
+		Agents     []struct {
+			Name         string  `json:"name"`
+			Status       string  `json:"status"`
+			MergePolicy  *string `json:"merge_policy"`
+			ManifestFile string  `json:"manifest_file"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(teamJSON), &teamResult); err != nil {
+		t.Fatalf("team_create output should decode: %v; output=%s", err, teamJSON)
+	}
+	if teamResult.TaskCount != 4 || teamResult.AgentCount != 4 || len(teamResult.AgentIDs) != 4 || len(teamResult.Agents) != 4 {
+		t.Fatalf("team_create should launch all direct agent lanes: %+v output=%s", teamResult, teamJSON)
+	}
+	for _, agent := range teamResult.Agents {
+		if agent.Name == "" || agent.Status != "running" {
+			t.Fatalf("unexpected direct agent metadata: %+v output=%s", agent, teamJSON)
+		}
+		if agent.MergePolicy == nil || *agent.MergePolicy != "auto" {
+			t.Fatalf("direct agent should default merge policy to auto: %+v output=%s", agent, teamJSON)
+		}
+		waitForRuntimeAgentManifestStatus(t, agent.ManifestFile, "completed")
+	}
+}
+
+// TestTeamCreateGeneratesNameWhenOmitted verifies the behavior covered by team create
+// generates name when omitted.
 func TestTeamCreateGeneratesNameWhenOmitted(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)

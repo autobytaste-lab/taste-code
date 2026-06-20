@@ -23,6 +23,8 @@ var (
 	simpleCallRE   = regexp.MustCompile(`\b([A-Za-z_][$\w]*)\s*\(`)
 )
 
+// graphBuilder.parseLightweightFile implements the parse lightweight file operation for the
+// graphBuilder receiver.
 func (b *graphBuilder) parseLightweightFile(path string, language string) error {
 	lines, err := readLines(path)
 	if err != nil {
@@ -67,6 +69,7 @@ func (b *graphBuilder) parseLightweightFile(path string, language string) error 
 	return nil
 }
 
+// graphBuilder.parseJSLine implements the parse js line operation for the graphBuilder receiver.
 func (b *graphBuilder) parseJSLine(path, hash string, moduleNode Node, line string, lineNo int, language string) {
 	if match := tsClassRE.FindStringSubmatch(line); len(match) == 2 {
 		b.addSymbolNode(path, hash, moduleNode.QualifiedName, "Class", match[1], lineNo, language, "class "+match[1])
@@ -86,6 +89,8 @@ func (b *graphBuilder) parseJSLine(path, hash string, moduleNode Node, line stri
 	}
 }
 
+// graphBuilder.parsePythonLine implements the parse python line operation for the graphBuilder
+// receiver.
 func (b *graphBuilder) parsePythonLine(path, hash string, moduleNode Node, line string, lineNo int) {
 	if match := pyClassRE.FindStringSubmatch(line); len(match) == 2 {
 		b.addSymbolNode(path, hash, moduleNode.QualifiedName, "Class", match[1], lineNo, "python", "class "+match[1])
@@ -105,6 +110,7 @@ func (b *graphBuilder) parsePythonLine(path, hash string, moduleNode Node, line 
 	}
 }
 
+// graphBuilder.addSymbolNode implements the add symbol node operation for the graphBuilder receiver.
 func (b *graphBuilder) addSymbolNode(path, hash, parent, kind, name string, lineNo int, language, signature string) Node {
 	node := b.addNode(Node{
 		Kind:          kind,
@@ -123,6 +129,8 @@ func (b *graphBuilder) addSymbolNode(path, hash, parent, kind, name string, line
 	return node
 }
 
+// graphBuilder.addLightweightCalls implements the add lightweight calls operation for the
+// graphBuilder receiver.
 func (b *graphBuilder) addLightweightCalls(path, source, line string, lineNo int) {
 	for _, match := range simpleCallRE.FindAllStringSubmatch(line, -1) {
 		if len(match) != 2 || isCommonKeywordCall(match[1]) {
@@ -132,6 +140,7 @@ func (b *graphBuilder) addLightweightCalls(path, source, line string, lineNo int
 	}
 }
 
+// readLines implements the read lines operation.
 func readLines(path string) ([]string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -147,6 +156,7 @@ func readLines(path string) ([]string, error) {
 	return lines, scanner.Err()
 }
 
+// isCommonKeywordCall implements the is common keyword call operation.
 func isCommonKeywordCall(name string) bool {
 	switch name {
 	case "if", "for", "while", "switch", "catch", "function", "return", "class", "def", "print":
@@ -156,6 +166,7 @@ func isCommonKeywordCall(name string) bool {
 	}
 }
 
+// lightweightSignature implements the lightweight signature operation.
 func lightweightSignature(kind, name string) string {
 	return fmt.Sprintf("%s %s", strings.ToLower(kind), name)
 }

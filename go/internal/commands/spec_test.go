@@ -14,6 +14,8 @@ func TestSlashCommandSpecsNonEmpty(t *testing.T) {
 	}
 }
 
+// TestSlashCommandSpecsHaveRequiredFields verifies the behavior covered by slash command specs
+// have required fields.
 func TestSlashCommandSpecsHaveRequiredFields(t *testing.T) {
 	for _, spec := range SlashCommandSpecs() {
 		if spec.Name == "" {
@@ -37,6 +39,8 @@ func TestFindSlashCommandSpecByName(t *testing.T) {
 	}
 }
 
+// TestFindSlashCommandSpecCaseInsensitive verifies the behavior covered by find slash command
+// spec case insensitive.
 func TestFindSlashCommandSpecCaseInsensitive(t *testing.T) {
 	spec := FindSlashCommandSpec("HELP")
 	if spec == nil {
@@ -44,6 +48,7 @@ func TestFindSlashCommandSpecCaseInsensitive(t *testing.T) {
 	}
 }
 
+// TestFindSlashCommandSpecByAlias verifies the behavior covered by find slash command spec by alias.
 func TestFindSlashCommandSpecByAlias(t *testing.T) {
 	// 'plugins' is a Rust-parity alias for 'plugin'.
 	spec := FindSlashCommandSpec("plugins")
@@ -55,6 +60,7 @@ func TestFindSlashCommandSpecByAlias(t *testing.T) {
 	}
 }
 
+// TestFindSlashCommandSpecUnknown verifies the behavior covered by find slash command spec unknown.
 func TestFindSlashCommandSpecUnknown(t *testing.T) {
 	spec := FindSlashCommandSpec("totally_unknown_cmd_xyz")
 	if spec != nil {
@@ -92,6 +98,7 @@ func TestSlashCommandUsageNoHint(t *testing.T) {
 	}
 }
 
+// TestSlashCommandUsageWithHint verifies the behavior covered by slash command usage with hint.
 func TestSlashCommandUsageWithHint(t *testing.T) {
 	spec := FindSlashCommandSpec("model")
 	if spec == nil {
@@ -138,6 +145,7 @@ func TestLevenshteinDistanceSameString(t *testing.T) {
 	}
 }
 
+// TestLevenshteinDistanceEmpty verifies the behavior covered by levenshtein distance empty.
 func TestLevenshteinDistanceEmpty(t *testing.T) {
 	if d := LevenshteinDistance("", "abc"); d != 3 {
 		t.Errorf("empty vs 'abc' should have distance 3, got %d", d)
@@ -147,6 +155,7 @@ func TestLevenshteinDistanceEmpty(t *testing.T) {
 	}
 }
 
+// TestLevenshteinDistanceOneEdit verifies the behavior covered by levenshtein distance one edit.
 func TestLevenshteinDistanceOneEdit(t *testing.T) {
 	if d := LevenshteinDistance("cat", "bat"); d != 1 {
 		t.Errorf("cat->bat should be 1 edit, got %d", d)
@@ -159,6 +168,7 @@ func TestLevenshteinDistanceOneEdit(t *testing.T) {
 	}
 }
 
+// TestLevenshteinDistanceLonger verifies the behavior covered by levenshtein distance longer.
 func TestLevenshteinDistanceLonger(t *testing.T) {
 	// "kitten" -> "sitting" = 3
 	if d := LevenshteinDistance("kitten", "sitting"); d != 3 {
@@ -178,6 +188,7 @@ func TestSuggestSlashCommandsExact(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandsPrefix verifies the behavior covered by suggest slash commands prefix.
 func TestSuggestSlashCommandsPrefix(t *testing.T) {
 	suggestions := SuggestSlashCommands("hel", 5)
 	found := false
@@ -191,6 +202,7 @@ func TestSuggestSlashCommandsPrefix(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandsEmpty verifies the behavior covered by suggest slash commands empty.
 func TestSuggestSlashCommandsEmpty(t *testing.T) {
 	suggestions := SuggestSlashCommands("", 5)
 	if len(suggestions) != 0 {
@@ -198,6 +210,8 @@ func TestSuggestSlashCommandsEmpty(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandsLimitRespected verifies the behavior covered by suggest slash
+// commands limit respected.
 func TestSuggestSlashCommandsLimitRespected(t *testing.T) {
 	suggestions := SuggestSlashCommands("e", 2)
 	if len(suggestions) > 2 {
@@ -205,6 +219,8 @@ func TestSuggestSlashCommandsLimitRespected(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandsWithLeadingSlash verifies the behavior covered by suggest slash
+// commands with leading slash.
 func TestSuggestSlashCommandsWithLeadingSlash(t *testing.T) {
 	suggestions := SuggestSlashCommands("/help", 5)
 	if len(suggestions) == 0 {
@@ -215,6 +231,8 @@ func TestSuggestSlashCommandsWithLeadingSlash(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandsIncludesGSD verifies the behavior covered by suggest slash commands
+// includes gsd.
 func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
 	suggestions := SuggestSlashCommands("/gs", 5)
 	if len(suggestions) == 0 || suggestions[0] != "/gsd" {
@@ -222,13 +240,17 @@ func TestSuggestSlashCommandsIncludesGSD(t *testing.T) {
 	}
 }
 
-func TestSuggestSlashCommandsIncludesSuperpower(t *testing.T) {
+// TestSuggestSlashCommandsIncludesAutoByTaste verifies the behavior covered by suggest slash
+// commands includes AutoByTaste.
+func TestSuggestSlashCommandsIncludesAutoByTaste(t *testing.T) {
 	suggestions := SuggestSlashCommands("/super", 5)
-	if len(suggestions) == 0 || suggestions[0] != "/superpower" {
-		t.Fatalf("suggestions = %v, want /superpower first", suggestions)
+	if len(suggestions) == 0 || suggestions[0] != "/AutoByTaste" {
+		t.Fatalf("suggestions = %v, want /AutoByTaste first", suggestions)
 	}
 }
 
+// TestSuggestSlashCommandsIncludesVideo verifies the behavior covered by suggest slash
+// commands includes video.
 func TestSuggestSlashCommandsIncludesVideo(t *testing.T) {
 	suggestions := SuggestSlashCommands("/vide", 5)
 	if len(suggestions) == 0 || suggestions[0] != "/video" {
@@ -236,6 +258,8 @@ func TestSuggestSlashCommandsIncludesVideo(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandArgumentsGSD verifies the behavior covered by suggest slash command
+// arguments gsd.
 func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	suggestions := SuggestSlashCommandArguments("/gsd ", 5)
 	if len(suggestions) == 0 || suggestions[0].Command != "/gsd new" {
@@ -277,17 +301,21 @@ func TestSuggestSlashCommandArgumentsGSD(t *testing.T) {
 	}
 }
 
-func TestSuggestSlashCommandArgumentsSuperpower(t *testing.T) {
-	suggestions := SuggestSlashCommandArguments("/superpower ", 5)
-	if len(suggestions) == 0 || suggestions[0].Command != "/superpower guide" {
-		t.Fatalf("suggestions = %#v, want /superpower guide first", suggestions)
+// TestSuggestSlashCommandArgumentsAutoByTaste verifies the behavior covered by suggest slash
+// command arguments AutoByTaste.
+func TestSuggestSlashCommandArgumentsAutoByTaste(t *testing.T) {
+	suggestions := SuggestSlashCommandArguments("/AutoByTaste ", 5)
+	if len(suggestions) == 0 || suggestions[0].Command != "/AutoByTaste guide" {
+		t.Fatalf("suggestions = %#v, want /AutoByTaste guide first", suggestions)
 	}
-	suggestions = SuggestSlashCommandArguments("/superpower debug", 5)
+	suggestions = SuggestSlashCommandArguments("/AutoByTaste debug", 5)
 	if len(suggestions) != 1 || suggestions[0].Hint != "systematic-debugging \"<issue>\"" {
 		t.Fatalf("suggestions = %#v, want systematic-debugging suggestion", suggestions)
 	}
 }
 
+// TestSuggestSlashCommandArgumentsVideo verifies the behavior covered by suggest slash command
+// arguments video.
 func TestSuggestSlashCommandArgumentsVideo(t *testing.T) {
 	suggestions := SuggestSlashCommandArguments("/video ", 5)
 	if len(suggestions) == 0 || suggestions[0].Command != "/video new" {
@@ -310,6 +338,8 @@ func TestSuggestSlashCommandArgumentsVideo(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandArgumentsModels verifies the behavior covered by suggest slash
+// command arguments models.
 func TestSuggestSlashCommandArgumentsModels(t *testing.T) {
 	suggestions := SuggestSlashCommandArguments("/models ", 5)
 	if len(suggestions) == 0 || suggestions[0].Command != "/models status" {
@@ -324,6 +354,8 @@ func TestSuggestSlashCommandArgumentsModels(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandArgumentsProvider verifies the behavior covered by suggest slash
+// command arguments provider.
 func TestSuggestSlashCommandArgumentsProvider(t *testing.T) {
 	suggestions := SuggestSlashCommandArguments("/provider ", 5)
 	if len(suggestions) == 0 || suggestions[0].Command != "/provider list" {
@@ -353,6 +385,8 @@ func TestRenderSlashCommandHelpNonEmpty(t *testing.T) {
 	}
 }
 
+// TestRenderSlashCommandHelpHasCategories verifies the behavior covered by render slash
+// command help has categories.
 func TestRenderSlashCommandHelpHasCategories(t *testing.T) {
 	output := RenderSlashCommandHelp()
 	for _, cat := range []string{"Session", "Config", "Tools"} {
@@ -377,6 +411,8 @@ func TestRenderSlashCommandHelpDetailFound(t *testing.T) {
 	}
 }
 
+// TestRenderSlashCommandHelpDetailNotFound verifies the behavior covered by render slash
+// command help detail not found.
 func TestRenderSlashCommandHelpDetailNotFound(t *testing.T) {
 	detail := RenderSlashCommandHelpDetail("nonexistent_xyz")
 	if detail != "" {
@@ -400,9 +436,11 @@ func TestRenderSlashCommandHelpFiltered(t *testing.T) {
 	}
 }
 
+// TestDefaultSlashCommandSuggestionsIncludeWorkflowGuides verifies the behavior covered by
+// default slash command suggestions include workflow guides.
 func TestDefaultSlashCommandSuggestionsIncludeWorkflowGuides(t *testing.T) {
 	suggestions := DefaultSlashCommandSuggestions(6)
-	for _, want := range []string{"/help", "/status", "/gsd", "/video"} {
+	for _, want := range []string{"/help", "/status", "/gsd", "/video", "/economy"} {
 		found := false
 		for _, got := range suggestions {
 			if got == want {
@@ -427,12 +465,16 @@ func TestValidateSlashCommandInputValid(t *testing.T) {
 	}
 }
 
+// TestValidateSlashCommandInputNoSlash verifies the behavior covered by validate slash command
+// input no slash.
 func TestValidateSlashCommandInputNoSlash(t *testing.T) {
 	if err := ValidateSlashCommandInput("help"); err == nil {
 		t.Error("expected error for input without /")
 	}
 }
 
+// TestValidateSlashCommandInputUnknown verifies the behavior covered by validate slash command
+// input unknown.
 func TestValidateSlashCommandInputUnknown(t *testing.T) {
 	err := ValidateSlashCommandInput("/unknowncommandxyz123")
 	if err == nil {
@@ -440,6 +482,8 @@ func TestValidateSlashCommandInputUnknown(t *testing.T) {
 	}
 }
 
+// TestValidateSlashCommandInputWithArgs verifies the behavior covered by validate slash
+// command input with args.
 func TestValidateSlashCommandInputWithArgs(t *testing.T) {
 	// Known commands with args should pass validation
 	if err := ValidateSlashCommandInput("/model gpt-4"); err != nil {
@@ -526,6 +570,7 @@ func TestParseSessionCommandNoArgs(t *testing.T) {
 	}
 }
 
+// TestParseSessionCommandList verifies the behavior covered by parse session command list.
 func TestParseSessionCommandList(t *testing.T) {
 	res, err := ParseSessionCommand("list")
 	if err != nil || res == nil {
@@ -536,6 +581,7 @@ func TestParseSessionCommandList(t *testing.T) {
 	}
 }
 
+// TestParseSessionCommandSwitch verifies the behavior covered by parse session command switch.
 func TestParseSessionCommandSwitch(t *testing.T) {
 	res, err := ParseSessionCommand("switch abc123")
 	if err != nil || res == nil {
@@ -549,6 +595,8 @@ func TestParseSessionCommandSwitch(t *testing.T) {
 	}
 }
 
+// TestParseSessionCommandSwitchMissingTarget verifies the behavior covered by parse session
+// command switch missing target.
 func TestParseSessionCommandSwitchMissingTarget(t *testing.T) {
 	_, err := ParseSessionCommand("switch")
 	if err == nil {
@@ -556,6 +604,8 @@ func TestParseSessionCommandSwitchMissingTarget(t *testing.T) {
 	}
 }
 
+// TestParseSessionCommandDeleteForce verifies the behavior covered by parse session command
+// delete force.
 func TestParseSessionCommandDeleteForce(t *testing.T) {
 	res, err := ParseSessionCommand("delete abc123 --force")
 	if err != nil || res == nil {
@@ -575,6 +625,8 @@ func TestParseMcpCommandList(t *testing.T) {
 	}
 }
 
+// TestParseMcpCommandShowMissingServer verifies the behavior covered by parse mcp command show
+// missing server.
 func TestParseMcpCommandShowMissingServer(t *testing.T) {
 	_, err := ParseMcpCommand("show")
 	if err == nil {
@@ -582,6 +634,8 @@ func TestParseMcpCommandShowMissingServer(t *testing.T) {
 	}
 }
 
+// TestParseMcpCommandStatusToolsResources verifies the behavior covered by parse mcp command
+// status tools resources.
 func TestParseMcpCommandStatusToolsResources(t *testing.T) {
 	cases := []struct {
 		input  string
@@ -612,6 +666,7 @@ func TestParseMcpCommandStatusToolsResources(t *testing.T) {
 	}
 }
 
+// TestParseMcpCommandRestart verifies the behavior covered by parse mcp command restart.
 func TestParseMcpCommandRestart(t *testing.T) {
 	res, err := ParseMcpCommand("restart github")
 	if err != nil || res == nil || res.Action == nil || *res.Action != "restart" || res.Target == nil || *res.Target != "github" {
@@ -622,6 +677,7 @@ func TestParseMcpCommandRestart(t *testing.T) {
 	}
 }
 
+// TestParseMcpCommandHelp verifies the behavior covered by parse mcp command help.
 func TestParseMcpCommandHelp(t *testing.T) {
 	for _, arg := range []string{"help", "-h", "--help"} {
 		res, err := ParseMcpCommand(arg)
@@ -640,6 +696,7 @@ func TestParsePluginCommandList(t *testing.T) {
 	}
 }
 
+// TestParsePluginCommandInstall verifies the behavior covered by parse plugin command install.
 func TestParsePluginCommandInstall(t *testing.T) {
 	res, err := ParsePluginCommand("install /path/to/plugin")
 	if err != nil || res == nil {
@@ -653,6 +710,7 @@ func TestParsePluginCommandInstall(t *testing.T) {
 	}
 }
 
+// TestParsePluginCommandStatus verifies the behavior covered by parse plugin command status.
 func TestParsePluginCommandStatus(t *testing.T) {
 	res, err := ParsePluginCommand("status")
 	if err != nil || res == nil {
@@ -663,6 +721,8 @@ func TestParsePluginCommandStatus(t *testing.T) {
 	}
 }
 
+// TestParsePluginCommandEnableMissingName verifies the behavior covered by parse plugin
+// command enable missing name.
 func TestParsePluginCommandEnableMissingName(t *testing.T) {
 	_, err := ParsePluginCommand("enable")
 	if err == nil {
@@ -670,6 +730,8 @@ func TestParsePluginCommandEnableMissingName(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandsIncludesVoice verifies the behavior covered by suggest slash
+// commands includes voice.
 func TestSuggestSlashCommandsIncludesVoice(t *testing.T) {
 	suggestions := SuggestSlashCommands("/voi", 5)
 	if len(suggestions) == 0 || suggestions[0] != "/voice" {
@@ -677,6 +739,8 @@ func TestSuggestSlashCommandsIncludesVoice(t *testing.T) {
 	}
 }
 
+// TestSuggestSlashCommandArgumentsVoice verifies the behavior covered by suggest slash command
+// arguments voice.
 func TestSuggestSlashCommandArgumentsVoice(t *testing.T) {
 	suggestions := SuggestSlashCommandArguments("/voice ", 5)
 	if len(suggestions) == 0 || suggestions[0].Command != "/voice plan" {

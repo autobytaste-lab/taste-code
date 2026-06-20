@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// TestBuildSyntheticWorkspaceSmoke verifies the behavior covered by build synthetic workspace smoke.
 func TestBuildSyntheticWorkspaceSmoke(t *testing.T) {
 	root := t.TempDir()
 	for i := 0; i < 80; i++ {
@@ -24,6 +25,7 @@ func Feature%02d() {}
 	}
 }
 
+// BenchmarkBuildSyntheticGoWorkspace measures the performance of build synthetic go workspace.
 func BenchmarkBuildSyntheticGoWorkspace(b *testing.B) {
 	root := b.TempDir()
 	for i := 0; i < 200; i++ {
@@ -46,6 +48,7 @@ func helper%03d() {}
 	}
 }
 
+// writeBenchmarkFile implements the write benchmark file operation.
 func writeBenchmarkFile(b *testing.B, path, content string) {
 	b.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestAuditServiceRedactsAndRetains verifies the behavior covered by audit service redacts and
+// retains.
 func TestAuditServiceRedactsAndRetains(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

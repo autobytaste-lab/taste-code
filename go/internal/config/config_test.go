@@ -8,6 +8,87 @@ import (
 	"testing"
 )
 
+func TestMain(m *testing.M) {
+	clearRuntimeConfigEnvOverrides()
+	os.Exit(m.Run())
+}
+
+func clearRuntimeConfigEnvOverrides() {
+	keys := []string{
+		"TASTECODE_PERMISSION_MODE",
+		"TASTECODE_MAX_ITERATIONS",
+		"TASTECODE_WEBUI_HOST",
+		"TASTECODE_WEBUI_PORT",
+		"TASTECODE_SESSION_PERSISTENCE_BACKEND",
+		"TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH",
+		"TASTECODE_SESSION_PERSISTENCE_BADGER_PATH",
+		"TASTECODE_SESSION_PERSISTENCE_POSTGRES_DSN_ENV",
+		"TASTECODE_AGENT_MODEL_ROUTING_ENABLED",
+		"TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE",
+		"TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST",
+		"TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY",
+		"TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS",
+		"TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS",
+		"TASTECODE_MONITOR_ENABLED",
+		"TASTECODE_MONITOR_COORDINATOR_URL",
+		"TASTECODE_MONITOR_TOKEN",
+		"TASTECODE_TAILSCALE_ENABLED",
+		"TASTECODE_TAILSCALE_AUTHKEY",
+		"TASTECODE_TAILSCALE_HOSTNAME",
+		"TASTECODE_TAILSCALE_STATE_DIR",
+		"TASTECODE_TAILSCALE_CLIENT_ID",
+		"TASTECODE_TAILSCALE_CLIENT_SECRET",
+		"TASTECODE_TAILSCALE_TAILNET",
+		"TASTECODE_TAILSCALE_OAUTH_CLIENT_ID",
+		"TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET",
+		"TASTECODE_TAILSCALE_API_KEY",
+		"TASTECODE_TAILSCALE_ALLOW_FUNNEL",
+	}
+	for _, item := range os.Environ() {
+		parts := strings.SplitN(item, "=", 2)
+		if len(parts) == 2 && strings.HasPrefix(parts[0], "TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_") {
+			keys = append(keys, parts[0])
+		}
+	}
+	for _, key := range keys {
+		_ = os.Unsetenv(key)
+	}
+}
+
+func TestDefaultSettingsJSONRegistersVLLMProvider(t *testing.T) {
+	var settings map[string]interface{}
+	if err := json.Unmarshal([]byte(DefaultSettingsJSON), &settings); err != nil {
+		t.Fatalf("DefaultSettingsJSON should be valid JSON: %v", err)
+	}
+	providers, ok := settings["providers"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DefaultSettingsJSON providers missing or invalid: %#v", settings["providers"])
+	}
+	provider, ok := providers["vllm"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DefaultSettingsJSON should register vllm provider: %#v", providers)
+	}
+	if provider["type"] != "vllm" || provider["baseURL"] != "http://localhost:8000/v1" || provider["openAIAPI"] != "chat_completions" {
+		t.Fatalf("unexpected vllm provider defaults: %#v", provider)
+	}
+	if provider["enabled"] != true || provider["local"] != true {
+		t.Fatalf("vllm provider should be enabled local provider by default: %#v", provider)
+	}
+
+	models, ok := settings["models"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DefaultSettingsJSON models missing or invalid: %#v", settings["models"])
+	}
+	model, ok := models["vllm_local"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DefaultSettingsJSON should register vllm_local model: %#v", models)
+	}
+	if model["provider"] != "vllm" || model["model"] != "local" || model["enabled"] != true {
+		t.Fatalf("unexpected vllm_local model defaults: %#v", model)
+	}
+}
+
+// TestProviderString verifies the behavior covered by provider string.
 func TestProviderString(t *testing.T) {
 	tests := []struct {
 		provider Provider
@@ -17,6 +98,8 @@ func TestProviderString(t *testing.T) {
 		{ProviderOpenAI, "openai"},
 		{ProviderXAI, "xai"},
 		{ProviderDashScope, "dashscope"},
+		{ProviderDeepSeek, "deepseek"},
+		{ProviderZAI, "zai"},
 	}
 
 	for _, tt := range tests {
@@ -26,6 +109,7 @@ func TestProviderString(t *testing.T) {
 	}
 }
 
+// TestParseProvider verifies the behavior covered by parse provider.
 func TestParseProvider(t *testing.T) {
 	tests := []struct {
 		input string
@@ -35,6 +119,12 @@ func TestParseProvider(t *testing.T) {
 		{"Anthropic", ProviderAnthropic},
 		{"openai", ProviderOpenAI},
 		{"openai-compatible", ProviderOpenAI},
+		{"local", ProviderOpenAI},
+		{"lmstudio", ProviderOpenAI},
+		{"lm-studio", ProviderOpenAI},
+		{"vmlx", ProviderOpenAI},
+		{"mlx-studio", ProviderOpenAI},
+		{"local-openai", ProviderOpenAI},
 		{"chatgpt", ProviderOpenAI},
 		{"codex", ProviderOpenAI},
 		{"vllm", ProviderOpenAI},
@@ -42,6 +132,11 @@ func TestParseProvider(t *testing.T) {
 		{"xai", ProviderXAI},
 		{"xAI", ProviderXAI},
 		{"dashscope", ProviderDashScope},
+		{"deepseek", ProviderDeepSeek},
+		{"zai", ProviderZAI},
+		{"z.ai", ProviderZAI},
+		{"bigmodel", ProviderZAI},
+		{"glm", ProviderZAI},
 	}
 
 	for _, tt := range tests {
@@ -61,6 +156,7 @@ func TestParseProvider(t *testing.T) {
 	}
 }
 
+// TestPermissionModeString verifies the behavior covered by permission mode string.
 func TestPermissionModeString(t *testing.T) {
 	tests := []struct {
 		mode PermissionMode
@@ -78,6 +174,7 @@ func TestPermissionModeString(t *testing.T) {
 	}
 }
 
+// TestParsePermissionMode verifies the behavior covered by parse permission mode.
 func TestParsePermissionMode(t *testing.T) {
 	tests := []struct {
 		input string
@@ -114,6 +211,7 @@ func TestParsePermissionMode(t *testing.T) {
 	}
 }
 
+// TestMcpTransportString verifies the behavior covered by mcp transport string.
 func TestMcpTransportString(t *testing.T) {
 	tests := []struct {
 		transport McpTransport
@@ -134,6 +232,7 @@ func TestMcpTransportString(t *testing.T) {
 	}
 }
 
+// TestConfigSourceString verifies the behavior covered by config source string.
 func TestConfigSourceString(t *testing.T) {
 	tests := []struct {
 		source ConfigSource
@@ -151,6 +250,7 @@ func TestConfigSourceString(t *testing.T) {
 	}
 }
 
+// TestMcpConfigCollectionGet verifies the behavior covered by mcp config collection get.
 func TestMcpConfigCollectionGet(t *testing.T) {
 	coll := &McpConfigCollection{
 		Servers: map[string]ScopedMcpServerConfig{
@@ -173,6 +273,7 @@ func TestMcpConfigCollectionGet(t *testing.T) {
 	}
 }
 
+// TestRuntimeHookConfigMerge verifies the behavior covered by runtime hook config merge.
 func TestRuntimeHookConfigMerge(t *testing.T) {
 	base := &RuntimeHookConfig{
 		PreToolUse:  []string{"cmd1"},
@@ -200,6 +301,7 @@ func TestRuntimeHookConfigMerge(t *testing.T) {
 	}
 }
 
+// TestRuntimePluginConfig verifies the behavior covered by runtime plugin config.
 func TestRuntimePluginConfig(t *testing.T) {
 	cfg := &RuntimePluginConfig{
 		EnabledPlugins: map[string]bool{
@@ -224,6 +326,39 @@ func TestRuntimePluginConfig(t *testing.T) {
 	}
 }
 
+// TestRuntimeMCPProviderConfig verifies the behavior covered by runtime mcp provider config.
+func TestRuntimeMCPProviderConfig(t *testing.T) {
+	cfg := &RuntimeMCPProviderConfig{
+		EnabledProviders: map[string]bool{
+			"mcp:files": false,
+		},
+	}
+
+	if cfg.StateFor("mcp:files", true) {
+		t.Error("expected mcp:files to be disabled")
+	}
+	if !cfg.StateFor("mcp:git", true) {
+		t.Error("expected default true for unknown provider")
+	}
+
+	cfg.SetProviderState("mcp:files", true)
+	if !cfg.StateFor("mcp:files", false) {
+		t.Error("expected mcp:files to be enabled after set")
+	}
+	cfg.SetInstalledProvider("mcp:docs", RuntimeMCPInstalledProvider{Origin: "marketplace", DisplayName: "Docs"})
+	if cfg.InstalledProviders["mcp:docs"].DisplayName != "Docs" {
+		t.Fatalf("installed provider metadata not stored: %+v", cfg.InstalledProviders)
+	}
+	cfg.SetApprovalPolicy("mcp:docs", "always")
+	if got := cfg.ApprovalPolicyFor("mcp:docs"); got != MCPProviderApprovalAlways {
+		t.Fatalf("approval policy = %q, want always", got)
+	}
+	if got := cfg.ApprovalPolicyFor("mcp:unknown"); got != MCPProviderApprovalNever {
+		t.Fatalf("unknown approval policy = %q, want never", got)
+	}
+}
+
+// TestSetPluginStateInSettings verifies the behavior covered by set plugin state in settings.
 func TestSetPluginStateInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -273,6 +408,117 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 }
 
+// TestSetMCPProviderStateInSettings verifies the behavior covered by set mcp provider state in
+// settings.
+func TestSetMCPProviderStateInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{
+  "defaultProvider": "openai",
+  "mcpProviders": {
+    "enabled": {
+      "mcp:old": true
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetMCPProviderStateInSettings(configDir, "mcp:filesystem", false); err != nil {
+		t.Fatalf("SetMCPProviderStateInSettings disable: %v", err)
+	}
+	if err := SetMCPProviderStateInSettings(configDir, "mcp:old", false); err != nil {
+		t.Fatalf("SetMCPProviderStateInSettings update: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	if settings["defaultProvider"] != "openai" {
+		t.Fatalf("unrelated settings should be preserved: %+v", settings)
+	}
+	providers := settings["mcpProviders"].(map[string]interface{})
+	enabled := providers["enabled"].(map[string]interface{})
+	if enabled["mcp:filesystem"] != false || enabled["mcp:old"] != false {
+		t.Fatalf("provider enablement not persisted: %+v", enabled)
+	}
+}
+
+// TestSetMCPProviderApprovalPolicyInSettings verifies the behavior covered by set mcp provider
+// approval policy in settings.
+func TestSetMCPProviderApprovalPolicyInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"defaultProvider":"openai","mcpProviders":{"enabled":{"mcp:docs":true}}}`
+	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(initial), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMCPProviderApprovalPolicyInSettings(configDir, "mcp:docs", "always"); err != nil {
+		t.Fatalf("SetMCPProviderApprovalPolicyInSettings: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	providers := settings["mcpProviders"].(map[string]interface{})
+	policies := providers["approvalPolicies"].(map[string]interface{})
+	if policies["mcp:docs"] != "always" {
+		t.Fatalf("approval policy not persisted: %+v", policies)
+	}
+	enabled := providers["enabled"].(map[string]interface{})
+	if enabled["mcp:docs"] != true {
+		t.Fatalf("existing provider state should be preserved: %+v", enabled)
+	}
+}
+
+// TestSetMCPInstalledProviderInSettings verifies the behavior covered by set mcp installed
+// provider in settings.
+func TestSetMCPInstalledProviderInSettings(t *testing.T) {
+	configDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetMCPInstalledProviderInSettings(configDir, "mcp:docs", RuntimeMCPInstalledProvider{
+		Origin:      "marketplace",
+		DisplayName: "Docs",
+		Description: "Docs server",
+		Homepage:    "https://docs.example.test",
+		ServerKey:   "docs",
+	}); err != nil {
+		t.Fatalf("SetMCPInstalledProviderInSettings: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(configDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+	}
+	providers := settings["mcpProviders"].(map[string]interface{})
+	installed := providers["installed"].(map[string]interface{})
+	item := installed["mcp:docs"].(map[string]interface{})
+	if item["origin"] != "marketplace" || item["displayName"] != "Docs" || item["serverKey"] != "docs" {
+		t.Fatalf("installed provider metadata not persisted: %+v", item)
+	}
+}
+
+// TestSetProviderSelectionInSettings verifies the behavior covered by set provider selection
+// in settings.
 func TestSetProviderSelectionInSettings(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -291,22 +537,24 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 
 	enabled := true
 	state, err := SetProviderSelectionInSettings(configDir, ProviderSelectionSettings{
-		ID:             "codex",
-		Model:          "gpt-5.5",
-		BaseURL:        "https://api.openai.com/v1",
-		OpenAIAPI:      "responses",
-		Auth:           "oauth",
-		OAuthProvider:  "codex",
-		OAuthTokenPath: "/tmp/auth.json",
+		ID:                  "codex",
+		Model:               "gpt-5.5",
+		BaseURL:             "https://api.openai.com/v1",
+		OpenAIAPI:           "responses",
+		ConversationDisplay: "codex",
+		Auth:                "oauth",
+		OAuthProvider:       "codex",
+		OAuthTokenPath:      "/tmp/auth.json",
 		Endpoint: &ProviderEndpointConfig{
-			Type:           "codex",
-			BaseURL:        "https://api.openai.com/v1",
-			OpenAIAPI:      "responses",
-			Auth:           "oauth",
-			OAuthProvider:  "codex",
-			OAuthTokenPath: "/tmp/auth.json",
-			Enabled:        &enabled,
-			Priority:       100,
+			Type:                "codex",
+			BaseURL:             "https://api.openai.com/v1",
+			OpenAIAPI:           "responses",
+			ConversationDisplay: "codex",
+			Auth:                "oauth",
+			OAuthProvider:       "codex",
+			OAuthTokenPath:      "/tmp/auth.json",
+			Enabled:             &enabled,
+			Priority:            100,
 		},
 	})
 	if err != nil {
@@ -325,14 +573,15 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	for key, want := range map[string]string{
-		"defaultProvider": "codex",
-		"model":           "gpt-5.5",
-		"baseURL":         "https://api.openai.com/v1",
-		"openAIAPI":       "responses",
-		"auth":            "oauth",
-		"oauthProvider":   "codex",
-		"oauthTokenPath":  "/tmp/auth.json",
-		"permissionMode":  "danger-full-access",
+		"defaultProvider":     "codex",
+		"model":               "gpt-5.5",
+		"baseURL":             "https://api.openai.com/v1",
+		"openAIAPI":           "responses",
+		"conversationDisplay": "codex",
+		"auth":                "oauth",
+		"oauthProvider":       "codex",
+		"oauthTokenPath":      "/tmp/auth.json",
+		"permissionMode":      "danger-full-access",
 	} {
 		if got, _ := settings[key].(string); got != want {
 			t.Fatalf("%s = %q, want %q in %+v", key, got, want, settings)
@@ -348,6 +597,85 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 	}
 }
 
+func TestSetProviderSelectionInSettingsMovesAPIKeyToUserSettings(t *testing.T) {
+	projectConfigDir := filepath.Join(t.TempDir(), ".tastecode")
+	if err := os.MkdirAll(projectConfigDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	userConfigDir := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", userConfigDir)
+	if err := os.WriteFile(filepath.Join(projectConfigDir, "settings.json"), []byte(`{"providers":{"deepseek":{"type":"deepseek"}}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := SetProviderSelectionInSettings(projectConfigDir, ProviderSelectionSettings{
+		ID:    "deepseek",
+		Model: "deepseek-chat",
+		Endpoint: &ProviderEndpointConfig{
+			Type:    "deepseek",
+			BaseURL: "https://api.deepseek.com/v1",
+			APIKey:  "sk-user-provider-secret",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetProviderSelectionInSettings: %v", err)
+	}
+
+	projectData, err := os.ReadFile(filepath.Join(projectConfigDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(projectData), "sk-user-provider-secret") || strings.Contains(string(projectData), `"apiKey"`) {
+		t.Fatalf("project settings should not contain provider apiKey: %s", projectData)
+	}
+
+	userData, err := os.ReadFile(filepath.Join(userConfigDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userSettings map[string]interface{}
+	if err := json.Unmarshal(userData, &userSettings); err != nil {
+		t.Fatalf("user settings should remain JSON: %v\n%s", err, userData)
+	}
+	providers := userSettings["providers"].(map[string]interface{})
+	deepseek := providers["deepseek"].(map[string]interface{})
+	if deepseek["apiKey"] != "sk-user-provider-secret" {
+		t.Fatalf("provider apiKey should be saved in user settings: %+v", deepseek)
+	}
+}
+
+func TestSetProviderSelectionInSettingsKeepsAPIKeyWhenTargetIsUserSettings(t *testing.T) {
+	userConfigDir := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", userConfigDir)
+
+	_, err := SetProviderSelectionInSettings(userConfigDir, ProviderSelectionSettings{
+		ID: "openai",
+		Endpoint: &ProviderEndpointConfig{
+			Type:   "openai",
+			APIKey: "sk-user-settings-secret",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetProviderSelectionInSettings: %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(userConfigDir, "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("user settings should remain JSON: %v\n%s", err, data)
+	}
+	providers := settings["providers"].(map[string]interface{})
+	openai := providers["openai"].(map[string]interface{})
+	if openai["apiKey"] != "sk-user-settings-secret" {
+		t.Fatalf("provider apiKey should stay in user settings: %+v", openai)
+	}
+}
+
+// TestSetPlanModeInSettingsRestoresPreviousPermissionMode verifies the behavior covered by set
+// plan mode in settings restores previous permission mode.
 func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -413,6 +741,7 @@ func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	}
 }
 
+// TestCompactionConfigIsEmpty verifies the behavior covered by compaction config is empty.
 func TestCompactionConfigIsEmpty(t *testing.T) {
 	tests := []struct {
 		name string
@@ -434,6 +763,8 @@ func TestCompactionConfigIsEmpty(t *testing.T) {
 	}
 }
 
+// TestProviderFallbackConfigIsEmpty verifies the behavior covered by provider fallback config
+// is empty.
 func TestProviderFallbackConfigIsEmpty(t *testing.T) {
 	tests := []struct {
 		name string
@@ -453,6 +784,8 @@ func TestProviderFallbackConfigIsEmpty(t *testing.T) {
 	}
 }
 
+// TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode verifies the behavior
+// covered by set plan mode in settings defaults to danger full access when no previous mode.
 func TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".tastecode")
 	if err := os.MkdirAll(configDir, 0755); err != nil {
@@ -485,6 +818,7 @@ func TestSetPlanModeInSettingsDefaultsToDangerFullAccessWhenNoPreviousMode(t *te
 	}
 }
 
+// TestRuntimeConfigValidate verifies the behavior covered by runtime config validate.
 func TestRuntimeConfigValidate(t *testing.T) {
 	cfg := &RuntimeConfig{
 		FeatureConfig: RuntimeFeatureConfig{},
@@ -515,6 +849,7 @@ func TestRuntimeConfigValidate(t *testing.T) {
 	}
 }
 
+// TestRuntimeConfigGet verifies the behavior covered by runtime config get.
 func TestRuntimeConfigGet(t *testing.T) {
 	cfg := &RuntimeConfig{
 		Merged: map[string]interface{}{
@@ -539,6 +874,7 @@ func TestRuntimeConfigGet(t *testing.T) {
 	}
 }
 
+// TestRuntimeConfigAsJSON verifies the behavior covered by runtime config as json.
 func TestRuntimeConfigAsJSON(t *testing.T) {
 	cfg := &RuntimeConfig{
 		Merged: map[string]interface{}{"key": "value"},
@@ -555,6 +891,95 @@ func TestRuntimeConfigAsJSON(t *testing.T) {
 	}
 }
 
+// TestModelRegistryParsesCompactContextWindowSpellings verifies the behavior covered by model
+// registry parses compact context window spellings.
+func TestModelRegistryParsesCompactContextWindowSpellings(t *testing.T) {
+	tmpDir := t.TempDir()
+	isolateConfigHome(t)
+	content := `{
+		"models": {
+			"camel": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"contextWindow": 131072,
+				"compactContextWindow": 32768,
+				"maxOutputTokens": 8192,
+				"enabled": true
+			},
+			"snake": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"context_window": 131072,
+				"compact_context_window": 65536,
+				"max_output_tokens": 4096,
+				"enabled": true
+			},
+			"maximum": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"maximum_context_window": 262144,
+				"effective_context_window": 98304,
+				"enabled": true
+			},
+			"maximumSize": {
+				"provider": "local",
+				"model": "qwen/qwen3-coder",
+				"maximumContextSize": 196608,
+				"enabled": true
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode.json"), []byte(content), 0644); err != nil {
+		t.Fatalf("failed to write config: %v", err)
+	}
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+
+	if got := cfg.FeatureConfig.Models["camel"].CompactContextWindow; got != 32768 {
+		t.Fatalf("camel compactContextWindow = %d, want 32768", got)
+	}
+	if got := cfg.FeatureConfig.Models["snake"].CompactContextWindow; got != 65536 {
+		t.Fatalf("snake compact_context_window = %d, want 65536", got)
+	}
+	if got := cfg.FeatureConfig.Models["maximum"].ContextWindow; got != 262144 {
+		t.Fatalf("maximum maximum_context_window = %d, want 262144", got)
+	}
+	if got := cfg.FeatureConfig.Models["maximum"].CompactContextWindow; got != 98304 {
+		t.Fatalf("maximum effective_context_window = %d, want 98304", got)
+	}
+	if got := cfg.FeatureConfig.Models["maximumSize"].ContextWindow; got != 196608 {
+		t.Fatalf("maximumSize maximumContextSize = %d, want 196608", got)
+	}
+}
+
+// TestValidateRejectsCompactContextWindowAboveContextWindow verifies the behavior covered by
+// validate rejects compact context window above context window.
+func TestValidateRejectsCompactContextWindowAboveContextWindow(t *testing.T) {
+	enabled := true
+	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{
+		Models: map[string]ModelRegistryEntryConfig{
+			"bad": {
+				Provider:             "local",
+				Model:                "qwen/qwen3-coder",
+				ContextWindow:        8192,
+				CompactContextWindow: 16384,
+				Enabled:              &enabled,
+			},
+		},
+	}}
+
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want compact/context validation error")
+	}
+	if !strings.Contains(err.Error(), "models.bad.compactContextWindow") || !strings.Contains(err.Error(), "must be <= contextWindow") {
+		t.Fatalf("Validate() error = %q, want compact context detail", err.Error())
+	}
+}
+
+// TestLoadFromDir verifies the behavior covered by load from dir.
 func TestLoadFromDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -573,7 +998,7 @@ func TestLoadFromDir(t *testing.T) {
 				"local-lmstudio": {
 					"type": "openai-compatible",
 					"baseURL": "http://127.0.0.1:1234/v1",
-					"apiKeyEnv": "",
+					"api": "responses",
 					"auth": "none",
 					"enabled": true,
 					"priority": 80,
@@ -583,7 +1008,6 @@ func TestLoadFromDir(t *testing.T) {
 					"type": "openai",
 					"baseURL": "https://api.openai.com/v1",
 					"api": "responses",
-					"apiKeyEnv": "OPENAI_API_KEY",
 					"auth": "oauth",
 					"oauthProvider": "chatgpt",
 					"oauthTokenEnv": "OPENAI_AUTH_TOKEN",
@@ -620,7 +1044,7 @@ func TestLoadFromDir(t *testing.T) {
 			},
 			"compaction": {"input_token_threshold": 100000},
 			"httpClient": {"timeoutMs": 45000},
-			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12},
+			"performance": {"auto": true, "toolReadParallelism": 4, "searchParallelism": 12, "turnEconomy": {"mode": "aggressive"}},
 			"knowledgeGraph": {
 				"enabled": true,
 				"autoUpdate": true,
@@ -671,6 +1095,9 @@ func TestLoadFromDir(t *testing.T) {
 	if cfg.FeatureConfig.Performance.ToolReadParallelism != 4 || cfg.FeatureConfig.Performance.SearchParallelism != 12 {
 		t.Errorf("unexpected performance config: %+v", cfg.FeatureConfig.Performance)
 	}
+	if cfg.FeatureConfig.Performance.TurnEconomy.Mode != "aggressive" {
+		t.Errorf("expected performance.turnEconomy.mode aggressive, got %q", cfg.FeatureConfig.Performance.TurnEconomy.Mode)
+	}
 	if cfg.FeatureConfig.SystemPrompt == nil || *cfg.FeatureConfig.SystemPrompt != "You are helpful." {
 		t.Errorf("unexpected system prompt: %v", cfg.FeatureConfig.SystemPrompt)
 	}
@@ -678,7 +1105,7 @@ func TestLoadFromDir(t *testing.T) {
 		t.Errorf("unexpected model capabilities override: %+v", got)
 	}
 	provider := cfg.FeatureConfig.Providers["local-lmstudio"]
-	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.Auth != "none" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
+	if provider.Type != "openai-compatible" || provider.BaseURL != "http://127.0.0.1:1234/v1" || provider.OpenAIAPI != "responses" || provider.Auth != "none" || provider.Enabled == nil || !*provider.Enabled || !provider.Local || provider.Priority != 80 {
 		t.Errorf("unexpected provider routing config: %+v", provider)
 	}
 	chatgptProvider := cfg.FeatureConfig.Providers["openai-chatgpt"]
@@ -723,6 +1150,8 @@ func TestLoadFromDir(t *testing.T) {
 	}
 }
 
+// TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema verifies the behavior
+// covered by parse config file with validation accepts agent model routing schema.
 func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.T) {
 	_, result, err := ParseConfigFileWithValidation([]byte(`{
 		"defaultProvider": "openai",
@@ -731,7 +1160,7 @@ func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.
 			"local-lmstudio": {
 				"type": "openai-compatible",
 				"baseURL": "http://127.0.0.1:1234/v1",
-				"apiKeyEnv": "",
+				"api": "responses",
 				"enabled": true,
 				"priority": 80,
 				"local": true
@@ -766,6 +1195,102 @@ func TestParseConfigFileWithValidationAcceptsAgentModelRoutingSchema(t *testing.
 	}
 }
 
+// TestRuntimeConfigValidateDefaultsAuthConfig verifies the behavior covered by runtime config
+// validate defaults auth config.
+func TestRuntimeConfigValidateDefaultsAuthConfig(t *testing.T) {
+	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate error: %v", err)
+	}
+	if cfg.FeatureConfig.AuthConfig.Required {
+		t.Fatal("auth.required default = true, want false")
+	}
+	if cfg.FeatureConfig.AuthConfig.Providers.Clerk.Enabled {
+		t.Fatal("clerk enabled default = true, want false")
+	}
+	if cfg.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds != 3600 {
+		t.Fatalf("keyCacheTTLSeconds default = %d, want 3600", cfg.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds)
+	}
+	if cfg.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds != 60 {
+		t.Fatalf("allowedClockSkewSeconds default = %d, want 60", cfg.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds)
+	}
+}
+
+// TestLoadFromDirParsesManagedAuthConfig verifies the behavior covered by load from dir parses
+// managed auth config.
+func TestLoadFromDirParsesManagedAuthConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	isolateConfigHome(t)
+
+	content := `{
+		"auth": {
+			"required": true,
+			"providers": {
+				"clerk": {
+					"enabled": true,
+					"issuer": "https://example.clerk.accounts.dev",
+					"jwksURL": "https://example.clerk.accounts.dev/.well-known/jwks.json",
+					"audience": "tastecode",
+					"clientIDs": ["tastecode-macos", "tastecode-ios"],
+					"keyCacheTTLSeconds": 3600,
+					"allowedClockSkewSeconds": 60
+				}
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode.json"), []byte(content), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+
+	auth := cfg.FeatureConfig.AuthConfig
+	if !auth.Required {
+		t.Fatalf("auth.required = false, want true")
+	}
+	clerk := auth.Providers.Clerk
+	if !clerk.Enabled || clerk.Issuer != "https://example.clerk.accounts.dev" || clerk.JWKSURL != "https://example.clerk.accounts.dev/.well-known/jwks.json" {
+		t.Fatalf("unexpected clerk provider config: %+v", clerk)
+	}
+	if clerk.Audience != "tastecode" || len(clerk.ClientIDs) != 2 || clerk.ClientIDs[1] != "tastecode-ios" {
+		t.Fatalf("unexpected clerk audience/client IDs: %+v", clerk)
+	}
+	if clerk.KeyCacheTTLSeconds != 3600 || clerk.AllowedClockSkewSeconds != 60 {
+		t.Fatalf("unexpected clerk cache/skew config: %+v", clerk)
+	}
+}
+
+// TestParseConfigFileWithValidationAcceptsManagedAuthSchema verifies the behavior covered by
+// parse config file with validation accepts managed auth schema.
+func TestParseConfigFileWithValidationAcceptsManagedAuthSchema(t *testing.T) {
+	_, result, err := ParseConfigFileWithValidation([]byte(`{
+		"auth": {
+			"required": true,
+			"providers": {
+				"clerk": {
+					"enabled": true,
+					"issuer": "https://example.clerk.accounts.dev",
+					"jwksURL": "https://example.clerk.accounts.dev/.well-known/jwks.json",
+					"audience": "tastecode",
+					"clientIDs": ["tastecode-macos"],
+					"keyCacheTTLSeconds": 3600,
+					"allowedClockSkewSeconds": 60
+				}
+			}
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("ParseConfigFileWithValidation failed: %v", err)
+	}
+	if len(result.Errors) != 0 {
+		t.Fatalf("managed auth schema should not produce validation errors: %+v", result.Errors)
+	}
+}
+
+// TestLoadFromDir_NoFile verifies the behavior covered by load from dir no file.
 func TestLoadFromDir_NoFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)
@@ -790,6 +1315,9 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if cfg.FeatureConfig.HTTPClient.TimeoutMS != 0 {
 		t.Errorf("default httpClient.timeoutMs = %d, want 0", cfg.FeatureConfig.HTTPClient.TimeoutMS)
 	}
+	if cfg.FeatureConfig.Performance.TurnEconomy.Mode != "off" {
+		t.Errorf("default performance.turnEconomy.mode = %q, want off", cfg.FeatureConfig.Performance.TurnEconomy.Mode)
+	}
 	if cfg.FeatureConfig.PermissionMode == nil || *cfg.FeatureConfig.PermissionMode != PermissionDangerFullAccess {
 		t.Fatalf("default permissionMode = %v, want danger-full-access", cfg.FeatureConfig.PermissionMode)
 	}
@@ -797,15 +1325,32 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	if githubServer == nil {
 		t.Fatal("default settings should configure github MCP server")
 	}
-	stdio, ok := githubServer.Config.(McpStdioServerConfig)
+	remote, ok := githubServer.Config.(McpRemoteServerConfig)
 	if !ok {
-		t.Fatalf("github MCP config type = %T, want McpStdioServerConfig", githubServer.Config)
+		t.Fatalf("github MCP config type = %T, want McpRemoteServerConfig", githubServer.Config)
 	}
-	if stdio.Command != "docker" {
-		t.Fatalf("github MCP command = %q, want docker", stdio.Command)
+	if remote.Transport != "http" || remote.URL != "https://api.githubcopilot.com/mcp/" {
+		t.Fatalf("github MCP = transport %q URL %q, want hosted http endpoint", remote.Transport, remote.URL)
 	}
-	if len(stdio.Args) == 0 || stdio.Args[len(stdio.Args)-1] != "stdio" {
-		t.Fatalf("github MCP args should end with stdio, got %v", stdio.Args)
+	if remote.OAuth == nil || remote.OAuth.XAA == nil || !*remote.OAuth.XAA {
+		t.Fatalf("github OAuth = %#v, want XAA OAuth", remote.OAuth)
+	}
+	higgsfieldServer := cfg.FeatureConfig.Mcp.Get("higgsfield")
+	if higgsfieldServer == nil {
+		t.Fatal("default settings should configure Higgsfield MCP server")
+	}
+	higgsfieldRemote, ok := higgsfieldServer.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("higgsfield MCP config type = %T, want McpRemoteServerConfig", higgsfieldServer.Config)
+	}
+	if higgsfieldRemote.Transport != "http" || higgsfieldRemote.URL != "https://mcp.higgsfield.ai/mcp" {
+		t.Fatalf("higgsfield MCP = transport %q URL %q, want hosted HTTP endpoint", higgsfieldRemote.Transport, higgsfieldRemote.URL)
+	}
+	if higgsfieldRemote.OAuth == nil {
+		t.Fatal("higgsfield MCP should declare OAuth so clients require connect before use")
+	}
+	if higgsfieldRemote.OAuth.AuthServerMetadataURL == nil || *higgsfieldRemote.OAuth.AuthServerMetadataURL != "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server" {
+		t.Fatalf("higgsfield OAuth metadata URL = %#v", higgsfieldRemote.OAuth.AuthServerMetadataURL)
 	}
 	railwayServer := cfg.FeatureConfig.Mcp.Get("railway-mcp-server")
 	if railwayServer == nil {
@@ -820,6 +1365,20 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 	if len(railwayStdio.Args) != 2 || railwayStdio.Args[0] != "-y" || railwayStdio.Args[1] != "@railway/mcp-server" {
 		t.Fatalf("railway MCP args = %v, want [-y @railway/mcp-server]", railwayStdio.Args)
+	}
+	firecrawlServer := cfg.FeatureConfig.Mcp.Get("firecrawl-mcp")
+	if firecrawlServer == nil {
+		t.Fatal("default settings should configure Firecrawl MCP server")
+	}
+	firecrawlRemote, ok := firecrawlServer.Config.(McpRemoteServerConfig)
+	if !ok {
+		t.Fatalf("firecrawl MCP config type = %T, want McpRemoteServerConfig", firecrawlServer.Config)
+	}
+	if firecrawlRemote.Transport != "http" || firecrawlRemote.URL != "https://mcp.firecrawl.dev/v2/mcp" {
+		t.Fatalf("firecrawl MCP = transport %q URL %q, want hosted HTTP endpoint", firecrawlRemote.Transport, firecrawlRemote.URL)
+	}
+	if firecrawlRemote.HeadersHelper == nil || !strings.Contains(*firecrawlRemote.HeadersHelper, "FIRECRAWL_API_KEY") || !strings.Contains(*firecrawlRemote.HeadersHelper, "Authorization") {
+		t.Fatalf("firecrawl headers helper = %#v, want Firecrawl API key bearer helper", firecrawlRemote.HeadersHelper)
 	}
 	cloudflareDocs := cfg.FeatureConfig.Mcp.Get("cloudflare-docs")
 	if cloudflareDocs == nil {
@@ -862,6 +1421,113 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesGoConfigJSON verifies structured runtime config can live in go/config.json.
+func TestLoadFromDirParsesGoConfigJSON(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	goDir := filepath.Join(tmpDir, "go")
+	if err := os.MkdirAll(goDir, 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	settings := `{
+		"webUI": {"port": 9191},
+		"maxIterations": 42,
+		"knowledgeGraph": {"enabled": true}
+	}`
+	if err := os.WriteFile(filepath.Join(goDir, "config.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write go/config.json: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if cfg.FeatureConfig.WebUI.Port != 9191 {
+		t.Fatalf("webUI.port = %d", cfg.FeatureConfig.WebUI.Port)
+	}
+	if cfg.FeatureConfig.MaxIterations != 42 {
+		t.Fatalf("maxIterations = %v", cfg.FeatureConfig.MaxIterations)
+	}
+	if cfg.FeatureConfig.KnowledgeGraph.Enabled == nil || !*cfg.FeatureConfig.KnowledgeGraph.Enabled {
+		t.Fatalf("knowledgeGraph = %+v", cfg.FeatureConfig.KnowledgeGraph)
+	}
+}
+
+func TestLoadFromDirLoadsLLMSettingsFromUserSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	if err := os.MkdirAll(filepath.Join(tmpDir, "go"), 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "go", "config.json"), []byte(`{
+		"defaultProvider": "project",
+		"model": "project-model",
+		"providers": {"project": {"type": "openai-compatible", "enabled": true}},
+		"models": {"project_model": {"provider": "project", "model": "project-model", "enabled": true}},
+		"agentModelRouting": {"enabled": false}
+	}`), 0644); err != nil {
+		t.Fatalf("write go/config.json: %v", err)
+	}
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir user config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "deepseek",
+		"model": "deepseek-chat",
+		"providers": {"deepseek": {"type": "deepseek", "enabled": true, "baseURL": "https://api.deepseek.com/v1", "apiKey": "sk-user"}},
+		"models": {"deepseek_chat": {"provider": "deepseek", "model": "deepseek-chat", "enabled": true}},
+		"agentModelRouting": {"enabled": true, "responsibilities": {"implement": ["deepseek_chat"]}}
+	}`), 0644); err != nil {
+		t.Fatalf("write user settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if cfg.FeatureConfig.DefaultProvider == nil || *cfg.FeatureConfig.DefaultProvider != "deepseek" {
+		t.Fatalf("default provider = %v", cfg.FeatureConfig.DefaultProvider)
+	}
+	if cfg.FeatureConfig.Model == nil || *cfg.FeatureConfig.Model != "deepseek-chat" {
+		t.Fatalf("model = %v", cfg.FeatureConfig.Model)
+	}
+	if _, ok := cfg.FeatureConfig.Providers["deepseek"]; !ok {
+		t.Fatalf("providers = %+v", cfg.FeatureConfig.Providers)
+	}
+	if _, ok := cfg.FeatureConfig.Providers["project"]; ok {
+		t.Fatalf("project provider should not override user LLM settings: %+v", cfg.FeatureConfig.Providers)
+	}
+	if _, ok := cfg.FeatureConfig.Models["deepseek_chat"]; !ok {
+		t.Fatalf("models = %+v", cfg.FeatureConfig.Models)
+	}
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled {
+		t.Fatalf("agentModelRouting = %+v", cfg.FeatureConfig.AgentModelRouting)
+	}
+}
+
+// TestLoadFromDirProcessEnvOverridesFileConfig verifies real environment variables override config files.
+func TestLoadFromDirProcessEnvOverridesFileConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("TASTECODE_MAX_ITERATIONS", "77")
+	goDir := filepath.Join(tmpDir, "go")
+	if err := os.MkdirAll(goDir, 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(goDir, "config.json"), []byte(`{"maxIterations":42}`), 0644); err != nil {
+		t.Fatalf("write go/config.json: %v", err)
+	}
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	if cfg.FeatureConfig.MaxIterations != 77 {
+		t.Fatalf("maxIterations = %v, want 77", cfg.FeatureConfig.MaxIterations)
+	}
+}
+
+// TestLoadFromDirParsesLspServers verifies the behavior covered by load from dir parses lsp servers.
 func TestLoadFromDirParsesLspServers(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -905,6 +1571,8 @@ func TestLoadFromDirParsesLspServers(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirParsesWebUISettings verifies the behavior covered by load from dir parses web
+// ui settings.
 func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
@@ -918,7 +1586,8 @@ func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 			"readHeaderTimeoutMs": 31000,
 			"fileTreeDefaultDepth": 3,
 			"fileTreeMaxDepth": 8,
-			"chatHistoryLimit": 25
+			"chatHistoryLimit": 25,
+			"autoStartFirecrawlLocal": true
 		}
 	}`
 	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
@@ -930,11 +1599,122 @@ func TestLoadFromDirParsesWebUISettings(t *testing.T) {
 		t.Fatalf("LoadFromDir: %v", err)
 	}
 	web := cfg.FeatureConfig.WebUI
-	if web.Host != "0.0.0.0" || web.Port != 9191 || web.ReadHeaderTimeoutMS != 31000 || web.FileTreeDefaultDepth != 3 || web.FileTreeMaxDepth != 8 || web.ChatHistoryLimit != 25 {
+	if web.Host != "0.0.0.0" || web.Port != 9191 || web.ReadHeaderTimeoutMS != 31000 || web.FileTreeDefaultDepth != 3 || web.FileTreeMaxDepth != 8 || web.ChatHistoryLimit != 25 || !web.AutoStartFirecrawlLocal {
 		t.Fatalf("webUI = %+v", web)
 	}
 }
 
+// TestLoadFromDirParsesSessionPersistenceSettings verifies the behavior covered by load from
+// dir parses session persistence settings.
+func TestLoadFromDirParsesSessionPersistenceSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	if err := os.MkdirAll(filepath.Join(tmpDir, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir .tastecode: %v", err)
+	}
+	settings := `{
+		"sessionPersistence": {
+			"backend": "sqlite",
+			"sqlitePath": ".tastecode/custom-sessions.sqlite",
+			"badgerPath": ".tastecode/custom-badger-sessions",
+			"postgresDsnEnv": "CUSTOM_SESSION_DSN"
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(tmpDir, ".tastecode", "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	persistence := cfg.FeatureConfig.SessionPersistence
+	if persistence.Backend != "sqlite" || persistence.SQLitePath != ".tastecode/custom-sessions.sqlite" || persistence.BadgerPath != ".tastecode/custom-badger-sessions" || persistence.PostgresDsnEnv != "CUSTOM_SESSION_DSN" {
+		t.Fatalf("sessionPersistence = %+v", persistence)
+	}
+}
+
+// TestLoadFromDirSessionPersistenceProcessEnvOverridesFileConfig verifies process environment
+// variables override file-based session persistence config.
+func TestLoadFromDirSessionPersistenceProcessEnvOverridesFileConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BACKEND", "badger")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH", ".tastecode/env-sessions.sqlite")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_BADGER_PATH", ".tastecode/env-badger-sessions")
+	t.Setenv("TASTECODE_SESSION_PERSISTENCE_POSTGRES_DSN_ENV", "ENV_SESSION_DSN")
+	if err := os.MkdirAll(filepath.Join(tmpDir, "go"), 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "go", "config.json"), []byte(`{
+		"sessionPersistence": {
+			"backend": "jsonl",
+			"sqlitePath": ".tastecode/file-sessions.sqlite",
+			"badgerPath": ".tastecode/file-badger-sessions",
+			"postgresDsnEnv": "FILE_SESSION_DSN"
+		}
+	}`), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	persistence := cfg.FeatureConfig.SessionPersistence
+	if persistence.Backend != "badger" || persistence.SQLitePath != ".tastecode/env-sessions.sqlite" || persistence.BadgerPath != ".tastecode/env-badger-sessions" || persistence.PostgresDsnEnv != "ENV_SESSION_DSN" {
+		t.Fatalf("sessionPersistence = %+v", persistence)
+	}
+}
+
+func TestLoadFromDirAgentModelRoutingProcessEnvOverridesFileConfig(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TASTECODE_CONFIG_HOME", filepath.Join(t.TempDir(), ".tastecode"))
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_ENABLED", "true")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE", "codex_gpt_5_5")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST", "true")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY", "default_only")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS", "2")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS", "30")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_IMPLEMENT", "codex_gpt_5_5, zai_glm_4_5")
+	t.Setenv("TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_REVIEW", "codex_review")
+	if err := os.MkdirAll(filepath.Join(tmpDir, "go"), 0755); err != nil {
+		t.Fatalf("mkdir go dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "go", "config.json"), []byte(`{
+		"agentModelRouting": {
+			"enabled": false,
+			"defaultProfile": "file_profile",
+			"localFirst": false,
+			"fallbackPolicy": "same_responsibility_then_default",
+			"maxFallbacks": 0,
+			"healthCacheTTLSeconds": 5,
+			"responsibilities": {
+				"implement": ["file_profile"]
+			}
+		}
+	}`), 0644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	routing := cfg.FeatureConfig.AgentModelRouting
+	if !routing.Enabled || routing.DefaultProfile != "codex_gpt_5_5" || !routing.LocalFirst || routing.FallbackPolicy != "default_only" || routing.MaxFallbacks != 2 || routing.HealthCacheTTLSeconds != 30 {
+		t.Fatalf("agentModelRouting = %+v", routing)
+	}
+	if got := strings.Join(routing.Responsibilities["implement"], ","); got != "codex_gpt_5_5,zai_glm_4_5" {
+		t.Fatalf("implement responsibility = %q", got)
+	}
+	if got := strings.Join(routing.Responsibilities["review"], ","); got != "codex_review" {
+		t.Fatalf("review responsibility = %q", got)
+	}
+}
+
+// TestSetWebUIInSettingsPreservesUnrelatedKeys verifies the behavior covered by set web ui in
+// settings preserves unrelated keys.
 func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	tmpDir := t.TempDir()
 	settingsDir := filepath.Join(tmpDir, ".tastecode")
@@ -947,12 +1727,13 @@ func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	}
 
 	if err := SetWebUIInSettings(tmpDir, WebUIConfig{
-		Host:                 " localhost ",
-		Port:                 9000,
-		ReadHeaderTimeoutMS:  20000,
-		FileTreeDefaultDepth: 4,
-		FileTreeMaxDepth:     2,
-		ChatHistoryLimit:     12,
+		Host:                    " localhost ",
+		Port:                    9000,
+		ReadHeaderTimeoutMS:     20000,
+		FileTreeDefaultDepth:    4,
+		FileTreeMaxDepth:        2,
+		ChatHistoryLimit:        12,
+		AutoStartFirecrawlLocal: true,
 	}); err != nil {
 		t.Fatalf("SetWebUIInSettings: %v", err)
 	}
@@ -972,11 +1753,13 @@ func TestSetWebUIInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	if !ok {
 		t.Fatalf("webUI missing or wrong type: %+v", saved["webUI"])
 	}
-	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) {
+	if web["host"] != "localhost" || web["port"] != float64(9000) || web["readHeaderTimeoutMs"] != float64(20000) || web["fileTreeDefaultDepth"] != float64(4) || web["fileTreeMaxDepth"] != float64(4) || web["chatHistoryLimit"] != float64(12) || web["autoStartFirecrawlLocal"] != true {
 		t.Fatalf("webUI settings = %+v", web)
 	}
 }
 
+// TestSetPermissionModeInSettingsPreservesUnrelatedKeys verifies the behavior covered by set
+// permission mode in settings preserves unrelated keys.
 func TestSetPermissionModeInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	tmpDir := t.TempDir()
 	settingsDir := filepath.Join(tmpDir, ".tastecode")
@@ -1008,6 +1791,8 @@ func TestSetPermissionModeInSettingsPreservesUnrelatedKeys(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirDoesNotOverwriteExistingUserSettings verifies the behavior covered by load
+// from dir does not overwrite existing user settings.
 func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	tmpDir := t.TempDir()
 	configHome := isolateConfigHome(t)
@@ -1036,7 +1821,9 @@ func TestLoadFromDirDoesNotOverwriteExistingUserSettings(t *testing.T) {
 	}
 }
 
-func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
+// TestLoadFromDirOpenAIBaseURLSettingsWinOverEnv verifies the behavior covered by load from
+// dir open ai base url settings win over env.
+func TestLoadFromDirOpenAIBaseURLSettingsWinOverEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
 	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
@@ -1056,11 +1843,40 @@ func TestLoadFromDirOpenAIBaseURLEnvOverridesSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadFromDir error: %v", err)
 	}
-	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "http://localhost:12345/v1" {
-		t.Fatalf("baseURL = %v, want OPENAI_BASE_URL override", cfg.FeatureConfig.BaseURL)
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "https://settings.example.com/v1" {
+		t.Fatalf("baseURL = %v, want settings baseURL", cfg.FeatureConfig.BaseURL)
 	}
 }
 
+// TestLoadFromDirLocalProviderBaseURLSettingsWinOverEnv verifies the behavior covered by load
+// from dir local provider base url settings win over env.
+func TestLoadFromDirLocalProviderBaseURLSettingsWinOverEnv(t *testing.T) {
+	projectDir := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), ".tastecode")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("OPENAI_BASE_URL", "http://localhost:12345/v1")
+
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(`{
+		"defaultProvider": "local",
+		"baseURL": "https://settings.example.com/v1"
+	}`), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(projectDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir error: %v", err)
+	}
+	if cfg.FeatureConfig.BaseURL == nil || *cfg.FeatureConfig.BaseURL != "https://settings.example.com/v1" {
+		t.Fatalf("baseURL = %v, want settings baseURL", cfg.FeatureConfig.BaseURL)
+	}
+}
+
+// TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv verifies the behavior covered by load
+// from dir codex base url ignores open ai base url env.
 func TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
@@ -1086,6 +1902,7 @@ func TestLoadFromDirCodexBaseURLIgnoresOpenAIBaseURLEnv(t *testing.T) {
 	}
 }
 
+// TestLoadFromDir_EmptyFile verifies the behavior covered by load from dir empty file.
 func TestLoadFromDir_EmptyFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -1101,6 +1918,7 @@ func TestLoadFromDir_EmptyFile(t *testing.T) {
 	}
 }
 
+// TestLoadFromDir_InvalidJSON verifies the behavior covered by load from dir invalid json.
 func TestLoadFromDir_InvalidJSON(t *testing.T) {
 	tmpDir := t.TempDir()
 	isolateConfigHome(t)
@@ -1113,6 +1931,7 @@ func TestLoadFromDir_InvalidJSON(t *testing.T) {
 	}
 }
 
+// TestConfigLoaderDiscover verifies the behavior covered by config loader discover.
 func TestConfigLoaderDiscover(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -1136,6 +1955,8 @@ func TestConfigLoaderDiscover(t *testing.T) {
 	}
 }
 
+// TestLoadFromDirLoadsDefaultUserConfigHome verifies the behavior covered by load from dir
+// loads default user config home.
 func TestLoadFromDirLoadsDefaultUserConfigHome(t *testing.T) {
 	projectDir := t.TempDir()
 	configHome := filepath.Join(t.TempDir(), ".tastecode")
@@ -1174,6 +1995,7 @@ func TestLoadFromDirLoadsDefaultUserConfigHome(t *testing.T) {
 	}
 }
 
+// TestConfigLoaderDefaultFor verifies the behavior covered by config loader default for.
 func TestConfigLoaderDefaultFor(t *testing.T) {
 	l := &ConfigLoader{}
 	result := l.DefaultFor("/test/dir")
@@ -1185,6 +2007,7 @@ func TestConfigLoaderDefaultFor(t *testing.T) {
 	}
 }
 
+// TestDeepMerge verifies the behavior covered by deep merge.
 func TestDeepMerge(t *testing.T) {
 	target := map[string]interface{}{
 		"key1": "value1",
@@ -1221,6 +2044,7 @@ func TestDeepMerge(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_Stdio verifies the behavior covered by parse mcp server config stdio.
 func TestParseMcpServerConfig_Stdio(t *testing.T) {
 	obj := map[string]interface{}{
 		"command": "echo",
@@ -1244,6 +2068,7 @@ func TestParseMcpServerConfig_Stdio(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_HTTP verifies the behavior covered by parse mcp server config http.
 func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	clientID := "client-123"
 	obj := map[string]interface{}{
@@ -1279,6 +2104,7 @@ func TestParseMcpServerConfig_HTTP(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_WS verifies the behavior covered by parse mcp server config ws.
 func TestParseMcpServerConfig_WS(t *testing.T) {
 	obj := map[string]interface{}{
 		"url":  "ws://localhost:3000/ws",
@@ -1292,6 +2118,7 @@ func TestParseMcpServerConfig_WS(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_SDK verifies the behavior covered by parse mcp server config sdk.
 func TestParseMcpServerConfig_SDK(t *testing.T) {
 	obj := map[string]interface{}{
 		"type": "sdk",
@@ -1308,6 +2135,8 @@ func TestParseMcpServerConfig_SDK(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_ManagedProxy verifies the behavior covered by parse mcp server
+// config managed proxy.
 func TestParseMcpServerConfig_ManagedProxy(t *testing.T) {
 	obj := map[string]interface{}{
 		"type": "claudeai-proxy",
@@ -1325,6 +2154,7 @@ func TestParseMcpServerConfig_ManagedProxy(t *testing.T) {
 	}
 }
 
+// TestParseMcpServerConfig_Invalid verifies the behavior covered by parse mcp server config invalid.
 func TestParseMcpServerConfig_Invalid(t *testing.T) {
 	cfg := parseMcpServerConfig("test", "not-a-map", "/path")
 	if cfg != nil {
@@ -1332,6 +2162,7 @@ func TestParseMcpServerConfig_Invalid(t *testing.T) {
 	}
 }
 
+// TestParseHooks verifies the behavior covered by parse hooks.
 func TestParseHooks(t *testing.T) {
 	hooks := map[string]interface{}{
 		"pre_tool_use":          []interface{}{"cmd1", "cmd2"},
@@ -1366,6 +2197,7 @@ func TestParseHooks(t *testing.T) {
 	}
 }
 
+// TestParsePermissionRules verifies the behavior covered by parse permission rules.
 func TestParsePermissionRules(t *testing.T) {
 	perms := map[string]interface{}{
 		"allow": []interface{}{"bash", "file_read"},
@@ -1391,6 +2223,7 @@ func TestParsePermissionRules(t *testing.T) {
 	}
 }
 
+// TestParsePluginConfig verifies the behavior covered by parse plugin config.
 func TestParsePluginConfig(t *testing.T) {
 	plugins := map[string]interface{}{
 		"enabled": map[string]interface{}{
@@ -1418,6 +2251,48 @@ func TestParsePluginConfig(t *testing.T) {
 	}
 }
 
+// TestParseMCPProviderConfig verifies the behavior covered by parse mcp provider config.
+func TestParseMCPProviderConfig(t *testing.T) {
+	cfg := parseMCPProviderConfig(map[string]interface{}{
+		"enabled": map[string]interface{}{
+			"mcp:files": false,
+			"mcp:git":   true,
+		},
+		"installed": map[string]interface{}{
+			"mcp:docs": map[string]interface{}{
+				"origin":      "marketplace",
+				"displayName": "Docs",
+				"homepage":    "https://docs.example.test",
+				"serverKey":   "docs",
+			},
+		},
+		"approvalPolicies": map[string]interface{}{
+			"mcp:docs": "always",
+			"mcp:bad":  "root",
+		},
+	})
+	if cfg.EnabledProviders["mcp:files"] {
+		t.Error("expected mcp:files disabled")
+	}
+	if !cfg.EnabledProviders["mcp:git"] {
+		t.Error("expected mcp:git enabled")
+	}
+	if cfg.InstalledProviders["mcp:docs"].DisplayName != "Docs" || cfg.InstalledProviders["mcp:docs"].Origin != "marketplace" {
+		t.Fatalf("installed provider metadata not parsed: %+v", cfg.InstalledProviders)
+	}
+	if cfg.ApprovalPolicyFor("mcp:docs") != MCPProviderApprovalAlways {
+		t.Fatalf("approval policy not parsed: %+v", cfg.ApprovalPolicies)
+	}
+	if cfg.ApprovalPolicyFor("mcp:bad") != MCPProviderApprovalNever {
+		t.Fatalf("invalid approval policy should normalize to never: %+v", cfg.ApprovalPolicies)
+	}
+	if empty := parseMCPProviderConfig(map[string]interface{}{}); empty.EnabledProviders != nil {
+		t.Error("expected empty MCP provider config")
+	}
+}
+
+// TestParsePluginConfigRustStyleKeys verifies the behavior covered by parse plugin config rust
+// style keys.
 func TestParsePluginConfigRustStyleKeys(t *testing.T) {
 	cfg := parsePluginConfig(map[string]interface{}{
 		"enabled": map[string]interface{}{
@@ -1449,6 +2324,7 @@ func TestParsePluginConfigRustStyleKeys(t *testing.T) {
 	}
 }
 
+// TestParseSandboxConfig verifies the behavior covered by parse sandbox config.
 func TestParseSandboxConfig(t *testing.T) {
 	sb := map[string]interface{}{
 		"enabled":                true,
@@ -1482,6 +2358,8 @@ func TestParseSandboxConfig(t *testing.T) {
 	}
 }
 
+// TestParseSandboxConfigCamelCaseKeys verifies the behavior covered by parse sandbox config
+// camel case keys.
 func TestParseSandboxConfigCamelCaseKeys(t *testing.T) {
 	sb := map[string]interface{}{
 		"enabled":               true,
@@ -1509,6 +2387,7 @@ func TestParseSandboxConfigCamelCaseKeys(t *testing.T) {
 	}
 }
 
+// TestParseProviderFallbacks verifies the behavior covered by parse provider fallbacks.
 func TestParseProviderFallbacks(t *testing.T) {
 	pf := map[string]interface{}{
 		"primary":   "claude-3-opus",
@@ -1530,6 +2409,7 @@ func TestParseProviderFallbacks(t *testing.T) {
 	}
 }
 
+// TestContains verifies the behavior covered by contains.
 func TestContains(t *testing.T) {
 	slice := []string{"a", "b", "c"}
 	if !contains(slice, "b") {
@@ -1543,6 +2423,7 @@ func TestContains(t *testing.T) {
 	}
 }
 
+// TestDefaultConfigHome verifies the behavior covered by default config home.
 func TestDefaultConfigHome(t *testing.T) {
 	// Test with custom config home
 	os.Setenv("TASTECODE_CONFIG_HOME", "/custom/config")
@@ -1568,5 +2449,285 @@ func isolateConfigHome(t *testing.T) string {
 	return configHome
 }
 
-func strPtr(s string) *string                  { return &s }
+// strPtr implements the str ptr operation.
+func strPtr(s string) *string { return &s }
+
+// ptrPerm implements the ptr perm operation.
 func ptrPerm(p PermissionMode) *PermissionMode { return &p }
+
+// TestLoadFromDirParsesMonitorSettings verifies the behavior covered by load from dir parses
+// monitor settings.
+func TestLoadFromDirParsesMonitorSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(tmpDir, "home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir settings: %v", err)
+	}
+	settings := `{
+		"monitor": {
+			"enabled": true,
+			"coordinatorURL": "ws://127.0.0.1:8775/admin/monitor/v1/runtime-stream",
+			"token": "secret",
+			"runtimeID": "runtime-a",
+			"name": "Runtime A",
+			"labels": {"team": "ops"},
+			"snapshotIntervalMs": 2500,
+			"queueSize": 16
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	monitor := cfg.FeatureConfig.Monitor
+	if !monitor.Enabled || monitor.CoordinatorURL != "ws://127.0.0.1:8775/admin/monitor/v1/runtime-stream" || monitor.Token != "secret" {
+		t.Fatalf("monitor config = %+v", monitor)
+	}
+	if monitor.RuntimeID != "runtime-a" || monitor.Name != "Runtime A" || monitor.Labels["team"] != "ops" {
+		t.Fatalf("monitor config = %+v", monitor)
+	}
+	if monitor.SnapshotIntervalMS != 2500 || monitor.QueueSize != 16 {
+		t.Fatalf("monitor config = %+v", monitor)
+	}
+}
+
+// TestLoadFromDirParsesTailscaleSettings verifies the behavior covered by load from dir parses
+// tailscale settings.
+func TestLoadFromDirParsesTailscaleSettings(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(tmpDir, "home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	settingsDir := filepath.Join(tmpDir, ".tastecode")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("mkdir settings: %v", err)
+	}
+	settings := `{
+		"tailscale": {
+			"enabled": true,
+			"hostname": "tastecode-dev",
+			"stateDir": ".tastecode/tailscale/tastecode-dev",
+			"authKey": "tskey-auth-secret",
+			"clientID": "runtime-client",
+			"clientSecret": "runtime-client-secret",
+			"ephemeral": false,
+			"tags": ["tag:tastecode-runtime", "tag:tastecode-agent"],
+			"serveRuntimeAPI": true,
+			"serveMonitor": true,
+			"listenPort": 9876,
+			"allowFunnel": false,
+			"adminAPI": {
+				"enabled": true,
+				"tailnet": "example.com",
+				"oauthClientID": "oauth-client",
+				"oauthClientSecret": "oauth-secret",
+				"apiKey": "ts-api-key",
+				"scopes": ["devices:core", "users:read"]
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	ts := cfg.FeatureConfig.Tailscale
+	if !ts.Enabled || ts.Hostname != "tastecode-dev" || ts.StateDir != ".tastecode/tailscale/tastecode-dev" {
+		t.Fatalf("tailscale config = %+v", ts)
+	}
+	if ts.AuthKey != "tskey-auth-secret" || ts.ClientID != "runtime-client" || ts.ClientSecret != "runtime-client-secret" {
+		t.Fatalf("tailscale credentials not parsed: %+v", ts)
+	}
+	if ts.Ephemeral || !ts.ServeRuntimeAPI || !ts.ServeMonitor || ts.ListenPort != 9876 || ts.AllowFunnel {
+		t.Fatalf("tailscale flags = %+v", ts)
+	}
+	if len(ts.Tags) != 2 || ts.Tags[1] != "tag:tastecode-agent" {
+		t.Fatalf("tailscale tags = %+v", ts.Tags)
+	}
+	if !ts.AdminAPI.Enabled || ts.AdminAPI.Tailnet != "example.com" || ts.AdminAPI.OAuthClientID != "oauth-client" || ts.AdminAPI.OAuthClientSecret != "oauth-secret" || ts.AdminAPI.APIKey != "ts-api-key" {
+		t.Fatalf("tailscale admin config = %+v", ts.AdminAPI)
+	}
+	if len(ts.AdminAPI.Scopes) != 2 || ts.AdminAPI.Scopes[1] != "users:read" {
+		t.Fatalf("tailscale scopes = %+v", ts.AdminAPI.Scopes)
+	}
+}
+
+// TestLoadFromDirAppliesTailscaleEnvOverrides verifies the behavior covered by load from dir
+// applies tailscale env overrides.
+func TestLoadFromDirAppliesTailscaleEnvOverrides(t *testing.T) {
+	tmpDir := t.TempDir()
+	configHome := filepath.Join(tmpDir, "home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	t.Setenv("TASTECODE_TAILSCALE_ENABLED", "true")
+	t.Setenv("TASTECODE_TAILSCALE_HOSTNAME", "env-runtime")
+	t.Setenv("TASTECODE_TAILSCALE_STATE_DIR", ".tastecode/tailscale/env-runtime")
+	t.Setenv("TASTECODE_TAILSCALE_AUTHKEY", "env-auth")
+	t.Setenv("TASTECODE_TAILSCALE_CLIENT_ID", "env-client")
+	t.Setenv("TASTECODE_TAILSCALE_CLIENT_SECRET", "env-client-secret")
+	t.Setenv("TASTECODE_TAILSCALE_TAILNET", "env-tailnet")
+	t.Setenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_ID", "env-oauth-client")
+	t.Setenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET", "env-oauth-secret")
+	t.Setenv("TASTECODE_TAILSCALE_ALLOW_FUNNEL", "true")
+
+	cfg, err := LoadFromDir(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadFromDir: %v", err)
+	}
+	ts := cfg.FeatureConfig.Tailscale
+	if !ts.Enabled || ts.Hostname != "env-runtime" || ts.StateDir != ".tastecode/tailscale/env-runtime" || ts.AuthKey != "env-auth" || ts.ClientID != "env-client" || ts.ClientSecret != "env-client-secret" || !ts.AllowFunnel {
+		t.Fatalf("tailscale env config = %+v", ts)
+	}
+	if ts.AdminAPI.Tailnet != "env-tailnet" || ts.AdminAPI.OAuthClientID != "env-oauth-client" || ts.AdminAPI.OAuthClientSecret != "env-oauth-secret" {
+		t.Fatalf("tailscale admin env config = %+v", ts.AdminAPI)
+	}
+}
+
+func TestValidateSettingsJSONAcceptsTurnEconomyMode(t *testing.T) {
+	result := ValidateSettingsJSON(`{
+		"performance": {
+			"turnEconomy": {"mode": "balanced"}
+		}
+	}`)
+	if len(result) != 0 {
+		t.Fatalf("ValidateSettingsJSON errors = %+v, want none", result)
+	}
+}
+
+func TestRuntimeConfigValidateRejectsInvalidTurnEconomyMode(t *testing.T) {
+	cfg := &RuntimeConfig{FeatureConfig: RuntimeFeatureConfig{
+		Performance: PerformanceConfig{TurnEconomy: TurnEconomyConfig{Mode: "reckless"}},
+	}}
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("Validate() error = nil, want turn economy mode error")
+	}
+	if !strings.Contains(err.Error(), "performance.turnEconomy.mode") || !strings.Contains(err.Error(), "off, conservative, balanced, aggressive") {
+		t.Fatalf("Validate() error = %q, want turn economy mode detail", err.Error())
+	}
+}
+
+// TestValidateSettingsJSONSemanticErrors verifies the behavior covered by validate settings
+// json semantic errors.
+func TestValidateSettingsJSONSemanticErrors(t *testing.T) {
+	errors := ValidateSettingsJSON(`{
+		"permissionMode": "invalid",
+		"maxIterations": 0,
+		"webUI": {
+			"host": "",
+			"port": 70000,
+			"readHeaderTimeoutMs": 10,
+			"chatHistoryLimit": 5000
+		},
+		"performance": {
+			"toolReadParallelism": -1
+		},
+		"sessionPersistence": {
+			"backend": "bad",
+			"sqlitePath": "",
+			"badgerPath": 12,
+			"postgresDsnEnv": "BAD ENV"
+		},
+		"knowledgeGraph": {
+			"maxImpactDepth": 9,
+			"embeddings": {"dimensions": 2}
+		},
+		"tailscale": {
+			"hostname": "bad host",
+			"listenPort": 70000,
+			"allowFunnel": "yes",
+			"tags": ["tastecode-runtime"]
+		}
+	}`)
+	fields := map[string]bool{}
+	for _, err := range errors {
+		fields[err.Field] = true
+	}
+	for _, field := range []string{
+		"permissionMode",
+		"maxIterations",
+		"webUI.host",
+		"webUI.port",
+		"webUI.readHeaderTimeoutMs",
+		"webUI.chatHistoryLimit",
+		"performance.toolReadParallelism",
+		"sessionPersistence.backend",
+		"sessionPersistence.sqlitePath",
+		"sessionPersistence.badgerPath",
+		"sessionPersistence.postgresDsnEnv",
+		"knowledgeGraph.maxImpactDepth",
+		"knowledgeGraph.embeddings.dimensions",
+		"tailscale.hostname",
+		"tailscale.listenPort",
+		"tailscale.allowFunnel",
+		"tailscale.tags.0",
+	} {
+		if !fields[field] {
+			t.Fatalf("missing validation error for %s in %+v", field, errors)
+		}
+	}
+}
+
+// TestValidateSettingsJSONAcceptsDefaultSettings verifies the behavior covered by validate
+// settings json accepts default settings.
+func TestValidateSettingsJSONAcceptsDefaultSettings(t *testing.T) {
+	if errors := ValidateSettingsJSON(DefaultSettingsJSON); len(errors) != 0 {
+		t.Fatalf("default settings validation errors: %+v", errors)
+	}
+}
+
+// TestUpsertGlobalMCPServerPreservesUnrelatedSettings verifies the behavior covered by upsert
+// global mcp server preserves unrelated settings.
+func TestUpsertGlobalMCPServerPreservesUnrelatedSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	initial := []byte(`{
+	  "defaultProvider": "anthropic",
+	  "webUI": {"port": 9999},
+	  "mcpServers": {
+	    "github": {"type": "http", "url": "https://old.example/mcp"}
+	  }
+	}`)
+	if err := os.WriteFile(path, initial, 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
+	changed, err := UpsertGlobalMCPServer(path, "remote-example", map[string]any{
+		"type": "http",
+		"url":  "https://mcp.example.com/mcp",
+	})
+	if err != nil {
+		t.Fatalf("UpsertGlobalMCPServer: %v", err)
+	}
+	if !changed {
+		t.Fatal("changed = false, want true")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read settings: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("unmarshal settings: %v", err)
+	}
+	if decoded["defaultProvider"] != "anthropic" {
+		t.Fatalf("defaultProvider not preserved: %#v", decoded["defaultProvider"])
+	}
+	webUI := decoded["webUI"].(map[string]any)
+	if webUI["port"].(float64) != 9999 {
+		t.Fatalf("webUI.port not preserved: %#v", webUI["port"])
+	}
+	servers := decoded["mcpServers"].(map[string]any)
+	if _, ok := servers["github"]; !ok {
+		t.Fatal("existing github server removed")
+	}
+	remote := servers["remote-example"].(map[string]any)
+	if remote["url"] != "https://mcp.example.com/mcp" {
+		t.Fatalf("remote url = %#v", remote["url"])
+	}
+}

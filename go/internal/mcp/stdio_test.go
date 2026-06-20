@@ -24,6 +24,7 @@ import (
 var tempDirMu sync.Mutex
 var tempDirCounter int
 
+// makeTempDir implements the make temp dir operation.
 func makeTempDir(t *testing.T) string {
 	t.Helper()
 	tempDirMu.Lock()
@@ -40,6 +41,7 @@ func makeTempDir(t *testing.T) string {
 	return dir
 }
 
+// writeScript implements the write script operation.
 func writeScript(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -49,6 +51,7 @@ func writeScript(t *testing.T, dir, name, content string) string {
 	return path
 }
 
+// makeJsonRpcId implements the make json rpc id operation.
 func makeJsonRpcId(v int) JsonRpcId {
 	return JsonRpcId{Value: v}
 }
@@ -102,6 +105,7 @@ sys.stdout.buffer.write(f'{header_name}: {len(response)}\r\n\r\n'.encode() + res
 sys.stdout.buffer.flush()
 `
 
+// writeJsonRpcScript implements the write json rpc script operation.
 func writeJsonRpcScript(t *testing.T) string {
 	t.Helper()
 	dir := makeTempDir(t)
@@ -110,7 +114,7 @@ func writeJsonRpcScript(t *testing.T) string {
 
 // ============================================================================
 // Full MCP server script — supports initialize, tools/list, tools/call,
-// resources/list, resources/read
+// prompts/list, resources/list, resources/read
 // ============================================================================
 
 var mcpServerScript = `#!/usr/bin/env python3
@@ -156,7 +160,7 @@ while True:
             'id': request['id'],
             'result': {
                 'protocolVersion': request['params']['protocolVersion'],
-                'capabilities': {'tools': {}, 'resources': {}},
+                'capabilities': {'tools': {}, 'prompts': {}, 'resources': {}},
                 'serverInfo': {'name': 'fake-mcp', 'version': '0.2.0'}
             }
         })
@@ -202,8 +206,25 @@ while True:
                     'content': [{'type': 'text', 'text': f'echo:{text}'}],
                     'structuredContent': {'echoed': text},
                     'isError': False
-                }
-            })
+            }
+        })
+    elif method == 'prompts/list':
+        record_call('prompts/list')
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'prompts': [{
+                    'name': 'summarize',
+                    'description': 'Summarize selected context',
+                    'arguments': [{
+                        'name': 'topic',
+                        'description': 'Topic to summarize',
+                        'required': True
+                    }]
+                }]
+            }
+        })
     elif method == 'resources/list':
         record_call('resources/list')
         send_message({
@@ -329,6 +350,7 @@ while True:
         send_error(request, -32601, f'unknown method: {method}')
 `
 
+// writeMcpServerScript implements the write mcp server script operation.
 func writeMcpServerScript(t *testing.T) string {
 	t.Helper()
 	dir := makeTempDir(t)
@@ -385,12 +407,35 @@ func TestStdioSpawnsProcessAndRoundTrips(t *testing.T) {
 	}
 }
 
-func TestStdioCommandArgsDoesNotDuplicateExplicitStdio(t *testing.T) {
-	if got := stdioCommandArgs([]string{"run", "image", "stdio"}); strings.Join(got, " ") != "run image stdio" {
-		t.Fatalf("explicit stdio args should not be modified, got %v", got)
+// TestStdioCommandArgsExpandsMCPEnvRefsWithoutMutatingConfiguredArgs verifies the behavior covered by stdio
+// command args expands mcp env refs without mutating configured args.
+func TestStdioCommandArgsExpandsMCPEnvRefsWithoutMutatingConfiguredArgs(t *testing.T) {
+	t.Setenv("TASTECODE_TEST_MCP_ARG", "expanded")
+	t.Setenv("TASTECODE_TEST_MCP_EMPTY_ARG", "")
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"run", "image", "stdio"}, want: []string{"run", "image", "stdio"}},
+		{args: []string{"${TASTECODE_TEST_MCP_ARG:-fallback}"}, want: []string{"expanded"}},
+		{args: []string{"${TASTECODE_TEST_MCP_MISSING_ARG:-$HOME/.tastecode/services/mcp-tiktok/dist/index.js}"}, want: []string{os.Getenv("HOME") + "/.tastecode/services/mcp-tiktok/dist/index.js"}},
+		{args: []string{"${TASTECODE_TEST_MCP_EMPTY_ARG:-fallback}"}, want: []string{"fallback"}},
+		{args: []string{"${TASTECODE_TEST_MCP_EMPTY_ARG-fallback}"}, want: []string{""}},
+		{args: []string{"server"}, want: []string{"server"}},
+		{args: nil, want: nil},
 	}
-	if got := stdioCommandArgs([]string{"server"}); strings.Join(got, " ") != "server --stdio" {
-		t.Fatalf("missing stdio arg should append --stdio, got %v", got)
+
+	for _, tc := range cases {
+		got := stdioCommandArgs(tc.args)
+		if strings.Join(got, " ") != strings.Join(tc.want, " ") {
+			t.Fatalf("stdio args should expand MCP env refs, input %v got %v want %v", tc.args, got, tc.want)
+		}
+		if len(tc.args) > 0 && len(got) > 0 {
+			got[0] = "mutated"
+			if tc.args[0] == "mutated" {
+				t.Fatalf("stdioCommandArgs should return a defensive copy")
+			}
+		}
 	}
 }
 
@@ -830,6 +875,41 @@ func TestManagerDiscoversToolsFromStdioConfig(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerZeroTimeoutsUseDefaults verifies the behavior covered by manager zero timeouts
+// use defaults.
+func TestManagerZeroTimeoutsUseDefaults(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	script := writeMcpServerScript(t)
+	config := ServerConfig{
+		Name:    "test-server",
+		Command: "python3",
+		Args:    []string{script},
+		Env:     nil,
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 0, 0)
+	if manager.initializeTimeoutMs != DefaultMcpInitializeTimeoutMs {
+		t.Fatalf("expected initialize timeout default %d, got %d", DefaultMcpInitializeTimeoutMs, manager.initializeTimeoutMs)
+	}
+	if manager.listToolsTimeoutMs != DefaultMcpListToolsTimeoutMs {
+		t.Fatalf("expected list-tools timeout default %d, got %d", DefaultMcpListToolsTimeoutMs, manager.listToolsTimeoutMs)
+	}
+
+	tools, err := manager.DiscoverTools(ctx)
+	if err != nil {
+		t.Fatalf("discover tools with defaulted zero timeouts: %v", err)
+	}
+	if len(tools) != 1 {
+		t.Fatalf("expected 1 tool, got %d", len(tools))
+	}
+
+	manager.Shutdown(ctx)
+}
+
+// TestManagerInitializeFailureIncludesServerMethodAndStderr verifies the behavior covered by
+// manager initialize failure includes server method and stderr.
 func TestManagerInitializeFailureIncludesServerMethodAndStderr(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -864,6 +944,8 @@ sys.exit(1)
 	}
 }
 
+// TestManagerBestEffortFailureUsesStableJSONShape verifies the behavior covered by manager
+// best effort failure uses stable json shape.
 func TestManagerBestEffortFailureUsesStableJSONShape(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -937,6 +1019,120 @@ func TestManagerRoutesToolCalls(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerNormalizesFFmpegMcpTimeoutArgument verifies the behavior covered by manager
+// normalizes f fmpeg mcp timeout argument.
+func TestManagerNormalizesFFmpegMcpTimeoutArgument(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "ffmpeg-mcp.py", `#!/usr/bin/env python3
+import json, sys
+
+def read_message():
+    header = b''
+    while not header.endswith(b'\r\n\r\n'):
+        chunk = sys.stdin.buffer.read(1)
+        if not chunk:
+            return None
+        header += chunk
+    length = 0
+    for line in header.decode().split('\r\n'):
+        if line.lower().startswith('content-length:'):
+            length = int(line.split(':', 1)[1].strip())
+    payload = sys.stdin.buffer.read(length)
+    return json.loads(payload.decode())
+
+def send_message(message):
+    payload = json.dumps(message).encode()
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.flush()
+
+while True:
+    request = read_message()
+    if request is None:
+        break
+    method = request['method']
+    if method == 'initialize':
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'protocolVersion': request['params']['protocolVersion'],
+                'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'ffmpeg-mcp', 'version': 'test'}
+            }
+        })
+    elif method == 'notifications/initialized':
+        continue
+    elif method == 'tools/list':
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'tools': [{
+                    'name': 'clip_video',
+                    'description': 'Clip video',
+                    'inputSchema': {
+                        'type': 'object',
+                        'properties': {
+                            'video_path': {'type': 'string'},
+                            'output_path': {'type': 'string'},
+                            'start': {'type': 'number'},
+                            'duration': {'type': 'number'},
+                            'time_out': {'type': 'string'}
+                        }
+                    }
+                }]
+            }
+        })
+    elif method == 'tools/call':
+        timeout = request['params'].get('arguments', {}).get('time_out')
+        send_message({
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'content': [{'type': 'text', 'text': f'time_out_type={type(timeout).__name__};value={timeout}'}],
+                'isError': False
+            }
+        })
+    else:
+        send_message({'jsonrpc': '2.0', 'id': request['id'], 'error': {'code': -32601, 'message': method}})
+`)
+
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:    "ffmpeg-mcp",
+		Command: "python3",
+		Args:    []string{script},
+	}}, 5000, 5000)
+	defer manager.Shutdown(ctx)
+
+	tools, err := manager.DiscoverTools(ctx)
+	if err != nil {
+		t.Fatalf("discover tools: %v", err)
+	}
+	if len(tools) != 1 || tools[0].QualifiedName != "ffmpeg-mcp::clip_video" {
+		t.Fatalf("unexpected tools: %#v", tools)
+	}
+
+	result, err := manager.CallTool(ctx, "ffmpeg-mcp::clip_video", map[string]interface{}{
+		"video_path":    "/tmp/in.mp4",
+		"output_path":   "/tmp/out.mp4",
+		"start":         0,
+		"duration":      1,
+		"time_out":      "30",
+		"untouched_arg": "still here",
+	})
+	if err != nil {
+		t.Fatalf("call tool: %v", err)
+	}
+	if !hasTextContent(result, "time_out_type=int;value=30") {
+		t.Fatalf("expected numeric timeout to reach upstream, got %#v", result)
+	}
+}
+
+// TestManagerCompatibleWithStrictMcpHandshakeAndToolList verifies the behavior covered by
+// manager compatible with strict mcp handshake and tool list.
 func TestManagerCompatibleWithStrictMcpHandshakeAndToolList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -964,6 +1160,49 @@ func TestManagerCompatibleWithStrictMcpHandshakeAndToolList(t *testing.T) {
 	}
 	if !hasTextContent(result, "echo:hello") {
 		t.Fatalf("expected echo result, got %#v", result)
+	}
+
+	manager.Shutdown(ctx)
+}
+
+// ============================================================================
+// Test: manager_preserves_initialize_timeout_in_error
+// ============================================================================
+
+func TestManagerPreservesInitializeTimeoutInError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	dir := makeTempDir(t)
+	script := writeScript(t, dir, "silent-mcp.py", `#!/usr/bin/env python3
+import time
+# Keep stdin/stdout open without replying so initialize hits the configured timeout.
+time.sleep(10)
+`)
+
+	config := ServerConfig{
+		Name:    "silent-server",
+		Command: "python3",
+		Args:    []string{script},
+	}
+
+	manager := NewMcpServerManager([]ServerConfig{config}, 75, 5000)
+	_, err := manager.DiscoverTools(ctx)
+	if err == nil {
+		t.Fatal("expected initialize timeout error, got nil")
+	}
+	managerErr, ok := err.(*McpServerManagerError)
+	if !ok {
+		t.Fatalf("expected McpServerManagerError, got %T: %v", err, err)
+	}
+	if managerErr.Kind != "timeout" {
+		t.Fatalf("expected timeout error, got %q: %v", managerErr.Kind, err)
+	}
+	if managerErr.TimeoutMs != 75 {
+		t.Fatalf("expected timeout 75 ms, got %d in %q", managerErr.TimeoutMs, err.Error())
+	}
+	if strings.Contains(err.Error(), "after 0 ms") {
+		t.Fatalf("timeout error still reports zero milliseconds: %v", err)
 	}
 
 	manager.Shutdown(ctx)
@@ -1231,6 +1470,8 @@ func TestManagerReusesSpawnedServer(t *testing.T) {
 	manager.Shutdown(ctx)
 }
 
+// TestManagerCachesToolAndResourceDiscovery verifies the behavior covered by manager caches
+// tool and resource discovery.
 func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -1256,6 +1497,18 @@ func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
+		prompts, err := manager.ListPrompts(ctx, "test-server")
+		if err != nil {
+			t.Fatalf("list prompts %d: %v", i, err)
+		}
+		if len(prompts.Prompts) != 1 {
+			t.Fatalf("list prompts %d returned %d prompts, want 1", i, len(prompts.Prompts))
+		}
+		if cached := manager.CachedPromptsForServer("test-server"); len(cached) != 1 || cached[0].Name != "summarize" {
+			t.Fatalf("cached prompts %d = %+v, want summarize prompt", i, cached)
+		}
+	}
+	for i := 0; i < 2; i++ {
 		resources, err := manager.ListResources(ctx, "test-server")
 		if err != nil {
 			t.Fatalf("list resources %d: %v", i, err)
@@ -1267,6 +1520,9 @@ func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 
 	if got := countMcpServerCalls(t, countFile, "tools/list"); got != 1 {
 		t.Fatalf("tools/list calls = %d, want 1", got)
+	}
+	if got := countMcpServerCalls(t, countFile, "prompts/list"); got != 1 {
+		t.Fatalf("prompts/list calls = %d, want 1", got)
 	}
 	if got := countMcpServerCalls(t, countFile, "resources/list"); got != 1 {
 		t.Fatalf("resources/list calls = %d, want 1", got)
@@ -1283,6 +1539,7 @@ func TestManagerCachesToolAndResourceDiscovery(t *testing.T) {
 	}
 }
 
+// countMcpServerCalls implements the count mcp server calls operation.
 func countMcpServerCalls(t *testing.T, path, method string) int {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -1468,6 +1725,8 @@ func TestServerNames(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports verifies the behavior
+// covered by mcp server manager status snapshots include unsupported transports.
 func TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports(t *testing.T) {
 	manager := NewMcpServerManagerWithUnsupported(
 		[]ServerConfig{{Name: "local", Command: "fake-mcp-server"}},
@@ -1506,6 +1765,8 @@ func TestMcpServerManagerStatusSnapshotsIncludeUnsupportedTransports(t *testing.
 	}
 }
 
+// TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools verifies the behavior
+// covered by mcp server manager http transport discovers resources and calls tools.
 func TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools(t *testing.T) {
 	var sawAuthHeader bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1608,6 +1869,8 @@ func TestMcpServerManagerHTTPTransportDiscoversResourcesAndCallsTools(t *testing
 	}
 }
 
+// TestMcpServerManagerManagedProxyTransportUsesHTTPPath verifies the behavior covered by mcp
+// server manager managed proxy transport uses http path.
 func TestMcpServerManagerManagedProxyTransportUsesHTTPPath(t *testing.T) {
 	var sawProxyID bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1667,6 +1930,8 @@ func TestMcpServerManagerManagedProxyTransportUsesHTTPPath(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerWebSocketTransportDiscoversTools verifies the behavior covered by mcp
+// server manager web socket transport discovers tools.
 func TestMcpServerManagerWebSocketTransportDiscoversTools(t *testing.T) {
 	upgrader := websocket.Upgrader{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1733,6 +1998,8 @@ func TestMcpServerManagerWebSocketTransportDiscoversTools(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerSSETransportDiscoversTools verifies the behavior covered by mcp server
+// manager sse transport discovers tools.
 func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 	var serverURL string
 	mux := http.NewServeMux()
@@ -1801,12 +2068,9 @@ func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerHTTPTransportUsesHeadersHelper verifies the behavior covered by mcp
+// server manager http transport uses headers helper.
 func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
-	helper := filepath.Join(t.TempDir(), "headers-helper.sh")
-	if err := os.WriteFile(helper, []byte("#!/bin/sh\nprintf '{\"X-Dynamic-Token\":\"from-helper\"}'\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-
 	var sawDynamicHeader bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Dynamic-Token") == "from-helper" {
@@ -1840,7 +2104,7 @@ func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
 		Name:          "remote",
 		Transport:     "http",
 		URL:           server.URL,
-		HeadersHelper: helper,
+		HeadersHelper: `printf '{"X-Dynamic-Token":"from-helper"}'`,
 	}}, 1000, 1000)
 
 	if _, err := manager.DiscoverTools(context.Background()); err != nil {
@@ -1851,6 +2115,8 @@ func TestMcpServerManagerHTTPTransportUsesHeadersHelper(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerRestartServerReconnectsRemoteHTTP verifies the behavior covered by mcp
+// server manager restart server reconnects remote http.
 func TestMcpServerManagerRestartServerReconnectsRemoteHTTP(t *testing.T) {
 	initializeCount := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1908,6 +2174,8 @@ func TestMcpServerManagerRestartServerReconnectsRemoteHTTP(t *testing.T) {
 	}
 }
 
+// TestMcpServerManagerPersistsStatusSnapshots verifies the behavior covered by mcp server
+// manager persists status snapshots.
 func TestMcpServerManagerPersistsStatusSnapshots(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req JsonRpcRequest
@@ -1966,6 +2234,7 @@ func TestMcpServerManagerPersistsStatusSnapshots(t *testing.T) {
 	}
 }
 
+// writeTestJSONRPCResponse implements the write test jsonrpc response operation.
 func writeTestJSONRPCResponse(t *testing.T, w http.ResponseWriter, id JsonRpcId, result interface{}) {
 	t.Helper()
 	if err := json.NewEncoder(w).Encode(JsonRpcResponse{
@@ -1977,6 +2246,8 @@ func writeTestJSONRPCResponse(t *testing.T, w http.ResponseWriter, id JsonRpcId,
 	}
 }
 
+// TestMcpServerManagerResolvesGitHubAliases verifies the behavior covered by mcp server
+// manager resolves git hub aliases.
 func TestMcpServerManagerResolvesGitHubAliases(t *testing.T) {
 	manager := NewMcpServerManager([]ServerConfig{{
 		Name:    "github",
@@ -1992,6 +2263,22 @@ func TestMcpServerManagerResolvesGitHubAliases(t *testing.T) {
 	}
 }
 
+func TestMcpServerManagerResolvesPluginDeclaredServerAlias(t *testing.T) {
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:    "codegraph-mcp_bundled__codegraph",
+		Command: "codegraph-mcp",
+	}}, 1000, 1000)
+
+	for _, alias := range []string{"codegraph", "codegraph-mcp", "codegraph_mcp"} {
+		got, ok := manager.ResolveServerName(alias)
+		if !ok || got != "codegraph-mcp_bundled__codegraph" {
+			t.Fatalf("ResolveServerName(%q) = %q, %v; want plugin runtime server, true", alias, got, ok)
+		}
+	}
+}
+
+// TestMcpServerManagerResolvesQualifiedToolServerAlias verifies the behavior covered by mcp
+// server manager resolves qualified tool server alias.
 func TestMcpServerManagerResolvesQualifiedToolServerAlias(t *testing.T) {
 	manager := NewMcpServerManager([]ServerConfig{{
 		Name:    "github",
@@ -2562,4 +2849,123 @@ while True:
 	}
 
 	manager.Shutdown(ctx)
+}
+
+// TestLineStdioFramingRoundTripsInitialize verifies the behavior covered by line stdio framing
+// round trips initialize.
+func TestLineStdioFramingRoundTripsInitialize(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	script := writeLineJsonRpcScript(t)
+	config := &ServerConfig{
+		Name:         "line-jsonrpc-server",
+		Command:      "python3",
+		Args:         []string{script},
+		StdioFraming: "line",
+	}
+
+	proc, err := McpStdioProcessSpawn(config)
+	if err != nil {
+		t.Fatalf("spawn: %v", err)
+	}
+	defer proc.Shutdown(ctx)
+
+	req := JsonRpcRequest{
+		JSONRPC: "2.0",
+		ID:      makeJsonRpcId(7),
+		Method:  "initialize",
+		Params:  json.RawMessage(`{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0.1.0"}}`),
+	}
+
+	resp, err := proc.SendRequest(ctx, req)
+	if err != nil {
+		t.Fatalf("SendRequest: %v", err)
+	}
+	if resp.ID.Value != 7 {
+		t.Fatalf("response id = %v, want 7", resp.ID.Value)
+	}
+	result, ok := resp.Result.(map[string]interface{})
+	if !ok {
+		t.Fatalf("result type = %T", resp.Result)
+	}
+	if result["protocolVersion"] != "2025-03-26" {
+		t.Fatalf("protocolVersion = %v", result["protocolVersion"])
+	}
+}
+
+// TestFirecrawlMcpDefaultsToLineStdioFraming verifies the behavior covered by firecrawl mcp
+// defaults to line stdio framing.
+func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
+	cfg := &ServerConfig{Name: "firecrawl-mcp", Command: "npx", Args: []string{"-y", "firecrawl-mcp"}}
+	if got := normalizeStdioFraming(cfg); got != "line" {
+		t.Fatalf("normalizeStdioFraming(firecrawl) = %q, want line", got)
+	}
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+		t.Fatalf("firecrawl frame = %q, want newline-delimited JSON", got)
+	}
+}
+
+// TestFFmpegMcpDefaultsToLineStdioFraming verifies the behavior covered by f fmpeg mcp
+// defaults to line stdio framing.
+func TestFFmpegMcpDefaultsToLineStdioFraming(t *testing.T) {
+	cfg := &ServerConfig{Name: "ffmpeg", Command: "uvx", Args: []string{"--from", "ffmpeg-mcp", "python", "-c", "from src.server import mcp; mcp.run(transport='stdio')"}}
+	if got := normalizeStdioFraming(cfg); got != "line" {
+		t.Fatalf("normalizeStdioFraming(ffmpeg) = %q, want line", got)
+	}
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+		t.Fatalf("ffmpeg frame = %q, want newline-delimited JSON", got)
+	}
+}
+
+// TestModelContextProtocolNpmServersDefaultToLineStdioFraming verifies the behavior covered by
+// model context protocol npm servers default to line stdio framing.
+func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
+	cfg := &ServerConfig{Name: "sequentialthinking", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-sequential-thinking"}}
+	if got := normalizeStdioFraming(cfg); got != "line" {
+		t.Fatalf("normalizeStdioFraming(@modelcontextprotocol/server-*) = %q, want line", got)
+	}
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+		t.Fatalf("@modelcontextprotocol/server-* frame = %q, want newline-delimited JSON", got)
+	}
+}
+
+// TestEncodeLineFrame verifies the behavior covered by encode line frame.
+func TestEncodeLineFrame(t *testing.T) {
+	payload := []byte(`{"jsonrpc":"2.0","id":1}`)
+	if got := string(encodeLineFrame(payload)); got != string(payload)+"\n" {
+		t.Fatalf("encodeLineFrame = %q", got)
+	}
+}
+
+const lineJsonrpcScript = `#!/usr/bin/env python3
+import json, sys
+
+for line in sys.stdin.buffer:
+    if not line.strip():
+        continue
+    request = json.loads(line.decode())
+    if 'id' not in request:
+        continue
+    if request.get('method') == 'initialize':
+        response = {
+            'jsonrpc': '2.0',
+            'id': request['id'],
+            'result': {
+                'protocolVersion': request['params']['protocolVersion'],
+                'capabilities': {'tools': {}},
+                'serverInfo': {'name': 'line-fake-mcp', 'version': '0.1.0'},
+            },
+        }
+    else:
+        response = {'jsonrpc': '2.0', 'id': request['id'], 'result': {}}
+    sys.stdout.buffer.write((json.dumps(response) + '\n').encode())
+    sys.stdout.buffer.flush()
+`
+
+// writeLineJsonRpcScript implements the write line json rpc script operation.
+func writeLineJsonRpcScript(t *testing.T) string {
+	t.Helper()
+	dir := makeTempDir(t)
+	return writeScript(t, dir, "line-jsonrpc-mcp.py", lineJsonrpcScript)
 }

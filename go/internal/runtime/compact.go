@@ -15,6 +15,8 @@ const (
 	compactContinuationPreamble    = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
 	compactRecentMessagesNote      = "Recent messages are preserved verbatim."
 	compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
+	maxCompactSummaryHighlights    = 8
+	maxCompactSummaryTimeline      = 6
 )
 
 // CompactionConfig controls when and how a session is compacted.
@@ -23,6 +25,7 @@ type CompactionConfig struct {
 	MaxEstimatedTokens     int `json:"max_estimated_tokens"`
 }
 
+// DefaultCompactionConfig implements the default compaction config operation.
 func DefaultCompactionConfig() CompactionConfig {
 	return CompactionConfig{
 		PreserveRecentMessages: 8,
@@ -37,6 +40,7 @@ type AggressiveCompactionConfig struct {
 	MinCharsAtEnd       int `json:"min_chars_at_end"`
 }
 
+// DefaultAggressiveCompactionConfig implements the default aggressive compaction config operation.
 func DefaultAggressiveCompactionConfig() AggressiveCompactionConfig {
 	return AggressiveCompactionConfig{
 		MaxTokensToPreserve: 2_000,
@@ -268,6 +272,7 @@ func cloneSession(s *session.Session) *session.Session {
 	return result
 }
 
+// compactedSummaryPrefixLen implements the compacted summary prefix len operation.
 func compactedSummaryPrefixLen(s *session.Session) int {
 	if len(s.Messages) == 0 {
 		return 0
@@ -278,6 +283,7 @@ func compactedSummaryPrefixLen(s *session.Session) int {
 	return 0
 }
 
+// estimateMessageTokens implements the estimate message tokens operation.
 func estimateMessageTokens(msg types.ConversationMessage) int {
 	total := 0
 	for _, b := range msg.Blocks {
@@ -293,6 +299,7 @@ func estimateMessageTokens(msg types.ConversationMessage) int {
 	return total
 }
 
+// extractTagBlock implements the extract tag block operation.
 func extractTagBlock(content, tag string) string {
 	start := fmt.Sprintf("<%s>", tag)
 	end := fmt.Sprintf("</%s>", tag)
@@ -308,6 +315,7 @@ func extractTagBlock(content, tag string) string {
 	return content[i : i+j]
 }
 
+// stripTagBlock implements the strip tag block operation.
 func stripTagBlock(content, tag string) string {
 	start := fmt.Sprintf("<%s>", tag)
 	end := fmt.Sprintf("</%s>", tag)
@@ -326,6 +334,7 @@ func stripTagBlock(content, tag string) string {
 	return sb.String()
 }
 
+// extractExistingCompactedSummary implements the extract existing compacted summary operation.
 func extractExistingCompactedSummary(msg types.ConversationMessage) string {
 	if msg.Role != types.MessageRoleSystem {
 		return ""
@@ -345,6 +354,7 @@ func extractExistingCompactedSummary(msg types.ConversationMessage) string {
 	return strings.TrimSpace(suffix)
 }
 
+// summarizeBlock implements the summarize block operation.
 func summarizeBlock(block types.ContentBlock) string {
 	var raw string
 	switch block.Type {
@@ -364,6 +374,7 @@ func summarizeBlock(block types.ContentBlock) string {
 	return truncateSummary(raw, 160)
 }
 
+// summarizeMessages implements the summarize messages operation.
 func summarizeMessages(messages []types.ConversationMessage) string {
 	userCount := 0
 	assistantCount := 0
@@ -465,15 +476,16 @@ func summarizeMessages(messages []types.ConversationMessage) string {
 	return strings.Join(lines, "\n")
 }
 
+// mergeCompactSummaries implements the merge compact summaries operation.
 func mergeCompactSummaries(existingSummary string, newSummary string) string {
 	if existingSummary == "" {
-		return newSummary
+		return boundedCompactSummary(newSummary)
 	}
 
-	previousHighlights := extractSummaryHighlights(existingSummary)
+	previousHighlights := limitSummaryHighlights(extractSummaryHighlights(existingSummary), maxCompactSummaryHighlights)
 	newFormatted := FormatCompactSummary(newSummary)
-	newHighlights := extractSummaryHighlights(newFormatted)
-	newTimeline := extractSummaryTimeline(newFormatted)
+	newHighlights := limitSummaryHighlights(extractSummaryHighlights(newFormatted), maxCompactSummaryHighlights)
+	newTimeline := limitSummaryHighlights(extractSummaryTimeline(newFormatted), maxCompactSummaryTimeline)
 
 	lines := []string{"<summary>", "Conversation summary:"}
 	if len(previousHighlights) > 0 {
@@ -495,9 +507,20 @@ func mergeCompactSummaries(existingSummary string, newSummary string) string {
 		}
 	}
 	lines = append(lines, "</summary>")
-	return strings.Join(lines, "\n")
+	return boundedCompactSummary(strings.Join(lines, "\n"))
 }
 
+func boundedCompactSummary(summary string) string {
+	formatted := strings.TrimSpace(FormatCompactSummary(summary))
+	formatted = strings.TrimPrefix(formatted, "Summary:\n")
+	formatted = strings.TrimSpace(formatted)
+	if formatted == "" {
+		return "<summary>No context to summarize.</summary>"
+	}
+	return "<summary>\n" + strings.TrimSpace(CompressSummaryText(formatted)) + "\n</summary>"
+}
+
+// firstTextBlock implements the first text block operation.
 func firstTextBlock(msg *types.ConversationMessage) string {
 	for _, b := range msg.Blocks {
 		if b.Type == "text" && strings.TrimSpace(b.Text) != "" {
@@ -507,6 +530,7 @@ func firstTextBlock(msg *types.ConversationMessage) string {
 	return ""
 }
 
+// collectRecentRoleSummaries implements the collect recent role summaries operation.
 func collectRecentRoleSummaries(messages []types.ConversationMessage, role types.MessageRole, limit int) []string {
 	var result []string
 	for i := len(messages) - 1; i >= 0 && len(result) < limit; i-- {
@@ -524,6 +548,7 @@ func collectRecentRoleSummaries(messages []types.ConversationMessage, role types
 	return result
 }
 
+// inferPendingWork implements the infer pending work operation.
 func inferPendingWork(messages []types.ConversationMessage) []string {
 	var result []string
 	for i := len(messages) - 1; i >= 0 && len(result) < 3; i-- {
@@ -545,6 +570,7 @@ func inferPendingWork(messages []types.ConversationMessage) []string {
 	return result
 }
 
+// collectKeyFiles implements the collect key files operation.
 func collectKeyFiles(messages []types.ConversationMessage) []string {
 	extensions := map[string]bool{"rs": true, "ts": true, "tsx": true, "js": true, "json": true, "md": true}
 	var files []string
@@ -588,6 +614,7 @@ func collectKeyFiles(messages []types.ConversationMessage) []string {
 	return files
 }
 
+// inferCurrentWork implements the infer current work operation.
 func inferCurrentWork(messages []types.ConversationMessage) string {
 	for i := len(messages) - 1; i >= 0; i-- {
 		text := firstTextBlock(&messages[i])
@@ -598,6 +625,7 @@ func inferCurrentWork(messages []types.ConversationMessage) string {
 	return ""
 }
 
+// extractAssistantConclusions implements the extract assistant conclusions operation.
 func extractAssistantConclusions(messages []types.ConversationMessage) []string {
 	var conclusions []string
 	for i := len(messages) - 1; i >= 0 && len(conclusions) < 5; i-- {
@@ -617,6 +645,7 @@ func extractAssistantConclusions(messages []types.ConversationMessage) []string 
 	return conclusions
 }
 
+// truncateConclusions implements the truncate conclusions operation.
 func truncateConclusions(text string) string {
 	runes := []rune(text)
 	if len(runes) <= 300 {
@@ -625,13 +654,14 @@ func truncateConclusions(text string) string {
 	return string(runes[:300]) + "\u2026"
 }
 
+// extractSummaryHighlights implements the extract summary highlights operation.
 func extractSummaryHighlights(summary string) []string {
 	formatted := FormatCompactSummary(summary)
 	var highlights []string
 	ingTimeline := false
 	for _, line := range strings.Split(formatted, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || trimmed == "Summary:" || trimmed == "Conversation summary:" {
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
 			continue
 		}
 		if trimmed == "- Key timeline:" {
@@ -646,6 +676,7 @@ func extractSummaryHighlights(summary string) []string {
 	return highlights
 }
 
+// extractSummaryTimeline implements the extract summary timeline operation.
 func extractSummaryTimeline(summary string) []string {
 	formatted := FormatCompactSummary(summary)
 	var timeline []string
@@ -667,6 +698,43 @@ func extractSummaryTimeline(summary string) []string {
 	return timeline
 }
 
+func isSummaryScaffoldLine(line string) bool {
+	switch line {
+	case "<summary>", "</summary>", "Summary:", "Conversation summary:", "- Previously compacted context:", "- Newly compacted context:":
+		return true
+	default:
+		return false
+	}
+}
+
+func limitSummaryHighlights(lines []string, limit int) []string {
+	if limit <= 0 || len(lines) == 0 {
+		return nil
+	}
+	result := make([]string, 0, minInt(len(lines), limit+1))
+	seen := make(map[string]struct{})
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, trimmed)
+		if len(result) >= limit {
+			break
+		}
+	}
+	if remaining := len(lines) - len(result); remaining > 0 && len(result) < limit+1 {
+		result = append(result, fmt.Sprintf("- … %d additional summary line(s) omitted.", remaining))
+	}
+	return result
+}
+
+// truncateSummary implements the truncate summary operation.
 func truncateSummary(content string, maxChars int) string {
 	runes := []rune(content)
 	if len(runes) <= maxChars {
@@ -675,6 +743,7 @@ func truncateSummary(content string, maxChars int) string {
 	return string(runes[:maxChars]) + "\u2026"
 }
 
+// summarizeBlocks implements the summarize blocks operation.
 func summarizeBlocks(blocks []types.ContentBlock) string {
 	var parts []string
 	for _, b := range blocks {

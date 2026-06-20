@@ -42,6 +42,7 @@ func DetectParallelism() ParallelismConfig {
 	}
 }
 
+// normalizeParallelismConfig implements the normalize parallelism config operation.
 func normalizeParallelismConfig(cfg ParallelismConfig) ParallelismConfig {
 	defaults := DetectParallelism()
 	if !cfg.Enabled {
@@ -69,6 +70,7 @@ func normalizeParallelismConfig(cfg ParallelismConfig) ParallelismConfig {
 	return defaults
 }
 
+// clampInt implements the clamp int operation.
 func clampInt(value, minValue, maxValue int) int {
 	if value < minValue {
 		return minValue
@@ -79,6 +81,7 @@ func clampInt(value, minValue, maxValue int) int {
 	return value
 }
 
+// maxInt implements the max int operation.
 func maxInt(a, b int) int {
 	if a > b {
 		return a

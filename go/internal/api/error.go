@@ -34,11 +34,11 @@ type ApiError struct {
 	MissingCredsHint     string
 
 	// ContextWindowExceeded fields
-	ContextModel            string
-	ContextInputTokens      uint32
-	ContextOutputTokens     uint32
-	ContextTotalTokens      uint32
-	ContextWindowTokens     uint32
+	ContextModel        string
+	ContextInputTokens  uint32
+	ContextOutputTokens uint32
+	ContextTotalTokens  uint32
+	ContextWindowTokens uint32
 
 	// Auth fields
 	AuthMessage string
@@ -50,18 +50,18 @@ type ApiError struct {
 	IoError string
 
 	// Json fields
-	JsonProvider   string
-	JsonModel      string
+	JsonProvider    string
+	JsonModel       string
 	JsonBodySnippet string
-	JsonSource     string
+	JsonSource      string
 
 	// Api response fields
-	ApiStatus       int
-	ApiErrorType    *string
-	ApiMessage      *string
-	ApiRequestId    *string
-	ApiBody         string
-	ApiRetryable    bool
+	ApiStatus          int
+	ApiErrorType       *string
+	ApiMessage         *string
+	ApiRequestId       *string
+	ApiBody            string
+	ApiRetryable       bool
 	ApiSuggestedAction *string
 
 	// RetriesExhausted fields
@@ -72,7 +72,7 @@ type ApiError struct {
 	InvalidSseFrameMsg string
 
 	// BackoffOverflow fields
-	BackoffAttempt uint32
+	BackoffAttempt     uint32
 	BackoffBaseDelayMs int64
 
 	// RequestBodySizeExceeded fields
@@ -103,7 +103,7 @@ const (
 // MissingCredentials creates a missing credentials error.
 func MissingCredentials(provider string, envVars []string) *ApiError {
 	return &ApiError{
-		Kind:               KindMissingCredentials,
+		Kind:                 KindMissingCredentials,
 		MissingCredsProvider: provider,
 		MissingCredsEnvVars:  envVars,
 	}
@@ -112,7 +112,7 @@ func MissingCredentials(provider string, envVars []string) *ApiError {
 // MissingCredentialsWithHint creates a missing credentials error with a hint.
 func MissingCredentialsWithHint(provider string, envVars []string, hint string) *ApiError {
 	return &ApiError{
-		Kind:               KindMissingCredentials,
+		Kind:                 KindMissingCredentials,
 		MissingCredsProvider: provider,
 		MissingCredsEnvVars:  envVars,
 		MissingCredsHint:     hint,
@@ -122,8 +122,8 @@ func MissingCredentialsWithHint(provider string, envVars []string, hint string) 
 // ContextWindowExceeded creates a context window exceeded error.
 func ContextWindowExceeded(model string, inputTokens, outputTokens, totalTokens, windowTokens uint32) *ApiError {
 	return &ApiError{
-		Kind:              KindContextWindowExceeded,
-		ContextModel:      model,
+		Kind:                KindContextWindowExceeded,
+		ContextModel:        model,
 		ContextInputTokens:  inputTokens,
 		ContextOutputTokens: outputTokens,
 		ContextTotalTokens:  totalTokens,
@@ -165,10 +165,10 @@ func JsonError(provider, model, bodySnippet string, source error) *ApiError {
 // Api creates an API response error.
 func Api(status int, requestId, errorType, message, body string, retryable bool, suggestedAction *string) *ApiError {
 	e := &ApiError{
-		Kind:           KindApi,
-		ApiStatus:      status,
-		ApiBody:        body,
-		ApiRetryable:   retryable,
+		Kind:               KindApi,
+		ApiStatus:          status,
+		ApiBody:            body,
+		ApiRetryable:       retryable,
 		ApiSuggestedAction: suggestedAction,
 	}
 	if requestId != "" {
@@ -201,7 +201,7 @@ func BackoffOverflow(attempt uint32, baseDelayMs int64) *ApiError {
 // RequestBodySizeExceeded creates a request body size exceeded error.
 func RequestBodySizeExceeded(estimatedBytes, maxBytes int, provider string) *ApiError {
 	return &ApiError{
-		Kind:                  KindRequestBodySizeExceeded,
+		Kind:                      KindRequestBodySizeExceeded,
 		RequestBodyEstimatedBytes: estimatedBytes,
 		RequestBodyMaxBytes:       maxBytes,
 		RequestBodyProvider:       provider,

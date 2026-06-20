@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package tastecode.ui.v1;
+
+import "proto/tastecode/ui/v1/chat.proto";
+
+option go_package = "github.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1;uiv1";
+
+message TurnAttachment {
+  string type = 1;
+  string path = 2;
+  string name = 3;
+  bool is_image = 4;
+  bool temporary = 5;
+  string id = 6;
+  string version = 7;
+  string kind = 8;
+  string description = 9;
+  string icon = 10;
+  bool enabled = 11;
+}
+
+message SubmitTurnRequest {
+  string input = 1;
+  string chat_id = 2;
+  string workspace_root = 3;
+  ChatModelRoute model_route = 4;
+  repeated TurnAttachment attachments = 5;
+  string turn_economy_mode = 6;
+  string turn_mode = 7;
+  bool dangerously_disable_sandbox = 8;
+  bool resume = 9;
+  int64 after_seq = 10;
+}
+
+message StopTurnRequest {
+  string chat_id = 1;
+  string workspace_root = 2;
+}
+
+message StopTurnResponse {
+  bool stopped = 1;
+}
+
+message TurnTool {
+  string id = 1;
+  string name = 2;
+  string input = 3;
+  string output = 4;
+  repeated string image_paths = 5;
+  repeated string image_urls = 6;
+  bool is_error = 7;
+  bool running = 8;
+}
+
+message TurnAsk {
+  string id = 1;
+  string question = 2;
+  repeated string options = 3;
+  bool multiple = 4;
+}
+
+message TurnContext {
+  uint32 used = 1;
+  uint32 max = 2;
+  uint32 raw_used = 3;
+  bool over_limit = 4;
+}
+
+message TurnTokenSpeed {
+  uint32 output_tokens = 1;
+  double tokens_per_second = 2;
+  int64 prompt_processing_ms = 3;
+  int64 time_to_first_token_ms = 4;
+  int64 decode_ms = 5;
+}
+
+message TurnCompaction {
+  string reason = 1;
+  string task_kind = 2;
+  string backup_id = 3;
+  int32 removed_message_count = 4;
+  int32 before_tokens = 5;
+  int32 after_tokens = 6;
+}
+
+message TurnProvider {
+  string model = 1;
+  string provider = 2;
+  string provider_health = 3;
+  string provider_error = 4;
+  uint32 context_max = 5;
+}
+
+message SubmitTurnResponse {
+  int64 seq = 1;
+  string type = 2;
+  string text = 3;
+  string reasoning = 4;
+  string status = 5;
+  string finish_reason = 6;
+  TurnTool tool = 7;
+  TurnAsk ask = 8;
+  TurnContext context = 9;
+  TurnTokenSpeed token_speed = 10;
+  TurnCompaction compaction = 11;
+  TurnProvider provider = 12;
+  string result_json = 13;
+  string workforce_json = 14;
+  string autobytaste_json = 15;
+  string ui_errors_json = 16;
+  string error = 17;
+  int64 duration_ms = 18;
+}
+
+service TurnService {
+  rpc SubmitTurn(SubmitTurnRequest) returns (stream SubmitTurnResponse);
+  rpc StopTurn(StopTurnRequest) returns (StopTurnResponse);
+}

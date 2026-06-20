@@ -17,8 +17,11 @@ const (
 	ProviderAnthropic ProviderKind = iota
 	ProviderXAI
 	ProviderOpenAI
+	ProviderDeepSeek
+	ProviderZAI
 )
 
+// ProviderKind.String returns the string representation used for display and logging.
 func (p ProviderKind) String() string {
 	switch p {
 	case ProviderAnthropic:
@@ -27,6 +30,10 @@ func (p ProviderKind) String() string {
 		return "xai"
 	case ProviderOpenAI:
 		return "openai"
+	case ProviderDeepSeek:
+		return "deepseek"
+	case ProviderZAI:
+		return "zai"
 	default:
 		return "unknown"
 	}
@@ -60,6 +67,9 @@ var modelAliasRegistry = map[string]struct {
 	"grok-3-mini": {"grok-3-mini", ProviderXAI},
 	"grok-2":      {"grok-2", ProviderXAI},
 	"kimi":        {"kimi-k2.5", ProviderOpenAI},
+	"deepseek":    {"deepseek-chat", ProviderDeepSeek},
+	"zai":         {"glm-4.5", ProviderZAI},
+	"glm":         {"glm-4.5", ProviderZAI},
 }
 
 // resolveModelAlias resolves a short model alias to its canonical name.
@@ -97,6 +107,26 @@ func MetadataForModel(model string) *ProviderMetadata {
 			AuthEnv:        "XAI_API_KEY",
 			BaseURLEnv:     "XAI_BASE_URL",
 			DefaultBaseURL: XAIDefaultBaseURL,
+		}
+	}
+
+	// DeepSeek models → DeepSeek OpenAI-compatible endpoint.
+	if strings.HasPrefix(canonical, "deepseek/") || strings.HasPrefix(canonical, "deepseek-") {
+		return &ProviderMetadata{
+			Provider:       ProviderDeepSeek,
+			AuthEnv:        "DEEPSEEK_API_KEY",
+			BaseURLEnv:     "DEEPSEEK_BASE_URL",
+			DefaultBaseURL: DeepSeekDefaultBaseURL,
+		}
+	}
+
+	// Z.ai/GLM models → Z.ai OpenAI-compatible endpoint.
+	if strings.HasPrefix(canonical, "zai/") || strings.HasPrefix(canonical, "z.ai/") || strings.HasPrefix(canonical, "glm-") {
+		return &ProviderMetadata{
+			Provider:       ProviderZAI,
+			AuthEnv:        "ZAI_API_KEY",
+			BaseURLEnv:     "ZAI_BASE_URL",
+			DefaultBaseURL: DefaultZAIBaseURL,
 		}
 	}
 
@@ -140,8 +170,11 @@ func DetectProviderKind(model string) ProviderKind {
 		return meta.Provider
 	}
 
-	// If OPENAI_BASE_URL is set, prefer OpenAI-compatible for unknown models
-	// (common for local providers like Ollama, LM Studio, vLLM).
+	// If an OpenAI-compatible local base URL is set, prefer OpenAI-compatible for
+	// unknown models (common for local providers like Ollama, LM Studio, vLLM, vMLX).
+	if os.Getenv("VMLX_BASE_URL") != "" || os.Getenv("MLX_STUDIO_BASE_URL") != "" {
+		return ProviderOpenAI
+	}
 	if os.Getenv("OPENAI_BASE_URL") != "" && hasAPIKey("OPENAI_API_KEY") {
 		return ProviderOpenAI
 	}
@@ -159,6 +192,16 @@ func DetectProviderKind(model string) ProviderKind {
 	// Then xAI
 	if hasAPIKey("XAI_API_KEY") {
 		return ProviderXAI
+	}
+
+	// Then DeepSeek
+	if hasAPIKey("DEEPSEEK_API_KEY") {
+		return ProviderDeepSeek
+	}
+
+	// Then Z.ai
+	if hasAPIKey("ZAI_API_KEY") {
+		return ProviderZAI
 	}
 
 	// Last resort: OPENAI_BASE_URL without API key (local providers)
@@ -197,6 +240,12 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 	if idx := strings.LastIndex(canonical, "/"); idx >= 0 {
 		canonical = canonical[idx+1:]
 	}
+	switch {
+	case strings.HasPrefix(canonical, "qwopus"):
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	case strings.HasPrefix(canonical, "qwen") && strings.Contains(canonical, "coder"):
+		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
+	}
 	switch canonical {
 	case "claude-opus-4-6":
 		return &ModelTokenLimit{MaxOutputTokens: 32000, ContextWindowTokens: 200000}
@@ -206,6 +255,10 @@ func GetModelTokenLimit(model string) *ModelTokenLimit {
 		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 131072}
 	case "kimi-k2.5", "kimi-k1.5":
 		return &ModelTokenLimit{MaxOutputTokens: 16384, ContextWindowTokens: 256000}
+	case "deepseek-chat", "deepseek-reasoner":
+		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 128000}
+	case "glm-4.5", "glm-4.5-air", "glm-4-plus":
+		return &ModelTokenLimit{MaxOutputTokens: 64000, ContextWindowTokens: 128000}
 	case "qwopus3.6-27b-v1-preview":
 		return &ModelTokenLimit{MaxOutputTokens: 16000, ContextWindowTokens: 256000}
 	case "google/gemma-4-31b":
@@ -239,7 +292,7 @@ func StripRoutingPrefix(model string) string {
 	if idx := strings.Index(model, "/"); idx >= 0 {
 		prefix := model[:idx]
 		switch prefix {
-		case "openai", "xai", "grok", "qwen", "kimi":
+		case "openai", "xai", "grok", "qwen", "kimi", "vmlx", "deepseek":
 			return model[idx+1:]
 		}
 	}
@@ -260,6 +313,7 @@ func hasAPIKey(key string) bool {
 	return false
 }
 
+// hasAnthropicAuth implements the has anthropic auth operation.
 func hasAnthropicAuth() bool {
 	return os.Getenv("ANTHROPIC_API_KEY") != "" ||
 		os.Getenv("ANTHROPIC_AUTH_TOKEN") != "" ||
@@ -267,6 +321,7 @@ func hasAnthropicAuth() bool {
 		hasDotenvValue("ANTHROPIC_AUTH_TOKEN")
 }
 
+// hasDotenvValue implements the has dotenv value operation.
 func hasDotenvValue(key string) bool {
 	val, err := DotEnvValue(key)
 	return err == nil && val != ""
@@ -278,24 +333,41 @@ func hasDotenvValue(key string) bool {
 // context window before sending it to the provider. Returns an error if the
 // estimated total tokens exceed the context window. Skips unknown models.
 func PreflightMessageRequest(request *MessageRequest) error {
-	limit := GetModelTokenLimit(request.Model)
-	if limit == nil {
-		return nil // unknown model — skip preflight
+	if request == nil {
+		return nil
+	}
+	windowTokens := EffectiveContextWindowTokens(request.Model, request.EffectiveContextWindow)
+	if windowTokens == 0 {
+		return nil // unknown model and no configured context window — skip preflight
 	}
 
 	estimatedInput := estimateMessageRequestInputTokens(request)
 	estimatedTotal := estimatedInput + request.MaxTokens
-	if estimatedTotal > limit.ContextWindowTokens {
+	if estimatedTotal > windowTokens {
 		return ContextWindowExceeded(
 			ResolveModelAlias(request.Model),
 			estimatedInput,
 			request.MaxTokens,
 			estimatedTotal,
-			limit.ContextWindowTokens,
+			windowTokens,
 		)
 	}
 
 	return nil
+}
+
+// EffectiveContextWindowTokens returns the configured effective context window
+// when supplied, otherwise the known model context window. A zero result means
+// the model is unknown and no configured context limit is available.
+func EffectiveContextWindowTokens(model string, configuredEffective uint32) uint32 {
+	if configuredEffective > 0 {
+		return configuredEffective
+	}
+	limit := GetModelTokenLimit(model)
+	if limit == nil {
+		return 0
+	}
+	return limit.ContextWindowTokens
 }
 
 // estimateMessageRequestInputTokens estimates the input token count for a
@@ -350,6 +422,11 @@ var foreignProviderEnvVars = []foreignProviderEnvVar{
 		providerLabel: "Alibaba DashScope",
 		fixHint:       "prefix your model name with `qwen/` or `qwen-` (e.g. `--model qwen-plus`) so prefix routing selects the DashScope backend",
 	},
+	{
+		envVar:        "DEEPSEEK_API_KEY",
+		providerLabel: "DeepSeek",
+		fixHint:       "use a DeepSeek model (e.g. `--model deepseek-chat` or `--model deepseek`) so prefix routing selects the DeepSeek OpenAI-compatible backend",
+	},
 }
 
 // envOrDotenvPresent checks whether an env var is set to a non-empty value
@@ -400,4 +477,5 @@ const (
 	XAIDefaultBaseURL       = "https://api.x.ai/v1"
 	OpenAIDefaultBaseURL    = "https://api.openai.com/v1"
 	DashScopeDefaultBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	DeepSeekDefaultBaseURL  = "https://api.deepseek.com"
 )

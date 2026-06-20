@@ -15,8 +15,10 @@ func RenderHelp() string {
 	b.WriteString("Usage:\n")
 	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
 	b.WriteString("      Start the interactive REPL\n")
-	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel]\n")
-	b.WriteString("      Start the browser UI backed by the interactive runtime\n")
+	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel]\n")
+	b.WriteString("      Start the runtime API used by Flutter desktop, mobile, and web clients\n")
+	b.WriteString("  tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--pprof]\n")
+	b.WriteString("      Start central runtime monitor coordinator\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
 	b.WriteString("      Send one prompt and exit\n")
 	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] TEXT\n")
@@ -31,16 +33,20 @@ func RenderHelp() string {
 	b.WriteString("      Show the current local workspace status snapshot\n")
 	b.WriteString("  tastecode sandbox\n")
 	b.WriteString("      Show the current sandbox isolation snapshot\n")
-	b.WriteString("  tastecode doctor\n")
-	b.WriteString("      Diagnose local auth, config, workspace, and sandbox health\n")
+	b.WriteString("  tastecode doctor [session-id|--session SESSION] [--agent allow|auto] [--fix allow|auto] [--report]\n")
+	b.WriteString("      Inspect grouped tool-error doctor diagnostics stored under ~/.tastecode/doctor\n")
 	b.WriteString("  tastecode auth [status|login|refresh]\n")
 	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
+	b.WriteString("  tastecode session [status|migrate|restore-jsonl|sources|export-jsonl]\n")
+	b.WriteString("      Inspect and move sessions between JSONL and SQLite backends\n")
 	b.WriteString("  tastecode acp [serve]\n")
 	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
 	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
 	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
-	b.WriteString("  tastecode web [--host 127.0.0.1] [--port 8765] [--open] [--public-url URL]\n")
-	b.WriteString("      Use TasteCode from a local browser with streamed turns and prompts\n")
+	b.WriteString("  tastecode web [--host 0.0.0.0] [--port 8765] [--open] [--public-url URL] [--no-tunnel]\n")
+	b.WriteString("      Serve HTTP/SSE/WebSocket runtime APIs for the Flutter client\n")
+	b.WriteString("  tastecode monitor --token KEY\n")
+	b.WriteString("      Serve monitor UI and ingest APIs\n")
 	b.WriteString("\n")
 	b.WriteString("Flags:\n")
 	b.WriteString("  --model MODEL              Override the active model\n")
@@ -50,7 +56,7 @@ func RenderHelp() string {
 	b.WriteString("  --dangerously-skip-permissions  Skip all permission checks\n")
 	b.WriteString("  --allowedTools TOOLS       Restrict enabled tools (repeatable; comma-separated aliases supported)\n")
 	b.WriteString("  --base-commit COMMIT       Set the expected base commit for stale branch detection\n")
-	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: low, medium, or high\n")
+	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: none, minimal, low, medium, high, or xhigh\n")
 	b.WriteString("  --allow-broad-cwd          Allow running from home directory or filesystem root\n")
 	b.WriteString("  --theme THEME              Set the UI theme (e.g., dark, light)\n")
 	b.WriteString("  --version, -V              Print version and build information locally\n")
@@ -70,12 +76,14 @@ func RenderHelp() string {
 	b.WriteString("  tastecode --allowedTools read,glob \"summarize Cargo.toml\"\n")
 	b.WriteString("  tastecode --resume latest\n")
 	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt\n")
+	b.WriteString("  tastecode session migrate --sqlite-path .tastecode/sessions.sqlite\n")
 	b.WriteString("  tastecode agents\n")
 	b.WriteString("  tastecode mcp show my-server\n")
 	b.WriteString("  tastecode acpx codex sessions new\n")
 	b.WriteString("  tastecode acpx codex \"fix the failing tests\"\n")
 	b.WriteString("  tastecode acpx repl claude -s frontend\n")
 	b.WriteString("  tastecode web --open\n")
+	b.WriteString("  tastecode monitor --token secret\n")
 	b.WriteString("  tastecode doctor\n")
 
 	return b.String()
@@ -100,10 +108,16 @@ func RenderHelpTopic(topic string) string {
 
 	case "doctor":
 		return `Doctor
-  Usage            tastecode doctor
-  Purpose          diagnose local auth, config, workspace, sandbox, and build metadata
-  Output           local-only health report; no provider request or session resume required
-  Related          /doctor · tastecode --resume latest /doctor`
+  Usage            tastecode doctor [session-id]
+                   tastecode doctor --session <session-id>
+                   tastecode doctor [session-id] --agent allow|auto
+                   tastecode doctor --report
+  Purpose          inspect grouped failed tool-call diagnostics stored under ~/.tastecode/doctor/
+  Output           session list when no session is provided; grouped issues for a selected session
+  Agent            --agent allow starts a planning agent; --fix allow starts an auto-fix agent and writes fix_status.json
+  Report           --report prints every grouped issue from every doctor diagnostics session
+  Auto             --agent auto/--fix auto only starts when exactly one session exists
+  Related          failed tool calls · ~/.tastecode/doctor/<session-id>/issues.json · fix_status.json`
 
 	case "acp":
 		return `ACP / Zed
@@ -140,15 +154,38 @@ func RenderHelpTopic(topic string) string {
   Examples         tastecode skills list · tastecode skills install ./my-skill · tastecode skills show reviewer
   Related          /skills · Skill tool`
 
+	case "session":
+		return `Session Persistence
+  Usage            tastecode session status
+                   tastecode session migrate [--sqlite-path PATH]
+                   tastecode session restore-jsonl [--sqlite-path PATH] [--jsonl-data-dir DIR]
+                   tastecode session sources <session-id> [--sqlite-path PATH]
+                   tastecode session export-jsonl --session <id|latest> --output <file.jsonl>
+  Purpose          inspect and move conversation sessions across JSONL and SQLite backends
+  Migrate          imports existing workspace JSONL sessions into SQLite and records source files
+  Restore          restores SQLite sessions into the workspace JSONL session store
+  Export           writes a selected repository-backed session as portable JSONL
+  Config           sessionPersistence.backend · sessionPersistence.sqlitePath`
+
+	case "monitor":
+		return `Monitor
+  Usage            tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--store PATH] [--pprof]
+  Purpose          start the central read-only runtime monitor coordinator
+  Dashboard        /admin/monitor
+  APIs             /admin/monitor/v1/runtimes · /admin/monitor/v1/runtime-stream · /admin/monitor/metrics
+  Debug            /admin/monitor/debug/pprof/* when --pprof is set
+  Defaults         host 127.0.0.1 · port 8775 · retention 30 days
+  Security         requires Authorization: Bearer KEY for dashboard, APIs, and runtime ingest`
+
 	case "web":
-		return `Web UI / Gateway
-  Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--cloudflare-tunnel] [--public-url URL]
-  Purpose          run the same interactive runtime used by the TUI from a local browser or desktop app
+		return `Runtime API / Gateway
+  Usage            tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel] [--public-url URL]
+  Purpose          expose the same interactive runtime used by the TUI to Flutter desktop, mobile, and web clients
   Streaming        assistant text, tool calls, context window, provider switches, and ask_user_question prompts
-  Defaults         host 127.0.0.1 · port 8765
-  Desktop          gateway and desktop are friendly aliases for non-technical macOS app/server-control flows
-  Mobile           --cloudflare-tunnel starts a quick tunnel and advertises the public URL for iOS pairing
-  Examples         tastecode web · tastecode gateway --open · tastecode desktop --cloudflare-tunnel · tastecode web --public-url https://tastecode.example.com`
+  Defaults         host 0.0.0.0 · port 8765 · auto tunnel when cloudflared is installed
+  Desktop          gateway and desktop are friendly aliases for macOS app/server-control flows
+  Mobile           default LAN binding supports same-Wi-Fi iPhones; --tunnel forces Cloudflare; --no-tunnel is LAN/local only
+  Examples         tastecode web · tastecode gateway --open · tastecode desktop --tunnel · tastecode web --public-url https://tastecode.example.com`
 
 	default:
 		return fmt.Sprintf("Unknown help topic: %s", topic)
@@ -183,7 +220,10 @@ func renderSlashCommandHelp() string {
 	b.WriteString("  /thinking            Toggle extended thinking trace display\n")
 	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")
 	b.WriteString("  /history [count]     Show prompt history\n")
-	b.WriteString("  /doctor              Run diagnostics on local setup\n")
+	b.WriteString("  /doctor [session-id] Run local diagnostics and inspect stored tool-error sessions\n")
+	b.WriteString("  /doctor --report      Print every grouped issue from every doctor diagnostics session\n")
+	b.WriteString("  /doctor --fix [session-id|all]\n")
+	b.WriteString("                       Start doctor auto-fix for a session, or all sessions with approval\n")
 
 	return b.String()
 }

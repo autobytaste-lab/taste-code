@@ -1,60 +1,99 @@
 # Codebase Stack
 
-Live refreshed: 2026-05-05T16:45Z
+Live refreshed: 2026-05-18T16:05Z  
 Workspace: `/Users/dev/autobytaste/taste-code`
-Graph preflight: stale graph was updated to 409 indexed Go/Python/JavaScript files, 8,597 nodes, 53,823 edges. Graph languages: Go 328, Python 73, JavaScript 8. Static GSD scan saw 1,039 repository files including Markdown, Rust, Swift, HTML, and Dart/Flutter assets not fully represented in graph.
 
-## Product And Active Implementations
+## Evidence Snapshot
 
-- **TasteCode** is a CLI agent harness for autonomous coding workflows with interactive REPL, one-shot prompts, session persistence, multi-provider LLM support, rich tools, MCP, plugins, policy, telemetry, cron, remote triggers, codebase scanning, and a Flutter desktop UI (`README.md`).
-- **Active primary runtime:** Go module `github.com/autobytaste-lab/tastecode-go` in `go/go.mod`. `go/cmd/tastecode/main.go` dispatches `help`, `version`, `status`, `doctor`, `repl`, `web`, `prompt`, `resume`, `export`, `skills`, and chat actions.
-- **Flutter client:** `clients/flutter/tastecode_ui` is a cross-platform Flutter UI that talks to the Go `tastecode web` runtime API. `clients/flutter/tastecode_ui/pubspec.yaml` declares `desktop_drop`, `file_selector`, `http`, `xterm`, Flutter SDK, `flutter_test`, and `flutter_lints`.
-- **Rust reference/stable workspace:** `rust/Cargo.toml` has workspace members under `rust/crates/*` (`api`, `commands`, `compat-harness`, `mock-anthropic-service`, `plugins`, `runtime`, `rusty-claude-cli`, `telemetry`, `tools`). Rust workspace sets edition 2021 and `unsafe_code = "forbid"`.
-- **Python workflow/support surface:** bundled plugin drivers `go/plugins/gsd/tools/gsd.py` and `go/plugins/video/tools/video.py`, Python reference/support modules under `src/`, and porting tests in `tests/test_porting_workspace.py`.
+- Required live `codebase_explore` ran against `/Users/dev/autobytaste/taste-code` and mapped 2,000 scanned files with Go, Markdown, JSON, YAML, JavaScript, and Python dominant in the tool's bounded workspace scan.
+- GSD first-pass scan reported 2,500 files: Go 535, Markdown 456, Python 41, JavaScript 8, Swift 7, HTML 6.
+- Knowledge graph was stale at live-mapping start (`built_at=2026-05-09T17:05:58Z`, 416 files, 9,888 nodes, 66,402 edges) and was refreshed. Current graph status after update: 983 files, 18,802 nodes, 103,914 edges; indexed languages include Go 535, JavaScript 173, Python 261, TypeScript 14. Graph includes local/generated `.tastecode` and plugin-builder artifacts, so path exclusions matter for interpretation.
+- Current manifests found live: `Makefile`, `go/go.mod`, `clients/flutter/tastecode_ui/pubspec.yaml`, `clients/flutter/tastecode_ios/pubspec.yaml`, `landing/tastecode/package.json`.
+- Root `git status --short` already had tracked work in Flutter UI/runtime model and Go plugin/webui files before these mapping docs were refreshed; do not treat this mapping pass as the only change source.
 
-## Manifests And Toolchains
+## Product And Runtime Stack
 
-- `go/go.mod` — Go 1.24.0 module.
-- `clients/flutter/tastecode_ui/pubspec.yaml` — Flutter app package `tastecode_ui`, SDK `>=3.4.0 <4.0.0`.
-- `rust/Cargo.toml` — Rust workspace with `crates/*`, edition 2021, clippy lint policy.
-- No root `package.json`, `pyproject.toml`, `requirements.txt`, or Makefile was found in the live manifest scan.
+TasteCode is an AI coding assistant workspace built around a Go runtime and Flutter clients. The README describes a Go CLI/TUI/runtime API with provider routing, tool execution, sessions, gateway APIs, team agents, safety controls, and project-aware workflows, plus Flutter desktop/iOS clients connected to the same runtime API.
 
-## Important Dependencies
+Primary implementations:
 
-From `go/go.mod`:
+- **Go runtime** — module `github.com/autobytaste-lab/tastecode-go`, `go/go.mod` declares Go `1.26.2`; process entrypoint is `go/cmd/tastecode/main.go`, which delegates to `go/internal/tastecodeapp.Main(os.Args)`.
+- **Go app composition** — `go/internal/tastecodeapp` now owns the large former command/root orchestration surface; graph/package inventory shows 35 Go files.
+- **Flutter macOS UI** — package `tastecode_ui`, SDK `>=3.4.0 <4.0.0`, located at `clients/flutter/tastecode_ui`.
+- **Flutter iOS UI** — separate package at `clients/flutter/tastecode_ios`; Makefile now checks and builds it explicitly.
+- **Landing site** — `landing/tastecode` with npm scripts around Python checks and a static/dev server flow.
+- **Python plugin drivers** — bundled workflow tools under `go/plugins/*/tools/*.py`, especially `go/plugins/gsd/tools/gsd.py` for deterministic GSD planning/codebase scans.
+- **Local/generated runtime state** — `.tastecode/`, `go/.tastecode/`, `.dart_tool/`, `build/`, and browser profiles are generated/local unless explicitly targeted.
 
-- TUI: `github.com/charmbracelet/bubbletea`, `github.com/charmbracelet/lipgloss`.
-- HTTP/WebSocket/local UI bridge: `github.com/gorilla/websocket`, standard `net/http` (`go/internal/webui/server.go`).
-- Terminal PTY support: `github.com/creack/pty`.
-- Graph/storage: `modernc.org/sqlite`.
-- File/glob matching: `github.com/bmatcuk/doublestar/v4`, `github.com/gobwas/glob`.
+## Go Dependencies (`go/go.mod`)
 
-From Flutter manifest:
+Direct dependencies observed live:
 
-- Local desktop file interactions: `desktop_drop`, `file_selector`.
-- Runtime API client: `http`.
-- Embedded terminal rendering: `xterm`.
+- `github.com/charmbracelet/bubbletea`, `github.com/charmbracelet/lipgloss` — terminal UI.
+- `github.com/gorilla/websocket` and `github.com/creack/pty` — WebSocket and PTY terminal support.
+- `modernc.org/sqlite` — local SQLite-backed runtime/gateway/knowledge graph stores.
+- `github.com/jackc/pgx/v5` — PostgreSQL client support for gateway/storage surfaces.
+- `tailscale.com`, `tailscale.com/client/tailscale/v2`, `github.com/tailscale/hujson` — tailnet runtime access/admin/policy paths.
+- `github.com/bmatcuk/doublestar/v4`, `github.com/gobwas/glob` — glob/file matching.
 
-## Documented Local Commands
+Indirect dependencies include terminal/color/unicode helpers, `golang.org/x/*`, SQLite libc/math/memory support, Tailscale networking stack dependencies, and compression/netlink/platform helpers.
 
-Evidence from `README.md`, `USAGE.md`, and manifests:
+## Flutter Dependencies
 
-- Go build: `cd go && go build ./cmd/tastecode`.
-- Go full tests: `cd go && go test ./...`.
-- Go vet: `cd go && go vet ./...`.
-- Go Web UI/API: `cd go && go run ./cmd/tastecode web --host 127.0.0.1 --port 8765`.
-- Flutter desktop UI: `cd clients/flutter/tastecode_ui && flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765`.
-- Flutter focused tests/analyze used in this workspace: `flutter test test/runtime_models_test.dart`; `flutter analyze lib/main.dart test/runtime_models_test.dart`.
-- Rust build/test/lint: `cd rust && cargo build --workspace`; `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo fmt --all --check`.
-- Python porting test surface: `python -m unittest tests/test_porting_workspace.py` or targeted `python -m src.main ...` commands referenced by tests.
+`clients/flutter/tastecode_ui/pubspec.yaml` dependencies:
+
+- `http` — local runtime API calls.
+- `xterm` — embedded terminal rendering.
+- `desktop_drop`, `file_selector` — local file interactions.
+- `flutter_markdown_plus`, `flutter_svg` — rendered assistant/UI content.
+- `flutter_secure_storage`, `shared_preferences` — persisted auth/preferences.
+- `record` — audio capture surfaces.
+- `webview_flutter`, `webview_flutter_wkwebview`, `window_manager` — embedded/native desktop behavior.
+- Dev: `flutter_test`, `flutter_lints`.
+
+The iOS package is separate and is verified by `make check-flutter`; inspect `clients/flutter/tastecode_ios/pubspec.yaml` before iOS-specific dependency changes.
+
+## Plugin Stack
+
+Live `plugin.json` inventory under `go/plugins/*`:
+
+- `go/plugins/espressif-docs/plugin.json`
+- `go/plugins/firecrawl/plugin.json`
+- `go/plugins/github/plugin.json`
+- `go/plugins/gsd/plugin.json`
+- `go/plugins/higgsfield/plugin.json`
+- `go/plugins/officeskills/plugin.json`
+- `go/plugins/AutoByTaste/plugin.json`
+- `go/plugins/text-to-cad/plugin.json`
+- `go/plugins/video/plugin.json`
+- `go/plugins/voice/plugin.json`
+
+These manifests expose tool schemas and usually delegate to Python drivers in `tools/*.py`.
+
+## Landing Site Dependencies
+
+- `landing/tastecode/package.json` is present. Existing docs and Makefile show `npm run check` invoking `python3 scripts/check.py`; dev/start paths use `python3 -m http.server`.
+
+## Makefile Commands
+
+Root `Makefile` is the current verification/build source of truth:
+
+- `make check` → `check-scripts`, `check-go`, `check-flutter`, `check-landing`.
+- `make test` → alias for `check`.
+- `make build` → `build-go`, `build-flutter-macos`, `build-flutter-ios`.
+- `make check-scripts` → `bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh`.
+- `make check-go` → `cd go && go test ./... && go vet ./...`.
+- `make check-flutter` → checks both `clients/flutter/tastecode_ui` and `clients/flutter/tastecode_ios` with `flutter test && flutter analyze`.
+- `make check-landing` → `cd landing/tastecode && npm run check`.
+- Build helpers: `make build-go`, `make build-flutter-macos`, `make build-flutter-ios`, `make build-flutter-macos-dmg`.
+- Monitor helpers: `make monitor-stack-up`, `make monitor-stack-down`, `make monitor-infra-restart`, `make monitor-grafana-restart`, `make monitor-prometheus-up`, `make monitor-prometheus-down`.
 
 ## Runtime Configuration Signals
 
-- Default settings template is embedded in `go/internal/config/types.go::DefaultSettingsJSON` and includes provider/model settings, compaction, Web UI defaults, performance parallelism, knowledge graph, MCP, plan mode, LSP, max iterations, and permission mode.
-- Knowledge graph defaults are enabled with `autoUpdate: true`, storage `.tastecode/graph`, languages Go/TypeScript/JavaScript/Python, embeddings disabled.
-- Default Web UI config in the template uses host `127.0.0.1`, port `8765`, read-header timeout `15000ms`, file tree depth limits, and chat history limit.
-- Current git status during mapping shows uncommitted Flutter UI changes only: `clients/flutter/tastecode_ui/lib/main.dart` and `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
+- Flutter API base is supplied by `--dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765` per README/client docs.
+- Provider and auth environment variables referenced in docs/tests include `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_AUTH_TOKEN`, `OPENAI_BASE_URL`, `CODEX_HOME`, xAI/DashScope settings, `RAILWAY_API_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`, `GITHUB_TOOLSETS`, `TASTECODE_CONFIG_HOME`, `TASTECODE_TODO_STORE`, `TASTECODE_PUBLIC_BASE_URL`, `TASTECODE_CLOUDFLARE_URL`, `TASTECODE_REQUIRE_PAIRING_AUTH`, `TASTECODE_GATEWAY_TOKEN`, `TASTECODE_ACPX_BIN`, and `ACPX_BIN`.
+- Local runtime state lives under `.tastecode/`; planning state lives under `.planning/`.
 
 ## Confidence
 
-High for Go/Rust/Flutter manifests, active entrypoints, and documented commands because they were read live. Medium for Python packaging because Python appears script/test/plugin based rather than manifest packaged. Medium for file counts because static GSD and graph cover different language sets and graph intentionally excludes Dart/Rust/Swift.
+High for manifest/dependency/command mapping because files were read live. Medium for full generated/platform surfaces because graph/code scans include generated local files that must be filtered during implementation planning.

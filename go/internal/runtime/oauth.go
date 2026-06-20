@@ -37,6 +37,7 @@ const (
 	PkceS256 PkceChallengeMethod = iota
 )
 
+// PkceChallengeMethod.String returns the string representation used for display and logging.
 func (m PkceChallengeMethod) String() string {
 	switch m {
 	case PkceS256:
@@ -357,6 +358,8 @@ type storedOAuthCredentials struct {
 	Scopes       []string `json:"scopes,omitempty"`
 }
 
+// storedOAuthCredentials.toTokenSet implements the to token set operation for the
+// storedOAuthCredentials receiver.
 func (s *storedOAuthCredentials) toTokenSet() *OAuthTokenSet {
 	return &OAuthTokenSet{
 		AccessToken:  s.AccessToken,
@@ -366,6 +369,7 @@ func (s *storedOAuthCredentials) toTokenSet() *OAuthTokenSet {
 	}
 }
 
+// generateRandomToken implements the generate random token operation.
 func generateRandomToken(bytes int) (string, error) {
 	urandom, err := os.Open("/dev/urandom")
 	if err != nil {
@@ -381,6 +385,7 @@ func generateRandomToken(bytes int) (string, error) {
 	return base64URLEncode(buffer), nil
 }
 
+// credentialsHomeDir implements the credentials home dir operation.
 func credentialsHomeDir() (string, error) {
 	if path := os.Getenv("CLAW_CONFIG_HOME"); path != "" {
 		return path, nil
@@ -395,6 +400,7 @@ func credentialsHomeDir() (string, error) {
 	return filepath.Join(home, ".tastecode"), nil
 }
 
+// readCredentialsRoot implements the read credentials root operation.
 func readCredentialsRoot(path string) (map[string]interface{}, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -413,6 +419,7 @@ func readCredentialsRoot(path string) (map[string]interface{}, error) {
 	return root, nil
 }
 
+// writeCredentialsRoot implements the write credentials root operation.
 func writeCredentialsRoot(path string, root map[string]interface{}) error {
 	parent := filepath.Dir(path)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
@@ -431,6 +438,7 @@ func writeCredentialsRoot(path string, root map[string]interface{}) error {
 	return os.Rename(tempPath, path)
 }
 
+// base64URLEncode implements the base 64 url encode operation.
 func base64URLEncode(bytes []byte) string {
 	const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 	var output strings.Builder
@@ -457,6 +465,7 @@ func base64URLEncode(bytes []byte) string {
 	return output.String()
 }
 
+// percentEncode implements the percent encode operation.
 func percentEncode(value string) string {
 	var encoded strings.Builder
 	for i := 0; i < len(value); i++ {
@@ -474,6 +483,7 @@ func percentEncode(value string) string {
 	return encoded.String()
 }
 
+// percentDecode implements the percent decode operation.
 func percentDecode(value string) (string, error) {
 	decoded := make([]byte, 0, len(value))
 	for i := 0; i < len(value); i++ {
@@ -494,6 +504,7 @@ func percentDecode(value string) (string, error) {
 	return string(decoded), nil
 }
 
+// decodeHexByte implements the decode hex byte operation.
 func decodeHexByte(b byte) int8 {
 	switch {
 	case b >= '0' && b <= '9':

@@ -2,7 +2,6 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -22,11 +21,15 @@ const (
 	DefaultXAIBaseURL       = "https://api.x.ai/v1"
 	DefaultOpenAIBaseURL    = "https://api.openai.com/v1"
 	DefaultDashScopeBaseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	DefaultDeepSeekBaseURL  = "https://api.deepseek.com"
+	DefaultZAIBaseURL       = "https://api.z.ai/api/paas/v4"
 
 	// Provider-specific request body size limits in bytes.
 	XAIMaxRequestBodyBytes       = 52_428_800  // 50MB
 	OpenAIMaxRequestBodyBytes    = 104_857_600 // 100MB
 	DashScopeMaxRequestBodyBytes = 6_291_456   // 6MB (observed limit)
+	DeepSeekMaxRequestBodyBytes  = 104_857_600 // no smaller provider-specific limit documented
+	ZAIMaxRequestBodyBytes       = 104_857_600 // no smaller provider-specific limit documented
 
 	DefaultInitialBackoff = time.Second
 	DefaultMaxBackoff     = 128 * time.Second
@@ -39,43 +42,68 @@ const (
 // OpenAiCompatConfig holds configuration for an OpenAI-compatible provider.
 type OpenAiCompatConfig struct {
 	ProviderName        string
-	APIKeyEnv           string
+	APIKeyEnvironment   string
 	BaseURLEnv          string
 	DefaultBaseURL      string
 	MaxRequestBodyBytes int
 }
 
+// OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
 func (c *OpenAiCompatConfig) xai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "xAI",
-		APIKeyEnv:           "XAI_API_KEY",
+		APIKeyEnvironment:   "XAI_API_KEY",
 		BaseURLEnv:          "XAI_BASE_URL",
 		DefaultBaseURL:      DefaultXAIBaseURL,
 		MaxRequestBodyBytes: XAIMaxRequestBodyBytes,
 	}
 }
 
+// OpenAiCompatConfig.openai implements the openai operation for the OpenAiCompatConfig receiver.
 func (c *OpenAiCompatConfig) openai() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
-		APIKeyEnv:           "OPENAI_API_KEY",
+		APIKeyEnvironment:   "OPENAI_API_KEY",
 		BaseURLEnv:          "OPENAI_BASE_URL",
 		DefaultBaseURL:      DefaultOpenAIBaseURL,
 		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
 	}
 }
 
+// OpenAiCompatConfig.dashscope implements the dashscope operation for the OpenAiCompatConfig receiver.
 func (c *OpenAiCompatConfig) dashscope() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
 		ProviderName:        "DashScope",
-		APIKeyEnv:           "DASHSCOPE_API_KEY",
+		APIKeyEnvironment:   "DASHSCOPE_API_KEY",
 		BaseURLEnv:          "DASHSCOPE_BASE_URL",
 		DefaultBaseURL:      DefaultDashScopeBaseURL,
 		MaxRequestBodyBytes: DashScopeMaxRequestBodyBytes,
 	}
 }
 
-// OpenAiCompatClient is an LLM client for OpenAI-compatible APIs (OpenAI, xAI, DashScope).
+// OpenAiCompatConfig.deepseek implements the deepseek operation for the OpenAiCompatConfig receiver.
+func (c *OpenAiCompatConfig) deepseek() OpenAiCompatConfig {
+	return OpenAiCompatConfig{
+		ProviderName:        "DeepSeek",
+		APIKeyEnvironment:   "DEEPSEEK_API_KEY",
+		BaseURLEnv:          "DEEPSEEK_BASE_URL",
+		DefaultBaseURL:      DefaultDeepSeekBaseURL,
+		MaxRequestBodyBytes: DeepSeekMaxRequestBodyBytes,
+	}
+}
+
+// OpenAiCompatConfig.zai implements the zai operation for the OpenAiCompatConfig receiver.
+func (c *OpenAiCompatConfig) zai() OpenAiCompatConfig {
+	return OpenAiCompatConfig{
+		ProviderName:        "Z.ai",
+		APIKeyEnvironment:   "ZAI_API_KEY",
+		BaseURLEnv:          "ZAI_BASE_URL",
+		DefaultBaseURL:      DefaultZAIBaseURL,
+		MaxRequestBodyBytes: ZAIMaxRequestBodyBytes,
+	}
+}
+
+// OpenAiCompatClient is an LLM client for OpenAI-compatible APIs (OpenAI, xAI, DashScope, DeepSeek).
 type OpenAiCompatClient struct {
 	httpClient     *http.Client
 	apiKey         string
@@ -101,13 +129,13 @@ func NewOpenAiCompatClient(apiKey string, config OpenAiCompatConfig) *OpenAiComp
 
 // NewOpenAiCompatClientFromEnv creates a client reading credentials from environment.
 func NewOpenAiCompatClientFromEnv(config OpenAiCompatConfig) (*OpenAiCompatClient, error) {
-	apiKey := os.Getenv(config.APIKeyEnv)
+	apiKey := os.Getenv(config.APIKeyEnvironment)
 	if apiKey == "" {
-		val, err := DotEnvValue(config.APIKeyEnv)
+		val, err := DotEnvValue(config.APIKeyEnvironment)
 		if err != nil || val == "" {
 			return nil, MissingCredentials(
 				config.ProviderName,
-				[]string{config.APIKeyEnv},
+				[]string{config.APIKeyEnvironment},
 			)
 		}
 		apiKey = val
@@ -117,7 +145,7 @@ func NewOpenAiCompatClientFromEnv(config OpenAiCompatConfig) (*OpenAiCompatClien
 
 // WithBaseURL sets a custom base URL.
 func (c *OpenAiCompatClient) WithBaseURL(baseURL string) *OpenAiCompatClient {
-	c.baseURL = baseURL
+	c.baseURL = sanitizeBaseURL(baseURL)
 	return c
 }
 
@@ -140,25 +168,24 @@ func (c *OpenAiCompatClient) SendMessage(messages []types.ConversationMessage, o
 	}
 
 	var lastErr *ApiError
-	attempts := uint32(0)
 
-	for attempts <= c.maxRetries+1 {
-		attempts++
+	for attempt := uint32(0); attempt <= c.maxRetries; attempt++ {
 		resp, err := c.doRawRequest(body)
 		if err == nil {
-			defer resp.Body.Close()
 			if resp.StatusCode >= 400 {
 				bodyBytes, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
 				apiErr := parseErrorResponse(resp.StatusCode, string(bodyBytes), c.config.ProviderName)
-				if apiErr.IsRetryable() && attempts <= c.maxRetries+1 {
+				if apiErr.IsRetryable() && attempt < c.maxRetries {
 					lastErr = apiErr
-					time.Sleep(c.jitteredBackoff(attempts))
+					time.Sleep(c.jitteredBackoff(attempt + 1))
 					continue
 				}
 				return nil, apiErr
 			}
 
 			bodyBytes, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
 			events, err := parseChatCompletionResponse(string(bodyBytes), opts.MaxTokens)
 			if err != nil {
 				return nil, JsonError(c.config.ProviderName, c.baseURL, string(bodyBytes[:min(len(bodyBytes), 200)]), err)
@@ -169,27 +196,34 @@ func (c *OpenAiCompatClient) SendMessage(messages []types.ConversationMessage, o
 			if reqID == "" {
 				reqID = resp.Header.Get(altRequestIDHeader)
 			}
-			for _, e := range events {
-				if e.Type == "message_start" && reqID != "" {
-					e.RequestID = &reqID
+			if reqID != "" {
+				attached := false
+				for i := range events {
+					if events[i].Type == "message_start" {
+						events[i].RequestID = &reqID
+						attached = true
+					}
+				}
+				if !attached && len(events) > 0 {
+					events[0].RequestID = &reqID
 				}
 			}
 			return events, nil
 		}
 
 		apiErr := HttpError(err.Error())
-		if apiErr.IsRetryable() && attempts <= c.maxRetries+1 {
+		if apiErr.IsRetryable() && attempt < c.maxRetries {
 			lastErr = apiErr
-			time.Sleep(c.jitteredBackoff(attempts))
+			time.Sleep(c.jitteredBackoff(attempt + 1))
 			continue
 		}
 		return nil, apiErr
 	}
 
-	return nil, RetriesExhausted(attempts, lastErr)
+	return nil, RetriesExhausted(c.maxRetries+1, lastErr)
 }
 
-// StreamMessage streams a chat completion request with retry logic.
+// StreamMessage streams a chat completion request. It does not retry after opening a stream.
 func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
 	body, err := c.buildChatCompletionRequest(messages, opts, true)
 	if err != nil {
@@ -283,8 +317,15 @@ func (c *OpenAiCompatClient) jitteredBackoff(attempt uint32) time.Duration {
 
 func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
 	wireModel := opts.Model
-	if wireModel == "" {
-		wireModel = c.config.DefaultBaseURL
+	if strings.TrimSpace(wireModel) == "" {
+		if stream {
+			// Preserve legacy StreamMessage behavior for callers/tests that used a
+			// model-less OpenAiCompatClient directly. Non-streaming requests still
+			// reject an empty model instead of silently sending DefaultBaseURL as model.
+			wireModel = "gpt-4o"
+		} else {
+			return nil, fmt.Errorf("%s chat completion request requires model", c.config.ProviderName)
+		}
 	}
 	wireModel = stripRoutingPrefix(wireModel)
 
@@ -341,10 +382,12 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	return json.Marshal(payload)
 }
 
+// chatCompletionsEndpoint implements the chat completions endpoint operation.
 func chatCompletionsEndpoint(baseURL string) string {
 	return openAICompatibleEndpoint(baseURL, "chat/completions")
 }
 
+// openAIResponsesEndpoint implements the open ai responses endpoint operation.
 func openAIResponsesEndpoint(baseURL string) string {
 	return openAICompatibleEndpoint(baseURL, "responses")
 }
@@ -354,7 +397,7 @@ func openAICompatibleModelsEndpoint(baseURL string) string {
 }
 
 func openAICompatibleEndpoint(baseURL string, endpoint string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	trimmed := strings.TrimRight(sanitizeBaseURL(baseURL), "/")
 	endpoint = strings.Trim(endpoint, "/")
 	if trimmed == "" {
 		return "/" + endpoint
@@ -442,41 +485,49 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 
 	case types.MessageRoleTool:
 		var content strings.Builder
-		for _, block := range msg.Blocks {
-			if block.Type == "tool_result" {
-				if content.Len() > 0 {
-					content.WriteString("\n")
-				}
-				content.WriteString(block.Output)
+		var firstResult *types.ContentBlock
+		for i := range msg.Blocks {
+			block := &msg.Blocks[i]
+			if block.Type != "tool_result" || block.ToolUseID == "" {
+				continue
 			}
+			if firstResult == nil {
+				firstResult = block
+			}
+			if content.Len() > 0 {
+				content.WriteString("\n")
+			}
+			content.WriteString(block.Output)
+		}
+		if firstResult == nil {
+			return nil
 		}
 
 		result := map[string]interface{}{
 			"role":         "tool",
-			"tool_call_id": msg.Blocks[0].ToolUseID,
+			"tool_call_id": firstResult.ToolUseID,
 			"content":      content.String(),
 		}
-		if supportsIsError && len(msg.Blocks) > 0 {
-			result["is_error"] = msg.Blocks[0].IsError
+		if supportsIsError {
+			result["is_error"] = firstResult.IsError
 		}
 		return []map[string]interface{}{result}
 
 	default: // user, system
-		var content strings.Builder
-		for _, block := range msg.Blocks {
-			if block.Type == "text" {
-				content.WriteString(block.Text)
-			}
-		}
 		return []map[string]interface{}{{
 			"role":    string(msg.Role),
-			"content": content.String(),
+			"content": openAIChatContentFromBlocks(msg.Blocks),
 		}}
 	}
 }
 
-// sanitizeToolMessagePairing removes orphaned tool messages that have no valid
-// preceding assistant message with a matching tool_calls[].id.
+// sanitizeToolMessagePairing removes tool messages that cannot be replayed as
+// valid OpenAI-compatible chat-completions history. Chat-completions providers
+// require each role=tool message to follow an assistant message whose
+// tool_calls[].id contains the same tool_call_id. This matters when a persisted
+// conversation is resumed after switching providers: histories produced by
+// another provider may contain tool-result records that are no longer paired in
+// the wire format accepted by DeepSeek/OpenAI-compatible APIs.
 func sanitizeToolMessagePairing(messages []map[string]interface{}) []map[string]interface{} {
 	dropIndices := make(map[int]bool)
 
@@ -491,24 +542,26 @@ func sanitizeToolMessagePairing(messages []map[string]interface{}) []map[string]
 			continue
 		}
 
-		// Find the nearest preceding non-tool message and its index
-		var precedingRole string
-		var assistantIdx int = i - 1
+		// Find the nearest preceding non-tool message and its index. Consecutive
+		// tool messages are valid only as responses to the same preceding assistant
+		// tool_calls batch.
+		var assistantIdx = -1
 		for j := i - 1; j >= 0; j-- {
 			r, _ := messages[j]["role"].(string)
-			if r != "tool" {
-				precedingRole = r
-				assistantIdx = j
-				break
+			if r == "tool" {
+				continue
 			}
+			if r == "assistant" {
+				assistantIdx = j
+			}
+			break
 		}
-
-		// Only apply sanitization when preceding is assistant
-		if precedingRole != "assistant" {
+		if assistantIdx < 0 {
+			dropIndices[i] = true
 			continue
 		}
 
-		// Check if the preceding assistant has a matching tool_calls entry
+		// Check if the preceding assistant has a matching tool_calls entry.
 		paired := false
 		if tcArr, ok := messages[assistantIdx]["tool_calls"].([]interface{}); ok {
 			for _, tc := range tcArr {
@@ -558,10 +611,10 @@ func stripRoutingPrefix(model string) string {
 
 // readBaseURLOrDefault reads the base URL from env or returns the default.
 func readBaseURLOrDefault(config OpenAiCompatConfig) string {
-	if url := os.Getenv(config.BaseURLEnv); url != "" {
+	if url := sanitizeBaseURL(os.Getenv(config.BaseURLEnv)); url != "" {
 		return url
 	}
-	return config.DefaultBaseURL
+	return sanitizeBaseURL(config.DefaultBaseURL)
 }
 
 // --- SSE Streaming Parser ---
@@ -570,7 +623,6 @@ type openAISSEMParser struct {
 	provider  string
 	model     string
 	requestID string
-	buffer    []byte
 	state     streamState
 }
 
@@ -594,29 +646,28 @@ type toolCallState struct {
 	stopped    bool
 }
 
+// newOpenAISSEMParser implements the new open aissem parser operation.
 func newOpenAISSEMParser(provider, model, requestID string) *openAISSEMParser {
 	return &openAISSEMParser{
 		provider:  provider,
 		model:     model,
 		requestID: requestID,
-		buffer:    make([]byte, 0, 1024*1024),
 		state: streamState{
 			toolCalls: make(map[uint32]toolCallState),
 		},
 	}
 }
 
+// openAISSEMParser.parseStream implements the parse stream operation for the openAISSEMParser
+// receiver.
 func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.AssistantEvent) error {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(p.buffer, len(p.buffer)*2)
-
 	var currentEvent string
 	var promptProcessingEndEmitted bool
-	for scanner.Scan() {
-		line := scanner.Text()
+	var streamErr error
+	if err := forEachStreamLine(body, func(line string) (bool, error) {
 		if line == "" {
 			currentEvent = ""
-			continue
+			return true, nil
 		}
 
 		if strings.HasPrefix(line, "event:") {
@@ -626,11 +677,11 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 
 		if !strings.HasPrefix(line, "data:") {
-			continue
+			return true, nil
 		}
 
 		dataStr := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
@@ -639,10 +690,10 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 		if dataStr == "[DONE]" {
-			break
+			return false, nil
 		}
 
 		// Check for error in stream
@@ -658,20 +709,23 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 			if rawErr.Error.Code != nil {
 				status = int(*rawErr.Error.Code)
 			}
-			return parseErrorResponse(status, dataStr, p.provider)
+			streamErr = parseErrorResponse(status, dataStr, p.provider)
+			return false, nil
 		}
 
 		var chunk chatCompletionChunk
 		if err := json.Unmarshal([]byte(dataStr), &chunk); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
-			continue
+			return true, nil
 		}
 
 		p.processChunk(chunk, events)
+		return true, nil
+	}); err != nil {
+		return err
 	}
-
-	if scanner.Err() != nil {
-		return scanner.Err()
+	if streamErr != nil {
+		return streamErr
 	}
 
 	// Finalize stream
@@ -679,23 +733,32 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 	return nil
 }
 
+// openAISSEMParser.processChunk implements the process chunk operation for the
+// openAISSEMParser receiver.
 func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<- types.AssistantEvent) {
 	// Start message if not started
 	if !p.state.messageStarted {
 		p.state.messageStarted = true
-		events <- types.NewMessageStartEvent()
+		event := types.NewMessageStartEvent()
+		if p.requestID != "" {
+			event.RequestID = &p.requestID
+		}
+		events <- event
 	}
 
 	// Track usage
-	if chunk.Usage != nil && (chunk.Usage.PromptTokens > 0 || chunk.Usage.CompletionTokens > 0) {
-		p.state.usage = &types.TokenUsage{
-			InputTokens:  uint32(chunk.Usage.PromptTokens),
-			OutputTokens: uint32(chunk.Usage.CompletionTokens),
-		}
+	if openAIUsageHasTokens(chunk.Usage) {
+		usage := openAIUsageToTokenUsage(chunk.Usage)
+		p.state.usage = &usage
 	}
 
 	for _, choice := range chunk.Choices {
 		delta := choice.Delta
+
+		// Handle reasoning content (provider thinking/reasoning)
+		if delta.ReasoningContent != "" {
+			events <- types.NewReasoningDeltaEvent(delta.ReasoningContent)
+		}
 
 		// Handle text content
 		if delta.Content != "" {
@@ -703,48 +766,6 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 				p.state.textStarted = true
 			}
 			events <- types.NewTextDeltaEvent(delta.Content)
-		}
-
-		// Handle legacy streaming function_call deltas.
-		if delta.FunctionCall != nil {
-			state, ok := p.state.toolCalls[0]
-			if !ok {
-				state.index = 0
-				state.id = "function_call_0"
-				p.state.toolCalls[0] = state
-			}
-			if delta.FunctionCall.Name != "" {
-				state.name = delta.FunctionCall.Name
-			}
-			if delta.FunctionCall.Arguments != "" {
-				state.arguments.WriteString(delta.FunctionCall.Arguments)
-			}
-			if !state.started && state.id != "" && state.name != "" {
-				state.started = true
-				events <- types.AssistantEvent{
-					Type:      "tool_use",
-					ToolUseID: state.id,
-					ToolName:  state.name,
-					ToolInput: "",
-				}
-			}
-			if state.started && !state.stopped {
-				argsStr := state.arguments.String()
-				if len(argsStr) > state.emittedLen {
-					events <- types.AssistantEvent{
-						Type:      "tool_use",
-						ToolUseID: state.id,
-						ToolName:  state.name,
-						ToolInput: argsStr[state.emittedLen:],
-					}
-					state.emittedLen = len(argsStr)
-				}
-			}
-			if choice.FinishReason == "function_call" && !state.stopped {
-				state.stopped = true
-				events <- types.AssistantEvent{Type: "tool_use_stop", ToolUseID: state.id}
-			}
-			p.state.toolCalls[0] = state
 		}
 
 		// Handle tool calls
@@ -804,7 +825,7 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			reason := normalizeFinishReason(choice.FinishReason)
 			p.state.stopReason = &reason
 
-			if choice.FinishReason == "tool_calls" || choice.FinishReason == "function_call" {
+			if choice.FinishReason == "tool_calls" {
 				for _, state := range p.state.toolCalls {
 					if state.started && !state.stopped {
 						state.stopped = true
@@ -816,11 +837,12 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	}
 
 	// Emit usage if present in chunk (OpenAI sends it per-chunk with stream_options)
-	if chunk.Usage != nil && chunk.Usage.CompletionTokens > 0 {
+	if openAIUsageHasTokens(chunk.Usage) {
 		events <- types.NewUsageEvent(*p.state.usage)
 	}
 }
 
+// openAISSEMParser.finalize implements the finalize operation for the openAISSEMParser receiver.
 func (p *openAISSEMParser) finalize(events chan<- types.AssistantEvent) {
 	if p.state.finished {
 		return
@@ -876,13 +898,21 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 
 	// Build content blocks
 	for _, tc := range choice.Message.ToolCalls {
-		events = append(events, toolUseEventFromResponseToolCall(tc))
-	}
-	if choice.Message.FunctionCall != nil && strings.TrimSpace(choice.Message.FunctionCall.Name) != "" {
-		events = append(events, toolUseEventFromResponseToolCall(responseToolCall{
-			ID:       "function_call_0",
-			Function: *choice.Message.FunctionCall,
-		}))
+		input := parseToolArguments(tc.Function.Arguments)
+		var inputStr string
+		if s, ok := input.(string); ok {
+			inputStr = s
+		} else if b, err := json.Marshal(input); err == nil {
+			inputStr = string(b)
+		} else {
+			inputStr = tc.Function.Arguments
+		}
+		events = append(events, types.AssistantEvent{
+			Type:      "tool_use",
+			ToolUseID: tc.ID,
+			ToolName:  tc.Function.Name,
+			ToolInput: inputStr,
+		})
 	}
 
 	if content := textFromOpenAIContent(choice.Message.Content); content != "" {
@@ -894,43 +924,23 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 	stopReason := normalizeFinishReason(choice.FinishReason)
 	var usage types.TokenUsage
 	if resp.Usage != nil {
-		usage = types.TokenUsage{
-			InputTokens:  uint32(resp.Usage.PromptTokens),
-			OutputTokens: uint32(resp.Usage.CompletionTokens),
-		}
+		usage = openAIUsageToTokenUsage(resp.Usage)
 	}
 
 	events = append(events, types.AssistantEvent{Type: "message_delta", StopReason: stopReason})
-	events = append(events, types.AssistantEvent{Type: "usage", TokenUsage: usage})
+	events = append(events, types.NewUsageEvent(usage))
 	events = append(events, types.AssistantEvent{Type: "message_stop"})
 
 	return events, nil
 }
 
+// parseToolArguments implements the parse tool arguments operation.
 func parseToolArguments(arguments string) interface{} {
 	var parsed interface{}
 	if err := json.Unmarshal([]byte(arguments), &parsed); err != nil {
 		return map[string]interface{}{"raw": arguments}
 	}
 	return parsed
-}
-
-func toolUseEventFromResponseToolCall(tc responseToolCall) types.AssistantEvent {
-	input := parseToolArguments(tc.Function.Arguments)
-	var inputStr string
-	if s, ok := input.(string); ok {
-		inputStr = s
-	} else if b, err := json.Marshal(input); err == nil {
-		inputStr = string(b)
-	} else {
-		inputStr = tc.Function.Arguments
-	}
-	return types.AssistantEvent{
-		Type:      "tool_use",
-		ToolUseID: tc.ID,
-		ToolName:  tc.Function.Name,
-		ToolInput: inputStr,
-	}
 }
 
 // --- SSE frame parsing (lower-level, for raw chunk processing) ---
@@ -985,6 +995,7 @@ func parseErrorResponse(status int, body string, provider string) *ApiError {
 	return Api(status, "", "", msg, body, isRetryableStatus(status), suggestedActionForStatus(status))
 }
 
+// suggestedActionForStatus implements the suggested action for status operation.
 func suggestedActionForStatus(status int) *string {
 	var action string
 	switch status {
@@ -1009,11 +1020,12 @@ func suggestedActionForStatus(status int) *string {
 	return nil
 }
 
+// normalizeFinishReason implements the normalize finish reason operation.
 func normalizeFinishReason(reason string) string {
 	switch reason {
 	case "stop":
 		return "end_turn"
-	case "tool_calls", "function_call":
+	case "tool_calls":
 		return "tool_use"
 	default:
 		return reason
@@ -1035,11 +1047,10 @@ type chatChoice struct {
 }
 
 type chatMessage struct {
-	Role             string                `json:"role"`
-	Content          json.RawMessage       `json:"content,omitempty"`
-	ReasoningContent string                `json:"reasoning_content,omitempty"`
-	ToolCalls        []responseToolCall    `json:"tool_calls,omitempty"`
-	FunctionCall     *responseToolFunction `json:"function_call,omitempty"`
+	Role             string             `json:"role"`
+	Content          json.RawMessage    `json:"content,omitempty"`
+	ReasoningContent string             `json:"reasoning_content,omitempty"`
+	ToolCalls        []responseToolCall `json:"tool_calls,omitempty"`
 }
 
 type responseToolCall struct {
@@ -1053,9 +1064,14 @@ type responseToolFunction struct {
 }
 
 type openAiUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens        int                    `json:"prompt_tokens"`
+	CompletionTokens    int                    `json:"completion_tokens"`
+	TotalTokens         int                    `json:"total_tokens"`
+	PromptTokensDetails openAiPromptTokenStats `json:"prompt_tokens_details,omitempty"`
+}
+
+type openAiPromptTokenStats struct {
+	CachedTokens int `json:"cached_tokens,omitempty"`
 }
 
 type chatCompletionChunk struct {
@@ -1071,10 +1087,10 @@ type chunkChoice struct {
 }
 
 type chunkDelta struct {
-	Role         string          `json:"role,omitempty"`
-	Content      string          `json:"content,omitempty"`
-	ToolCalls    []deltaToolCall `json:"tool_calls"`
-	FunctionCall *deltaFunction  `json:"function_call,omitempty"`
+	Role             string          `json:"role,omitempty"`
+	Content          string          `json:"content,omitempty"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []deltaToolCall `json:"tool_calls"`
 }
 
 type deltaToolCall struct {
@@ -1088,10 +1104,47 @@ type deltaFunction struct {
 	Arguments string `json:"arguments,omitempty"`
 }
 
+// openAIUsageToTokenUsage implements the open ai usage to token usage operation.
+func openAIUsageToTokenUsage(usage *openAiUsage) types.TokenUsage {
+	if usage == nil {
+		return types.TokenUsage{}
+	}
+	cacheRead := usage.PromptTokensDetails.CachedTokens
+	if cacheRead < 0 {
+		cacheRead = 0
+	}
+	inputTokens := usage.PromptTokens - cacheRead
+	if inputTokens < 0 {
+		inputTokens = 0
+	}
+	totalTokens := usage.TotalTokens
+	if totalTokens <= 0 {
+		totalTokens = inputTokens + cacheRead + usage.CompletionTokens
+	}
+	return types.TokenUsage{
+		InputTokens:    uint32FromNonNegativeInt(inputTokens),
+		OutputTokens:   uint32FromNonNegativeInt(usage.CompletionTokens),
+		CacheReadInput: uint32FromNonNegativeInt(cacheRead),
+		TotalTokens:    uint32FromNonNegativeInt(totalTokens),
+	}
+}
+
+// openAIUsageHasTokens implements the open ai usage has tokens operation.
+func openAIUsageHasTokens(usage *openAiUsage) bool {
+	if usage == nil {
+		return false
+	}
+	return usage.PromptTokens > 0 ||
+		usage.CompletionTokens > 0 ||
+		usage.TotalTokens > 0 ||
+		usage.PromptTokensDetails.CachedTokens > 0
+}
+
 // --- Jitter counter for retry decorrelation ---
 
 var jitterCounter atomic.Uint64
 
+// jitterForBase implements the jitter for base operation.
 func jitterForBase(base time.Duration) time.Duration {
 	baseNanos := uint64(base.Nanoseconds())
 	if baseNanos == 0 {

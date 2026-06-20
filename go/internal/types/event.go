@@ -1,4 +1,4 @@
-// AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
+// AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason, compaction) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
 package types
 
 // AssistantEvent represents a streamed event emitted while processing a single assistant turn.
@@ -11,12 +11,15 @@ type AssistantEvent struct {
 	ToolName  string `json:"tool_name,omitempty"`
 	ToolInput string `json:"tool_input,omitempty"`
 	// For ToolResult events
-	ToolOutput string `json:"tool_output,omitempty"`
-	IsError    bool   `json:"is_error,omitempty"`
+	ToolOutput string   `json:"tool_output,omitempty"`
+	IsError    bool     `json:"is_error,omitempty"`
+	ImagePaths []string `json:"image_paths,omitempty"`
 	// For Usage events
 	Usage *TokenUsage `json:"usage,omitempty"`
 	// For PromptCache events
 	PromptCacheEvent *PromptCacheEvent `json:"prompt_cache_event,omitempty"`
+	// For automatic compaction events
+	AutoCompaction *AutoCompactionEvent `json:"auto_compaction,omitempty"`
 	// Additional fields used by OpenAI-compatible provider
 	RequestID  *string    `json:"request_id,omitempty"`
 	StopReason string     `json:"stop_reason,omitempty"`
@@ -28,6 +31,7 @@ type EventType string
 
 const (
 	EventTextDelta            EventType = "text_delta"
+	EventReasoningDelta       EventType = "reasoning_delta"
 	EventToolUse              EventType = "tool_use"
 	EventToolResult           EventType = "tool_result"
 	EventUsage                EventType = "usage"
@@ -41,11 +45,17 @@ const (
 	EventContentBlockStop     EventType = "content_block_stop"
 	EventPromptProcessing     EventType = "prompt_processing"
 	EventToolUseStop          EventType = "tool_use_stop"
+	EventAutoCompaction       EventType = "auto_compaction"
 )
 
 // NewTextDeltaEvent creates a text delta event.
 func NewTextDeltaEvent(text string) AssistantEvent {
 	return AssistantEvent{Type: EventTextDelta, TextDelta: text}
+}
+
+// NewReasoningDeltaEvent creates a reasoning delta event.
+func NewReasoningDeltaEvent(text string) AssistantEvent {
+	return AssistantEvent{Type: EventReasoningDelta, TextDelta: text}
 }
 
 // NewToolUseEvent creates a tool use event.
@@ -55,7 +65,12 @@ func NewToolUseEvent(id, name, input string) AssistantEvent {
 
 // NewToolResultEvent creates a tool result event.
 func NewToolResultEvent(id, name, output string, isError bool) AssistantEvent {
-	return AssistantEvent{Type: EventToolResult, ToolUseID: id, ToolName: name, ToolOutput: output, IsError: isError}
+	return NewToolResultEventWithImages(id, name, output, isError, nil)
+}
+
+// NewToolResultEventWithImages creates a tool result event with image assets that can be displayed by clients.
+func NewToolResultEventWithImages(id, name, output string, isError bool, imagePaths []string) AssistantEvent {
+	return AssistantEvent{Type: EventToolResult, ToolUseID: id, ToolName: name, ToolOutput: output, IsError: isError, ImagePaths: imagePaths}
 }
 
 // NewUsageEvent creates a usage event.
@@ -66,6 +81,11 @@ func NewUsageEvent(u TokenUsage) AssistantEvent {
 // NewPromptCacheEvent creates a prompt cache telemetry event.
 func NewPromptCacheEvent(event PromptCacheEvent) AssistantEvent {
 	return AssistantEvent{Type: EventPromptCache, PromptCacheEvent: &event}
+}
+
+// NewAutoCompactionEvent creates an automatic compaction stream event.
+func NewAutoCompactionEvent(event AutoCompactionEvent) AssistantEvent {
+	return AssistantEvent{Type: EventAutoCompaction, AutoCompaction: &event}
 }
 
 // NewMessageStopEvent creates a message stop event.

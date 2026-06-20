@@ -8,6 +8,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestRenderExportFormats verifies the behavior covered by render export formats.
 func TestRenderExportFormats(t *testing.T) {
 	sess := New().WithWorkspaceRoot("/work")
 	sess.Title = "Export Test"
@@ -52,8 +53,17 @@ func TestRenderExportFormats(t *testing.T) {
 	if payload["workspace_root"] != "/work" {
 		t.Fatalf("workspace_root = %v, want /work", payload["workspace_root"])
 	}
+
+	jsonl, err := RenderExport(sess, ExportFormatJSONL)
+	if err != nil {
+		t.Fatalf("RenderExport jsonl: %v", err)
+	}
+	if !strings.Contains(string(jsonl), `"type":"session_meta"`) || !strings.Contains(string(jsonl), `"type":"message"`) {
+		t.Fatalf("jsonl export missing expected records: %s", jsonl)
+	}
 }
 
+// TestParseAndInferExportFormat verifies the behavior covered by parse and infer export format.
 func TestParseAndInferExportFormat(t *testing.T) {
 	cases := map[string]ExportFormat{
 		"":         ExportFormatMarkdown,
@@ -62,6 +72,7 @@ func TestParseAndInferExportFormat(t *testing.T) {
 		"text":     ExportFormatText,
 		"txt":      ExportFormatText,
 		"json":     ExportFormatJSON,
+		"jsonl":    ExportFormatJSONL,
 	}
 	for input, want := range cases {
 		got, err := ParseExportFormat(input)
@@ -78,6 +89,9 @@ func TestParseAndInferExportFormat(t *testing.T) {
 	}
 	if got := InferExportFormat("session.json", ExportFormatMarkdown); got != ExportFormatJSON {
 		t.Fatalf("InferExportFormat json = %s, want json", got)
+	}
+	if got := InferExportFormat("session.jsonl", ExportFormatMarkdown); got != ExportFormatJSONL {
+		t.Fatalf("InferExportFormat jsonl = %s, want jsonl", got)
 	}
 	if got := InferExportFormat("session.txt", ExportFormatMarkdown); got != ExportFormatText {
 		t.Fatalf("InferExportFormat text = %s, want text", got)

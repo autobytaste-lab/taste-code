@@ -40,6 +40,7 @@ type Diagnostic struct {
 
 type Diagnostics []Diagnostic
 
+// Diagnostics.HasErrors reports whether errors for the Diagnostics receiver.
 func (d Diagnostics) HasErrors() bool {
 	for _, item := range d {
 		if item.Kind == "error" {
@@ -55,7 +56,6 @@ type ProviderEndpoint struct {
 	Provider       config.Provider
 	BaseURL        string
 	OpenAIAPI      string
-	APIKeyEnv      string
 	Auth           string
 	OAuthProvider  string
 	OAuthTokenEnv  string
@@ -66,18 +66,20 @@ type ProviderEndpoint struct {
 }
 
 type ModelEntry struct {
-	ID               string
-	ProviderID       string
-	Model            string
-	Capabilities     []api.ModelCapability
-	Responsibilities []AgentResponsibility
-	Quality          int
-	Speed            int
-	Cost             int
-	ContextWindow    uint32
-	MaxOutputTokens  uint32
-	Enabled          bool
-	Source           string
+	ID                     string
+	ProviderID             string
+	Model                  string
+	Capabilities           []api.ModelCapability
+	Responsibilities       []AgentResponsibility
+	Quality                int
+	Speed                  int
+	Cost                   int
+	ContextWindow          uint32
+	CompactContextWindow   uint32
+	EffectiveContextWindow uint32
+	MaxOutputTokens        uint32
+	Enabled                bool
+	Source                 string
 }
 
 type RoutingPolicy struct {
@@ -95,6 +97,17 @@ type Registry struct {
 	Models    map[string]ModelEntry
 	DefaultID string
 	Policy    RoutingPolicy
+}
+
+// ProviderConfigName implements the provider config name operation.
+func ProviderConfigName(provider ProviderEndpoint) string {
+	if id := strings.TrimSpace(provider.ID); id != "" && id != "default" {
+		return id
+	}
+	if typ := strings.TrimSpace(provider.Type); typ != "" {
+		return typ
+	}
+	return provider.Provider.String()
 }
 
 type ResponsibilityInput struct {
@@ -134,30 +147,40 @@ type CapabilityPlan struct {
 }
 
 type RouteDecision struct {
-	ModelEntryID          string
-	ProviderID            string
-	Provider              string
-	Model                 string
-	BaseURL               string
-	OpenAIAPI             string
-	APIKeyEnv             string
-	Auth                  string
-	OAuthProvider         string
-	OAuthTokenEnv         string
-	OAuthTokenPath        string
-	Responsibility        AgentResponsibility
-	RequiredCapabilities  []api.ModelCapability
-	PreferredCapabilities []api.ModelCapability
-	Capabilities          []api.ModelCapability
-	ContextWindow         uint32
-	MaxOutputTokens       uint32
-	Privacy               PrivacyHint
-	FallbackChain         []string
-	SelectionReason       string
-	Warnings              []string
-	SelectedBy            string
+	ModelEntryID           string
+	ProviderID             string
+	Provider               string
+	Model                  string
+	BaseURL                string
+	OpenAIAPI              string
+	Auth                   string
+	OAuthProvider          string
+	OAuthTokenEnv          string
+	OAuthTokenPath         string
+	Responsibility         AgentResponsibility
+	RequiredCapabilities   []api.ModelCapability
+	PreferredCapabilities  []api.ModelCapability
+	Capabilities           []api.ModelCapability
+	ContextWindow          uint32
+	CompactContextWindow   uint32
+	EffectiveContextWindow uint32
+	MaxOutputTokens        uint32
+	Privacy                PrivacyHint
+	FallbackChain          []string
+	SelectionReason        string
+	Warnings               []string
+	SelectedBy             string
 }
 
+// EffectiveContextWindow implements the effective context window operation.
+func EffectiveContextWindow(contextWindow, compactContextWindow uint32) uint32 {
+	if compactContextWindow > 0 {
+		return compactContextWindow
+	}
+	return contextWindow
+}
+
+// ApplyRouteToConfig implements the apply route to config operation.
 func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *config.RuntimeConfig {
 	if cfg == nil {
 		cfg = &config.RuntimeConfig{}
@@ -176,16 +199,61 @@ func ApplyRouteToConfig(cfg *config.RuntimeConfig, decision RouteDecision) *conf
 	if baseURL != "" {
 		copyFeature.BaseURL = &baseURL
 	}
-	copyFeature.APIKeyEnv = strings.TrimSpace(decision.APIKeyEnv)
 	copyFeature.OpenAIAPI = strings.TrimSpace(decision.OpenAIAPI)
 	copyFeature.Auth = strings.TrimSpace(decision.Auth)
 	copyFeature.OAuthProvider = strings.TrimSpace(decision.OAuthProvider)
 	copyFeature.OAuthTokenEnv = strings.TrimSpace(decision.OAuthTokenEnv)
 	copyFeature.OAuthTokenPath = strings.TrimSpace(decision.OAuthTokenPath)
+	copyFeature.Models = applyRouteModelProfile(copyFeature.Models, decision)
 	copyCfg.FeatureConfig = copyFeature
 	return &copyCfg
 }
 
+// applyRouteModelProfile returns a copied model registry with the selected route's
+// registry limits attached to the effective runtime model. This keeps api.NewClient
+// from falling back to provider defaults (for example 64k) when routing selected a
+// configured model entry whose provider model name differs from its registry key.
+func applyRouteModelProfile(models map[string]config.ModelRegistryEntryConfig, decision RouteDecision) map[string]config.ModelRegistryEntryConfig {
+	model := strings.TrimSpace(decision.Model)
+	if model == "" || (decision.ContextWindow == 0 && decision.CompactContextWindow == 0 && decision.MaxOutputTokens == 0) {
+		return models
+	}
+	copyModels := make(map[string]config.ModelRegistryEntryConfig, len(models)+1)
+	for key, value := range models {
+		copyModels[key] = value
+	}
+	entryKey := strings.TrimSpace(decision.ModelEntryID)
+	entry, ok := copyModels[entryKey]
+	if !ok {
+		entryKey = model
+		entry, ok = copyModels[entryKey]
+	}
+	if !ok {
+		entry = config.ModelRegistryEntryConfig{Provider: strings.TrimSpace(decision.ProviderID)}
+		entryKey = model
+	}
+	if strings.TrimSpace(entry.Provider) == "" {
+		entry.Provider = strings.TrimSpace(decision.ProviderID)
+	}
+	entry.Model = model
+	if decision.ContextWindow > 0 {
+		entry.ContextWindow = decision.ContextWindow
+	}
+	if decision.CompactContextWindow > 0 {
+		entry.CompactContextWindow = decision.CompactContextWindow
+	}
+	if decision.MaxOutputTokens > 0 {
+		entry.MaxOutputTokens = decision.MaxOutputTokens
+	}
+	copyModels[entryKey] = entry
+	if entryKey != model {
+		aliasEntry := entry
+		copyModels[model] = aliasEntry
+	}
+	return copyModels
+}
+
+// sortedModelCapabilities implements the sorted model capabilities operation.
 func sortedModelCapabilities(values []api.ModelCapability) []api.ModelCapability {
 	seen := map[api.ModelCapability]bool{}
 	result := make([]api.ModelCapability, 0, len(values))
@@ -204,6 +272,7 @@ func sortedModelCapabilities(values []api.ModelCapability) []api.ModelCapability
 	return result
 }
 
+// addImpliedCapabilities implements the add implied capabilities operation.
 func addImpliedCapabilities(result *[]api.ModelCapability, seen map[api.ModelCapability]bool, value api.ModelCapability) {
 	var implied []api.ModelCapability
 	switch value {
@@ -228,6 +297,7 @@ func addImpliedCapabilities(result *[]api.ModelCapability, seen map[api.ModelCap
 	}
 }
 
+// hasCapability implements the has capability operation.
 func hasCapability(caps []api.ModelCapability, want api.ModelCapability) bool {
 	if parsed, ok := api.ParseModelCapability(string(want)); ok {
 		want = parsed
@@ -240,6 +310,7 @@ func hasCapability(caps []api.ModelCapability, want api.ModelCapability) bool {
 	return false
 }
 
+// normalizeCapabilityNames implements the normalize capability names operation.
 func normalizeCapabilityNames(names []string) []api.ModelCapability {
 	caps := make([]api.ModelCapability, 0, len(names))
 	for _, name := range names {
@@ -250,6 +321,7 @@ func normalizeCapabilityNames(names []string) []api.ModelCapability {
 	return sortedModelCapabilities(caps)
 }
 
+// stringList implements the string list operation.
 func stringList(values []api.ModelCapability) []string {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
@@ -259,6 +331,7 @@ func stringList(values []api.ModelCapability) []string {
 	return out
 }
 
+// reasonCapabilities implements the reason capabilities operation.
 func reasonCapabilities(values []api.ModelCapability) string {
 	names := stringList(values)
 	if len(names) == 0 {
@@ -267,6 +340,7 @@ func reasonCapabilities(values []api.ModelCapability) string {
 	return strings.Join(names, "+")
 }
 
+// clampScore implements the clamp score operation.
 func clampScore(value, fallback int) int {
 	if value == 0 {
 		value = fallback
@@ -280,6 +354,7 @@ func clampScore(value, fallback int) int {
 	return value
 }
 
+// providerTypeToConfigProvider implements the provider type to config provider operation.
 func providerTypeToConfigProvider(value string) (config.Provider, string, bool) {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	normalized = strings.ReplaceAll(normalized, "_", "-")
@@ -290,17 +365,26 @@ func providerTypeToConfigProvider(value string) (config.Provider, string, bool) 
 		return config.ProviderOpenAI, "openai", true
 	case "openai-compatible", "openai-compatible-local", "local-openai":
 		return config.ProviderOpenAI, "openai-compatible", true
+	case "lmstudio", "lm-studio", "lm-studio-native":
+		return config.ProviderOpenAI, "lmstudio", true
+	case "vmlx", "mlx-studio", "mlxstudio":
+		return config.ProviderOpenAI, "vmlx", true
 	case "codex", "chatgpt", "openai-codex":
 		return config.ProviderOpenAI, "codex", true
 	case "xai", "grok":
 		return config.ProviderXAI, "xai", true
 	case "dashscope":
 		return config.ProviderDashScope, "dashscope", true
+	case "deepseek", "deep-seek":
+		return config.ProviderDeepSeek, "deepseek", true
+	case "zai", "z.ai", "z-ai", "bigmodel", "bigmodel.cn", "glm":
+		return config.ProviderZAI, "zai", true
 	default:
 		return config.ProviderOpenAI, normalized, false
 	}
 }
 
+// defaultProviderString implements the default provider string operation.
 func defaultProviderString(cfg *config.RuntimeConfig) string {
 	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider) != "" {
 		return strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
@@ -308,6 +392,7 @@ func defaultProviderString(cfg *config.RuntimeConfig) string {
 	return config.ProviderAnthropic.String()
 }
 
+// defaultModelString implements the default model string operation.
 func defaultModelString(cfg *config.RuntimeConfig) string {
 	if cfg != nil && cfg.FeatureConfig.Model != nil && strings.TrimSpace(*cfg.FeatureConfig.Model) != "" {
 		return strings.TrimSpace(*cfg.FeatureConfig.Model)
@@ -315,6 +400,7 @@ func defaultModelString(cfg *config.RuntimeConfig) string {
 	return ""
 }
 
+// defaultBaseURLString implements the default base url string operation.
 func defaultBaseURLString(cfg *config.RuntimeConfig) string {
 	if cfg != nil && cfg.FeatureConfig.BaseURL != nil {
 		return strings.TrimSpace(*cfg.FeatureConfig.BaseURL)
@@ -322,6 +408,7 @@ func defaultBaseURLString(cfg *config.RuntimeConfig) string {
 	return ""
 }
 
+// modelLimitDefaults implements the model limit defaults operation.
 func modelLimitDefaults(model string) (uint32, uint32) {
 	if limit := api.GetModelTokenLimit(model); limit != nil {
 		return limit.ContextWindowTokens, limit.MaxOutputTokens
@@ -329,6 +416,7 @@ func modelLimitDefaults(model string) (uint32, uint32) {
 	return 0, api.MaxTokensForModel(model)
 }
 
+// describeRoute implements the describe route operation.
 func describeRoute(decision RouteDecision) string {
 	required := reasonCapabilities(decision.RequiredCapabilities)
 	fallbacks := "none"

@@ -1,47 +1,92 @@
 # Codebase Testing
 
-Live refreshed: 2026-05-05T16:45Z
-Workspace: `/Users/dev/autobytaste/taste-code`
-Graph preflight: updated to current dirty workspace before mapping.
+Live refreshed: 2026-05-18T16:05Z
 
-## Test Layout
+## Primary Verification Commands
 
-- **Go:** 94 `*_test.go` files found under `go/` excluding local `.tastecode` state. Tests are colocated by package under `go/internal/*` and `go/cmd/tastecode`.
-- **Flutter:** `clients/flutter/tastecode_ui/test/runtime_models_test.dart` covers runtime model parsing, developer logs, conversation/tool ordering, diffs, todos, plugin summaries, tool display summaries, attachments, queued input, terminal helpers.
-- **Python:** `tests/test_porting_workspace.py` uses `unittest` and `subprocess` to validate the Python porting/reference CLI (`python -m src.main ...`), command/tool snapshots, route/show/bootstrap/session/remote/tool-pool surfaces.
-- **Rust:** tests are managed through the Rust workspace and documented CI commands in `README.md`/`USAGE.md`/`ROADMAP.md`.
+From live `Makefile`:
 
-## Documented Verification Commands
+```bash
+make check
+make test
+make build
+make check-scripts
+make check-go
+make check-flutter
+make check-landing
+make build-go
+make build-flutter-macos
+make build-flutter-ios
+make build-flutter-macos-dmg
+```
 
-- Go: `cd go && go test ./...`; `cd go && go vet ./...`; `cd go && go build ./cmd/tastecode`.
-- Go focused examples: `cd go && go test ./internal/api ./internal/runtime ./internal/tui ./internal/webui ./cmd/tastecode`.
-- Flutter: `cd clients/flutter/tastecode_ui && flutter test test/runtime_models_test.dart`; `flutter analyze lib/main.dart test/runtime_models_test.dart`.
-- Rust: `cd rust && cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`; `cargo fmt --all --check`.
-- Python: `python -m unittest tests/test_porting_workspace.py`; individual `python -m src.main ...` commands are exercised by the test file.
-- Docs check: `python .github/scripts/check_doc_source_of_truth.py` appears in docs/CI evidence.
+Expanded commands:
 
-## Recently Observed Verification
-
-- Focused Flutter tests/analyzer were run during this session for current dirty Flutter files: `flutter test test/runtime_models_test.dart` printed all 25 tests passed; `flutter analyze lib/main.dart test/runtime_models_test.dart` printed no issues. The shell tool reported timeout after completion text, so rerun directly if a strict exit code transcript is needed.
-- Live inventory of Go tests found provider, runtime, TUI, webui, command, config, mcp, plugin, session, tool, and knowledge graph test files. Full pass/fail was not run during mapping.
-
-## Important Go Test Areas
-
-- Provider/API: `go/internal/api/*_test.go` covers Anthropic, OpenAI-compatible, provider routing, OAuth, dotenv/env, HTTP client, SSE parser, mock service, prompt cache, errors.
-- Runtime/tooling: `go/internal/runtime/*_test.go` covers conversation loop, permissions, hooks, tool executor, tool registry, file ops, knowledge graph tools, model routing tools, automation/autonomous/team/task/worker/lane events, macOS/browser-like surfaces, telemetry.
-- TUI: `go/internal/tui/*_test.go` covers Bubble REPL behavior, stream rendering, layout, themes, tool blocks, workforce status.
-- Web UI: `go/internal/webui/server_test.go` is the key local API route test file.
-- CLI/commands/config/session: `go/cmd/tastecode/main_test.go`, `go/internal/cli/*_test.go`, `go/internal/commands/*_test.go`, `go/internal/config/config_test.go`, `go/internal/session/*_test.go`.
+- Shell syntax: `bash -n server.sh client.sh simulator.sh tui-install.sh scripts/start_monitor_stack.sh scripts/restart_monitor_infra.sh`.
+- Go: `cd go && go test ./... && go vet ./...`.
+- Flutter desktop: `cd clients/flutter/tastecode_ui && flutter test && flutter analyze`.
+- Flutter iOS: `cd clients/flutter/tastecode_ios && flutter test && flutter analyze`.
+- Landing: `cd landing/tastecode && npm run check`.
+- Go build: `cd go && go build ./cmd/tastecode`.
+- Flutter macOS release build: `cd clients/flutter/tastecode_ui && flutter build macos --release`.
+- Flutter iOS build: `cd clients/flutter/tastecode_ios && flutter build ios --no-codesign`.
 
 ## CI Coverage
 
-- README documents Rust and Go local verification commands.
-- Visible README/ROADMAP references indicate Rust CI has `cargo fmt`, `cargo test --workspace`, `cargo clippy`, and docs source-of-truth checks.
-- No Go or Flutter GitHub workflow was confirmed in the live scan; treat Go/Flutter CI coverage as a gap unless discovered later.
+`.github/workflows/workspace-ci.yml` is the expected CI source for scripts, docs source-of-truth, Go test/vet/build, Flutter test/analyze/build, and landing checks. `.github/workflows/release.yml` builds tagged/manual Go release binaries.
+
+## Go Tests
+
+Live test inventory and package layout show broad `_test.go` coverage across:
+
+- CLI/app/slash workflows: `go/cmd/tastecode/*_test.go`, `go/internal/commands/*_test.go`, `go/internal/tastecodeapp` tests where present.
+- Provider/API/model routing: `go/internal/api/*_test.go`, `go/internal/runtime/modelrouting` tests.
+- Runtime/tools: `go/internal/runtime/*_test.go`, `go/internal/tools/*_test.go`, knowledge graph tool tests, task/team/worker/automation tests.
+- Web UI/API: `go/internal/webui/*_test.go`, including auth, pairing, Tailscale, providers, files, todos, plugins, MCP providers, terminals, workforce, settings, and turn handlers.
+- Gateway: auth, audit, project, repository, runtime bridge, sandbox, server files/runtime/AutoByTaste/tools, SQLite store, worker, runtime auth sessions.
+- MCP/provider marketplace: `go/internal/mcp`, `mcpprovider`, `mcpconnect`, `pluginmcp` tests.
+- TUI: Bubble REPL, layout, status bar, session picker, themes, tool blocks, turn summary, workforce.
+- Knowledge graph: `go/internal/knowledgegraph/knowledgegraph_test.go` and benchmark.
+- Supporting packages: config, cron, git, logger, lsp, monitor, oauth, policy, prompt, railway, registry, session, skills, types, tailnet.
+
+## Flutter Tests
+
+Desktop test files observed/referenced:
+
+- `clients/flutter/tastecode_ui/test/runtime_models_test.dart`.
+- `mobile_runtime_models_test.dart`.
+- `right_panel_tabs_test.dart`.
+- `scrollbar_regression_test.dart`.
+- `AutoByTaste_panel_test.dart`.
+- `AutoByTaste_state_lifecycle_test.dart`.
+- `widget_test.dart`.
+
+The Makefile also requires `clients/flutter/tastecode_ios` tests/analyze. Inspect iOS test inventory before changing iOS-specific models, pairing, chat, or right-panel behavior.
+
+## Landing Tests
+
+- `landing/tastecode/scripts/check.py` is the landing check behind `npm run check`.
+
+## Docs/Metadata Tests
+
+- `.github/scripts/check_doc_source_of_truth.py` is referenced by CI and should remain passing when docs/source-of-truth metadata change.
+
+## Recommended Focused Commands
+
+When touching a specific area:
+
+- Runtime/tool changes: `cd go && go test ./internal/runtime ./internal/tools ./internal/types`.
+- Provider routing/auth: `cd go && go test ./internal/api ./internal/runtime/modelrouting`.
+- Web API/gateway: `cd go && go test ./internal/webui ./internal/gateway`.
+- MCP/provider marketplace: `cd go && go test ./internal/mcp ./internal/mcpprovider ./internal/pluginmcp ./internal/mcpconnect`.
+- GSD/slash/live mapping: `cd go && go test ./internal/commands ./internal/tastecodeapp ./cmd/tastecode` plus inspect/run `go/plugins/gsd/tools/gsd.py` behavior.
+- Flutter desktop model/UI changes: `cd clients/flutter/tastecode_ui && flutter test test/runtime_models_test.dart && flutter analyze`.
+- Flutter iOS changes: `cd clients/flutter/tastecode_ios && flutter test && flutter analyze`.
+- Landing changes: `cd landing/tastecode && npm run check`.
 
 ## Verification Gaps
 
-- Full `go test ./...`, `go vet ./...`, and Flutter full platform test/build were not run during this mapping.
-- Integration tests requiring provider credentials, OAuth files, Docker MCP, LSP servers, browser/Chrome, macOS screen permissions, or FFmpeg/TTS should be optional and isolated from default CI.
-- Knowledge graph currently indexes Go/Python/JavaScript only; Dart/Rust/Swift changes need language-native tests/analyzers rather than graph impact alone.
-- Shell tool timeouts after output mean future verification should use narrower commands, explicit package lists, or direct terminal runs when strict pass/fail is required.
+- Full `make check` requires Go, Flutter, Node/npm, Python, and platform support; Flutter macOS/iOS builds are OS/toolchain-sensitive.
+- Live external LLM/MCP/Railway/GitHub/Tailscale/mobile push integrations require credentials or mocks.
+- Browser/macOS/video/voice tools depend on host capabilities and permissions.
+- Generated `.dart_tool`, `.tastecode/browser-profile-*`, and plugin-builder/service files appear in scans/graphs; test inventories should exclude generated/local paths unless explicitly targeted.

@@ -93,6 +93,15 @@ func (m Manager) ProjectSkillsDir() string {
 	return filepath.Join(m.cwd, ".claude", "skills")
 }
 
+// TasteCodeProjectSkillsDir is the managed install root for TasteCode-native
+// project skills. New runtime/API writes use this root; compatibility discovery
+// and the legacy CLI install root remain unchanged.
+func (m Manager) TasteCodeProjectSkillsDir() string {
+	return filepath.Join(m.cwd, ".tastecode", "skills")
+}
+
+// Manager.resolveWorkspacePath implements the resolve workspace path operation for the Manager
+// receiver.
 func (m Manager) resolveWorkspacePath(path string) string {
 	path = strings.TrimSpace(path)
 	if filepath.IsAbs(path) || m.cwd == "" {
@@ -120,6 +129,7 @@ func (m Manager) Roots() []Root {
 			pushRoot(&roots, filepath.Join(ancestor, prefix, "skills"), origin, "skill", project)
 			pushRoot(&roots, filepath.Join(ancestor, prefix, "commands"), origin, "legacy", project)
 		}
+		pushPluginSkillRoots(&roots, filepath.Join(ancestor, "go", "plugins"))
 	}
 	if value := os.Getenv("TASTECODE_CONFIG_HOME"); value != "" {
 		pushPrefixedRoots(&roots, value, "TASTECODE_CONFIG_HOME", false)
@@ -532,6 +542,7 @@ func RenderJSON(out CommandOutput) (string, error) {
 	return string(data), nil
 }
 
+// listRoot implements the list root operation.
 func listRoot(root Root) ([]Skill, error) {
 	info, err := os.Stat(root.Path)
 	if err != nil || !info.IsDir() {
@@ -540,11 +551,18 @@ func listRoot(root Root) ([]Skill, error) {
 	switch root.Format {
 	case "legacy":
 		return listLegacyRoot(root)
+	case "plugin":
+		info, err := skillFromPath(root.Path, root)
+		if err != nil {
+			return nil, err
+		}
+		return []Skill{info}, nil
 	default:
 		return listSkillRoot(root)
 	}
 }
 
+// listSkillRoot implements the list skill root operation.
 func listSkillRoot(root Root) ([]Skill, error) {
 	entries, err := os.ReadDir(root.Path)
 	if err != nil {
@@ -563,6 +581,7 @@ func listSkillRoot(root Root) ([]Skill, error) {
 	return out, nil
 }
 
+// listLegacyRoot implements the list legacy root operation.
 func listLegacyRoot(root Root) ([]Skill, error) {
 	entries, err := os.ReadDir(root.Path)
 	if err != nil {
@@ -585,6 +604,7 @@ func listLegacyRoot(root Root) ([]Skill, error) {
 	return out, nil
 }
 
+// skillFromPath implements the skill from path operation.
 func skillFromPath(path string, root Root) (Skill, error) {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
@@ -594,7 +614,11 @@ func skillFromPath(path string, root Root) (Skill, error) {
 		return Skill{}, err
 	}
 	if stat.IsDir() {
-		path = filepath.Join(path, "SKILL.md")
+		skillPath, err := skillFileInDir(path)
+		if err != nil {
+			return Skill{}, err
+		}
+		path = skillPath
 		stat, err = os.Stat(path)
 		if err != nil || stat.IsDir() {
 			return Skill{}, fmt.Errorf("%s does not contain SKILL.md", filepath.Dir(path))
@@ -609,7 +633,7 @@ func skillFromPath(path string, root Root) (Skill, error) {
 	}
 	name := parseFrontmatterValue(string(data), "name")
 	slug := ""
-	if filepath.Base(path) == "SKILL.md" {
+	if isSkillFileName(filepath.Base(path)) {
 		slug = filepath.Base(filepath.Dir(path))
 	} else {
 		slug = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
@@ -633,6 +657,7 @@ func skillFromPath(path string, root Root) (Skill, error) {
 	}, nil
 }
 
+// skillMatches implements the skill matches operation.
 func skillMatches(info Skill, requested string) bool {
 	requested = strings.TrimSpace(strings.TrimPrefix(requested, "$"))
 	return strings.EqualFold(info.Name, requested) ||
@@ -640,11 +665,70 @@ func skillMatches(info Skill, requested string) bool {
 		strings.EqualFold(strings.TrimPrefix(requested, "/"), info.Slug)
 }
 
+// pushPluginSkillRoots adds TasteCode plugin directories that contain a skill
+// definition. This lets bundled plugins expose skills in the same discovery UI
+// as project/user skills without copying them into .tastecode/skills.
+func pushPluginSkillRoots(roots *[]Root, pluginsDir string) {
+	info, err := os.Stat(pluginsDir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		pluginDir := filepath.Join(pluginsDir, entry.Name())
+		if _, err := skillFileInDir(pluginDir); err != nil {
+			continue
+		}
+		pushRoot(roots, pluginDir, "plugin go/plugins", "plugin", true)
+	}
+}
+
+// skillFileInDir resolves a directory skill file using Claude's canonical
+// SKILL.md name while accepting TasteCode plugin skill.md files.
+func skillFileInDir(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, candidate := range []string{"SKILL.md", "skill.md"} {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			if entry.Name() == candidate {
+				return filepath.Join(dir, entry.Name()), nil
+			}
+		}
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if isSkillFileName(entry.Name()) {
+			return filepath.Join(dir, entry.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("%s does not contain SKILL.md", dir)
+}
+
+// isSkillFileName reports whether name is a canonical skill file name.
+func isSkillFileName(name string) bool {
+	return strings.EqualFold(name, "SKILL.md")
+}
+
+// pushPrefixedRoots implements the push prefixed roots operation.
 func pushPrefixedRoots(roots *[]Root, prefix string, origin string, project bool) {
 	pushRoot(roots, filepath.Join(prefix, "skills"), origin, "skill", project)
 	pushRoot(roots, filepath.Join(prefix, "commands"), origin, "legacy", project)
 }
 
+// pushRoot implements the push root operation.
 func pushRoot(roots *[]Root, path string, origin string, format string, project bool) {
 	if path == "" {
 		return
@@ -665,6 +749,7 @@ func pushRoot(roots *[]Root, path string, origin string, format string, project 
 	*roots = append(*roots, Root{Path: path, Origin: origin, Format: format, Project: project})
 }
 
+// ancestors implements the ancestors operation.
 func ancestors(cwd string) []string {
 	if cwd == "" {
 		return nil
@@ -676,6 +761,7 @@ func ancestors(cwd string) []string {
 	return out
 }
 
+// homeDir implements the home dir operation.
 func homeDir() string {
 	if value := os.Getenv("HOME"); value != "" {
 		return value
@@ -683,6 +769,7 @@ func homeDir() string {
 	return os.Getenv("USERPROFILE")
 }
 
+// parseFrontmatterValue implements the parse frontmatter value operation.
 func parseFrontmatterValue(contents string, key string) string {
 	lines := strings.Split(contents, "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
@@ -703,6 +790,7 @@ func parseFrontmatterValue(contents string, key string) string {
 	return ""
 }
 
+// slugify implements the slugify operation.
 func slugify(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
 	var b strings.Builder
@@ -722,17 +810,20 @@ func slugify(name string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// isPathLike implements the is path like operation.
 func isPathLike(value string) bool {
 	return strings.ContainsRune(value, os.PathSeparator) ||
 		strings.HasPrefix(value, ".") ||
 		strings.HasSuffix(strings.ToLower(value), ".md")
 }
 
+// exists implements the exists operation.
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
 
+// samePath implements the same path operation.
 func samePath(a string, b string) bool {
 	absA, errA := filepath.Abs(a)
 	absB, errB := filepath.Abs(b)
@@ -745,6 +836,7 @@ func samePath(a string, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
+// removeManagedSkillDir implements the remove managed skill dir operation.
 func removeManagedSkillDir(root string, target string) error {
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
@@ -764,6 +856,7 @@ func removeManagedSkillDir(root string, target string) error {
 	return os.RemoveAll(targetAbs)
 }
 
+// copyDir implements the copy dir operation.
 func copyDir(src string, dst string) error {
 	return filepath.WalkDir(src, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -788,6 +881,7 @@ func copyDir(src string, dst string) error {
 	})
 }
 
+// copyFile implements the copy file operation.
 func copyFile(src string, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
@@ -812,6 +906,7 @@ func copyFile(src string, dst string) error {
 	return out.Close()
 }
 
+// filterSkillList implements the filter skill list operation.
 func filterSkillList(items []Skill, filter string) []Skill {
 	filter = strings.ToLower(strings.TrimSpace(filter))
 	if filter == "" {
@@ -827,6 +922,7 @@ func filterSkillList(items []Skill, filter string) []Skill {
 	return out
 }
 
+// parseInstallArgs implements the parse install args operation.
 func parseInstallArgs(tokens []string) (string, InstallOptions, error) {
 	var source string
 	var opts InstallOptions
@@ -857,6 +953,7 @@ func parseInstallArgs(tokens []string) (string, InstallOptions, error) {
 	return source, opts, nil
 }
 
+// parseRemoveArgs implements the parse remove args operation.
 func parseRemoveArgs(tokens []string) (string, bool, error) {
 	var target string
 	confirmed := false
@@ -881,6 +978,7 @@ func parseRemoveArgs(tokens []string) (string, bool, error) {
 	return target, confirmed, nil
 }
 
+// splitArgs implements the split args operation.
 func splitArgs(input string) ([]string, error) {
 	var out []string
 	var current strings.Builder
@@ -929,6 +1027,7 @@ func splitArgs(input string) ([]string, error) {
 	return out, nil
 }
 
+// writeField implements the write field operation.
 func writeField(sb *strings.Builder, label string, value string) {
 	value = strings.TrimSpace(value)
 	if value == "" {

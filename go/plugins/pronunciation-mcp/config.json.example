@@ -1,0 +1,26 @@
+{
+  "auth": {
+    "username": "teacher",
+    "password_sha256": "808239727725960f0905042c0198369fdc5a3de2aeb853d297d7fc0b9cce121e",
+    "mode": "basic",
+    "cloudflare": {
+      "enabled": false,
+      "access_auth_domain": "pronunciation",
+      "policy_audience": "your-policy-audience-tag",
+      "service_token_id": "",
+      "service_token_secret": "",
+      "trust_proxy": false
+    }
+  },
+  "http": {
+    "require_https": true,
+    "allowed_origins": ["https://pronunciation.example.com"],
+    "allowed_ips": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.1/32"],
+    "rate_limit_per_second": 10.0,
+    "rate_limit_burst": 20,
+    "allow_audio_path": false
+  },
+  "learning": {
+    "stt_model": "openai/whisper-large-v3"
+  }
+}

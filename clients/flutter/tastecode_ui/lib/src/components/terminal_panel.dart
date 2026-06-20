@@ -1,5 +1,5 @@
 // Extracted from main.dart to keep UI components and runtime models maintainable.
-part of '../../main.dart';
+part of '../tastecode_ui.dart';
 
 class _TerminalPanel extends StatelessWidget {
   const _TerminalPanel({
@@ -10,6 +10,7 @@ class _TerminalPanel extends StatelessWidget {
     required this.onCloseTerminal,
     required this.onClear,
     required this.onResizeHeight,
+    this.readOnly = false,
   });
 
   final List<EmbeddedTerminalSession> terminals;
@@ -19,6 +20,7 @@ class _TerminalPanel extends StatelessWidget {
   final ValueChanged<String> onCloseTerminal;
   final VoidCallback onClear;
   final ValueChanged<double> onResizeHeight;
+  final bool readOnly;
 
   EmbeddedTerminalSession? get activeTerminal {
     for (final terminal in terminals) {
@@ -34,13 +36,13 @@ class _TerminalPanel extends StatelessWidget {
     final terminal = activeTerminal;
     final cwd = terminal?.cwd ?? '';
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: _surface,
-        border: Border(top: BorderSide(color: _line)),
+      decoration: BoxDecoration(
+        color: context.tcPalette.surface,
+        border: Border(top: BorderSide(color: context.tcPalette.line)),
       ),
       child: Column(
         children: [
-          _TerminalResizeHandle(onDragDelta: onResizeHeight),
+          if (!readOnly) _TerminalResizeHandle(onDragDelta: onResizeHeight),
           _TerminalTopBar(
             terminals: terminals,
             activeTerminalId: terminal?.id,
@@ -49,8 +51,9 @@ class _TerminalPanel extends StatelessWidget {
             onCreateTerminal: onCreateTerminal,
             onCloseTerminal: onCloseTerminal,
             onClear: onClear,
+            readOnly: readOnly,
           ),
-          const Divider(height: 1, color: _line),
+          Divider(height: 1, color: context.tcPalette.line),
           Expanded(
             child: _TerminalSplitView(
               terminals: terminals,
@@ -62,6 +65,29 @@ class _TerminalPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+@visibleForTesting
+Widget buildTerminalPanelForTesting({
+  required List<EmbeddedTerminalSession> terminals,
+  String? activeTerminalId,
+  required ValueChanged<String> onSelectTerminal,
+  VoidCallback? onCreateTerminal,
+  ValueChanged<String>? onCloseTerminal,
+  VoidCallback? onClear,
+  ValueChanged<double>? onResizeHeight,
+  bool readOnly = false,
+}) {
+  return _TerminalPanel(
+    terminals: terminals,
+    activeTerminalId: activeTerminalId,
+    onSelectTerminal: onSelectTerminal,
+    onCreateTerminal: onCreateTerminal ?? () {},
+    onCloseTerminal: onCloseTerminal ?? (_) {},
+    onClear: onClear ?? () {},
+    onResizeHeight: onResizeHeight ?? (_) {},
+    readOnly: readOnly,
+  );
 }
 
 class _TerminalResizeHandle extends StatelessWidget {
@@ -193,13 +219,13 @@ class _TerminalSplitDivider extends StatelessWidget {
       return const VerticalDivider(
         width: 1,
         thickness: 1,
-        color: _line,
+        color: tcLine,
       );
     }
     return const Divider(
       height: 1,
       thickness: 1,
-      color: _line,
+      color: tcLine,
     );
   }
 }
@@ -222,104 +248,47 @@ class _TerminalPane extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color:
-              _terminalPaneBackground.withValues(alpha: active ? 0.95 : 0.82),
-          border: Border.all(
-            color: active ? const Color(0x5578e4c4) : _line,
-          ),
-        ),
+      child: ColoredBox(
+        color: tcTerminalPaneBackground,
         child: ClipRect(
-          child: Column(
-            children: [
-              _TerminalPaneHeader(terminal: terminal, active: active),
-              Expanded(
-                child: TerminalView(
-                  terminal.terminal,
-                  controller: terminal.controller,
-                  autofocus: active,
-                  backgroundOpacity: active ? 0.9 : 0.82,
-                  theme: _tasteCodeTerminalTheme,
-                  textStyle: TerminalStyle(
-                    fontSize: compact ? 12 : 13,
-                    height: 1.22,
-                    fontFamily: 'Menlo',
-                    fontFamilyFallback: const [
-                      'Monaco',
-                      'SF Mono',
-                      'Courier New',
-                      'monospace',
-                    ],
-                  ),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 9 : 12,
-                    vertical: compact ? 7 : 10,
-                  ),
-                  deleteDetection: _isMobileLayout(context),
-                  onSecondaryTapDown: (details, offset) async {
-                    final selection = terminal.controller.selection;
-                    if (selection != null) {
-                      final text = terminal.terminal.buffer.getText(selection);
-                      terminal.controller.clearSelection();
-                      await Clipboard.setData(ClipboardData(text: text));
-                      return;
-                    }
-                    final data = await Clipboard.getData('text/plain');
-                    final text = data?.text;
-                    if (text != null && text.isNotEmpty) {
-                      terminal.terminal.paste(text);
-                    }
-                  },
-                ),
-              ),
-            ],
+          child: TerminalView(
+            terminal.terminal,
+            controller: terminal.controller,
+            autofocus: active,
+            backgroundOpacity: 0.9,
+            theme: tasteCodeTerminalTheme,
+            textStyle: TerminalStyle(
+              fontSize: compact ? 12 : 13,
+              height: 1.22,
+              fontFamily: 'Menlo',
+              fontFamilyFallback: const [
+                'Monaco',
+                'SF Mono',
+                'Courier New',
+                'monospace',
+              ],
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 9 : 12,
+              vertical: compact ? 7 : 10,
+            ),
+            deleteDetection: isMobileLayout(context),
+            onSecondaryTapDown: (details, offset) async {
+              final selection = terminal.controller.selection;
+              if (selection != null) {
+                final text = terminal.terminal.buffer.getText(selection);
+                terminal.controller.clearSelection();
+                await Clipboard.setData(ClipboardData(text: text));
+                return;
+              }
+              final data = await Clipboard.getData('text/plain');
+              final text = data?.text;
+              if (text != null && text.isNotEmpty) {
+                terminal.terminal.paste(text);
+              }
+            },
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TerminalPaneHeader extends StatelessWidget {
-  const _TerminalPaneHeader({
-    required this.terminal,
-    required this.active,
-  });
-
-  final EmbeddedTerminalSession terminal;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = terminal.title.trim().isNotEmpty
-        ? terminal.title.trim()
-        : terminal.name;
-    return Container(
-      height: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      color: const Color(0x361f2430),
-      child: Row(
-        children: [
-          Icon(
-            terminal.running ? Icons.circle : Icons.circle_outlined,
-            size: 9,
-            color: active ? _terminalAccent : _muted,
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: active ? _terminalText : _muted,
-                fontSize: 11,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -334,6 +303,7 @@ class _TerminalTopBar extends StatelessWidget {
     required this.onCreateTerminal,
     required this.onCloseTerminal,
     required this.onClear,
+    required this.readOnly,
   });
 
   final List<EmbeddedTerminalSession> terminals;
@@ -343,62 +313,88 @@ class _TerminalTopBar extends StatelessWidget {
   final VoidCallback onCreateTerminal;
   final ValueChanged<String> onCloseTerminal;
   final VoidCallback onClear;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
+    final hasTerminals = terminals.isNotEmpty;
     return SizedBox(
-      height: 30,
+      height: 28,
       child: Row(
         children: [
-          const SizedBox(width: 10),
-          const Text(
-            'Terminal',
-            style: TextStyle(
-              color: _terminalText,
-              fontSize: 11,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final item in terminals)
-                    _TerminalTab(
-                      terminal: item,
-                      selected: item.id == activeTerminalId,
-                      onTap: () => onSelectTerminal(item.id),
-                      onClose: () => onCloseTerminal(item.id),
-                    ),
-                ],
+          const SizedBox(width: 8),
+          const _TerminalTopBarLabel(),
+          const SizedBox(width: 8),
+          if (!hasTerminals)
+            const Spacer()
+          else
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final item in terminals)
+                      _TerminalTab(
+                        terminal: item,
+                        selected: item.id == activeTerminalId,
+                        onTap: () => onSelectTerminal(item.id),
+                        onClose:
+                            readOnly ? null : () => onCloseTerminal(item.id),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-          if (cwd.trim().isNotEmpty)
+          if (!hasTerminals) const Spacer(),
+          if (cwd.trim().isNotEmpty) ...[
+            const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
               child: Text(
                 cwd,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _muted, fontSize: 11),
+                style:
+                    TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
               ),
             ),
+          ],
+          const SizedBox(width: 4),
+          if (readOnly)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                'Read-only output',
+                style:
+                    TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+              ),
+            )
+          else ...[
+            _TerminalToolbarButton(
+              tooltip: 'Split terminal',
+              icon: Icons.call_split,
+              onPressed: onCreateTerminal,
+            ),
+            _TerminalToolbarButton(
+              tooltip: 'Clear scrollback',
+              icon: Icons.delete_sweep_outlined,
+              onPressed: onClear,
+            ),
+          ],
           const SizedBox(width: 6),
-          _TerminalToolbarButton(
-            tooltip: 'Split terminal',
-            icon: Icons.call_split,
-            onPressed: onCreateTerminal,
-          ),
-          _TerminalToolbarButton(
-            tooltip: 'Clear scrollback',
-            icon: Icons.delete_sweep_outlined,
-            onPressed: onClear,
-          ),
-          const SizedBox(width: 8),
         ],
       ),
+    );
+  }
+}
+
+class _TerminalTopBarLabel extends StatelessWidget {
+  const _TerminalTopBarLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      'Terminal',
+      style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
     );
   }
 }
@@ -414,55 +410,59 @@ class _TerminalTab extends StatelessWidget {
   final EmbeddedTerminalSession terminal;
   final bool selected;
   final VoidCallback onTap;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
+    final foreground = selected ? tcTerminalText : tcMuted;
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
       child: Container(
-        height: 24,
-        margin: const EdgeInsets.only(right: 5),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        height: 22,
+        margin: const EdgeInsets.only(right: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 7),
         decoration: BoxDecoration(
-          color: selected ? const Color(0x22ffffff) : const Color(0x0dffffff),
-          borderRadius: BorderRadius.circular(999),
+          color: selected ? const Color(0x18ffffff) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: selected ? const Color(0x55ffffff) : Colors.transparent,
+            color: selected ? const Color(0x33ffffff) : Colors.transparent,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              terminal.running ? Icons.circle : Icons.circle_outlined,
-              size: 9,
-              color: selected ? _terminalAccent : _muted,
+              Icons.circle,
+              size: 7,
+              color: terminal.running
+                  ? (selected ? tcTerminalAccent : tcMuted)
+                  : tcMuted.withValues(alpha: 0.45),
             ),
             const SizedBox(width: 6),
             Text(
               terminal.name,
               style: TextStyle(
-                color: selected ? _terminalText : _muted,
+                color: foreground,
                 fontSize: 11,
-                fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
+                fontWeight: tcAppFontWeight,
               ),
             ),
-            const SizedBox(width: 4),
-            Tooltip(
-              message: 'Close terminal',
-              child: InkResponse(
-                onTap: onClose,
-                radius: 9,
-                child: Icon(
-                  Icons.close,
-                  size: 12,
-                  color: selected
-                      ? _terminalText.withValues(alpha: 0.72)
-                      : _muted.withValues(alpha: 0.72),
+            if (onClose != null) ...[
+              const SizedBox(width: 4),
+              Tooltip(
+                message: 'Close terminal',
+                child: InkResponse(
+                  onTap: onClose,
+                  radius: 9,
+                  child: Icon(
+                    Icons.close,
+                    size: 12,
+                    color: foreground.withValues(alpha: 0.65),
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -495,7 +495,7 @@ class _TerminalToolbarButton extends StatelessWidget {
           child: Icon(
             icon,
             size: 15,
-            color: _terminalText.withValues(alpha: 0.68),
+            color: tcTerminalText.withValues(alpha: 0.68),
           ),
         ),
       ),
@@ -548,9 +548,9 @@ class _DeveloperLogsPanelState extends State<_DeveloperLogsPanel> {
       borderRadius: BorderRadius.circular(8),
       child: Container(
         decoration: BoxDecoration(
-          color: _terminalBackground,
+          color: tcTerminalBackground,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: _line),
+          border: Border.all(color: context.tcPalette.line),
           boxShadow: const [
             BoxShadow(
               color: Color(0x66000000),
@@ -576,7 +576,7 @@ class _DeveloperLogsPanelState extends State<_DeveloperLogsPanel> {
               onRefresh: widget.onRefresh,
               onClose: widget.onClose,
             ),
-            const Divider(height: 1, color: _line),
+            Divider(height: 1, color: context.tcPalette.line),
             if (widget.error.trim().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
@@ -584,7 +584,7 @@ class _DeveloperLogsPanelState extends State<_DeveloperLogsPanel> {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     widget.error,
-                    style: const TextStyle(color: _red, fontSize: 12),
+                    style: const TextStyle(color: tcRed, fontSize: 12),
                   ),
                 ),
               ),
@@ -652,21 +652,22 @@ class _DeveloperLogsTopBar extends StatelessWidget {
           Row(
             children: [
               const SizedBox(width: 10),
-              const Icon(Icons.bug_report_outlined, size: 17, color: _yellow),
+              Icon(Icons.bug_report_outlined,
+                  size: 17, color: context.tcPalette.text),
               const SizedBox(width: 8),
-              const Text(
+              Text(
                 'Developer logs',
                 style: TextStyle(
-                  color: _text,
+                  color: context.tcPalette.text,
                   fontSize: 13,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: tcAppFontWeight,
                 ),
               ),
               const SizedBox(width: 10),
               Text(
                 developerLogScopeLabel(
                     scope, sourceCount, visibleLogCount, totalLogCount),
-                style: const TextStyle(color: _muted, fontSize: 11),
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 11),
               ),
               const Spacer(),
               if (loading)
@@ -750,11 +751,12 @@ class _DeveloperLogFilterButton extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       showCheckmark: false,
-      backgroundColor: _terminalBackground,
-      selectedColor: _softBlue,
-      side: BorderSide(color: selected ? _blue : _line),
+      backgroundColor: tcTerminalBackground,
+      selectedColor: tcSoftBlue,
+      side: BorderSide(
+          color: selected ? context.tcPalette.text : context.tcPalette.line),
       labelStyle: TextStyle(
-        color: selected ? _blue : _muted,
+        color: selected ? context.tcPalette.text : context.tcPalette.muted,
         fontSize: 11,
       ),
       onSelected: (_) => onToggle(level),
@@ -767,10 +769,10 @@ class _DeveloperLogsFilteredEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Text(
         'No logs match the selected levels.',
-        style: TextStyle(color: _muted, fontSize: 13),
+        style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
       ),
     );
   }
@@ -798,13 +800,13 @@ class _DeveloperLogsEmptyState extends StatelessWidget {
               : existing.isEmpty
                   ? 'No TasteCode log files found yet.'
                   : 'No log lines found in active sources.',
-          style: const TextStyle(color: _muted, fontSize: 13),
+          style: TextStyle(color: context.tcPalette.muted, fontSize: 13),
         ),
         if (unavailable) ...[
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Restart the TasteCode runtime to use the live logs endpoint.',
-            style: TextStyle(color: _muted, fontSize: 12),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
           ),
         ],
         const SizedBox(height: 10),
@@ -814,7 +816,7 @@ class _DeveloperLogsEmptyState extends StatelessWidget {
             child: SelectableText(
               formatDeveloperLogSource(source),
               style: TextStyle(
-                color: source.exists ? _terminalText : _muted,
+                color: source.exists ? tcTerminalText : tcMuted,
                 fontSize: 11,
                 fontFamily: 'monospace',
               ),
@@ -844,7 +846,7 @@ class _DeveloperLogLineView extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xff111620),
-        border: Border.all(color: _line),
+        border: Border.all(color: context.tcPalette.line),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -863,8 +865,8 @@ class _DeveloperLogLineView extends StatelessWidget {
                       entry.timestamp.isEmpty
                           ? 'time unavailable'
                           : compactLogTimestamp(entry.timestamp),
-                      style: const TextStyle(
-                        color: _muted,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
                         fontSize: 11,
                         fontFamily: 'monospace',
                       ),
@@ -875,13 +877,13 @@ class _DeveloperLogLineView extends StatelessWidget {
                         color: levelColor,
                         fontSize: 11,
                         fontFamily: 'monospace',
-                        fontWeight: FontWeight.w400,
+                        fontWeight: tcAppFontWeight,
                       ),
                     ),
                     Text(
                       formatDeveloperLogKind(entry.kind),
-                      style: const TextStyle(
-                        color: _muted,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
                         fontSize: 11,
                         fontFamily: 'monospace',
                       ),
@@ -893,7 +895,7 @@ class _DeveloperLogLineView extends StatelessWidget {
                   SelectableText(
                     issue,
                     style: const TextStyle(
-                      color: _terminalText,
+                      color: tcTerminalText,
                       fontSize: 13,
                       height: 1.35,
                     ),
@@ -903,8 +905,8 @@ class _DeveloperLogLineView extends StatelessWidget {
                   const SizedBox(height: 5),
                   SelectableText(
                     contextLine,
-                    style: const TextStyle(
-                      color: _muted,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
                       fontSize: 11,
                       height: 1.35,
                     ),
@@ -921,9 +923,10 @@ class _DeveloperLogLineView extends StatelessWidget {
                       childrenPadding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
                       dense: true,
-                      title: const Text(
+                      title: Text(
                         'Raw log line',
-                        style: TextStyle(color: _muted, fontSize: 11),
+                        style: TextStyle(
+                            color: context.tcPalette.muted, fontSize: 11),
                       ),
                       children: [
                         Align(
@@ -953,7 +956,7 @@ class _DeveloperLogLineView extends StatelessWidget {
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 28, height: 28),
               onPressed: onCopy,
-              icon: const Icon(Icons.copy, size: 14, color: _muted),
+              icon: Icon(Icons.copy, size: 14, color: context.tcPalette.muted),
             ),
           ),
         ],

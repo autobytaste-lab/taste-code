@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,6 +47,92 @@ func TestReadsAndWritesFiles(t *testing.T) {
 	}
 }
 
+// TestReadFileClampsInvalidOffsetAndLimit verifies the behavior covered by read file clamps
+// invalid offset and limit.
+func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
+	path := tempFile(t, "read-invalid-range.txt")
+	fops := NewFileOps(filepath.Dir(path))
+	if _, err := fops.WriteFile(path, "one\ntwo\nthree"); err != nil {
+		t.Fatalf("write should succeed: %v", err)
+	}
+
+	readOutput, err := fops.ReadFile(path, ptrInt(-10), ptrInt(2))
+	if err != nil {
+		t.Fatalf("negative offset should be clamped, got error: %v", err)
+	}
+	if readOutput.File.Content != "one\ntwo" || readOutput.File.StartLine != 1 || readOutput.File.NumLines != 2 {
+		t.Fatalf("unexpected clamped negative-offset output: %+v", readOutput.File)
+	}
+
+	readOutput, err = fops.ReadFile(path, ptrInt(1), ptrInt(-5))
+	if err != nil {
+		t.Fatalf("negative limit should be clamped, got error: %v", err)
+	}
+	if readOutput.File.Content != "" || readOutput.File.StartLine != 2 || readOutput.File.NumLines != 0 {
+		t.Fatalf("unexpected clamped negative-limit output: %+v", readOutput.File)
+	}
+}
+
+// TestReadFileSoftLimitsLargeUnboundedReads verifies large full-file reads are bounded unless
+// the caller asks for a specific range.
+func TestReadFileSoftLimitsLargeUnboundedReads(t *testing.T) {
+	path := tempFile(t, "large-read.txt")
+	fops := NewFileOps(filepath.Dir(path))
+	var lines []string
+	for i := 0; i < defaultReadFileSoftLineLimit+25; i++ {
+		lines = append(lines, fmt.Sprintf("line-%03d", i))
+	}
+	if _, err := fops.WriteFile(path, strings.Join(lines, "\n")); err != nil {
+		t.Fatalf("write should succeed: %v", err)
+	}
+
+	readOutput, err := fops.ReadFile(path, nil, nil)
+	if err != nil {
+		t.Fatalf("unbounded read should succeed: %v", err)
+	}
+	if readOutput.File.NumLines != defaultReadFileSoftLineLimit {
+		t.Fatalf("NumLines = %d, want soft limit %d", readOutput.File.NumLines, defaultReadFileSoftLineLimit)
+	}
+	if readOutput.File.TotalLines != len(lines) {
+		t.Fatalf("TotalLines = %d, want %d", readOutput.File.TotalLines, len(lines))
+	}
+	if readOutput.Note == nil || !strings.Contains(*readOutput.Note, "offset and limit") {
+		t.Fatalf("missing bounded-read note: %#v", readOutput.Note)
+	}
+	if strings.Contains(readOutput.File.Content, "line-424") {
+		t.Fatal("unbounded read included content past the soft line limit")
+	}
+}
+
+// TestReadFileExplicitRangeBypassesSoftLimit verifies targeted reads preserve the requested
+// range even for large files.
+func TestReadFileExplicitRangeBypassesSoftLimit(t *testing.T) {
+	path := tempFile(t, "large-read-range.txt")
+	fops := NewFileOps(filepath.Dir(path))
+	var lines []string
+	for i := 0; i < defaultReadFileSoftLineLimit+25; i++ {
+		lines = append(lines, fmt.Sprintf("line-%03d", i))
+	}
+	if _, err := fops.WriteFile(path, strings.Join(lines, "\n")); err != nil {
+		t.Fatalf("write should succeed: %v", err)
+	}
+
+	readOutput, err := fops.ReadFile(path, ptrInt(defaultReadFileSoftLineLimit), ptrInt(25))
+	if err != nil {
+		t.Fatalf("ranged read should succeed: %v", err)
+	}
+	if readOutput.File.NumLines != 25 || readOutput.File.StartLine != defaultReadFileSoftLineLimit+1 {
+		t.Fatalf("unexpected ranged output: %+v", readOutput.File)
+	}
+	if readOutput.Note != nil {
+		t.Fatalf("ranged read should not carry soft-limit note: %q", *readOutput.Note)
+	}
+	if !strings.Contains(readOutput.File.Content, "line-424") {
+		t.Fatal("ranged read did not include requested later content")
+	}
+}
+
+// TestEditsFileContents verifies the behavior covered by edits file contents.
 func TestEditsFileContents(t *testing.T) {
 	// Rust: edits_file_contents
 	path := tempFile(t, "edit.txt")
@@ -71,6 +159,53 @@ func TestEditsFileContents(t *testing.T) {
 	}
 }
 
+func TestWriteAndEditOutputsOmitFullFileBodies(t *testing.T) {
+	path := tempFile(t, "large-write-edit.txt")
+	fops := NewFileOps(filepath.Dir(path))
+	largeContent := strings.Repeat("alpha beta gamma\n", 500)
+
+	writeOutput, err := fops.WriteFile(path, largeContent)
+	if err != nil {
+		t.Fatalf("write should succeed: %v", err)
+	}
+	writeJSON, err := json.Marshal(writeOutput)
+	if err != nil {
+		t.Fatalf("marshal write output: %v", err)
+	}
+	if strings.Contains(string(writeJSON), largeContent) {
+		t.Fatal("write_file output should not include the full written content")
+	}
+	if strings.Contains(string(writeJSON), "originalFile") {
+		t.Fatal("write_file output should omit originalFile")
+	}
+	if writeOutput.ContentBytes != len(largeContent) || writeOutput.PatchLines == 0 {
+		t.Fatalf("write output missing compact metadata: %+v", writeOutput)
+	}
+	if !writeOutput.PatchTruncated {
+		t.Fatal("large write patch should be truncated")
+	}
+
+	editOutput, err := fops.EditFile(path, "alpha", "omega", true)
+	if err != nil {
+		t.Fatalf("edit should succeed: %v", err)
+	}
+	editJSON, err := json.Marshal(editOutput)
+	if err != nil {
+		t.Fatalf("marshal edit output: %v", err)
+	}
+	if strings.Contains(string(editJSON), largeContent) {
+		t.Fatal("edit_file output should not include the full original file")
+	}
+	if strings.Contains(string(editJSON), "originalFile") ||
+		strings.Contains(string(editJSON), "oldString") ||
+		strings.Contains(string(editJSON), "newString") {
+		t.Fatalf("edit_file output should omit full edit strings and original file: %s", string(editJSON))
+	}
+	if editOutput.OriginalBytes != len(largeContent) || editOutput.UpdatedBytes == 0 || editOutput.PatchLines == 0 {
+		t.Fatalf("edit output missing compact metadata: %+v", editOutput)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // binary and size validation tests (2 Rust tests → 2 Go tests)
 // ---------------------------------------------------------------------------
@@ -93,6 +228,7 @@ func TestRejectsBinaryFiles(t *testing.T) {
 	}
 }
 
+// TestRejectsOversizedWrites verifies the behavior covered by rejects oversized writes.
 func TestRejectsOversizedWrites(t *testing.T) {
 	// Rust: rejects_oversized_writes
 	path := tempFile(t, "oversize-write.txt")
@@ -189,6 +325,25 @@ func TestDetectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+// TestRejectsWriteThroughSymlinkDirectory verifies the behavior covered by rejects write
+// through symlink directory.
+func TestRejectsWriteThroughSymlinkDirectory(t *testing.T) {
+	workspace := t.TempDir()
+	outsideDir := t.TempDir()
+	linkPath := filepath.Join(workspace, "escape")
+	if err := os.Symlink(outsideDir, linkPath); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+
+	fops := NewFileOps(workspace)
+	if _, err := fops.WriteFile(filepath.Join("escape", "created.txt"), "unsafe"); err == nil {
+		t.Fatal("expected write through symlink directory to fail")
+	}
+	if _, err := os.Stat(filepath.Join(outsideDir, "created.txt")); !os.IsNotExist(err) {
+		t.Fatalf("outside file should not be created, err=%v", err)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // glob and grep tests (1 Rust test → 2 Go tests)
 // ---------------------------------------------------------------------------
@@ -201,6 +356,7 @@ func TestGlobsAndGrepsDirectory(t *testing.T) {
 	file := filepath.Join(dir, "demo.go")
 	content := `package main
 
+// main is the executable entry point for this command.
 func main() {
 	println("hello");
 }
@@ -235,6 +391,360 @@ func main() {
 	}
 }
 
+func TestGrepSearchImplementationModeReturnsGoFunctionBody(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	content := `package main
+
+func callSite() {
+	targetWorker()
+}
+
+func targetWorker() string {
+	value := "implementation body"
+	return value
+}
+
+func anotherCallSite() {
+	println(targetWorker())
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "targetWorker",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.go"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("targetWorker"),
+		HeadLimit:  ptrUint(20),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if !strings.Contains(*out.Content, "func targetWorker() string") || !strings.Contains(*out.Content, `value := "implementation body"`) {
+		t.Fatalf("implementation body missing from content:\n%s", *out.Content)
+	}
+	if strings.Contains(*out.Content, "func callSite") || strings.Contains(*out.Content, "func anotherCallSite") {
+		t.Fatalf("implementation mode included call-site functions:\n%s", *out.Content)
+	}
+}
+
+func TestGrepSearchImplementationModeReturnsDartMethodBody(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	content := `class Controller {
+  void build() {
+    renderFlavor();
+  }
+
+  String renderFlavor() {
+    final flavor = 'implementation body';
+    return flavor;
+  }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "controller.dart"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "renderFlavor",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.dart"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("renderFlavor"),
+		HeadLimit:  ptrUint(20),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if !strings.Contains(*out.Content, "String renderFlavor()") || !strings.Contains(*out.Content, "final flavor = 'implementation body';") {
+		t.Fatalf("dart implementation body missing from content:\n%s", *out.Content)
+	}
+	if strings.Contains(*out.Content, "void build()") {
+		t.Fatalf("implementation mode included call-site method:\n%s", *out.Content)
+	}
+}
+
+func TestGrepSearchImplementationModePrioritizesExactDartClassSymbolUnderLimit(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	content := `Widget renderOne(ProjectChatHistoryItem item) {
+  return Text(item.title);
+}
+
+Widget renderTwo(ProjectChatHistoryItem item) {
+  return Text(item.subtitle);
+}
+
+class ProjectChatHistoryItem {
+  final String title;
+  final String subtitle;
+
+  ProjectChatHistoryItem({
+    required this.title,
+    required this.subtitle,
+  });
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "history.dart"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "ProjectChatHistoryItem",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.dart"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("ProjectChatHistoryItem"),
+		HeadLimit:  ptrUint(8),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if !strings.Contains(*out.Content, "class ProjectChatHistoryItem") {
+		t.Fatalf("class declaration missing from implementation output:\n%s", *out.Content)
+	}
+	if strings.Contains(*out.Content, "Widget renderOne") || strings.Contains(*out.Content, "Widget renderTwo") {
+		t.Fatalf("implementation output included related methods before exact class declaration:\n%s", *out.Content)
+	}
+}
+
+func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	var content strings.Builder
+	content.WriteString("package main\n\n")
+	for i := 0; i < 300; i++ {
+		fmt.Fprintf(&content, "func target%03d() string { return \"x\" }\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "target",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.go"),
+		OutputMode: ptrString("implementation"),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if out.AppliedLimit != nil {
+		t.Fatalf("applied limit = %v, want nil for default implementation mode", out.AppliedLimit)
+	}
+	if got := strings.Count(*out.Content, "func target"); got != 300 {
+		t.Fatalf("implementation count = %d, want all 300 matches above default 250-result cap", got)
+	}
+	if !strings.Contains(*out.Content, "func target299() string") {
+		t.Fatalf("full implementation output omitted final function")
+	}
+}
+
+func TestGrepSearchBroadImplementationModeAppliesDefaultLimit(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	var content strings.Builder
+	content.WriteString("package main\n\n")
+	for i := 0; i < 260; i++ {
+		fmt.Fprintf(&content, "func target%03d() string {\n", i)
+		fmt.Fprintf(&content, "\treturn \"target-%03d\"\n", i)
+		content.WriteString("}\n\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "target",
+		OutputMode: ptrString("implementation"),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if out.AppliedLimit == nil || *out.AppliedLimit != defaultBroadImplementationSearchHeadLimit {
+		t.Fatalf("applied limit = %v, want default broad implementation limit %d", out.AppliedLimit, defaultBroadImplementationSearchHeadLimit)
+	}
+	if out.NumLines == nil || *out.NumLines != int(defaultBroadImplementationSearchHeadLimit) {
+		t.Fatalf("num lines = %v, want default broad implementation limit %d", out.NumLines, defaultBroadImplementationSearchHeadLimit)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "Broad implementation search was limited") {
+		t.Fatalf("missing broad implementation limit note: %#v", out.Note)
+	}
+	if strings.Contains(*out.Content, "func target259() string") {
+		t.Fatal("broad implementation output included content past default limit")
+	}
+}
+
+func TestGrepSearchBroadImplementationModePreservesExplicitHeadLimit(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	var content strings.Builder
+	content.WriteString("package main\n\n")
+	for i := 0; i < 20; i++ {
+		fmt.Fprintf(&content, "func target%03d() string {\n", i)
+		fmt.Fprintf(&content, "\treturn \"target-%03d\"\n", i)
+		content.WriteString("}\n\n")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "target",
+		OutputMode: ptrString("implementation"),
+		HeadLimit:  ptrUint(10),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.AppliedLimit == nil || *out.AppliedLimit != 10 {
+		t.Fatalf("applied limit = %v, want explicit limit 10", out.AppliedLimit)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "Implementation output was truncated by head_limit") {
+		t.Fatalf("missing explicit head_limit note: %#v", out.Note)
+	}
+}
+
+func TestGrepSearchContentModeStaysWithinSearchBudget(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	var content strings.Builder
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&content, "needle-%02d %s\n", i, strings.Repeat("x", 1000))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "huge-lines.txt"), []byte(content.String()), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "needle",
+		OutputMode: ptrString("content"),
+		HeadLimit:  ptrUint(100),
+	})
+	if err != nil {
+		t.Fatalf("grep content search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("content search output is nil: %#v", out)
+	}
+	if got := len([]rune(*out.Content)); got > defaultSearchContentBudgetChars {
+		t.Fatalf("content chars = %d, want <= %d", got, defaultSearchContentBudgetChars)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "6000-token budget") {
+		t.Fatalf("missing search budget note: %#v", out.Note)
+	}
+	if strings.Contains(*out.Content, "needle-39") {
+		t.Fatal("content output included lines beyond the search budget")
+	}
+}
+
+// TestGrepSearchOffsetPastResultsReturnsEmpty verifies the behavior covered by grep search
+// offset past results returns empty.
+func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:   "package",
+		Path:      ptrString(dir),
+		Glob:      ptrString("**/*.go"),
+		Offset:    ptrUint(10),
+		HeadLimit: ptrUint(10),
+	})
+	if err != nil {
+		t.Fatalf("grep should not fail with high offset: %v", err)
+	}
+	if out.NumFiles != 0 || len(out.Filenames) != 0 {
+		t.Fatalf("grep with high offset returned files = %v, want none", out.Filenames)
+	}
+	if out.AppliedOffset == nil || *out.AppliedOffset != 10 {
+		t.Fatalf("applied offset = %v, want 10", out.AppliedOffset)
+	}
+}
+
+func TestGrepSearchNoMatchesReturnsGuidanceNote(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern: "missingSymbol",
+		Path:    ptrString(dir),
+		Glob:    ptrString("**/*.go"),
+	})
+	if err != nil {
+		t.Fatalf("grep should not fail for zero matches: %v", err)
+	}
+	if out.NumFiles != 0 || len(out.Filenames) != 0 {
+		t.Fatalf("zero match grep returned files: %#v", out)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "No matches found") {
+		t.Fatalf("zero match grep note = %v, want guidance", out.Note)
+	}
+}
+
+// TestGrepSearchSkipsHeavyGeneratedDirectories verifies the behavior covered by grep search
+// skips heavy generated directories.
+func TestGrepSearchSkipsHeavyGeneratedDirectories(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir .git: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("needle\n"), 0o644); err != nil {
+		t.Fatalf("write .git config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n// needle\n"), 0o644); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern: "needle",
+		Path:    ptrString(dir),
+	})
+	if err != nil {
+		t.Fatalf("grep should succeed: %v", err)
+	}
+	if len(out.Filenames) != 1 || !strings.HasSuffix(out.Filenames[0], "main.go") {
+		t.Fatalf("filenames = %v, want only main.go", out.Filenames)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // expand_braces tests (5 Rust tests → 5 Go tests)
 // ---------------------------------------------------------------------------
@@ -247,6 +757,7 @@ func TestExpandBracesNoBraces(t *testing.T) {
 	}
 }
 
+// TestExpandBracesSingleGroup verifies the behavior covered by expand braces single group.
 func TestExpandBracesSingleGroup(t *testing.T) {
 	// Rust: expand_braces_single_group
 	result := expandBraces("Assets/**/*.{cs,uxml,uss}")
@@ -257,6 +768,7 @@ func TestExpandBracesSingleGroup(t *testing.T) {
 	}
 }
 
+// TestExpandBracesNested verifies the behavior covered by expand braces nested.
 func TestExpandBracesNested(t *testing.T) {
 	// Rust: expand_braces_nested
 	result := expandBraces("src/{a,b}.{rs,toml}")
@@ -267,6 +779,7 @@ func TestExpandBracesNested(t *testing.T) {
 	}
 }
 
+// TestExpandBracesUnmatched verifies the behavior covered by expand braces unmatched.
 func TestExpandBracesUnmatched(t *testing.T) {
 	// Rust: expand_braces_unmatched
 	result := expandBraces("foo.{bar")

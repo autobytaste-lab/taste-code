@@ -1,11 +1,14 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
 // --- Test helpers ---
@@ -20,6 +23,7 @@ func tempDir(t *testing.T) string {
 	return dir
 }
 
+// persistSessionViaStore implements the persist session via store operation.
 func persistSessionViaStore(t *testing.T, store *SessionStore, text string) *Session {
 	t.Helper()
 	sess := New().WithWorkspaceRoot(store.workspaceRoot)
@@ -34,6 +38,25 @@ func persistSessionViaStore(t *testing.T, store *SessionStore, text string) *Ses
 	return sess
 }
 
+// rotatedFixturePath implements the rotated fixture path operation.
+func rotatedFixturePath(handle SessionHandle, timestamp uint64) string {
+	ext := filepath.Ext(handle.Path)
+	base := handle.Path[:len(handle.Path)-len(ext)]
+	return fmt.Sprintf("%s.rot-%d.jsonl", base, timestamp)
+}
+
+// saveSessionFixture implements the save session fixture operation.
+func saveSessionFixture(t *testing.T, sess *Session, path string) {
+	t.Helper()
+	previousPath := sess.PersistencePath()
+	sess.WithPersistencePath(path)
+	if err := sess.SaveToPath(path); err != nil {
+		t.Fatalf("save fixture %s: %v", path, err)
+	}
+	sess.WithPersistencePath(previousPath)
+}
+
+// waitNextMillisecond implements the wait next millisecond operation.
 func waitNextMillisecond() {
 	start := time.Now().UnixMilli()
 	for time.Now().UnixMilli() <= start {
@@ -41,6 +64,7 @@ func waitNextMillisecond() {
 	}
 }
 
+// summaryByID implements the summary by id operation.
 func summaryByID(t *testing.T, summaries []ManagedSessionSummary, id string) ManagedSessionSummary {
 	t.Helper()
 	for _, s := range summaries {
@@ -63,6 +87,8 @@ func TestWorkspaceFingerprintDeterministic(t *testing.T) {
 	}
 }
 
+// TestWorkspaceFingerprintDiffersPerPath verifies the behavior covered by workspace
+// fingerprint differs per path.
 func TestWorkspaceFingerprintDiffersPerPath(t *testing.T) {
 	fpA := workspaceFingerprint("/tmp/worktree-alpha")
 	fpB := workspaceFingerprint("/tmp/worktree-beta")
@@ -71,6 +97,7 @@ func TestWorkspaceFingerprintDiffersPerPath(t *testing.T) {
 	}
 }
 
+// TestWorkspaceFingerprintLength verifies the behavior covered by workspace fingerprint length.
 func TestWorkspaceFingerprintLength(t *testing.T) {
 	fp := workspaceFingerprint("/tmp/test")
 	if len(fp) != 16 {
@@ -122,6 +149,8 @@ func TestSessionStoreFromCwdIsolatesSessionsByWorkspace(t *testing.T) {
 	}
 }
 
+// TestSessionStoreFromDataDirNamespacesByWorkspace verifies the behavior covered by session
+// store from data dir namespaces by workspace.
 func TestSessionStoreFromDataDirNamespacesByWorkspace(t *testing.T) {
 	base := tempDir(t)
 	dataDir := filepath.Join(base, "global-data")
@@ -190,6 +219,110 @@ func TestCreatesAndListsManagedSessions(t *testing.T) {
 	}
 }
 
+// TestListSessionsGroupsRotatedBackupsWithCanonicalSession verifies the behavior covered by
+// list sessions groups rotated backups with canonical session.
+func TestListSessionsGroupsRotatedBackupsWithCanonicalSession(t *testing.T) {
+	root := tempDir(t)
+	store := mustFromCwd(t, root)
+
+	base := New().WithWorkspaceRoot(root)
+	handle := store.CreateHandle(base.SessionID)
+
+	rotated := New().WithWorkspaceRoot(root)
+	rotated.SessionID = base.SessionID
+	rotated.CreatedAtMS = base.CreatedAtMS
+	rotated.UpdatedAtMS = base.UpdatedAtMS + 1
+	rotated.Messages = []types.ConversationMessage{types.NewUserText("message from rotated snapshot")}
+	saveSessionFixture(t, rotated, rotatedFixturePath(handle, 1778559248735))
+
+	active := New().WithWorkspaceRoot(root)
+	active.SessionID = base.SessionID
+	active.CreatedAtMS = base.CreatedAtMS
+	active.UpdatedAtMS = base.UpdatedAtMS + 2
+	active.Messages = []types.ConversationMessage{types.NewUserText("message from active snapshot")}
+	active.WithPersistencePath(handle.Path)
+	if err := active.SaveToPath(handle.Path); err != nil {
+		t.Fatalf("save canonical session: %v", err)
+	}
+
+	summaries, err := store.ListSessions()
+	if err != nil {
+		t.Fatalf("list sessions: %v", err)
+	}
+
+	if len(summaries) != 1 {
+		t.Fatalf("expected 1 logical session, got %d: %#v", len(summaries), summaries)
+	}
+	if summaries[0].ID != base.SessionID {
+		t.Fatalf("summary ID = %q, want %q", summaries[0].ID, base.SessionID)
+	}
+	if summaries[0].Path != handle.Path {
+		t.Fatalf("summary path = %q, want canonical path %q", summaries[0].Path, handle.Path)
+	}
+	if summaries[0].MessageCount != 2 {
+		t.Fatalf("summary message count = %d, want merged count 2", summaries[0].MessageCount)
+	}
+}
+
+// TestLoadSessionMergesRotatedAndActiveMessages verifies the behavior covered by load session
+// merges rotated and active messages.
+func TestLoadSessionMergesRotatedAndActiveMessages(t *testing.T) {
+	root := tempDir(t)
+	store := mustFromCwd(t, root)
+
+	base := New().WithWorkspaceRoot(root)
+	handle := store.CreateHandle(base.SessionID)
+
+	rotated := New().WithWorkspaceRoot(root)
+	rotated.SessionID = base.SessionID
+	rotated.CreatedAtMS = base.CreatedAtMS
+	rotated.UpdatedAtMS = base.UpdatedAtMS + 1
+	rotated.Messages = []types.ConversationMessage{
+		types.NewUserText("A from rotated"),
+		types.NewUserText("B shared"),
+	}
+	saveSessionFixture(t, rotated, rotatedFixturePath(handle, 1778559248735))
+
+	active := New().WithWorkspaceRoot(root)
+	active.SessionID = base.SessionID
+	active.CreatedAtMS = base.CreatedAtMS
+	active.UpdatedAtMS = base.UpdatedAtMS + 2
+	active.Messages = []types.ConversationMessage{
+		types.NewUserText("B shared"),
+		types.NewUserText("C from active"),
+	}
+	active.WithPersistencePath(handle.Path)
+	if err := active.SaveToPath(handle.Path); err != nil {
+		t.Fatalf("save active fixture: %v", err)
+	}
+
+	loaded, err := store.LoadSession(base.SessionID)
+	if err != nil {
+		t.Fatalf("load session: %v", err)
+	}
+
+	if loaded.Handle.ID != base.SessionID {
+		t.Fatalf("handle ID = %q, want %q", loaded.Handle.ID, base.SessionID)
+	}
+	if loaded.Handle.Path != handle.Path {
+		t.Fatalf("handle path = %q, want canonical %q", loaded.Handle.Path, handle.Path)
+	}
+	if loaded.Session.PersistencePath() != handle.Path {
+		t.Fatalf("persistence path = %q, want canonical %q", loaded.Session.PersistencePath(), handle.Path)
+	}
+
+	got := make([]string, 0, len(loaded.Session.Messages))
+	for _, msg := range loaded.Session.Messages {
+		if len(msg.Blocks) > 0 {
+			got = append(got, msg.Blocks[0].Text)
+		}
+	}
+	want := []string{"A from rotated", "B shared", "C from active"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("merged messages = %v, want %v", got, want)
+	}
+}
+
 // --- Resolve reference / latest alias ---
 
 func TestResolvesLatestAliasAndLoadsSession(t *testing.T) {
@@ -222,6 +355,35 @@ func TestResolvesLatestAliasAndLoadsSession(t *testing.T) {
 
 	if !isSessionReferenceAlias("last") {
 		t.Error("'last' should be a session reference alias")
+	}
+}
+
+// TestLatestAliasIgnoresRotatedBackupAsSeparateSession verifies the behavior covered by latest
+// alias ignores rotated backup as separate session.
+func TestLatestAliasIgnoresRotatedBackupAsSeparateSession(t *testing.T) {
+	root := tempDir(t)
+	store := mustFromCwd(t, root)
+
+	older := New().WithWorkspaceRoot(root)
+	olderHandle := store.CreateHandle(older.SessionID)
+	older.Messages = []types.ConversationMessage{types.NewUserText("older rotated backup")}
+	saveSessionFixture(t, older, rotatedFixturePath(olderHandle, 1778559248735))
+
+	waitNextMillisecond()
+	newer := New().WithWorkspaceRoot(root)
+	newer.Messages = []types.ConversationMessage{types.NewUserText("newer active session")}
+	newerHandle := store.CreateHandle(newer.SessionID)
+	newer.WithPersistencePath(newerHandle.Path)
+	if err := newer.SaveToPath(newerHandle.Path); err != nil {
+		t.Fatalf("save newer active session: %v", err)
+	}
+
+	latest, err := store.ResolveReference("latest")
+	if err != nil {
+		t.Fatalf("resolve latest: %v", err)
+	}
+	if latest.ID != newer.SessionID {
+		t.Fatalf("latest ID = %q, want newer active session %q", latest.ID, newer.SessionID)
 	}
 }
 
@@ -312,6 +474,8 @@ func TestSessionStoreRejectsLegacySessionFromOtherWorkspace(t *testing.T) {
 	}
 }
 
+// TestSessionStoreLoadsSafeLegacySessionFromSameWorkspace verifies the behavior covered by
+// session store loads safe legacy session from same workspace.
 func TestSessionStoreLoadsSafeLegacySessionFromSameWorkspace(t *testing.T) {
 	base := tempDir(t)
 	store := mustFromCwd(t, base)
@@ -336,6 +500,8 @@ func TestSessionStoreLoadsSafeLegacySessionFromSameWorkspace(t *testing.T) {
 	}
 }
 
+// TestSessionStoreLoadsUnboundLegacySessionFromSameWorkspace verifies the behavior covered by
+// session store loads unbound legacy session from same workspace.
 func TestSessionStoreLoadsUnboundLegacySessionFromSameWorkspace(t *testing.T) {
 	base := tempDir(t)
 	store := mustFromCwd(t, base)
@@ -502,6 +668,7 @@ func TestSessionControlErrorWorkspaceMismatch(t *testing.T) {
 	}
 }
 
+// TestSessionControlErrorWithWrap verifies the behavior covered by session control error with wrap.
 func TestSessionControlErrorWithWrap(t *testing.T) {
 	err := &SessionControlError{
 		Kind: SessionControlErrorIO,
@@ -565,6 +732,83 @@ func TestLatestSessionNoSessions(t *testing.T) {
 	}
 }
 
+// TestLoadSessionSkipsCorruptRotatedBackup verifies the behavior covered by load session skips
+// corrupt rotated backup.
+func TestLoadSessionSkipsCorruptRotatedBackup(t *testing.T) {
+	root := tempDir(t)
+	store := mustFromCwd(t, root)
+
+	active := New().WithWorkspaceRoot(root)
+	active.Messages = []types.ConversationMessage{types.NewUserText("active survives corrupt backup")}
+	handle := store.CreateHandle(active.SessionID)
+	active.WithPersistencePath(handle.Path)
+	if err := active.SaveToPath(handle.Path); err != nil {
+		t.Fatalf("save active fixture: %v", err)
+	}
+
+	rotatedPath := rotatedFixturePath(handle, 1778559248735)
+	if err := os.WriteFile(rotatedPath, []byte("not valid jsonl\n"), 0600); err != nil {
+		t.Fatalf("write corrupt rotated backup: %v", err)
+	}
+
+	loaded, err := store.LoadSession(active.SessionID)
+	if err != nil {
+		t.Fatalf("load session with corrupt backup: %v", err)
+	}
+	if len(loaded.Session.Messages) != 1 {
+		t.Fatalf("message count = %d, want 1", len(loaded.Session.Messages))
+	}
+	if loaded.Session.Messages[0].Blocks[0].Text != "active survives corrupt backup" {
+		t.Fatalf("loaded wrong message: %#v", loaded.Session.Messages[0])
+	}
+
+	summaries, err := store.ListSessions()
+	if err != nil {
+		t.Fatalf("list sessions with corrupt backup: %v", err)
+	}
+	if len(summaries) != 1 {
+		t.Fatalf("summary count = %d, want 1", len(summaries))
+	}
+	if summaries[0].MessageCount != 1 {
+		t.Fatalf("summary message count = %d, want 1", summaries[0].MessageCount)
+	}
+}
+
+// TestLoadSessionByExplicitRotatedPathLoadsThatFileOnly verifies the behavior covered by load
+// session by explicit rotated path loads that file only.
+func TestLoadSessionByExplicitRotatedPathLoadsThatFileOnly(t *testing.T) {
+	root := tempDir(t)
+	store := mustFromCwd(t, root)
+
+	base := New().WithWorkspaceRoot(root)
+	handle := store.CreateHandle(base.SessionID)
+
+	rotated := New().WithWorkspaceRoot(root)
+	rotated.SessionID = base.SessionID
+	rotated.Messages = []types.ConversationMessage{types.NewUserText("rotated only")}
+	rotatedPath := rotatedFixturePath(handle, 1778559248735)
+	saveSessionFixture(t, rotated, rotatedPath)
+
+	active := New().WithWorkspaceRoot(root)
+	active.SessionID = base.SessionID
+	active.Messages = []types.ConversationMessage{types.NewUserText("active only")}
+	active.WithPersistencePath(handle.Path)
+	if err := active.SaveToPath(handle.Path); err != nil {
+		t.Fatalf("save active fixture: %v", err)
+	}
+
+	loaded, err := store.LoadSession(rotatedPath)
+	if err != nil {
+		t.Fatalf("load explicit rotated path: %v", err)
+	}
+	if loaded.Handle.Path != rotatedPath {
+		t.Fatalf("handle path = %q, want explicit rotated path %q", loaded.Handle.Path, rotatedPath)
+	}
+	if len(loaded.Session.Messages) != 1 || loaded.Session.Messages[0].Blocks[0].Text != "rotated only" {
+		t.Fatalf("explicit rotated load should not merge active file: %#v", loaded.Session.Messages)
+	}
+}
+
 // --- mustFromCwd helper ---
 
 func mustFromCwd(t *testing.T, cwd string) *SessionStore {
@@ -574,4 +818,81 @@ func mustFromCwd(t *testing.T, cwd string) *SessionStore {
 		t.Fatalf("FromCwd(%q): %v", cwd, err)
 	}
 	return store
+}
+
+// TestSessionStoreListSessionsSkipsRotatedFiles verifies the behavior covered by session store
+// list sessions skips rotated files.
+func TestSessionStoreListSessionsSkipsRotatedFiles(t *testing.T) {
+	workspace := tempDir(t)
+	store, err := FromCwd(workspace)
+	if err != nil {
+		t.Fatalf("FromCwd: %v", err)
+	}
+
+	sess := New().WithWorkspaceRoot(workspace)
+	sess.SessionID = "session-1778558774797-4"
+	sess.CreatedAtMS = 1778558774797
+	sess.UpdatedAtMS = 1778558868060
+	handle := store.CreateHandle(sess.SessionID)
+	if err := store.SaveSession(sess, handle); err != nil {
+		t.Fatalf("SaveSession: %v", err)
+	}
+	rotatedPath := filepath.Join(
+		store.SessionsDir(),
+		"session-1778558774797-4.rot-1778558868060.jsonl",
+	)
+	if err := os.WriteFile(rotatedPath, []byte("not a primary session\n"), 0o600); err != nil {
+		t.Fatalf("write rotated session file: %v", err)
+	}
+
+	summaries, err := store.ListSessions()
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if got, want := len(summaries), 1; got != want {
+		t.Fatalf("ListSessions returned %d sessions, want %d: %#v", got, want, summaries)
+	}
+	if summaries[0].ID != sess.SessionID {
+		t.Fatalf("summary ID = %q, want %q", summaries[0].ID, sess.SessionID)
+	}
+}
+
+// TestSessionStoreSaveSessionPrunesOldHistory verifies the behavior covered by session store
+// save session prunes old history.
+func TestSessionStoreSaveSessionPrunesOldHistory(t *testing.T) {
+	workspace := tempDir(t)
+	store, err := FromCwd(workspace)
+	if err != nil {
+		t.Fatalf("FromCwd: %v", err)
+	}
+
+	for i := 0; i < DefaultSessionHistoryRetained()+2; i++ {
+		sess := New().WithWorkspaceRoot(workspace)
+		sess.SessionID = fmt.Sprintf("session-%02d", i)
+		sess.CreatedAtMS = uint64(i + 1)
+		sess.UpdatedAtMS = uint64(i + 1)
+		handle := store.CreateHandle(sess.SessionID)
+		if err := store.SaveSession(sess, handle); err != nil {
+			t.Fatalf("SaveSession(%d): %v", i, err)
+		}
+	}
+
+	summaries, err := store.ListSessions()
+	if err != nil {
+		t.Fatalf("ListSessions: %v", err)
+	}
+	if got, want := len(summaries), DefaultSessionHistoryRetained(); got != want {
+		t.Fatalf("expected %d retained sessions, got %d: %#v", want, got, summaries)
+	}
+	for i, summary := range summaries {
+		want := fmt.Sprintf("session-%02d", DefaultSessionHistoryRetained()+1-i)
+		if summary.ID != want {
+			t.Fatalf("summary[%d] ID = %q, want %q", i, summary.ID, want)
+		}
+	}
+	for _, oldID := range []string{"session-00", "session-01"} {
+		if _, err := store.ResolveManagedPath(oldID); err == nil {
+			t.Fatalf("old session %s should have been pruned", oldID)
+		}
+	}
 }

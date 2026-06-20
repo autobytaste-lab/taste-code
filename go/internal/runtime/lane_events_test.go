@@ -43,6 +43,8 @@ func TestCanonicalLaneEventNamesSerializeToExpectedWireValues(t *testing.T) {
 	}
 }
 
+// TestFailureClassesCoverCanonicalTaxonomyWireValues verifies the behavior covered by failure
+// classes cover canonical taxonomy wire values.
 func TestFailureClassesCoverCanonicalTaxonomyWireValues(t *testing.T) {
 	// Rust: failure_classes_cover_canonical_taxonomy_wire_values
 	cases := []struct {
@@ -71,6 +73,8 @@ func TestFailureClassesCoverCanonicalTaxonomyWireValues(t *testing.T) {
 	}
 }
 
+// TestBlockedAndFailedEventsReuseBlockerDetails verifies the behavior covered by blocked and
+// failed events reuse blocker details.
 func TestBlockedAndFailedEventsReuseBlockerDetails(t *testing.T) {
 	// Rust: blocked_and_failed_events_reuse_blocker_details
 	blocker := &LaneEventBlocker{
@@ -97,6 +101,8 @@ func TestBlockedAndFailedEventsReuseBlockerDetails(t *testing.T) {
 	}
 }
 
+// TestWorkspaceMismatchFailureClassRoundTripsInBranchEventPayloads verifies the behavior
+// covered by workspace mismatch failure class round trips in branch event payloads.
 func TestWorkspaceMismatchFailureClassRoundTripsInBranchEventPayloads(t *testing.T) {
 	// Rust: workspace_mismatch_failure_class_round_trips_in_branch_event_payloads
 	emittedAt := "2025-01-15T10:00:00Z"
@@ -126,6 +132,8 @@ func TestWorkspaceMismatchFailureClassRoundTripsInBranchEventPayloads(t *testing
 	}
 }
 
+// TestCommitEventsCanCarryWorktreeAndSupersessionMetadata verifies the behavior covered by
+// commit events can carry worktree and supersession metadata.
 func TestCommitEventsCanCarryWorktreeAndSupersessionMetadata(t *testing.T) {
 	// Rust: commit_events_can_carry_worktree_and_supersession_metadata
 	emittedAt := "2025-01-15T10:30:00Z"
@@ -149,6 +157,8 @@ func TestCommitEventsCanCarryWorktreeAndSupersessionMetadata(t *testing.T) {
 	}
 }
 
+// TestDedupesSupersededCommitEventsByCanonicalCommit verifies the behavior covered by dedupes
+// superseded commit events by canonical commit.
 func TestDedupesSupersededCommitEventsByCanonicalCommit(t *testing.T) {
 	// Rust: dedupes_superseded_commit_events_by_canonical_commit
 	emittedAt := "2025-01-15T11:00:00Z"
@@ -183,6 +193,8 @@ func TestDedupesSupersededCommitEventsByCanonicalCommit(t *testing.T) {
 	}
 }
 
+// TestLaneEventMetadataIncludesMonotonicSequence verifies the behavior covered by lane event
+// metadata includes monotonic sequence.
 func TestLaneEventMetadataIncludesMonotonicSequence(t *testing.T) {
 	// Rust: lane_event_metadata_includes_monotonic_sequence
 	m1 := NewLaneEventMetadata(0, EventLiveLane)
@@ -194,6 +206,8 @@ func TestLaneEventMetadataIncludesMonotonicSequence(t *testing.T) {
 	}
 }
 
+// TestEventProvenanceRoundTripsThroughSerialization verifies the behavior covered by event
+// provenance round trips through serialization.
 func TestEventProvenanceRoundTripsThroughSerialization(t *testing.T) {
 	// Rust: event_provenance_round_trips_through_serialization
 	emittedAt := "2025-01-15T12:00:00Z"
@@ -223,6 +237,8 @@ func TestEventProvenanceRoundTripsThroughSerialization(t *testing.T) {
 	}
 }
 
+// TestSessionIdentityIsCompleteAtCreation verifies the behavior covered by session identity is
+// complete at creation.
 func TestSessionIdentityIsCompleteAtCreation(t *testing.T) {
 	// Rust: session_identity_is_complete_at_creation
 	identity := NewSessionIdentity("lane-events-015", "/Users/dev/autobytaste/taste-code", "port lane_events tests")
@@ -241,6 +257,8 @@ func TestSessionIdentityIsCompleteAtCreation(t *testing.T) {
 	}
 }
 
+// TestLaneOwnershipBindingIncludesWorkflowScope verifies the behavior covered by lane
+// ownership binding includes workflow scope.
 func TestLaneOwnershipBindingIncludesWorkflowScope(t *testing.T) {
 	// Rust: lane_ownership_binding_includes_workflow_scope
 	owner := LaneOwnership{
@@ -261,6 +279,8 @@ func TestLaneOwnershipBindingIncludesWorkflowScope(t *testing.T) {
 	}
 }
 
+// TestWatcherActionRoundTripsThroughSerialization verifies the behavior covered by watcher
+// action round trips through serialization.
 func TestWatcherActionRoundTripsThroughSerialization(t *testing.T) {
 	// Rust: watcher_action_round_trips_through_serialization
 	for _, action := range []WatcherAction{
@@ -290,6 +310,8 @@ func TestWatcherActionRoundTripsThroughSerialization(t *testing.T) {
 	}
 }
 
+// TestIsTerminalEventDetectsTerminalStates verifies the behavior covered by is terminal event
+// detects terminal states.
 func TestIsTerminalEventDetectsTerminalStates(t *testing.T) {
 	// Rust: is_terminal_event_detects_terminal_states
 	terminal := []LaneEventName{
@@ -311,6 +333,8 @@ func TestIsTerminalEventDetectsTerminalStates(t *testing.T) {
 	}
 }
 
+// TestComputeEventFingerprintIsDeterministic verifies the behavior covered by compute event
+// fingerprint is deterministic.
 func TestComputeEventFingerprintIsDeterministic(t *testing.T) {
 	// Rust: compute_event_fingerprint_is_deterministic
 	data := map[string]interface{}{"commit": "abc123"}
@@ -325,6 +349,8 @@ func TestComputeEventFingerprintIsDeterministic(t *testing.T) {
 	}
 }
 
+// TestComputeEventFingerprintDiffersForDifferentInputs verifies the behavior covered by
+// compute event fingerprint differs for different inputs.
 func TestComputeEventFingerprintDiffersForDifferentInputs(t *testing.T) {
 	// Rust: compute_event_fingerprint_differs_for_different_inputs
 	data := map[string]interface{}{"commit": "abc123"}
@@ -336,6 +362,8 @@ func TestComputeEventFingerprintDiffersForDifferentInputs(t *testing.T) {
 	}
 }
 
+// TestDedupeTerminalEventsSuppressesDuplicates verifies the behavior covered by dedupe
+// terminal events suppresses duplicates.
 func TestDedupeTerminalEventsSuppressesDuplicates(t *testing.T) {
 	// Rust: dedupe_terminal_events_suppresses_duplicates
 	fp := "abc123"
@@ -352,6 +380,8 @@ func TestDedupeTerminalEventsSuppressesDuplicates(t *testing.T) {
 	}
 }
 
+// TestLaneEventBuilderConstructsEventWithMetadata verifies the behavior covered by lane event
+// builder constructs event with metadata.
 func TestLaneEventBuilderConstructsEventWithMetadata(t *testing.T) {
 	// Rust: lane_event_builder_constructs_event_with_metadata
 	emittedAt := "2025-01-15T15:00:00Z"
@@ -380,6 +410,8 @@ func TestLaneEventBuilderConstructsEventWithMetadata(t *testing.T) {
 	}
 }
 
+// TestLaneEventMetadataRoundTripsThroughSerialization verifies the behavior covered by lane
+// event metadata round trips through serialization.
 func TestLaneEventMetadataRoundTripsThroughSerialization(t *testing.T) {
 	// Rust: lane_event_metadata_round_trips_through_serialization
 	emittedAt := "2025-01-15T16:00:00Z"

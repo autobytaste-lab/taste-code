@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package tastecode.ui.v1;
+
+option go_package = "github.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1;uiv1";
+
+message ChatModelRoute {
+  string provider_id = 1;
+  string provider_label = 2;
+  string model = 3;
+  string base_url = 4;
+  string model_profile_id = 5;
+}
+
+message ChatHistoryRow {
+  string chat_id = 1;
+  string session_group_id = 2;
+  string title = 3;
+  string preview = 4;
+  string created_at = 5;
+  string updated = 6;
+  int32 turn_count = 7;
+  int32 user_count = 8;
+  int32 assistant_count = 9;
+  int32 message_count = 10;
+  bool active = 11;
+  bool running = 12;
+  string status = 13;
+  ChatModelRoute model_route = 14;
+}
+
+message ChatMessage {
+  string role = 1;
+  string text = 2;
+  string created_at = 3;
+}
+
+message ChatConversation {
+  string chat_id = 1;
+  string session_group_id = 2;
+  string title = 3;
+  repeated ChatMessage messages = 4;
+  ChatModelRoute model_route = 5;
+  string loaded_through = 6;
+  int64 loaded_through_seq = 7;
+  string error = 8;
+}
+
+message GetChatResponse {
+  ChatConversation conversation = 1;
+}
+
+message ListChatHistoryRequest {
+  string workspace_root = 1;
+  int32 limit = 2;
+}
+
+message ListChatHistoryResponse {
+  repeated ChatHistoryRow history = 1;
+}
+
+message GetChatRequest {
+  string chat_id = 1;
+  string workspace_root = 2;
+}
+
+message ArchiveChatRequest {
+  string chat_id = 1;
+  string workspace_root = 2;
+}
+
+message ArchiveAllChatsRequest {
+  string workspace_root = 1;
+}
+
+message ChatHistoryMutationResponse {
+  int32 archived = 1;
+  int32 removed = 2;
+  repeated ChatHistoryRow history = 3;
+}
+
+message ArchiveChatResponse {
+  ChatHistoryMutationResponse result = 1;
+}
+
+message ArchiveAllChatsResponse {
+  ChatHistoryMutationResponse result = 1;
+}
+
+service ChatService {
+  rpc ListChatHistory(ListChatHistoryRequest) returns (ListChatHistoryResponse);
+  rpc GetChat(GetChatRequest) returns (GetChatResponse);
+  rpc ArchiveChat(ArchiveChatRequest) returns (ArchiveChatResponse);
+  rpc ArchiveAllChats(ArchiveAllChatsRequest) returns (ArchiveAllChatsResponse);
+}

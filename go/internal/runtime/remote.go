@@ -259,6 +259,7 @@ func inheritedUpstreamProxyEnv(envMap map[string]string) map[string]string {
 	return result
 }
 
+// defaultCABundlePath implements the default ca bundle path operation.
 func defaultCABundlePath() string {
 	home := os.Getenv("HOME")
 	if home == "" {

@@ -21,14 +21,17 @@ type workspaceRegistryFile struct {
 	Workspaces []WorkspaceEntry `json:"workspaces"`
 }
 
+// newWorkspaceRegistry implements the new workspace registry operation.
 func newWorkspaceRegistry(configHome string) workspaceRegistry {
 	return workspaceRegistry{configHome: webUIConfigHome(configHome)}
 }
 
+// workspaceRegistryPath implements the workspace registry path operation.
 func workspaceRegistryPath(configHome string) string {
 	return filepath.Join(webUIConfigHome(configHome), "workspaces.json")
 }
 
+// workspaceRegistry.List lists list for the workspaceRegistry receiver.
 func (r workspaceRegistry) List() ([]WorkspaceEntry, error) {
 	file, err := r.read()
 	if err != nil {
@@ -37,6 +40,7 @@ func (r workspaceRegistry) List() ([]WorkspaceEntry, error) {
 	return sanitizeWorkspaceEntries(file.Workspaces), nil
 }
 
+// workspaceRegistry.Upsert implements the upsert operation for the workspaceRegistry receiver.
 func (r workspaceRegistry) Upsert(name string, path string) (WorkspaceEntry, []WorkspaceEntry, error) {
 	entry, err := normalizeWorkspaceEntry(name, path)
 	if err != nil {
@@ -64,6 +68,35 @@ func (r workspaceRegistry) Upsert(name string, path string) (WorkspaceEntry, []W
 	return entry, entries, nil
 }
 
+// workspaceRegistry.Remove removes remove for the workspaceRegistry receiver.
+func (r workspaceRegistry) Remove(path string) (WorkspaceEntry, []WorkspaceEntry, bool, error) {
+	cleanPath, err := normalizeWorkspaceRemovalPath(path)
+	if err != nil {
+		return WorkspaceEntry{}, nil, false, err
+	}
+	file, err := r.read()
+	if err != nil {
+		return WorkspaceEntry{}, nil, false, err
+	}
+	entries := sanitizeWorkspaceEntries(file.Workspaces)
+	next := make([]WorkspaceEntry, 0, len(entries))
+	var removedEntry WorkspaceEntry
+	removed := false
+	for _, existing := range entries {
+		if sameFilesystemPath(existing.Path, cleanPath) {
+			removedEntry = existing
+			removed = true
+			continue
+		}
+		next = append(next, existing)
+	}
+	if err := r.write(workspaceRegistryFile{Workspaces: next}); err != nil {
+		return WorkspaceEntry{}, nil, false, err
+	}
+	return removedEntry, next, removed, nil
+}
+
+// workspaceRegistry.read implements the read operation for the workspaceRegistry receiver.
 func (r workspaceRegistry) read() (workspaceRegistryFile, error) {
 	path := workspaceRegistryPath(r.configHome)
 	data, err := os.ReadFile(path)
@@ -83,6 +116,7 @@ func (r workspaceRegistry) read() (workspaceRegistryFile, error) {
 	return file, nil
 }
 
+// workspaceRegistry.write implements the write operation for the workspaceRegistry receiver.
 func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 	path := workspaceRegistryPath(r.configHome)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -99,19 +133,12 @@ func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 	return nil
 }
 
+// normalizeWorkspaceEntry implements the normalize workspace entry operation.
 func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
-	cleanPath := strings.TrimSpace(path)
-	if cleanPath == "" {
-		return WorkspaceEntry{}, fmt.Errorf("workspace path is required")
-	}
-	if !filepath.IsAbs(cleanPath) {
-		return WorkspaceEntry{}, fmt.Errorf("workspace path must be absolute")
-	}
-	abs, err := filepath.Abs(cleanPath)
+	abs, err := normalizeWorkspaceRemovalPath(path)
 	if err != nil {
-		return WorkspaceEntry{}, fmt.Errorf("resolve workspace path: %w", err)
+		return WorkspaceEntry{}, err
 	}
-	abs = filepath.Clean(abs)
 	info, err := os.Stat(abs)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -129,6 +156,23 @@ func normalizeWorkspaceEntry(name string, path string) (WorkspaceEntry, error) {
 	return WorkspaceEntry{Name: cleanName, Path: abs}, nil
 }
 
+// normalizeWorkspaceRemovalPath implements the normalize workspace removal path operation.
+func normalizeWorkspaceRemovalPath(path string) (string, error) {
+	cleanPath := strings.TrimSpace(path)
+	if cleanPath == "" {
+		return "", fmt.Errorf("workspace path is required")
+	}
+	if !filepath.IsAbs(cleanPath) {
+		return "", fmt.Errorf("workspace path must be absolute")
+	}
+	abs, err := filepath.Abs(cleanPath)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace path: %w", err)
+	}
+	return filepath.Clean(abs), nil
+}
+
+// sanitizeWorkspaceEntries implements the sanitize workspace entries operation.
 func sanitizeWorkspaceEntries(entries []WorkspaceEntry) []WorkspaceEntry {
 	result := make([]WorkspaceEntry, 0, len(entries))
 	seen := make(map[string]struct{})
@@ -152,10 +196,12 @@ func sanitizeWorkspaceEntries(entries []WorkspaceEntry) []WorkspaceEntry {
 	return result
 }
 
+// sameFilesystemPath implements the same filesystem path operation.
 func sameFilesystemPath(a string, b string) bool {
 	return filesystemPathKey(a) == filesystemPathKey(b)
 }
 
+// filesystemPathKey implements the filesystem path key operation.
 func filesystemPathKey(path string) string {
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "." {

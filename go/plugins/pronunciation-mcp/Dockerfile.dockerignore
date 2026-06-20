@@ -1,0 +1,27 @@
+# Applies when building with:
+#   docker build -f go/plugins/pronunciation-mcp/Dockerfile .
+*
+
+!go/
+go/*
+!go/go.mod
+!go/go.sum
+!go/internal/
+!go/internal/**
+!go/plugins/
+go/plugins/*
+!go/plugins/pronunciation-mcp/
+!go/plugins/pronunciation-mcp/**
+
+go/plugins/pronunciation-mcp/config.json
+go/plugins/pronunciation-mcp/.env
+go/plugins/pronunciation-mcp/bin/pronunciation-mcp
+go/plugins/pronunciation-mcp/python/.venv
+go/plugins/pronunciation-mcp/python/**/__pycache__
+go/plugins/pronunciation-mcp/python/.pytest_cache
+go/plugins/pronunciation-mcp/ui/node_modules
+go/plugins/pronunciation-mcp/ui/.vite
+go/plugins/pronunciation-mcp/runtime
+go/plugins/pronunciation-mcp/.cache
+go/plugins/pronunciation-mcp/*.log
+go/plugins/pronunciation-mcp/**/.DS_Store

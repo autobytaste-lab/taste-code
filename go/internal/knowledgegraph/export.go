@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// ExportGraph implements the export graph operation.
 func ExportGraph(root string, includeNodes bool, includeEdges bool, maxNodes int, maxEdges int) (GraphExport, error) {
 	graph, err := LoadGraphDefault(root)
 	if err != nil {
@@ -44,6 +45,7 @@ func ExportGraph(root string, includeNodes bool, includeEdges bool, maxNodes int
 	return export, nil
 }
 
+// SearchMulti searches for multi.
 func SearchMulti(roots []string, query string, limitPerRepo int) (MultiRepoSearchOutput, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -85,6 +87,7 @@ func SearchMulti(roots []string, query string, limitPerRepo int) (MultiRepoSearc
 	return output, nil
 }
 
+// MCPManifest implements the mcp manifest operation.
 func MCPManifest(root string) GraphMCPManifest {
 	root = strings.TrimSpace(root)
 	manifest := GraphMCPManifest{
@@ -117,6 +120,7 @@ func MCPManifest(root string) GraphMCPManifest {
 	return manifest
 }
 
+// boundedNodes implements the bounded nodes operation.
 func boundedNodes(nodes []Node, max int) ([]Node, bool) {
 	if max <= 0 || max >= len(nodes) {
 		return append([]Node(nil), nodes...), false
@@ -124,6 +128,7 @@ func boundedNodes(nodes []Node, max int) ([]Node, bool) {
 	return append([]Node(nil), nodes[:max]...), true
 }
 
+// boundedEdges implements the bounded edges operation.
 func boundedEdges(edges []Edge, max int) ([]Edge, bool) {
 	if max <= 0 || max >= len(edges) {
 		return append([]Edge(nil), edges...), false

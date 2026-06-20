@@ -18,74 +18,57 @@
         <span>TasteCode</span>
       </a>
       <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#simulator">Simulator</a>
         <a href="#features">Features</a>
+        <a href="#tui-startup">TUI</a>
+        <a href="#macos">macOS</a>
         <a href="#use-cases">Use cases</a>
-        <a href="#comparison">Compare</a>
-        <a href="#partners">Partners</a>
-        <a href="#providers">LLM</a>
-        <a href="#reviews">Reviews</a>
-        <a href="#roadmap">Mobile</a>
         <a href="#download">Download</a>
       </nav>
       <a class="header-cta" href="#pricing">Get started</a>
     </header>
 
     <main id="top">
-      <section class="hero section-shell reveal">
+      <section id="simulator" class="hero section-shell reveal">
         <div class="hero-copy">
           <div class="eyebrow"><span class="pulse-dot"></span> TasteCode TUI + tastecode_ui macOS app</div>
-          <h1>Ship code from terminal speed to desktop clarity.</h1>
+          <h1>TasteCode</h1>
           <p class="hero-lede">
-            TasteCode is a coding agent workspace for builders who want a fast terminal TUI,
-            a visual macOS client, and a roadmap-driven workflow for turning project ideas into shipped software.
+            A local AI coding workspace that gives you a fast terminal TUI and a visual macOS app
+            over the same Go runtime. Plan, edit, test, review, and control agent work without
+            losing the command-line loop.
           </p>
           <div class="hero-actions">
-            <a class="button primary" href="#pricing">Start coding</a>
-            <a class="button secondary" href="#features">Explore features</a>
+            <a class="button primary" href="#download">Get macOS app</a>
+            <a class="button secondary" href="#features">See workflow</a>
           </div>
           <dl class="hero-stats" aria-label="TasteCode highlights">
-            <div><dt>2</dt><dd>TUI + desktop surfaces</dd></div>
-            <div><dt>8+</dt><dd>agent workflow tools</dd></div>
-            <div><dt>24/7</dt><dd>roadmap-ready automation</dd></div>
+            <div><dt>1</dt><dd>local runtime</dd></div>
+            <div><dt>2</dt><dd>TUI + macOS surfaces</dd></div>
+            <div><dt>4</dt><dd>review and control panes</dd></div>
           </dl>
         </div>
 
-        <div class="product-stage" aria-label="Animated TasteCode product preview">
-          <div class="orb orb-one"></div>
-          <div class="orb orb-two"></div>
-          <div class="mac-window float-card">
+        <figure class="real-app-stage" aria-label="Animated capture from the real tastecode_ui macOS app">
+          <div class="real-app-window">
             <div class="window-topbar">
               <span class="window-dot red"></span>
               <span class="window-dot yellow"></span>
               <span class="window-dot green"></span>
-              <span class="window-title">tastecode_ui · macOS</span>
+              <span class="window-title">Real tastecode_ui macOS app capture</span>
             </div>
-            <div class="app-preview real-ui-preview">
-              <aside class="preview-sidebar">
-                <b>Projects</b>
-                <span class="active"></span><span></span><span></span><span></span>
-                <small>History · Todos · Plugins</small>
-              </aside>
-              <section class="preview-chat">
-                <div class="desktop-toolbar">
-                  <span>Update</span><span>GSD</span><span>Terminal</span><span>Logs</span>
-                </div>
-                <div class="message user">What should I build with taste-code?</div>
-                <div class="message assistant">Reviewing workspace, roadmap, and tool permissions…</div>
-                <div class="tool-row"><b>grep</b><span>go/internal/tui · clients/flutter/tastecode_ui</span></div>
-                <div class="terminal-card tui-startup">
-                  <code class="terminal-title">TasteCode <em>v0.1.0</em></code>
-                  <code>provider • model</code>
-                  <code>cwd /Users/dev/autobytaste/taste-code</code>
-                  <code class="terminal-help">Type a message below. Use /help for commands, /exit to quit.</code>
-                  <code class="terminal-footer">↑ ready | model | taste-code | workspace-write · ctrl+o details</code>
-                </div>
-              </section>
-            </div>
+            <picture>
+              <source srcset="assets/app/tastecode-ui-real-app.gif" type="image/gif" />
+              <img
+                src="assets/app/tastecode-ui-real-app.png"
+                alt="Animated capture of the real tastecode_ui macOS app showing chat, composer, todos, review, and AutoByTaste panels."
+                width="960"
+                height="636"
+              />
+            </picture>
           </div>
-          <div class="mini-card mini-card-left">TUI agent<br /><strong>plan → edit → test</strong></div>
-          <div class="mini-card mini-card-right">Roadmap<br /><strong>Now · Next · Later</strong></div>
-        </div>
+          <figcaption>Captured from the real Flutter macOS app connected to the local TasteCode runtime.</figcaption>
+        </figure>
       </section>
 
       <section id="features" class="section-shell reveal">
@@ -356,6 +339,7 @@
             <article><b>Review workspace</b><span>Inspect diffs, todos, generated artifacts, and risk summaries before commit.</span></article>
             <article><b>Integrated terminals</b><span>Run commands and watch tool output without leaving the coding conversation.</span></article>
             <article><b>Provider controls</b><span>Select provider, model, context window, and permission mode per coding session.</span></article>
+            <article><b>Server control</b><span>Check runtime health, copy launch commands, inspect logs, and pair mobile clients with the local runtime.</span></article>
           </div>
         </div>
       </section>

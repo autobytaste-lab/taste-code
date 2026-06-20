@@ -25,28 +25,29 @@ const (
 
 // TelemetryEvent represents a single telemetry record.
 type TelemetryEvent struct {
-	Type        EventType            `json:"type"`
-	Timestamp   time.Time            `json:"timestamp"`
-	SessionID   string               `json:"session_id,omitempty"`
-	Provider    string               `json:"provider,omitempty"`
-	Model       string               `json:"model,omitempty"`
-	DurationMs  int64                `json:"duration_ms,omitempty"`
-	InputTokens int                  `json:"input_tokens,omitempty"`
-	OutputTokens int                 `json:"output_tokens,omitempty"`
-	ErrorMsg    string               `json:"error_msg,omitempty"`
-	Details     map[string]interface{} `json:"details,omitempty"`
+	Type         EventType              `json:"type"`
+	Timestamp    time.Time              `json:"timestamp"`
+	SessionID    string                 `json:"session_id,omitempty"`
+	Provider     string                 `json:"provider,omitempty"`
+	Model        string                 `json:"model,omitempty"`
+	DurationMs   int64                  `json:"duration_ms,omitempty"`
+	InputTokens  int                    `json:"input_tokens,omitempty"`
+	OutputTokens int                    `json:"output_tokens,omitempty"`
+	ErrorMsg     string                 `json:"error_msg,omitempty"`
+	Details      map[string]interface{} `json:"details,omitempty"`
 }
 
 // TelemetrySession tracks per-session telemetry.
 type TelemetrySession struct {
-	ID        string            `json:"id"`
-	StartAt   time.Time         `json:"start_at"`
-	EndAt     *time.Time        `json:"end_at,omitempty"`
-	Events    []TelemetryEvent  `json:"events"`
-	Model     string            `json:"model"`
-	Provider  string            `json:"provider"`
+	ID       string           `json:"id"`
+	StartAt  time.Time        `json:"start_at"`
+	EndAt    *time.Time       `json:"end_at,omitempty"`
+	Events   []TelemetryEvent `json:"events"`
+	Model    string           `json:"model"`
+	Provider string           `json:"provider"`
 }
 
+// TelemetrySession.AddEvent implements the add event operation for the TelemetrySession receiver.
 func (s *TelemetrySession) AddEvent(event TelemetryEvent) {
 	event.SessionID = s.ID
 	s.Events = append(s.Events, event)
@@ -60,6 +61,7 @@ type SessionTracer struct {
 	file     *os.File
 }
 
+// NewSessionTracer constructs and returns session tracer.
 func NewSessionTracer(sessionID, model, provider string, dir string) (*SessionTracer, error) {
 	if dir == "" {
 		dir = os.TempDir()
@@ -99,6 +101,8 @@ func NewSessionTracer(sessionID, model, provider string, dir string) (*SessionTr
 	return tracer, nil
 }
 
+// SessionTracer.RecordMessageSent implements the record message sent operation for the
+// SessionTracer receiver.
 func (t *SessionTracer) RecordMessageSent(provider, model string, inputTokens int) error {
 	event := TelemetryEvent{
 		Type:        EventMessageSent,
@@ -115,6 +119,8 @@ func (t *SessionTracer) RecordMessageSent(provider, model string, inputTokens in
 	return t.writeEvent(event)
 }
 
+// SessionTracer.RecordMessageReceived implements the record message received operation for the
+// SessionTracer receiver.
 func (t *SessionTracer) RecordMessageReceived(provider, model string, outputTokens int, durationMs int64) error {
 	event := TelemetryEvent{
 		Type:         EventMessageReceived,
@@ -132,6 +138,7 @@ func (t *SessionTracer) RecordMessageReceived(provider, model string, outputToke
 	return t.writeEvent(event)
 }
 
+// SessionTracer.RecordToolUse implements the record tool use operation for the SessionTracer receiver.
 func (t *SessionTracer) RecordToolUse(toolName string, input map[string]interface{}, durationMs int64) error {
 	event := TelemetryEvent{
 		Type:       EventToolUse,
@@ -150,6 +157,8 @@ func (t *SessionTracer) RecordToolUse(toolName string, input map[string]interfac
 	return t.writeEvent(event)
 }
 
+// SessionTracer.RecordCompaction implements the record compaction operation for the
+// SessionTracer receiver.
 func (t *SessionTracer) RecordCompaction(beforeTokens, afterTokens int, durationMs int64) error {
 	event := TelemetryEvent{
 		Type:       EventCompaction,
@@ -168,6 +177,7 @@ func (t *SessionTracer) RecordCompaction(beforeTokens, afterTokens int, duration
 	return t.writeEvent(event)
 }
 
+// SessionTracer.RecordError implements the record error operation for the SessionTracer receiver.
 func (t *SessionTracer) RecordError(err error) error {
 	event := TelemetryEvent{
 		Type:      EventError,
@@ -182,6 +192,7 @@ func (t *SessionTracer) RecordError(err error) error {
 	return t.writeEvent(event)
 }
 
+// SessionTracer.Close closes resources used by close for the SessionTracer receiver.
 func (t *SessionTracer) Close() error {
 	now := time.Now()
 	t.session.EndAt = &now
@@ -200,6 +211,7 @@ func (t *SessionTracer) Close() error {
 	return t.file.Close()
 }
 
+// SessionTracer.writeEvent implements the write event operation for the SessionTracer receiver.
 func (t *SessionTracer) writeEvent(event TelemetryEvent) error {
 	data, err := json.Marshal(event)
 	if err != nil {
@@ -209,6 +221,7 @@ func (t *SessionTracer) writeEvent(event TelemetryEvent) error {
 	return err
 }
 
+// SessionTracer.GetSession returns session for the SessionTracer receiver.
 func (t *SessionTracer) GetSession() *TelemetrySession {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -220,12 +233,13 @@ func (t *SessionTracer) GetSession() *TelemetrySession {
 
 // TelemetryManager manages multiple session tracers.
 type TelemetryManager struct {
-	mu       sync.Mutex
-	tracers  map[string]*SessionTracer
-	logDir   string
-	enabled  bool
+	mu      sync.Mutex
+	tracers map[string]*SessionTracer
+	logDir  string
+	enabled bool
 }
 
+// NewTelemetryManager constructs and returns telemetry manager.
 func NewTelemetryManager(logDir string, enabled bool) *TelemetryManager {
 	return &TelemetryManager{
 		tracers: make(map[string]*SessionTracer),

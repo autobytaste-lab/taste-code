@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestWorkerManagerStartsOneWorkerPerProjectAndStopsForMemoryPressure verifies the behavior
+// covered by worker manager starts one worker per project and stops for memory pressure.
 func TestWorkerManagerStartsOneWorkerPerProjectAndStopsForMemoryPressure(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

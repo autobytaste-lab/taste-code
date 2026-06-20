@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// TestNewPKCEChallenge verifies the behavior covered by new pkce challenge.
 func TestNewPKCEChallenge(t *testing.T) {
 	pc, err := NewPKCEChallenge()
 	if err != nil {
@@ -22,6 +23,7 @@ func TestNewPKCEChallenge(t *testing.T) {
 	}
 }
 
+// TestNewPKCEChallenge_Randomness verifies the behavior covered by new pkce challenge randomness.
 func TestNewPKCEChallenge_Randomness(t *testing.T) {
 	pc1, _ := NewPKCEChallenge()
 	pc2, _ := NewPKCEChallenge()
@@ -30,6 +32,7 @@ func TestNewPKCEChallenge_Randomness(t *testing.T) {
 	}
 }
 
+// TestGenerateRandomString verifies the behavior covered by generate random string.
 func TestGenerateRandomString(t *testing.T) {
 	s, err := generateRandomString(32)
 	if err != nil {
@@ -48,6 +51,7 @@ func TestGenerateRandomString(t *testing.T) {
 	}
 }
 
+// TestComputeS256Challenge verifies the behavior covered by compute 256 challenge.
 func TestComputeS256Challenge(t *testing.T) {
 	challenge := computeS256Challenge("test-verifier")
 	if len(challenge) != 43 {
@@ -55,6 +59,8 @@ func TestComputeS256Challenge(t *testing.T) {
 	}
 }
 
+// TestComputeS256Challenge_Deterministic verifies the behavior covered by compute 256
+// challenge deterministic.
 func TestComputeS256Challenge_Deterministic(t *testing.T) {
 	c1 := computeS256Challenge("same-verifier")
 	c2 := computeS256Challenge("same-verifier")
@@ -63,6 +69,8 @@ func TestComputeS256Challenge_Deterministic(t *testing.T) {
 	}
 }
 
+// TestComputeS256Challenge_DifferentInput verifies the behavior covered by compute 256
+// challenge different input.
 func TestComputeS256Challenge_DifferentInput(t *testing.T) {
 	c1 := computeS256Challenge("verifier-1")
 	c2 := computeS256Challenge("verifier-2")
@@ -71,6 +79,7 @@ func TestComputeS256Challenge_DifferentInput(t *testing.T) {
 	}
 }
 
+// TestAuthorizationRequest verifies the behavior covered by authorization request.
 func TestAuthorizationRequest(t *testing.T) {
 	pc, _ := NewPKCEChallenge()
 	provider := Provider{
@@ -91,6 +100,7 @@ func TestAuthorizationRequest(t *testing.T) {
 	}
 }
 
+// TestToken_IsExpired verifies the behavior covered by token is expired.
 func TestToken_IsExpired(t *testing.T) {
 	now := time.Now()
 
@@ -113,6 +123,7 @@ func TestToken_IsExpired(t *testing.T) {
 	}
 }
 
+// TestToken_IsValid verifies the behavior covered by token is valid.
 func TestToken_IsValid(t *testing.T) {
 	token := &Token{
 		AccessToken: "test-token",
@@ -124,6 +135,7 @@ func TestToken_IsValid(t *testing.T) {
 	}
 }
 
+// TestToken_IsValid_Empty verifies the behavior covered by token is valid empty.
 func TestToken_IsValid_Empty(t *testing.T) {
 	token := &Token{}
 	if token.AccessToken != "" {
@@ -131,6 +143,7 @@ func TestToken_IsValid_Empty(t *testing.T) {
 	}
 }
 
+// TestProvider verifies the behavior covered by provider.
 func TestProvider(t *testing.T) {
 	p := Provider{
 		Name:             "anthropic",
@@ -145,6 +158,7 @@ func TestProvider(t *testing.T) {
 	}
 }
 
+// TestPKCEChallenge verifies the behavior covered by pkce challenge.
 func TestPKCEChallenge(t *testing.T) {
 	pc := &PKCEChallenge{
 		Verifier:  "test-verifier",
@@ -157,6 +171,7 @@ func TestPKCEChallenge(t *testing.T) {
 	}
 }
 
+// TestToken verifies the behavior covered by token.
 func TestToken(t *testing.T) {
 	token := &Token{
 		AccessToken: "access-token",
@@ -172,6 +187,7 @@ func TestToken(t *testing.T) {
 
 type erroringReader struct{}
 
+// erroringReader.Read reads data for read for the erroringReader receiver.
 func (e *erroringReader) Read(p []byte) (n int, err error) {
 	return 0, fmt.Errorf("rand read error")
 }

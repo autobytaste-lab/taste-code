@@ -1,10 +1,10 @@
-# Runtime Superpower Gates Implementation Plan
+# Runtime AutoByTaste Gates Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add runtime-owned bundled Superpower workflow state, initially enforcing the `brainstorming` hard gate and exposing status to TUI, Web API, and Flutter.
+**Goal:** Add runtime-owned bundled AutoByTaste workflow state, initially enforcing the `brainstorming` hard gate and exposing status to TUI, Web API, and Flutter.
 
-**Architecture:** Add a focused `internal/runtime/superpower_state.go` policy/model unit, persist its state on `session.Session`, activate it from `/superpower run brainstorming`, and wrap tool/slash/assistant-flow preflight checks around the existing runtime and command paths. The bundled Python plugin remains responsible for loading skill content, but it returns richer metadata so Go can recognize gated skills.
+**Architecture:** Add a focused `internal/runtime/AutoByTaste_state.go` policy/model unit, persist its state on `session.Session`, activate it from `/AutoByTaste run brainstorming`, and wrap tool/slash/assistant-flow preflight checks around the existing runtime and command paths. The bundled Python plugin remains responsible for loading skill content, but it returns richer metadata so Go can recognize gated skills.
 
 **Tech Stack:** Go runtime and command tests, JSONL session persistence, plugin Python tool, Web API handlers, Flutter/Dart runtime models and widget tests.
 
@@ -12,59 +12,59 @@
 
 ## File structure
 
-- Create `internal/runtime/superpower_state.go`: runtime model, milestone policy, gate activation, status rendering, block decisions, assistant-intent detection, and JSON-friendly structs.
-- Create `internal/runtime/superpower_state_test.go`: unit tests for activation, milestones, policy clearing, block decisions, and assistant preflight.
-- Modify `internal/session/session.go`: persist `Superpower *runtime-compatible state` through JSONL session metadata without creating an import cycle.
-- Modify `internal/session/session_test.go`: JSONL save/load coverage for Superpower state.
-- Modify `plugins/superpower/tools/superpower.py`: emit source/gate metadata for bundled skills and add `status` action support payload shape.
-- Modify `internal/commands/slash_commands.go`: add `/superpower status`, activate runtime state on `run brainstorming`, normalize plugin errors, block slash implementation commands when gated.
+- Create `internal/runtime/AutoByTaste_state.go`: runtime model, milestone policy, gate activation, status rendering, block decisions, assistant-intent detection, and JSON-friendly structs.
+- Create `internal/runtime/AutoByTaste_state_test.go`: unit tests for activation, milestones, policy clearing, block decisions, and assistant preflight.
+- Modify `internal/session/session.go`: persist `AutoByTaste *runtime-compatible state` through JSONL session metadata without creating an import cycle.
+- Modify `internal/session/session_test.go`: JSONL save/load coverage for AutoByTaste state.
+- Modify `plugins/AutoByTaste/tools/AutoByTaste.py`: emit source/gate metadata for bundled skills and add `status` action support payload shape.
+- Modify `internal/commands/slash_commands.go`: add `/AutoByTaste status`, activate runtime state on `run brainstorming`, normalize plugin errors, block slash implementation commands when gated.
 - Modify `internal/commands/slash_commands_test.go`: command parsing, activation, status, conflict, and blocking tests.
 - Modify `internal/runtime/tool_executor.go` and `internal/runtime/conversation.go`: runtime gate checks for tool calls and assistant text preflight.
 - Modify `internal/runtime/conversation_test.go` and `internal/runtime/tool_executor_test.go`: blocked tool and assistant response tests.
-- Modify `internal/webui/server.go` and `internal/webui/server_test.go`: include `superpower` status in session/status JSON and stream gate events.
-- Modify `internal/tui/bubble_repl.go`, `internal/tui/status_bar.go`, and matching tests: display concise Superpower badge/status.
-- Modify `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`: parse `superpower` status into a Dart model.
+- Modify `internal/webui/server.go` and `internal/webui/server_test.go`: include `AutoByTaste` status in session/status JSON and stream gate events.
+- Modify `internal/tui/bubble_repl.go`, `internal/tui/status_bar.go`, and matching tests: display concise AutoByTaste badge/status.
+- Modify `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`: parse `AutoByTaste` status into a Dart model.
 - Modify Flutter UI components that render runtime chrome/status, likely `clients/flutter/tastecode_ui/lib/main.dart` and/or `lib/src/components/conversation.dart`: show the active gate indicator and blocked messages.
 - Modify `clients/flutter/tastecode_ui/test/runtime_models_test.dart`: model parsing and state labels.
 
-## Task 1: Runtime Superpower state model and policy
+## Task 1: Runtime AutoByTaste state model and policy
 
 **Files:**
-- Create: `internal/runtime/superpower_state.go`
-- Create: `internal/runtime/superpower_state_test.go`
+- Create: `internal/runtime/AutoByTaste_state.go`
+- Create: `internal/runtime/AutoByTaste_state_test.go`
 
 - [x] **Step 1: Write failing tests for default, activation, milestones, and status**
 
-Add `internal/runtime/superpower_state_test.go`:
+Add `internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
 package runtime
 
 import "testing"
 
-func TestSuperpowerStateDefaultStatus(t *testing.T) {
-	state := SuperpowerState{}
+func TestAutoByTastetateDefaultStatus(t *testing.T) {
+	state := AutoByTastetate{}
 	if state.IsActive() {
 		t.Fatalf("zero state should not be active")
 	}
 	status := state.PublicStatus()
-	if status.Active || status.Blocked || status.Status != SuperpowerStatusInactive {
+	if status.Active || status.Blocked || status.Status != AutoByTastetatusInactive {
 		t.Fatalf("unexpected zero status: %+v", status)
 	}
 }
 
 func TestActivateBundledBrainstormingGate(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+	state := NewBundledBrainstormingAutoByTastetate()
 	if !state.IsActive() {
 		t.Fatalf("brainstorming gate should be active")
 	}
 	if state.Skill != "brainstorming" {
 		t.Fatalf("skill = %q", state.Skill)
 	}
-	if state.SourceType != SuperpowerSourceBundled {
+	if state.SourceType != AutoByTasteourceBundled {
 		t.Fatalf("source type = %q", state.SourceType)
 	}
-	if state.Gate != SuperpowerGateBrainstorming {
+	if state.Gate != AutoByTasteGateBrainstorming {
 		t.Fatalf("gate = %q", state.Gate)
 	}
 	if !state.Blocked {
@@ -75,9 +75,9 @@ func TestActivateBundledBrainstormingGate(t *testing.T) {
 	}
 }
 
-func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	for _, milestone := range []SuperpowerMilestone{
+func TestAutoByTasteMilestonesClearBrainstormingGate(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	for _, milestone := range []AutoByTasteMilestone{
 		MilestoneContextExplored,
 		MilestoneVisualCompanionDecided,
 		MilestoneClarifyingQuestionsComplete,
@@ -90,7 +90,7 @@ func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
 	} {
 		state.MarkMilestone(milestone)
 	}
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 	if state.Blocked {
@@ -101,8 +101,8 @@ func TestSuperpowerMilestonesClearBrainstormingGate(t *testing.T) {
 	}
 }
 
-func TestSuperpowerBlocksImplementationIntent(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteBlocksImplementationIntent(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckAssistantText("I’ll implement this now by editing internal/runtime/conversation.go.")
 	if !result.Blocked {
 		t.Fatalf("expected assistant text to be blocked")
@@ -119,14 +119,14 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/runtime -run 'TestSuperpower' -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/runtime -run 'TestAutoByTaste' -count=1
 ```
 
-Expected: FAIL with undefined `SuperpowerState`, `NewBundledBrainstormingSuperpowerState`, and milestone constants.
+Expected: FAIL with undefined `AutoByTastetate`, `NewBundledBrainstormingAutoByTastetate`, and milestone constants.
 
 - [x] **Step 3: Implement the runtime state model**
 
-Create `internal/runtime/superpower_state.go`:
+Create `internal/runtime/AutoByTaste_state.go`:
 
 ```go
 package runtime
@@ -137,37 +137,37 @@ import (
 	"time"
 )
 
-type SuperpowerSourceType string
+type AutoByTasteourceType string
 
-type SuperpowerGate string
+type AutoByTasteGate string
 
-type SuperpowerStatus string
+type AutoByTastetatus string
 
-type SuperpowerMilestone string
+type AutoByTasteMilestone string
 
 const (
-	SuperpowerSourceBundled SuperpowerSourceType = "bundled"
+	AutoByTasteourceBundled AutoByTasteourceType = "bundled"
 
-	SuperpowerGateBrainstorming SuperpowerGate = "brainstorming_hard_gate"
+	AutoByTasteGateBrainstorming AutoByTasteGate = "brainstorming_hard_gate"
 
-	SuperpowerStatusInactive           SuperpowerStatus = "inactive"
-	SuperpowerStatusActive             SuperpowerStatus = "active"
-	SuperpowerStatusAwaitingUserReview SuperpowerStatus = "awaiting_user_review"
-	SuperpowerStatusCleared            SuperpowerStatus = "cleared"
+	AutoByTastetatusInactive           AutoByTastetatus = "inactive"
+	AutoByTastetatusActive             AutoByTastetatus = "active"
+	AutoByTastetatusAwaitingUserReview AutoByTastetatus = "awaiting_user_review"
+	AutoByTastetatusCleared            AutoByTastetatus = "cleared"
 
-	MilestoneContextExplored             SuperpowerMilestone = "context_explored"
-	MilestoneVisualCompanionDecided      SuperpowerMilestone = "visual_companion_decided"
-	MilestoneClarifyingQuestionsComplete SuperpowerMilestone = "clarifying_questions_complete"
-	MilestoneApproachesProposed          SuperpowerMilestone = "approaches_proposed"
-	MilestoneDesignApproved              SuperpowerMilestone = "design_approved"
-	MilestoneSpecWritten                 SuperpowerMilestone = "spec_written"
-	MilestoneSpecCommitted               SuperpowerMilestone = "spec_committed"
-	MilestoneSpecSelfReviewed            SuperpowerMilestone = "spec_self_reviewed"
-	MilestoneUserReviewApproved          SuperpowerMilestone = "user_review_approved"
-	MilestoneWritingPlansReady           SuperpowerMilestone = "writing_plans_ready"
+	MilestoneContextExplored             AutoByTasteMilestone = "context_explored"
+	MilestoneVisualCompanionDecided      AutoByTasteMilestone = "visual_companion_decided"
+	MilestoneClarifyingQuestionsComplete AutoByTasteMilestone = "clarifying_questions_complete"
+	MilestoneApproachesProposed          AutoByTasteMilestone = "approaches_proposed"
+	MilestoneDesignApproved              AutoByTasteMilestone = "design_approved"
+	MilestoneSpecWritten                 AutoByTasteMilestone = "spec_written"
+	MilestoneSpecCommitted               AutoByTasteMilestone = "spec_committed"
+	MilestoneSpecSelfReviewed            AutoByTasteMilestone = "spec_self_reviewed"
+	MilestoneUserReviewApproved          AutoByTasteMilestone = "user_review_approved"
+	MilestoneWritingPlansReady           AutoByTasteMilestone = "writing_plans_ready"
 )
 
-var brainstormingMilestones = []SuperpowerMilestone{
+var brainstormingMilestones = []AutoByTasteMilestone{
 	MilestoneContextExplored,
 	MilestoneVisualCompanionDecided,
 	MilestoneClarifyingQuestionsComplete,
@@ -180,15 +180,15 @@ var brainstormingMilestones = []SuperpowerMilestone{
 	MilestoneWritingPlansReady,
 }
 
-type SuperpowerState struct {
+type AutoByTastetate struct {
 	Active        bool                         `json:"active"`
 	Skill         string                       `json:"skill,omitempty"`
-	SourceType    SuperpowerSourceType         `json:"source_type,omitempty"`
+	SourceType    AutoByTasteourceType         `json:"source_type,omitempty"`
 	SourcePath    string                       `json:"source_path,omitempty"`
-	Gate          SuperpowerGate               `json:"gate,omitempty"`
-	Status        SuperpowerStatus             `json:"status"`
+	Gate          AutoByTasteGate               `json:"gate,omitempty"`
+	Status        AutoByTastetatus             `json:"status"`
 	Blocked       bool                         `json:"blocked"`
-	Milestones    map[SuperpowerMilestone]bool `json:"milestones,omitempty"`
+	Milestones    map[AutoByTasteMilestone]bool `json:"milestones,omitempty"`
 	NextRequired  string                       `json:"next_required,omitempty"`
 	SpecPath      string                       `json:"spec_path,omitempty"`
 	SpecCommit    string                       `json:"spec_commit,omitempty"`
@@ -199,28 +199,28 @@ type SuperpowerState struct {
 	DegradedReason string                      `json:"degraded_reason,omitempty"`
 }
 
-type SuperpowerPublicStatus = SuperpowerState
+type AutoByTastePublicStatus = AutoByTastetate
 
-type SuperpowerBlockResult struct {
+type AutoByTasteBlockResult struct {
 	Blocked      bool   `json:"blocked"`
 	Reason       string `json:"reason,omitempty"`
 	Message      string `json:"message,omitempty"`
 	NextRequired string `json:"next_required,omitempty"`
 }
 
-func NewBundledBrainstormingSuperpowerState() SuperpowerState {
+func NewBundledBrainstormingAutoByTastetate() AutoByTastetate {
 	now := uint64(time.Now().UnixMilli())
-	state := SuperpowerState{
+	state := AutoByTastetate{
 		Active:        true,
 		Skill:         "brainstorming",
-		SourceType:    SuperpowerSourceBundled,
-		SourcePath:    "/Users/dev/autobytaste/taste-code/go/plugins/superpower/assets/skills/brainstorming/SKILL.md",
-		Gate:          SuperpowerGateBrainstorming,
-		Status:        SuperpowerStatusActive,
+		SourceType:    AutoByTasteourceBundled,
+		SourcePath:    "/Users/dev/autobytaste/taste-code/go/plugins/AutoByTaste/assets/skills/brainstorming/SKILL.md",
+		Gate:          AutoByTasteGateBrainstorming,
+		Status:        AutoByTastetatusActive,
 		Blocked:       true,
-		Milestones:    map[SuperpowerMilestone]bool{},
+		Milestones:    map[AutoByTasteMilestone]bool{},
 		NextRequired:  string(MilestoneContextExplored),
-		Message:       "Superpower brainstorming gate active; implementation is blocked until the spec is written, committed, self-reviewed, and approved.",
+		Message:       "AutoByTaste brainstorming gate active; implementation is blocked until the spec is written, committed, self-reviewed, and approved.",
 		ActivatedAtMS: now,
 		UpdatedAtMS:   now,
 	}
@@ -230,52 +230,52 @@ func NewBundledBrainstormingSuperpowerState() SuperpowerState {
 	return state
 }
 
-func (s SuperpowerState) IsActive() bool {
-	return s.Active && s.Status != SuperpowerStatusInactive && s.Status != SuperpowerStatusCleared
+func (s AutoByTastetate) IsActive() bool {
+	return s.Active && s.Status != AutoByTastetatusInactive && s.Status != AutoByTastetatusCleared
 }
 
-func (s SuperpowerState) PublicStatus() SuperpowerPublicStatus {
+func (s AutoByTastetate) PublicStatus() AutoByTastePublicStatus {
 	if s.Status == "" {
-		s.Status = SuperpowerStatusInactive
+		s.Status = AutoByTastetatusInactive
 	}
 	return s
 }
 
-func (s *SuperpowerState) MarkMilestone(milestone SuperpowerMilestone) {
+func (s *AutoByTastetate) MarkMilestone(milestone AutoByTasteMilestone) {
 	if s == nil || !s.Active {
 		return
 	}
 	if s.Milestones == nil {
-		s.Milestones = map[SuperpowerMilestone]bool{}
+		s.Milestones = map[AutoByTasteMilestone]bool{}
 	}
 	s.Milestones[milestone] = true
 	s.UpdatedAtMS = uint64(time.Now().UnixMilli())
 	s.recomputeBrainstormingGate()
 }
 
-func (s SuperpowerState) MilestoneComplete(milestone SuperpowerMilestone) bool {
+func (s AutoByTastetate) MilestoneComplete(milestone AutoByTasteMilestone) bool {
 	return s.Milestones != nil && s.Milestones[milestone]
 }
 
-func (s *SuperpowerState) recomputeBrainstormingGate() {
-	if s.Gate != SuperpowerGateBrainstorming {
+func (s *AutoByTastetate) recomputeBrainstormingGate() {
+	if s.Gate != AutoByTasteGateBrainstorming {
 		return
 	}
 	if s.MilestoneComplete(MilestoneUserReviewApproved) {
 		s.Milestones[MilestoneWritingPlansReady] = true
-		s.Status = SuperpowerStatusCleared
+		s.Status = AutoByTastetatusCleared
 		s.Blocked = false
 		s.NextRequired = string(MilestoneWritingPlansReady)
-		s.Message = "Superpower brainstorming gate cleared; writing-plans is allowed."
+		s.Message = "AutoByTaste brainstorming gate cleared; writing-plans is allowed."
 		return
 	}
 	if s.MilestoneComplete(MilestoneSpecCommitted) && s.MilestoneComplete(MilestoneSpecSelfReviewed) {
-		s.Status = SuperpowerStatusAwaitingUserReview
+		s.Status = AutoByTastetatusAwaitingUserReview
 		s.NextRequired = string(MilestoneUserReviewApproved)
-		s.Message = "Waiting for user review approval of the committed Superpower spec."
+		s.Message = "Waiting for user review approval of the committed AutoByTaste spec."
 		return
 	}
-	s.Status = SuperpowerStatusActive
+	s.Status = AutoByTastetatusActive
 	s.Blocked = true
 	for _, milestone := range brainstormingMilestones {
 		if !s.MilestoneComplete(milestone) {
@@ -287,19 +287,19 @@ func (s *SuperpowerState) recomputeBrainstormingGate() {
 
 var implementationIntentPattern = regexp.MustCompile(`(?i)(i['’]?ll|i will|let me|now)\s+(implement|edit|modify|create|write code|patch|scaffold|build)|```diff|git apply|cat >|apply_patch`)
 
-func (s SuperpowerState) CheckAssistantText(text string) SuperpowerBlockResult {
+func (s AutoByTastetate) CheckAssistantText(text string) AutoByTasteBlockResult {
 	if !s.IsActive() || !s.Blocked || strings.TrimSpace(text) == "" {
-		return SuperpowerBlockResult{}
+		return AutoByTasteBlockResult{}
 	}
 	if implementationIntentPattern.MatchString(text) {
-		return SuperpowerBlockResult{
+		return AutoByTasteBlockResult{
 			Blocked:      true,
-			Reason:       "superpower_gate_active",
-			Message:      "Implementation is blocked by the active brainstorming Superpower gate.",
+			Reason:       "AutoByTaste_gate_active",
+			Message:      "Implementation is blocked by the active brainstorming AutoByTaste gate.",
 			NextRequired: s.NextRequired,
 		}
 	}
-	return SuperpowerBlockResult{}
+	return AutoByTasteBlockResult{}
 }
 ```
 
@@ -309,7 +309,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime -run 'TestSuperpower' -count=1
+go test ./internal/runtime -run 'TestAutoByTaste' -count=1
 ```
 
 Expected: PASS.
@@ -318,11 +318,11 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-git add internal/runtime/superpower_state.go internal/runtime/superpower_state_test.go
-git commit -m "feat: add runtime superpower state model"
+git add internal/runtime/AutoByTaste_state.go internal/runtime/AutoByTaste_state_test.go
+git commit -m "feat: add runtime AutoByTaste state model"
 ```
 
-## Task 2: Persist Superpower state with sessions
+## Task 2: Persist AutoByTaste state with sessions
 
 **Files:**
 - Modify: `internal/session/session.go`
@@ -333,15 +333,15 @@ git commit -m "feat: add runtime superpower state model"
 Add to `internal/session/session_test.go`:
 
 ```go
-func TestSessionPersistsSuperpowerState(t *testing.T) {
+func TestSessionPersistsAutoByTastetate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")
 	sess := New()
-	sess.Superpower = &SuperpowerState{
+	sess.AutoByTaste = &AutoByTastetate{
 		Active:       true,
 		Skill:        "brainstorming",
 		SourceType:   "bundled",
-		SourcePath:   "plugins/superpower/assets/skills/brainstorming/SKILL.md",
+		SourcePath:   "plugins/AutoByTaste/assets/skills/brainstorming/SKILL.md",
 		Gate:         "brainstorming_hard_gate",
 		Status:       "active",
 		Blocked:      true,
@@ -357,11 +357,11 @@ func TestSessionPersistsSuperpowerState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if loaded.Superpower == nil || !loaded.Superpower.Active {
-		t.Fatalf("superpower state not loaded: %+v", loaded.Superpower)
+	if loaded.AutoByTaste == nil || !loaded.AutoByTaste.Active {
+		t.Fatalf("AutoByTaste state not loaded: %+v", loaded.AutoByTaste)
 	}
-	if loaded.Superpower.Skill != "brainstorming" || !loaded.Superpower.Blocked {
-		t.Fatalf("unexpected state: %+v", loaded.Superpower)
+	if loaded.AutoByTaste.Skill != "brainstorming" || !loaded.AutoByTaste.Blocked {
+		t.Fatalf("unexpected state: %+v", loaded.AutoByTaste)
 	}
 }
 ```
@@ -372,17 +372,17 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/session -run TestSessionPersistsSuperpowerState -count=1
+go test ./internal/session -run TestSessionPersistsAutoByTastetate -count=1
 ```
 
-Expected: FAIL because `Session.Superpower` and `session.SuperpowerState` do not exist.
+Expected: FAIL because `Session.AutoByTaste` and `session.AutoByTastetate` do not exist.
 
 - [x] **Step 3: Add session-local JSON type and field**
 
 In `internal/session/session.go`, add a session-local type near other session metadata types:
 
 ```go
-type SuperpowerState struct {
+type AutoByTastetate struct {
 	Active         bool            `json:"active"`
 	Skill          string          `json:"skill,omitempty"`
 	SourceType     string          `json:"source_type,omitempty"`
@@ -405,18 +405,18 @@ type SuperpowerState struct {
 Add this field to `Session`:
 
 ```go
-Superpower *SuperpowerState `json:"superpower,omitempty"`
+AutoByTaste *AutoByTastetate `json:"AutoByTaste,omitempty"`
 ```
 
-- [x] **Step 4: Include Superpower in meta render/parse**
+- [x] **Step 4: Include AutoByTaste in meta render/parse**
 
 Update the session meta struct used by `renderJSONL`, `parseJSONL`, and `parseLegacyJSON` to include:
 
 ```go
-Superpower *SuperpowerState `json:"superpower,omitempty"`
+AutoByTaste *AutoByTastetate `json:"AutoByTaste,omitempty"`
 ```
 
-When rendering metadata, set `Superpower: s.Superpower`. When parsing metadata, assign `sess.Superpower = meta.Superpower`.
+When rendering metadata, set `AutoByTaste: s.AutoByTaste`. When parsing metadata, assign `sess.AutoByTaste = meta.AutoByTaste`.
 
 - [x] **Step 5: Run session tests**
 
@@ -424,7 +424,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/session -run 'TestSessionPersistsSuperpowerState|TestSession' -count=1
+go test ./internal/session -run 'TestSessionPersistsAutoByTastetate|TestSession' -count=1
 ```
 
 Expected: PASS.
@@ -434,26 +434,26 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
 git add internal/session/session.go internal/session/session_test.go
-git commit -m "feat: persist superpower session state"
+git commit -m "feat: persist AutoByTaste session state"
 ```
 
-## Task 3: Bridge runtime Superpower state to session state
+## Task 3: Bridge runtime AutoByTaste state to session state
 
 **Files:**
-- Modify: `internal/runtime/superpower_state.go`
-- Modify: `internal/runtime/superpower_state_test.go`
+- Modify: `internal/runtime/AutoByTaste_state.go`
+- Modify: `internal/runtime/AutoByTaste_state_test.go`
 - Modify: `internal/runtime/conversation.go`
 
 - [x] **Step 1: Write failing conversion tests**
 
-Add to `internal/runtime/superpower_state_test.go`:
+Add to `internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
-func TestSuperpowerStateSessionRoundTrip(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTastetateSessionRoundTrip(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneContextExplored)
 	persisted := state.ToSessionState()
-	loaded := SuperpowerStateFromSession(persisted)
+	loaded := AutoByTastetateFromSession(persisted)
 	if loaded.Skill != state.Skill || loaded.Gate != state.Gate {
 		t.Fatalf("round trip mismatch: %+v vs %+v", loaded, state)
 	}
@@ -469,24 +469,24 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime -run TestSuperpowerStateSessionRoundTrip -count=1
+go test ./internal/runtime -run TestAutoByTastetateSessionRoundTrip -count=1
 ```
 
 Expected: FAIL because conversion functions do not exist.
 
 - [x] **Step 3: Implement conversion helpers**
 
-In `internal/runtime/superpower_state.go`, import the session package with alias and add:
+In `internal/runtime/AutoByTaste_state.go`, import the session package with alias and add:
 
 ```go
 import sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 
-func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
+func (s AutoByTastetate) ToSessionState() *sessionpkg.AutoByTastetate {
 	milestones := map[string]bool{}
 	for key, value := range s.Milestones {
 		milestones[string(key)] = value
 	}
-	return &sessionpkg.SuperpowerState{
+	return &sessionpkg.AutoByTastetate{
 		Active:         s.Active,
 		Skill:          s.Skill,
 		SourceType:     string(s.SourceType),
@@ -506,21 +506,21 @@ func (s SuperpowerState) ToSessionState() *sessionpkg.SuperpowerState {
 	}
 }
 
-func SuperpowerStateFromSession(in *sessionpkg.SuperpowerState) SuperpowerState {
+func AutoByTastetateFromSession(in *sessionpkg.AutoByTastetate) AutoByTastetate {
 	if in == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
-	milestones := map[SuperpowerMilestone]bool{}
+	milestones := map[AutoByTasteMilestone]bool{}
 	for key, value := range in.Milestones {
-		milestones[SuperpowerMilestone(key)] = value
+		milestones[AutoByTasteMilestone(key)] = value
 	}
-	return SuperpowerState{
+	return AutoByTastetate{
 		Active:         in.Active,
 		Skill:          in.Skill,
-		SourceType:     SuperpowerSourceType(in.SourceType),
+		SourceType:     AutoByTasteourceType(in.SourceType),
 		SourcePath:     in.SourcePath,
-		Gate:           SuperpowerGate(in.Gate),
-		Status:         SuperpowerStatus(in.Status),
+		Gate:           AutoByTasteGate(in.Gate),
+		Status:         AutoByTastetatus(in.Status),
 		Blocked:        in.Blocked,
 		Milestones:     milestones,
 		NextRequired:   in.NextRequired,
@@ -540,33 +540,33 @@ func SuperpowerStateFromSession(in *sessionpkg.SuperpowerState) SuperpowerState 
 In `internal/runtime/conversation.go`, add methods near other runtime getters/setters:
 
 ```go
-func (r *ConversationRuntime) SuperpowerState() SuperpowerState {
+func (r *ConversationRuntime) AutoByTastetate() AutoByTastetate {
 	if r == nil || r.session == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return SuperpowerStateFromSession(r.session.Superpower)
+	return AutoByTastetateFromSession(r.session.AutoByTaste)
 }
 
-func (r *ConversationRuntime) SetSuperpowerState(state SuperpowerState) {
+func (r *ConversationRuntime) SetAutoByTastetate(state AutoByTastetate) {
 	if r == nil || r.session == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.session.Superpower = state.ToSessionState()
+	r.session.AutoByTaste = state.ToSessionState()
 }
 
-func (r *ConversationRuntime) MarkSuperpowerMilestone(milestone SuperpowerMilestone) SuperpowerState {
+func (r *ConversationRuntime) MarkAutoByTasteMilestone(milestone AutoByTasteMilestone) AutoByTastetate {
 	if r == nil || r.session == nil {
-		return SuperpowerState{Status: SuperpowerStatusInactive}
+		return AutoByTastetate{Status: AutoByTastetatusInactive}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state := SuperpowerStateFromSession(r.session.Superpower)
+	state := AutoByTastetateFromSession(r.session.AutoByTaste)
 	state.MarkMilestone(milestone)
-	r.session.Superpower = state.ToSessionState()
+	r.session.AutoByTaste = state.ToSessionState()
 	return state
 }
 ```
@@ -577,7 +577,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime ./internal/session -run 'TestSuperpower|TestSessionPersistsSuperpowerState' -count=1
+go test ./internal/runtime ./internal/session -run 'TestAutoByTaste|TestSessionPersistsAutoByTastetate' -count=1
 ```
 
 Expected: PASS.
@@ -586,14 +586,14 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-git add internal/runtime/superpower_state.go internal/runtime/superpower_state_test.go internal/runtime/conversation.go
-git commit -m "feat: bridge superpower state into runtime sessions"
+git add internal/runtime/AutoByTaste_state.go internal/runtime/AutoByTaste_state_test.go internal/runtime/conversation.go
+git commit -m "feat: bridge AutoByTaste state into runtime sessions"
 ```
 
-## Task 4: Plugin metadata and `/superpower` command status/activation
+## Task 4: Plugin metadata and `/AutoByTaste` command status/activation
 
 **Files:**
-- Modify: `plugins/superpower/tools/superpower.py`
+- Modify: `plugins/AutoByTaste/tools/AutoByTaste.py`
 - Modify: `internal/commands/slash_commands.go`
 - Modify: `internal/commands/slash_commands_test.go`
 
@@ -602,8 +602,8 @@ git commit -m "feat: bridge superpower state into runtime sessions"
 Add tests to `internal/commands/slash_commands_test.go` using existing command registry test helpers. The tests should assert:
 
 ```go
-func TestSuperpowerPayloadStatus(t *testing.T) {
-	payload, err := superpowerPayloadFromText("status")
+func TestAutoByTastePayloadStatus(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText("status")
 	if err != nil {
 		t.Fatalf("payload: %v", err)
 	}
@@ -612,7 +612,7 @@ func TestSuperpowerPayloadStatus(t *testing.T) {
 	}
 }
 
-func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
+func TestAutoByTasteRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 	sess := session.New()
 	rt := runtime.NewConversationRuntime(sess, nil, runtime.NewToolExecutor(t.TempDir()))
 	ctx := &CommandContext{
@@ -620,11 +620,11 @@ func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
 	}
 	reg := NewCommandRegistry(ctx)
-	_, err := reg.handleSuperpower("run brainstorming", ctx)
+	_, err := reg.handleAutoByTaste("run brainstorming", ctx)
 	if err != nil {
 		t.Fatalf("handle: %v", err)
 	}
-	state := rt.SuperpowerState()
+	state := rt.AutoByTastetate()
 	if state.Skill != "brainstorming" || !state.Blocked {
 		t.Fatalf("state not active: %+v", state)
 	}
@@ -639,14 +639,14 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/commands -run 'TestSuperpowerPayloadStatus|TestSuperpowerRunBrainstormingActivatesRuntimeGate' -count=1
+go test ./internal/commands -run 'TestAutoByTastePayloadStatus|TestAutoByTasteRunBrainstormingActivatesRuntimeGate' -count=1
 ```
 
 Expected: FAIL because `status` is not parsed and activation is not wired.
 
 - [x] **Step 3: Add plugin metadata**
 
-In `plugins/superpower/tools/superpower.py`, add helpers:
+In `plugins/AutoByTaste/tools/AutoByTaste.py`, add helpers:
 
 ```python
 GATED_SKILLS = {
@@ -674,7 +674,7 @@ elif action == "status":
 
 - [x] **Step 4: Parse `status` and activate runtime state in slash command**
 
-In `superpowerPayloadFromText`, add:
+In `AutoByTastePayloadFromText`, add:
 
 ```go
 case "status":
@@ -683,14 +683,14 @@ case "status":
 	return marshalPluginPayload(payload)
 ```
 
-In `handleSuperpower`, after successful plugin execution, detect `run brainstorming` from parsed fields or payload and activate runtime state:
+In `handleAutoByTaste`, after successful plugin execution, detect `run brainstorming` from parsed fields or payload and activate runtime state:
 
 ```go
-if superpowerRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime != nil {
+if AutoByTasteRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime != nil {
 	rt := ctx.ActiveRuntime()
 	if rt != nil {
-		state := runtime.NewBundledBrainstormingSuperpowerState()
-		rt.SetSuperpowerState(state)
+		state := runtime.NewBundledBrainstormingAutoByTastetate()
+		rt.SetAutoByTastetate(state)
 	}
 }
 ```
@@ -698,7 +698,7 @@ if superpowerRunActivatesBrainstorming(args) && ctx != nil && ctx.ActiveRuntime 
 Add helper:
 
 ```go
-func superpowerRunActivatesBrainstorming(args string) bool {
+func AutoByTasteRunActivatesBrainstorming(args string) bool {
 	fields, err := shellFields(strings.TrimSpace(args))
 	if err != nil || len(fields) < 2 {
 		return false
@@ -714,9 +714,9 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/commands -run 'TestSuperpower' -count=1
-python3 plugins/superpower/tools/superpower.py <<<'{"action":"list","max_results":3}'
-python3 plugins/superpower/tools/superpower.py <<<'{"action":"status"}'
+go test ./internal/commands -run 'TestAutoByTaste' -count=1
+python3 plugins/AutoByTaste/tools/AutoByTaste.py <<<'{"action":"list","max_results":3}'
+python3 plugins/AutoByTaste/tools/AutoByTaste.py <<<'{"action":"status"}'
 ```
 
 Expected: Go tests PASS. Python JSON includes `source_type`, `runtime_gated`, and `gated_skills`.
@@ -725,8 +725,8 @@ Expected: Go tests PASS. Python JSON includes `source_type`, `runtime_gated`, an
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-git add plugins/superpower/tools/superpower.py internal/commands/slash_commands.go internal/commands/slash_commands_test.go
-git commit -m "feat: activate bundled superpower gates from slash command"
+git add plugins/AutoByTaste/tools/AutoByTaste.py internal/commands/slash_commands.go internal/commands/slash_commands_test.go
+git commit -m "feat: activate bundled AutoByTaste gates from slash command"
 ```
 
 ## Task 5: Gate blocking for tools, slash commands, and assistant text
@@ -744,17 +744,17 @@ git commit -m "feat: activate bundled superpower gates from slash command"
 Add to `internal/runtime/tool_executor_test.go`:
 
 ```go
-func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteGateBlocksImplementationTool(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`)
 	if !result.Blocked {
 		t.Fatalf("write_file should be blocked")
 	}
 }
 
-func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	result := state.CheckToolAllowed("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
+func TestAutoByTasteGateAllowsSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	result := state.CheckToolAllowed("write_file", `{"path":"docs/AutoByTaste/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
 	if result.Blocked {
 		t.Fatalf("spec write should be allowed: %+v", result)
 	}
@@ -764,8 +764,8 @@ func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
 Add to `internal/runtime/conversation_test.go`:
 
 ```go
-func TestSuperpowerAssistantPreflightBlocksImplementation(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteAssistantPreflightBlocksImplementation(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	blocked := state.CheckAssistantText("I will implement this by editing the runtime now.")
 	if !blocked.Blocked {
 		t.Fatalf("assistant implementation text should be blocked")
@@ -779,33 +779,33 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime -run 'TestSuperpowerGate|TestSuperpowerAssistant' -count=1
+go test ./internal/runtime -run 'TestAutoByTasteGate|TestAutoByTasteAssistant' -count=1
 ```
 
 Expected: FAIL because `CheckToolAllowed` does not exist.
 
-- [x] **Step 3: Add tool policy to `superpower_state.go`**
+- [x] **Step 3: Add tool policy to `AutoByTaste_state.go`**
 
 Add:
 
 ```go
-func (s SuperpowerState) CheckToolAllowed(toolName, input string) SuperpowerBlockResult {
+func (s AutoByTastetate) CheckToolAllowed(toolName, input string) AutoByTasteBlockResult {
 	if !s.IsActive() || !s.Blocked {
-		return SuperpowerBlockResult{}
+		return AutoByTasteBlockResult{}
 	}
 	name := strings.ToLower(strings.TrimSpace(toolName))
 	if isAllowedBrainstormingTool(name, input) {
-		return SuperpowerBlockResult{}
+		return AutoByTasteBlockResult{}
 	}
 	if isImplementationTool(name) {
-		return SuperpowerBlockResult{
+		return AutoByTasteBlockResult{
 			Blocked:      true,
-			Reason:       "superpower_gate_active",
-			Message:      "Tool execution is blocked by the active brainstorming Superpower gate.",
+			Reason:       "AutoByTaste_gate_active",
+			Message:      "Tool execution is blocked by the active brainstorming AutoByTaste gate.",
 			NextRequired: s.NextRequired,
 		}
 	}
-	return SuperpowerBlockResult{}
+	return AutoByTasteBlockResult{}
 }
 
 func isImplementationTool(name string) bool {
@@ -822,11 +822,11 @@ func isAllowedBrainstormingTool(name, input string) bool {
 		return true
 	}
 	if name == "write_file" || name == "edit_file" {
-		return strings.Contains(input, "docs/superpowers/specs/") && strings.Contains(input, "-design.md")
+		return strings.Contains(input, "docs/AutoByTaste/specs/") && strings.Contains(input, "-design.md")
 	}
 	if name == "bash" {
 		lower := strings.ToLower(input)
-		return strings.Contains(lower, "git commit") && strings.Contains(lower, "docs/superpowers/specs/")
+		return strings.Contains(lower, "git commit") && strings.Contains(lower, "docs/AutoByTaste/specs/")
 	}
 	return false
 }
@@ -834,15 +834,15 @@ func isAllowedBrainstormingTool(name, input string) bool {
 
 - [x] **Step 4: Wire checks into runtime tool execution path**
 
-Add a gate-aware wrapper in `ConversationRuntime` before model tool calls are executed. If direct wrapping is easiest, introduce a small `superpowerGateToolExecutor` in `conversation.go` when constructing or using `r.toolExecutor`:
+Add a gate-aware wrapper in `ConversationRuntime` before model tool calls are executed. If direct wrapping is easiest, introduce a small `AutoByTasteGateToolExecutor` in `conversation.go` when constructing or using `r.toolExecutor`:
 
 ```go
-type superpowerGateToolExecutor struct {
+type AutoByTasteGateToolExecutor struct {
 	base  ToolExecutor
-	state func() SuperpowerState
+	state func() AutoByTastetate
 }
 
-func (e superpowerGateToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
+func (e AutoByTasteGateToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	if result := e.state().CheckToolAllowed(toolName, input); result.Blocked {
 		data, _ := json.Marshal(result)
 		return string(data), fmt.Errorf(result.Message)
@@ -858,16 +858,16 @@ Use this wrapper only for conversation runtime tool execution so standalone `New
 In `internal/commands/slash_commands.go`, add early command blocking in `Execute` or equivalent command dispatch:
 
 ```go
-func commandBlockedBySuperpowerGate(commandName string, ctx *CommandContext) (string, bool) {
+func commandBlockedByAutoByTasteGate(commandName string, ctx *CommandContext) (string, bool) {
 	if ctx == nil || ctx.ActiveRuntime == nil {
 		return "", false
 	}
-	state := ctx.ActiveRuntime().SuperpowerState()
+	state := ctx.ActiveRuntime().AutoByTastetate()
 	result := state.CheckToolAllowed(commandNameToGateTool(commandName), "")
 	if !result.Blocked {
 		return "", false
 	}
-	return fmt.Sprintf("Superpower gate blocked /%s: %s Next required: %s", commandName, result.Message, result.NextRequired), true
+	return fmt.Sprintf("AutoByTaste gate blocked /%s: %s Next required: %s", commandName, result.Message, result.NextRequired), true
 }
 
 func commandNameToGateTool(name string) string {
@@ -894,52 +894,52 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime ./internal/commands -run 'TestSuperpower|TestCommand' -count=1
+go test ./internal/runtime ./internal/commands -run 'TestAutoByTaste|TestCommand' -count=1
 ```
 
-Expected: PASS for Superpower-related tests.
+Expected: PASS for AutoByTaste-related tests.
 
 - [x] **Step 7: Commit gate blocking**
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-git add internal/runtime/superpower_state.go internal/runtime/tool_executor.go internal/runtime/conversation.go internal/runtime/tool_executor_test.go internal/runtime/conversation_test.go internal/commands/slash_commands.go internal/commands/slash_commands_test.go
-git commit -m "feat: block implementation during superpower gates"
+git add internal/runtime/AutoByTaste_state.go internal/runtime/tool_executor.go internal/runtime/conversation.go internal/runtime/tool_executor_test.go internal/runtime/conversation_test.go internal/commands/slash_commands.go internal/commands/slash_commands_test.go
+git commit -m "feat: block implementation during AutoByTaste gates"
 ```
 
 ## Task 6: Milestone inference for spec writes, commits, and user approval
 
 **Files:**
-- Modify: `internal/runtime/superpower_state.go`
-- Modify: `internal/runtime/superpower_state_test.go`
+- Modify: `internal/runtime/AutoByTaste_state.go`
+- Modify: `internal/runtime/AutoByTaste_state_test.go`
 - Modify: `internal/runtime/conversation.go`
 - Modify: `internal/runtime/tool_executor.go`
 
 - [x] **Step 1: Write failing inference tests**
 
-Add to `internal/runtime/superpower_state_test.go`:
+Add to `internal/runtime/AutoByTaste_state_test.go`:
 
 ```go
-func TestSuperpowerInfersSpecWrite(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	state.InferFromToolResult("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md"}`, "")
+func TestAutoByTasteInfersSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	state.InferFromToolResult("write_file", `{"path":"docs/AutoByTaste/specs/2026-05-08-demo-design.md"}`, "")
 	if !state.MilestoneComplete(MilestoneSpecWritten) {
 		t.Fatalf("spec write not inferred")
 	}
-	if state.SpecPath != "docs/superpowers/specs/2026-05-08-demo-design.md" {
+	if state.SpecPath != "docs/AutoByTaste/specs/2026-05-08-demo-design.md" {
 		t.Fatalf("spec path = %q", state.SpecPath)
 	}
 }
 
-func TestSuperpowerInfersUserApprovalAfterSpecCommit(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+func TestAutoByTasteInfersUserApprovalAfterSpecCommit(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	state.MarkMilestone(MilestoneSpecWritten)
 	state.MarkMilestone(MilestoneSpecCommitted)
 	state.MarkMilestone(MilestoneSpecSelfReviewed)
 	if !state.InferFromUserText("approved, proceed") {
 		t.Fatalf("approval should be inferred")
 	}
-	if state.Status != SuperpowerStatusCleared {
+	if state.Status != AutoByTastetatusCleared {
 		t.Fatalf("status = %q", state.Status)
 	}
 }
@@ -951,22 +951,22 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/runtime -run 'TestSuperpowerInfers' -count=1
+go test ./internal/runtime -run 'TestAutoByTasteInfers' -count=1
 ```
 
 Expected: FAIL because inference methods do not exist.
 
 - [x] **Step 3: Implement inference methods**
 
-Add to `internal/runtime/superpower_state.go`:
+Add to `internal/runtime/AutoByTaste_state.go`:
 
 ```go
-func (s *SuperpowerState) InferFromToolResult(toolName, input, output string) bool {
-	if s == nil || s.Gate != SuperpowerGateBrainstorming {
+func (s *AutoByTastetate) InferFromToolResult(toolName, input, output string) bool {
+	if s == nil || s.Gate != AutoByTasteGateBrainstorming {
 		return false
 	}
 	combined := input + "\n" + output
-	path := extractSuperpowerSpecPath(combined)
+	path := extractAutoByTastepecPath(combined)
 	if path == "" {
 		return false
 	}
@@ -978,8 +978,8 @@ func (s *SuperpowerState) InferFromToolResult(toolName, input, output string) bo
 	return true
 }
 
-func (s *SuperpowerState) InferFromUserText(text string) bool {
-	if s == nil || s.Gate != SuperpowerGateBrainstorming {
+func (s *AutoByTastetate) InferFromUserText(text string) bool {
+	if s == nil || s.Gate != AutoByTasteGateBrainstorming {
 		return false
 	}
 	if !s.MilestoneComplete(MilestoneSpecWritten) || !s.MilestoneComplete(MilestoneSpecCommitted) || !s.MilestoneComplete(MilestoneSpecSelfReviewed) {
@@ -995,15 +995,15 @@ func (s *SuperpowerState) InferFromUserText(text string) bool {
 	return false
 }
 
-func extractSuperpowerSpecPath(text string) string {
-	re := regexp.MustCompile(`docs/superpowers/specs/[0-9]{4}-[0-9]{2}-[0-9]{2}-[^\s"']+-design\.md`)
+func extractAutoByTastepecPath(text string) string {
+	re := regexp.MustCompile(`docs/AutoByTaste/specs/[0-9]{4}-[0-9]{2}-[0-9]{2}-[^\s"']+-design\.md`)
 	return re.FindString(text)
 }
 ```
 
 - [x] **Step 4: Wire inference after tool calls and user input**
 
-In the runtime tool execution wrapper, after successful allowed execution, call `InferFromToolResult` on a copy of the state and persist it with `SetSuperpowerState`.
+In the runtime tool execution wrapper, after successful allowed execution, call `InferFromToolResult` on a copy of the state and persist it with `SetAutoByTastetate`.
 
 In `RunTurn` or the earliest user-turn entry point, call `InferFromUserText(input)` and persist state before model request. Keep this conservative: inference should only clear gates after spec write, commit, and self-review milestones exist.
 
@@ -1013,7 +1013,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/runtime -run 'TestSuperpower' -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/runtime -run 'TestAutoByTaste' -count=1
 ```
 
 Expected: PASS.
@@ -1022,8 +1022,8 @@ Expected: PASS.
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-git add internal/runtime/superpower_state.go internal/runtime/superpower_state_test.go /Users/dev/autobytaste/taste-code/go/internal/runtime/conversation.go /Users/dev/autobytaste/taste-code/go/internal/runtime/tool_executor.go
-git commit -m "feat: infer superpower gate milestones"
+git add internal/runtime/AutoByTaste_state.go internal/runtime/AutoByTaste_state_test.go /Users/dev/autobytaste/taste-code/go/internal/runtime/conversation.go /Users/dev/autobytaste/taste-code/go/internal/runtime/tool_executor.go
+git commit -m "feat: infer AutoByTaste gate milestones"
 ```
 
 ## Task 7: Web API status and streaming events
@@ -1038,7 +1038,7 @@ git commit -m "feat: infer superpower gate milestones"
 Add to `internal/webui/server_test.go`:
 
 ```go
-func TestSessionIncludesSuperpowerStatus(t *testing.T) {
+func TestSessionIncludesAutoByTastetatus(t *testing.T) {
 	cfg := Config{
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			return tui.BubbleREPLSubmitResult{}, nil
@@ -1054,8 +1054,8 @@ func TestSessionIncludesSuperpowerStatus(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rr.Code, rr.Body.String())
 	}
-	if !strings.Contains(rr.Body.String(), `"superpower"`) {
-		t.Fatalf("response missing superpower: %s", rr.Body.String())
+	if !strings.Contains(rr.Body.String(), `"AutoByTaste"`) {
+		t.Fatalf("response missing AutoByTaste: %s", rr.Body.String())
 	}
 }
 ```
@@ -1068,32 +1068,32 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/webui -run TestSessionIncludesSuperpowerStatus -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/webui -run TestSessionIncludesAutoByTastetatus -count=1
 ```
 
-Expected: FAIL because `/api/session` lacks `superpower`.
+Expected: FAIL because `/api/session` lacks `AutoByTaste`.
 
-- [x] **Step 3: Add Superpower status provider to Web config**
+- [x] **Step 3: Add AutoByTaste status provider to Web config**
 
 In `internal/webui/server.go`, add to `Config`:
 
 ```go
-SuperpowerStatus func() runtimepkg.SuperpowerPublicStatus
+AutoByTastetatus func() runtimepkg.AutoByTastePublicStatus
 ```
 
 In the session/status response struct, add:
 
 ```go
-Superpower runtimepkg.SuperpowerPublicStatus `json:"superpower"`
+AutoByTaste runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste"`
 ```
 
 Populate with:
 
 ```go
-if s.cfg.SuperpowerStatus != nil {
-	response.Superpower = s.cfg.SuperpowerStatus()
+if s.cfg.AutoByTastetatus != nil {
+	response.AutoByTaste = s.cfg.AutoByTastetatus()
 } else {
-	response.Superpower = runtimepkg.SuperpowerState{}.PublicStatus()
+	response.AutoByTaste = runtimepkg.AutoByTastetate{}.PublicStatus()
 }
 ```
 
@@ -1102,11 +1102,11 @@ if s.cfg.SuperpowerStatus != nil {
 In `cmd/tastecode/main.go`, where `webui.Config` is constructed, set:
 
 ```go
-SuperpowerStatus: func() runtimepkg.SuperpowerPublicStatus {
+AutoByTastetatus: func() runtimepkg.AutoByTastePublicStatus {
 	if activeRuntime == nil {
-		return runtimepkg.SuperpowerState{}.PublicStatus()
+		return runtimepkg.AutoByTastetate{}.PublicStatus()
 	}
-	return activeRuntime.SuperpowerState().PublicStatus()
+	return activeRuntime.AutoByTastetate().PublicStatus()
 },
 ```
 
@@ -1114,7 +1114,7 @@ Use the actual active runtime variable names in that function.
 
 - [x] **Step 5: Add stream event kind**
 
-If stream events use typed constants, add `superpower_state_changed` and include the public status payload when gates activate, milestones change, block, or clear. If the stream already supports generic status events, use that existing event envelope with `kind: "superpower_state_changed"`.
+If stream events use typed constants, add `AutoByTaste_state_changed` and include the public status payload when gates activate, milestones change, block, or clear. If the stream already supports generic status events, use that existing event envelope with `kind: "AutoByTaste_state_changed"`.
 
 - [x] **Step 6: Run Web tests**
 
@@ -1122,7 +1122,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/webui /Users/dev/autobytaste/taste-code/go/cmd/tastecode -run 'TestSessionIncludesSuperpowerStatus|TestWeb' -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/webui /Users/dev/autobytaste/taste-code/go/cmd/tastecode -run 'TestSessionIncludesAutoByTastetatus|TestWeb' -count=1
 ```
 
 Expected: PASS for targeted tests.
@@ -1132,7 +1132,7 @@ Expected: PASS for targeted tests.
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
 git add /Users/dev/autobytaste/taste-code/go/internal/webui/server.go /Users/dev/autobytaste/taste-code/go/internal/webui/server_test.go /Users/dev/autobytaste/taste-code/go/cmd/tastecode/main.go /Users/dev/autobytaste/taste-code/go/internal/types/stream_event.go
-git commit -m "feat: expose superpower status in web api"
+git commit -m "feat: expose AutoByTaste status in web api"
 ```
 
 ## Task 8: TUI status and `/status` rendering
@@ -1144,18 +1144,18 @@ git commit -m "feat: expose superpower status in web api"
 - Modify: `internal/tui/status_bar_test.go`
 - Modify: `internal/tui/bubble_repl.go`
 
-- [x] **Step 1: Write failing `/status` and `/superpower status` tests**
+- [x] **Step 1: Write failing `/status` and `/AutoByTaste status` tests**
 
 Add to `internal/commands/slash_commands_test.go`:
 
 ```go
-func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
+func TestAutoByTastetatusRendersActiveGate(t *testing.T) {
 	sess := session.New()
 	rt := runtime.NewConversationRuntime(sess, nil, runtime.NewToolExecutor(t.TempDir()))
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
-	out, err := reg.handleSuperpower("status", ctx)
+	out, err := reg.handleAutoByTaste("status", ctx)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -1171,39 +1171,39 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/commands -run TestSuperpowerStatusRendersActiveGate -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/commands -run TestAutoByTastetatusRendersActiveGate -count=1
 ```
 
 Expected: FAIL because status rendering is not implemented.
 
-- [x] **Step 3: Implement `/superpower status` rendering**
+- [x] **Step 3: Implement `/AutoByTaste status` rendering**
 
-In `handleSuperpower`, special-case `status` before plugin invocation:
+In `handleAutoByTaste`, special-case `status` before plugin invocation:
 
 ```go
 if strings.EqualFold(strings.TrimSpace(args), "status") {
 	if ctx == nil || ctx.ActiveRuntime == nil || ctx.ActiveRuntime() == nil {
-		return "Superpower: inactive", nil
+		return "AutoByTaste: inactive", nil
 	}
-	return renderSuperpowerStatus(ctx.ActiveRuntime().SuperpowerState().PublicStatus()), nil
+	return renderAutoByTastetatus(ctx.ActiveRuntime().AutoByTastetate().PublicStatus()), nil
 }
 ```
 
 Add:
 
 ```go
-func renderSuperpowerStatus(status runtime.SuperpowerPublicStatus) string {
-	if !status.Active || status.Status == runtime.SuperpowerStatusInactive {
-		return "Superpower: inactive"
+func renderAutoByTastetatus(status runtime.AutoByTastePublicStatus) string {
+	if !status.Active || status.Status == runtime.AutoByTastetatusInactive {
+		return "AutoByTaste: inactive"
 	}
 	state := "gate active"
-	if status.Status == runtime.SuperpowerStatusAwaitingUserReview {
+	if status.Status == runtime.AutoByTastetatusAwaitingUserReview {
 		state = "awaiting user review"
 	}
-	if status.Status == runtime.SuperpowerStatusCleared {
+	if status.Status == runtime.AutoByTastetatusCleared {
 		state = "cleared"
 	}
-	return fmt.Sprintf("Superpower: %s · %s\n  Gate: %s\n  Blocked: %t\n  Next required: %s\n  Spec: %s", status.Skill, state, status.Gate, status.Blocked, status.NextRequired, status.SpecPath)
+	return fmt.Sprintf("AutoByTaste: %s · %s\n  Gate: %s\n  Blocked: %t\n  Next required: %s\n  Spec: %s", status.Skill, state, status.Gate, status.Blocked, status.NextRequired, status.SpecPath)
 }
 ```
 
@@ -1212,14 +1212,14 @@ func renderSuperpowerStatus(status runtime.SuperpowerPublicStatus) string {
 In `internal/tui/status_bar.go`, add a field to the status model if one exists:
 
 ```go
-Superpower string
+AutoByTaste string
 ```
 
 When rendering, append a compact segment if non-empty:
 
 ```go
-if strings.TrimSpace(model.Superpower) != "" {
-	segments = append(segments, "Superpower: "+model.Superpower)
+if strings.TrimSpace(model.AutoByTaste) != "" {
+	segments = append(segments, "AutoByTaste: "+model.AutoByTaste)
 }
 ```
 
@@ -1231,7 +1231,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/commands /Users/dev/autobytaste/taste-code/go/internal/tui -run 'TestSuperpower|TestStatus' -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/commands /Users/dev/autobytaste/taste-code/go/internal/tui -run 'TestAutoByTaste|TestStatus' -count=1
 ```
 
 Expected: PASS.
@@ -1241,7 +1241,7 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
 git add /Users/dev/autobytaste/taste-code/go/internal/commands/slash_commands.go /Users/dev/autobytaste/taste-code/go/internal/commands/slash_commands_test.go /Users/dev/autobytaste/taste-code/go/internal/tui/status_bar.go /Users/dev/autobytaste/taste-code/go/internal/tui/status_bar_test.go /Users/dev/autobytaste/taste-code/go/internal/tui/bubble_repl.go
-git commit -m "feat: show superpower gate status in tui"
+git commit -m "feat: show AutoByTaste gate status in tui"
 ```
 
 ## Task 9: Flutter runtime model and UI indicator
@@ -1257,8 +1257,8 @@ git commit -m "feat: show superpower gate status in tui"
 Add to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
 ```dart
-test('RuntimeSuperpowerStatus parses active gate status', () {
-  final status = RuntimeSuperpowerStatus.fromJson({
+test('RuntimeAutoByTastetatus parses active gate status', () {
+  final status = RuntimeAutoByTastetatus.fromJson({
     'active': true,
     'skill': 'brainstorming',
     'gate': 'brainstorming_hard_gate',
@@ -1274,10 +1274,10 @@ test('RuntimeSuperpowerStatus parses active gate status', () {
   expect(status.label, 'brainstorming · gate active');
 });
 
-test('RuntimeSuperpowerStatus handles missing object as inactive', () {
-  final status = RuntimeSuperpowerStatus.fromJson(null);
+test('RuntimeAutoByTastetatus handles missing object as inactive', () {
+  final status = RuntimeAutoByTastetatus.fromJson(null);
   expect(status.active, isFalse);
-  expect(status.label, 'Superpower inactive');
+  expect(status.label, 'AutoByTaste inactive');
 });
 ```
 
@@ -1287,18 +1287,18 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name RuntimeSuperpowerStatus
+flutter test test/runtime_models_test.dart --plain-name RuntimeAutoByTastetatus
 ```
 
-Expected: FAIL because `RuntimeSuperpowerStatus` does not exist.
+Expected: FAIL because `RuntimeAutoByTastetatus` does not exist.
 
 - [x] **Step 3: Implement Dart runtime model**
 
 In `runtime_models.dart`, add:
 
 ```dart
-class RuntimeSuperpowerStatus {
-  const RuntimeSuperpowerStatus({
+class RuntimeAutoByTastetatus {
+  const RuntimeAutoByTastetatus({
     required this.active,
     required this.skill,
     required this.gate,
@@ -1309,11 +1309,11 @@ class RuntimeSuperpowerStatus {
     required this.message,
   });
 
-  factory RuntimeSuperpowerStatus.fromJson(Object? json) {
+  factory RuntimeAutoByTastetatus.fromJson(Object? json) {
     if (json is! Map) {
-      return const RuntimeSuperpowerStatus.inactive();
+      return const RuntimeAutoByTastetatus.inactive();
     }
-    return RuntimeSuperpowerStatus(
+    return RuntimeAutoByTastetatus(
       active: json['active'] == true,
       skill: (json['skill'] ?? '').toString(),
       gate: (json['gate'] ?? '').toString(),
@@ -1325,7 +1325,7 @@ class RuntimeSuperpowerStatus {
     );
   }
 
-  const RuntimeSuperpowerStatus.inactive()
+  const RuntimeAutoByTastetatus.inactive()
       : active = false,
         skill = '',
         gate = '',
@@ -1346,7 +1346,7 @@ class RuntimeSuperpowerStatus {
 
   String get label {
     if (!active) {
-      return 'Superpower inactive';
+      return 'AutoByTaste inactive';
     }
     if (status == 'awaiting_user_review') {
       return '$skill · awaiting review';
@@ -1359,14 +1359,14 @@ class RuntimeSuperpowerStatus {
 }
 ```
 
-Add `RuntimeSuperpowerStatus superpower` to the existing runtime context/session model that parses `/api/session`, defaulting to inactive.
+Add `RuntimeAutoByTastetatus AutoByTaste` to the existing runtime context/session model that parses `/api/session`, defaulting to inactive.
 
 - [x] **Step 4: Render the UI indicator**
 
-In the conversation/runtime chrome, add a small badge when `status.superpower.active` is true:
+In the conversation/runtime chrome, add a small badge when `status.AutoByTaste.active` is true:
 
 ```dart
-Widget superpowerBadge(RuntimeSuperpowerStatus status) {
+Widget AutoByTasteBadge(RuntimeAutoByTastetatus status) {
   if (!status.active) {
     return const SizedBox.shrink();
   }
@@ -1378,7 +1378,7 @@ Widget superpowerBadge(RuntimeSuperpowerStatus status) {
         color: status.blocked ? const Color(0xFF3B2F11) : const Color(0xFF143323),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text('Superpower: ${status.label}'),
+      child: Text('AutoByTaste: ${status.label}'),
     ),
   );
 }
@@ -1392,7 +1392,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name RuntimeSuperpowerStatus
+flutter test test/runtime_models_test.dart --plain-name RuntimeAutoByTastetatus
 ```
 
 Expected: PASS.
@@ -1402,27 +1402,27 @@ Expected: PASS.
 ```bash
 cd /Users/dev/autobytaste/taste-code
 git add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/components/conversation.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart
-git commit -m "feat: show superpower gate status in flutter"
+git commit -m "feat: show AutoByTaste gate status in flutter"
 ```
 
 ## Task 10: End-to-end verification and docs touch-up
 
 **Files:**
 - Modify: `go/README.md`
-- Modify: `docs/superpowers/specs/2026-05-08-runtime-superpower-gates-design.md` only if implementation clarifies a name without changing scope
+- Modify: `docs/AutoByTaste/specs/2026-05-08-runtime-AutoByTaste-gates-design.md` only if implementation clarifies a name without changing scope
 
 - [x] **Step 1: Add README usage snippet**
 
 In `go/README.md`, add a short subsection near slash commands or plugin/skill loading:
 
 ```markdown
-### Superpower workflow gates
+### AutoByTaste workflow gates
 
-Bundled Superpowers can be loaded with `/superpower`. The first runtime-gated workflow is brainstorming:
+Bundled AutoByTaste can be loaded with `/AutoByTaste`. The first runtime-gated workflow is brainstorming:
 
 ```sh
-/superpower run brainstorming
-/superpower status
+/AutoByTaste run brainstorming
+/AutoByTaste status
 ```
 
 While the brainstorming gate is active, implementation actions are blocked until the design spec is written, committed, self-reviewed, and approved for the `writing-plans` handoff.
@@ -1435,7 +1435,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test /Users/dev/autobytaste/taste-code/go/internal/runtime /Users/dev/autobytaste/taste-code/go/internal/session /Users/dev/autobytaste/taste-code/go/internal/commands /Users/dev/autobytaste/taste-code/go/internal/webui /Users/dev/autobytaste/taste-code/go/internal/tui /Users/dev/autobytaste/taste-code/go/cmd/tastecode -run 'Superpower|SessionIncludesSuperpower|Status' -count=1
+go test /Users/dev/autobytaste/taste-code/go/internal/runtime /Users/dev/autobytaste/taste-code/go/internal/session /Users/dev/autobytaste/taste-code/go/internal/commands /Users/dev/autobytaste/taste-code/go/internal/webui /Users/dev/autobytaste/taste-code/go/internal/tui /Users/dev/autobytaste/taste-code/go/cmd/tastecode -run 'AutoByTaste|SessionIncludesAutoByTaste|Status' -count=1
 ```
 
 Expected: PASS.
@@ -1474,12 +1474,12 @@ go run /Users/dev/autobytaste/taste-code/go/cmd/tastecode
 Then manually enter:
 
 ```text
-/superpower run brainstorming
-/superpower status
+/AutoByTaste run brainstorming
+/AutoByTaste status
 /status
 ```
 
-Expected: status shows `Superpower: brainstorming · gate active`, blocked is true, and next required milestone is visible.
+Expected: status shows `AutoByTaste: brainstorming · gate active`, blocked is true, and next required milestone is visible.
 
 - [ ] **Step 6: Manual Web API smoke test**
 
@@ -1488,7 +1488,7 @@ Run:
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
 go run /Users/dev/autobytaste/taste-code/go/cmd/tastecode web
-curl -s http://127.0.0.1:8765/api/session | jq '.superpower'
+curl -s http://127.0.0.1:8765/api/session | jq '.AutoByTaste'
 ```
 
 Expected: JSON contains an object with `active`, `status`, `blocked`, and `next_required` fields. If no gate is active, `status` is `inactive`.
@@ -1497,8 +1497,8 @@ Expected: JSON contains an object with `active`, `status`, `blocked`, and `next_
 
 ```bash
 cd /Users/dev/autobytaste/taste-code
-git add /Users/dev/autobytaste/taste-code/go/README.md /Users/dev/autobytaste/taste-code/go/docs/superpowers/specs/2026-05-08-runtime-superpower-gates-design.md
-git commit -m "docs: document superpower workflow gates"
+git add /Users/dev/autobytaste/taste-code/go/README.md /Users/dev/autobytaste/taste-code/go/docs/AutoByTaste/specs/2026-05-08-runtime-AutoByTaste-gates-design.md
+git commit -m "docs: document AutoByTaste workflow gates"
 ```
 
 ## Self-review
@@ -1507,4 +1507,4 @@ git commit -m "docs: document superpower workflow gates"
 
 **Completeness scan:** The plan avoids vague instructions. Each task names exact files, commands, expected results, and concrete code shapes.
 
-**Type consistency:** Go state names are consistently `SuperpowerState`, `SuperpowerPublicStatus`, `SuperpowerMilestone`, and `SuperpowerStatus`. JSON field names match the spec: `source_type`, `source_path`, `next_required`, `spec_path`, and `spec_commit`. Dart field names map directly to those JSON names.
+**Type consistency:** Go state names are consistently `AutoByTastetate`, `AutoByTastePublicStatus`, `AutoByTasteMilestone`, and `AutoByTastetatus`. JSON field names match the spec: `source_type`, `source_path`, `next_required`, `spec_path`, and `spec_commit`. Dart field names map directly to those JSON names.

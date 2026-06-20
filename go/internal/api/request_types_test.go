@@ -2,6 +2,8 @@ package api
 
 import "testing"
 
+// TestUsageTokenUsageAndEstimatedCost verifies the behavior covered by usage token usage and
+// estimated cost.
 func TestUsageTokenUsageAndEstimatedCost(t *testing.T) {
 	usage := Usage{
 		InputTokens:              1_000_000,

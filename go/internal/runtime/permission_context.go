@@ -15,6 +15,7 @@ const (
 	PermissionOverrideAsk
 )
 
+// PermissionOverride.String returns the string representation used for display and logging.
 func (o PermissionOverride) String() string {
 	switch o {
 	case PermissionOverrideAllow:

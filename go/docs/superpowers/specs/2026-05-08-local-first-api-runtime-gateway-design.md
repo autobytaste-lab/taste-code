@@ -88,7 +88,7 @@ Core API groups:
 - Create, list, and get conversation sessions scoped to a project.
 - Send a prompt to a session.
 - Stream runtime response/events over SSE.
-- Inspect runtime status, including active Superpower gate state when present.
+- Inspect runtime status, including active AutoByTaste gate state when present.
 
 ### Files and tools
 

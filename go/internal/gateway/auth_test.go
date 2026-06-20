@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestAuthServiceBootstrapPairValidateRevoke verifies the behavior covered by auth service
+// bootstrap pair validate revoke.
 func TestAuthServiceBootstrapPairValidateRevoke(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

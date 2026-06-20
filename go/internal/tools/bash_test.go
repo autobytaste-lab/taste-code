@@ -36,6 +36,7 @@ func TestExecutesSimpleCommand(t *testing.T) {
 	}
 }
 
+// TestExecutesCommandWithStdin verifies the behavior covered by executes command with stdin.
 func TestExecutesCommandWithStdin(t *testing.T) {
 	stdin := "tastecode\n"
 	input := BashCommandInput{
@@ -55,6 +56,8 @@ func TestExecutesCommandWithStdin(t *testing.T) {
 	}
 }
 
+// TestExecutesCommandWithInputAlias verifies the behavior covered by executes command with
+// input alias.
 func TestExecutesCommandWithInputAlias(t *testing.T) {
 	stdin := "alias-ok\n"
 	input := BashCommandInput{
@@ -74,6 +77,8 @@ func TestExecutesCommandWithInputAlias(t *testing.T) {
 	}
 }
 
+// TestBashDisablesInteractiveGitPrompts verifies the behavior covered by bash disables
+// interactive git prompts.
 func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "printf '%s,%s,%s' \"$GIT_TERMINAL_PROMPT\" \"$GCM_INTERACTIVE\" \"$TASTECODE_RUNTIME\"",
@@ -91,6 +96,8 @@ func TestBashDisablesInteractiveGitPrompts(t *testing.T) {
 	}
 }
 
+// TestBashCommandCannotWriteDirectlyToTerminalTTY verifies the behavior covered by bash
+// command cannot write directly to terminal tty.
 func TestBashCommandCannotWriteDirectlyToTerminalTTY(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "echo escaped >/dev/tty; printf captured",
@@ -111,6 +118,8 @@ func TestBashCommandCannotWriteDirectlyToTerminalTTY(t *testing.T) {
 	}
 }
 
+// TestFindOutputSuppressesExcludedGitPaths verifies the behavior covered by find output
+// suppresses excluded git paths.
 func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	output, stderr, suppressed := filterBashExcludedOutput(
 		"find . -type f",
@@ -132,6 +141,8 @@ func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	}
 }
 
+// TestFindOutputAllowsExplicitGitSearch verifies the behavior covered by find output allows
+// explicit git search.
 func TestFindOutputAllowsExplicitGitSearch(t *testing.T) {
 	output, _, suppressed := filterBashExcludedOutput(
 		"find .git -type f",
@@ -147,6 +158,7 @@ func TestFindOutputAllowsExplicitGitSearch(t *testing.T) {
 	}
 }
 
+// TestDisablesSandboxWhenRequested verifies the behavior covered by disables sandbox when requested.
 func TestDisablesSandboxWhenRequested(t *testing.T) {
 	// Rust: disables_sandbox_when_requested
 	input := BashCommandInput{
@@ -166,6 +178,8 @@ func TestDisablesSandboxWhenRequested(t *testing.T) {
 	}
 }
 
+// TestFastCommandExitsBeforeIdleWindow verifies the behavior covered by fast command exits
+// before idle window.
 func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 	// Rust: fast_command_exits_before_idle_window
 	input := BashCommandInput{
@@ -187,6 +201,7 @@ func TestFastCommandExitsBeforeIdleWindow(t *testing.T) {
 	}
 }
 
+// TestBashIgnoresHardTimeoutField verifies the behavior covered by bash ignores hard timeout field.
 func TestBashIgnoresHardTimeoutField(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "python3 -c 'import time; time.sleep(0.05); print(\"hard-ok\", end=\"\")'",
@@ -210,6 +225,7 @@ func TestBashIgnoresHardTimeoutField(t *testing.T) {
 	}
 }
 
+// TestBashIgnoresIdleTimeoutField verifies the behavior covered by bash ignores idle timeout field.
 func TestBashIgnoresIdleTimeoutField(t *testing.T) {
 	input := BashCommandInput{
 		Command:                   "python3 -c 'import time; time.sleep(0.05); print(\"idle-ok\", end=\"\")'",
@@ -231,6 +247,8 @@ func TestBashIgnoresIdleTimeoutField(t *testing.T) {
 	}
 }
 
+// TestBashStopsWhenParentContextCancelled verifies the behavior covered by bash stops when
+// parent context cancelled.
 func TestBashStopsWhenParentContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -260,6 +278,175 @@ func TestBashStopsWhenParentContextCancelled(t *testing.T) {
 	}
 }
 
+// TestBashReportsTimeoutWhenParentContextDeadlineExpires verifies deadline cancellation is
+// distinguishable from an explicit user cancellation.
+func TestBashReportsTimeoutWhenParentContextDeadlineExpires(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(ctx, input)
+	if err != nil {
+		t.Fatalf("timed out command should return structured output: %v", err)
+	}
+	if !output.Interrupted {
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "timeout" {
+		t.Fatalf("returnCodeInterpretation = %v; want timeout", output.ReturnCodeInterpretation)
+	}
+	if !strings.Contains(output.Stderr, "Command interrupted: timeout") {
+		t.Fatalf("stderr = %q; want timeout marker", output.Stderr)
+	}
+}
+
+// TestBashCancellationKillsNestedChildProcess verifies timeout/cancellation kills the whole
+// shell process group. This catches a hang where cmd.Wait waited for a nested child that kept
+// running after only the top-level shell was cancelled.
+func TestBashCancellationKillsNestedChildProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	start := time.Now()
+	output, err := ExecuteBash(ctx, input)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("timed out nested command should return structured output: %v", err)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("bash cancellation waited for nested child to exit: elapsed=%s output=%+v", elapsed, output)
+	}
+	if !output.Interrupted {
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "timeout" {
+		t.Fatalf("returnCodeInterpretation = %v; want timeout", output.ReturnCodeInterpretation)
+	}
+}
+
+// TestBashIdleTimeoutInterruptsSilentCommand verifies the activity-aware guard stops commands
+// that produce no output for the configured idle window.
+func TestBashIdleTimeoutInterruptsSilentCommand(t *testing.T) {
+	t.Setenv(bashToolIdleTimeoutEnvVar, "0.02")
+	t.Setenv(bashToolMaxRuntimeEnvVar, "1")
+	input := BashCommandInput{
+		Command:                   "python3 -c 'import time; time.sleep(5)'",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("idle timed out command should return structured output: %v", err)
+	}
+	if !output.Interrupted {
+		t.Fatalf("expected interrupted output, got %+v", output)
+	}
+	if output.ReturnCodeInterpretation == nil || *output.ReturnCodeInterpretation != "idle_timeout" {
+		t.Fatalf("returnCodeInterpretation = %v; want idle_timeout", output.ReturnCodeInterpretation)
+	}
+	if !strings.Contains(output.Stderr, "Command interrupted: idle_timeout") {
+		t.Fatalf("stderr = %q; want idle timeout marker", output.Stderr)
+	}
+}
+
+// TestBashActivityPreventsIdleTimeout verifies output progress resets the idle timeout.
+func TestBashActivityPreventsIdleTimeout(t *testing.T) {
+	t.Setenv(bashToolIdleTimeoutEnvVar, "0.08")
+	t.Setenv(bashToolMaxRuntimeEnvVar, "2")
+	input := BashCommandInput{
+		Command:                   `python3 -c 'import time; [print(i, flush=True) or time.sleep(0.03) for i in range(4)]'`,
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("active command should not hit idle timeout: %v; output=%+v", err, output)
+	}
+	if output.Interrupted {
+		t.Fatalf("expected active command not interrupted, got %+v", output)
+	}
+	if !strings.Contains(output.Stdout, "0") || !strings.Contains(output.Stdout, "3") {
+		t.Fatalf("stdout = %q; want progress output", output.Stdout)
+	}
+}
+
+// TestBashSeparatesAndBoundsOutput verifies the behavior covered by bash separates and bounds output.
+func TestBashSeparatesAndBoundsOutput(t *testing.T) {
+	input := BashCommandInput{
+		Command:                   `python3 -c 'import sys; sys.stdout.write("x" * 20000); sys.stderr.write("err")'`,
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("command should succeed: %v", err)
+	}
+	if !strings.Contains(output.Stdout, "output truncated") {
+		t.Fatalf("stdout should be truncated, got %d bytes", len(output.Stdout))
+	}
+	if output.Stderr != "err" {
+		t.Fatalf("stderr = %q, want err", output.Stderr)
+	}
+}
+
+// TestForegroundBashDoesNotWaitForBackgroundChildDescriptors verifies the behavior covered by
+// foreground bash does not wait for background child descriptors.
+func TestForegroundBashDoesNotWaitForBackgroundChildDescriptors(t *testing.T) {
+	start := time.Now()
+	input := BashCommandInput{
+		Command:                   "sleep 2 & echo foreground-done",
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	output, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("command should succeed: %v", err)
+	}
+	if strings.TrimSpace(output.Stdout) != "foreground-done" {
+		t.Fatalf("stdout = %q; want foreground-done", output.Stdout)
+	}
+	if elapsed := time.Since(start); elapsed > 800*time.Millisecond {
+		t.Fatalf("foreground command waited for background child descriptors: elapsed=%s", elapsed)
+	}
+}
+
+// TestBackgroundBashUsesDistinctOutputFiles verifies the behavior covered by background bash
+// uses distinct output files.
+func TestBackgroundBashUsesDistinctOutputFiles(t *testing.T) {
+	runInBackground := true
+	input := BashCommandInput{
+		Command:                   "printf bg",
+		RunInBackground:           &runInBackground,
+		DangerouslyDisableSandbox: ptrBool(true),
+	}
+
+	first, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("first background command: %v", err)
+	}
+	second, err := ExecuteBash(context.Background(), input)
+	if err != nil {
+		t.Fatalf("second background command: %v", err)
+	}
+	if first.RawOutputPath == nil || second.RawOutputPath == nil {
+		t.Fatalf("background output paths missing: %#v %#v", first.RawOutputPath, second.RawOutputPath)
+	}
+	defer os.Remove(*first.RawOutputPath)
+	defer os.Remove(*second.RawOutputPath)
+	if *first.RawOutputPath == *second.RawOutputPath {
+		t.Fatalf("background commands reused output path %q", *first.RawOutputPath)
+	}
+}
+
+// TestActiveCommandNotKilledByIdleTimeout verifies the behavior covered by active command not
+// killed by idle timeout.
 func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	// Rust: active_command_not_killed_by_idle_timeout
 	// A command that keeps producing output should not be killed by idle timeout
@@ -281,6 +468,8 @@ func TestActiveCommandNotKilledByIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestBashExecutorIgnoresModelTimeouts verifies the behavior covered by bash executor ignores
+// model timeouts.
 func TestBashExecutorIgnoresModelTimeouts(t *testing.T) {
 	exec := &BashExecutor{}
 	output, err := exec.Execute(
@@ -298,6 +487,8 @@ func TestBashExecutorIgnoresModelTimeouts(t *testing.T) {
 	}
 }
 
+// TestDetectMissingCommandForAutoInstall verifies the behavior covered by detect missing
+// command for auto install.
 func TestDetectMissingCommandForAutoInstall(t *testing.T) {
 	tests := map[string]string{
 		"sh: rg: command not found":                        "rg",
@@ -315,6 +506,8 @@ func TestDetectMissingCommandForAutoInstall(t *testing.T) {
 	}
 }
 
+// TestExecuteBashAutoInstallsMissingCommandAndRetries verifies the behavior covered by execute
+// bash auto installs missing command and retries.
 func TestExecuteBashAutoInstallsMissingCommandAndRetries(t *testing.T) {
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "bin")
@@ -356,6 +549,8 @@ func TestExecuteBashAutoInstallsMissingCommandAndRetries(t *testing.T) {
 	}
 }
 
+// TestExecuteBashAutoInstallCanBeDisabled verifies the behavior covered by execute bash auto
+// install can be disabled.
 func TestExecuteBashAutoInstallCanBeDisabled(t *testing.T) {
 	called := false
 	restore := stubBashAutoInstall(t, "darwin", func(ctx context.Context, program string, args []string) (string, string, error) {
@@ -383,6 +578,7 @@ func TestExecuteBashAutoInstallCanBeDisabled(t *testing.T) {
 	}
 }
 
+// TestShortOutputUnchanged verifies the behavior covered by short output unchanged.
 func TestShortOutputUnchanged(t *testing.T) {
 	// Rust: short_output_unchanged
 	input := BashCommandInput{
@@ -402,6 +598,7 @@ func TestShortOutputUnchanged(t *testing.T) {
 	}
 }
 
+// stubBashAutoInstall implements the stub bash auto install operation.
 func stubBashAutoInstall(
 	t *testing.T,
 	goos string,
@@ -426,6 +623,7 @@ func stubBashAutoInstall(
 	}
 }
 
+// TestLongOutputTruncated verifies the behavior covered by long output truncated.
 func TestLongOutputTruncated(t *testing.T) {
 	// Rust: long_output_truncated
 	input := BashCommandInput{
@@ -444,6 +642,7 @@ func TestLongOutputTruncated(t *testing.T) {
 	_ = len(output.Stdout) // verify it produced output
 }
 
+// TestExactBoundaryUnchanged verifies the behavior covered by exact boundary unchanged.
 func TestExactBoundaryUnchanged(t *testing.T) {
 	// Rust: exact_boundary_unchanged
 	input := BashCommandInput{
@@ -464,6 +663,7 @@ func TestExactBoundaryUnchanged(t *testing.T) {
 	}
 }
 
+// TestOneOverBoundaryTruncated verifies the behavior covered by one over boundary truncated.
 func TestOneOverBoundaryTruncated(t *testing.T) {
 	// Rust: one_over_boundary_truncated
 	input := BashCommandInput{

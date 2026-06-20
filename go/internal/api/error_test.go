@@ -6,6 +6,7 @@ import (
 	"testing"
 )
 
+// TestMissingCredentials verifies the behavior covered by missing credentials.
 func TestMissingCredentials(t *testing.T) {
 	err := MissingCredentials("anthropic", []string{"ANTHROPIC_API_KEY"})
 	if err.SafeFailureClass() != "provider_auth" {
@@ -20,6 +21,7 @@ func TestMissingCredentials(t *testing.T) {
 	}
 }
 
+// TestMissingCredentialsWithHint verifies the behavior covered by missing credentials with hint.
 func TestMissingCredentialsWithHint(t *testing.T) {
 	err := MissingCredentialsWithHint("anthropic", []string{"ANTHROPIC_API_KEY"}, "get one at anthropic.com")
 	msg := err.Error()
@@ -28,6 +30,7 @@ func TestMissingCredentialsWithHint(t *testing.T) {
 	}
 }
 
+// TestContextWindowExceeded verifies the behavior covered by context window exceeded.
 func TestContextWindowExceeded(t *testing.T) {
 	err := ContextWindowExceeded("claude-opus-4-6", 100_000, 8_000, 108_000, 200_000)
 	if err.SafeFailureClass() != "context_window" {
@@ -42,6 +45,7 @@ func TestContextWindowExceeded(t *testing.T) {
 	}
 }
 
+// TestExpiredOAuthToken verifies the behavior covered by expired o auth token.
 func TestExpiredOAuthToken(t *testing.T) {
 	err := ExpiredOAuthToken()
 	if err.SafeFailureClass() != "provider_auth" {
@@ -53,6 +57,7 @@ func TestExpiredOAuthToken(t *testing.T) {
 	}
 }
 
+// TestAuthError verifies the behavior covered by auth error.
 func TestAuthError(t *testing.T) {
 	err := Auth("invalid token")
 	if err.SafeFailureClass() != "provider_auth" {
@@ -64,6 +69,7 @@ func TestAuthError(t *testing.T) {
 	}
 }
 
+// TestHttpError verifies the behavior covered by http error.
 func TestHttpError(t *testing.T) {
 	err := HttpError("connection refused")
 	if err.SafeFailureClass() != "provider_transport" {
@@ -75,6 +81,7 @@ func TestHttpError(t *testing.T) {
 	}
 }
 
+// TestIoError verifies the behavior covered by io error.
 func TestIoError(t *testing.T) {
 	err := IoError(fmt.Errorf("file not found"))
 	if err.SafeFailureClass() != "runtime_io" {
@@ -86,6 +93,7 @@ func TestIoError(t *testing.T) {
 	}
 }
 
+// TestJsonError verifies the behavior covered by json error.
 func TestJsonError(t *testing.T) {
 	srcErr := fmt.Errorf("invalid character 'x' at position 0")
 	err := JsonError("Anthropic", "claude-opus-4-6", strings.Repeat("x", 250), srcErr)
@@ -108,6 +116,7 @@ func TestJsonError(t *testing.T) {
 	}
 }
 
+// TestJsonErrorShortBody verifies the behavior covered by json error short body.
 func TestJsonErrorShortBody(t *testing.T) {
 	srcErr := fmt.Errorf("invalid json")
 	err := JsonError("Anthropic", "claude-3-5", "short body", srcErr)
@@ -116,6 +125,7 @@ func TestJsonErrorShortBody(t *testing.T) {
 	}
 }
 
+// TestApiErrorWithAllFields verifies the behavior covered by api error with all fields.
 func TestApiErrorWithAllFields(t *testing.T) {
 	reqID := "req_jobdori_123"
 	errType := "api_error"
@@ -133,6 +143,8 @@ func TestApiErrorWithAllFields(t *testing.T) {
 	}
 }
 
+// TestApiErrorWithoutOptionalFields verifies the behavior covered by api error without
+// optional fields.
 func TestApiErrorWithoutOptionalFields(t *testing.T) {
 	apiErr := Api(502, "", "", "", "Bad Gateway", false, nil)
 	if apiErr.SafeFailureClass() != "provider_error" {
@@ -147,6 +159,7 @@ func TestApiErrorWithoutOptionalFields(t *testing.T) {
 	}
 }
 
+// TestApiErrorSuggestedAction verifies the behavior covered by api error suggested action.
 func TestApiErrorSuggestedAction(t *testing.T) {
 	action := "Try /new to start a fresh session"
 	apiErr := Api(500, "", "", "", "", true, &action)
@@ -160,6 +173,7 @@ func TestApiErrorSuggestedAction(t *testing.T) {
 	}
 }
 
+// TestRetriesExhausted verifies the behavior covered by retries exhausted.
 func TestRetriesExhausted(t *testing.T) {
 	lastErr := HttpError("connection refused")
 	err := RetriesExhausted(3, lastErr)
@@ -175,6 +189,7 @@ func TestRetriesExhausted(t *testing.T) {
 	}
 }
 
+// TestRetriesExhaustedNonRetryable verifies the behavior covered by retries exhausted non retryable.
 func TestRetriesExhaustedNonRetryable(t *testing.T) {
 	lastErr := MissingCredentials("anthropic", []string{"KEY"})
 	err := RetriesExhausted(3, lastErr)
@@ -183,6 +198,7 @@ func TestRetriesExhaustedNonRetryable(t *testing.T) {
 	}
 }
 
+// TestInvalidSseFrame verifies the behavior covered by invalid sse frame.
 func TestInvalidSseFrame(t *testing.T) {
 	err := InvalidSseFrame("missing data field")
 	if err.SafeFailureClass() != "provider_transport" {
@@ -194,6 +210,7 @@ func TestInvalidSseFrame(t *testing.T) {
 	}
 }
 
+// TestBackoffOverflow verifies the behavior covered by backoff overflow.
 func TestBackoffOverflow(t *testing.T) {
 	err := BackoffOverflow(5, 30000)
 	if err.SafeFailureClass() != "provider_transport" {
@@ -205,6 +222,7 @@ func TestBackoffOverflow(t *testing.T) {
 	}
 }
 
+// TestRequestBodySizeExceeded verifies the behavior covered by request body size exceeded.
 func TestRequestBodySizeExceeded(t *testing.T) {
 	err := RequestBodySizeExceeded(1_200_000, 1_000_000, "Anthropic")
 	if err.SafeFailureClass() != "request_size" {
@@ -216,6 +234,7 @@ func TestRequestBodySizeExceeded(t *testing.T) {
 	}
 }
 
+// TestIsRetryable verifies the behavior covered by is retryable.
 func TestIsRetryable(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -240,6 +259,7 @@ func TestIsRetryable(t *testing.T) {
 	}
 }
 
+// TestRequestID verifies the behavior covered by request id.
 func TestRequestID(t *testing.T) {
 	reqID := "req_abc123"
 	apiErr := Api(500, reqID, "", "", "", false, nil)
@@ -258,6 +278,7 @@ func TestRequestID(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClass verifies the behavior covered by safe failure class.
 func TestSafeFailureClass(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -289,6 +310,7 @@ func TestSafeFailureClass(t *testing.T) {
 	}
 }
 
+// TestIsContextWindowFailure verifies the behavior covered by is context window failure.
 func TestIsContextWindowFailure(t *testing.T) {
 	err := ContextWindowExceeded("model", 100, 10, 110, 200)
 	if !err.isContextWindowFailure() {
@@ -306,6 +328,7 @@ func TestIsContextWindowFailure(t *testing.T) {
 	}
 }
 
+// TestIsGenericFatalWrapper verifies the behavior covered by is generic fatal wrapper.
 func TestIsGenericFatalWrapper(t *testing.T) {
 	err := Api(500, "", "", "Something went wrong while processing your request. Please try again", "", false, nil)
 	if !err.isGenericFatalWrapper() {
@@ -318,6 +341,8 @@ func TestIsGenericFatalWrapper(t *testing.T) {
 	}
 }
 
+// TestIsGenericFatalWrapperInRetriesExhausted verifies the behavior covered by is generic
+// fatal wrapper in retries exhausted.
 func TestIsGenericFatalWrapperInRetriesExhausted(t *testing.T) {
 	lastErr := Api(500, "", "", "Something went wrong while processing your request", "", false, nil)
 	err := RetriesExhausted(3, lastErr)
@@ -326,6 +351,8 @@ func TestIsGenericFatalWrapperInRetriesExhausted(t *testing.T) {
 	}
 }
 
+// TestIsContextWindowFailureInRetriesExhausted verifies the behavior covered by is context
+// window failure in retries exhausted.
 func TestIsContextWindowFailureInRetriesExhausted(t *testing.T) {
 	lastErr := Api(400, "", "", "maximum context length exceeded", "", false, nil)
 	err := RetriesExhausted(3, lastErr)
@@ -334,6 +361,7 @@ func TestIsContextWindowFailureInRetriesExhausted(t *testing.T) {
 	}
 }
 
+// TestStatusCode verifies the behavior covered by status code.
 func TestStatusCode(t *testing.T) {
 	apiErr := Api(404, "", "", "", "Not Found", false, nil)
 	if apiErr.StatusCode() != 404 {
@@ -351,6 +379,7 @@ func TestStatusCode(t *testing.T) {
 	}
 }
 
+// TestNewStatusError verifies the behavior covered by new status error.
 func TestNewStatusError(t *testing.T) {
 	err := NewStatusError(429, "rate limited")
 	if err.ApiStatus != 429 {
@@ -366,6 +395,7 @@ func TestNewStatusError(t *testing.T) {
 	}
 }
 
+// TestTruncateBodySnippet verifies the behavior covered by truncate body snippet.
 func TestTruncateBodySnippet(t *testing.T) {
 	result := truncateBodySnippet("hello", 200)
 	if result != "hello" {
@@ -387,6 +417,7 @@ func TestTruncateBodySnippet(t *testing.T) {
 	}
 }
 
+// TestTruncateBodySnippetMultibyte verifies the behavior covered by truncate body snippet multibyte.
 func TestTruncateBodySnippetMultibyte(t *testing.T) {
 	body := "한글한글한글"
 	result := truncateBodySnippet(body, 4)
@@ -398,6 +429,7 @@ func TestTruncateBodySnippetMultibyte(t *testing.T) {
 	}
 }
 
+// TestIs verifies the behavior covered by is.
 func TestIs(t *testing.T) {
 	err1 := MissingCredentials("anthropic", []string{"KEY"})
 	err2 := MissingCredentials("openai", []string{"OPENAI_API_KEY"})
@@ -416,6 +448,7 @@ func TestIs(t *testing.T) {
 	}
 }
 
+// TestAs verifies the behavior covered by as.
 func TestAs(t *testing.T) {
 	err := MissingCredentials("anthropic", []string{"KEY"})
 	var target *ApiError
@@ -432,6 +465,7 @@ func TestAs(t *testing.T) {
 	}
 }
 
+// TestIsHttpConnect verifies the behavior covered by is http connect.
 func TestIsHttpConnect(t *testing.T) {
 	err := HttpError("connect: connection refused")
 	if !err.IsHttpConnect() {
@@ -449,6 +483,7 @@ func TestIsHttpConnect(t *testing.T) {
 	}
 }
 
+// TestIsHttpTimeout verifies the behavior covered by is http timeout.
 func TestIsHttpTimeout(t *testing.T) {
 	err := HttpError("request timeout exceeded")
 	if !err.IsHttpTimeout() {
@@ -461,6 +496,7 @@ func TestIsHttpTimeout(t *testing.T) {
 	}
 }
 
+// TestNilErrorMethods verifies the behavior covered by nil error methods.
 func TestNilErrorMethods(t *testing.T) {
 	var nilErr *ApiError
 	if nilErr.Error() != "<nil>" {
@@ -483,6 +519,7 @@ func TestNilErrorMethods(t *testing.T) {
 	}
 }
 
+// TestLooksLikeGenericFatalWrapper verifies the behavior covered by looks like generic fatal wrapper.
 func TestLooksLikeGenericFatalWrapper(t *testing.T) {
 	tests := []struct {
 		text   string
@@ -503,6 +540,7 @@ func TestLooksLikeGenericFatalWrapper(t *testing.T) {
 	}
 }
 
+// TestLooksLikeContextWindowError verifies the behavior covered by looks like context window error.
 func TestLooksLikeContextWindowError(t *testing.T) {
 	tests := []struct {
 		text   string
@@ -525,6 +563,8 @@ func TestLooksLikeContextWindowError(t *testing.T) {
 	}
 }
 
+// TestApiErrorInRetriesExhaustedChain verifies the behavior covered by api error in retries
+// exhausted chain.
 func TestApiErrorInRetriesExhaustedChain(t *testing.T) {
 	lastErr := Api(503, "req_abc", "", "Service Unavailable", "", true, nil)
 	middleErr := RetriesExhausted(2, lastErr)
@@ -541,6 +581,8 @@ func TestApiErrorInRetriesExhaustedChain(t *testing.T) {
 	}
 }
 
+// TestErrorTypeAndMessageFormatting verifies the behavior covered by error type and message
+// formatting.
 func TestErrorTypeAndMessageFormatting(t *testing.T) {
 	errType := "invalid_request_error"
 	msg := "The model `claude-opus-4-6` does not exist"
@@ -552,6 +594,7 @@ func TestErrorTypeAndMessageFormatting(t *testing.T) {
 	}
 }
 
+// TestErrorWithOnlyBody verifies the behavior covered by error with only body.
 func TestErrorWithOnlyBody(t *testing.T) {
 	apiErr := Api(502, "req_xyz", "", "", "Bad Gateway from upstream", false, nil)
 	msg := apiErr.Error()
@@ -566,6 +609,8 @@ func TestErrorWithOnlyBody(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClassRetriesExhaustedContextWindow verifies the behavior covered by safe
+// failure class retries exhausted context window.
 func TestSafeFailureClassRetriesExhaustedContextWindow(t *testing.T) {
 	lastErr := ContextWindowExceeded("model", 100, 10, 110, 200)
 	err := RetriesExhausted(3, lastErr)
@@ -574,6 +619,8 @@ func TestSafeFailureClassRetriesExhaustedContextWindow(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClassRetriesExhaustedGenericFatal verifies the behavior covered by safe
+// failure class retries exhausted generic fatal.
 func TestSafeFailureClassRetriesExhaustedGenericFatal(t *testing.T) {
 	lastErr := Api(500, "", "", "Something went wrong while processing your request. Please try again", "", false, nil)
 	err := RetriesExhausted(3, lastErr)
@@ -582,6 +629,8 @@ func TestSafeFailureClassRetriesExhaustedGenericFatal(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClassRetriesExhaustedNoLastErr verifies the behavior covered by safe failure
+// class retries exhausted no last err.
 func TestSafeFailureClassRetriesExhaustedNoLastErr(t *testing.T) {
 	err := RetriesExhausted(3, nil)
 	if err.SafeFailureClass() != "unknown" {
@@ -589,6 +638,8 @@ func TestSafeFailureClassRetriesExhaustedNoLastErr(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClassRetriesExhaustedContextWindowViaApi verifies the behavior covered by
+// safe failure class retries exhausted context window via api.
 func TestSafeFailureClassRetriesExhaustedContextWindowViaApi(t *testing.T) {
 	lastErr := Api(400, "", "", "maximum context length exceeded", "", false, nil)
 	err := RetriesExhausted(3, lastErr)
@@ -597,6 +648,8 @@ func TestSafeFailureClassRetriesExhaustedContextWindowViaApi(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClassRetriesExhaustedGenericFatalViaApiBody verifies the behavior covered by
+// safe failure class retries exhausted generic fatal via api body.
 func TestSafeFailureClassRetriesExhaustedGenericFatalViaApiBody(t *testing.T) {
 	lastErr := Api(500, "req_abc", "", "", "Something went wrong while processing your request. Please try again", false, nil)
 	err := RetriesExhausted(3, lastErr)
@@ -605,6 +658,8 @@ func TestSafeFailureClassRetriesExhaustedGenericFatalViaApiBody(t *testing.T) {
 	}
 }
 
+// TestSafeFailureClassRetriesExhaustedNonFatal verifies the behavior covered by safe failure
+// class retries exhausted non fatal.
 func TestSafeFailureClassRetriesExhaustedNonFatal(t *testing.T) {
 	lastErr := Api(503, "", "", "", "Service Unavailable", true, nil)
 	err := RetriesExhausted(3, lastErr)

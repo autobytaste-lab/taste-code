@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+// TestServerCreatesRuntimeSessionAndStreamsEvents verifies the behavior covered by server
+// creates runtime session and streams events.
 func TestServerCreatesRuntimeSessionAndStreamsEvents(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()

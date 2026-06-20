@@ -23,6 +23,7 @@ const (
 	WorkerFailed
 )
 
+// WorkerStatus.String returns the string representation used for display and logging.
 func (s WorkerStatus) String() string {
 	switch s {
 	case WorkerSpawning:
@@ -42,6 +43,7 @@ func (s WorkerStatus) String() string {
 	}
 }
 
+// WorkerStatus.MarshalJSON marshals json for the WorkerStatus receiver.
 func (s WorkerStatus) MarshalJSON() ([]byte, error) {
 	return json.Marshal(s.String())
 }
@@ -57,6 +59,7 @@ const (
 	WorkerFailureStartupNoEvidence
 )
 
+// WorkerFailureKind.String returns the string representation used for display and logging.
 func (k WorkerFailureKind) String() string {
 	switch k {
 	case WorkerFailureTrustGate:
@@ -74,6 +77,7 @@ func (k WorkerFailureKind) String() string {
 	}
 }
 
+// WorkerFailureKind.MarshalJSON marshals json for the WorkerFailureKind receiver.
 func (k WorkerFailureKind) MarshalJSON() ([]byte, error) {
 	return json.Marshal(k.String())
 }
@@ -95,6 +99,7 @@ const (
 	WorkerEventStartupNoEvidence
 )
 
+// WorkerEventKind.String returns the string representation used for display and logging.
 func (k WorkerEventKind) String() string {
 	switch k {
 	case WorkerEventSpawning:
@@ -124,6 +129,7 @@ func (k WorkerEventKind) String() string {
 	}
 }
 
+// WorkerEventKind.MarshalJSON marshals json for the WorkerEventKind receiver.
 func (k WorkerEventKind) MarshalJSON() ([]byte, error) {
 	return json.Marshal(k.String())
 }
@@ -136,6 +142,7 @@ const (
 	WorkerTrustManualApproval
 )
 
+// WorkerTrustResolution.String returns the string representation used for display and logging.
 func (r WorkerTrustResolution) String() string {
 	switch r {
 	case WorkerTrustAutoAllowlisted:
@@ -147,6 +154,7 @@ func (r WorkerTrustResolution) String() string {
 	}
 }
 
+// WorkerTrustResolution.MarshalJSON marshals json for the WorkerTrustResolution receiver.
 func (r WorkerTrustResolution) MarshalJSON() ([]byte, error) {
 	return json.Marshal(r.String())
 }
@@ -161,6 +169,7 @@ const (
 	WorkerPromptUnknown
 )
 
+// WorkerPromptTarget.String returns the string representation used for display and logging.
 func (t WorkerPromptTarget) String() string {
 	switch t {
 	case WorkerPromptShell:
@@ -176,6 +185,7 @@ func (t WorkerPromptTarget) String() string {
 	}
 }
 
+// WorkerPromptTarget.MarshalJSON marshals json for the WorkerPromptTarget receiver.
 func (t WorkerPromptTarget) MarshalJSON() ([]byte, error) {
 	return json.Marshal(t.String())
 }
@@ -192,6 +202,7 @@ const (
 	StartupUnknown
 )
 
+// StartupFailureClassification.String returns the string representation used for display and logging.
 func (c StartupFailureClassification) String() string {
 	switch c {
 	case StartupTrustRequired:
@@ -211,6 +222,8 @@ func (c StartupFailureClassification) String() string {
 	}
 }
 
+// StartupFailureClassification.MarshalJSON marshals json for the StartupFailureClassification
+// receiver.
 func (c StartupFailureClassification) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c.String())
 }
@@ -375,6 +388,7 @@ func NewWorkerRegistry() *WorkerRegistry {
 
 var defaultWorkerRegistry = NewWorkerRegistry()
 
+// cloneWorker implements the clone worker operation.
 func cloneWorker(worker *Worker) Worker {
 	if worker == nil {
 		return Worker{}
@@ -387,6 +401,7 @@ func cloneWorker(worker *Worker) Worker {
 	return cp
 }
 
+// cloneWorkerTaskReceipt implements the clone worker task receipt operation.
 func cloneWorkerTaskReceipt(receipt *WorkerTaskReceipt) *WorkerTaskReceipt {
 	if receipt == nil {
 		return nil
@@ -397,6 +412,7 @@ func cloneWorkerTaskReceipt(receipt *WorkerTaskReceipt) *WorkerTaskReceipt {
 	return &cp
 }
 
+// cloneWorkerModelRoute implements the clone worker model route operation.
 func cloneWorkerModelRoute(route *WorkerModelRoute) *WorkerModelRoute {
 	if route == nil {
 		return nil
@@ -409,6 +425,7 @@ func cloneWorkerModelRoute(route *WorkerModelRoute) *WorkerModelRoute {
 	return &cp
 }
 
+// workerRouteEventData implements the worker route event data operation.
 func workerRouteEventData(route *WorkerModelRoute) map[string]interface{} {
 	data := map[string]interface{}{}
 	addString := func(key string, value *string) {

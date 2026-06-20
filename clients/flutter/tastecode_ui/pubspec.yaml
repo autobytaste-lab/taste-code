@@ -1,19 +1,31 @@
 name: tastecode_ui
-description: Cross-platform Flutter UI for the TasteCode runtime.
+description: macOS Flutter desktop client for the TasteCode runtime.
 publish_to: "none"
-version: 0.1.1
+version: 0.1.3
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
 
 dependencies:
+  cross_file: ^0.3.4+2
   desktop_drop: ^0.7.1
   file_selector: ^1.1.0
+  fixnum: ^1.1.1
   flutter:
     sdk: flutter
   flutter_markdown_plus: ^1.0.7
+  markdown: ^7.3.0
+  flutter_secure_storage: ^9.2.2
+  flutter_svg: ^2.3.0
+  grpc: ^4.0.4
   http: ^1.2.2
+  audioplayers: ^6.1.0
+  protobuf: ^4.2.0
+  record: ^6.2.0
   shared_preferences: ^2.5.5
+  webview_flutter: ^4.10.0
+  webview_flutter_wkwebview: ^3.25.1
+  window_manager: ^0.5.1
   xterm: ^4.0.0
 
 dev_dependencies:
@@ -23,3 +35,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/mcp_marketplace_icons/

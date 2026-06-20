@@ -1,60 +1,80 @@
 # Codebase Integrations
 
-Live refreshed: 2026-05-05T16:45Z
-Workspace: `/Users/dev/autobytaste/taste-code`
-Graph preflight: updated 2026-05-05T16:45Z.
+Live refreshed: 2026-05-18T16:05Z
 
-## Model Providers And Auth
+## LLM Providers And Auth
 
-Evidence: `README.md`, `go/internal/api/client.go`, `go/internal/api/anthropic.go`, `go/internal/api/openai_compat.go`, `go/internal/config/types.go`.
+Evidence from README, Go dependencies, config/API tests, and provider route surfaces:
 
-- Anthropic direct API via API key/OAuth bearer token/base URL settings.
-- OpenAI-compatible APIs including chat completions and Responses/Codex-style paths.
-- xAI/Grok and DashScope are represented as provider enum values and provider-specific base URL env hooks.
-- `go/internal/api/client.go::NewClient` resolves configured provider, named provider endpoint, base URL, auth settings, OpenAI API mode, model, HTTP timeout, and capability overrides.
-- `go/internal/config/types.go::DefaultSettingsJSON` exposes default provider/model/baseURL/provider map/model routing/HTTP client config.
+- Anthropic via `ANTHROPIC_API_KEY`.
+- OpenAI/OpenAI-compatible via `OPENAI_API_KEY`, `OPENAI_BASE_URL`, provider `baseURL`/`base_url`, and local OpenAI-compatible endpoints.
+- Codex/ChatGPT OAuth via `OPENAI_AUTH_TOKEN`, `CODEX_HOME/auth.json`, `~/.codex/auth.json`, and `~/.config/codex/auth.json`.
+- xAI and DashScope provider families are represented in docs/config/tests.
+- Model routing supports named providers/model entries and route preview/status tools.
 
-## MCP
+## Local Runtime API And Flutter Clients
 
-- `go/internal/mcp` implements MCP client/server/transports/lifecycle/tool bridge.
-- Default settings template includes a GitHub MCP server via Docker: `docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN -e GITHUB_TOOLSETS ghcr.io/github/github-mcp-server stdio`.
-- `tool_executor.go` dispatches `list_mcp_resources`, `read_mcp_resource`, `mcp_auth`, and `mcp` to the MCP manager when present, otherwise to builtin/deferred tool handling.
-- MCP availability depends on Docker, server binaries/images, and credentials; keep it optional in core verification.
+- Runtime API command from README: `cd go && go run ./cmd/tastecode web --host 127.0.0.1 --port 8765`.
+- Flutter macOS client command: `cd clients/flutter/tastecode_ui && flutter run -d macos --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765`.
+- Flutter iOS client command: `cd clients/flutter/tastecode_ios && flutter run -d ios --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765`.
+- Web API route families include sessions/settings/workspaces, auth/pairing, Tailscale, providers/model profiles, files/images/todos/logs, plugins, MCP providers, chat history/sessions, turn execution/stop, ask-user, workforce/events, git/review, and terminal endpoints.
+- Flutter model compatibility depends on `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` and iOS `clients/flutter/tastecode_ios/lib/src/data/runtime_models.dart` staying aligned with Go response DTOs.
 
-## Plugins And Bundled Workflows
+## MCP And Provider Marketplace
 
-- `go/internal/plugin/manager.go` discovers install, bundled, and external plugin roots and exposes summaries, enabled tools, aggregated hooks, and lifecycle firing.
-- Bundled **GSD** plugin: `go/plugins/gsd/tools/gsd.py` manages planning state under `.planning` and `.tastecode/gsd`; assets define GSD commands/workflows/agents/references.
-- Bundled **video** plugin: `go/plugins/video/tools/video.py` handles short-form planning, storyboards/render plans, demo generation, and local video reframe workflows.
-- Slash-command bridge: `go/internal/commands/slash_commands.go` registers `/gsd` and `/video` and renders plugin-specific outputs.
+- Core MCP package: `go/internal/mcp` with bridge/client/lifecycle/OAuth/stdio/plugin-overlay tests.
+- MCP provider/package surfaces: `go/internal/mcpprovider`, `go/internal/pluginmcp`, `go/internal/mcpconnect`.
+- Web UI exposes `/api/mcp/providers`, provider detail, enabled toggles, install-template, install-deeplink, and catalog endpoints.
+- GitHub MCP docs reference `GITHUB_PERSONAL_ACCESS_TOKEN` and optional `GITHUB_TOOLSETS`.
 
-## Local Tool And OS Integrations
+## Bundled Plugins
 
-- Runtime tool executor supports file read/write/edit, glob/grep, bash/powershell, web fetch/search, LSP, notebooks, sleep, config, structured output, REPL, model registry, knowledge graph, agent/autonomous/automation/video/task/team/cron/remote/worker tools, MCP, browser, and macOS tools.
-- Browser tools include start/navigate/snapshot/screenshot/click/type/press/close through `go/internal/tools/browser` manager.
-- macOS tools include system profiler, Spotlight search, app list/open, and screen recording.
-- Video workflows may depend on local FFmpeg/TTS/desktop capture capabilities.
+Live plugin roots:
 
-## Web UI / Flutter Integration
+- `go/plugins/gsd` — GSD project/codebase/roadmap/autonomous workflow state.
+- `go/plugins/AutoByTaste` — vendored AutoByTaste software-development skills.
+- `go/plugins/video` — short-form video planning, reframing, demos.
+- `go/plugins/voice` — STT/TTS/translation/dubbing/audio workflows.
+- `go/plugins/officeskills` — Office document/presentation/spreadsheet/Gmail skills.
+- `go/plugins/firecrawl`, `github`, `higgsfield`, `text-to-cad`, `espressif-docs` — MCP/setup/workflow integrations for web data, GitHub workflows, creative generation, CAD, and Espressif docs.
 
-- `tastecode web` starts Go `webui.Serve`, defaulting to `127.0.0.1:8765`.
-- Web routes include `/api/session`, `/api/settings`, `/api/files`, `/api/todos`, `/api/plugins`, `/api/plugins/`, `/api/chat-history`, `/api/sessions`, `/api/diff`, `/api/logs`, `/api/turn`, `/api/ask/`, `/api/terminals`, and terminal subroutes.
-- Flutter app uses `http` to call the runtime API, `desktop_drop` and `file_selector` for local attachments/files, and `xterm` for embedded terminal display.
-- Runtime API base is passed to Flutter with `--dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765` per README.
+Plugin drivers are primarily Python scripts and may shell out to local tools or generated helper scripts depending on action.
 
-## State And Storage
+## Gateway, Auth, Remote, And Mobile
 
-- Sessions: `.tastecode/sessions/` via `go/internal/session`.
-- Config: `.tastecode/settings.json` with home/workspace cascade through `go/internal/config`.
-- Knowledge graph: `.tastecode/graph/graph.db`, SQLite-backed via `modernc.org/sqlite`.
-- GSD metadata: `.tastecode/gsd/codebase-map.json` and planning docs under `.planning/`.
-- Todo storage can be overridden by `TASTECODE_TODO_STORE`; references exist in runtime/Web UI code.
-- Worker/task/team/cron metadata flows through registry/runtime tools and worker state surfaces.
+- Gateway examples and protected routes use bearer auth with `TASTECODE_GATEWAY_TOKEN`.
+- Runtime/mobile access references `TASTECODE_PUBLIC_BASE_URL`, `TASTECODE_CLOUDFLARE_URL`, and `TASTECODE_REQUIRE_PAIRING_AUTH`.
+- Web UI routes include pairing (`/api/pairing`, `/api/pairing/verify`), runtime auth (`/api/auth/*`), gateway status/projects (`/api/gateway/*`), and Tailscale admin/status routes (`/api/tailscale/*`).
+- Go dependencies include Tailscale client/runtime libraries and `hujson` for policy/admin flows.
 
-## External Assumptions
+## Railway, GitHub, Firecrawl, Higgsfield, CAD, Office, Espressif
 
-- Provider tests should avoid live credentials; use mock services.
-- MCP GitHub integration requires Docker and GitHub env vars.
-- LSP tooling requires local language servers.
-- Browser/macOS/video tools depend on host OS permissions and installed binaries.
-- Flutter macOS file access depends on generated plugin registrants and entitlements.
+- Railway helper code/tests live under `go/internal/railway`; docs/tool schemas reference TasteCode-managed `RAILWAY_API_TOKEN` and BYO OAuth/MCP paths.
+- GitHub plugin prepares issue/PR/release workflows and hosted GitHub MCP setup.
+- Firecrawl plugin prepares hosted/self-hosted MCP web-data workflows.
+- Higgsfield plugin prepares hosted creative-generation workflows.
+- Text-to-CAD plugin writes local helpers and upstream skill workflows.
+- Office skills plugin exposes vendored skills/MCP setup.
+- Espressif docs plugin synthesizes/searches a local SQLite/FTS document database.
+
+## ACPX And External CLI
+
+- ACPX command resolution prefers `TASTECODE_ACPX_BIN` or `ACPX_BIN`, then `acpx` on `PATH`, then `npx -y acpx@latest` according to README/tests.
+
+## Browser, macOS, Video, Voice, And Host Capabilities
+
+- Runtime exposes browser automation, macOS helpers, screen recording/screenshot, video, and voice tools via built-in/plugin paths.
+- These integrations depend on host OS, installed binaries (for example Flutter, FFmpeg, Python tooling), permissions, or credentials and should be smoke-tested on the target machine.
+
+## Storage Integrations
+
+- `modernc.org/sqlite` backs local graph/runtime/gateway style stores.
+- `github.com/jackc/pgx/v5` indicates PostgreSQL integration capability for gateway/storage contexts.
+- Local `.tastecode` stores sessions, diagnostics, todos, graph DB, automation state, agents, browser artifacts, generated services, and auth/runtime state.
+- `TASTECODE_TODO_STORE` can override todo store location.
+
+## Integration Verification Gaps
+
+- External provider/MCP/Railway/GitHub/mobile push/Tailscale admin paths need mocks, local helpers, or credential-gated verification; do not assume live secrets exist.
+- API response-shape changes require Go web/gateway tests and Flutter model/widget tests together.
+- Plugin actions that clone/install/download/run external tools need dry-run/setup verification before automated execution.

@@ -1,0 +1,8 @@
+INFO:     127.0.0.1:54955 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55237 - "POST /v1/audio/transcriptions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55914 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56226 - "POST /v1/audio/transcriptions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58171 - "POST /v1/audio/transcriptions HTTP/1.1" 500 Internal Server Error
+INFO:     127.0.0.1:58656 - "GET /health HTTP/1.1" 200 OK
+Creating new KokoroPipeline for language: a
+INFO:     127.0.0.1:54723 - "POST /v1/audio/speech HTTP/1.1" 200 OK

@@ -26,6 +26,7 @@ const (
 	StateDegraded // Server is running but responses are delayed/missing
 )
 
+// State.String returns the string representation used for display and logging.
 func (s State) String() string {
 	switch s {
 	case StateNew:
@@ -47,13 +48,19 @@ func (s State) String() string {
 
 // ServerConfig holds the configuration for an MCP server.
 type ServerConfig struct {
-	Name      string            `json:"name"`
-	Transport string            `json:"transport,omitempty"`
-	Command   string            `json:"command,omitempty"`
-	Args      []string          `json:"args,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
+	Name           string            `json:"name"`
+	Transport      string            `json:"transport,omitempty"`
+	ProviderID     string            `json:"provider_id,omitempty"`
+	DisplayName    string            `json:"display_name,omitempty"`
+	ApprovalPolicy string            `json:"approval_policy,omitempty"`
+	Command        string            `json:"command,omitempty"`
+	Args           []string          `json:"args,omitempty"`
+	Env            map[string]string `json:"env,omitempty"`
+	// StdioFraming controls stdio JSON-RPC message framing. Supported values are
+	// "content-length" (default) and "line"/"jsonl" for newline-delimited JSON.
+	StdioFraming string            `json:"stdio_framing,omitempty"`
+	URL          string            `json:"url,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
 	// HeadersHelper is an optional command that returns dynamic HTTP headers for remote MCP requests.
 	HeadersHelper string                 `json:"headers_helper,omitempty"`
 	OAuth         *config.McpOAuthConfig `json:"oauth,omitempty"`
@@ -114,7 +121,7 @@ func (c *Client) Start(ctx context.Context) error {
 		cmd.Env = os.Environ()
 	}
 	for k, v := range c.config.Env {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, expandMcpEnvRefs(v)))
 	}
 
 	var err error
@@ -258,6 +265,7 @@ func (c *Client) readResponses(ctx context.Context) {
 	}
 }
 
+// Client.sendRequest implements the send request operation for the Client receiver.
 func (c *Client) sendRequest(msg Message) error {
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -276,31 +284,34 @@ func (c *Client) sendRequest(msg Message) error {
 
 var idCounter int
 
+// nextID implements the next id operation.
 func nextID() int {
 	idCounter++
 	return idCounter
 }
 
+// intPtr implements the int ptr operation.
 func intPtr(v int) *int { return &v }
 
 type respCallback struct {
 	ch chan Message
 }
 
+// respWithCallback implements the resp with callback operation.
 func respWithCallback(id int, ch chan Message) Message {
 	// This is a simplified approach — in production you'd track pending requests
 	// by ID and route responses accordingly.
 	return Message{ID: intPtr(id)}
 }
 
+// stdioCommandArgs implements the stdio command args operation.
 func stdioCommandArgs(args []string) []string {
-	next := append([]string(nil), args...)
-	if len(next) == 0 {
-		return append(next, "--stdio")
+	if len(args) == 0 {
+		return nil
 	}
-	last := next[len(next)-1]
-	if last == "stdio" || last == "--stdio" {
-		return next
+	out := make([]string, len(args))
+	for i, arg := range args {
+		out[i] = expandMcpEnvRefs(arg)
 	}
-	return append(next, "--stdio")
+	return out
 }

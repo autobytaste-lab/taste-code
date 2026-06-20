@@ -12,6 +12,12 @@ import (
 const compactContinuationPreamble = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
 const compactRecentMessagesNote = "Recent messages are preserved verbatim."
 const compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
+const maxCompactSummaryChars = 6000
+const maxCompactSummaryLines = 24
+const maxCompactSummaryLineChars = 160
+const maxCompactSummaryHighlights = 8
+const maxCompactSummaryTimeline = 6
+const maxContextLedgerItemsPerSection = 8
 
 // CompactionConfig controls automatic session compaction behavior.
 // Matches Rust's CompactionConfig: preserve_recent_messages + max_estimated_tokens.
@@ -21,6 +27,7 @@ type CompactionConfig struct {
 	Reason                 string `json:"reason,omitempty"`
 	TaskKind               string `json:"task_kind,omitempty"`
 	CurrentTask            string `json:"current_task,omitempty"`
+	ContextLedger          string `json:"context_ledger,omitempty"`
 	BackupPath             string `json:"backup_path,omitempty"`
 }
 
@@ -67,6 +74,8 @@ type CompactionPlan struct {
 	Reason                 string         `json:"reason,omitempty"`
 	TaskKind               string         `json:"task_kind,omitempty"`
 	CurrentTask            string         `json:"current_task,omitempty"`
+	ContextLedger          string         `json:"context_ledger,omitempty"`
+	SummaryOverride        string         `json:"summary_override,omitempty"`
 	BackupPath             string         `json:"backup_path,omitempty"`
 	PreserveRecentMessages int            `json:"preserve_recent_messages,omitempty"`
 	MaxEstimatedTokens     int            `json:"max_estimated_tokens,omitempty"`
@@ -218,6 +227,7 @@ func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResu
 		Reason:                 plan.Reason,
 		TaskKind:               plan.TaskKind,
 		CurrentTask:            plan.CurrentTask,
+		ContextLedger:          plan.ContextLedger,
 		BackupPath:             plan.BackupPath,
 	}
 	if config.PreserveRecentMessages <= 0 {
@@ -268,7 +278,10 @@ func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResu
 		return &CompactResult{}, nil
 	}
 
-	rawSummary := generateRichSummary(removed)
+	rawSummary := strings.TrimSpace(plan.SummaryOverride)
+	if rawSummary == "" {
+		rawSummary = generateRichSummary(removed)
+	}
 	rawSummary = annotateCompactSummary(rawSummary, config)
 	existingSummary := extractExistingCompactedSummary(session)
 	summary := mergeCompactSummaries(existingSummary, rawSummary)
@@ -289,6 +302,7 @@ func CompactSessionWithPlan(session *Session, plan CompactionPlan) (*CompactResu
 	}, nil
 }
 
+// compactTailStart implements the compact tail start operation.
 func compactTailStart(messages []types.ConversationMessage, compactedPrefixLen int, preserveRecentMessages int) int {
 	rawKeepFrom := len(messages) - preserveRecentMessages
 	if rawKeepFrom < 0 {
@@ -320,6 +334,7 @@ func compactTailStart(messages []types.ConversationMessage, compactedPrefixLen i
 	return keepFrom
 }
 
+// normalizeMessageRanges implements the normalize message ranges operation.
 func normalizeMessageRanges(ranges []MessageRange, minStart int, maxEnd int) []MessageRange {
 	if len(ranges) == 0 || maxEnd <= minStart {
 		return nil
@@ -354,6 +369,7 @@ func normalizeMessageRanges(ranges []MessageRange, minStart int, maxEnd int) []M
 	return merged
 }
 
+// sortMessageRanges implements the sort message ranges operation.
 func sortMessageRanges(ranges []MessageRange) {
 	for i := 0; i < len(ranges); i++ {
 		for j := i + 1; j < len(ranges); j++ {
@@ -364,6 +380,7 @@ func sortMessageRanges(ranges []MessageRange) {
 	}
 }
 
+// expandRangeForToolPairs implements the expand range for tool pairs operation.
 func expandRangeForToolPairs(messages []types.ConversationMessage, r MessageRange) MessageRange {
 	for r.Start > 0 && r.Start < len(messages) && messages[r.Start].HasToolResult() {
 		preceding := messages[r.Start-1]
@@ -396,12 +413,14 @@ func expandRangeForToolPairs(messages []types.ConversationMessage, r MessageRang
 	return r
 }
 
+// annotateCompactSummary implements the annotate compact summary operation.
 func annotateCompactSummary(summary string, config CompactionConfig) string {
 	reason := strings.TrimSpace(config.Reason)
 	taskKind := strings.TrimSpace(config.TaskKind)
 	currentTask := strings.TrimSpace(config.CurrentTask)
+	contextLedger := strings.TrimSpace(config.ContextLedger)
 	backupPath := strings.TrimSpace(config.BackupPath)
-	if reason == "" && taskKind == "" && currentTask == "" && backupPath == "" {
+	if reason == "" && taskKind == "" && currentTask == "" && contextLedger == "" && backupPath == "" {
 		return summary
 	}
 
@@ -415,6 +434,9 @@ func annotateCompactSummary(summary string, config CompactionConfig) string {
 	}
 	if reason != "" {
 		lines = append(lines, fmt.Sprintf("- Compaction reason: %s.", reason))
+	}
+	if contextLedger != "" {
+		lines = append(lines, fmt.Sprintf("- Context ledger: %s", truncateSummary(contextLedger, 240)))
 	}
 	if backupPath != "" {
 		lines = append(lines, fmt.Sprintf("- Full pre-compaction checkpoint: %s", backupPath))
@@ -532,6 +554,14 @@ func generateRichSummary(messages []types.ConversationMessage) string {
 		lines = append(lines, fmt.Sprintf("- Current work: %s", currentWork))
 	}
 
+	// Context ledger captures durable facts that should survive compaction.
+	ledger := extractContextLedger(messages)
+	ledgerLines := formatContextLedgerLines(ledger)
+	if len(ledgerLines) > 0 {
+		lines = append(lines, "- Context ledger:")
+		lines = append(lines, ledgerLines...)
+	}
+
 	// Assistant conclusions
 	conclusions := extractAssistantConclusions(messages)
 	if len(conclusions) > 0 {
@@ -595,13 +625,14 @@ func getCompactContinuationMessage(summary string, suppressFollowUpQuestions boo
 // Matches Rust: extracts highlights from previous + new, preserves timeline from new.
 func mergeCompactSummaries(existingSummary, newSummary string) string {
 	if existingSummary == "" {
-		return newSummary
+		return boundedCompactSummary(newSummary)
 	}
 
-	previousHighlights := extractSummaryHighlights(existingSummary)
+	previousHighlights := limitSummaryHighlights(extractSummaryHighlights(existingSummary), maxCompactSummaryHighlights)
 	newFormatted := formatCompactSummary(newSummary)
-	newHighlights := extractSummaryHighlights(newFormatted)
-	newTimeline := extractSummaryTimeline(newFormatted)
+	newHighlights := limitSummaryHighlights(extractSummaryHighlights(newFormatted), maxCompactSummaryHighlights)
+	newTimeline := limitSummaryHighlights(extractSummaryTimeline(newFormatted), maxCompactSummaryTimeline)
+	ledgerLines := mergeContextLedgerLines(extractContextLedgerLines(existingSummary), extractContextLedgerLines(newFormatted))
 
 	var lines []string
 	lines = append(lines, "<summary>")
@@ -621,6 +652,11 @@ func mergeCompactSummaries(existingSummary, newSummary string) string {
 		}
 	}
 
+	if len(ledgerLines) > 0 {
+		lines = append(lines, "- Context ledger:")
+		lines = append(lines, ledgerLines...)
+	}
+
 	if len(newTimeline) > 0 {
 		lines = append(lines, "- Key timeline:")
 		for _, line := range newTimeline {
@@ -629,7 +665,17 @@ func mergeCompactSummaries(existingSummary, newSummary string) string {
 	}
 
 	lines = append(lines, "</summary>")
-	return strings.Join(lines, "\n")
+	return boundedCompactSummary(strings.Join(lines, "\n"))
+}
+
+func boundedCompactSummary(summary string) string {
+	formatted := strings.TrimSpace(formatCompactSummary(summary))
+	formatted = strings.TrimPrefix(formatted, "Summary:\n")
+	formatted = strings.TrimSpace(formatted)
+	if formatted == "" {
+		return "<summary>No context to summarize.</summary>"
+	}
+	return "<summary>\n" + compressCompactSummaryText(formatted) + "\n</summary>"
 }
 
 // extractExistingCompactedSummary extracts the summary from an existing compacted session.
@@ -674,6 +720,7 @@ func summarizeBlocks(blocks []types.ContentBlock) string {
 	return strings.Join(parts, " | ")
 }
 
+// summarizeBlock implements the summarize block operation.
 func summarizeBlock(block types.ContentBlock) string {
 	switch block.Type {
 	case "text":
@@ -691,6 +738,7 @@ func summarizeBlock(block types.ContentBlock) string {
 	}
 }
 
+// collectRecentRoleSummaries implements the collect recent role summaries operation.
 func collectRecentRoleSummaries(messages []types.ConversationMessage, role types.MessageRole, limit int) []string {
 	var result []string
 	filtered := make([]types.ConversationMessage, 0)
@@ -714,6 +762,7 @@ func collectRecentRoleSummaries(messages []types.ConversationMessage, role types
 	return result
 }
 
+// inferPendingWork implements the infer pending work operation.
 func inferPendingWork(messages []types.ConversationMessage) []string {
 	var result []string
 	for i := len(messages) - 1; i >= 0 && len(result) < 3; i-- {
@@ -734,10 +783,11 @@ func inferPendingWork(messages []types.ConversationMessage) []string {
 	return result
 }
 
+// collectKeyFiles implements the collect key files operation.
 func collectKeyFiles(messages []types.ConversationMessage) []string {
 	var files []string
 	interestingExts := map[string]bool{
-		"rs": true, "ts": true, "tsx": true, "js": true, "json": true, "md": true,
+		"go": true, "rs": true, "ts": true, "tsx": true, "js": true, "json": true, "md": true, "yaml": true, "yml": true,
 	}
 
 	for _, msg := range messages {
@@ -765,6 +815,143 @@ func collectKeyFiles(messages []types.ConversationMessage) []string {
 	return files[:min(len(files), 8)]
 }
 
+type contextLedger struct {
+	Constraints []string
+	Todos       []string
+	Files       []string
+	Errors      []string
+	Commands    []string
+}
+
+func extractContextLedger(messages []types.ConversationMessage) contextLedger {
+	ledger := contextLedger{Files: collectKeyFiles(messages)}
+	for _, msg := range messages {
+		for _, block := range msg.Blocks {
+			text := ledgerBlockText(block)
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			lowered := strings.ToLower(text)
+			if msg.Role == types.MessageRoleUser && containsAny(lowered, "important", "must", "must not", "do not", "never", "always", "requirement", "constraint", "non-goal", "non goal", "remember") {
+				ledger.Constraints = append(ledger.Constraints, compactLedgerItem(text))
+			}
+			if containsAny(lowered, "todo", "next:", "next ", "pending", "follow up", "remaining") {
+				ledger.Todos = append(ledger.Todos, compactLedgerItem(text))
+			}
+			if block.Type == "tool_use" {
+				ledger.Commands = append(ledger.Commands, compactLedgerItem(fmt.Sprintf("%s %s", block.ToolName, block.ToolInput)))
+			}
+			if block.Type == "tool_result" && (block.IsError || containsAny(lowered, "--- fail", " fail:", "error:", "panic:", "exception", "exit status", "exit code 1")) {
+				ledger.Errors = append(ledger.Errors, compactLedgerItem(text))
+			}
+		}
+	}
+	ledger.Constraints = uniqueLimitedLedgerItems(ledger.Constraints)
+	ledger.Todos = uniqueLimitedLedgerItems(ledger.Todos)
+	ledger.Files = uniqueLimitedLedgerItems(ledger.Files)
+	ledger.Errors = uniqueLimitedLedgerItems(ledger.Errors)
+	ledger.Commands = uniqueLimitedLedgerItems(ledger.Commands)
+	return ledger
+}
+
+func ledgerBlockText(block types.ContentBlock) string {
+	switch block.Type {
+	case "text":
+		return block.Text
+	case "tool_use":
+		return block.ToolInput
+	case "tool_result":
+		return block.Output
+	default:
+		return ""
+	}
+}
+
+func compactLedgerItem(text string) string {
+	return truncateSummary(strings.Join(strings.Fields(text), " "), maxCompactSummaryLineChars)
+}
+
+func uniqueLimitedLedgerItems(items []string) []string {
+	seen := make(map[string]struct{})
+	result := make([]string, 0, min(len(items), maxContextLedgerItemsPerSection))
+	for _, item := range items {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, trimmed)
+		if len(result) >= maxContextLedgerItemsPerSection {
+			break
+		}
+	}
+	return result
+}
+
+func formatContextLedgerLines(ledger contextLedger) []string {
+	var lines []string
+	appendSection := func(title string, items []string) {
+		if len(items) == 0 {
+			return
+		}
+		lines = append(lines, fmt.Sprintf("  - %s:", title))
+		for _, item := range items {
+			lines = append(lines, fmt.Sprintf("    - %s", item))
+		}
+	}
+	appendSection("Constraints", ledger.Constraints)
+	appendSection("Todos", ledger.Todos)
+	appendSection("Files", ledger.Files)
+	appendSection("Errors", ledger.Errors)
+	appendSection("Commands", ledger.Commands)
+	return lines
+}
+
+func extractContextLedgerLines(summary string) []string {
+	var lines []string
+	inLedger := false
+	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
+		trimmed := strings.TrimRight(line, " \t")
+		if strings.TrimSpace(trimmed) == "- Context ledger:" {
+			inLedger = true
+			continue
+		}
+		if !inLedger {
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(trimmed), "-") && !strings.HasPrefix(trimmed, "  ") {
+			break
+		}
+		if strings.TrimSpace(trimmed) != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return lines
+}
+
+func mergeContextLedgerLines(existing, newer []string) []string {
+	seen := make(map[string]struct{})
+	result := make([]string, 0, len(existing)+len(newer))
+	for _, item := range append(existing, newer...) {
+		trimmed := strings.TrimRight(item, " \t")
+		if strings.TrimSpace(trimmed) == "" {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(trimmed))
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, trimmed)
+	}
+	return result
+}
+
+// inferCurrentWork implements the infer current work operation.
 func inferCurrentWork(messages []types.ConversationMessage) string {
 	for i := len(messages) - 1; i >= 0; i-- {
 		msg := &messages[i]
@@ -779,6 +966,7 @@ func inferCurrentWork(messages []types.ConversationMessage) string {
 	return ""
 }
 
+// firstTextBlock implements the first text block operation.
 func firstTextBlock(msg *types.ConversationMessage) string {
 	for _, block := range msg.Blocks {
 		if block.Type == "text" && strings.TrimSpace(block.Text) != "" {
@@ -788,6 +976,7 @@ func firstTextBlock(msg *types.ConversationMessage) string {
 	return ""
 }
 
+// hasInterestingExtension implements the has interesting extension operation.
 func hasInterestingExtension(candidate string, exts map[string]bool) bool {
 	ext := filepath.Ext(candidate)
 	if ext == "" {
@@ -797,6 +986,7 @@ func hasInterestingExtension(candidate string, exts map[string]bool) bool {
 	return exts[ext]
 }
 
+// trimPunctuation implements the trim punctuation operation.
 func trimPunctuation(s string) string {
 	runes := []rune(s)
 	start := 0
@@ -810,10 +1000,12 @@ func trimPunctuation(s string) string {
 	return string(runes[start:end])
 }
 
+// isPunct implements the is punct operation.
 func isPunct(c rune) bool {
 	return strings.ContainsRune(",.:(;)'\"`)", c)
 }
 
+// extractAssistantConclusions implements the extract assistant conclusions operation.
 func extractAssistantConclusions(messages []types.ConversationMessage) []string {
 	var conclusions []string
 	for i := len(messages) - 1; i >= 0 && len(conclusions) < 5; i-- {
@@ -840,13 +1032,14 @@ func extractAssistantConclusions(messages []types.ConversationMessage) []string 
 	return conclusions
 }
 
+// extractSummaryHighlights implements the extract summary highlights operation.
 func extractSummaryHighlights(summary string) []string {
 	var lines []string
 	inTimeline := false
 
 	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
-		trimmed := strings.TrimRight(line, " \t")
-		if trimmed == "" || trimmed == "Summary:" || trimmed == "Conversation summary:" {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
 			continue
 		}
 		if trimmed == "- Key timeline:" {
@@ -862,6 +1055,7 @@ func extractSummaryHighlights(summary string) []string {
 	return lines
 }
 
+// extractSummaryTimeline implements the extract summary timeline operation.
 func extractSummaryTimeline(summary string) []string {
 	var lines []string
 	inTimeline := false
@@ -884,6 +1078,135 @@ func extractSummaryTimeline(summary string) []string {
 	return lines
 }
 
+func isSummaryScaffoldLine(line string) bool {
+	switch line {
+	case "<summary>", "</summary>", "Summary:", "Conversation summary:", "- Previously compacted context:", "- Newly compacted context:":
+		return true
+	default:
+		return false
+	}
+}
+
+func limitSummaryHighlights(lines []string, limit int) []string {
+	if limit <= 0 || len(lines) == 0 {
+		return nil
+	}
+	capacity := len(lines)
+	if capacity > limit+1 {
+		capacity = limit + 1
+	}
+	result := make([]string, 0, capacity)
+	seen := make(map[string]struct{})
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, trimmed)
+		if len(result) >= limit {
+			break
+		}
+	}
+	if remaining := len(lines) - len(result); remaining > 0 && len(result) < limit+1 {
+		result = append(result, fmt.Sprintf("- … %d additional summary line(s) omitted.", remaining))
+	}
+	return result
+}
+
+func compressCompactSummaryText(summary string) string {
+	compressedLines, protected := compactSummaryLines(summary)
+	if len(compressedLines) == 0 && len(protected) == 0 {
+		return truncateRunes(summary, maxCompactSummaryChars)
+	}
+
+	seen := make(map[string]struct{})
+	result := make([]string, 0, maxCompactSummaryLines)
+	tryAppend := func(line string, preserveIndent bool) bool {
+		if preserveIndent {
+			line = strings.TrimRight(line, " \t")
+		} else {
+			line = strings.Join(strings.Fields(line), " ")
+		}
+		if strings.TrimSpace(line) == "" {
+			return true
+		}
+		line = truncateRunes(line, maxCompactSummaryLineChars)
+		key := strings.ToLower(strings.TrimSpace(line))
+		if _, ok := seen[key]; ok {
+			return true
+		}
+		candidate := append(append([]string(nil), result...), line)
+		if len(candidate) > maxCompactSummaryLines || len([]rune(strings.Join(candidate, "\n"))) > maxCompactSummaryChars {
+			return false
+		}
+		seen[key] = struct{}{}
+		result = append(result, line)
+		return true
+	}
+
+	// Durable context ledger lines carry constraints, todos, key files, commands,
+	// and errors. Preserve them before generic timeline/highlight lines so the
+	// 24-line cap does not silently drop the very facts compaction must retain.
+	for _, line := range protected {
+		if !tryAppend(line, true) {
+			break
+		}
+	}
+	for _, line := range compressedLines {
+		if !tryAppend(line, false) {
+			break
+		}
+	}
+	if len(result) == 0 {
+		return truncateRunes(summary, maxCompactSummaryChars)
+	}
+	return strings.Join(result, "\n")
+}
+
+func compactSummaryLines(summary string) (ordinary []string, protected []string) {
+	inLedger := false
+	for _, raw := range strings.Split(summary, "\n") {
+		trimmedRight := strings.TrimRight(raw, " \t")
+		line := strings.Join(strings.Fields(trimmedRight), " ")
+		if line == "" {
+			continue
+		}
+		if strings.TrimSpace(trimmedRight) == "- Context ledger:" {
+			inLedger = true
+			protected = append(protected, trimmedRight)
+			continue
+		}
+		if inLedger && strings.HasPrefix(strings.TrimSpace(trimmedRight), "-") && !strings.HasPrefix(trimmedRight, " ") && !strings.HasPrefix(trimmedRight, "\t") {
+			inLedger = false
+		}
+		if inLedger {
+			protected = append(protected, trimmedRight)
+			continue
+		}
+		ordinary = append(ordinary, line)
+	}
+	return ordinary, protected
+}
+
+func truncateRunes(text string, maxChars int) string {
+	if maxChars <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= maxChars {
+		return text
+	}
+	if maxChars == 1 {
+		return "…"
+	}
+	return string(runes[:maxChars-1]) + "…"
+}
+
 // Utility functions.
 
 func contains(slice []string, item string) bool {
@@ -895,6 +1218,7 @@ func contains(slice []string, item string) bool {
 	return false
 }
 
+// containsAny implements the contains any operation.
 func containsAny(s string, substrs ...string) bool {
 	for _, sub := range substrs {
 		if strings.Contains(s, sub) {
@@ -904,6 +1228,7 @@ func containsAny(s string, substrs ...string) bool {
 	return false
 }
 
+// roleString implements the role string operation.
 func roleString(role types.MessageRole) string {
 	switch role {
 	case types.MessageRoleSystem:
@@ -919,6 +1244,7 @@ func roleString(role types.MessageRole) string {
 	}
 }
 
+// truncateSummary implements the truncate summary operation.
 func truncateSummary(content string, maxChars int) string {
 	runes := []rune(content)
 	if len(runes) <= maxChars {
@@ -927,6 +1253,7 @@ func truncateSummary(content string, maxChars int) string {
 	return string(runes[:maxChars]) + "…"
 }
 
+// stripTagBlock implements the strip tag block operation.
 func stripTagBlock(text, tag string) string {
 	for {
 		startIdx := strings.Index(text, "<"+tag+">")
@@ -942,6 +1269,7 @@ func stripTagBlock(text, tag string) string {
 	return text
 }
 
+// extractTagBlock implements the extract tag block operation.
 func extractTagBlock(text, tag string) string {
 	startIdx := strings.Index(text, "<"+tag+">")
 	if startIdx < 0 {
@@ -954,6 +1282,7 @@ func extractTagBlock(text, tag string) string {
 	return text[startIdx+len("<"+tag+">") : startIdx+endIdx]
 }
 
+// collapseBlankLines implements the collapse blank lines operation.
 func collapseBlankLines(s string) string {
 	var result []string
 	lastEmpty := false
@@ -968,6 +1297,7 @@ func collapseBlankLines(s string) string {
 	return strings.Join(result, "\n")
 }
 
+// sortStrings implements the sort strings operation.
 func sortStrings(s []string) {
 	for i := 1; i < len(s); i++ {
 		for j := i; j > 0 && s[j] < s[j-1]; j-- {
@@ -976,6 +1306,7 @@ func sortStrings(s []string) {
 	}
 }
 
+// sortStringsUnique implements the sort strings unique operation.
 func sortStringsUnique(s []string) {
 	sortStrings(s)
 	dedup := make([]string, 0, len(s))
@@ -990,6 +1321,7 @@ func sortStringsUnique(s []string) {
 	}
 }
 
+// min implements the min operation.
 func min(a, b int) int {
 	if a < b {
 		return a

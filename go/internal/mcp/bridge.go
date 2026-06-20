@@ -19,6 +19,7 @@ const (
 	StatusError
 )
 
+// McpConnectionStatus.String returns the string representation used for display and logging.
 func (s McpConnectionStatus) String() string {
 	switch s {
 	case StatusDisconnected:
@@ -46,9 +47,9 @@ type McpResourceInfo struct {
 
 // McpToolInfo holds metadata about an MCP tool exposed by a server.
 type McpToolInfo struct {
-	Name         string                 `json:"name"`
-	Description  string                 `json:"description,omitempty"`
-	InputSchema  map[string]interface{} `json:"inputSchema,omitempty"`
+	Name        string                 `json:"name"`
+	Description string                 `json:"description,omitempty"`
+	InputSchema map[string]interface{} `json:"inputSchema,omitempty"`
 }
 
 // McpServerState tracks the state of an MCP server connection.
@@ -65,6 +66,7 @@ type McpServerState struct {
 // Default stale MCP server TTL: 30 minutes in seconds.
 const defaultMCPStaleTTLSecs = 1800
 
+// mcpNowUnix implements the mcp now unix operation.
 func mcpNowUnix() int64 {
 	return time.Now().Unix()
 }
@@ -204,9 +206,9 @@ func (b *McpBridge) StatusReport() ([]byte, error) {
 	report := make(map[string]interface{})
 	for name, s := range b.servers {
 		serverData := map[string]interface{}{
-			"status":       s.Status.String(),
-			"registeredAt": s.RegisteredAt,
-			"toolCount":    len(s.Tools),
+			"status":        s.Status.String(),
+			"registeredAt":  s.RegisteredAt,
+			"toolCount":     len(s.Tools),
 			"resourceCount": len(s.Resources),
 		}
 		if s.ServerInfo != "" {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
 // PluginKind identifies the source of a plugin.
@@ -21,6 +23,7 @@ const (
 	External PluginKind = "external"
 )
 
+// PluginKind.String returns the string representation used for display and logging.
 func (k PluginKind) String() string { return string(k) }
 
 // PermissionLevel represents the permission required by a plugin.
@@ -32,6 +35,7 @@ const (
 	DangerFullAccess PermissionLevel = "danger-full-access"
 )
 
+// PermissionLevel.String returns the string representation used for display and logging.
 func (p PermissionLevel) String() string { return string(p) }
 
 // PluginMetadata holds plugin identification info.
@@ -53,6 +57,7 @@ type PluginHooks struct {
 	PostToolUseFailure []string `json:"post_tool_use_failure"`
 }
 
+// PluginHooks.UnmarshalJSON unmarshals json for the PluginHooks receiver.
 func (h *PluginHooks) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		PreToolUseSnake         []string `json:"pre_tool_use"`
@@ -71,6 +76,7 @@ func (h *PluginHooks) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PluginHooks.IsEmpty reports whether empty for the PluginHooks receiver.
 func (h *PluginHooks) IsEmpty() bool {
 	return len(h.PreToolUse) == 0 && len(h.PostToolUse) == 0 && len(h.PostToolUseFailure) == 0
 }
@@ -81,6 +87,7 @@ type PluginLifecycle struct {
 	Shutdown []string `json:"shutdown"`
 }
 
+// PluginLifecycle.UnmarshalJSON unmarshals json for the PluginLifecycle receiver.
 func (l *PluginLifecycle) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		InitLower     []string `json:"init"`
@@ -96,6 +103,7 @@ func (l *PluginLifecycle) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PluginLifecycle.IsEmpty reports whether empty for the PluginLifecycle receiver.
 func (l *PluginLifecycle) IsEmpty() bool {
 	return len(l.Init) == 0 && len(l.Shutdown) == 0
 }
@@ -113,6 +121,7 @@ const (
 	PluginStateStopped      PluginState = "stopped"
 )
 
+// PluginState.String returns the string representation used for display and logging.
 func (s PluginState) String() string {
 	if s == "" {
 		return string(PluginStateUnconfigured)
@@ -130,18 +139,116 @@ type PluginToolManifest struct {
 	RequiredPermission PermissionLevel `json:"requiredPermission"`
 }
 
-// PluginManifest is the plugin.json file format.
-type PluginManifest struct {
-	Name           string               `json:"name"`
-	Version        string               `json:"version"`
-	Description    string               `json:"description"`
-	Permissions    []string             `json:"permissions"`
-	DefaultEnabled bool                 `json:"defaultEnabled"`
-	Hooks          PluginHooks          `json:"hooks"`
-	Lifecycle      PluginLifecycle      `json:"lifecycle"`
-	Tools          []PluginToolManifest `json:"tools"`
+// PluginUIManifest declares host-rendered UI surfaces a plugin wants to expose.
+type PluginUIManifest struct {
+	RightSidebarTabs []PluginRightSidebarTabManifest `json:"rightSidebarTabs,omitempty"`
 }
 
+// PluginUIManifest.IsEmpty reports whether empty for the PluginUIManifest receiver.
+func (ui PluginUIManifest) IsEmpty() bool {
+	return len(ui.RightSidebarTabs) == 0
+}
+
+type PluginRightSidebarTabManifest struct {
+	ID          string                         `json:"id"`
+	Title       string                         `json:"title"`
+	Icon        string                         `json:"icon,omitempty"`
+	Description string                         `json:"description,omitempty"`
+	Renderer    string                         `json:"renderer,omitempty"`
+	Tool        string                         `json:"tool,omitempty"`
+	InputLabel  string                         `json:"inputLabel,omitempty"`
+	InputHint   string                         `json:"inputHint,omitempty"`
+	DefaultOpen bool                           `json:"defaultOpen,omitempty"`
+	Actions     []PluginRightSidebarActionSpec `json:"actions,omitempty"`
+}
+
+type PluginRightSidebarActionSpec struct {
+	ID             string `json:"id,omitempty"`
+	Label          string `json:"label"`
+	Description    string `json:"description,omitempty"`
+	Tool           string `json:"tool,omitempty"`
+	Action         string `json:"action,omitempty"`
+	Execution      string `json:"execution,omitempty"`
+	PromptTemplate string `json:"promptTemplate,omitempty"`
+	Primary        bool   `json:"primary,omitempty"`
+}
+
+// PluginManifest is the plugin.json file format.
+type PluginManifest struct {
+	ManifestVersion int                            `json:"manifestVersion,omitempty"`
+	Name            string                         `json:"name"`
+	DisplayName     string                         `json:"displayName,omitempty"`
+	Version         string                         `json:"version"`
+	Description     string                         `json:"description"`
+	TasteCode       TasteCodeCompatibility         `json:"tastecode,omitempty"`
+	Permissions     []string                       `json:"permissions"`
+	DefaultEnabled  bool                           `json:"defaultEnabled"`
+	Hooks           PluginHooks                    `json:"hooks"`
+	Lifecycle       PluginLifecycle                `json:"lifecycle"`
+	Tools           []PluginToolManifest           `json:"tools"`
+	UI              PluginUIManifest               `json:"ui"`
+	McpServers      map[string]PluginMcpServerSpec `json:"mcpServers,omitempty"`
+}
+
+type PluginMcpSecretSpec struct {
+	Secret   bool   `json:"secret"`
+	Required bool   `json:"required"`
+	Scope    string `json:"scope"`
+	Prompt   string `json:"prompt,omitempty"`
+	Value    string `json:"value,omitempty"`
+}
+
+type PluginMcpSmokeExpectation struct {
+	Success  bool `json:"success"`
+	NonEmpty bool `json:"nonEmpty,omitempty"`
+}
+
+type PluginMcpSmokeTestSpec struct {
+	Name   string                    `json:"name"`
+	Tool   string                    `json:"tool"`
+	Input  map[string]interface{}    `json:"input,omitempty"`
+	Expect PluginMcpSmokeExpectation `json:"expect"`
+}
+
+type PluginMcpToolsetSpec struct {
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	Availability string   `json:"availability,omitempty"`
+	URL          string   `json:"url,omitempty"`
+	ReadOnlyURL  string   `json:"readOnlyUrl,omitempty"`
+	Default      bool     `json:"default,omitempty"`
+	Special      bool     `json:"special,omitempty"`
+	Tools        []string `json:"tools,omitempty"`
+}
+
+type PluginMcpToolSpec struct {
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+type PluginMcpServerSpec struct {
+	Transport       string                         `json:"transport,omitempty"`
+	Command         string                         `json:"command,omitempty"`
+	Args            []string                       `json:"args,omitempty"`
+	StdioFraming    string                         `json:"stdio_framing,omitempty"`
+	Env             map[string]PluginMcpSecretSpec `json:"env,omitempty"`
+	URL             string                         `json:"url,omitempty"`
+	Headers         map[string]PluginMcpSecretSpec `json:"headers,omitempty"`
+	HeadersHelper   string                         `json:"headersHelper,omitempty"`
+	OAuth           *config.McpOAuthConfig         `json:"oauth,omitempty"`
+	SmokeTests      []PluginMcpSmokeTestSpec       `json:"smokeTests,omitempty"`
+	Tools           []PluginMcpToolSpec            `json:"tools,omitempty"`
+	Toolsets        []PluginMcpToolsetSpec         `json:"toolsets,omitempty"`
+	DefaultToolsets []string                       `json:"defaultToolsets,omitempty"`
+	ToolsetsSource  string                         `json:"toolsetsSource,omitempty"`
+	ToolsetsHeader  string                         `json:"toolsetsHeader,omitempty"`
+	ToolsHeader     string                         `json:"toolsHeader,omitempty"`
+	ReadOnlyHeader  string                         `json:"readOnlyHeader,omitempty"`
+	LockdownHeader  string                         `json:"lockdownHeader,omitempty"`
+	InsidersHeader  string                         `json:"insidersHeader,omitempty"`
+}
+
+// PluginManifest.UnmarshalJSON unmarshals json for the PluginManifest receiver.
 func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 	type alias PluginManifest
 	var raw struct {
@@ -158,6 +265,7 @@ func (m *PluginManifest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// PluginToolManifest.UnmarshalJSON unmarshals json for the PluginToolManifest receiver.
 func (m *PluginToolManifest) UnmarshalJSON(data []byte) error {
 	type alias PluginToolManifest
 	var raw struct {
@@ -183,21 +291,30 @@ func (m *PluginToolManifest) UnmarshalJSON(data []byte) error {
 
 // RegisteredPlugin is a loaded plugin with enabled state.
 type RegisteredPlugin struct {
-	Metadata  PluginMetadata
-	Hooks     PluginHooks
-	Lifecycle PluginLifecycle
-	Tools     []*PluginTool
-	Active    bool
+	Metadata   PluginMetadata
+	Hooks      PluginHooks
+	Lifecycle  PluginLifecycle
+	Tools      []*PluginTool
+	UI         PluginUIManifest
+	McpServers map[string]PluginMcpServerSpec
+	Active     bool
 
 	State          PluginState
 	LastError      string
 	LastTransition int64
 }
 
-func (p *RegisteredPlugin) Name() string        { return p.Metadata.ID }
+// RegisteredPlugin.Name implements the name operation for the RegisteredPlugin receiver.
+func (p *RegisteredPlugin) Name() string { return p.Metadata.ID }
+
+// RegisteredPlugin.Description implements the description operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) Description() string { return p.Metadata.Description }
-func (p *RegisteredPlugin) Version() string     { return p.Metadata.Version }
-func (p *RegisteredPlugin) Enabled() bool       { return p.Active }
+
+// RegisteredPlugin.Version implements the version operation for the RegisteredPlugin receiver.
+func (p *RegisteredPlugin) Version() string { return p.Metadata.Version }
+
+// RegisteredPlugin.Enabled implements the enabled operation for the RegisteredPlugin receiver.
+func (p *RegisteredPlugin) Enabled() bool { return p.Active }
 
 // OnHook is a no-op for registered plugins — they use hooks from the manifest instead.
 func (p *RegisteredPlugin) OnHook(hook LifecycleHook, data map[string]interface{}) error {
@@ -238,10 +355,12 @@ func (p *RegisteredPlugin) Cleanup() error {
 	return nil
 }
 
+// RegisteredPlugin.Summary implements the summary operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) Summary() PluginSummary {
-	return PluginSummary{Metadata: p.Metadata, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition}
+	return PluginSummary{Metadata: p.Metadata, ID: p.Metadata.ID, Name: p.Metadata.Name, Version: p.Metadata.Version, Description: p.Metadata.Description, Kind: p.Metadata.Kind, Root: p.Metadata.Root, Enabled: p.Active, State: p.state(), LastError: p.LastError, LastTransition: p.LastTransition, UI: p.UI}
 }
 
+// RegisteredPlugin.Runnable runs nable for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) Runnable() bool {
 	if !p.Active {
 		return false
@@ -254,6 +373,7 @@ func (p *RegisteredPlugin) Runnable() bool {
 	}
 }
 
+// RegisteredPlugin.state implements the state operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) state() PluginState {
 	if p.State == "" {
 		return PluginStateUnconfigured
@@ -261,19 +381,48 @@ func (p *RegisteredPlugin) state() PluginState {
 	return p.State
 }
 
+// RegisteredPlugin.markState implements the mark state operation for the RegisteredPlugin receiver.
 func (p *RegisteredPlugin) markState(state PluginState, err string) {
 	p.State = state
 	p.LastError = err
 	p.LastTransition = time.Now().Unix()
 }
 
+type PluginMCPClientSummary struct {
+	ClientKind              string `json:"clientKind,omitempty"`
+	Origin                  string `json:"origin,omitempty"`
+	PluginID                string `json:"pluginId,omitempty"`
+	PluginName              string `json:"pluginName,omitempty"`
+	DeclaredName            string `json:"declaredName,omitempty"`
+	ModuleRoot              string `json:"moduleRoot,omitempty"`
+	Active                  bool   `json:"active,omitempty"`
+	SourceURL               string `json:"sourceUrl,omitempty"`
+	Intent                  string `json:"intent,omitempty"`
+	ServerKey               string `json:"serverKey,omitempty"`
+	TransportSummary        string `json:"transportSummary,omitempty"`
+	AuthStatus              string `json:"authStatus,omitempty"`
+	Status                  string `json:"status,omitempty"`
+	LastTestResult          string `json:"lastTestResult,omitempty"`
+	DiscoveredToolCount     int    `json:"discoveredToolCount,omitempty"`
+	DiscoveredResourceCount int    `json:"discoveredResourceCount,omitempty"`
+}
+
 // PluginSummary is a lightweight view of a plugin.
 type PluginSummary struct {
-	Metadata       PluginMetadata
-	Enabled        bool
-	State          PluginState
-	LastError      string
-	LastTransition int64
+	Metadata       PluginMetadata         `json:"metadata"`
+	ID             string                 `json:"id,omitempty"`
+	Name           string                 `json:"name,omitempty"`
+	Version        string                 `json:"version,omitempty"`
+	Description    string                 `json:"description,omitempty"`
+	Kind           PluginKind             `json:"kind,omitempty"`
+	Root           string                 `json:"root,omitempty"`
+	Enabled        bool                   `json:"enabled"`
+	State          PluginState            `json:"state"`
+	LastError      string                 `json:"lastError,omitempty"`
+	LastTransition int64                  `json:"lastTransition,omitempty"`
+	ToolCount      int                    `json:"toolCount,omitempty"`
+	UI             PluginUIManifest       `json:"ui,omitempty"`
+	MCPClient      PluginMCPClientSummary `json:"mcpClient,omitempty"`
 }
 
 // PluginTool wraps a manifest tool with execution capability.
@@ -287,8 +436,10 @@ type PluginTool struct {
 	Args        []string
 	Permission  PermissionLevel
 	Root        string
+	BinRoot     string
 }
 
+// PluginTool.Execute implements the execute operation for the PluginTool receiver.
 func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
 	inputJSON, err := json.Marshal(input)
 	if err != nil {
@@ -297,10 +448,13 @@ func (t *PluginTool) Execute(input map[string]interface{}) (string, error) {
 	return t.ExecuteJSON(string(inputJSON))
 }
 
+// PluginTool.ExecuteJSON implements the execute json operation for the PluginTool receiver.
 func (t *PluginTool) ExecuteJSON(inputJSON string) (string, error) {
 	return t.ExecuteJSONWithWorkspace(inputJSON, "")
 }
 
+// PluginTool.ExecuteJSONWithWorkspace implements the execute json with workspace operation for
+// the PluginTool receiver.
 func (t *PluginTool) ExecuteJSONWithWorkspace(inputJSON string, workspace string) (string, error) {
 	inputJSON = strings.TrimSpace(inputJSON)
 	if inputJSON == "" {
@@ -341,6 +495,9 @@ func (t *PluginTool) ExecuteJSONWithWorkspace(inputJSON string, workspace string
 			fmt.Sprintf("TASTECODE_PLUGIN_ROOT=%s", t.Root),
 		)
 	}
+	if t.BinRoot != "" {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("TASTECODE_PLUGIN_BIN_ROOT=%s", t.BinRoot))
+	}
 
 	start := time.Now()
 	err := cmd.Run()
@@ -369,6 +526,7 @@ type PluginError struct {
 	Message string
 }
 
+// PluginError.Error returns the error message for this error value.
 func (e *PluginError) Error() string { return e.Message }
 
 var (
@@ -384,6 +542,7 @@ type PluginRegistry struct {
 	failures []PluginLoadFailure
 }
 
+// NewPluginRegistry constructs and returns plugin registry.
 func NewPluginRegistry() *PluginRegistry {
 	return &PluginRegistry{
 		plugins: make(map[string]*RegisteredPlugin),
@@ -558,6 +717,7 @@ type PluginLoadFailure struct {
 	Err        error
 }
 
+// PluginLoadFailure.Error returns the error message for this error value.
 func (f *PluginLoadFailure) Error() string {
 	return fmt.Sprintf("failed to load %s plugin from `%s` (source: %s): %v", f.Kind, f.PluginRoot, f.Source, f.Err)
 }
@@ -572,6 +732,7 @@ type PluginManagerConfig struct {
 	RegistryPath   string
 }
 
+// NewPluginManagerConfig constructs and returns plugin manager config.
 func NewPluginManagerConfig(configHome string) *PluginManagerConfig {
 	return &PluginManagerConfig{
 		ConfigHome:     configHome,

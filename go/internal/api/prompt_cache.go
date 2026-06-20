@@ -12,14 +12,14 @@ import (
 )
 
 const (
-	defaultCompletionTTL    = 5 * time.Minute
-	defaultPromptTTL        = 5 * time.Minute
-	defaultBreakMinDrop     = 2000
-	maxSanitizedLength      = 80
-	requestFingerprintV     = 1
+	defaultCompletionTTL     = 5 * time.Minute
+	defaultPromptTTL         = 5 * time.Minute
+	defaultBreakMinDrop      = 2000
+	maxSanitizedLength       = 80
+	requestFingerprintV      = 1
 	requestFingerprintPrefix = "v1"
-	fnvOffsetBasis          = uint64(0xcbf29ce484222325)
-	fnvPrime                = uint64(0x100000001b3)
+	fnvOffsetBasis           = uint64(0xcbf29ce484222325)
+	fnvPrime                 = uint64(0x100000001b3)
 )
 
 // PromptCacheConfig holds configuration for the prompt cache.
@@ -207,6 +207,8 @@ func (pc *PromptCache) RecordUsage(request *MessageRequest, usage *Usage) Prompt
 	return pc.recordUsageInternal(request, usage, nil)
 }
 
+// PromptCache.recordUsageInternal implements the record usage internal operation for the
+// PromptCache receiver.
 func (pc *PromptCache) recordUsageInternal(
 	request *MessageRequest,
 	usage *Usage,
@@ -262,6 +264,7 @@ type TrackedPromptState struct {
 	CacheReadInputTokens uint32 `json:"cache_read_input_tokens"`
 }
 
+// trackedPromptStateFromUsage implements the tracked prompt state from usage operation.
 func trackedPromptStateFromUsage(request *MessageRequest, usage *Usage) *TrackedPromptState {
 	h := computeRequestFingerprints(request)
 	return &TrackedPromptState{
@@ -282,6 +285,7 @@ type requestFingerprints struct {
 	messages uint64
 }
 
+// computeRequestFingerprints implements the compute request fingerprints operation.
 func computeRequestFingerprints(request *MessageRequest) requestFingerprints {
 	return requestFingerprints{
 		model:    hashSerializable(request.Model),
@@ -291,6 +295,7 @@ func computeRequestFingerprints(request *MessageRequest) requestFingerprints {
 	}
 }
 
+// detectCacheBreak implements the detect cache break operation.
 func detectCacheBreak(
 	config *PromptCacheConfig,
 	previous *TrackedPromptState,
@@ -354,6 +359,7 @@ func detectCacheBreak(
 	}
 }
 
+// applyUsageToStats implements the apply usage to stats operation.
 func applyUsageToStats(stats *PromptCacheStats, usage *Usage, requestHash, source string) {
 	stats.TotalCacheCreationInputTokens += uint64(usage.CacheCreationInputTokens)
 	stats.TotalCacheReadInputTokens += uint64(usage.CacheReadInputTokens)
@@ -363,6 +369,7 @@ func applyUsageToStats(stats *PromptCacheStats, usage *Usage, requestHash, sourc
 	stats.LastCacheSource = &source
 }
 
+// persistState implements the persist state operation.
 func persistState(pc *PromptCache) {
 	_ = ensureCacheDirs(&pc.paths)
 	_ = writeJSON(pc.paths.StatsPath, pc.stats)
@@ -371,6 +378,7 @@ func persistState(pc *PromptCache) {
 	}
 }
 
+// writeCompletionEntry implements the write completion entry operation.
 func writeCompletionEntry(paths *PromptCachePaths, requestHash string, response *MessageResponse) {
 	_ = ensureCacheDirs(paths)
 	entry := CompletionCacheEntry{
@@ -381,10 +389,13 @@ func writeCompletionEntry(paths *PromptCachePaths, requestHash string, response 
 	_ = writeJSON(paths.CompletionEntryPath(requestHash), entry)
 }
 
+// ensureCacheDirs implements the ensure cache dirs operation.
 func ensureCacheDirs(paths *PromptCachePaths) error {
 	return os.MkdirAll(paths.CompletionDir, 0o755)
 }
 
+// writeJSON marshals a typed value with indentation and writes it to the given
+// path.
 func writeJSON[T any](path string, value T) error {
 	jsonBytes, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -393,6 +404,8 @@ func writeJSON[T any](path string, value T) error {
 	return os.WriteFile(path, jsonBytes, 0o644)
 }
 
+// readJSON reads a JSON file into a typed value and returns nil when the file
+// is missing or cannot be decoded.
 func readJSON[T any](path string) *T {
 	bytes, err := os.ReadFile(path)
 	if err != nil {
@@ -405,11 +418,14 @@ func readJSON[T any](path string) *T {
 	return &v
 }
 
+// requestHashHex implements the request hash hex operation.
 func requestHashHex(request *MessageRequest) string {
 	h := hashSerializable(request)
 	return fmt.Sprintf("%s-%016x", requestFingerprintPrefix, h)
 }
 
+// hashSerializable marshals a typed value and hashes the JSON bytes, falling
+// back to an empty payload when the value cannot be marshaled.
 func hashSerializable[T any](value T) uint64 {
 	jsonBytes, err := json.Marshal(value)
 	if err != nil {
@@ -418,6 +434,7 @@ func hashSerializable[T any](value T) uint64 {
 	return stableHashBytes(jsonBytes)
 }
 
+// sanitizePathSegment implements the sanitize path segment operation.
 func sanitizePathSegment(value string) string {
 	sanitized := strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
@@ -433,10 +450,12 @@ func sanitizePathSegment(value string) string {
 	return sanitized[:maxSanitizedLength-len(suffix)] + suffix
 }
 
+// hashString implements the hash string operation.
 func hashString(value string) uint64 {
 	return stableHashBytes([]byte(value))
 }
 
+// baseCacheRoot implements the base cache root operation.
 func baseCacheRoot() string {
 	if configHome := os.Getenv("CLAUDE_CONFIG_HOME"); configHome != "" {
 		return filepath.Join(configHome, "cache", "prompt-cache")
@@ -447,10 +466,12 @@ func baseCacheRoot() string {
 	return filepath.Join(os.TempDir(), "claude-prompt-cache")
 }
 
+// nowUnixSecs implements the now unix secs operation.
 func nowUnixSecs() uint64 {
 	return uint64(time.Now().Unix())
 }
 
+// stableHashBytes implements the stable hash bytes operation.
 func stableHashBytes(bytes []byte) uint64 {
 	hash := fnvOffsetBasis
 	for _, b := range bytes {

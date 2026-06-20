@@ -326,10 +326,12 @@ func findEndOfQuotedValue(s string) int {
 	return -1
 }
 
+// isWhitespaceByte implements the is whitespace byte operation.
 func isWhitespaceByte(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
+// isWhitespace implements the is whitespace operation.
 func isWhitespace(c rune) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
@@ -340,10 +342,12 @@ func activeModeStr(m PermissionMode) string {
 	return permissionModeStr(m)
 }
 
+// requiredModeStr implements the required mode str operation.
 func requiredModeStr(m PermissionMode) string {
 	return permissionModeStr(m)
 }
 
+// permissionModeStr implements the permission mode str operation.
 func permissionModeStr(m PermissionMode) string {
 	switch m {
 	case PermissionReadOnly:
@@ -361,6 +365,7 @@ func permissionModeStr(m PermissionMode) string {
 	}
 }
 
+// modeLevel implements the mode level operation.
 func modeLevel(m PermissionMode) int {
 	switch m {
 	case PermissionReadOnly:

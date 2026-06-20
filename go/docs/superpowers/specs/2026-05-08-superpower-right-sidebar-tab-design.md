@@ -1,43 +1,43 @@
-# Superpower Right Sidebar Tab Design
+# AutoByTaste Right Sidebar Tab Design
 
 ## Summary
 
-The Flutter right sidebar currently replaces the existing Review/Todos panel with `SuperpowerPanel` whenever Superpower mode is active or the project has an active Superpower workflow. This makes the Superpower workflow visible, but it hides the `Todos` and `Review` tabs and prevents users from switching between normal review context and Superpower workflow context.
+The Flutter right sidebar currently replaces the existing Review/Todos panel with `AutoByTastePanel` whenever AutoByTaste mode is active or the project has an active AutoByTaste workflow. This makes the AutoByTaste workflow visible, but it hides the `Todos` and `Review` tabs and prevents users from switching between normal review context and AutoByTaste workflow context.
 
-Change the right sidebar so Superpower is a peer tab in the existing right-panel tab row, alongside `Todos`, `Review`, and markdown artifact tabs. Users should be able to open, select, close, and restore the Superpower tab without losing access to Todos or Review.
+Change the right sidebar so AutoByTaste is a peer tab in the existing right-panel tab row, alongside `Todos`, `Review`, and markdown artifact tabs. Users should be able to open, select, close, and restore the AutoByTaste tab without losing access to Todos or Review.
 
 ## Problem
 
 The current right panel helper contains replacement behavior equivalent to:
 
 ```dart
-if (_uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active) {
-  return SuperpowerPanel(...);
+if (_uiMode == TasteCodeUIMode.AutoByTaste || _projectAutoByTaste.active) {
+  return AutoByTastePanel(...);
 }
 return _ReviewPanel(...);
 ```
 
-That means Superpower mode bypasses `_ReviewPanel`, including its tab header, close buttons, restore menu, Todos content, Review content, and markdown artifact tabs.
+That means AutoByTaste mode bypasses `_ReviewPanel`, including its tab header, close buttons, restore menu, Todos content, Review content, and markdown artifact tabs.
 
-The visible symptom is that starting or entering Superpower workflow mode makes the right sidebar show Superpower but hides Review and Todo tabs.
+The visible symptom is that starting or entering AutoByTaste workflow mode makes the right sidebar show AutoByTaste but hides Review and Todo tabs.
 
 ## Goals
 
-- Display Superpower as a tab in the same tab row as `Todos` and `Review`.
+- Display AutoByTaste as a tab in the same tab row as `Todos` and `Review`.
 - Preserve existing `Todos`, `Review`, and markdown artifact tab behavior.
-- Let users close and reopen the Superpower tab.
+- Let users close and reopen the AutoByTaste tab.
 - Keep the right sidebar open/close control as the control for the entire panel, not for a specific tab.
-- Auto-open/select Superpower when the user explicitly switches to Superpower mode.
-- Avoid stealing focus from Review/Todos when Superpower state changes in the background unless the UI is already in Superpower mode.
+- Auto-open/select AutoByTaste when the user explicitly switches to AutoByTaste mode.
+- Avoid stealing focus from Review/Todos when AutoByTaste state changes in the background unless the UI is already in AutoByTaste mode.
 - Avoid backend/API changes.
 
 ## Non-goals
 
 - Redesigning the entire right sidebar visual system.
-- Changing Superpower runtime, gateway, or SSE behavior.
+- Changing AutoByTaste runtime, gateway, or SSE behavior.
 - Persisting right-sidebar tab preferences across app restarts.
 - Replacing the existing Review/Todos restore menu with a new global tab manager.
-- Adding multiple simultaneous Superpower tabs.
+- Adding multiple simultaneous AutoByTaste tabs.
 
 ## Existing context
 
@@ -48,177 +48,177 @@ The Flutter client defines right-sidebar state in `main.dart`, including:
 - `_reviewMode`
 - `_todosTabOpen`
 - `_reviewTabOpen`
-- `_projectSuperpower`
-- `_superpowerConnected`
-- `_superpowerBusy`
+- `_projectAutoByTaste`
+- `_AutoByTasteConnected`
+- `_AutoByTasteBusy`
 
 The existing `_ReviewPanel` component renders the right-sidebar chrome, the tab row, close controls, restore menu, contextual header, and body. It supports `ReviewPanelMode.todos`, `ReviewPanelMode.review`, and `ReviewPanelMode.markdown`.
 
-The existing `SuperpowerPanel` component renders the workflow content: status, start/action buttons, milestone list, evidence, warnings, connection state, busy state, and refresh action.
+The existing `AutoByTastePanel` component renders the workflow content: status, start/action buttons, milestone list, evidence, warnings, connection state, busy state, and refresh action.
 
 ## Proposed design
 
-Use the existing `_ReviewPanel` as the right-sidebar tab container and add Superpower as another selectable mode.
+Use the existing `_ReviewPanel` as the right-sidebar tab container and add AutoByTaste as another selectable mode.
 
 ### Review panel mode
 
 Extend the mode enum:
 
 ```dart
-enum ReviewPanelMode { todos, review, markdown, superpower }
+enum ReviewPanelMode { todos, review, markdown, AutoByTaste }
 ```
 
 Add state in the app widget:
 
 ```dart
-bool _superpowerTabOpen = false;
+bool _AutoByTasteTabOpen = false;
 ```
 
-Superpower tab availability is derived from runtime/UI state:
+AutoByTaste tab availability is derived from runtime/UI state:
 
 ```dart
-final superpowerTabAvailable =
-    _uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active;
+final AutoByTasteTabAvailable =
+    _uiMode == TasteCodeUIMode.AutoByTaste || _projectAutoByTaste.active;
 ```
 
 The tab is visible only when both available and open:
 
 ```dart
-final superpowerTabVisible = superpowerTabAvailable && _superpowerTabOpen;
+final AutoByTasteTabVisible = AutoByTasteTabAvailable && _AutoByTasteTabOpen;
 ```
 
 ### Activation behavior
 
-When the user toggles into Superpower mode:
+When the user toggles into AutoByTaste mode:
 
 - Open the right panel.
-- Open the Superpower tab.
-- Select the Superpower tab.
-- Load project Superpower state as today.
+- Open the AutoByTaste tab.
+- Select the AutoByTaste tab.
+- Load project AutoByTaste state as today.
 
 Suggested state updates:
 
 ```dart
-if (_uiMode == TasteCodeUIMode.superpower) {
+if (_uiMode == TasteCodeUIMode.AutoByTaste) {
   _rightPanelVisible = true;
-  _superpowerTabOpen = true;
-  _reviewMode = ReviewPanelMode.superpower;
+  _AutoByTasteTabOpen = true;
+  _reviewMode = ReviewPanelMode.AutoByTaste;
 }
 ```
 
-When project Superpower state becomes active from fetch or SSE:
+When project AutoByTaste state becomes active from fetch or SSE:
 
-- Ensure the Superpower tab is open.
-- Select it only if the UI mode is currently `TasteCodeUIMode.superpower`.
+- Ensure the AutoByTaste tab is open.
+- Select it only if the UI mode is currently `TasteCodeUIMode.AutoByTaste`.
 - Otherwise preserve the user's current tab selection.
 
 Suggested state updates:
 
 ```dart
 if (state.active) {
-  _superpowerTabOpen = true;
-  if (_uiMode == TasteCodeUIMode.superpower) {
-    _reviewMode = ReviewPanelMode.superpower;
+  _AutoByTasteTabOpen = true;
+  if (_uiMode == TasteCodeUIMode.AutoByTaste) {
+    _reviewMode = ReviewPanelMode.AutoByTaste;
   }
 }
 ```
 
 ### Right panel rendering
 
-Remove the branch that replaces `_ReviewPanel` with `SuperpowerPanel`. `_buildReviewPanel()` should always return `_ReviewPanel`, passing Superpower state and callbacks into it.
+Remove the branch that replaces `_ReviewPanel` with `AutoByTastePanel`. `_buildReviewPanel()` should always return `_ReviewPanel`, passing AutoByTaste state and callbacks into it.
 
 The `_ReviewPanel` constructor should receive:
 
-- `superpowerState`
-- `superpowerConnected`
-- `superpowerBusy`
-- `superpowerTabAvailable`
-- `superpowerTabOpen`
-- `onStartSuperpower`
-- `onRequestSuperpowerMilestone`
-- `onApproveSuperpower`
-- `onRefreshSuperpower`
+- `AutoByTastetate`
+- `AutoByTasteConnected`
+- `AutoByTasteBusy`
+- `AutoByTasteTabAvailable`
+- `AutoByTasteTabOpen`
+- `onStartAutoByTaste`
+- `onRequestAutoByTasteMilestone`
+- `onApproveAutoByTaste`
+- `onRefreshAutoByTaste`
 
-Inside the existing tab row, render the Superpower tab after Review and before markdown artifact tabs when available/open:
+Inside the existing tab row, render the AutoByTaste tab after Review and before markdown artifact tabs when available/open:
 
 ```dart
-if (superpowerTabAvailable && superpowerTabOpen)
+if (AutoByTasteTabAvailable && AutoByTasteTabOpen)
   _ReviewModeTab(
-    label: 'Superpower',
+    label: 'AutoByTaste',
     icon: Icons.bolt,
-    selected: effectiveMode == ReviewPanelMode.superpower,
-    onTap: () => onModeChanged(ReviewPanelMode.superpower),
-    onClose: () => onCloseMode(ReviewPanelMode.superpower),
+    selected: effectiveMode == ReviewPanelMode.AutoByTaste,
+    onTap: () => onModeChanged(ReviewPanelMode.AutoByTaste),
+    onClose: () => onCloseMode(ReviewPanelMode.AutoByTaste),
   );
 ```
 
 The body selection should include:
 
 ```dart
-if (effectiveMode == ReviewPanelMode.superpower) {
-  return SuperpowerPanel(...);
+if (effectiveMode == ReviewPanelMode.AutoByTaste) {
+  return AutoByTastePanel(...);
 }
 ```
 
 ### Effective tab selection
 
-Update `_effectiveReviewPanelMode` to account for Superpower availability/open state.
+Update `_effectiveReviewPanelMode` to account for AutoByTaste availability/open state.
 
 Rules:
 
 1. Keep `todos` if selected and open.
 2. Keep `review` if selected and open.
-3. Keep `superpower` if selected, available, and open.
+3. Keep `AutoByTaste` if selected, available, and open.
 4. Keep `markdown` if selected and markdown tabs exist.
 5. Fall back to `todos` if open.
 6. Fall back to `review` if open.
-7. Fall back to `superpower` if available/open.
+7. Fall back to `AutoByTaste` if available/open.
 8. Fall back to `markdown` if markdown tabs exist.
 9. Otherwise render the empty right-panel tabs view.
 
-This preserves the existing preference for Todos/Review while allowing Superpower to behave as a first-class tab.
+This preserves the existing preference for Todos/Review while allowing AutoByTaste to behave as a first-class tab.
 
 ### Closing tabs
 
 Extend `onCloseMode` handling:
 
 ```dart
-if (mode == ReviewPanelMode.superpower) {
-  _superpowerTabOpen = false;
+if (mode == ReviewPanelMode.AutoByTaste) {
+  _AutoByTasteTabOpen = false;
 }
 ```
 
 If the closed tab was selected, select the first open/available right-panel tab using the updated fallback rules.
 
-Closing the Superpower tab must not deactivate the workflow. It only hides the tab. Workflow state remains active and can still update from SSE.
+Closing the AutoByTaste tab must not deactivate the workflow. It only hides the tab. Workflow state remains active and can still update from SSE.
 
 ### Restoring tabs
 
-Update `_ReviewRestoreTabsButton` so the `+` menu includes Superpower when it is available but closed.
+Update `_ReviewRestoreTabsButton` so the `+` menu includes AutoByTaste when it is available but closed.
 
 Add parameters:
 
-- `superpowerTabAvailable`
-- `superpowerTabOpen`
+- `AutoByTasteTabAvailable`
+- `AutoByTasteTabOpen`
 
 Add menu item:
 
 ```dart
-if (superpowerTabAvailable && !superpowerTabOpen)
+if (AutoByTasteTabAvailable && !AutoByTasteTabOpen)
   const PopupMenuItem(
-    value: ReviewPanelMode.superpower,
+    value: ReviewPanelMode.AutoByTaste,
     child: _ArtifactMenuRow(
       icon: Icons.bolt,
-      label: 'Open Superpower',
+      label: 'Open AutoByTaste',
     ),
   );
 ```
 
-The restore button should be enabled if any default tab is closed, including Superpower when available.
+The restore button should be enabled if any default tab is closed, including AutoByTaste when available.
 
-### Superpower panel styling
+### AutoByTaste panel styling
 
-`SuperpowerPanel` should be treated as tab content, not a whole-sidebar replacement. Minimal adjustments are acceptable:
+`AutoByTastePanel` should be treated as tab content, not a whole-sidebar replacement. Minimal adjustments are acceptable:
 
 - Keep its existing content layout and refresh button.
 - Avoid adding a second sidebar border or container chrome that conflicts with `_ReviewPanel`.
@@ -228,38 +228,38 @@ No visual redesign is required in the first implementation.
 
 ## User experience
 
-### Entering Superpower mode
+### Entering AutoByTaste mode
 
-1. User toggles UI mode to Superpower.
+1. User toggles UI mode to AutoByTaste.
 2. Right sidebar opens if closed.
-3. Tabs show `Todos`, `Review`, and `Superpower`.
-4. `Superpower` is selected.
-5. User can switch back to `Todos` or `Review` without leaving Superpower mode.
+3. Tabs show `Todos`, `Review`, and `AutoByTaste`.
+4. `AutoByTaste` is selected.
+5. User can switch back to `Todos` or `Review` without leaving AutoByTaste mode.
 
-### Active workflow outside Superpower mode
+### Active workflow outside AutoByTaste mode
 
-1. Superpower workflow state becomes active from runtime/project state.
-2. Superpower tab becomes available/open.
-3. Current selected tab remains unchanged unless the UI is already in Superpower mode.
-4. User can manually select Superpower from the tab row.
+1. AutoByTaste workflow state becomes active from runtime/project state.
+2. AutoByTaste tab becomes available/open.
+3. Current selected tab remains unchanged unless the UI is already in AutoByTaste mode.
+4. User can manually select AutoByTaste from the tab row.
 
 ### Closing and reopening
 
-1. User closes the Superpower tab with the tab close button.
+1. User closes the AutoByTaste tab with the tab close button.
 2. The tab disappears but workflow state remains active.
 3. The right panel falls back to the first available tab.
-4. User clicks the `+` restore menu and selects `Open Superpower`.
-5. The Superpower tab reappears and becomes selected.
+4. User clicks the `+` restore menu and selects `Open AutoByTaste`.
+5. The AutoByTaste tab reappears and becomes selected.
 
 ## Acceptance criteria
 
-- In Superpower mode, the right sidebar shows Superpower as a tab next to `Todos` and `Review`.
-- Superpower no longer replaces the entire `_ReviewPanel`.
-- Selecting `Todos` still shows todo progress/list while Superpower mode is active.
-- Selecting `Review` still shows latest turn review/diff while Superpower mode is active.
-- Selecting `Superpower` shows the existing workflow panel.
-- Closing Superpower hides only the Superpower tab and does not deactivate the workflow.
-- Closed Superpower can be restored from the `+` menu when Superpower mode/state is available.
+- In AutoByTaste mode, the right sidebar shows AutoByTaste as a tab next to `Todos` and `Review`.
+- AutoByTaste no longer replaces the entire `_ReviewPanel`.
+- Selecting `Todos` still shows todo progress/list while AutoByTaste mode is active.
+- Selecting `Review` still shows latest turn review/diff while AutoByTaste mode is active.
+- Selecting `AutoByTaste` shows the existing workflow panel.
+- Closing AutoByTaste hides only the AutoByTaste tab and does not deactivate the workflow.
+- Closed AutoByTaste can be restored from the `+` menu when AutoByTaste mode/state is available.
 - Closing/restoring Todos and Review still works as before.
 - Markdown artifact tabs still work as before.
 - The right-panel header toggle still opens/closes the entire right sidebar.
@@ -271,24 +271,24 @@ Likely files:
 
 - `clients/flutter/tastecode_ui/lib/main.dart`
 - `clients/flutter/tastecode_ui/lib/src/components/review_panel.dart`
-- `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
+- `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
 
 Suggested implementation order:
 
-1. Extend `ReviewPanelMode` with `superpower`.
-2. Add `_superpowerTabOpen` state and derived availability.
-3. Update Superpower mode toggle and Superpower state subscription/fetch handlers.
-4. Remove replacement branch from `_buildReviewPanel()` and pass Superpower props into `_ReviewPanel`.
-5. Add Superpower tab rendering to `_ReviewPanel`.
+1. Extend `ReviewPanelMode` with `AutoByTaste`.
+2. Add `_AutoByTasteTabOpen` state and derived availability.
+3. Update AutoByTaste mode toggle and AutoByTaste state subscription/fetch handlers.
+4. Remove replacement branch from `_buildReviewPanel()` and pass AutoByTaste props into `_ReviewPanel`.
+5. Add AutoByTaste tab rendering to `_ReviewPanel`.
 6. Update `_effectiveReviewPanelMode` fallback logic.
 7. Update close/restore handlers and restore menu.
 8. Run Flutter analyzer/tests if available.
 
 ## Risks and mitigations
 
-### Risk: Superpower tab steals focus unexpectedly
+### Risk: AutoByTaste tab steals focus unexpectedly
 
-Mitigation: only auto-select Superpower when the user explicitly toggles into Superpower mode. Background Superpower state updates should open the tab but preserve the current selected tab.
+Mitigation: only auto-select AutoByTaste when the user explicitly toggles into AutoByTaste mode. Background AutoByTaste state updates should open the tab but preserve the current selected tab.
 
 ### Risk: right-panel empty state regression
 
@@ -296,8 +296,8 @@ Mitigation: update effective mode fallback rules and keep `_EmptyRightPanelTabsV
 
 ### Risk: restore menu becomes confusing
 
-Mitigation: include Superpower in the existing `+` menu only when it is available and closed. Keep labels explicit: `Open Todos`, `Open Review`, `Open Superpower`.
+Mitigation: include AutoByTaste in the existing `+` menu only when it is available and closed. Keep labels explicit: `Open Todos`, `Open Review`, `Open AutoByTaste`.
 
 ### Risk: duplicated visual chrome
 
-Mitigation: keep `_ReviewPanel` as the only sidebar chrome owner. Treat `SuperpowerPanel` as body content inside the selected tab.
+Mitigation: keep `_ReviewPanel` as the only sidebar chrome owner. Treat `AutoByTastePanel` as body content inside the selected tab.

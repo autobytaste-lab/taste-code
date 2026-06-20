@@ -4,5 +4,5 @@
 //
 // # File layout
 //
-//   tracing.go  — EventType enum, TelemetryEvent struct, TraceStore: per-session trace file management with rotation and flush
+//	tracing.go  — EventType enum, TelemetryEvent struct, TraceStore: per-session trace file management with rotation and flush
 package tracing

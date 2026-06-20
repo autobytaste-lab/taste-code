@@ -228,6 +228,7 @@ func (m *Manager) save() error {
 	return m.saveLocked()
 }
 
+// Manager.saveLocked implements the save locked operation for the Manager receiver.
 func (m *Manager) saveLocked() error {
 	if m.storePath == "" {
 		return nil
@@ -251,6 +252,7 @@ func (m *Manager) saveLocked() error {
 	return os.WriteFile(m.storePath, data, 0644)
 }
 
+// cloneTeam implements the clone team operation.
 func cloneTeam(team *Team) *Team {
 	if team == nil {
 		return nil

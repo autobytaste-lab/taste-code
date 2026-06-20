@@ -18,13 +18,15 @@ func TestGlobalToolRegistryBuiltinNames(t *testing.T) {
 	for _, d := range defs {
 		nameSet[d.Name] = struct{}{}
 	}
-	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "video"} {
+	for _, expected := range []string{"bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg", "video", "codebase_explore", "cmd", "windows_status"} {
 		if _, ok := nameSet[expected]; !ok {
 			t.Errorf("missing expected tool: %s", expected)
 		}
 	}
 }
 
+// TestAPIToolDefinitionsIncludeAllBuiltins verifies the behavior covered by api tool
+// definitions include all builtins.
 func TestAPIToolDefinitionsIncludeAllBuiltins(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	defs := reg.Definitions(nil)
@@ -49,6 +51,8 @@ func TestAPIToolDefinitionsIncludeAllBuiltins(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithPluginToolsConflict verifies the behavior covered by global tool
+// registry with plugin tools conflict.
 func TestGlobalToolRegistryWithPluginToolsConflict(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	// Adding a plugin tool with a builtin name should fail
@@ -62,6 +66,8 @@ func TestGlobalToolRegistryWithPluginToolsConflict(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithPluginToolsDuplicate verifies the behavior covered by global tool
+// registry with plugin tools duplicate.
 func TestGlobalToolRegistryWithPluginToolsDuplicate(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	dups := []PluginTool{
@@ -74,6 +80,8 @@ func TestGlobalToolRegistryWithPluginToolsDuplicate(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithPluginToolsSuccess verifies the behavior covered by global tool
+// registry with plugin tools success.
 func TestGlobalToolRegistryWithPluginToolsSuccess(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	plugins := []PluginTool{&fakePluginTool{name: "my_custom_tool"}}
@@ -93,6 +101,8 @@ func TestGlobalToolRegistryWithPluginToolsSuccess(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryWithRuntimeToolsConflict verifies the behavior covered by global tool
+// registry with runtime tools conflict.
 func TestGlobalToolRegistryWithRuntimeToolsConflict(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	rt := []RuntimeToolDefinition{{Name: "bash", RequiredPermission: PermissionReadOnly}}
@@ -102,6 +112,8 @@ func TestGlobalToolRegistryWithRuntimeToolsConflict(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryNormalizeAllowedToolsEmpty verifies the behavior covered by global
+// tool registry normalize allowed tools empty.
 func TestGlobalToolRegistryNormalizeAllowedToolsEmpty(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	result, err := reg.NormalizeAllowedTools(nil)
@@ -113,22 +125,26 @@ func TestGlobalToolRegistryNormalizeAllowedToolsEmpty(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryNormalizeAllowedToolsAliases verifies the behavior covered by global
+// tool registry normalize allowed tools aliases.
 func TestGlobalToolRegistryNormalizeAllowedToolsAliases(t *testing.T) {
 	reg := NewGlobalToolRegistry()
-	result, err := reg.NormalizeAllowedTools([]string{"read", "write", "grep"})
+	result, err := reg.NormalizeAllowedTools([]string{"read", "write", "grep", "ripgrep"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if result == nil {
 		t.Fatal("expected non-nil allowed set")
 	}
-	for _, expected := range []string{"read_file", "write_file", "grep_search"} {
+	for _, expected := range []string{"read_file", "write_file", "grep_search", "rg"} {
 		if !hasKey(*result, expected) {
 			t.Errorf("expected %s in allowed tools", expected)
 		}
 	}
 }
 
+// TestGlobalToolRegistryNormalizeAllowedToolsUnknown verifies the behavior covered by global
+// tool registry normalize allowed tools unknown.
 func TestGlobalToolRegistryNormalizeAllowedToolsUnknown(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	_, err := reg.NormalizeAllowedTools([]string{"nonexistent_tool_xyz"})
@@ -137,6 +153,8 @@ func TestGlobalToolRegistryNormalizeAllowedToolsUnknown(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryDefinitionsFilter verifies the behavior covered by global tool
+// registry definitions filter.
 func TestGlobalToolRegistryDefinitionsFilter(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	allowed := map[string]struct{}{"bash": {}, "read_file": {}}
@@ -151,6 +169,8 @@ func TestGlobalToolRegistryDefinitionsFilter(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistryHasRuntimeTool verifies the behavior covered by global tool registry
+// has runtime tool.
 func TestGlobalToolRegistryHasRuntimeTool(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	if reg.HasRuntimeTool("bash") {
@@ -166,6 +186,7 @@ func TestGlobalToolRegistryHasRuntimeTool(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistrySearch verifies the behavior covered by global tool registry search.
 func TestGlobalToolRegistrySearch(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	// Search for a deferred tool (base tools like bash are excluded from search)
@@ -182,6 +203,8 @@ func TestGlobalToolRegistrySearch(t *testing.T) {
 	}
 }
 
+// TestGlobalToolRegistrySearchNoMatches verifies the behavior covered by global tool registry
+// search no matches.
 func TestGlobalToolRegistrySearchNoMatches(t *testing.T) {
 	reg := NewGlobalToolRegistry()
 	out := reg.Search("zzzznotarealtools", 5)
@@ -233,6 +256,7 @@ func TestSearchToolSpecsExactMatch(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsPrefixMatch verifies the behavior covered by search tool specs prefix match.
 func TestSearchToolSpecsPrefixMatch(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "web_fetch", Description: "Fetch a URL"},
@@ -244,6 +268,8 @@ func TestSearchToolSpecsPrefixMatch(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsDescriptionMatch verifies the behavior covered by search tool specs
+// description match.
 func TestSearchToolSpecsDescriptionMatch(t *testing.T) {
 	specs := []SearchableToolSpec{
 		{Name: "my_tool", Description: "searches through files"},
@@ -254,6 +280,50 @@ func TestSearchToolSpecsDescriptionMatch(t *testing.T) {
 	}
 }
 
+// TestSearchToolSpecsDoesNotMatchInsideDescriptionWord verifies the behavior covered by search
+// tool specs does not match inside description word.
+func TestSearchToolSpecsDoesNotMatchInsideDescriptionWord(t *testing.T) {
+	specs := []SearchableToolSpec{
+		{Name: "browser_press", Description: "Send a keyboard key press to the active browser page."},
+		{Name: "board_search", Description: "Search issue boards."},
+	}
+	matches := searchToolSpecs("board", 5, specs)
+	if len(matches) != 1 || matches[0].Name != "board_search" {
+		t.Fatalf("expected only board_search for board query, got %#v", matches)
+	}
+}
+
+// TestSearchToolSpecsMultiTermQueryRequiresAllTerms verifies the behavior covered by search
+// tool specs multi term query requires all terms.
+func TestSearchToolSpecsMultiTermQueryRequiresAllTerms(t *testing.T) {
+	specs := []SearchableToolSpec{
+		{Name: "issue_board_search", Description: "Search issue boards."},
+		{Name: "issue_tracker", Description: "Search issues."},
+		{Name: "storyboard", Description: "Create storyboards."},
+	}
+	matches := searchToolSpecs("issue board", 5, specs)
+	if len(matches) != 1 || matches[0].Name != "issue_board_search" {
+		t.Fatalf("expected only issue_board_search for issue board query, got %#v", matches)
+	}
+}
+
+// TestSearchToolSpecsSortsHigherScoresFirst verifies the behavior covered by search tool specs
+// sorts higher scores first.
+func TestSearchToolSpecsSortsHigherScoresFirst(t *testing.T) {
+	specs := []SearchableToolSpec{
+		{Name: "helper", Description: "Alpha support helper."},
+		{Name: "alpha", Description: "Alpha support helper."},
+	}
+	matches := searchToolSpecs("alpha", 5, specs)
+	if len(matches) < 2 {
+		t.Fatalf("expected both alpha matches, got %#v", matches)
+	}
+	if matches[0].Name != "alpha" {
+		t.Fatalf("expected exact name match first, got %#v", matches)
+	}
+}
+
+// TestSearchToolSpecsMaxResults verifies the behavior covered by search tool specs max results.
 func TestSearchToolSpecsMaxResults(t *testing.T) {
 	specs := make([]SearchableToolSpec, 20)
 	for i := range specs {
@@ -269,7 +339,7 @@ func TestSearchToolSpecsMaxResults(t *testing.T) {
 
 func TestAllowedToolsForSubagentExplore(t *testing.T) {
 	tools := AllowedToolsForSubagent("Explore")
-	for _, expected := range []string{"read_file", "glob_search", "grep_search"} {
+	for _, expected := range []string{"read_file", "glob_search", "grep_search", "codebase_explore"} {
 		found := false
 		for _, t := range tools {
 			if t == expected {
@@ -289,6 +359,8 @@ func TestAllowedToolsForSubagentExplore(t *testing.T) {
 	}
 }
 
+// TestAllowedToolsForSubagentGeneralPurpose verifies the behavior covered by allowed tools for
+// subagent general purpose.
 func TestAllowedToolsForSubagentGeneralPurpose(t *testing.T) {
 	toolList := AllowedToolsForSubagent("general-purpose")
 	if len(toolList) < 5 {
@@ -319,6 +391,8 @@ func TestSubagentToolExecutorBlocksUnlisted(t *testing.T) {
 	}
 }
 
+// TestSubagentToolExecutorForWorkspaceUsesWorkspaceBoundDelegate verifies the behavior covered
+// by subagent tool executor for workspace uses workspace bound delegate.
 func TestSubagentToolExecutorForWorkspaceUsesWorkspaceBoundDelegate(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewSubagentToolExecutorForWorkspace(baseDir, []string{"write_file", "read_file"})
@@ -340,8 +414,120 @@ type fakePluginTool struct {
 	name string
 }
 
+// fakePluginTool.Definition implements the definition operation for the fakePluginTool receiver.
 func (f *fakePluginTool) Definition() ToolDefinition {
 	return ToolDefinition{Name: f.name, InputSchema: map[string]interface{}{"type": "object"}}
 }
+
+// fakePluginTool.Execute implements the execute operation for the fakePluginTool receiver.
 func (f *fakePluginTool) Execute(_ string) (string, error) { return "", nil }
-func (f *fakePluginTool) RequiredPermission() string       { return "read-only" }
+
+// fakePluginTool.RequiredPermission implements the required permission operation for the
+// fakePluginTool receiver.
+func (f *fakePluginTool) RequiredPermission() string { return "read-only" }
+
+func TestHostCompatibleToolNameForGOOSSelectsShellTools(t *testing.T) {
+	cases := []struct {
+		goos       string
+		name       string
+		compatible bool
+	}{
+		{goos: "windows", name: "powershell", compatible: true},
+		{goos: "windows", name: "cmd", compatible: true},
+		{goos: "windows", name: "bash", compatible: false},
+		{goos: "darwin", name: "bash", compatible: true},
+		{goos: "darwin", name: "powershell", compatible: false},
+		{goos: "darwin", name: "cmd", compatible: false},
+		{goos: "linux", name: "bash", compatible: true},
+		{goos: "linux", name: "powershell", compatible: false},
+		{goos: "linux", name: "cmd", compatible: false},
+		{goos: "darwin", name: "macos_open", compatible: true},
+		{goos: "linux", name: "macos_open", compatible: false},
+		{goos: "windows", name: "read_file", compatible: true},
+	}
+	for _, tc := range cases {
+		if got := isHostCompatibleToolNameForGOOS(tc.name, tc.goos); got != tc.compatible {
+			t.Fatalf("isHostCompatibleToolNameForGOOS(%q, %q) = %v; want %v", tc.name, tc.goos, got, tc.compatible)
+		}
+	}
+}
+
+func TestHostToolSelectionGuidanceMentionsPlatformShell(t *testing.T) {
+	if got := hostToolSelectionGuidance("windows"); !strings.Contains(got, "powershell") || strings.Contains(got, "use bash/shell tools") {
+		t.Fatalf("windows guidance = %q; want powershell-specific guidance", got)
+	}
+	if got := hostToolSelectionGuidance("linux"); !strings.Contains(got, "bash/shell") || !strings.Contains(got, "do not use powershell") {
+		t.Fatalf("linux guidance = %q; want bash-specific guidance", got)
+	}
+	if got := hostToolSelectionGuidance("darwin"); !strings.Contains(got, "macOS") || !strings.Contains(got, "bash/shell") {
+		t.Fatalf("darwin guidance = %q; want macOS bash guidance", got)
+	}
+}
+
+func TestWindowsTerminalToolsAreBuiltinSpecs(t *testing.T) {
+	reg := NewGlobalToolRegistry()
+	defs := reg.Definitions(nil)
+	nameSet := make(map[string]struct{}, len(defs))
+	for _, def := range defs {
+		nameSet[def.Name] = struct{}{}
+	}
+	for _, expected := range []string{
+		"windows_terminal.open",
+		"windows_terminal.focus",
+		"windows_terminal.snapshot",
+		"windows_terminal.send_text",
+		"windows_terminal.send_command",
+		"windows_terminal.shortcut",
+		"windows_terminal.close",
+	} {
+		if _, ok := nameSet[expected]; !ok {
+			t.Fatalf("missing expected Windows terminal tool spec %q", expected)
+		}
+	}
+}
+
+func TestWindowsTerminalHostCompatibility(t *testing.T) {
+	if !isHostCompatibleToolNameForGOOS("windows_terminal.snapshot", "windows") {
+		t.Fatal("windows terminal tools should be compatible on Windows")
+	}
+	if isHostCompatibleToolNameForGOOS("windows_terminal.snapshot", "darwin") {
+		t.Fatal("windows terminal tools should not be host-compatible on macOS without provider override")
+	}
+	if isHostCompatibleToolNameForGOOS("windows_terminal.snapshot", "linux") {
+		t.Fatal("windows terminal tools should not be host-compatible on Linux without provider override")
+	}
+}
+
+func TestWindowsTerminalPermissionRequirements(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)
+	if got := policy.RequiredModeFor("windows_terminal.snapshot"); got != PermissionReadOnly {
+		t.Fatalf("snapshot permission = %s; want readonly", got)
+	}
+	for _, name := range []string{"windows_terminal.send_text", "windows_terminal.send_command", "windows_terminal.shortcut", "windows_terminal.close"} {
+		if got := policy.RequiredModeFor(name); got != PermissionDangerFull {
+			t.Fatalf("%s permission = %s; want danger_full_access", name, got)
+		}
+	}
+	if got := policy.RequiredModeFor("windows_status"); got != PermissionReadOnly {
+		t.Fatalf("windows_status permission = %s; want readonly", got)
+	}
+}
+
+func TestMcpToolSpecAllowsArbitraryArguments(t *testing.T) {
+	specs := mvpToolSpecsByName()
+	spec, ok := specs["mcp"]
+	if !ok {
+		t.Fatal("mcp tool spec not found")
+	}
+	props, ok := spec.InputSchema["properties"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("mcp properties missing or wrong type: %#v", spec.InputSchema["properties"])
+	}
+	arguments, ok := props["arguments"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("mcp arguments schema missing or wrong type: %#v", props["arguments"])
+	}
+	if arguments["additionalProperties"] != true {
+		t.Fatalf("mcp arguments.additionalProperties = %#v, want true", arguments["additionalProperties"])
+	}
+}

@@ -48,6 +48,8 @@ func TestBlockExpandRegistryTracksPerBlockState(t *testing.T) {
 	}
 }
 
+// TestBlockExpandRegistryRespectsSessionLevel verifies the behavior covered by block expand
+// registry respects session level.
 func TestBlockExpandRegistryRespectsSessionLevel(t *testing.T) {
 	// Reset
 	SetSessionExpandTools(false)
@@ -241,6 +243,7 @@ func TestCollapsedFrameShowsEllipsis(t *testing.T) {
 	}
 }
 
+// TestExpandedFrameShowsAllLines verifies the behavior covered by expanded frame shows all lines.
 func TestExpandedFrameShowsAllLines(t *testing.T) {
 	lines := make([]string, 12)
 	for i := 0; i < 12; i++ {
@@ -258,6 +261,8 @@ func TestExpandedFrameShowsAllLines(t *testing.T) {
 	}
 }
 
+// TestToolFrameOverflowIndicatorShowsCharCount verifies the behavior covered by tool frame
+// overflow indicator shows char count.
 func TestToolFrameOverflowIndicatorShowsCharCount(t *testing.T) {
 	body := strings.Repeat("a", 200)
 	frame := RenderToolFrame("bash", "✓", strPtr("$ echo"), body, 1, true)
@@ -267,6 +272,8 @@ func TestToolFrameOverflowIndicatorShowsCharCount(t *testing.T) {
 	}
 }
 
+// TestToolFrameHiddenLinesShowCharEstimate verifies the behavior covered by tool frame hidden
+// lines show char estimate.
 func TestToolFrameHiddenLinesShowCharEstimate(t *testing.T) {
 	lines := make([]string, 20)
 	for i := 0; i < 20; i++ {
@@ -284,6 +291,7 @@ func TestToolFrameHiddenLinesShowCharEstimate(t *testing.T) {
 	}
 }
 
+// TestRenderToolFrameWithShortBody verifies the behavior covered by render tool frame with short body.
 func TestRenderToolFrameWithShortBody(t *testing.T) {
 	body := "short output"
 	frame := RenderToolFrame("bash", "✓", strPtr("$ echo"), body, 1, false)
@@ -327,6 +335,7 @@ func TestDiffFrameColorsRemovedLines(t *testing.T) {
 	}
 }
 
+// TestDiffFrameCollapsed verifies the behavior covered by diff frame collapsed.
 func TestDiffFrameCollapsed(t *testing.T) {
 	lines := make([]DiffLine, 20)
 	for i := 0; i < 20; i++ {
@@ -398,6 +407,7 @@ func TestToolHeaderFormat(t *testing.T) {
 	}
 }
 
+// TestToolHeaderFormatNoArgs verifies the behavior covered by tool header format no args.
 func TestToolHeaderFormatNoArgs(t *testing.T) {
 	h := FormatToolHeader("Status", "")
 	if !strings.Contains(h, "⏺") {
@@ -409,6 +419,58 @@ func TestToolHeaderFormatNoArgs(t *testing.T) {
 	// Should not contain empty parens
 	if strings.Contains(h, "()") {
 		t.Error("tool header should not contain empty parens when no args")
+	}
+}
+
+// TestRunningToolHeaderRevealShimmersWholeDisplay verifies the behavior covered by running
+// tool header reveal shimmers whole display.
+func TestRunningToolHeaderRevealShimmersWholeDisplay(t *testing.T) {
+	entry := bubbleEntry{
+		ToolName:  "read_file",
+		ToolInput: `{"path":"go/internal/tui/tool_display.go"}`,
+		Running:   true,
+	}
+
+	lines := renderToolBlockRowWithFrame(entry, 120, false, 3, 1, 2)
+	if len(lines) == 0 {
+		t.Fatal("expected rendered tool lines")
+	}
+	header := lines[0]
+	plain := stripANSI(header)
+
+	for _, want := range []string{"◆ read running", "tool_display.go", "1/2"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("running header should contain %q after stripping ANSI; got %q", want, plain)
+		}
+	}
+	if !strings.Contains(header, "[") {
+		t.Fatalf("running header should include shimmer ANSI styling; got %q", header)
+	}
+	if visibleRuneLen(header) != len([]rune(plain)) {
+		t.Fatalf("shimmer should not change visible width: visible=%d plain=%d header=%q", visibleRuneLen(header), len([]rune(plain)), header)
+	}
+}
+
+// TestDoneToolHeaderDoesNotUseRunningReveal verifies the behavior covered by done tool header
+// does not use running reveal.
+func TestDoneToolHeaderDoesNotUseRunningReveal(t *testing.T) {
+	entry := bubbleEntry{
+		ToolName:  "read_file",
+		ToolInput: `{"path":"go/internal/tui/tool_display.go"}`,
+	}
+
+	lines := renderToolBlockRowWithFrame(entry, 120, false, 3, 0, 0)
+	if len(lines) == 0 {
+		t.Fatal("expected rendered tool lines")
+	}
+	header := lines[0]
+	plain := stripANSI(header)
+
+	if strings.Contains(plain, "running") {
+		t.Fatalf("done header should not contain running status; got %q", plain)
+	}
+	if !strings.Contains(plain, "◆ read") || !strings.Contains(plain, "tool_display.go") {
+		t.Fatalf("done header should preserve tool label/detail; got %q", plain)
 	}
 }
 

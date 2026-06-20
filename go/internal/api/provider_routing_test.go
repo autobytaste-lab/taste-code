@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// TestProviderKindString verifies the behavior covered by provider kind string.
 func TestProviderKindString(t *testing.T) {
 	tests := []struct {
 		kind ProviderKind
@@ -14,6 +15,8 @@ func TestProviderKindString(t *testing.T) {
 		{ProviderAnthropic, "anthropic"},
 		{ProviderXAI, "xai"},
 		{ProviderOpenAI, "openai"},
+		{ProviderDeepSeek, "deepseek"},
+		{ProviderZAI, "zai"},
 		{ProviderKind(99), "unknown"},
 	}
 
@@ -26,6 +29,7 @@ func TestProviderKindString(t *testing.T) {
 	}
 }
 
+// TestResolveModelAliasRouting verifies the behavior covered by resolve model alias routing.
 func TestResolveModelAliasRouting(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -41,6 +45,9 @@ func TestResolveModelAliasRouting(t *testing.T) {
 		{"grok-3-mini", "grok-3-mini"},
 		{"grok-2", "grok-2"},
 		{"kimi", "kimi-k2.5"},
+		{"deepseek", "deepseek-chat"},
+		{"zai", "glm-4.5"},
+		{"glm", "glm-4.5"},
 		// No alias — returns trimmed input
 		{"claude-opus-4-6", "claude-opus-4-6"},
 		{"  gpt-4  ", "gpt-4"}, // trims whitespace
@@ -56,6 +63,7 @@ func TestResolveModelAliasRouting(t *testing.T) {
 	}
 }
 
+// TestMetadataForModel verifies the behavior covered by metadata for model.
 func TestMetadataForModel(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -70,6 +78,11 @@ func TestMetadataForModel(t *testing.T) {
 		{"gpt model", "gpt-4-turbo", ProviderOpenAI},
 		{"qwen prefix", "qwen/qwq-32b", ProviderOpenAI},
 		{"kimi prefix", "kimi/k2.5", ProviderOpenAI},
+		{"deepseek v4 pro", "deepseek-chat", ProviderDeepSeek},
+		{"deepseek prefix", "deepseek/reasoner", ProviderDeepSeek},
+		{"zai alias", "zai", ProviderZAI},
+		{"zai prefix", "zai/glm-4.5", ProviderZAI},
+		{"glm model", "glm-4.5", ProviderZAI},
 	}
 
 	for _, tt := range tests {
@@ -92,12 +105,42 @@ func TestMetadataForModel(t *testing.T) {
 	})
 }
 
+// TestGetModelTokenLimitForLMStudioLocalModels verifies the behavior covered by get model
+// token limit for lm studio local models.
+func TestGetModelTokenLimitForLMStudioLocalModels(t *testing.T) {
+	tests := []struct {
+		name  string
+		model string
+	}{
+		{name: "configured qwopus preview", model: "qwopus3.6-27b-v1-preview"},
+		{name: "LM Studio qwopus local variant", model: "qwopus3.6-35b-a3b-v1"},
+		{name: "provider-prefixed LM Studio qwopus variant", model: "openai/qwopus3.6-35b-a3b-v1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			limit := GetModelTokenLimit(tt.model)
+			if limit == nil {
+				t.Fatalf("GetModelTokenLimit(%q) returned nil", tt.model)
+			}
+			if limit.ContextWindowTokens != 256000 {
+				t.Fatalf("ContextWindowTokens = %d, want 256000", limit.ContextWindowTokens)
+			}
+			if limit.MaxOutputTokens != 16000 {
+				t.Fatalf("MaxOutputTokens = %d, want 16000", limit.MaxOutputTokens)
+			}
+		})
+	}
+}
+
+// TestDetectProviderKind verifies the behavior covered by detect provider kind.
 func TestDetectProviderKind(t *testing.T) {
 	os.Unsetenv("OPENAI_BASE_URL")
 	os.Unsetenv("ANTHROPIC_API_KEY")
 	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
 	os.Unsetenv("OPENAI_API_KEY")
 	os.Unsetenv("XAI_API_KEY")
+	os.Unsetenv("VMLX_BASE_URL")
+	os.Unsetenv("MLX_STUDIO_BASE_URL")
 
 	t.Run("claude model defaults to anthropic", func(t *testing.T) {
 		if got := DetectProviderKind("claude-3-opus"); got != ProviderAnthropic {
@@ -117,11 +160,25 @@ func TestDetectProviderKind(t *testing.T) {
 		}
 	})
 
+	t.Run("deepseek model defaults to deepseek", func(t *testing.T) {
+		if got := DetectProviderKind("deepseek-chat"); got != ProviderDeepSeek {
+			t.Errorf("expected ProviderDeepSeek, got %v", got)
+		}
+	})
+
 	t.Run("OPENAI_BASE_URL hints openai for unknown models", func(t *testing.T) {
 		os.Setenv("OPENAI_BASE_URL", "http://localhost:8080")
 		defer os.Unsetenv("OPENAI_BASE_URL")
 		if got := DetectProviderKind("unknown-model"); got != ProviderOpenAI {
 			t.Errorf("expected ProviderOpenAI for unknown model with OPENAI_BASE_URL, got %v", got)
+		}
+	})
+
+	t.Run("VMLX_BASE_URL hints openai for unknown models", func(t *testing.T) {
+		os.Setenv("VMLX_BASE_URL", "http://localhost:8000/v1")
+		defer os.Unsetenv("VMLX_BASE_URL")
+		if got := DetectProviderKind("unknown-model"); got != ProviderOpenAI {
+			t.Errorf("expected ProviderOpenAI for unknown model with VMLX_BASE_URL, got %v", got)
 		}
 	})
 
@@ -152,6 +209,7 @@ func TestDetectProviderKind(t *testing.T) {
 	})
 }
 
+// TestMaxTokensForModel verifies the behavior covered by max tokens for model.
 func TestMaxTokensForModel(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -163,6 +221,8 @@ func TestMaxTokensForModel(t *testing.T) {
 		{"claude-haiku-4-5-20251213", 64000},
 		{"grok-3", 64000},
 		{"qwopus3.6-27B-v1-preview", 16000},
+		{"deepseek-chat", 64000},
+		{"glm-4.5", 64000},
 		{"unknown-model", 64000}, // default
 	}
 
@@ -176,6 +236,8 @@ func TestMaxTokensForModel(t *testing.T) {
 	}
 }
 
+// TestMaxTokensForModelWithOverride verifies the behavior covered by max tokens for model with
+// override.
 func TestMaxTokensForModelWithOverride(t *testing.T) {
 	override := uint32(10000)
 	if got := MaxTokensForModelWithOverride("claude-sonnet", &override); got != 10000 {
@@ -189,6 +251,7 @@ func TestMaxTokensForModelWithOverride(t *testing.T) {
 	}
 }
 
+// TestGetModelTokenLimit verifies the behavior covered by get model token limit.
 func TestGetModelTokenLimit(t *testing.T) {
 	tests := []struct {
 		model         string
@@ -202,6 +265,8 @@ func TestGetModelTokenLimit(t *testing.T) {
 		{"kimi-k2.5", 16384, 256000, true},
 		{"qwopus3.6-27B-v1-preview", 16000, 256000, true},
 		{"openai/qwopus3.6-27b-v1-preview", 16000, 256000, true},
+		{"vmlx/qwopus3.6-27b-v1-preview", 16000, 256000, true},
+		{"glm-4.5", 64000, 128000, true},
 		{"unknown-model", 0, 0, false},
 	}
 
@@ -227,6 +292,7 @@ func TestGetModelTokenLimit(t *testing.T) {
 	}
 }
 
+// TestIsReasoningModel verifies the behavior covered by is reasoning model.
 func TestIsReasoningModel(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -263,6 +329,8 @@ func TestIsReasoningModel(t *testing.T) {
 	})
 }
 
+// TestModelCapabilitiesForKnownModels verifies the behavior covered by model capabilities for
+// known models.
 func TestModelCapabilitiesForKnownModels(t *testing.T) {
 	claude := CapabilitiesForModel("claude-sonnet-4-6")
 	for _, cap := range []ModelCapability{CapabilityTextInput, CapabilityTextOutput, CapabilityToolCall, CapabilityVision, CapabilityImageToText} {
@@ -285,6 +353,7 @@ func TestModelCapabilitiesForKnownModels(t *testing.T) {
 	}
 }
 
+// TestRegisterModelCapabilities verifies the behavior covered by register model capabilities.
 func TestRegisterModelCapabilities(t *testing.T) {
 	restore := RegisterModelCapabilities("local-video-model", ProviderOpenAI, CapabilityTextToVideo, CapabilityToolCall)
 	defer restore()
@@ -298,6 +367,7 @@ func TestRegisterModelCapabilities(t *testing.T) {
 	}
 }
 
+// TestParseModelCapabilityAliases verifies the behavior covered by parse model capability aliases.
 func TestParseModelCapabilityAliases(t *testing.T) {
 	tests := map[string]ModelCapability{
 		"tool all":      CapabilityToolCall,
@@ -314,6 +384,8 @@ func TestParseModelCapabilityAliases(t *testing.T) {
 	}
 }
 
+// TestProviderRouting_ModelRejectsIsErrorField verifies the behavior covered by provider
+// routing model rejects is error field.
 func TestProviderRouting_ModelRejectsIsErrorField(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -337,6 +409,7 @@ func TestProviderRouting_ModelRejectsIsErrorField(t *testing.T) {
 	}
 }
 
+// TestStripRoutingPrefix verifies the behavior covered by strip routing prefix.
 func TestStripRoutingPrefix(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -360,6 +433,7 @@ func TestStripRoutingPrefix(t *testing.T) {
 	}
 }
 
+// TestHasAPIKey verifies the behavior covered by has api key.
 func TestHasAPIKey(t *testing.T) {
 	os.Unsetenv("TEST_API_KEY")
 	if hasAPIKey("TEST_API_KEY") {
@@ -373,6 +447,7 @@ func TestHasAPIKey(t *testing.T) {
 	}
 }
 
+// TestHasAnthropicAuth verifies the behavior covered by has anthropic auth.
 func TestHasAnthropicAuth(t *testing.T) {
 	os.Unsetenv("ANTHROPIC_API_KEY")
 	os.Unsetenv("ANTHROPIC_AUTH_TOKEN")
@@ -394,6 +469,7 @@ func TestHasAnthropicAuth(t *testing.T) {
 	}
 }
 
+// TestDefaultBaseURLs verifies the behavior covered by default base ur ls.
 func TestDefaultBaseURLs(t *testing.T) {
 	if AnthropicDefaultBaseURL != "https://api.anthropic.com" {
 		t.Errorf("unexpected AnthropicDefaultBaseURL: %s", AnthropicDefaultBaseURL)

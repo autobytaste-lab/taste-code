@@ -1,17 +1,18 @@
 package runtime
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+
+	"github.com/autobytaste-lab/tastecode-go/plugins/voice"
 )
 
+// voiceToolInputSchema implements the voice tool input schema operation.
 func voiceToolInputSchema() map[string]interface{} {
 	return map[string]interface{}{
 		"type":                 "object",
@@ -60,12 +61,13 @@ func voiceToolInputSchema() map[string]interface{} {
 			"stems":                       map[string]interface{}{"type": "string", "description": "Requested audio stems, such as vocals,accompaniment."},
 			"format":                      map[string]interface{}{"type": "string", "description": "Output format, such as mp3, wav, srt, vtt, txt, json."},
 			"dry_run":                     map[string]interface{}{"type": "boolean", "description": "Validate and plan commands without running heavy external tools."},
+			"validate":                    map[string]interface{}{"type": "boolean", "description": "Alias for planning-only validation; checks inputs, formats, and dependencies without heavy model execution."},
 			"workspace":                   map[string]interface{}{"type": "string", "description": "Optional project workspace override. Defaults to active TasteCode workspace."},
 			"cwd":                         map[string]interface{}{"type": "string", "description": "Alias for workspace."},
 			"planning_dir":                map[string]interface{}{"type": "string", "description": "Planning directory path. Defaults to .planning."},
 			"session":                     map[string]interface{}{"type": "string", "description": "Existing voice session id for status operations."},
 			"profile":                     map[string]interface{}{"type": "string", "enum": []string{"core", "stt", "isolation", "clone", "full"}, "description": "Production build dependency profile for action=build."},
-			"install":                     map[string]interface{}{"type": "boolean", "description": "For action=build, create the local voice Python virtualenv and install runtime dependencies."},
+			"install":                     map[string]interface{}{"type": "boolean", "description": "For action=build, scaffold a local optional audio runtime environment."},
 			"download_heavy_models":       map[string]interface{}{"type": "boolean", "description": "For action=build, prefetch heavy STT/separation models where supported after installing dependencies."},
 			"download_models":             map[string]interface{}{"type": "boolean", "description": "Alias for download_heavy_models."},
 			"allow_clone_model_downloads": map[string]interface{}{"type": "boolean", "description": "Consent-gated acknowledgment for manual clone model download guidance."},
@@ -74,15 +76,18 @@ func voiceToolInputSchema() map[string]interface{} {
 	}
 }
 
+// toolExecutor.handleVoice implements the handle voice operation for the toolExecutor receiver.
 func (t *toolExecutor) handleVoice(ctx context.Context, input string) (string, error) {
 	return handleVoiceBuiltinWithWorkspace(ctx, input, t.baseDir)
 }
 
+// handleVoiceBuiltin implements the handle voice builtin operation.
 func handleVoiceBuiltin(input string) (string, error) {
 	cwd, _ := os.Getwd()
 	return handleVoiceBuiltinWithWorkspace(context.Background(), input, cwd)
 }
 
+// handleVoiceBuiltinWithWorkspace implements the handle voice builtin with workspace operation.
 func handleVoiceBuiltinWithWorkspace(ctx context.Context, input string, workspace string) (string, error) {
 	payload, err := voicePayload(input)
 	if err != nil {
@@ -104,56 +109,27 @@ func handleVoiceBuiltinWithWorkspace(ctx context.Context, input string, workspac
 		payload["cwd"] = workspace
 	}
 
-	script, root, err := findVoiceToolScript(workspace)
-	if err != nil {
-		return "", err
-	}
-	python, err := findPythonForVoiceTool()
-	if err != nil {
-		return "", err
-	}
-	payloadBytes, err := json.Marshal(payload)
-	if err != nil {
-		return "", fmt.Errorf("marshal voice input: %w", err)
-	}
-
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	cmd := exec.CommandContext(ctx, python, script)
-	if workspace != "" {
-		cmd.Dir = workspace
-	}
-	cmd.Stdin = bytes.NewReader(payloadBytes)
-	cmd.Env = append(os.Environ(),
-		"TASTECODE_PLUGIN_ROOT="+root,
-		"TASTECODE_WORKSPACE="+workspace,
-		"TASTECODE_CWD="+workspace,
-	)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err = cmd.Run()
-	out := strings.TrimSpace(stdout.String())
-	errText := strings.TrimSpace(stderr.String())
-	if ctx.Err() != nil {
+	select {
+	case <-ctx.Done():
 		return "", fmt.Errorf("voice tool cancelled: %w", ctx.Err())
+	default:
 	}
+	root := findVoicePluginRoot(workspace)
+	result, err := voice.Handle(payload, root)
 	if err != nil {
-		if out != "" {
-			return out, nil
-		}
-		if errText != "" {
-			return "", fmt.Errorf("voice tool failed: %v: %s", err, truncateForError(errText, 1200))
-		}
-		return "", fmt.Errorf("voice tool failed: %w", err)
+		return "", err
 	}
-	if out == "" && errText != "" {
-		return "", fmt.Errorf("voice tool produced no JSON output: %s", truncateForError(errText, 1200))
+	payloadBytes, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("marshal voice output: %w", err)
 	}
-	return out, nil
+	return string(payloadBytes), nil
 }
 
+// voicePayload implements the voice payload operation.
 func voicePayload(input string) (map[string]interface{}, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -172,54 +148,43 @@ func voicePayload(input string) (map[string]interface{}, error) {
 	return payload, nil
 }
 
-func findPythonForVoiceTool() (string, error) {
-	if value := strings.TrimSpace(os.Getenv("TASTECODE_PYTHON")); value != "" {
-		return value, nil
-	}
-	for _, name := range []string{"python3", "python"} {
-		if path, err := exec.LookPath(name); err == nil {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("voice tool requires python3 or python on PATH")
-}
-
-func findVoiceToolScript(workspace string) (string, string, error) {
+// findVoicePluginRoot implements the find voice plugin root operation.
+func findVoicePluginRoot(workspace string) string {
 	var candidates []string
-	if value := strings.TrimSpace(os.Getenv("TASTECODE_VOICE_TOOL_PATH")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_VOICE_PLUGIN_ROOT")); value != "" {
 		candidates = append(candidates, value)
 	}
 	if workspace != "" {
 		for _, ancestor := range pathAncestors(workspace) {
 			candidates = append(candidates,
-				filepath.Join(ancestor, "go", "plugins", "voice", "tools", "voice.py"),
-				filepath.Join(ancestor, "plugins", "voice", "tools", "voice.py"),
+				filepath.Join(ancestor, "go", "plugins", "voice"),
+				filepath.Join(ancestor, "plugins", "voice"),
 			)
 		}
 	}
 	if _, file, _, ok := goruntime.Caller(0); ok {
 		runtimeDir := filepath.Dir(file)
 		candidates = append(candidates,
-			filepath.Clean(filepath.Join(runtimeDir, "..", "..", "plugins", "voice", "tools", "voice.py")),
-			filepath.Clean(filepath.Join(runtimeDir, "..", "..", "..", "plugins", "voice", "tools", "voice.py")),
+			filepath.Clean(filepath.Join(runtimeDir, "..", "..", "plugins", "voice")),
+			filepath.Clean(filepath.Join(runtimeDir, "..", "..", "..", "plugins", "voice")),
 		)
 	}
 	if exe, err := os.Executable(); err == nil {
 		exeDir := filepath.Dir(exe)
 		candidates = append(candidates,
-			filepath.Join(exeDir, "plugins", "voice", "tools", "voice.py"),
-			filepath.Join(exeDir, "..", "plugins", "voice", "tools", "voice.py"),
-			filepath.Join(exeDir, "..", "..", "plugins", "voice", "tools", "voice.py"),
+			filepath.Join(exeDir, "plugins", "voice"),
+			filepath.Join(exeDir, "..", "plugins", "voice"),
+			filepath.Join(exeDir, "..", "..", "plugins", "voice"),
 		)
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		candidates = append(candidates,
-			filepath.Join(home, ".tastecode", "plugins", "bundled", "voice", "tools", "voice.py"),
-			filepath.Join(home, ".codex", "plugins", "bundled", "voice", "tools", "voice.py"),
+			filepath.Join(home, ".tastecode", "plugins", "bundled", "voice"),
+			filepath.Join(home, ".codex", "plugins", "bundled", "voice"),
 		)
 	}
 	if configHome := strings.TrimSpace(os.Getenv("TASTECODE_CONFIG_HOME")); configHome != "" {
-		candidates = append(candidates, filepath.Join(configHome, "plugins", "bundled", "voice", "tools", "voice.py"))
+		candidates = append(candidates, filepath.Join(configHome, "plugins", "bundled", "voice"))
 	}
 
 	seen := map[string]struct{}{}
@@ -232,12 +197,11 @@ func findVoiceToolScript(workspace string) (string, string, error) {
 			continue
 		}
 		seen[candidate] = struct{}{}
-		info, err := os.Stat(candidate)
+		info, err := os.Stat(filepath.Join(candidate, "plugin.json"))
 		if err != nil || info.IsDir() {
 			continue
 		}
-		root := filepath.Clean(filepath.Join(filepath.Dir(candidate), ".."))
-		return candidate, root, nil
+		return candidate
 	}
-	return "", "", fmt.Errorf("bundled voice tool not found; expected go/plugins/voice/tools/voice.py or installed bundled voice plugin")
+	return ""
 }

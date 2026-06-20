@@ -170,6 +170,7 @@ func (l *Logger) ForSession(sessionID string) (*Logger, error) {
 	})
 }
 
+// tracePath implements the trace path operation.
 func tracePath(baseDir, sessionID string) string {
 	name := sanitizePathComponent(sessionID)
 	if name == "" {
@@ -178,6 +179,7 @@ func tracePath(baseDir, sessionID string) string {
 	return filepath.Join(baseDir, "traces", name+".jsonl")
 }
 
+// sessionLogPath implements the session log path operation.
 func sessionLogPath(baseDir, sessionID string) string {
 	name := sanitizePathComponent(sessionID)
 	if name == "" {
@@ -273,6 +275,7 @@ func IntoContext(ctx context.Context, l *slog.Logger) context.Context {
 
 type contextKey struct{}
 
+// parseLevel implements the parse level operation.
 func parseLevel(value string) slog.Leveler {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "debug":
@@ -286,6 +289,7 @@ func parseLevel(value string) slog.Leveler {
 	}
 }
 
+// parseBoolEnv implements the parse bool env operation.
 func parseBoolEnv(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
 	case "1", "true", "yes", "on":
@@ -295,6 +299,7 @@ func parseBoolEnv(name string) bool {
 	}
 }
 
+// sanitizePathComponent implements the sanitize path component operation.
 func sanitizePathComponent(value string) string {
 	value = strings.TrimSpace(value)
 	var b strings.Builder

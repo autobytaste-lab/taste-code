@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +23,12 @@ type BashCommandInput struct {
 	Command string  `json:"command"`
 	Stdin   *string `json:"stdin,omitempty"`
 	Input   *string `json:"input,omitempty"`
+	// Interactive asks the chat/user interface for stdin before starting the
+	// command when stdin/input was not already supplied. This keeps shell
+	// execution deterministic while allowing commands that prompt for a password,
+	// token, or other one-line secret to receive user-provided input.
+	Interactive       *bool   `json:"interactive,omitempty"`
+	InteractivePrompt *string `json:"interactivePrompt,omitempty"`
 	// Timeout and IdleTimeoutMs are accepted for compatibility with older
 	// provider/tool schemas, but foreground execution intentionally ignores
 	// them. The caller's context is the only automatic cancellation mechanism.
@@ -72,6 +80,11 @@ type BashAutoInstallResult struct {
 
 // maxOutputBytes is the maximum output bytes before truncation (16 KiB, matching upstream Rust).
 const maxOutputBytes = 16_384
+
+const (
+	bashToolMaxRuntimeEnvVar  = "TASTECODE_BASH_TOOL_TIMEOUT_SECONDS"
+	bashToolIdleTimeoutEnvVar = "TASTECODE_BASH_TOOL_IDLE_TIMEOUT_SECONDS"
+)
 
 // truncateOutput limits output to a reasonable size (16 KiB), appending a marker when trimmed.
 func truncateOutput(s string) string {
@@ -140,26 +153,32 @@ func executeBackground(input BashCommandInput, sandboxStatus SandboxStatus, cwd 
 	attachCommandStdin(cmd, input.stdinText())
 
 	// Redirect output to temp files so the caller can inspect them later.
-	outPath := fmt.Sprintf("/tmp/bg_task_%d.stdout", os.Getpid())
-	errPath := fmt.Sprintf("/tmp/bg_task_%d.stderr", os.Getpid())
-
-	outFile, err := os.Create(outPath)
+	outFile, err := os.CreateTemp("", "tastecode-bg-*.stdout")
 	if err != nil {
-		outFile = os.Stdout
+		return BashCommandOutput{}, fmt.Errorf("create background stdout file: %w", err)
 	}
-	errFile, err2 := os.Create(errPath)
-	if err2 != nil {
-		errFile = os.Stderr
+	outPath := outFile.Name()
+	errFile, err := os.CreateTemp("", "tastecode-bg-*.stderr")
+	if err != nil {
+		_ = outFile.Close()
+		_ = os.Remove(outPath)
+		return BashCommandOutput{}, fmt.Errorf("create background stderr file: %w", err)
 	}
+	errPath := errFile.Name()
 
 	cmd.Stdout = outFile
 	cmd.Stderr = errFile
 
-	bgReaperTrack(cmd)
-
 	if err := cmd.Start(); err != nil {
+		_ = outFile.Close()
+		_ = errFile.Close()
+		_ = os.Remove(outPath)
+		_ = os.Remove(errPath)
 		return BashCommandOutput{}, fmt.Errorf("failed to start background command: %w", err)
 	}
+	_ = outFile.Close()
+	_ = errFile.Close()
+	bgReaperTrack(cmd)
 
 	pid := fmt.Sprintf("%d", cmd.Process.Pid)
 	autoBg := false
@@ -204,25 +223,68 @@ func executeForeground(ctx context.Context, input BashCommandInput, sandboxStatu
 	return retry, retryErr
 }
 
+// executeForegroundOnce implements the execute foreground once operation.
 func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxStatus SandboxStatus, cwd string) (BashCommandOutput, error) {
-	cmd := buildCmdForExecution(ctx, input.Command, cwd, &sandboxStatus)
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	interruptReason := &bashInterruptReason{}
+	policy := bashActivityTimeoutPolicy(input.Command)
+	cmd := buildCmdForExecution(execCtx, input.Command, cwd, &sandboxStatus)
+	configureCommandCancellation(cmd)
 	attachCommandStdin(cmd, input.stdinText())
-	output, err := cmd.CombinedOutput()
 
-	split := splitStdoutStderr(output)
-	stdout := truncateOutput(split.stdout)
-	stderr := truncateOutput(split.stderr)
+	// Do not capture foreground output with os/exec pipes. Shell snippets often
+	// start long-lived background children (for example: `server & echo $! && curl ...`).
+	// Those children inherit stdout/stderr unless the snippet redirects every
+	// descriptor, and Go's Cmd.Wait waits for pipe-copy goroutines to observe EOF.
+	// A background child that keeps an inherited pipe open therefore makes the
+	// foreground tool call look stuck even after the shell itself has exited.
+	// Temporary files avoid that EOF dependency while preserving separate stdout
+	// and stderr capture for the shell's foreground work.
+	stdoutFile, stderrFile, cleanup, err := createForegroundCaptureFiles()
+	if err != nil {
+		return BashCommandOutput{}, err
+	}
+	defer cleanup()
+	cmd.Stdout = stdoutFile
+	cmd.Stderr = stderrFile
+
+	err = cmd.Start()
+	if err == nil {
+		stopMonitor := startBashActivityTimeoutMonitor(execCtx, cancel, stdoutFile.Name(), stderrFile.Name(), policy, interruptReason)
+		err = cmd.Wait()
+		stopMonitor()
+	}
+	_ = stdoutFile.Close()
+	_ = stderrFile.Close()
+
+	stdoutRaw, stdoutReadErr := readLimitedFileString(stdoutFile.Name(), maxOutputBytes+1)
+	stderrRaw, stderrReadErr := readLimitedFileString(stderrFile.Name(), maxOutputBytes+1)
+	if stdoutReadErr != nil {
+		return BashCommandOutput{}, fmt.Errorf("read command stdout: %w", stdoutReadErr)
+	}
+	if stderrReadErr != nil {
+		return BashCommandOutput{}, fmt.Errorf("read command stderr: %w", stderrReadErr)
+	}
+	stdout := truncateOutput(stdoutRaw)
+	stderr := truncateOutput(stderrRaw)
 	interrupted := false
 	var returnCodeInterp *string
 
-	if ctx.Err() != nil {
+	if execCtx.Err() != nil {
 		interrupted = true
-		reason := "cancelled"
+		reason := interruptReason.get()
+		if reason == "" {
+			reason = "cancelled"
+			if ctx.Err() == context.DeadlineExceeded {
+				reason = "timeout"
+			}
+		}
 		returnCodeInterp = &reason
 		if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
 			stderr += "\n"
 		}
-		stderr += "Command interrupted: cancelled"
+		stderr += "Command interrupted: " + reason
 	} else if err != nil {
 		if exitErr, isExit := err.(*exec.ExitError); isExit {
 			reason := fmt.Sprintf("exit_code:%d", exitErr.ExitCode())
@@ -248,6 +310,255 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 	}, nil
 }
 
+type bashTimeoutPolicy struct {
+	IdleTimeout time.Duration
+	MaxRuntime  time.Duration
+}
+
+type bashInterruptReason struct {
+	mu     sync.Mutex
+	reason string
+}
+
+// bashInterruptReason.set stores the first terminal reason.
+func (r *bashInterruptReason) set(reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.reason == "" {
+		r.reason = reason
+	}
+}
+
+// bashInterruptReason.get returns the stored terminal reason.
+func (r *bashInterruptReason) get() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.reason
+}
+
+// bashActivityTimeoutPolicy chooses timeouts by command shape, then applies
+// explicit runtime overrides. Model-supplied timeout fields are ignored before
+// this point, so prompt content cannot silently shorten command execution.
+func bashActivityTimeoutPolicy(command string) bashTimeoutPolicy {
+	lower := strings.ToLower(command)
+	policy := bashTimeoutPolicy{
+		IdleTimeout: 90 * time.Second,
+		MaxRuntime:  20 * time.Minute,
+	}
+
+	switch {
+	case bashCommandLooksLikeForegroundServer(lower):
+		policy.IdleTimeout = 45 * time.Second
+		policy.MaxRuntime = 10 * time.Minute
+	case bashCommandLooksLikeInstallOrBuild(lower):
+		policy.IdleTimeout = 5 * time.Minute
+		policy.MaxRuntime = 45 * time.Minute
+	case bashCommandLooksLikeSmokeOrAcceptance(lower):
+		policy.IdleTimeout = 45 * time.Second
+		policy.MaxRuntime = 10 * time.Minute
+	case bashCommandLooksLikeTest(lower):
+		policy.IdleTimeout = 2 * time.Minute
+		policy.MaxRuntime = 30 * time.Minute
+	}
+
+	policy.MaxRuntime = durationOverrideSeconds(bashToolMaxRuntimeEnvVar, policy.MaxRuntime)
+	policy.IdleTimeout = durationOverrideSeconds(bashToolIdleTimeoutEnvVar, policy.IdleTimeout)
+	return policy
+}
+
+func bashCommandLooksLikeSmokeOrAcceptance(lower string) bool {
+	return strings.Contains(lower, "smoke") ||
+		strings.Contains(lower, "acceptance") ||
+		strings.Contains(lower, "mcp_server_test") ||
+		strings.Contains(lower, "server_test.py")
+}
+
+func bashCommandLooksLikeTest(lower string) bool {
+	for _, needle := range []string{
+		"go test", "pytest", "unittest", "python -m test", "python3 -m test",
+		"npm test", "npm run test", "pnpm test", "yarn test", "bun test",
+		"cargo test", "flutter test", "dart test", "swift test",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return strings.Contains(lower, "_test.py") || strings.Contains(lower, " test/")
+}
+
+func bashCommandLooksLikeInstallOrBuild(lower string) bool {
+	for _, needle := range []string{
+		"go build", "go install", "go mod download",
+		"npm install", "npm ci", "pnpm install", "yarn install", "bun install",
+		"pip install", "pip3 install", "uv sync", "poetry install",
+		"cargo build", "cargo install", "flutter build", "dart compile",
+		"brew install", "apt-get install", "apt install",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func bashCommandLooksLikeForegroundServer(lower string) bool {
+	for _, needle := range []string{
+		"npm run dev", "pnpm dev", "yarn dev", "vite", "next dev",
+		"rails server", "python -m http.server", "python3 -m http.server",
+		"uvicorn", "flask run", "tail -f", "watch ",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func durationOverrideSeconds(envName string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(envName))
+	if raw == "" {
+		return fallback
+	}
+	seconds, err := strconv.ParseFloat(raw, 64)
+	if err != nil || seconds < 0 {
+		return fallback
+	}
+	if seconds == 0 {
+		return 0
+	}
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func startBashActivityTimeoutMonitor(ctx context.Context, cancel context.CancelFunc, stdoutPath string, stderrPath string, policy bashTimeoutPolicy, reason *bashInterruptReason) func() {
+	if policy.IdleTimeout <= 0 && policy.MaxRuntime <= 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	interval := bashActivityMonitorInterval(policy)
+	started := time.Now()
+	lastActivity := started
+	lastSize := bashCaptureFileSize(stdoutPath) + bashCaptureFileSize(stderrPath)
+
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case now := <-ticker.C:
+				if policy.MaxRuntime > 0 && now.Sub(started) >= policy.MaxRuntime {
+					reason.set("timeout")
+					cancel()
+					return
+				}
+				size := bashCaptureFileSize(stdoutPath) + bashCaptureFileSize(stderrPath)
+				if size != lastSize {
+					lastSize = size
+					lastActivity = now
+				}
+				if policy.IdleTimeout > 0 && now.Sub(lastActivity) >= policy.IdleTimeout {
+					reason.set("idle_timeout")
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+		})
+	}
+}
+
+func bashActivityMonitorInterval(policy bashTimeoutPolicy) time.Duration {
+	interval := time.Second
+	if policy.IdleTimeout > 0 && policy.IdleTimeout/4 < interval {
+		interval = policy.IdleTimeout / 4
+	}
+	if policy.MaxRuntime > 0 && policy.MaxRuntime/4 < interval {
+		interval = policy.MaxRuntime / 4
+	}
+	if interval < 10*time.Millisecond {
+		return 10 * time.Millisecond
+	}
+	return interval
+}
+
+func bashCaptureFileSize(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+type boundedOutputBuffer struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+// boundedOutputBuffer.Write writes data for write for the boundedOutputBuffer receiver.
+func (b *boundedOutputBuffer) Write(p []byte) (int, error) {
+	if b.limit <= 0 {
+		return len(p), nil
+	}
+	if remaining := b.limit - b.buf.Len(); remaining > 0 {
+		if len(p) > remaining {
+			_, _ = b.buf.Write(p[:remaining])
+		} else {
+			_, _ = b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+// boundedOutputBuffer.String returns the string representation used for display and logging.
+func (b *boundedOutputBuffer) String() string {
+	return b.buf.String()
+}
+
+// createForegroundCaptureFiles implements the create foreground capture files operation.
+func createForegroundCaptureFiles() (*os.File, *os.File, func(), error) {
+	stdoutFile, err := os.CreateTemp("", "tastecode-fg-*.stdout")
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("create foreground stdout file: %w", err)
+	}
+	stderrFile, err := os.CreateTemp("", "tastecode-fg-*.stderr")
+	if err != nil {
+		_ = stdoutFile.Close()
+		_ = os.Remove(stdoutFile.Name())
+		return nil, nil, nil, fmt.Errorf("create foreground stderr file: %w", err)
+	}
+	cleanup := func() {
+		_ = stdoutFile.Close()
+		_ = stderrFile.Close()
+		_ = os.Remove(stdoutFile.Name())
+		_ = os.Remove(stderrFile.Name())
+	}
+	return stdoutFile, stderrFile, cleanup, nil
+}
+
+// readLimitedFileString implements the read limited file string operation.
+func readLimitedFileString(path string, limit int64) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit))
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+// shouldAutoInstallMissingTool implements the should auto install missing tool operation.
 func shouldAutoInstallMissingTool(input BashCommandInput, output BashCommandOutput) bool {
 	if input.AutoInstallMissingTools != nil && !*input.AutoInstallMissingTools {
 		return false
@@ -378,6 +689,7 @@ func DetectMissingCommandForAutoInstall(stdout, stderr, command string) string {
 	return ""
 }
 
+// sanitizeMissingCommand implements the sanitize missing command operation.
 func sanitizeMissingCommand(candidate string) string {
 	value := strings.TrimSpace(candidate)
 	value = strings.Trim(value, "`'\"“”‘’.,;:()[]{}<>")
@@ -438,6 +750,7 @@ func InstallMissingCommandForBash(ctx context.Context, missing string) BashAutoI
 	return result
 }
 
+// buildBashAutoInstallPlan implements the build bash auto install plan operation.
 func buildBashAutoInstallPlan(missing string) bashAutoInstallPlan {
 	pkg := bashPackageNameForCommand(missing, bashAutoInstallGOOS())
 	plan := bashAutoInstallPlan{MissingCommand: missing, Package: pkg}
@@ -459,6 +772,7 @@ func buildBashAutoInstallPlan(missing string) bashAutoInstallPlan {
 	return plan
 }
 
+// buildLinuxAutoInstallPlan implements the build linux auto install plan operation.
 func buildLinuxAutoInstallPlan(plan bashAutoInstallPlan) bashAutoInstallPlan {
 	if program, err := bashAutoInstallLookPath("apt-get"); err == nil {
 		plan.Manager = "apt-get"
@@ -496,6 +810,7 @@ func buildLinuxAutoInstallPlan(plan bashAutoInstallPlan) bashAutoInstallPlan {
 	return plan
 }
 
+// privilegedInstallCommand implements the privileged install command operation.
 func privilegedInstallCommand(program string, args ...string) (string, []string) {
 	if os.Geteuid() == 0 {
 		return program, args
@@ -507,6 +822,7 @@ func privilegedInstallCommand(program string, args ...string) (string, []string)
 	return sudo, append([]string{"-n", program}, args...)
 }
 
+// bashPackageNameForCommand implements the bash package name for command operation.
 func bashPackageNameForCommand(command string, goos string) string {
 	command = sanitizeMissingCommand(command)
 	if command == "" {
@@ -523,6 +839,7 @@ func bashPackageNameForCommand(command string, goos string) string {
 	return command
 }
 
+// runBashAutoInstallCommand implements the run bash auto install command operation.
 func runBashAutoInstallCommand(ctx context.Context, program string, args []string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, program, args...)
 	var stdout, stderr bytes.Buffer
@@ -533,6 +850,7 @@ func runBashAutoInstallCommand(ctx context.Context, program string, args []strin
 	return stdout.String(), stderr.String(), err
 }
 
+// shellCommandForDisplay implements the shell command for display operation.
 func shellCommandForDisplay(program string, args []string) string {
 	if strings.TrimSpace(program) == "" {
 		return ""
@@ -581,6 +899,7 @@ func buildCmdForExecution(ctx context.Context, command string, cwd string, statu
 	return cmd
 }
 
+// hardenToolCommand implements the harden tool command operation.
 func hardenToolCommand(cmd *exec.Cmd) {
 	isolateCommandTerminal(cmd)
 	env := cmd.Environ()
@@ -592,6 +911,7 @@ func hardenToolCommand(cmd *exec.Cmd) {
 	cmd.Env = env
 }
 
+// upsertCommandEnv implements the upsert command env operation.
 func upsertCommandEnv(env []string, key, value string) []string {
 	prefix := key + "="
 	entry := prefix + value
@@ -604,6 +924,7 @@ func upsertCommandEnv(env []string, key, value string) []string {
 	return append(env, entry)
 }
 
+// BashCommandInput.stdinText implements the stdin text operation for the BashCommandInput receiver.
 func (input BashCommandInput) stdinText() string {
 	if input.Stdin != nil {
 		return *input.Stdin
@@ -614,6 +935,7 @@ func (input BashCommandInput) stdinText() string {
 	return ""
 }
 
+// attachCommandStdin implements the attach command stdin operation.
 func attachCommandStdin(cmd *exec.Cmd, stdin string) {
 	if stdin == "" {
 		cmd.Stdin = nil
@@ -627,6 +949,7 @@ var bashOutputExcludedPathFragments = []string{
 	"./.git/",
 }
 
+// appendSuppressedExcludedNotice implements the append suppressed excluded notice operation.
 func appendSuppressedExcludedNotice(stderr string, count int) string {
 	if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
 		stderr += "\n"
@@ -634,6 +957,7 @@ func appendSuppressedExcludedNotice(stderr string, count int) string {
 	return stderr + fmt.Sprintf("[tastecode] suppressed %d excluded-path output lines", count)
 }
 
+// filterBashExcludedOutput implements the filter bash excluded output operation.
 func filterBashExcludedOutput(command, stdout, stderr string) (string, string, int) {
 	if !shouldFilterExcludedOutput(command) {
 		return stdout, stderr, 0
@@ -643,6 +967,7 @@ func filterBashExcludedOutput(command, stdout, stderr string) (string, string, i
 	return filteredStdout, filteredStderr, suppressedStdout + suppressedStderr
 }
 
+// shouldFilterExcludedOutput implements the should filter excluded output operation.
 func shouldFilterExcludedOutput(command string) bool {
 	lower := strings.ToLower(command)
 	if strings.Contains(lower, ".git") {
@@ -657,6 +982,7 @@ func shouldFilterExcludedOutput(command string) bool {
 	return false
 }
 
+// filterExcludedPathLines implements the filter excluded path lines operation.
 func filterExcludedPathLines(output string) (string, int) {
 	if strings.TrimSpace(output) == "" {
 		return output, 0
@@ -675,6 +1001,7 @@ func filterExcludedPathLines(output string) (string, int) {
 	return strings.Join(filtered, ""), suppressed
 }
 
+// isExcludedPathOutputLine implements the is excluded path output line operation.
 func isExcludedPathOutputLine(line string) bool {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == ".git" || trimmed == "./.git" || strings.HasPrefix(trimmed, ".git/") {
@@ -695,6 +1022,7 @@ type stdoutStderrSplit struct {
 	stderr string
 }
 
+// splitStdoutStderr implements the split stdout stderr operation.
 func splitStdoutStderr(output []byte) stdoutStderrSplit {
 	return stdoutStderrSplit{stdout: string(output)}
 }
@@ -710,25 +1038,38 @@ var (
 	bgReaperMu      sync.Mutex
 	bgTracked       = make(map[int64]*bgChildInfo)
 	bgOrphanedFiles = make(map[string]time.Time)
-	bgReaperStarted = false
+	bgReaperOnce    sync.Once
 )
 
 // bgReaperTrack adds a child process to the background reaper.
 func bgReaperTrack(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	pid := int64(cmd.Process.Pid)
+	bgReaperMu.Lock()
+	bgTracked[pid] = &bgChildInfo{cmd: cmd, child: cmd.Process}
+	bgReaperMu.Unlock()
+	bgReaperOnce.Do(func() {
+		go startBgReaper()
+	})
+
 	go func() {
-		eventually := time.After(24 * time.Hour) // safety timeout
+		done := make(chan error, 1)
+		go func() {
+			done <- cmd.Wait()
+		}()
+		timer := time.NewTimer(24 * time.Hour)
+		defer timer.Stop()
 		select {
-		case <-eventually:
-			cmd.Process.Kill()
-		case <-time.After(time.Second):
-			// Give it a moment to actually start, then track the PID.
-			pid := cmd.Process.Pid
-			bgReaperMu.Lock()
-			if _, exists := bgTracked[int64(pid)]; !exists {
-				bgTracked[int64(pid)] = &bgChildInfo{cmd: cmd, child: cmd.Process}
-			}
-			bgReaperMu.Unlock()
+		case <-done:
+		case <-timer.C:
+			_ = cmd.Process.Kill()
+			<-done
 		}
+		bgReaperMu.Lock()
+		delete(bgTracked, pid)
+		bgReaperMu.Unlock()
 	}()
 }
 
@@ -738,10 +1079,9 @@ func bgReaperRegisterOrphan(path string) {
 	bgOrphanedFiles[path] = time.Now()
 	bgReaperMu.Unlock()
 
-	if !bgReaperStarted {
-		bgReaperStarted = true
+	bgReaperOnce.Do(func() {
 		go startBgReaper()
-	}
+	})
 }
 
 // startBgReaper starts a background goroutine that periodically reaps zombie processes and cleans up orphaned files.
@@ -751,15 +1091,6 @@ func startBgReaper() {
 
 	for range ticker.C {
 		bgReaperMu.Lock()
-
-		// Reap finished children.
-		for pid, info := range bgTracked {
-			err := info.child.Signal(os.Kill) // harmless if already dead
-			if err == nil {
-				info.child.Wait() // reap it
-			}
-			delete(bgTracked, pid)
-		}
 
 		// Clean up orphaned output files older than 1 hour.
 		now := time.Now()
@@ -775,9 +1106,13 @@ func startBgReaper() {
 }
 
 // Helper functions
-func boolPtr(b bool) *bool       { return &b }
+func boolPtr(b bool) *bool { return &b }
+
+// stringPtr implements the string ptr operation.
 func stringPtr(s string) *string { return &s }
-func intPtr(i int) *int          { return &i }
+
+// intPtr implements the int ptr operation.
+func intPtr(i int) *int { return &i }
 
 // parseJSON unmarshals JSON from a string.
 func parseJSON(s string, v interface{}) error {

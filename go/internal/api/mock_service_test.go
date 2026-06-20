@@ -115,6 +115,8 @@ func TestMockService_NonStreaming(t *testing.T) {
 	}
 }
 
+// TestMockServiceScenarioManifestAlignment verifies the behavior covered by mock service
+// scenario manifest alignment.
 func TestMockServiceScenarioManifestAlignment(t *testing.T) {
 	cwd, err := os.Getwd()
 	if err != nil {

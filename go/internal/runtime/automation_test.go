@@ -12,6 +12,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// TestParseRoadmapPhasesFiltersCompletedAndSorts verifies the behavior covered by parse
+// roadmap phases filters completed and sorts.
 func TestParseRoadmapPhasesFiltersCompletedAndSorts(t *testing.T) {
 	phases := parseRoadmapPhases(`# Roadmap
 
@@ -32,6 +34,8 @@ func TestParseRoadmapPhasesFiltersCompletedAndSorts(t *testing.T) {
 	}
 }
 
+// TestAutomationStartDiscoversRoadmapAndPersistsState verifies the behavior covered by
+// automation start discovers roadmap and persists state.
 func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -92,6 +96,8 @@ func TestAutomationStartDiscoversRoadmapAndPersistsState(t *testing.T) {
 	}
 }
 
+// TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes verifies the behavior
+// covered by automation profiles complex integration with workers and specialized lanes.
 func TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -147,6 +153,8 @@ func TestAutomationProfilesComplexIntegrationWithWorkersAndSpecializedLanes(t *t
 	}
 }
 
+// TestAutomationProfilesVerificationPhase verifies the behavior covered by automation profiles
+// verification phase.
 func TestAutomationProfilesVerificationPhase(t *testing.T) {
 	state := automationState{
 		Objective: "Ship production feature",
@@ -171,10 +179,13 @@ func TestAutomationProfilesVerificationPhase(t *testing.T) {
 	}
 }
 
+// TestAutomationProfileIncludesKnowledgeGraphAndLaneGuidance verifies the behavior covered by
+// automation profile includes knowledge graph and lane guidance.
 func TestAutomationProfileIncludesKnowledgeGraphAndLaneGuidance(t *testing.T) {
 	tmp := t.TempDir()
 	if err := os.WriteFile(filepath.Join(tmp, "main.go"), []byte(`package main
 
+// Run runs run.
 func Run() {}
 `), 0o644); err != nil {
 		t.Fatal(err)
@@ -202,6 +213,8 @@ func Run() {}
 	}
 }
 
+// TestAutomationStartBootstrapsNewProjectPlanning verifies the behavior covered by automation
+// start bootstraps new project planning.
 func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -243,6 +256,8 @@ func TestAutomationStartBootstrapsNewProjectPlanning(t *testing.T) {
 	}
 }
 
+// TestAutomationStatusLoadsLatestRun verifies the behavior covered by automation status loads
+// latest run.
 func TestAutomationStatusLoadsLatestRun(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)

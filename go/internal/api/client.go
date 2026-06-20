@@ -5,13 +5,16 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
@@ -19,23 +22,55 @@ import (
 )
 
 const defaultMaxOutputTokens = 4096
+const systemPromptDynamicBoundary = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
+
+var codexNoResponseTimeoutNS int64 = int64(60 * time.Second)
+var codexNoResponseMaxRetries uint32 = 2
+var codexNoResponseRetryBackoffNS int64 = int64(250 * time.Millisecond)
+
+func getCodexNoResponseTimeout() time.Duration {
+	return time.Duration(atomic.LoadInt64(&codexNoResponseTimeoutNS))
+}
+
+func setCodexNoResponseTimeout(timeout time.Duration) {
+	atomic.StoreInt64(&codexNoResponseTimeoutNS, int64(timeout))
+}
+
+func getCodexNoResponseMaxRetries() uint32 {
+	return atomic.LoadUint32(&codexNoResponseMaxRetries)
+}
+
+func setCodexNoResponseMaxRetries(retries uint32) {
+	atomic.StoreUint32(&codexNoResponseMaxRetries, retries)
+}
+
+func getCodexNoResponseRetryBackoff() time.Duration {
+	return time.Duration(atomic.LoadInt64(&codexNoResponseRetryBackoffNS))
+}
+
+func setCodexNoResponseRetryBackoff(backoff time.Duration) {
+	atomic.StoreInt64(&codexNoResponseRetryBackoffNS, int64(backoff))
+}
 
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
 type Client struct {
-	httpClient     *http.Client
-	cfg            *config.RuntimeConfig
-	provider       config.Provider
-	baseURL        string
-	apiKey         string
-	openAIAPI      string
-	apiKeyEnv      string
-	authMode       string
-	oauthProvider  string
-	oauthTokenEnv  string
-	oauthTokenPath string
-	model          string
-	capabilities   map[string]ModelCapabilityRegistration
+	httpClient             *http.Client
+	cfg                    *config.RuntimeConfig
+	provider               config.Provider
+	baseURL                string
+	apiKey                 string
+	apiKeyEnvironment      string
+	openAIAPI              string
+	authMode               string
+	oauthProvider          string
+	oauthTokenEnv          string
+	oauthTokenPath         string
+	localOpenAICompatible  bool
+	vmlxAPI                bool
+	model                  string
+	effectiveContextWindow uint32
+	capabilities           map[string]ModelCapabilityRegistration
 }
 
 // NewClient creates a new API client from the given runtime configuration.
@@ -44,42 +79,66 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 
+	provider, namedProvider := resolveConfiguredProvider(cfg)
+	preferLMStudioNative := shouldPreferLMStudioNativeAPI(cfg, namedProvider)
+	preferVMLX := shouldPreferVMLXAPI(cfg, namedProvider)
+
 	model := "claude-sonnet-4-20250514" // default
+	if provider == config.ProviderDeepSeek {
+		model = DefaultDeepSeekModel
+	}
+	if preferVMLX {
+		model = DefaultVMLXModel
+	}
 	if cfg.FeatureConfig.Model != nil && *cfg.FeatureConfig.Model != "" {
 		model = *cfg.FeatureConfig.Model
 	}
 
-	provider, namedProvider := resolveConfiguredProvider(cfg)
-
 	baseURL := defaultBaseURL(provider)
-	if cfg.FeatureConfig.BaseURL != nil && *cfg.FeatureConfig.BaseURL != "" {
-		baseURL = *cfg.FeatureConfig.BaseURL
+	configHasExplicitBaseURL := false
+	if preferLMStudioNative {
+		baseURL = DefaultLMStudioBaseURL
+	} else if preferVMLX {
+		baseURL = DefaultVMLXBaseURL
 	}
-	if namedProvider != nil && strings.TrimSpace(namedProvider.BaseURL) != "" {
-		baseURL = strings.TrimSpace(namedProvider.BaseURL)
+	if cfg.FeatureConfig.BaseURL != nil && sanitizeBaseURL(*cfg.FeatureConfig.BaseURL) != "" {
+		baseURL = sanitizeBaseURL(*cfg.FeatureConfig.BaseURL)
+		configHasExplicitBaseURL = true
 	}
-	if envBaseURL := config.ProviderBaseURLEnvValue(provider); envBaseURL != "" {
+	if namedProvider != nil && sanitizeBaseURL(namedProvider.BaseURL) != "" {
+		baseURL = sanitizeBaseURL(namedProvider.BaseURL)
+		configHasExplicitBaseURL = true
+	}
+	if envBaseURL := sanitizeBaseURL(lmStudioBaseURLEnvValue()); preferLMStudioNative && envBaseURL != "" && !configHasExplicitBaseURL {
+		baseURL = envBaseURL
+	} else if envBaseURL := sanitizeBaseURL(vmlxBaseURLEnvValue()); preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
+		baseURL = envBaseURL
+	} else if envBaseURL := sanitizeBaseURL(config.ProviderBaseURLEnvValue(provider)); !preferLMStudioNative && !preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
 	}
 	authSettings := resolveClientAuthSettings(cfg, provider, baseURL, namedProvider)
 	if shouldUseOpenAICodexBackend(provider, baseURL, authSettings, namedProvider, cfg.FeatureConfig.DefaultProvider) {
 		baseURL = openAICodexBackendBaseURL
 	}
+	effectiveContextWindow := resolveConfiguredEffectiveContextWindow(cfg, model)
 
 	return &Client{
-		httpClient:     newSharedHTTPClient(time.Duration(cfg.FeatureConfig.HTTPClient.TimeoutMS) * time.Millisecond),
-		cfg:            cfg,
-		provider:       provider,
-		baseURL:        baseURL,
-		apiKey:         "", // set via env or config
-		openAIAPI:      resolveOpenAIAPI(provider, baseURL, authSettings),
-		apiKeyEnv:      authSettings.apiKeyEnv,
-		authMode:       authSettings.authMode,
-		oauthProvider:  authSettings.oauthProvider,
-		oauthTokenEnv:  authSettings.oauthTokenEnv,
-		oauthTokenPath: authSettings.oauthTokenPath,
-		model:          model,
-		capabilities:   modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
+		httpClient:             newSharedHTTPClient(time.Duration(cfg.FeatureConfig.HTTPClient.TimeoutMS) * time.Millisecond),
+		cfg:                    cfg,
+		provider:               provider,
+		baseURL:                baseURL,
+		apiKey:                 authSettings.apiKey,
+		apiKeyEnvironment:      authSettings.apiKeyEnvironment,
+		openAIAPI:              resolveOpenAIAPI(provider, baseURL, authSettings),
+		authMode:               authSettings.authMode,
+		oauthProvider:          authSettings.oauthProvider,
+		oauthTokenEnv:          authSettings.oauthTokenEnv,
+		oauthTokenPath:         authSettings.oauthTokenPath,
+		localOpenAICompatible:  authSettings.localOpenAICompatible,
+		vmlxAPI:                preferVMLX || authSettings.vmlxAPI,
+		model:                  model,
+		effectiveContextWindow: effectiveContextWindow,
+		capabilities:           modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
 	}, nil
 }
 
@@ -88,6 +147,15 @@ func (c *Client) Provider() config.Provider { return c.provider }
 
 // Model returns the configured model name.
 func (c *Client) Model() string { return c.model }
+
+// EffectiveContextWindow returns the configured compact/effective context window
+// for the model profile, or 0 when the provider default should be used.
+func (c *Client) EffectiveContextWindow() uint32 {
+	if c == nil {
+		return 0
+	}
+	return c.effectiveContextWindow
+}
 
 // Capabilities returns the resolved capability profile for the configured model.
 func (c *Client) Capabilities() ModelCapabilities {
@@ -107,6 +175,90 @@ func (c *Client) SupportsCapability(capability ModelCapability) bool {
 // BaseURL returns the API base URL.
 func (c *Client) BaseURL() string { return c.baseURL }
 
+// OpenAIAPI returns the OpenAI-compatible API mode for the configured provider.
+func (c *Client) OpenAIAPI() string { return c.openAIAPI }
+
+// Auth returns the configured auth mode.
+func (c *Client) Auth() string { return c.authMode }
+
+// OAuthProvider returns the configured OAuth provider alias.
+func (c *Client) OAuthProvider() string { return c.oauthProvider }
+
+// OAuthTokenEnv returns the environment variable used for OAuth bearer tokens.
+func (c *Client) OAuthTokenEnv() string { return c.oauthTokenEnv }
+
+// OAuthTokenPath returns the token file path used for OAuth auth.
+func (c *Client) OAuthTokenPath() string { return c.oauthTokenPath }
+
+// UsesLocalOpenAIResponsesAPI reports whether the client is targeting a local
+// OpenAI-compatible Responses endpoint, such as LM Studio.
+func (c *Client) UsesLocalOpenAIResponsesAPI() bool {
+	if c == nil {
+		return false
+	}
+	return c.usesOpenAIResponsesAPI() && !c.usesOpenAICodexBackend() && isLocalOpenAICompatibleBaseURL(c.baseURL)
+}
+
+// UsesLocalOpenAICompatibleAPI reports whether the client is targeting any local
+// OpenAI-compatible endpoint. Some local providers (for example LM Studio) may
+// be configured for chat-completions instead of Responses, but they still need
+// local-runtime safeguards such as progress-only auto-continuation after compact
+// provider-context projection.
+func (c *Client) UsesLocalOpenAICompatibleAPI() bool {
+	if c == nil {
+		return false
+	}
+	if c.provider != config.ProviderOpenAI || c.usesOpenAICodexBackend() {
+		return false
+	}
+	return c.localOpenAICompatible || isLocalOpenAICompatibleBaseURL(c.baseURL)
+}
+
+// resolveConfiguredEffectiveContextWindow implements the resolve configured effective context
+// window operation.
+func resolveConfiguredEffectiveContextWindow(cfg *config.RuntimeConfig, model string) uint32 {
+	if cfg == nil || len(cfg.FeatureConfig.Models) == 0 {
+		return 0
+	}
+	for _, key := range modelCapabilityKeys(model) {
+		if key == "" {
+			continue
+		}
+		if entry, ok := cfg.FeatureConfig.Models[key]; ok {
+			if entry.CompactContextWindow > 0 {
+				return entry.CompactContextWindow
+			}
+			return entry.ContextWindow
+		}
+	}
+	for _, entry := range cfg.FeatureConfig.Models {
+		if !modelRegistryEntryMatchesModel(entry, model) {
+			continue
+		}
+		if entry.CompactContextWindow > 0 {
+			return entry.CompactContextWindow
+		}
+		return entry.ContextWindow
+	}
+	return 0
+}
+
+// modelRegistryEntryMatchesModel implements the model registry entry matches model operation.
+func modelRegistryEntryMatchesModel(entry config.ModelRegistryEntryConfig, model string) bool {
+	needle := modelCapabilityKey(model)
+	if needle == "" {
+		return false
+	}
+	for _, candidate := range []string{entry.Model, ResolveModelAlias(entry.Model), StripRoutingPrefix(entry.Model)} {
+		if modelCapabilityKey(candidate) == needle {
+			return true
+		}
+	}
+	return false
+}
+
+// modelCapabilityRegistrationsFromConfig implements the model capability registrations from
+// config operation.
 func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCapabilityOverride) map[string]ModelCapabilityRegistration {
 	if len(overrides) == 0 {
 		return nil
@@ -130,14 +282,18 @@ func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCap
 }
 
 type clientAuthSettings struct {
-	openAIAPI      string
-	apiKeyEnv      string
-	authMode       string
-	oauthProvider  string
-	oauthTokenEnv  string
-	oauthTokenPath string
+	openAIAPI             string
+	apiKey                string
+	apiKeyEnvironment     string
+	authMode              string
+	oauthProvider         string
+	oauthTokenEnv         string
+	oauthTokenPath        string
+	localOpenAICompatible bool
+	vmlxAPI               bool
 }
 
+// resolveConfiguredProvider implements the resolve configured provider operation.
 func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *config.ProviderEndpointConfig) {
 	provider := config.ProviderAnthropic
 	if cfg == nil || cfg.FeatureConfig.DefaultProvider == nil {
@@ -158,37 +314,80 @@ func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *con
 	return provider, nil
 }
 
+// providerFromEndpointType implements the provider from endpoint type operation.
 func providerFromEndpointType(value string) (config.Provider, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex", "vllm":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm":
 		return config.ProviderOpenAI, true
 	case "xai", "grok":
 		return config.ProviderXAI, true
 	case "dashscope":
 		return config.ProviderDashScope, true
+	case "deepseek", "deep-seek", "deep_seek", "deepkseek", "deepk-seek", "deepk_seek":
+		return config.ProviderDeepSeek, true
+	case "zai", "z.ai", "z-ai", "z_ai", "bigmodel", "bigmodel.cn", "glm":
+		return config.ProviderZAI, true
 	default:
 		return config.ProviderOpenAI, false
 	}
 }
 
+func providerFromEndpointBaseURL(baseURL string) (config.Provider, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return config.ProviderOpenAI, false
+	}
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	switch host {
+	case "api.anthropic.com":
+		return config.ProviderAnthropic, true
+	case "api.openai.com":
+		return config.ProviderOpenAI, true
+	case "api.x.ai":
+		return config.ProviderXAI, true
+	case "dashscope.aliyuncs.com":
+		return config.ProviderDashScope, true
+	case "api.deepseek.com":
+		return config.ProviderDeepSeek, true
+	case "api.z.ai", "open.bigmodel.cn":
+		return config.ProviderZAI, true
+	default:
+		return config.ProviderOpenAI, false
+	}
+}
+
+// resolveClientAuthSettings implements the resolve client auth settings operation.
 func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provider, baseURL string, named *config.ProviderEndpointConfig) clientAuthSettings {
 	var settings clientAuthSettings
 	if cfg != nil {
 		settings.openAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
-		settings.apiKeyEnv = strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv)
+		settings.apiKey = strings.TrimSpace(cfg.FeatureConfig.APIKey)
+		settings.apiKeyEnvironment = defaultProviderAPIKeyEnvironment(provider, settings.openAIAPI)
 		settings.authMode = strings.TrimSpace(cfg.FeatureConfig.Auth)
 		settings.oauthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
 		settings.oauthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
 		settings.oauthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
 		if cfg.FeatureConfig.DefaultProvider != nil {
 			settings.inferOAuthFromAlias(*cfg.FeatureConfig.DefaultProvider)
+			settings.inferLMStudioFromAlias(*cfg.FeatureConfig.DefaultProvider)
+			settings.inferVMLXFromAlias(*cfg.FeatureConfig.DefaultProvider)
+			if valueLooksLocalOpenAICompatible(*cfg.FeatureConfig.DefaultProvider) {
+				settings.localOpenAICompatible = true
+			}
+		}
+		if strings.TrimSpace(settings.openAIAPI) == "" && isLocalOpenAICompatibleBaseURL(baseURL) {
+			settings.localOpenAICompatible = true
 		}
 	}
 	if named != nil {
 		settings.mergeProvider(*named)
 		settings.inferOAuthFromAlias(named.Type)
+		settings.inferLMStudioFromAlias(named.Type)
+		settings.inferVMLXFromAlias(named.Type)
+		settings.finalizeProviderDefaults()
+		settings.normalizeForProvider(provider)
 		return settings
 	}
 	if cfg == nil {
@@ -210,14 +409,40 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		}
 		settings.mergeProvider(endpoint)
 		settings.inferOAuthFromAlias(endpoint.Type)
+		settings.inferLMStudioFromAlias(endpoint.Type)
+		settings.inferVMLXFromAlias(endpoint.Type)
 		break
 	}
+	settings.finalizeProviderDefaults()
+	settings.normalizeForProvider(provider)
 	return settings
 }
 
+// clientAuthSettings.mergeProvider implements the merge provider operation for the
+// clientAuthSettings receiver.
 func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfig) {
-	if strings.TrimSpace(endpoint.APIKeyEnv) != "" {
-		s.apiKeyEnv = strings.TrimSpace(endpoint.APIKeyEnv)
+	endpointType := strings.ToLower(strings.TrimSpace(endpoint.Type))
+	if endpoint.Local || endpointType == "openai-compatible" || endpointType == "openai_compatible" {
+		s.localOpenAICompatible = true
+	}
+	if valueLooksLMStudioNative(endpointType) {
+		s.localOpenAICompatible = true
+		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
+			s.openAIAPI = "lmstudio"
+		}
+	}
+	if valueLooksVMLX(endpointType) {
+		s.localOpenAICompatible = true
+		s.vmlxAPI = true
+		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
+			s.openAIAPI = "chat_completions"
+		}
+		if strings.TrimSpace(endpoint.Auth) == "" && strings.TrimSpace(s.authMode) == "" {
+			s.authMode = "none"
+		}
+	}
+	if strings.TrimSpace(endpoint.APIKey) != "" {
+		s.apiKey = strings.TrimSpace(endpoint.APIKey)
 	}
 	if strings.TrimSpace(endpoint.OpenAIAPI) != "" {
 		s.openAIAPI = strings.TrimSpace(endpoint.OpenAIAPI)
@@ -236,6 +461,78 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 	}
 }
 
+// clientAuthSettings.inferLMStudioFromAlias implements the infer lm studio from alias
+// operation for the clientAuthSettings receiver.
+func (s *clientAuthSettings) inferLMStudioFromAlias(value string) {
+	if !valueLooksLMStudioNative(value) {
+		return
+	}
+	s.localOpenAICompatible = true
+	if strings.TrimSpace(s.openAIAPI) == "" {
+		s.openAIAPI = "lmstudio"
+	}
+}
+
+// clientAuthSettings.inferVMLXFromAlias implements the infer vmlx from alias operation for the
+// clientAuthSettings receiver.
+func (s *clientAuthSettings) inferVMLXFromAlias(value string) {
+	if !valueLooksVMLX(value) {
+		return
+	}
+	s.localOpenAICompatible = true
+	s.vmlxAPI = true
+	if strings.TrimSpace(s.openAIAPI) == "" {
+		s.openAIAPI = "chat_completions"
+	}
+	if strings.TrimSpace(s.authMode) == "" {
+		s.authMode = "none"
+	}
+}
+
+// clientAuthSettings.finalizeProviderDefaults implements the finalize provider defaults
+// operation for the clientAuthSettings receiver.
+func (s *clientAuthSettings) finalizeProviderDefaults() {
+	if normalizeOpenAIAPI(s.openAIAPI) == "lmstudio" {
+		s.apiKeyEnvironment = DefaultLMStudioAPIKeyEnv
+	}
+}
+
+func defaultProviderAPIKeyEnvironment(provider config.Provider, openAIAPI string) string {
+	if normalizeOpenAIAPI(openAIAPI) == "lmstudio" {
+		return DefaultLMStudioAPIKeyEnv
+	}
+	switch provider {
+	case config.ProviderAnthropic:
+		return "ANTHROPIC_API_KEY"
+	case config.ProviderOpenAI:
+		return "OPENAI_API_KEY"
+	case config.ProviderXAI:
+		return "XAI_API_KEY"
+	case config.ProviderDashScope:
+		return "DASHSCOPE_API_KEY"
+	case config.ProviderDeepSeek:
+		return "DEEPSEEK_API_KEY"
+	case config.ProviderZAI:
+		return "ZAI_API_KEY"
+	default:
+		return ""
+	}
+}
+
+func (s *clientAuthSettings) normalizeForProvider(provider config.Provider) {
+	if provider == config.ProviderOpenAI {
+		return
+	}
+	if strings.TrimSpace(s.authMode) == "oauth" || strings.TrimSpace(s.oauthProvider) != "" {
+		s.authMode = "api_key"
+	}
+	s.oauthProvider = ""
+	s.oauthTokenEnv = ""
+	s.oauthTokenPath = ""
+}
+
+// clientAuthSettings.inferOAuthFromAlias implements the infer o auth from alias operation for
+// the clientAuthSettings receiver.
 func (s *clientAuthSettings) inferOAuthFromAlias(value string) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "chatgpt", "codex":
@@ -251,6 +548,7 @@ func (s *clientAuthSettings) inferOAuthFromAlias(value string) {
 	}
 }
 
+// resolveOpenAIAPI implements the resolve open aiapi operation.
 func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientAuthSettings) string {
 	explicit := normalizeOpenAIAPI(settings.openAIAPI)
 	if explicit != "" {
@@ -259,8 +557,16 @@ func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientA
 	if provider != config.ProviderOpenAI {
 		return "chat_completions"
 	}
-	mode := normalizedAuthMode(settings.authMode)
-	if isOfficialOpenAIBaseURL(baseURL) && (mode == "oauth" || mode == "chatgpt" || mode == "codex" || strings.TrimSpace(settings.oauthProvider) != "") {
+	if mode := openAIAPIFromBaseURLPath(baseURL); mode != "" {
+		return mode
+	}
+	if isOpenAICodexBackendBaseURL(baseURL) {
+		return "responses"
+	}
+	if isOfficialOpenAIBaseURL(baseURL) {
+		return "responses"
+	}
+	if settings.localOpenAICompatible && isLocalOpenAICompatibleBaseURL(baseURL) {
 		return "responses"
 	}
 	return "chat_completions"
@@ -268,15 +574,17 @@ func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientA
 
 var openAICodexBackendBaseURL = "https://chatgpt.com/backend-api/codex"
 
+// CodexBackendBaseURL implements the codex backend base url operation.
 func CodexBackendBaseURL() string {
 	return openAICodexBackendBaseURL
 }
 
+// shouldUseOpenAICodexBackend implements the should use open ai codex backend operation.
 func shouldUseOpenAICodexBackend(provider config.Provider, baseURL string, settings clientAuthSettings, named *config.ProviderEndpointConfig, defaultProvider *string) bool {
 	if provider != config.ProviderOpenAI || !codexOAuthAuthSettings(settings, named, defaultProvider) {
 		return false
 	}
-	if defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider) && isLocalOpenAICompatibleBaseURL(baseURL) {
+	if isLocalOpenAICompatibleBaseURL(baseURL) && (valueLooksCodexOAuth(settings.authMode) || (defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider))) {
 		return true
 	}
 	if strings.TrimSpace(baseURL) == "" || isOfficialOpenAIBaseURL(baseURL) {
@@ -285,6 +593,7 @@ func shouldUseOpenAICodexBackend(provider config.Provider, baseURL string, setti
 	return isOpenAICodexBackendBaseURL(baseURL)
 }
 
+// codexOAuthAuthSettings implements the codex o auth auth settings operation.
 func codexOAuthAuthSettings(settings clientAuthSettings, named *config.ProviderEndpointConfig, defaultProvider *string) bool {
 	for _, value := range []string{
 		settings.authMode,
@@ -309,6 +618,7 @@ func codexOAuthAuthSettings(settings clientAuthSettings, named *config.ProviderE
 	return false
 }
 
+// valueLooksCodexOAuth implements the value looks codex o auth operation.
 func valueLooksCodexOAuth(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "codex", "chatgpt", "openai-codex", "openai_codex":
@@ -318,6 +628,17 @@ func valueLooksCodexOAuth(value string) bool {
 	}
 }
 
+// valueLooksLocalOpenAICompatible implements the value looks local open ai compatible operation.
+func valueLooksLocalOpenAICompatible(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "openai-compatible", "openai_compatible":
+		return true
+	default:
+		return false
+	}
+}
+
+// isOpenAICodexBackendBaseURL implements the is open ai codex backend base url operation.
 func isOpenAICodexBackendBaseURL(baseURL string) bool {
 	normalized := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
 	if normalized != "" && normalized == strings.TrimRight(strings.ToLower(strings.TrimSpace(openAICodexBackendBaseURL)), "/") {
@@ -329,6 +650,7 @@ func isOpenAICodexBackendBaseURL(baseURL string) bool {
 		normalized == "https://chat.openai.com/backend-api/codex"
 }
 
+// isLocalOpenAICompatibleBaseURL implements the is local open ai compatible base url operation.
 func isLocalOpenAICompatibleBaseURL(baseURL string) bool {
 	host := normalizedURLHost(baseURL)
 	if host == "" {
@@ -348,6 +670,7 @@ func isLocalOpenAICompatibleBaseURL(baseURL string) bool {
 	return false
 }
 
+// normalizedURLHost implements the normalized url host operation.
 func normalizedURLHost(rawURL string) string {
 	value := strings.ToLower(strings.TrimSpace(rawURL))
 	value = strings.TrimPrefix(value, "http://")
@@ -365,8 +688,11 @@ func normalizedURLHost(rawURL string) string {
 	return strings.TrimSpace(value)
 }
 
+// normalizeOpenAIAPI implements the normalize open aiapi operation.
 func normalizeOpenAIAPI(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "lmstudio", "lm-studio", "lm_studio", "lmstudio_rest", "lmstudio-rest", "lm_studio_rest", "native_lmstudio", "native-lmstudio":
+		return "lmstudio"
 	case "response", "responses", "responses_api", "openai_responses", "openai-responses":
 		return "responses"
 	case "chat", "chat_completion", "chat-completion", "chat_completions", "chat-completions", "completions":
@@ -376,6 +702,22 @@ func normalizeOpenAIAPI(value string) string {
 	}
 }
 
+// openAIAPIFromBaseURLPath implements the open aiapi from base url path operation.
+func openAIAPIFromBaseURLPath(baseURL string) string {
+	trimmed := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
+	switch {
+	case strings.HasSuffix(trimmed, "/api/v1/chat"):
+		return "lmstudio"
+	case strings.HasSuffix(trimmed, "/responses"):
+		return "responses"
+	case strings.HasSuffix(trimmed, "/chat/completions"):
+		return "chat_completions"
+	default:
+		return ""
+	}
+}
+
+// modelCapabilitiesFromNames implements the model capabilities from names operation.
 func modelCapabilitiesFromNames(names []string) []ModelCapability {
 	capabilities := make([]ModelCapability, 0, len(names))
 	for _, name := range names {
@@ -386,19 +728,25 @@ func modelCapabilitiesFromNames(names []string) []ModelCapability {
 	return capabilities
 }
 
+// providerKindFromString implements the provider kind from string operation.
 func providerKindFromString(provider string) ProviderKind {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "anthropic", "claude":
 		return ProviderAnthropic
 	case "xai", "grok":
 		return ProviderXAI
-	case "openai", "dashscope", "openai-compatible", "openai_compatible", "vllm":
+	case "deepseek", "deep-seek", "deep_seek":
+		return ProviderDeepSeek
+	case "zai", "z.ai", "z-ai", "z_ai", "bigmodel", "bigmodel.cn", "glm":
+		return ProviderZAI
+	case "openai", "dashscope", "openai-compatible", "openai_compatible", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "vllm":
 		return ProviderOpenAI
 	default:
 		return ProviderUnknown
 	}
 }
 
+// providerKindFromConfig implements the provider kind from config operation.
 func providerKindFromConfig(provider config.Provider) ProviderKind {
 	switch provider {
 	case config.ProviderAnthropic:
@@ -407,9 +755,23 @@ func providerKindFromConfig(provider config.Provider) ProviderKind {
 		return ProviderXAI
 	case config.ProviderOpenAI, config.ProviderDashScope:
 		return ProviderOpenAI
+	case config.ProviderDeepSeek:
+		return ProviderDeepSeek
+	case config.ProviderZAI:
+		return ProviderZAI
 	default:
 		return ProviderUnknown
 	}
+}
+
+func sanitizeBaseURL(raw string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, raw)
+	return strings.TrimSpace(cleaned)
 }
 
 // CheckHealth verifies that the configured provider endpoint is reachable.
@@ -429,11 +791,8 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 		return nil
 	}
 
-	modelsURL := strings.TrimRight(c.baseURL, "/") + "/models"
-	if c.provider != config.ProviderAnthropic {
-		modelsURL = openAICompatibleModelsEndpoint(c.baseURL)
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", modelsURL, nil)
+	endpoint := c.providerModelsEndpoint()
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return err
 	}
@@ -441,10 +800,10 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 	switch c.provider {
 	case config.ProviderAnthropic:
 		req.Header.Set("anthropic-version", "2023-06-01")
-		if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
+		if apiKey := c.providerAPIKey(); apiKey != "" {
+			req.Header.Set("x-api-key", apiKey)
+		} else if auth, authErr := AuthSourceFromEnvOrSaved(); authErr == nil && auth != nil {
 			auth.ApplyHeaders(req)
-		} else if c.apiKey != "" {
-			req.Header.Set("x-api-key", c.apiKey)
 		}
 	default:
 		if bearer := c.providerBearerToken(); bearer != "" {
@@ -463,6 +822,27 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 	}
 
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if shouldRetryProviderModelsWithClientVersion(resp.StatusCode, bodyBytes, endpoint) {
+		retryReq, retryErr := http.NewRequestWithContext(ctx, "GET", endpointWithClientVersion(endpoint), nil)
+		if retryErr != nil {
+			return retryErr
+		}
+		c.applyProviderModelListHeaders(retryReq)
+		retryResp, retryErr := c.httpClient.Do(retryReq)
+		if retryErr != nil {
+			return retryErr
+		}
+		defer retryResp.Body.Close()
+		if retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
+			return nil
+		}
+		retryBodyBytes, _ := io.ReadAll(io.LimitReader(retryResp.Body, 512))
+		retryBody := strings.TrimSpace(string(retryBodyBytes))
+		if retryBody != "" {
+			return fmt.Errorf("provider health check failed: HTTP %d: %s", retryResp.StatusCode, retryBody)
+		}
+		return fmt.Errorf("provider health check failed: HTTP %d", retryResp.StatusCode)
+	}
 	body := strings.TrimSpace(string(bodyBytes))
 	if body != "" {
 		return fmt.Errorf("provider health check failed: HTTP %d: %s", resp.StatusCode, body)
@@ -486,6 +866,35 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			model = opts.Model
 		}
 
+		if c.provider == config.ProviderDeepSeek {
+			deepSeekOpts := opts
+			if deepSeekOpts.Model == "" {
+				deepSeekOpts.Model = model
+			}
+			preflightReq := &MessageRequest{
+				Model:                  model,
+				MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
+				Messages:               messagesToInputMessages(messages),
+				EffectiveContextWindow: opts.EffectiveContextWindow,
+			}
+			if opts.SystemPrompt != "" {
+				preflightReq.System = &opts.SystemPrompt
+			}
+			if err := PreflightMessageRequest(preflightReq); err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("preflight check failed: %v", err)}
+				return
+			}
+			ch, err := c.deepSeekClient().StreamMessage(messages, deepSeekOpts)
+			if err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
+				return
+			}
+			for event := range ch {
+				events <- event
+			}
+			return
+		}
+
 		reqBody, err := c.buildRequest(messages, opts)
 		if err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("build request: %v", err)}
@@ -496,11 +905,17 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 		// This mirrors Rust's provider-level preflight_message_request() call inside
 		// AnthropicClient::send_message / stream_message before the HTTP request.
 		preflightReq := &MessageRequest{
-			Model:     model,
-			MaxTokens: uint32(effectiveMaxTokens(opts.MaxTokens)),
+			Model:                  model,
+			MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
+			EffectiveContextWindow: opts.EffectiveContextWindow,
 		}
-		switch c.provider {
-		case config.ProviderAnthropic:
+		switch {
+		case c.usesLMStudioAPI():
+			if opts.SystemPrompt != "" {
+				preflightReq.System = &opts.SystemPrompt
+			}
+			preflightReq.Messages = messagesToInputMessages(messages)
+		case c.provider == config.ProviderAnthropic:
 			if opts.SystemPrompt != "" {
 				preflightReq.System = &opts.SystemPrompt
 			}
@@ -529,9 +944,13 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 		}
 
 		var resp *http.Response
-		switch c.provider {
-		case config.ProviderAnthropic:
+		switch {
+		case c.provider == config.ProviderAnthropic:
 			resp, err = c.doAnthropicRequest(ctx, reqBody)
+		case c.usesLMStudioAPI():
+			resp, err = c.doLMStudioChatRequest(ctx, reqBody)
+		case c.usesOpenAICodexBackend():
+			resp, err = c.doOpenAICodexBackendRequestWithNoResponseRetry(ctx, reqBody)
 		default:
 			resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
 		}
@@ -577,9 +996,11 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			return
 		}
 
-		switch c.provider {
-		case config.ProviderAnthropic:
+		switch {
+		case c.provider == config.ProviderAnthropic:
 			c.streamAnthropicResponse(ctx, events, resp.Body)
+		case c.usesLMStudioAPI():
+			c.streamLMStudioChatResponse(ctx, events, resp.Body)
 		default:
 			c.streamOpenAICompatibleResponse(ctx, events, resp.Body)
 		}
@@ -605,16 +1026,34 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	if opts.Model != "" {
 		model = opts.Model
 	}
+	if c.provider == config.ProviderDeepSeek {
+		deepSeekOpts := opts
+		if deepSeekOpts.Model == "" {
+			deepSeekOpts.Model = model
+		}
+		events, err := c.deepSeekClient().SendMessage(messages, deepSeekOpts)
+		if err != nil {
+			return "", err
+		}
+		return textFromAssistantTextEvents(events), nil
+	}
+
 	reqBody, err := c.buildRequestWithStream(messages, opts, false)
 	if err != nil {
 		return "", fmt.Errorf("build request: %w", err)
 	}
 	preflightReq := &MessageRequest{
-		Model:     model,
-		MaxTokens: uint32(effectiveMaxTokens(opts.MaxTokens)),
+		Model:                  model,
+		MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
+		EffectiveContextWindow: opts.EffectiveContextWindow,
 	}
-	switch c.provider {
-	case config.ProviderAnthropic:
+	switch {
+	case c.usesLMStudioAPI():
+		if opts.SystemPrompt != "" {
+			preflightReq.System = &opts.SystemPrompt
+		}
+		preflightReq.Messages = messagesToInputMessages(messages)
+	case c.provider == config.ProviderAnthropic:
 		if opts.SystemPrompt != "" {
 			preflightReq.System = &opts.SystemPrompt
 		}
@@ -640,9 +1079,11 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	}
 
 	var resp *http.Response
-	switch c.provider {
-	case config.ProviderAnthropic:
+	switch {
+	case c.provider == config.ProviderAnthropic:
 		resp, err = c.doAnthropicRequest(ctx, reqBody)
+	case c.usesLMStudioAPI():
+		resp, err = c.doLMStudioChatRequest(ctx, reqBody)
 	default:
 		resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
 	}
@@ -664,6 +1105,9 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	case config.ProviderAnthropic:
 		return textFromAnthropicMessageResponse(bodyBytes)
 	default:
+		if c.usesLMStudioAPI() {
+			return textFromLMStudioChatResponse(bodyBytes)
+		}
 		if c.usesOpenAIResponsesAPI() {
 			return textFromOpenAIResponsesResponse(bodyBytes)
 		}
@@ -675,6 +1119,13 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	}
 }
 
+func (c *Client) deepSeekClient() *DeepSeekClient {
+	client := NewDeepSeekClient(c.providerBearerToken()).WithBaseURL(c.baseURL)
+	client.WithHTTPClient(c.httpClient)
+	return client
+}
+
+// isSSEPayload implements the is sse payload operation.
 func isSSEPayload(contentType string, body []byte) bool {
 	if strings.Contains(strings.ToLower(contentType), "text/event-stream") {
 		return true
@@ -682,12 +1133,37 @@ func isSSEPayload(contentType string, body []byte) bool {
 	return strings.HasPrefix(strings.TrimSpace(string(body)), "data:")
 }
 
-func textFromStreamingPayload(body []byte) (string, error) {
-	scanner := bufio.NewScanner(bytes.NewReader(body))
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+// forEachStreamLine reads provider streams without bufio.Scanner's token limit;
+// large tool-call argument frames can legitimately exceed 1 MiB.
+func forEachStreamLine(r io.Reader, handle func(string) (bool, error)) error {
+	reader := bufio.NewReaderSize(r, 64*1024)
+	for {
+		line, err := reader.ReadString('\n')
+		if len(line) > 0 {
+			line = strings.TrimSuffix(line, "\n")
+			line = strings.TrimSuffix(line, "\r")
+			cont, handleErr := handle(line)
+			if handleErr != nil {
+				return handleErr
+			}
+			if !cont {
+				return nil
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
 
+// textFromStreamingPayload implements the text from streaming payload operation.
+func textFromStreamingPayload(body []byte) (string, error) {
 	var out strings.Builder
 	var dataLines []string
+	var parseErr error
 	flush := func() error {
 		if len(dataLines) == 0 {
 			return nil
@@ -705,20 +1181,23 @@ func textFromStreamingPayload(body []byte) (string, error) {
 		return nil
 	}
 
-	for scanner.Scan() {
-		line := scanner.Text()
+	if err := forEachStreamLine(bytes.NewReader(body), func(line string) (bool, error) {
 		if strings.TrimSpace(line) == "" {
 			if err := flush(); err != nil {
-				return "", err
+				parseErr = err
+				return false, nil
 			}
-			continue
+			return true, nil
 		}
 		if strings.HasPrefix(line, "data:") {
 			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
-	}
-	if err := scanner.Err(); err != nil {
+		return true, nil
+	}); err != nil {
 		return "", fmt.Errorf("stream error: %w", err)
+	}
+	if parseErr != nil {
+		return "", parseErr
 	}
 	if err := flush(); err != nil {
 		return "", err
@@ -726,6 +1205,7 @@ func textFromStreamingPayload(body []byte) (string, error) {
 	return out.String(), nil
 }
 
+// textFromStreamingJSONFrame implements the text from streaming json frame operation.
 func textFromStreamingJSONFrame(payload string) (string, error) {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(payload), &frame); err != nil {
@@ -737,11 +1217,30 @@ func textFromStreamingJSONFrame(payload string) (string, error) {
 
 	eventType, _ := frame["type"].(string)
 	switch eventType {
+	case "error":
+		if message := providerErrorMessage(frame); message != "" {
+			return "", fmt.Errorf("provider stream error: %s", message)
+		}
+		return "", fmt.Errorf("provider stream error")
+	case "message.delta":
+		return textFromUntypedProviderContent(frame["content"]), nil
+	case "chat.end":
+		return textFromLMStudioChatResult(frame["result"]), nil
+	case "response.failed", "response.incomplete":
+		if response, ok := frame["response"].(map[string]interface{}); ok {
+			if message := openAIResponsesFailureMessage(response); message != "" {
+				return "", fmt.Errorf("provider stream error: %s", message)
+			}
+		}
+		if eventType == "response.incomplete" {
+			return "", fmt.Errorf("provider stream error: response incomplete")
+		}
+		return "", fmt.Errorf("provider stream error: response failed")
 	case "content_block_delta":
 		if delta, ok := frame["delta"].(map[string]interface{}); ok {
 			return textFromUntypedProviderContent(delta["text"]), nil
 		}
-	case "response.output_text.delta", "response.text.delta":
+	case "response.output_text.delta", "response.text.delta", "response.refusal.delta":
 		return textFromUntypedProviderContent(frame["delta"]), nil
 	}
 
@@ -772,6 +1271,7 @@ func textFromStreamingJSONFrame(payload string) (string, error) {
 	return out.String(), nil
 }
 
+// providerErrorMessage implements the provider error message operation.
 func providerErrorMessage(value interface{}) string {
 	switch errValue := value.(type) {
 	case string:
@@ -786,6 +1286,7 @@ func providerErrorMessage(value interface{}) string {
 	return ""
 }
 
+// textFromUntypedProviderContent implements the text from untyped provider content operation.
 func textFromUntypedProviderContent(value interface{}) string {
 	switch v := value.(type) {
 	case nil:
@@ -799,7 +1300,7 @@ func textFromUntypedProviderContent(value interface{}) string {
 		}
 		return out.String()
 	case map[string]interface{}:
-		for _, key := range []string{"text", "content", "delta"} {
+		for _, key := range []string{"text", "content", "delta", "refusal"} {
 			if text := textFromUntypedProviderContent(v[key]); text != "" {
 				return text
 			}
@@ -808,6 +1309,7 @@ func textFromUntypedProviderContent(value interface{}) string {
 	return ""
 }
 
+// questionFromReasoningContent implements the question from reasoning content operation.
 func questionFromReasoningContent(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -823,6 +1325,7 @@ func questionFromReasoningContent(value string) string {
 	return ""
 }
 
+// cleanReasoningQuestionLine implements the clean reasoning question line operation.
 func cleanReasoningQuestionLine(line string) string {
 	line = strings.TrimSpace(line)
 	if line == "" || !strings.Contains(line, "?") {
@@ -843,6 +1346,7 @@ func cleanReasoningQuestionLine(line string) string {
 	return line
 }
 
+// textFromAnthropicMessageResponse implements the text from anthropic message response operation.
 func textFromAnthropicMessageResponse(body []byte) (string, error) {
 	var resp MessageResponse
 	if err := json.Unmarshal(body, &resp); err != nil {
@@ -857,23 +1361,29 @@ func textFromAnthropicMessageResponse(body []byte) (string, error) {
 	return out.String(), nil
 }
 
+// textFromOpenAIResponsesResponse implements the text from open ai responses response operation.
 func textFromOpenAIResponsesResponse(body []byte) (string, error) {
+	payload, err := openAIResponsesPayloadFromBody(body)
+	if err != nil {
+		return "", err
+	}
+	payloadBody, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
 	var resp struct {
 		OutputText string `json:"output_text"`
 		Output     []struct {
 			Type    string `json:"type"`
 			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type    string `json:"type"`
+				Text    string `json:"text"`
+				Refusal string `json:"refusal"`
 			} `json:"content"`
 		} `json:"output"`
-		Error interface{} `json:"error"`
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
+	if err := json.Unmarshal(payloadBody, &resp); err != nil {
 		return "", fmt.Errorf("failed to parse response: %w", err)
-	}
-	if message := providerErrorMessage(resp.Error); message != "" {
-		return "", fmt.Errorf("provider response error: %s", message)
 	}
 	if strings.TrimSpace(resp.OutputText) != "" {
 		return resp.OutputText, nil
@@ -887,15 +1397,44 @@ func textFromOpenAIResponsesResponse(body []byte) (string, error) {
 			if content.Text != "" && (content.Type == "" || content.Type == "output_text" || content.Type == "text") {
 				out.WriteString(content.Text)
 			}
+			if content.Refusal != "" && content.Type == "refusal" {
+				out.WriteString(content.Refusal)
+			}
 		}
 	}
 	return out.String(), nil
 }
 
+// openAIResponsesPayloadFromBody implements the open ai responses payload from body operation.
+func openAIResponsesPayloadFromBody(body []byte) (map[string]interface{}, error) {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", err)
+	}
+	if message := providerErrorMessage(payload["error"]); message != "" {
+		return nil, fmt.Errorf("provider response error: %s", message)
+	}
+	if response, ok := payload["response"].(map[string]interface{}); ok {
+		payload = response
+		if message := providerErrorMessage(payload["error"]); message != "" {
+			return nil, fmt.Errorf("provider response error: %s", message)
+		}
+	}
+	if message := openAIResponsesFailureMessage(payload); message != "" {
+		return nil, fmt.Errorf("provider response error: %s", message)
+	}
+	return payload, nil
+}
+
+// textFromAssistantEvents implements the text from assistant events operation.
 func textFromAssistantEvents(events []types.AssistantEvent) string {
+	return textFromAssistantTextEvents(events)
+}
+
+func textFromAssistantTextEvents(events []types.AssistantEvent) string {
 	var out strings.Builder
 	for _, event := range events {
-		if event.TextDelta != "" {
+		if event.Type == types.EventTextDelta && event.TextDelta != "" {
 			out.WriteString(event.TextDelta)
 		}
 	}
@@ -907,12 +1446,17 @@ func (c *Client) buildRequest(messages []types.ConversationMessage, opts SendOpt
 	return c.buildRequestWithStream(messages, opts, true)
 }
 
+// Client.buildRequestWithStream implements the build request with stream operation for the
+// Client receiver.
 func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
 	model := c.model
 	if opts.Model != "" {
 		model = opts.Model
 	}
 	maxTokens := effectiveMaxTokens(opts.MaxTokens)
+	if c.usesLMStudioAPI() {
+		return c.buildLMStudioChatRequest(messages, opts, model, maxTokens, stream)
+	}
 	if c.provider != config.ProviderAnthropic && c.usesOpenAIResponsesAPI() {
 		return c.buildOpenAIResponsesRequest(messages, opts, model, maxTokens, stream)
 	}
@@ -933,7 +1477,7 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 	switch c.provider {
 	case config.ProviderAnthropic:
 		reqBody["system"] = opts.SystemPrompt
-		reqBody["messages"] = messages
+		reqBody["messages"] = messagesToInputMessages(messages)
 		if len(opts.Tools) > 0 {
 			reqBody["tools"] = opts.Tools
 		}
@@ -968,16 +1512,29 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if opts.ToolChoice != nil {
 			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 		}
+		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
+			reqBody["reasoning_effort"] = effort
+		}
 		if stream && c.provider == config.ProviderOpenAI {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
+		}
+		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() {
+			reqBody["prompt_cache_key"] = openAIPromptCacheKey("chat_completions", wireModel, opts.SystemPrompt, opts.Tools)
 		}
 	}
 
 	return json.Marshal(reqBody)
 }
 
+// Client.usesOpenAIResponsesAPI implements the uses open ai responses api operation for the
+// Client receiver.
 func (c *Client) usesOpenAIResponsesAPI() bool {
 	return c != nil && c.provider == config.ProviderOpenAI && normalizeOpenAIAPI(c.openAIAPI) == "responses"
+}
+
+// Client.usesLMStudioAPI implements the uses lm studio api operation for the Client receiver.
+func (c *Client) usesLMStudioAPI() bool {
+	return c != nil && c.provider == config.ProviderOpenAI && normalizeOpenAIAPI(c.openAIAPI) == "lmstudio"
 }
 
 // buildOpenAIResponsesRequest builds the documented POST /v1/responses payload.
@@ -996,11 +1553,17 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	if strings.TrimSpace(opts.SystemPrompt) != "" {
 		payload["instructions"] = opts.SystemPrompt
 	}
+	if !c.usesOpenAICodexBackend() {
+		payload["prompt_cache_key"] = openAIPromptCacheKey("responses", wireModel, opts.SystemPrompt, opts.Tools)
+	}
 	if opts.Temperature != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
 		payload["temperature"] = *opts.Temperature
 	}
+	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
+		payload["reasoning"] = map[string]interface{}{"effort": effort}
+	}
 	if len(opts.Tools) > 0 {
-		payload["tools"] = openAIResponsesTools(opts.Tools)
+		payload["tools"] = c.openAIResponsesTools(opts.Tools)
 	}
 	if opts.ToolChoice != nil {
 		payload["tool_choice"] = openAIResponsesToolChoice(opts.ToolChoice)
@@ -1008,6 +1571,39 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	return json.Marshal(payload)
 }
 
+// openAIPromptCacheKey implements the open ai prompt cache key operation.
+func openAIPromptCacheKey(apiMode, model, systemPrompt string, tools []ToolDef) string {
+	stable := struct {
+		Version      int       `json:"version"`
+		APIMode      string    `json:"api_mode"`
+		Model        string    `json:"model"`
+		SystemPrefix string    `json:"system_prefix"`
+		Tools        []ToolDef `json:"tools,omitempty"`
+	}{
+		Version:      1,
+		APIMode:      apiMode,
+		Model:        stripRoutingPrefix(model),
+		SystemPrefix: stableSystemPromptPrefix(systemPrompt),
+		Tools:        tools,
+	}
+	data, err := json.Marshal(stable)
+	if err != nil {
+		data = []byte(apiMode + "\x00" + model + "\x00" + stableSystemPromptPrefix(systemPrompt))
+	}
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("tc:v1:%x", sum[:12])
+}
+
+// stableSystemPromptPrefix implements the stable system prompt prefix operation.
+func stableSystemPromptPrefix(systemPrompt string) string {
+	systemPrompt = strings.TrimSpace(systemPrompt)
+	if idx := strings.Index(systemPrompt, systemPromptDynamicBoundary); idx >= 0 {
+		return strings.TrimSpace(systemPrompt[:idx])
+	}
+	return systemPrompt
+}
+
+// openAIResponsesInput implements the open ai responses input operation.
 func openAIResponsesInput(messages []types.ConversationMessage) []map[string]interface{} {
 	input := make([]map[string]interface{}, 0, len(messages))
 	pairedToolCallIDs := openAIResponsesPairedToolCallIDs(messages)
@@ -1046,12 +1642,12 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 				})
 			}
 		default:
-			if text := msg.TextContent(); text != "" {
+			if content := openAIResponsesContentFromBlocks(msg.Blocks); content != "" {
 				role := string(msg.Role)
 				if role == "" {
 					role = "user"
 				}
-				input = append(input, map[string]interface{}{"role": role, "content": text})
+				input = append(input, map[string]interface{}{"role": role, "content": content})
 			}
 		}
 	}
@@ -1061,6 +1657,7 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 	return input
 }
 
+// openAIResponsesPairedToolCallIDs implements the open ai responses paired tool call i ds operation.
 func openAIResponsesPairedToolCallIDs(messages []types.ConversationMessage) map[string]struct{} {
 	paired := make(map[string]struct{})
 	for i, msg := range messages {
@@ -1096,14 +1693,33 @@ func openAIResponsesPairedToolCallIDs(messages []types.ConversationMessage) map[
 	return paired
 }
 
+// Client.openAIResponsesTools implements the open ai responses tools operation for the Client
+// receiver.
+func (c *Client) openAIResponsesTools(tools []ToolDef) []map[string]interface{} {
+	if c != nil && c.UsesLocalOpenAIResponsesAPI() {
+		return openAIResponsesToolsWithStrictMode(tools, false)
+	}
+	return openAIResponsesToolsWithStrictMode(tools, true)
+}
+
+// openAIResponsesTools implements the open ai responses tools operation.
 func openAIResponsesTools(tools []ToolDef) []map[string]interface{} {
+	return openAIResponsesToolsWithStrictMode(tools, true)
+}
+
+// openAIResponsesToolsWithStrictMode implements the open ai responses tools with strict mode
+// operation.
+func openAIResponsesToolsWithStrictMode(tools []ToolDef, strict bool) []map[string]interface{} {
 	result := make([]map[string]interface{}, 0, len(tools))
 	for _, tool := range tools {
+		toolStrict := strict && !schemaHasOpenAdditionalProperties(tool.InputSchema)
 		entry := map[string]interface{}{
 			"type":       "function",
 			"name":       tool.Name,
-			"parameters": normalizeOpenAIResponsesParameters(tool.InputSchema),
-			"strict":     true,
+			"parameters": normalizeOpenAIResponsesParametersWithStrictMode(tool.InputSchema, toolStrict),
+		}
+		if toolStrict {
+			entry["strict"] = true
 		}
 		if tool.Description != nil {
 			entry["description"] = *tool.Description
@@ -1113,6 +1729,41 @@ func openAIResponsesTools(tools []ToolDef) []map[string]interface{} {
 	return result
 }
 
+func schemaHasOpenAdditionalProperties(schema json.RawMessage) bool {
+	if len(schema) == 0 {
+		return false
+	}
+	var decoded interface{}
+	if err := json.Unmarshal(schema, &decoded); err != nil {
+		return false
+	}
+	return schemaValueHasOpenAdditionalProperties(decoded)
+}
+
+func schemaValueHasOpenAdditionalProperties(value interface{}) bool {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		if values, ok := value.([]interface{}); ok {
+			for _, item := range values {
+				if schemaValueHasOpenAdditionalProperties(item) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if open, ok := obj["additionalProperties"].(bool); ok && open {
+		return true
+	}
+	for _, child := range obj {
+		if schemaValueHasOpenAdditionalProperties(child) {
+			return true
+		}
+	}
+	return false
+}
+
+// openAIResponsesToolChoice implements the open ai responses tool choice operation.
 func openAIResponsesToolChoice(choice *ToolChoice) interface{} {
 	if choice == nil {
 		return nil
@@ -1129,6 +1780,7 @@ func openAIResponsesToolChoice(choice *ToolChoice) interface{} {
 	}
 }
 
+// defaultJSONString implements the default json string operation.
 func defaultJSONString(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "{}"
@@ -1136,6 +1788,7 @@ func defaultJSONString(value string) string {
 	return value
 }
 
+// openAICompatibleTools implements the open ai compatible tools operation.
 func openAICompatibleTools(tools []ToolDef) []map[string]interface{} {
 	result := make([]map[string]interface{}, 0, len(tools))
 	for _, tool := range tools {
@@ -1154,6 +1807,7 @@ func openAICompatibleTools(tools []ToolDef) []map[string]interface{} {
 	return result
 }
 
+// openAICompatibleFallbackTools implements the open ai compatible fallback tools operation.
 func openAICompatibleFallbackTools(tools []ToolDef) []ToolDef {
 	base := map[string]struct{}{
 		"bash":        {},
@@ -1176,6 +1830,7 @@ func openAICompatibleFallbackTools(tools []ToolDef) []ToolDef {
 	return filtered
 }
 
+// openAICompatibleFallbackToolSets implements the open ai compatible fallback tool sets operation.
 func openAICompatibleFallbackToolSets(messages []types.ConversationMessage, tools []ToolDef) [][]ToolDef {
 	var result [][]ToolDef
 	if inferred := inferOpenAICompatibleTools(messages, tools); len(inferred) > 0 {
@@ -1185,6 +1840,7 @@ func openAICompatibleFallbackToolSets(messages []types.ConversationMessage, tool
 	return result
 }
 
+// inferOpenAICompatibleTools implements the infer open ai compatible tools operation.
 func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []ToolDef) []ToolDef {
 	text := latestUserText(messages)
 	if text == "" {
@@ -1210,6 +1866,7 @@ func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []To
 	return filterToolsByName(tools, wanted)
 }
 
+// latestUserText implements the latest user text operation.
 func latestUserText(messages []types.ConversationMessage) string {
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == types.MessageRoleUser {
@@ -1219,6 +1876,7 @@ func latestUserText(messages []types.ConversationMessage) string {
 	return ""
 }
 
+// filterToolsByName implements the filter tools by name operation.
 func filterToolsByName(tools []ToolDef, names []string) []ToolDef {
 	wanted := make(map[string]struct{}, len(names))
 	for _, name := range names {
@@ -1233,6 +1891,7 @@ func filterToolsByName(tools []ToolDef, names []string) []ToolDef {
 	return filtered
 }
 
+// openAICompatibleToolChoice implements the open ai compatible tool choice operation.
 func openAICompatibleToolChoice(choice *ToolChoice) interface{} {
 	if choice == nil {
 		return nil
@@ -1254,6 +1913,7 @@ func openAICompatibleToolChoice(choice *ToolChoice) interface{} {
 	}
 }
 
+// normalizeOpenAIParameters implements the normalize open ai parameters operation.
 func normalizeOpenAIParameters(schema json.RawMessage) map[string]interface{} {
 	params := map[string]interface{}{}
 	if len(schema) > 0 {
@@ -1267,12 +1927,22 @@ func normalizeOpenAIParameters(schema json.RawMessage) map[string]interface{} {
 	return params
 }
 
+// normalizeOpenAIResponsesParameters implements the normalize open ai responses parameters operation.
 func normalizeOpenAIResponsesParameters(schema json.RawMessage) map[string]interface{} {
+	return normalizeOpenAIResponsesParametersWithStrictMode(schema, true)
+}
+
+// normalizeOpenAIResponsesParametersWithStrictMode implements the normalize open ai responses
+// parameters with strict mode operation.
+func normalizeOpenAIResponsesParametersWithStrictMode(schema json.RawMessage, strict bool) map[string]interface{} {
 	params := normalizeOpenAIParameters(schema)
-	normalizeOpenAIResponsesStrictSchema(params)
+	if strict {
+		normalizeOpenAIResponsesStrictSchema(params)
+	}
 	return params
 }
 
+// normalizeOpenAIObjectSchema implements the normalize open ai object schema operation.
 func normalizeOpenAIObjectSchema(value interface{}) {
 	obj, ok := value.(map[string]interface{})
 	if !ok {
@@ -1296,6 +1966,8 @@ func normalizeOpenAIObjectSchema(value interface{}) {
 	}
 }
 
+// normalizeOpenAIResponsesStrictSchema implements the normalize open ai responses strict
+// schema operation.
 func normalizeOpenAIResponsesStrictSchema(value interface{}) {
 	obj, ok := value.(map[string]interface{})
 	if !ok {
@@ -1313,7 +1985,7 @@ func normalizeOpenAIResponsesStrictSchema(value interface{}) {
 		for _, key := range keys {
 			prop := props[key]
 			normalizeOpenAIResponsesStrictSchema(prop)
-			if !originalRequired[key] {
+			if !originalRequired[key] && !openAIResponsesOptionalPropertyKeepsConcreteShape(key, prop) {
 				markOpenAISchemaNullable(prop)
 			}
 		}
@@ -1351,12 +2023,15 @@ func normalizeOpenAIResponsesStrictSchema(value interface{}) {
 	}
 }
 
+// normalizeOpenAIResponsesSchemaSubset implements the normalize open ai responses schema
+// subset operation.
 func normalizeOpenAIResponsesSchemaSubset(obj map[string]interface{}) {
 	// The Responses strict-schema validator accepts a JSON Schema subset. Some
 	// common annotations, including format:"uri", are rejected for function tools.
 	delete(obj, "format")
 }
 
+// openAISchemaRequiredSet implements the open ai schema required set operation.
 func openAISchemaRequiredSet(obj map[string]interface{}) map[string]bool {
 	required := map[string]bool{}
 	switch values := obj["required"].(type) {
@@ -1374,6 +2049,7 @@ func openAISchemaRequiredSet(obj map[string]interface{}) map[string]bool {
 	return required
 }
 
+// openAISchemaLooksObject implements the open ai schema looks object operation.
 func openAISchemaLooksObject(obj map[string]interface{}) bool {
 	if openAISchemaHasType(obj, "object") {
 		return true
@@ -1382,6 +2058,7 @@ func openAISchemaLooksObject(obj map[string]interface{}) bool {
 	return hasProps
 }
 
+// openAISchemaHasType implements the open ai schema has type operation.
 func openAISchemaHasType(obj map[string]interface{}, want string) bool {
 	switch value := obj["type"].(type) {
 	case string:
@@ -1402,6 +2079,22 @@ func openAISchemaHasType(obj map[string]interface{}, want string) bool {
 	return false
 }
 
+// openAIResponsesOptionalPropertyKeepsConcreteShape implements the open ai responses optional
+// property keeps concrete shape operation.
+func openAIResponsesOptionalPropertyKeepsConcreteShape(key string, prop interface{}) bool {
+	return isAllowedMountsKey(key) && openAISchemaValueHasType(prop, "array")
+}
+
+// openAISchemaValueHasType implements the open ai schema value has type operation.
+func openAISchemaValueHasType(value interface{}, want string) bool {
+	obj, ok := value.(map[string]interface{})
+	if !ok {
+		return false
+	}
+	return openAISchemaHasType(obj, want)
+}
+
+// markOpenAISchemaNullable implements the mark open ai schema nullable operation.
 func markOpenAISchemaNullable(value interface{}) {
 	obj, ok := value.(map[string]interface{})
 	if !ok {
@@ -1435,6 +2128,7 @@ func markOpenAISchemaNullable(value interface{}) {
 	}
 }
 
+// openAIEnumContainsNull implements the open ai enum contains null operation.
 func openAIEnumContainsNull(values []interface{}) bool {
 	for _, value := range values {
 		if value == nil {
@@ -1444,6 +2138,7 @@ func openAIEnumContainsNull(values []interface{}) bool {
 	return false
 }
 
+// openAITypeListContains implements the open ai type list contains operation.
 func openAITypeListContains(values []interface{}, want string) bool {
 	for _, value := range values {
 		if text, ok := value.(string); ok && text == want {
@@ -1453,6 +2148,7 @@ func openAITypeListContains(values []interface{}, want string) bool {
 	return false
 }
 
+// openAIStringListContains implements the open ai string list contains operation.
 func openAIStringListContains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {
@@ -1462,6 +2158,7 @@ func openAIStringListContains(values []string, want string) bool {
 	return false
 }
 
+// appendNullSchema implements the append null schema operation.
 func appendNullSchema(values []interface{}) []interface{} {
 	for _, value := range values {
 		obj, ok := value.(map[string]interface{})
@@ -1495,6 +2192,32 @@ func conversationToInputMessage(msg types.ConversationMessage) InputMessage {
 		case "text":
 			t := b.Text
 			blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
+		case "image", "file":
+			resolved, err := resolveAttachmentBlock(b)
+			if err != nil {
+				t := attachmentFallbackText(b, err)
+				blocks = append(blocks, InputContentBlock{Type: "text", Text: &t})
+				continue
+			}
+			if b.Type == "image" {
+				source := map[string]interface{}{
+					"type":       "base64",
+					"media_type": resolved.MediaType,
+					"data":       resolved.Data,
+				}
+				raw, _ := json.Marshal(source)
+				rj := json.RawMessage(raw)
+				blocks = append(blocks, InputContentBlock{Type: "image", Source: &rj})
+			} else {
+				source := map[string]interface{}{
+					"type":       "base64",
+					"media_type": resolved.MediaType,
+					"data":       resolved.Data,
+				}
+				raw, _ := json.Marshal(source)
+				rj := json.RawMessage(raw)
+				blocks = append(blocks, InputContentBlock{Type: "document", Title: &resolved.FileName, Source: &rj})
+			}
 		case "tool_use":
 			var input *json.RawMessage
 			if b.ToolInput != "" {
@@ -1536,6 +2259,7 @@ func (c *Client) EstimateTokens(messages []types.ConversationMessage) int {
 	return total
 }
 
+// estimateMessageContentChars implements the estimate message content chars operation.
 func estimateMessageContentChars(msg types.ConversationMessage) int {
 	total := 0
 	for _, block := range msg.Blocks {
@@ -1556,9 +2280,6 @@ func estimateMessageContentChars(msg types.ConversationMessage) int {
 // --- SSE Streaming: Anthropic ---
 
 func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
-
 	var currentText strings.Builder
 	var currentToolUseID string
 	var currentToolName string
@@ -1568,25 +2289,24 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 	var cacheReadInput int
 	var cacheCreation int
 
-	for scanner.Scan() {
+	err := forEachStreamLine(body, func(line string) (bool, error) {
 		if ctx.Err() != nil {
-			return
+			return false, nil
 		}
 
-		line := scanner.Text()
 		if line == "" || !strings.HasPrefix(line, "data: ") {
-			continue
+			return true, nil
 		}
 
 		dataStr := strings.TrimPrefix(line, "data: ")
 		if dataStr == "[DONE]" {
-			break
+			return false, nil
 		}
 
 		var event SSEEvent
 		if err := json.Unmarshal([]byte(dataStr), &event); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
-			continue
+			return true, nil
 		}
 
 		switch event.Type {
@@ -1610,7 +2330,7 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 
 		case "content_block_delta":
 			if event.Delta == nil {
-				continue
+				return true, nil
 			}
 			switch event.Delta.Type {
 			case "text_delta":
@@ -1634,7 +2354,7 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 
 		case "message_delta":
 			if event.Delta == nil {
-				continue
+				return true, nil
 			}
 			if event.Usage != nil {
 				totalOutputTokens += int(event.Usage.OutputTokens)
@@ -1653,13 +2373,15 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 		case "ping":
 			// Anthropic sends periodic ping events; ignore them
 		}
-	}
+		return true, nil
+	})
 
-	if err := scanner.Err(); err != nil {
+	if err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
 	}
 }
 
+// initialToolInputJSON implements the initial tool input json operation.
 func initialToolInputJSON(input any) string {
 	if input == nil {
 		return ""
@@ -1677,9 +2399,6 @@ func initialToolInputJSON(input any) string {
 // --- SSE Streaming: OpenAI-compatible ---
 
 func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
-
 	var currentText strings.Builder
 	var rawBody strings.Builder
 	var totalPromptTokens int
@@ -1687,17 +2406,18 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var sawDataFrame bool
 	var currentEvent string
 	var promptProcessingEndEmitted bool
+	var stopReasonEmitted bool
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
+	emittedToolCalls := make(map[string]struct{})
 
-	for scanner.Scan() {
+	err := forEachStreamLine(body, func(line string) (bool, error) {
 		if ctx.Err() != nil {
-			return
+			return false, nil
 		}
 
-		line := scanner.Text()
 		if line == "" {
 			currentEvent = ""
-			continue
+			return true, nil
 		}
 		if strings.HasPrefix(line, "event:") {
 			currentEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
@@ -1709,12 +2429,12 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 		if !strings.HasPrefix(line, "data:") {
 			rawBody.WriteString(line)
 			rawBody.WriteByte('\n')
-			continue
+			return true, nil
 		}
 		sawDataFrame = true
 
@@ -1724,32 +2444,29 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 				events <- types.AssistantEvent{Type: types.EventPromptProcessingDone}
 				promptProcessingEndEmitted = true
 			}
-			continue
+			return true, nil
 		}
 		if dataStr == "[DONE]" {
-			break
+			return false, nil
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, events, &currentText, &totalPromptTokens, &totalCompletionTokens, toolCalls); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
-			continue
+			return true, nil
 		}
-	}
+		return true, nil
+	})
 
-	if err := scanner.Err(); err != nil {
+	if err != nil {
 		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
 		return
 	}
 
 	if !sawDataFrame && strings.TrimSpace(rawBody.String()) != "" {
 		if c.usesOpenAIResponsesAPI() {
-			text, err := textFromOpenAIResponsesResponse([]byte(rawBody.String()))
-			if err != nil {
+			if err := emitOpenAIResponsesRawResponse(events, &currentText, []byte(rawBody.String()), &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
 				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("non-SSE response parse error: %v", err)}
 				return
-			}
-			if text != "" {
-				events <- types.NewTextDeltaEvent(text)
 			}
 			return
 		}
@@ -1761,15 +2478,38 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		for _, event := range parsed {
 			events <- event
 		}
+		return
+	}
+	if sawDataFrame {
+		// Always check for text-embedded tool calls, even when
+		// stopReasonEmitted is true. Some local providers embed tool
+		// call markers (e.g. <tool_call>) in content/reasoning text
+		// instead of using structured delta.tool_calls.
+		extracted := maybeExtractToolCallsFromText(events, currentText.String(), toolCalls, emittedToolCalls)
+		if !extracted && !stopReasonEmitted {
+			events <- types.NewMessageDeltaEvent(
+				"end_turn",
+				types.TokenUsage{
+					InputTokens:  uint32FromNonNegativeInt(totalPromptTokens),
+					OutputTokens: uint32FromNonNegativeInt(totalCompletionTokens),
+					TotalTokens:  uint32FromNonNegativeInt(totalPromptTokens + totalCompletionTokens),
+				},
+			)
+		}
 	}
 }
 
-func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) error {
+// Client.processOpenAICompatibleChunk implements the process open ai compatible chunk
+// operation for the Client receiver.
+func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
 	}
-	if handled, err := processOpenAIResponsesFrame(frame, events, currentText, totalPromptTokens, totalCompletionTokens, toolCalls); handled || err != nil {
+	if strings.HasPrefix(eventName, "response.") && strings.TrimSpace(textFromUntypedProviderContent(frame["type"])) == "" {
+		frame["type"] = eventName
+	}
+	if handled, err := processOpenAIResponsesFrame(frame, events, currentText, totalPromptTokens, totalCompletionTokens, stopReasonEmitted, toolCalls, emittedToolCalls); handled || err != nil {
 		return err
 	}
 
@@ -1783,6 +2523,14 @@ func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- type
 	}
 
 	for _, choice := range event.Choices {
+		// Handle reasoning content (provider thinking/reasoning)
+		if choice.Delta.ReasoningContent != "" {
+			events <- types.NewReasoningDeltaEvent(choice.Delta.ReasoningContent)
+			// Also write to currentText so maybeExtractToolCallsFromText can find
+			// tool call markers (e.g. ``) embedded inside reasoning/thinking blocks.
+			currentText.WriteString(choice.Delta.ReasoningContent)
+		}
+
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
 			events <- types.NewTextDeltaEvent(content)
 			currentText.WriteString(content)
@@ -1807,24 +2555,40 @@ func (c *Client) processOpenAICompatibleChunk(dataStr string, events chan<- type
 		}
 
 		if choice.FinishReason == "tool_calls" {
-			flushOpenAICompatibleToolCalls(events, toolCalls)
+			flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
+			events <- types.NewMessageDeltaEvent(
+				normalizeFinishReason(choice.FinishReason),
+				openAIUsageToTokenUsage(&event.Usage),
+			)
+			*stopReasonEmitted = true
+		} else if choice.FinishReason == "stop" && len(choice.Delta.ToolCalls) == 0 {
+			// Defer end_turn emission for "stop" finish_reason when no
+			// structured tool_calls were received in the delta. Some local
+			// providers embed tool call markers (e.g. <tool_call>) in
+			// content/reasoning text instead of sending structured
+			// delta.tool_calls. The fallback after the SSE loop checks
+			// the accumulated text for these markers and emits the
+			// appropriate stop reason or tool_use events.
+		} else if choice.FinishReason != "" {
+			events <- types.NewMessageDeltaEvent(
+				normalizeFinishReason(choice.FinishReason),
+				openAIUsageToTokenUsage(&event.Usage),
+			)
+			*stopReasonEmitted = true
 		}
 	}
 
-	if event.Usage.TotalTokens > 0 {
-		*totalPromptTokens = event.Usage.PromptTokens
+	if openAIUsageHasTokens(&event.Usage) {
+		usage := openAIUsageToTokenUsage(&event.Usage)
+		*totalPromptTokens = int(usage.InputTokens + usage.CacheReadInput)
 		*totalCompletionTokens = event.Usage.CompletionTokens
-
-		usage := types.TokenUsage{
-			InputTokens:  uint32(*totalPromptTokens),
-			OutputTokens: uint32(*totalCompletionTokens),
-		}
 		events <- types.NewUsageEvent(usage)
 	}
 	return nil
 }
 
-func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, toolCalls map[uint32]*openAICompatibleToolCallState) (bool, error) {
+// processOpenAIResponsesFrame implements the process open ai responses frame operation.
+func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) (bool, error) {
 	eventType, _ := frame["type"].(string)
 	if eventType == "" {
 		return false, nil
@@ -1835,17 +2599,33 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 	if message := providerErrorMessage(frame["error"]); message != "" {
 		return true, fmt.Errorf("provider stream error: %s", message)
 	}
+	if eventType == "error" {
+		if message := providerErrorMessage(frame); message != "" {
+			return true, fmt.Errorf("provider stream error: %s", message)
+		}
+		return true, fmt.Errorf("provider stream error")
+	}
 	switch eventType {
-	case "response.output_text.delta", "response.text.delta":
+	case "response.output_text.delta", "response.text.delta", "response.refusal.delta":
 		text := textFromUntypedProviderContent(frame["delta"])
 		if text != "" {
 			events <- types.NewTextDeltaEvent(text)
 			currentText.WriteString(text)
 		}
+	case "response.reasoning_text.delta", "response.reasoning.delta", "response.reasoning_summary_text.delta":
+		text := textFromUntypedProviderContent(frame["delta"])
+		if text != "" {
+			events <- types.NewReasoningDeltaEvent(text)
+			// Also write to currentText so maybeExtractToolCallsFromText can find
+			// tool call markers (e.g. <tool_call>) embedded inside reasoning/thinking blocks.
+			currentText.WriteString(text)
+		}
 	case "response.output_text.done", "response.text.done":
 		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["text"]))
+	case "response.refusal.done":
+		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["refusal"]))
 	case "response.content_part.done":
-		emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(frame["part"]))
+		emitOpenAIResponsesCompletedText(events, currentText, openAIResponsesOutputTextFromContent(frame["part"]))
 	case "response.function_call_arguments.delta":
 		index := uint32FromInterface(frame["output_index"])
 		state := toolCalls[index]
@@ -1874,58 +2654,308 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 		if name := textFromUntypedProviderContent(frame["name"]); name != "" {
 			state.name = name
 		}
-		if arguments := textFromUntypedProviderContent(frame["arguments"]); arguments != "" {
+		if arguments := jsonStringFromUntypedProviderContent(frame["arguments"]); arguments != "" {
 			state.arguments.Reset()
 			state.arguments.WriteString(arguments)
 		}
-		flushOpenAICompatibleToolCallIndex(events, toolCalls, index)
+		flushOpenAICompatibleToolCallIndex(events, toolCalls, index, emittedToolCalls)
 	case "response.output_item.done":
 		index := uint32FromInterface(frame["output_index"])
 		item, _ := frame["item"].(map[string]interface{})
-		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "message" {
-			emitOpenAIResponsesCompletedText(events, currentText, textFromUntypedProviderContent(item["content"]))
-			return true, nil
-		}
-		if _, exists := toolCalls[index]; !exists {
-			return true, nil
-		}
-		if strings.TrimSpace(textFromUntypedProviderContent(item["type"])) == "function_call" {
-			id := textFromUntypedProviderContent(item["call_id"])
-			if id == "" {
-				id = textFromUntypedProviderContent(item["id"])
-			}
-			name := textFromUntypedProviderContent(item["name"])
-			arguments := defaultJSONString(textFromUntypedProviderContent(item["arguments"]))
-			if id != "" && name != "" {
-				events <- types.NewToolUseEvent(id, name, arguments)
-				delete(toolCalls, index)
-			}
-		}
+		emitOpenAIResponsesOutputItem(events, currentText, index, item, toolCalls, emittedToolCalls, true)
+	case "response.output_item.added":
+		index := uint32FromInterface(frame["output_index"])
+		item, _ := frame["item"].(map[string]interface{})
+		emitOpenAIResponsesOutputItem(events, currentText, index, item, toolCalls, emittedToolCalls, false)
 	case "response.completed":
 		if response, ok := frame["response"].(map[string]interface{}); ok {
-			emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
+			emitOpenAIResponsesResponsePayload(events, currentText, response, totalPromptTokens, totalCompletionTokens, stopReasonEmitted, toolCalls, emittedToolCalls)
 		}
-	case "response.failed", "response.incomplete", "error":
+	case "response.failed", "response.incomplete":
 		if response, ok := frame["response"].(map[string]interface{}); ok {
-			if message := providerErrorMessage(response["error"]); message != "" {
+			if message := openAIResponsesFailureMessage(response); message != "" {
 				return true, fmt.Errorf("provider stream error: %s", message)
 			}
 		}
+		if eventType == "response.incomplete" {
+			return true, fmt.Errorf("provider stream error: response incomplete")
+		}
+		return true, fmt.Errorf("provider stream error: response failed")
 	}
 	return true, nil
 }
 
+// emitOpenAIResponsesRawResponse implements the emit open ai responses raw response operation.
+func emitOpenAIResponsesRawResponse(events chan<- types.AssistantEvent, currentText *strings.Builder, body []byte, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
+	payload, err := openAIResponsesPayloadFromBody(body)
+	if err != nil {
+		return err
+	}
+	emitOpenAIResponsesResponsePayload(events, currentText, payload, totalPromptTokens, totalCompletionTokens, stopReasonEmitted, toolCalls, emittedToolCalls)
+	return nil
+}
+
+// emitOpenAIResponsesResponsePayload implements the emit open ai responses response payload operation.
+func emitOpenAIResponsesResponsePayload(events chan<- types.AssistantEvent, currentText *strings.Builder, response map[string]interface{}, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	if text := textFromUntypedProviderContent(response["output_text"]); text != "" {
+		emitOpenAIResponsesCompletedText(events, currentText, text)
+	}
+	emitOpenAIResponsesOutputItems(events, currentText, response["output"], toolCalls, emittedToolCalls)
+	usage, hasUsage := emitOpenAIResponsesUsage(events, response["usage"], totalPromptTokens, totalCompletionTokens)
+	if !hasUsage {
+		usage = types.TokenUsage{
+			InputTokens:  uint32FromNonNegativeInt(*totalPromptTokens),
+			OutputTokens: uint32FromNonNegativeInt(*totalCompletionTokens),
+			TotalTokens:  uint32FromNonNegativeInt(*totalPromptTokens + *totalCompletionTokens),
+		}
+	}
+	events <- types.NewMessageDeltaEvent(
+		openAIResponsesFinishReason(response),
+		usage,
+	)
+	*stopReasonEmitted = true
+}
+
+// openAIResponsesFinishReason implements the open ai responses finish reason operation.
+func openAIResponsesFinishReason(response map[string]interface{}) string {
+	if reason := finishReasonFromProviderPayload(response); reason != "" {
+		return reason
+	}
+	return "end_turn"
+}
+
+// finishReasonFromProviderPayload implements the finish reason from provider payload operation.
+func finishReasonFromProviderPayload(payload map[string]interface{}) string {
+	if len(payload) == 0 {
+		return ""
+	}
+	for _, key := range []string{
+		"finish_reason",
+		"finishReason",
+		"stop_reason",
+		"stopReason",
+		"done_reason",
+		"doneReason",
+	} {
+		if reason := strings.TrimSpace(textFromUntypedProviderContent(payload[key])); reason != "" {
+			return normalizeFinishReason(reason)
+		}
+	}
+	return ""
+}
+
+// emitOpenAIResponsesOutputItems implements the emit open ai responses output items operation.
+func emitOpenAIResponsesOutputItems(events chan<- types.AssistantEvent, currentText *strings.Builder, raw interface{}, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	items, ok := raw.([]interface{})
+	if !ok {
+		return
+	}
+	for index, rawItem := range items {
+		item, _ := rawItem.(map[string]interface{})
+		emitOpenAIResponsesOutputItem(events, currentText, uint32(index), item, toolCalls, emittedToolCalls, true)
+	}
+}
+
+// emitOpenAIResponsesOutputItem implements the emit open ai responses output item operation.
+func emitOpenAIResponsesOutputItem(events chan<- types.AssistantEvent, currentText *strings.Builder, index uint32, item map[string]interface{}, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, final bool) {
+	if len(item) == 0 {
+		return
+	}
+	switch strings.TrimSpace(textFromUntypedProviderContent(item["type"])) {
+	case "message":
+		emitOpenAIResponsesCompletedText(events, currentText, openAIResponsesOutputTextFromContent(item["content"]))
+	case "output_text", "text":
+		emitOpenAIResponsesCompletedText(events, currentText, openAIResponsesOutputTextFromContent(item))
+	case "function_call", "tool_call":
+		if final {
+			emitOpenAIResponsesFunctionCallItem(events, index, item, toolCalls, emittedToolCalls)
+		} else {
+			recordOpenAIResponsesFunctionCallItem(index, item, toolCalls)
+		}
+	}
+}
+
+// openAIResponsesOutputTextFromContent implements the open ai responses output text from
+// content operation.
+func openAIResponsesOutputTextFromContent(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []interface{}:
+		var out strings.Builder
+		for _, item := range v {
+			out.WriteString(openAIResponsesOutputTextFromContent(item))
+		}
+		return out.String()
+	case map[string]interface{}:
+		typ := strings.TrimSpace(textFromUntypedProviderContent(v["type"]))
+		switch typ {
+		case "", "message":
+			if text := openAIResponsesOutputTextFromContent(v["content"]); text != "" {
+				return text
+			}
+			return textFromUntypedProviderContent(v["text"])
+		case "output_text", "text":
+			if text := textFromUntypedProviderContent(v["text"]); text != "" {
+				return text
+			}
+			if text := textFromUntypedProviderContent(v["delta"]); text != "" {
+				return text
+			}
+			return openAIResponsesOutputTextFromContent(v["content"])
+		case "refusal":
+			return textFromUntypedProviderContent(v["refusal"])
+		default:
+			return ""
+		}
+	default:
+		return textFromUntypedProviderContent(value)
+	}
+}
+
+// openAIResponsesFailureMessage implements the open ai responses failure message operation.
+func openAIResponsesFailureMessage(response map[string]interface{}) string {
+	if len(response) == 0 {
+		return ""
+	}
+	if message := providerErrorMessage(response["error"]); message != "" {
+		return message
+	}
+	status := strings.TrimSpace(textFromUntypedProviderContent(response["status"]))
+	switch status {
+	case "failed":
+		return "response failed"
+	case "incomplete":
+		if reason := openAIResponsesIncompleteReason(response["incomplete_details"]); reason != "" {
+			return "response incomplete: " + reason
+		}
+		return "response incomplete"
+	default:
+		return ""
+	}
+}
+
+// openAIResponsesIncompleteReason implements the open ai responses incomplete reason operation.
+func openAIResponsesIncompleteReason(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(v)
+	case map[string]interface{}:
+		return strings.TrimSpace(textFromUntypedProviderContent(v["reason"]))
+	default:
+		return strings.TrimSpace(textFromUntypedProviderContent(value))
+	}
+}
+
+// recordOpenAIResponsesFunctionCallItem implements the record open ai responses function call
+// item operation.
+func recordOpenAIResponsesFunctionCallItem(index uint32, item map[string]interface{}, toolCalls map[uint32]*openAICompatibleToolCallState) {
+	state := toolCalls[index]
+	if state == nil {
+		state = &openAICompatibleToolCallState{}
+		toolCalls[index] = state
+	}
+	mergeOpenAIResponsesFunctionCallItem(state, item)
+}
+
+// emitOpenAIResponsesFunctionCallItem implements the emit open ai responses function call item
+// operation.
+func emitOpenAIResponsesFunctionCallItem(events chan<- types.AssistantEvent, index uint32, item map[string]interface{}, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
+	state := toolCalls[index]
+	if state == nil {
+		state = &openAICompatibleToolCallState{}
+	}
+	mergeOpenAIResponsesFunctionCallItem(state, item)
+	if emitOpenAICompatibleToolUse(events, state, emittedToolCalls) {
+		delete(toolCalls, index)
+	}
+}
+
+// mergeOpenAIResponsesFunctionCallItem implements the merge open ai responses function call
+// item operation.
+func mergeOpenAIResponsesFunctionCallItem(state *openAICompatibleToolCallState, item map[string]interface{}) {
+	if state == nil {
+		return
+	}
+	if id := firstOpenAIResponsesFunctionCallString(item, "call_id", "id"); id != "" {
+		state.id = id
+	}
+	if name := firstOpenAIResponsesFunctionCallString(item, "name"); name != "" {
+		state.name = name
+	}
+	if arguments := firstOpenAIResponsesFunctionCallString(item, "arguments"); arguments != "" {
+		state.arguments.Reset()
+		state.arguments.WriteString(arguments)
+	}
+}
+
+// firstOpenAIResponsesFunctionCallString implements the first open ai responses function call
+// string operation.
+func firstOpenAIResponsesFunctionCallString(item map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value := jsonStringFromUntypedProviderContent(item[key]); value != "" {
+			return value
+		}
+	}
+	if fn, ok := item["function"].(map[string]interface{}); ok {
+		for _, key := range keys {
+			if value := jsonStringFromUntypedProviderContent(fn[key]); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+// jsonStringFromUntypedProviderContent implements the json string from untyped provider
+// content operation.
+func jsonStringFromUntypedProviderContent(value interface{}) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		data, err := json.Marshal(v)
+		if err != nil || string(data) == "null" {
+			return ""
+		}
+		return string(data)
+	}
+}
+
+// emitOpenAIResponsesCompletedText implements the emit open ai responses completed text operation.
 func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, currentText *strings.Builder, text string) {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	emitted := currentText.String()
+	emitted := strings.TrimRight(currentText.String(), "\n")
 	if emitted == text {
 		return
 	}
+	// If already-emitted text is longer than or contains the new text, skip it.
+	// This handles LM Studio responses where each message item in the output array
+	// may contain the full response text rather than just deltas.
+	if len(emitted) >= len(text) {
+		if emitted == text || strings.Contains(emitted, text) {
+			return
+		}
+		// emitted is longer but doesn't fully contain text — only skip if
+		// the new text is a suffix of what's already been emitted.
+		if strings.HasSuffix(emitted, text) {
+			return
+		}
+	}
 	if strings.HasPrefix(text, emitted) {
 		text = strings.TrimPrefix(text, emitted)
+	} else if strings.Contains(emitted, text) {
+		// New text is a substring of what's already been emitted — skip.
+		return
 	}
 	if strings.TrimSpace(text) == "" {
 		return
@@ -1934,24 +2964,55 @@ func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, curren
 	currentText.WriteString(text)
 }
 
-func emitOpenAIResponsesUsage(events chan<- types.AssistantEvent, raw interface{}, totalPromptTokens, totalCompletionTokens *int) {
+// emitOpenAIResponsesUsage implements the emit open ai responses usage operation.
+func emitOpenAIResponsesUsage(events chan<- types.AssistantEvent, raw interface{}, totalPromptTokens, totalCompletionTokens *int) (types.TokenUsage, bool) {
 	usage, ok := raw.(map[string]interface{})
 	if !ok {
-		return
+		return types.TokenUsage{}, false
 	}
 	inputTokens := intFromInterface(usage["input_tokens"])
 	outputTokens := intFromInterface(usage["output_tokens"])
-	if inputTokens == 0 && outputTokens == 0 {
-		return
+	cacheReadTokens := intFromInterface(nestedMapValue(usage, "input_tokens_details", "cached_tokens"))
+	if inputTokens == 0 && outputTokens == 0 && cacheReadTokens == 0 {
+		return types.TokenUsage{}, false
+	}
+	if cacheReadTokens < 0 {
+		cacheReadTokens = 0
+	}
+	nonCachedInputTokens := inputTokens - cacheReadTokens
+	if nonCachedInputTokens < 0 {
+		nonCachedInputTokens = 0
 	}
 	*totalPromptTokens = inputTokens
 	*totalCompletionTokens = outputTokens
-	events <- types.NewUsageEvent(types.TokenUsage{
-		InputTokens:  uint32(inputTokens),
-		OutputTokens: uint32(outputTokens),
-	})
+	totalTokens := intFromInterface(usage["total_tokens"])
+	if totalTokens <= 0 {
+		totalTokens = nonCachedInputTokens + cacheReadTokens + outputTokens
+	}
+	tokenUsage := types.TokenUsage{
+		InputTokens:    uint32FromNonNegativeInt(nonCachedInputTokens),
+		OutputTokens:   uint32FromNonNegativeInt(outputTokens),
+		CacheReadInput: uint32FromNonNegativeInt(cacheReadTokens),
+		TotalTokens:    uint32FromNonNegativeInt(totalTokens),
+	}
+	events <- types.NewUsageEvent(tokenUsage)
+	return tokenUsage, true
 }
 
+// nestedMapValue implements the nested map value operation.
+func nestedMapValue(parent map[string]interface{}, keys ...string) interface{} {
+	var current interface{} = parent
+	for _, key := range keys {
+		obj, ok := current.(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		current = obj[key]
+	}
+	return current
+}
+
+// uint32FromInterface implements the uint 32 from interface operation.
 func uint32FromInterface(value interface{}) uint32 {
 	n := intFromInterface(value)
 	if n < 0 {
@@ -1960,6 +3021,15 @@ func uint32FromInterface(value interface{}) uint32 {
 	return uint32(n)
 }
 
+// uint32FromNonNegativeInt implements the uint 32 from non negative int operation.
+func uint32FromNonNegativeInt(value int) uint32 {
+	if value < 0 {
+		return 0
+	}
+	return uint32(value)
+}
+
+// intFromInterface implements the int from interface operation.
 func intFromInterface(value interface{}) int {
 	switch v := value.(type) {
 	case float64:
@@ -1986,16 +3056,20 @@ type openAICompatibleToolCallState struct {
 	arguments strings.Builder
 }
 
-func flushOpenAICompatibleToolCallIndex(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, index uint32) {
+// flushOpenAICompatibleToolCallIndex implements the flush open ai compatible tool call index
+// operation.
+func flushOpenAICompatibleToolCallIndex(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, index uint32, emittedToolCalls map[string]struct{}) {
 	state := toolCalls[index]
-	if state == nil || state.id == "" || state.name == "" {
+	if state == nil {
 		return
 	}
-	events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
-	delete(toolCalls, index)
+	if emitOpenAICompatibleToolUse(events, state, emittedToolCalls) {
+		delete(toolCalls, index)
+	}
 }
 
-func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState) {
+// flushOpenAICompatibleToolCalls implements the flush open ai compatible tool calls operation.
+func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) {
 	indices := make([]int, 0, len(toolCalls))
 	for index := range toolCalls {
 		indices = append(indices, int(index))
@@ -2004,20 +3078,74 @@ func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCall
 	for _, rawIndex := range indices {
 		index := uint32(rawIndex)
 		state := toolCalls[index]
-		if state == nil || state.id == "" || state.name == "" {
+		if state == nil {
 			delete(toolCalls, index)
 			continue
 		}
-		events <- types.NewToolUseEvent(state.id, state.name, defaultJSONString(state.arguments.String()))
-		delete(toolCalls, index)
+		if emitOpenAICompatibleToolUse(events, state, emittedToolCalls) {
+			delete(toolCalls, index)
+		}
 	}
+}
+
+// emitOpenAICompatibleToolUse implements the emit open ai compatible tool use operation.
+func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
+	if state == nil || state.id == "" || state.name == "" {
+		return false
+	}
+	if emittedToolCalls != nil {
+		if _, ok := emittedToolCalls[state.id]; ok {
+			return false
+		}
+		emittedToolCalls[state.id] = struct{}{}
+	}
+	events <- types.NewToolUseEvent(state.id, state.name, normalizeOpenAICompatibleToolInput(state.name, state.arguments.String()))
+	return true
+}
+
+// normalizeOpenAICompatibleToolInput implements the normalize open ai compatible tool input operation.
+func normalizeOpenAICompatibleToolInput(name string, raw string) string {
+	input := defaultJSONString(raw)
+	if !strings.EqualFold(strings.TrimSpace(name), "bash") && !strings.EqualFold(strings.TrimSpace(name), "shell") {
+		return input
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &obj); err != nil || obj == nil {
+		return input
+	}
+	changed := false
+	for key, value := range obj {
+		if value == nil {
+			if isAllowedMountsKey(key) {
+				obj[key] = []interface{}{}
+			} else {
+				delete(obj, key)
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		return input
+	}
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return input
+	}
+	return string(data)
+}
+
+// isAllowedMountsKey implements the is allowed mounts key operation.
+func isAllowedMountsKey(key string) bool {
+	normalized := strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(key), "_", ""), "-", ""))
+	return normalized == "allowedmounts"
 }
 
 type openAICompatibleStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Role      string          `json:"role,omitempty"`
-			Content   json.RawMessage `json:"content,omitempty"`
+			Role             string          `json:"role,omitempty"`
+			Content          json.RawMessage `json:"content,omitempty"`
+			ReasoningContent string          `json:"reasoning_content,omitempty"`
 			ToolCalls []struct {
 				Index    uint32 `json:"index,omitempty"`
 				ID       string `json:"id,omitempty"`
@@ -2030,16 +3158,13 @@ type openAICompatibleStreamChunk struct {
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason,omitempty"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage"`
+	Usage openAiUsage `json:"usage"`
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
+// textFromOpenAIContent implements the text from open ai content operation.
 func textFromOpenAIContent(raw json.RawMessage) string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return ""
@@ -2064,6 +3189,296 @@ func textFromOpenAIContent(raw json.RawMessage) string {
 	return ""
 }
 
+// extractedToolCall represents a tool call parsed from text content.
+type extractedToolCall struct {
+	id   string
+	name string
+	args string
+}
+
+// maybeExtractToolCallsFromText checks if the accumulated text contains embedded
+// tool call JSON (common with local providers that don't use structured tool_calls
+// streaming) and extracts them as proper tool_use events.
+func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text string, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+
+	var extracted []extractedToolCall
+
+	// Try to find tool_calls JSON array embedded in the text.
+	// Pattern: {"tool_calls": [{"id": "...", "type": "function", "function": {...}}]}
+	if idx := strings.Index(text, `"tool_calls"`); idx >= 0 {
+		// Extract from the opening brace before "tool_calls"
+		start := strings.LastIndex(text[:idx], "{")
+		if start >= 0 {
+			// Find the matching closing brace
+			depth := 0
+			end := -1
+			for i := start; i < len(text); i++ {
+				switch text[i] {
+				case '{':
+					depth++
+				case '}':
+					depth--
+					if depth == 0 {
+						end = i + 1
+						break
+					}
+				}
+			}
+			if end > start {
+				candidate := strings.TrimSpace(text[start:end])
+				var wrapper struct {
+					ToolCalls []struct {
+						ID       string `json:"id"`
+						Type     string `json:"type"`
+						Function struct {
+							Name      string `json:"name"`
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				}
+				if err := json.Unmarshal([]byte(candidate), &wrapper); err == nil && len(wrapper.ToolCalls) > 0 {
+					for _, tc := range wrapper.ToolCalls {
+						id := tc.ID
+						if id == "" {
+							id = fmt.Sprintf("extracted_%d", len(extracted))
+						}
+						args := tc.Function.Arguments
+						if strings.TrimSpace(args) == "" {
+							args = "{}"
+						}
+						extracted = append(extracted, extractedToolCall{id: id, name: tc.Function.Name, args: args})
+					}
+				}
+			}
+		}
+	}
+
+	// If no tool_calls wrapper found, try to find direct function call JSON patterns
+	// Pattern: {"name": "...", "arguments": {...}} or <tool_call>{"name": "...", "arguments": {...}}</tool_call>
+	if len(extracted) == 0 {
+		candidates := findToolCallJSONCandidates(text)
+		for _, candidate := range candidates {
+			var fn struct {
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments"`
+			}
+			if err := json.Unmarshal([]byte(candidate), &fn); err == nil && fn.Name != "" {
+				args := string(fn.Arguments)
+				if strings.TrimSpace(args) == "" {
+					args = "{}"
+				}
+				extracted = append(extracted, extractedToolCall{
+					id:   fmt.Sprintf("extracted_%d", len(extracted)),
+					name: fn.Name,
+					args: args,
+				})
+			}
+		}
+	}
+
+	// If still nothing found, try XML attribute format used by some local providers:
+	// <tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
+	if len(extracted) == 0 {
+		extracted = extractXMLAttributeToolCalls(text)
+	}
+
+	if len(extracted) == 0 {
+		return false
+	}
+
+	// Emit the extracted tool calls
+	for _, tc := range extracted {
+		index := uint32(len(toolCalls))
+		state := &openAICompatibleToolCallState{
+			id:   tc.id,
+			name: tc.name,
+		}
+		state.arguments.WriteString(tc.args)
+		toolCalls[index] = state
+	}
+
+	flushOpenAICompatibleToolCalls(events, toolCalls, emittedToolCalls)
+	return true
+}
+
+// findToolCallJSONCandidates finds JSON objects that look like tool/function calls
+// embedded within text content. Handles formats like:
+// - {"name":"...","arguments":{...}}
+// - <tool_call>{"name":"...","arguments":{...}}</tool_call>
+func findToolCallJSONCandidates(text string) []string {
+	var candidates []string
+
+	// Look for JSON objects containing "name" and "arguments" keys
+	searchStart := 0
+	for {
+		idx := strings.Index(text[searchStart:], `"name"`)
+		if idx < 0 {
+			break
+		}
+		idx += searchStart
+
+		// Find the opening brace before this "name"
+		start := strings.LastIndex(text[:idx], "{")
+		if start < 0 {
+			searchStart = idx + len(`"name"`)
+			continue
+		}
+
+		// Check if there's an "arguments" key within the same object
+		argsIdx := strings.Index(text[idx:], `"arguments"`)
+		if argsIdx < 0 || argsIdx > 2000 {
+			searchStart = idx + len(`"name"`)
+			continue
+		}
+
+		// Try to extract the full JSON object
+		depth := 0
+		end := -1
+		for i := start; i < len(text); i++ {
+			switch text[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					end = i + 1
+					break
+				}
+			}
+		}
+		if end > start && end < len(text) {
+			candidate := strings.TrimSpace(text[start:end])
+			if json.Valid([]byte(candidate)) {
+				candidates = append(candidates, candidate)
+			}
+		}
+		searchStart = end
+		if searchStart < 0 {
+			searchStart = idx + len(`"name"`)
+		}
+	}
+
+	return candidates
+}
+
+// extractXMLAttributeToolCalls extracts tool calls from the XML attribute format
+// used by some local providers:
+//
+//	<tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
+//
+// Each <parameter=KEY>VALUE</parameter=KEY> pair becomes a key-value entry
+// in the JSON-encoded arguments object.
+func extractXMLAttributeToolCalls(text string) []extractedToolCall {
+	var results []extractedToolCall
+	searchStart := 0
+
+	for {
+		openTag := "<tool_call>"
+		idx := strings.Index(text[searchStart:], openTag)
+		if idx < 0 {
+			break
+		}
+		idx += searchStart
+
+		closeTag := "</tool_call>"
+		end := strings.Index(text[idx+len(openTag):], closeTag)
+		if end < 0 {
+			break
+		}
+		end += idx + len(openTag)
+
+		content := text[idx+len(openTag) : end]
+
+		// Find function tag: <function=NAME>...</function=NAME>
+		fnPrefix := "<function="
+		fnStart := strings.Index(content, fnPrefix)
+		if fnStart < 0 {
+			searchStart = end + len(closeTag)
+			continue
+		}
+		fnStart += len(fnPrefix)
+
+		// Find end of function tag name (closing >)
+		fnTagEnd := strings.Index(content[fnStart:], ">")
+		if fnTagEnd < 0 {
+			searchStart = end + len(closeTag)
+			continue
+		}
+		toolName := content[fnStart : fnStart+fnTagEnd]
+
+		// Find the matching close tag: </function=NAME> or </function>
+		fnCloseExact := "</function=" + toolName + ">"
+		fnBodyStart := fnStart + fnTagEnd + 1
+		fnBodyEnd := strings.Index(content[fnBodyStart:], fnCloseExact)
+		if fnBodyEnd < 0 {
+			fnBodyEnd = strings.Index(content[fnBodyStart:], "</function>")
+		}
+
+		var fnContent string
+		if fnBodyEnd >= 0 {
+			fnContent = content[fnBodyStart : fnBodyStart+fnBodyEnd]
+		} else {
+			fnContent = content[fnBodyStart:]
+		}
+
+		// Parse parameters: <parameter=KEY>VALUE</parameter=KEY>
+		params := make(map[string]string)
+		paramSearch := 0
+		for {
+			paramPrefix := "<parameter="
+			pIdx := strings.Index(fnContent[paramSearch:], paramPrefix)
+			if pIdx < 0 {
+				break
+			}
+			pIdx += paramSearch + len(paramPrefix)
+
+			// Find closing > of the opening tag
+			pTagEnd := strings.Index(fnContent[pIdx:], ">")
+			if pTagEnd < 0 {
+				break
+			}
+			key := fnContent[pIdx : pIdx+pTagEnd]
+
+			// Value starts after the opening tag's >
+			valStart := pIdx + pTagEnd + 1
+
+			// Find close tag: </parameter=KEY> or </parameter>
+			pCloseExact := "</parameter=" + key + ">"
+			pCloseIdx := strings.Index(fnContent[valStart:], pCloseExact)
+			if pCloseIdx >= 0 {
+				params[key] = strings.TrimSpace(fnContent[valStart : valStart+pCloseIdx])
+				paramSearch = valStart + pCloseIdx + len(pCloseExact)
+			} else {
+				pCloseIdx = strings.Index(fnContent[valStart:], "</parameter>")
+				if pCloseIdx >= 0 {
+					params[key] = strings.TrimSpace(fnContent[valStart : valStart+pCloseIdx])
+					paramSearch = valStart + pCloseIdx + len("</parameter>")
+				} else {
+					// No close tag found; take rest as value
+					params[key] = strings.TrimSpace(fnContent[valStart:])
+					break
+				}
+			}
+		}
+
+		if toolName != "" {
+			argsJSON, _ := json.Marshal(params)
+			results = append(results, extractedToolCall{
+				id:   fmt.Sprintf("extracted_xml_%d", len(results)),
+				name: toolName,
+				args: string(argsJSON),
+			})
+		}
+
+		searchStart = end + len(closeTag)
+	}
+
+	return results
+}
+
 // --- HTTP request helpers ---
 
 func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
@@ -2073,12 +3488,16 @@ func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*htt
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", c.apiKey)
+	if apiKey := c.providerAPIKey(); apiKey != "" {
+		req.Header.Set("x-api-key", apiKey)
+	}
 	req.Header.Set("anthropic-version", "2023-06-01")
 
 	return c.httpClient.Do(req)
 }
 
+// Client.doOpenAICompatibleRequest implements the do open ai compatible request operation for
+// the Client receiver.
 func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
 	url := chatCompletionsEndpoint(c.baseURL)
 	if c.usesOpenAIResponsesAPI() {
@@ -2098,6 +3517,145 @@ func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte
 	return c.httpClient.Do(req)
 }
 
+// Client.doOpenAICodexBackendRequestWithNoResponseRetry performs Codex backend requests with
+// a no-response watchdog. If Codex accepts the connection but sends no response bytes for a
+// long time, cancel that attempt and retry before any events have been emitted to the caller.
+func (c *Client) doOpenAICodexBackendRequestWithNoResponseRetry(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	timeout := getCodexNoResponseTimeout()
+	if !c.usesOpenAICodexBackend() || timeout <= 0 {
+		return c.doOpenAICompatibleRequest(ctx, bodyBytes)
+	}
+	var lastErr error
+	attempts := getCodexNoResponseMaxRetries() + 1
+	for attempt := uint32(1); attempt <= attempts; attempt++ {
+		attemptCtx, cancel := context.WithCancel(ctx)
+		var timedOut uint32
+		timer := time.AfterFunc(timeout, func() {
+			atomic.StoreUint32(&timedOut, 1)
+			cancel()
+		})
+		resp, err := c.doOpenAICompatibleRequest(attemptCtx, bodyBytes)
+		if err == nil {
+			resp, err = ensureFirstResponseByte(attemptCtx, resp)
+		}
+		if err == nil {
+			// The watchdog is only intended to protect the pre-stream phase (request
+			// setup, response headers, and the first response byte). Once the provider
+			// has started streaming, stop the timer so long-running assistant messages
+			// are not aborted mid-stream with "context deadline exceeded".
+			if !timer.Stop() && atomic.LoadUint32(&timedOut) != 0 {
+				if resp != nil && resp.Body != nil {
+					resp.Body.Close()
+				}
+				cancel()
+				lastErr = context.DeadlineExceeded
+			} else {
+				if resp != nil && resp.Body != nil {
+					resp.Body = &cancelOnCloseReadCloser{ReadCloser: resp.Body, cancel: cancel}
+				} else {
+					cancel()
+				}
+				return resp, nil
+			}
+		} else {
+			timer.Stop()
+			cancel()
+			lastErr = err
+		}
+		if ctx.Err() != nil || attempt >= attempts || atomic.LoadUint32(&timedOut) == 0 {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		backoff := getCodexNoResponseRetryBackoff()
+		if backoff > 0 {
+			timer := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	return nil, lastErr
+}
+
+func ensureFirstResponseByte(ctx context.Context, resp *http.Response) (*http.Response, error) {
+	if resp == nil || resp.Body == nil || resp.StatusCode >= 400 {
+		return resp, nil
+	}
+	type readResult struct {
+		n   int
+		err error
+	}
+	buf := make([]byte, 1)
+	resultCh := make(chan readResult, 1)
+	go func() {
+		n, err := resp.Body.Read(buf)
+		resultCh <- readResult{n: n, err: err}
+	}()
+	select {
+	case result := <-resultCh:
+		if result.n > 0 {
+			resp.Body = &prefixedReadCloser{prefix: buf[:result.n], rc: resp.Body}
+			return resp, nil
+		}
+		if result.err == nil || result.err == io.EOF {
+			return resp, nil
+		}
+		resp.Body.Close()
+		return nil, result.err
+	case <-ctx.Done():
+		resp.Body.Close()
+		return nil, ctx.Err()
+	}
+}
+
+type prefixedReadCloser struct {
+	prefix []byte
+	rc     io.ReadCloser
+}
+
+func (r *prefixedReadCloser) Read(p []byte) (int, error) {
+	if len(r.prefix) > 0 {
+		n := copy(p, r.prefix)
+		r.prefix = r.prefix[n:]
+		return n, nil
+	}
+	return r.rc.Read(p)
+}
+
+func (r *prefixedReadCloser) Close() error {
+	return r.rc.Close()
+}
+
+type cancelOnCloseReadCloser struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (r *cancelOnCloseReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	if r.cancel != nil {
+		r.cancel()
+	}
+	return err
+}
+
+func isNoResponseTimeoutError(err error, attemptCtx context.Context) bool {
+	if err == nil {
+		return false
+	}
+	if attemptCtx != nil && attemptCtx.Err() == context.DeadlineExceeded {
+		return true
+	}
+	return false
+}
+
+// Client.applyOpenAICodexBackendHeaders implements the apply open ai codex backend headers
+// operation for the Client receiver.
 func (c *Client) applyOpenAICodexBackendHeaders(req *http.Request) {
 	if c == nil || req == nil || !c.usesOpenAICodexBackend() {
 		return
@@ -2112,10 +3670,14 @@ func (c *Client) applyOpenAICodexBackendHeaders(req *http.Request) {
 	}
 }
 
+// Client.usesOpenAICodexBackend implements the uses open ai codex backend operation for the
+// Client receiver.
 func (c *Client) usesOpenAICodexBackend() bool {
 	return c != nil && c.provider == config.ProviderOpenAI && isOpenAICodexBackendBaseURL(c.baseURL)
 }
 
+// Client.providerChatGPTAccountID implements the provider chat gpt account id operation for
+// the Client receiver.
 func (c *Client) providerChatGPTAccountID() string {
 	if c == nil || !c.usesOpenAICodexBackend() {
 		return ""
@@ -2134,13 +3696,18 @@ func (c *Client) providerChatGPTAccountID() string {
 // --- HTTP client ---
 
 func newSharedHTTPClient(timeout ...time.Duration) *http.Client {
-	client := &http.Client{Transport: newStreamingTransport()}
-	if len(timeout) > 0 && timeout[0] > 0 {
-		client.Timeout = timeout[0]
-	}
-	return client
+	// Do not set http.Client.Timeout on provider clients. For streaming responses,
+	// Client.Timeout is a whole-request deadline that keeps running after headers
+	// arrive and will abort otherwise-healthy long responses with
+	// "context deadline exceeded" while the assistant is still working. The
+	// transport still bounds connection setup, TLS handshakes, and response-header
+	// latency; runtime-level watchdogs handle streams that open but produce no
+	// content.
+	_ = timeout
+	return &http.Client{Transport: newStreamingTransport()}
 }
 
+// newStreamingTransport implements the new streaming transport operation.
 func newStreamingTransport() *http.Transport {
 	return &http.Transport{
 		Proxy:                  http.ProxyFromEnvironment,
@@ -2156,6 +3723,7 @@ func newStreamingTransport() *http.Transport {
 	}
 }
 
+// defaultBaseURL implements the default base url operation.
 func defaultBaseURL(p config.Provider) string {
 	switch p {
 	case config.ProviderAnthropic:
@@ -2166,6 +3734,10 @@ func defaultBaseURL(p config.Provider) string {
 		return "https://api.x.ai/v1"
 	case config.ProviderDashScope:
 		return "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	case config.ProviderDeepSeek:
+		return "https://api.deepseek.com"
+	case config.ProviderZAI:
+		return DefaultZAIBaseURL
 	default:
 		return "https://api.anthropic.com"
 	}
@@ -2173,15 +3745,30 @@ func defaultBaseURL(p config.Provider) string {
 
 // SendOptions holds optional parameters for API calls.
 type SendOptions struct {
-	Model         string
-	SystemPrompt  string
-	Tools         []ToolDef
-	ToolChoice    *ToolChoice
-	Temperature   *float64
-	MaxTokens     int
-	StopSequences []string
+	Model                  string
+	SystemPrompt           string
+	Tools                  []ToolDef
+	ToolChoice             *ToolChoice
+	Temperature            *float64
+	TopP                   *float64
+	ReasoningEffort        string
+	MaxTokens              int
+	EffectiveContextWindow uint32
+	StopSequences          []string
+	ResponseFormat         string
 }
 
+// normalizeReasoningEffort implements the normalize reasoning effort operation.
+func normalizeReasoningEffort(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "none", "minimal", "low", "medium", "high", "xhigh":
+		return strings.ToLower(strings.TrimSpace(value))
+	default:
+		return ""
+	}
+}
+
+// effectiveMaxTokens implements the effective max tokens operation.
 func effectiveMaxTokens(requested int) int {
 	if requested > 0 {
 		return requested

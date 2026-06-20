@@ -1,0 +1,639 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
+  Future<void> _stopActiveChatTurn() async {
+    final chat = _activeChat;
+    final subscription = chat.activeTurnSubscription;
+    final activeWorkforce = chat.activeAssistant?.workforce;
+    final teamIsWorking = (activeWorkforce?.hasActiveAgents ?? false) ||
+        _messages.any((message) => message.workforce?.hasActiveAgents ?? false);
+    if (!chat.busy && !teamIsWorking) {
+      return;
+    }
+    _setHomeState(() {
+      chat.stopRequested = true;
+      chat.status = 'stopping';
+    });
+    try {
+      await _turnApi.stopTurn(
+        chatId: chat.id,
+        workspaceRoot: chat.workspacePath,
+      );
+    } catch (_) {
+      // Older runtime servers may not expose explicit stop yet.
+    }
+    if (subscription == null) {
+      return;
+    }
+    try {
+      await subscription.cancel();
+    } catch (_) {
+      // The stream may already be closing after a network abort.
+    }
+    final done = chat.activeTurnDone;
+    if (done != null && !done.isCompleted) {
+      done.complete();
+    }
+  }
+
+  Future<void> _stopWorkforceTeam(String teamId) async {
+    final normalizedTeamId = teamId.trim();
+    if (normalizedTeamId.isEmpty) {
+      return;
+    }
+    _setHomeState(() {
+      _status = 'stopping team';
+      for (final chat in _chats) {
+        _markWorkforceTeamStopping(chat, normalizedTeamId);
+      }
+    });
+    try {
+      await _api.stopWorkforceTeam(normalizedTeamId);
+    } catch (_) {
+      // Keep the UI responsive even if an older runtime does not expose team
+      // deletion yet; the turn-level stop path may still be available.
+    }
+    final keys = _workforceSubscriptions.keys
+        .where((key) => key.contains('|team:$normalizedTeamId'))
+        .toList(growable: false);
+    for (final key in keys) {
+      unawaited(_workforceSubscriptions.remove(key)?.cancel());
+      _workforceReconnectTimers.remove(key)?.cancel();
+    }
+    _setHomeState(() {
+      for (final chat in _chats) {
+        _markWorkforceTeamStopped(chat, normalizedTeamId);
+      }
+      if (_activeChat.status == 'stopping team') {
+        _activeChat.status = 'team stopped';
+      }
+    });
+    _notifyConversationSummariesChanged();
+    _syncWorkforceSubscriptions();
+  }
+
+  void _markWorkforceTeamStopping(
+    ChatConversation chat,
+    String teamId,
+  ) {
+    _updateTrackedWorkforceForChat(
+      chat,
+      (workforce) => _workforceWithTeamStatus(
+        workforce,
+        teamId,
+        status: 'stopping',
+        activity: 'Stopping team…',
+      ),
+    );
+    _upsertSummaryForChat(chat);
+  }
+
+  void _markWorkforceTeamStopped(
+    ChatConversation chat,
+    String teamId,
+  ) {
+    _updateTrackedWorkforceForChat(
+      chat,
+      (workforce) => _workforceWithTeamStatus(
+        workforce,
+        teamId,
+        status: 'cancelled',
+        activity: 'Team stopped',
+      ),
+    );
+    final workforce = trackedWorkforceForChat(chat);
+    if (workforce != null && !workforce.hasActiveAgents && chat.busy) {
+      chat.busy = false;
+      chat.activeAssistant?.markTurnDone(DateTime.now());
+      chat.status = 'team stopped';
+    }
+    _upsertSummaryForChat(chat);
+  }
+
+  void _updateTrackedWorkforceForChat(
+    ChatConversation chat,
+    RuntimeWorkforce Function(RuntimeWorkforce workforce) update,
+  ) {
+    final assistant = trackedWorkforceMessageForChat(chat);
+    final workforce = assistant?.workforce;
+    if (assistant == null || workforce == null || workforce.isEmpty) {
+      return;
+    }
+    assistant.workforce = update(workforce);
+  }
+
+  RuntimeWorkforce _workforceWithTeamStatus(
+    RuntimeWorkforce workforce,
+    String teamId, {
+    required String status,
+    required String activity,
+  }) {
+    final normalizedTeamId = teamId.trim();
+    RuntimeWorkforceAgent updateAgent(RuntimeWorkforceAgent agent) {
+      final belongsToTeam = agent.teamId.trim() == normalizedTeamId;
+      if (!belongsToTeam || agent.isTerminal) {
+        return agent;
+      }
+      return RuntimeWorkforceAgent(
+        agentId: agent.agentId,
+        teamId: agent.teamId,
+        name: agent.name,
+        status: status,
+        activity: activity,
+        responsibility: agent.responsibility,
+        model: agent.model,
+        provider: agent.provider,
+        workspaceMode: agent.workspaceMode,
+        error: agent.error,
+        blocker: agent.blocker,
+        derivedState: agent.derivedState,
+        resultSummary: agent.resultSummary,
+        resultDetail: agent.resultDetail,
+        conversation: agent.conversation,
+        fullConversation: agent.fullConversation,
+        laneEvents: agent.laneEvents,
+        usage: agent.usage,
+        outputFile: agent.outputFile,
+        manifestFile: agent.manifestFile,
+      );
+    }
+
+    return RuntimeWorkforce(
+      source: workforce.source,
+      teams: workforce.teams.map((team) {
+        if (team.teamId.trim() != normalizedTeamId) {
+          return team;
+        }
+        final agents = team.agents.map(updateAgent).toList(growable: false);
+        return team.copyWith(
+          status: status,
+          agents: agents,
+          summary: RuntimeWorkforceSummary.fromAgents(agents),
+        );
+      }).toList(growable: false),
+      agents: workforce.agents.map(updateAgent).toList(growable: false),
+    );
+  }
+
+  Future<void> _sendCurrentInput() async {
+    final chat = _activeChat;
+    final typedInput = _inputController.text.trim();
+    final attachments = List<ChatAttachment>.from(_pendingAttachments);
+    if (typedInput.isEmpty && attachments.isEmpty) {
+      return;
+    }
+    final mentionedSkills = _skillsMentionedInInput(typedInput);
+    final promptInput = _inputWithoutRecognizedSkillMentions(
+      typedInput,
+      mentionedSkills,
+    );
+    if (promptInput.isEmpty && attachments.isEmpty) {
+      _inputController.clear();
+      _setHomeState(() {
+        _pendingAttachments = const [];
+        _attachmentDropActive = false;
+      });
+      _focusNode.requestFocus();
+      return;
+    }
+    if (shouldRequestPronunciationMcpRecording(promptInput, attachments)) {
+      _inputController.clear();
+      _setHomeState(() {
+        _pendingAttachments = const [];
+        _attachmentDropActive = false;
+      });
+      _requestPronunciationMcpRecording(promptInput);
+      return;
+    }
+    for (final skill in mentionedSkills) {
+      if (!chat.activeSkills.any((existing) => existing.id == skill.id)) {
+        chat.activeSkills.add(
+          skill.toActiveRef(primary: chat.activeSkills.isEmpty),
+        );
+      }
+    }
+    final AutoByTasteMode = _uiMode == TasteCodeUIMode.AutoByTaste;
+    final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
+    final featureManagerMode = _uiMode == TasteCodeUIMode.featureManager;
+    final mcpConnectMode = _uiMode == TasteCodeUIMode.mcpConnect;
+    final explicitAutoByTastePrompt = isAutoByTastelashPrompt(typedInput);
+    final projectAutoByTasteActive = _projectAutoByTaste.active;
+    final injectBrainstorming = shouldInjectAutoByTasteBrainstormingPrompt(
+      AutoByTasteMode: AutoByTasteMode,
+      chatAutoByTasteBootstrapped: chat.AutoByTasteBootstrapped,
+      projectAutoByTasteActive: projectAutoByTasteActive,
+      input: promptInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final injectPluginMcpBuilder = shouldInjectPluginMcpBuilderPrompt(
+      pluginMcpMode: pluginMcpMode,
+      input: promptInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final injectFeatureManager = shouldInjectFeatureManagerPrompt(
+      featureManagerMode: featureManagerMode,
+      input: promptInput,
+      hasAttachments: attachments.isNotEmpty,
+    );
+    final modeInput = AutoByTasteMode
+        ? AutoByTasteModePromptForInput(
+            promptInput,
+            injectBrainstorming: injectBrainstorming,
+          )
+        : pluginMcpMode
+            ? pluginMcpModePromptForInput(
+                promptInput,
+                injectBuilder: injectPluginMcpBuilder,
+              )
+            : featureManagerMode
+                ? featureManagerModePromptForInput(
+                    promptInput,
+                    injectFeatureManager: injectFeatureManager,
+                  )
+                : mcpConnectMode
+                    ? mcpConnectModePromptForInput(promptInput)
+                    : promptInput;
+    final rawInput = composePromptWithAttachments(modeInput, attachments);
+    if (injectBrainstorming ||
+        injectPluginMcpBuilder ||
+        injectFeatureManager ||
+        explicitAutoByTastePrompt ||
+        ((AutoByTasteMode || pluginMcpMode || featureManagerMode) &&
+            projectAutoByTasteActive)) {
+      chat.AutoByTasteBootstrapped = true;
+    }
+    await _queueInputForActiveChat(
+      input: rawInput,
+      displayText: AutoByTasteMode
+          ? AutoByTasteModeDisplayText(
+              promptInput,
+              injectedBrainstorming: injectBrainstorming,
+            )
+          : pluginMcpMode
+              ? pluginMcpModeDisplayText(
+                  promptInput,
+                  injectedBuilder: injectPluginMcpBuilder,
+                )
+              : featureManagerMode
+                  ? featureManagerModeDisplayText(
+                      promptInput,
+                      injectedFeatureManager: injectFeatureManager,
+                    )
+                  : mcpConnectMode
+                      ? mcpConnectModeDisplayText(promptInput)
+                      : promptInput,
+      attachments: attachments,
+    );
+  }
+
+  List<SkillCatalogEntry> _skillsMentionedInInput(String input) {
+    final mentions = RegExp(r'(^|\s)@([A-Za-z0-9_.-]+)')
+        .allMatches(input)
+        .map((match) => _normalizeSkillMentionInput('@${match.group(2) ?? ''}'))
+        .where((mention) => mention.isNotEmpty)
+        .toSet();
+    if (mentions.isEmpty || _skills.isEmpty) {
+      return const [];
+    }
+    return _skills.where((skill) {
+      final aliases = <String>{
+        _normalizeSkillMention(skill.mentionName),
+        _normalizeSkillMention(skill.slug),
+        _normalizeSkillMention(skill.name),
+        _normalizeSkillMention(skill.id),
+      }..remove('');
+      return aliases.any(mentions.contains);
+    }).toList(growable: false);
+  }
+
+  Future<void> _queueInputForActiveChat({
+    required String input,
+    required String displayText,
+    required List<ChatAttachment> attachments,
+  }) async {
+    final chat = _activeChat;
+    final queued = QueuedChatInput(
+      id: _nextQueuedInputId++,
+      input: input,
+      displayText: displayText,
+      attachments: attachments,
+      turnEconomyMode: _turnEconomyMode,
+      turnMode: _uiMode.name,
+      modelRoute: chat.modelRoute,
+    );
+    _inputController.clear();
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _pendingAttachments = const [];
+      _attachmentDropActive = false;
+      if (chat.busy) {
+        chat.queuedInputs = [...chat.queuedInputs, queued];
+        chat.status = '${chat.queuedInputs.length} queued';
+      }
+    });
+    if (chat.busy) {
+      _focusNode.requestFocus();
+      return;
+    }
+    await _runQueuedInputForChat(chat, queued);
+  }
+
+  Future<void> _runQueuedInputForChat(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async {
+    if (chat.busy) {
+      _mutateChatAndSummary(chat, () {
+        chat.queuedInputs = [queued, ...chat.queuedInputs];
+        chat.status = '${chat.queuedInputs.length} queued';
+      });
+      return;
+    }
+    final user = ChatMessage.user(
+      visibleQueuedInputText(queued),
+      attachments: queued.attachments,
+    );
+    final assistant = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: _currentConversationDisplayMode(),
+    );
+    _mutateChatAndSummary(chat, () {
+      chat.busy = true;
+      chat.status = 'running';
+      chat.stopRequested = false;
+      chat.activeTurnSubscription = null;
+      chat.activeTurnDone = null;
+      chat.activeInput = queued.input;
+      chat.inactiveStreamTextCompacted = false;
+      chat.contextOverLimitNoticeShown = false;
+      chat.compactionNoticeKeys.clear();
+      chat.messages.add(user);
+      chat.messages.add(assistant);
+      chat.activeAssistant = assistant;
+      chat.toolFeed.clear();
+    });
+    _syncTurnElapsedTimer();
+    _startWorkforceSubscription(chat);
+    if (_chatIsActive(chat)) {
+      _conversationAutoScrollAttached = true;
+      _scrollToBottom(immediate: false);
+    }
+
+    final done = Completer<void>();
+    StreamSubscription<RuntimeEvent>? subscription;
+    var receivedTerminalEvent = false;
+    try {
+      subscription = _streamTurnWithConnectionRetry(chat, queued).listen(
+        (event) {
+          if (!mounted) {
+            return;
+          }
+          if (event.type == 'done' || event.type == 'error') {
+            receivedTerminalEvent = true;
+          }
+          _applyEventToChat(chat, event);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!done.isCompleted) {
+            done.completeError(error, stackTrace);
+          }
+        },
+        onDone: () {
+          if (!done.isCompleted) {
+            done.complete();
+          }
+        },
+        cancelOnError: true,
+      );
+      _mutateChatAndSummary(chat, () {
+        chat.activeTurnSubscription = subscription;
+        chat.activeTurnDone = done;
+      });
+      if (chat.stopRequested) {
+        await subscription.cancel();
+        if (!done.isCompleted) {
+          done.complete();
+        }
+      }
+      await done.future;
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (chat.stopRequested) {
+        return;
+      }
+      _reportTasteCodeUIError(
+        kind: 'turn_stream',
+        message: error.toString(),
+        chatId: chat.id,
+        context: 'streamTurn',
+      );
+      _flushPendingAssistantText(chat: chat, force: true);
+      _mutateChatAndSummary(chat, () {
+        final assistant = _ensureAssistantForChat(chat);
+        assistant.appendText('\nError: $error');
+        _markTurnDoneForChat(chat);
+        chat.status = 'error';
+      });
+      _scrollToBottomIfActive(chat);
+    } finally {
+      if (mounted) {
+        QueuedChatInput? nextQueued;
+        _flushPendingAssistantText(chat: chat, force: true);
+        _mutateChatAndSummary(chat, () {
+          final stopped = chat.stopRequested;
+          chat.activeTurnSubscription = null;
+          chat.activeTurnDone = null;
+          chat.activeInput = '';
+          chat.stopRequested = false;
+          chat.busy = false;
+          if (stopped) {
+            final assistant = chat.activeAssistant;
+            if (assistant != null) {
+              if (assistant.text.trim().isEmpty) {
+                assistant.setText('Stopped.');
+              } else {
+                assistant.appendText('\nStopped.\n');
+              }
+              assistant.setFinishReason('stopped by user');
+              _markTurnDoneForChat(chat);
+            }
+            chat.status = 'stopped';
+          } else if (!receivedTerminalEvent && chat.status != 'error') {
+            final assistant = _ensureAssistantForChat(chat);
+            const message =
+                'Turn stream ended before the runtime sent completion. The task may be incomplete.';
+            if (assistant.text.trim().isEmpty) {
+              assistant.setText(message);
+            } else {
+              assistant.appendText('\n$message\n');
+            }
+            _markTurnDoneForChat(chat);
+            chat.status = 'error';
+          } else if (chat.status != 'error') {
+            _markTurnDoneForChat(chat);
+          }
+          if (chat.queuedInputs.isNotEmpty) {
+            nextQueued = chat.queuedInputs.first;
+            chat.queuedInputs = chat.queuedInputs.skip(1).toList();
+            chat.status = chat.queuedInputs.isEmpty
+                ? 'running queued'
+                : '${chat.queuedInputs.length} queued';
+          } else if (chat.status != 'error') {
+            chat.status = 'ready';
+          }
+        });
+        _syncTurnElapsedTimer();
+        if (_chatIsActive(chat)) {
+          unawaited(_refreshTodos());
+        }
+        if (nextQueued != null) {
+          unawaited(_runQueuedInputForChat(chat, nextQueued!));
+        } else if (_chatIsActive(chat)) {
+          _focusNode.requestFocus();
+        }
+      }
+    }
+  }
+
+  Stream<RuntimeEvent> _streamTurnWithConnectionRetry(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async* {
+    const maxAttempts = 10;
+    var attempt = 0;
+    var lastSeq = 0;
+    var resume = false;
+    while (true) {
+      var receivedEvent = false;
+      var receivedTerminalEvent = false;
+      try {
+        final promptForRuntime =
+            await _promptForRuntimeTurn(chat, queued.input);
+        await for (final event in _turnApi.streamTurn(
+          promptForRuntime,
+          chatId: chat.id,
+          workspaceRoot: chat.workspacePath,
+          modelRoute: queued.modelRoute.isNotEmpty
+              ? queued.modelRoute
+              : chat.modelRoute,
+          attachments: queued.attachments,
+          turnEconomyMode: queued.turnEconomyMode,
+          turnMode: queued.turnMode,
+          resume: resume,
+          afterSeq: lastSeq,
+        )) {
+          receivedEvent = true;
+          final seq = event.seq;
+          if (seq > 0) {
+            if (seq <= lastSeq) {
+              continue;
+            }
+            lastSeq = seq;
+          }
+          if (event.type == 'done' || event.type == 'error') {
+            receivedTerminalEvent = true;
+          }
+          if (!_serverOnline) {
+            _markServerOnline();
+          }
+          yield event;
+        }
+        if (receivedTerminalEvent || chat.stopRequested) {
+          return;
+        }
+        if (attempt >= maxAttempts - 1) {
+          throw StateError(
+            'Turn stream ended before the runtime sent completion.',
+          );
+        }
+        attempt += 1;
+        resume = receivedEvent || lastSeq > 0;
+        _markServerOffline(StateError('turn stream closed'));
+        if (mounted) {
+          _mutateChatAndSummary(chat, () {
+            chat.status = 'reconnecting live $attempt/$maxAttempts';
+            if (_chatIsActive(chat)) {
+              _status = 'reconnecting';
+            }
+          });
+        }
+        await _waitForServerReconnect(attempt);
+      } catch (error) {
+        if (chat.stopRequested ||
+            !isTasteCodeConnectionError(error) ||
+            attempt >= maxAttempts - 1) {
+          rethrow;
+        }
+        attempt += 1;
+        resume = receivedEvent || lastSeq > 0 || resume;
+        _markServerOffline(error);
+        if (mounted) {
+          _mutateChatAndSummary(chat, () {
+            chat.status = resume
+                ? 'reconnecting live $attempt/$maxAttempts'
+                : 'reconnecting $attempt/$maxAttempts';
+            if (_chatIsActive(chat)) {
+              _status = 'reconnecting';
+            }
+          });
+        }
+        await _waitForServerReconnect(attempt);
+      }
+    }
+  }
+
+  Future<String> _promptForRuntimeTurn(
+    ChatConversation chat,
+    String prompt,
+  ) async {
+    final activeSkills = List<ActiveSkillRef>.from(chat.activeSkills);
+    if (activeSkills.isEmpty) {
+      return prompt;
+    }
+    final details = <String, String>{};
+    for (final skill in activeSkills) {
+      try {
+        details[skill.id] = (await _api.fetchSkill(
+          skill.id,
+          cwd: chat.workspacePath,
+        ))
+            .markdown;
+      } catch (_) {
+        details[skill.id] = '';
+      }
+    }
+    return composeSkillPrompt(
+      userPrompt: prompt,
+      skills: activeSkills,
+      details: details,
+    );
+  }
+
+  Future<void> _waitForServerReconnect(int attempt) async {
+    final baseDelay =
+        Duration(milliseconds: math.min(1000 * attempt * attempt, 5000));
+    await Future<void>.delayed(baseDelay);
+    for (var probe = 0; probe < 6; probe += 1) {
+      if (!mounted) {
+        return;
+      }
+      try {
+        final session = await _api.fetchSession();
+        if (!mounted) {
+          return;
+        }
+        _markServerOnline(session);
+        return;
+      } catch (error) {
+        _tryAdminLoginOnAuthError(error);
+        _markServerOffline(error);
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+  }
+}

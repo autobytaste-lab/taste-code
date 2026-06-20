@@ -1,6 +1,6 @@
 # Runtime-Backed Sidebar Workspaces Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Persist user-added sidebar workspaces through the Go runtime and make the explicit New chat action always create a fresh chat in the selected workspace.
 
@@ -1096,12 +1096,12 @@ Replace `_openAddProjectDialog()` with this implementation:
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectSuperpower = const ProjectSuperpowerState.inactive();
-      _superpowerTabOpen = false;
-      if (_reviewMode == ReviewPanelMode.superpower) {
+      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _AutoByTasteTabOpen = false;
+      if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _superpowerConnected = false;
+      _AutoByTasteConnected = false;
       _status = 'project opened';
       _ensureLocalChat(activate: true);
     });

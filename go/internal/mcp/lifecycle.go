@@ -36,6 +36,7 @@ func AllPhases() []McpLifecyclePhase {
 	}
 }
 
+// McpLifecyclePhase.String returns the string representation used for display and logging.
 func (p McpLifecyclePhase) String() string {
 	switch p {
 	case PhaseConfigLoad:
@@ -107,12 +108,12 @@ func (p *McpLifecyclePhase) UnmarshalJSON(data []byte) error {
 
 // McpErrorSurface records an error that occurred during a specific lifecycle phase.
 type McpErrorSurface struct {
-	Phase      McpLifecyclePhase     `json:"phase"`
-	ServerName *string               `json:"server_name,omitempty"`
-	Message    string                `json:"message"`
-	Context    map[string]string     `json:"context,omitempty"`
-	Recoverable bool                 `json:"recoverable"`
-	Timestamp  int64                 `json:"timestamp"`
+	Phase       McpLifecyclePhase `json:"phase"`
+	ServerName  *string           `json:"server_name,omitempty"`
+	Message     string            `json:"message"`
+	Context     map[string]string `json:"context,omitempty"`
+	Recoverable bool              `json:"recoverable"`
+	Timestamp   int64             `json:"timestamp"`
 }
 
 // NewErrorSurface creates a new error surface record.
@@ -127,6 +128,7 @@ func NewErrorSurface(phase McpLifecyclePhase, serverName *string, message string
 	}
 }
 
+// McpErrorSurface.String returns the string representation used for display and logging.
 func (e McpErrorSurface) String() string {
 	msg := fmt.Sprintf("MCP lifecycle error during %s: %s", e.Phase.String(), e.Message)
 	if e.ServerName != nil {
@@ -148,13 +150,13 @@ type McpPhaseResult struct {
 		Duration float64           `json:"duration_ms"`
 	} `json:"success,omitempty"`
 	Failure *struct {
-		Phase    McpLifecyclePhase `json:"phase"`
-		Error    McpErrorSurface   `json:"error"`
+		Phase McpLifecyclePhase `json:"phase"`
+		Error McpErrorSurface   `json:"error"`
 	} `json:"failure,omitempty"`
 	Timeout *struct {
-		Phase    McpLifecyclePhase `json:"phase"`
-		Waited   float64           `json:"waited_ms"`
-		Error    McpErrorSurface   `json:"error"`
+		Phase  McpLifecyclePhase `json:"phase"`
+		Waited float64           `json:"waited_ms"`
+		Error  McpErrorSurface   `json:"error"`
 	} `json:"timeout,omitempty"`
 }
 
@@ -174,17 +176,17 @@ func (r *McpPhaseResult) Phase() McpLifecyclePhase {
 
 // McpFailedServer records a server that failed during lifecycle.
 type McpFailedServer struct {
-	ServerName string             `json:"server_name"`
-	Phase      McpLifecyclePhase  `json:"phase"`
-	Error      McpErrorSurface    `json:"error"`
+	ServerName string            `json:"server_name"`
+	Phase      McpLifecyclePhase `json:"phase"`
+	Error      McpErrorSurface   `json:"error"`
 }
 
 // McpDegradedReport summarizes the health of multiple MCP servers.
 type McpDegradedReport struct {
-	WorkingServers []string        `json:"working_servers"`
+	WorkingServers []string          `json:"working_servers"`
 	FailedServers  []McpFailedServer `json:"failed_servers"`
-	AvailableTools []string        `json:"available_tools"`
-	MissingTools   []string        `json:"missing_tools"`
+	AvailableTools []string          `json:"available_tools"`
+	MissingTools   []string          `json:"missing_tools"`
 }
 
 // NewDegradedReport creates a report deduplicating and sorting server/tool lists,
@@ -220,11 +222,11 @@ func NewDegradedReport(
 // It validates phase transitions, tracks errors per phase, and supports
 // recoverable/non-recoverable failure semantics.
 type McpLifecycleValidator struct {
-	mu               sync.Mutex
-	currentPhase     *McpLifecyclePhase
-	phaseErrors      map[McpLifecyclePhase][]McpErrorSurface
-	phaseTimestamps  map[McpLifecyclePhase]int64
-	phaseResults     []*McpPhaseResult
+	mu              sync.Mutex
+	currentPhase    *McpLifecyclePhase
+	phaseErrors     map[McpLifecyclePhase][]McpErrorSurface
+	phaseTimestamps map[McpLifecyclePhase]int64
+	phaseResults    []*McpPhaseResult
 }
 
 // NewLifecycleValidator creates a new hardened lifecycle validator.
@@ -316,9 +318,9 @@ func (v *McpLifecycleValidator) RunPhase(phase McpLifecyclePhase) *McpPhaseResul
 	if v.currentPhase != nil {
 		if !ValidatePhaseTransition(*v.currentPhase, phase) {
 			return v.recordFailureLocked(McpErrorSurface{
-				Phase:     phase,
-				Message:   fmt.Sprintf("invalid MCP lifecycle transition from %s to %s", v.currentPhase.String(), phase.String()),
-				Context:   map[string]string{"from": v.currentPhase.String(), "to": phase.String()},
+				Phase:       phase,
+				Message:     fmt.Sprintf("invalid MCP lifecycle transition from %s to %s", v.currentPhase.String(), phase.String()),
+				Context:     map[string]string{"from": v.currentPhase.String(), "to": phase.String()},
 				Recoverable: false,
 			})
 		}
@@ -327,9 +329,9 @@ func (v *McpLifecycleValidator) RunPhase(phase McpLifecyclePhase) *McpPhaseResul
 		if *v.currentPhase == PhaseErrorSurfacing && phase == PhaseReady {
 			if !v.canResumeAfterErrorLocked() {
 				return v.recordFailureLocked(McpErrorSurface{
-					Phase:     phase,
-					Message:   "cannot return to ready after a non-recoverable MCP lifecycle failure",
-					Context:   map[string]string{"from": v.currentPhase.String(), "to": phase.String()},
+					Phase:       phase,
+					Message:     "cannot return to ready after a non-recoverable MCP lifecycle failure",
+					Context:     map[string]string{"from": v.currentPhase.String(), "to": phase.String()},
 					Recoverable: false,
 				})
 			}
@@ -338,9 +340,9 @@ func (v *McpLifecycleValidator) RunPhase(phase McpLifecyclePhase) *McpPhaseResul
 		// Must start with ConfigLoad
 		if phase != PhaseConfigLoad {
 			return v.recordFailureLocked(McpErrorSurface{
-				Phase:     phase,
-				Message:   fmt.Sprintf("invalid initial MCP lifecycle phase %s", phase.String()),
-				Context:   map[string]string{"phase": phase.String()},
+				Phase:       phase,
+				Message:     fmt.Sprintf("invalid initial MCP lifecycle phase %s", phase.String()),
+				Context:     map[string]string{"phase": phase.String()},
 				Recoverable: false,
 			})
 		}
@@ -372,8 +374,8 @@ func (v *McpLifecycleValidator) RecordFailure(error McpErrorSurface) *McpPhaseRe
 
 	result := &McpPhaseResult{
 		Failure: &struct {
-			Phase    McpLifecyclePhase `json:"phase"`
-			Error    McpErrorSurface   `json:"error"`
+			Phase McpLifecyclePhase `json:"phase"`
+			Error McpErrorSurface   `json:"error"`
 		}{
 			Phase: error.Phase,
 			Error: error,
@@ -407,9 +409,9 @@ func (v *McpLifecycleValidator) RecordTimeout(phase McpLifecyclePhase, waited ti
 
 	result := &McpPhaseResult{
 		Timeout: &struct {
-			Phase    McpLifecyclePhase `json:"phase"`
-			Waited   float64           `json:"waited_ms"`
-			Error    McpErrorSurface   `json:"error"`
+			Phase  McpLifecyclePhase `json:"phase"`
+			Waited float64           `json:"waited_ms"`
+			Error  McpErrorSurface   `json:"error"`
 		}{
 			Phase:  phase,
 			Waited: float64(waited.Milliseconds()),
@@ -428,6 +430,8 @@ func (v *McpLifecycleValidator) CanResumeAfterError() bool {
 	return v.canResumeAfterErrorLocked()
 }
 
+// McpLifecycleValidator.canResumeAfterErrorLocked implements the can resume after error locked
+// operation for the McpLifecycleValidator receiver.
 func (v *McpLifecycleValidator) canResumeAfterErrorLocked() bool {
 	if len(v.phaseResults) == 0 {
 		return false
@@ -442,14 +446,16 @@ func (v *McpLifecycleValidator) canResumeAfterErrorLocked() bool {
 	return false
 }
 
+// McpLifecycleValidator.recordFailureLocked implements the record failure locked operation for
+// the McpLifecycleValidator receiver.
 func (v *McpLifecycleValidator) recordFailureLocked(error McpErrorSurface) *McpPhaseResult {
 	v.phaseErrors[error.Phase] = append(v.phaseErrors[error.Phase], error)
 	v.currentPhase = Ptr(PhaseErrorSurfacing)
 
 	result := &McpPhaseResult{
 		Failure: &struct {
-			Phase    McpLifecyclePhase `json:"phase"`
-			Error    McpErrorSurface   `json:"error"`
+			Phase McpLifecyclePhase `json:"phase"`
+			Error McpErrorSurface   `json:"error"`
 		}{
 			Phase: error.Phase,
 			Error: error,
@@ -596,6 +602,7 @@ func Ptr[T any](v T) *T {
 	return &v
 }
 
+// dedupeSorted implements the dedupe sorted operation.
 func dedupeSorted(values []string) []string {
 	if len(values) == 0 {
 		return nil

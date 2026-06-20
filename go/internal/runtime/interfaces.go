@@ -10,6 +10,14 @@ type ToolExecutor interface {
 	Execute(ctx context.Context, toolName string, input string) (string, error)
 }
 
+// RuntimeToolDefinitionProvider can be implemented by ToolExecutor implementations
+// that expose dynamic tools discovered at runtime, such as configured MCP
+// server tools. ConversationRuntime includes these definitions in provider tool
+// manifests for each send.
+type RuntimeToolDefinitionProvider interface {
+	RuntimeToolDefinitions(ctx context.Context) ([]RuntimeToolDefinition, error)
+}
+
 // PermissionPolicy determines whether a tool call is allowed.
 type PermissionPolicy interface {
 	Check(toolName string) (allowed bool, reason string)

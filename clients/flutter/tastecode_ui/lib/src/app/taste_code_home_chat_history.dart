@@ -1,0 +1,867 @@
+// Extracted from taste_code_home.dart to keep home state maintainable.
+part of '../tastecode_ui.dart';
+
+extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
+  void _startNewLocalChat() {
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _selectedSkill = null;
+      _createFreshLocalChat(activate: true);
+      _workspaceTodos = const [];
+    });
+    unawaited(_refreshTodos());
+    _focusNode.requestFocus();
+  }
+
+  void _startNewStandaloneChat() {
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _createFreshStandaloneChat(activate: true);
+      _workspaceTodos = const [];
+    });
+    _focusNode.requestFocus();
+  }
+
+  bool _isSidebarChatPinned(ProjectChatHistoryItem item) {
+    return _pinnedSidebarChatIds.contains(
+      canonicalChatHistoryId(item.chatId),
+    );
+  }
+
+  void _toggleSidebarChatPinned(ProjectChatHistoryItem item) {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.trim().isEmpty) {
+      return;
+    }
+    late final bool pinned;
+    _setHomeState(() {
+      final next = Set<String>.from(_pinnedSidebarChatIds);
+      pinned = !next.remove(chatId);
+      if (pinned) {
+        next.add(chatId);
+      }
+      _pinnedSidebarChatIds = next;
+    });
+    unawaited(_persistSidebarPinnedChats(_pinnedSidebarChatIds));
+    if (mounted) {
+      showTasteCodeToast(
+        context,
+        pinned ? 'Pinned chat' : 'Unpinned chat',
+      );
+    }
+  }
+
+  void _insertPrompt(String prompt) {
+    if (_pluginsPageVisible || _providerManagerPageVisible) {
+      _setHomeState(() {
+        _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
+      });
+    }
+    _inputController.text = prompt;
+    _inputController.selection = TextSelection.collapsed(
+      offset: _inputController.text.length,
+    );
+    _focusNode.requestFocus();
+  }
+
+  Future<void> _submitPrompt(String prompt, {String? displayText}) async {
+    final trimmed = prompt.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    if (_pluginsPageVisible || _providerManagerPageVisible) {
+      _setHomeState(() {
+        _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
+      });
+    }
+    final display = displayText?.trim();
+    if (display != null) {
+      if (isAutoByTastelashPrompt(trimmed)) {
+        _activeChat.AutoByTasteBootstrapped = true;
+      }
+      await _queueInputForActiveChat(
+        input: trimmed,
+        displayText: display.isEmpty ? 'Start AutoByTaste workflow' : display,
+        attachments: const [],
+      );
+      return;
+    }
+    _inputController.text = trimmed;
+    _inputController.selection = TextSelection.collapsed(
+      offset: _inputController.text.length,
+    );
+    await _sendCurrentInput();
+  }
+
+  Future<void> _submitBrowserElementPrompt(
+    String prompt,
+    BrowserElementContext context,
+    BrowserSourceTraceContext sourceTrace,
+  ) async {
+    final trimmed = prompt.trim();
+    if (trimmed.isEmpty || !context.hasMinimumSendContext) {
+      return;
+    }
+    final message = formatBrowserElementChatPrompt(
+      userRequest: trimmed,
+      context: context,
+      sourceTrace: sourceTrace,
+    );
+    final displayText = formatBrowserElementChatDisplayText(
+      userRequest: trimmed,
+      context: context,
+    );
+    await _submitPrompt(message, displayText: displayText);
+  }
+
+  ChatConversation? _chatById(String id) {
+    final target = canonicalChatHistoryId(id);
+    if (target.isEmpty) {
+      return null;
+    }
+    for (final chat in _chats) {
+      if (canonicalChatHistoryId(chat.id) == target &&
+          _chatBelongsToActiveWorkspace(chat)) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
+  ChatConversation? _chatByIdAnyScope(String id) {
+    final target = canonicalChatHistoryId(id);
+    if (target.isEmpty) {
+      return null;
+    }
+    for (final chat in _chats) {
+      if (canonicalChatHistoryId(chat.id) == target) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
+  ChatConversation? _cachedHistoryChat(String chatId) {
+    final id = canonicalChatHistoryId(chatId);
+    if (id.isEmpty) {
+      return null;
+    }
+    final existing = _chatById(id);
+    if (existing != null && existing.messages.isNotEmpty) {
+      return existing;
+    }
+    final detail = _conversationStore.detailFor(id);
+    final chat = detail?.chat;
+    if (chat == null ||
+        !sameWorkspacePath(chat.workspacePath, _workspacePath)) {
+      return null;
+    }
+    return chat;
+  }
+
+  void _openProjectHistory(ProjectChatHistoryItem item) {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.isNotEmpty) {
+      final cached = _cachedHistoryChat(chatId);
+      if (cached != null) {
+        _setHomeState(() {
+          _pluginsPageVisible = false;
+          _providerManagerPageVisible = false;
+          final existingIndex = _chats.indexWhere(
+            (chat) => canonicalChatHistoryId(chat.id) == chatId,
+          );
+          if (existingIndex >= 0) {
+            _chats[existingIndex] = cached;
+          } else {
+            _chats.add(cached);
+          }
+          _activeChatId = chatId;
+          _conversationStore.activateHydrated(cached);
+          _workspaceTodos = const [];
+          _chatHydrationErrors.remove(chatId);
+        });
+        unawaited(_refreshTodos());
+        _scrollToBottom(immediate: true);
+        _focusNode.requestFocus();
+        return;
+      }
+      unawaited(_hydrateProjectChat(item));
+      _focusNode.requestFocus();
+      return;
+    }
+    _insertPrompt(
+      'Continue from project chat "${item.title}" and use the current project context.',
+    );
+  }
+
+  void _openStandaloneChat(ProjectChatHistoryItem item) {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.isEmpty) {
+      return;
+    }
+    ChatConversation? chat;
+    for (final candidate in _chats) {
+      if (canonicalChatHistoryId(candidate.id) == chatId &&
+          normalizeWorkspacePath(candidate.workspacePath).isEmpty) {
+        chat = candidate;
+        break;
+      }
+    }
+    final cached = _conversationStore.detailFor(chatId)?.chat;
+    if (chat == null &&
+        cached != null &&
+        normalizeWorkspacePath(cached.workspacePath).isEmpty) {
+      chat = cached;
+    }
+    final selectedChat = chat;
+    if (selectedChat == null) {
+      return;
+    }
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      final existingIndex = _chats.indexWhere(
+        (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
+      );
+      if (existingIndex >= 0) {
+        _chats[existingIndex] = selectedChat;
+      } else {
+        _chats.add(selectedChat);
+      }
+      _activeChatId = chatId;
+      _conversationStore.activateHydrated(selectedChat);
+      _workspaceTodos = const [];
+      _status = selectedChat.busy ? selectedChat.status : 'ready';
+    });
+    _scrollToBottom(immediate: true);
+    _focusNode.requestFocus();
+  }
+
+  ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    final existing = _chatById(chatId);
+    if (existing != null) {
+      return existing;
+    }
+    final title =
+        item.title.trim().isEmpty ? 'Chat history' : item.title.trim();
+    final chat = ChatConversation(
+      id: chatId,
+      title: title,
+      workspacePath: _workspacePath,
+      status: 'loading chat',
+      createdAt: item.createdAt,
+      context: freshChatRuntimeContext(_session),
+    );
+    _chats.add(chat);
+    _conversationStore.upsertSummary(
+      ConversationSummary.fromChat(chat, active: chatId == _activeChatId)
+          .copyWith(
+        preview: item.preview,
+        messageCount: item.messageCount,
+        userCount: item.userCount,
+        assistantCount: item.assistantCount,
+        running: item.running,
+        status: item.status,
+        hydrated: false,
+      ),
+    );
+    return chat;
+  }
+
+  Future<void> _hydrateProjectChat(
+    ProjectChatHistoryItem item, {
+    bool showLoading = true,
+  }) async {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.isEmpty || _hydratingChatIds.contains(chatId)) {
+      return;
+    }
+    final hydrationStartedAt = DateTime.now();
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      _ensureHistoryPlaceholder(item);
+      _hydratingChatIds.add(chatId);
+      _hydrationBufferedEvents.remove(chatId);
+      _chatHydrationErrors.remove(chatId);
+      _activeChatId = chatId;
+      _conversationStore.activeChatId = chatId;
+      if (showLoading) {
+        _status = 'loading chat';
+      }
+      _workspaceTodos = const [];
+    });
+    try {
+      final conversation = await _chatApi.fetchProjectChatConversation(
+        chatId,
+        cwd: _workspacePath,
+      );
+      if (!mounted) {
+        return;
+      }
+      final detail = ConversationDetail.fromProjectConversation(
+        conversation,
+        workspacePath: _workspacePath,
+        context: freshChatRuntimeContext(_session),
+      );
+      final retainedTextChars = detail.chat.messages.fold<int>(
+        0,
+        (total, message) => total + message.text.length,
+      );
+      _chatPerformanceProbe.recordHistoryHydration(
+        chatId: chatId,
+        messageCount: detail.chat.messages.length,
+        retainedTextChars: retainedTextChars,
+        duration: DateTime.now().difference(hydrationStartedAt),
+      );
+      _setHomeState(() {
+        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
+        final existingIndex = _chats.indexWhere(
+          (chat) => canonicalChatHistoryId(chat.id) == chatId,
+        );
+        if (existingIndex >= 0) {
+          _chats[existingIndex] = detail.chat;
+        } else {
+          _chats.add(detail.chat);
+        }
+        if (wasActive) {
+          _conversationStore.hydrate(detail);
+          _activeChatId = chatId;
+          _workspaceTodos = const [];
+          _status = 'ready';
+        } else {
+          _conversationStore.cacheHydratedDetail(detail);
+        }
+        _hydratingChatIds.remove(chatId);
+      });
+      _replayBufferedHydrationEvents(
+        detail.chat,
+        loadedThroughSeq: detail.hydratedThroughSeq,
+      );
+      if (canonicalChatHistoryId(_activeChatId) == chatId) {
+        unawaited(_refreshTodos());
+        _scrollToBottom();
+        _focusNode.requestFocus();
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
+        _hydratingChatIds.remove(chatId);
+        _chatHydrationErrors[chatId] = error.toString();
+        final failed = _chatById(chatId);
+        if (failed != null) {
+          failed.status = 'chat load failed';
+          failed.busy = false;
+          failed.activeAssistant = null;
+          if (failed.messages.isEmpty) {
+            failed.messages.add(
+              ChatMessage.assistant('chat load failed: $error'),
+            );
+          }
+          _conversationStore.upsertSummary(
+            ConversationSummary.fromChat(failed, active: wasActive)
+                .copyWith(hydrated: false, status: 'chat load failed'),
+          );
+        }
+        if (wasActive && showLoading) {
+          _status = 'chat load failed';
+        }
+      });
+      final failed = _chatByIdAnyScope(chatId);
+      if (failed != null) {
+        _replayBufferedHydrationEvents(failed, loadedThroughSeq: 0);
+      } else {
+        _hydrationBufferedEvents.remove(chatId);
+      }
+    }
+  }
+
+  Future<void> _archiveProjectChatHistory(ProjectChatHistoryItem item) async {
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (chatId.isEmpty) {
+      return;
+    }
+    final local = _chatById(chatId);
+    if (item.running || local?.hasLiveWork == true) {
+      _setHomeState(() {
+        _status = 'chat is running';
+      });
+      return;
+    }
+    final confirmed = await _confirmChatHistoryAction(
+      title: 'Archive chat?',
+      message:
+          'Hide "${item.title}" from this project chat history and keep it in archive storage.',
+      action: 'Archive',
+    );
+    if (confirmed != true) {
+      return;
+    }
+    final activeChatBeforeArchive = _activeChatId;
+    _setHomeState(() {
+      _status = 'archiving chat';
+    });
+    try {
+      var archived = 0;
+      if (!chatId.startsWith('local-')) {
+        final result = await _chatApi.archiveProjectChatHistory(
+          chatId,
+          cwd: _workspacePath,
+        );
+        archived += result.archived;
+      }
+      _finishProjectChatHistoryArchive(
+        chatId,
+        archived,
+        activeChatBeforeArchive: activeChatBeforeArchive,
+      );
+    } catch (error) {
+      if (isArchiveFallbackError(error)) {
+        try {
+          final archived = await archiveLocalProjectChatHistoryFiles(
+            workspacePath: _workspacePath,
+            chatId: chatId,
+          );
+          if (!mounted) {
+            return;
+          }
+          _finishProjectChatHistoryArchive(
+            chatId,
+            archived,
+            activeChatBeforeArchive: activeChatBeforeArchive,
+          );
+          return;
+        } catch (_) {}
+      }
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'archive chat failed';
+        _messages.add(ChatMessage.assistant('Archive chat failed: $error'));
+      });
+    }
+  }
+
+  Future<void> _archiveAllProjectChatHistory() async {
+    final history = _projectChatHistory;
+    if (history.isEmpty) {
+      _setHomeState(() {
+        _status = 'chat history empty';
+      });
+      return;
+    }
+    final runningCount = history.where((item) => item.running).length;
+    final confirmed = await _confirmChatHistoryAction(
+      title: 'Archive project chat history?',
+      message: runningCount > 0
+          ? 'Archive saved chat history for this project. $runningCount running chat${runningCount == 1 ? '' : 's'} will stay in the sidebar.'
+          : 'Archive all saved chat history for this project. Archived chats are hidden from the sidebar but kept on disk.',
+      action: 'Archive all',
+    );
+    if (confirmed != true) {
+      return;
+    }
+    final archivedIds = history
+        .where((item) => !item.running)
+        .map((item) => item.chatId)
+        .where((id) => id.trim().isNotEmpty)
+        .toList();
+    _setHomeState(() {
+      _status = 'archiving history';
+    });
+    try {
+      final result =
+          await _chatApi.archiveAllProjectChatHistory(cwd: _workspacePath);
+      _finishProjectChatHistoryArchiveAll(result.archived, archivedIds);
+    } catch (error) {
+      if (isArchiveFallbackError(error)) {
+        try {
+          final archived = await archiveLocalProjectChatHistoryFiles(
+            workspacePath: _workspacePath,
+          );
+          if (!mounted) {
+            return;
+          }
+          _finishProjectChatHistoryArchiveAll(archived, archivedIds);
+          return;
+        } catch (_) {}
+      }
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'archive history failed';
+        _messages.add(ChatMessage.assistant('Archive history failed: $error'));
+      });
+    }
+  }
+
+  void _finishProjectChatHistoryArchive(
+    String chatId,
+    int archived, {
+    required String activeChatBeforeArchive,
+  }) {
+    _setHomeState(() {
+      _markChatHistoryArchived(_workspacePath, [chatId]);
+      final totalArchived = archived + _removeLocalChatHistoryById(chatId);
+      final nextActiveChatId = projectArchiveNextActiveChatId(
+        archivedChatId: chatId,
+        activeChatBeforeArchive: activeChatBeforeArchive,
+        activeChatStillExists: _chatById(activeChatBeforeArchive) != null,
+      );
+      if (nextActiveChatId == null) {
+        _activateFreshChatAfterArchive();
+      } else {
+        _activeChatId = nextActiveChatId;
+        _conversationStore.activeChatId = nextActiveChatId;
+      }
+      _setSavedChatHistoryForWorkspace(
+        _workspacePath,
+        _visibleSavedChatHistoryForWorkspace(
+          _workspacePath,
+          _savedChatHistoryForWorkspace(_workspacePath),
+        ),
+      );
+      _workspaceTodos = const [];
+      _status = totalArchived > 0 ? 'chat archived' : 'chat not found';
+    });
+    unawaited(_loadWorkspacePanels());
+    unawaited(_refreshTodos());
+    _focusNode.requestFocus();
+  }
+
+  void _finishProjectChatHistoryArchiveAll(
+    int archived,
+    Iterable<String> archivedIds,
+  ) {
+    _setHomeState(() {
+      final activeChatBeforeArchive = _activeChatId;
+      _markChatHistoryArchived(_workspacePath, archivedIds);
+      final totalArchived =
+          archived + _removeLocalChatHistoryForActiveWorkspace();
+      _setSavedChatHistoryForWorkspace(
+        _workspacePath,
+        _visibleSavedChatHistoryForWorkspace(
+          _workspacePath,
+          _savedChatHistoryForWorkspace(_workspacePath),
+        ),
+      );
+      if (_chatById(activeChatBeforeArchive) == null) {
+        _activateFreshChatAfterArchive();
+      }
+      _workspaceTodos = const [];
+      _status =
+          totalArchived > 0 ? 'chat history archived' : 'chat history empty';
+    });
+    unawaited(_loadWorkspacePanels());
+    unawaited(_refreshTodos());
+    _focusNode.requestFocus();
+  }
+
+  Future<bool?> _confirmChatHistoryAction({
+    required String title,
+    required String message,
+    required String action,
+    bool destructive = false,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: context.tcPalette.surface,
+        title: Text(title, style: TextStyle(color: context.tcPalette.text)),
+        content:
+            Text(message, style: TextStyle(color: context.tcPalette.muted)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: destructive
+                ? FilledButton.styleFrom(backgroundColor: tcRed)
+                : null,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  int _removeLocalChatHistoryById(String chatId) {
+    final target = canonicalChatHistoryId(chatId);
+    var removed = 0;
+    final removedChats = <ChatConversation>[];
+    _chats.removeWhere((chat) {
+      if (canonicalChatHistoryId(chat.id) != target ||
+          !_chatBelongsToActiveWorkspace(chat) ||
+          chat.hasLiveWork) {
+        return false;
+      }
+      removed++;
+      removedChats.add(chat);
+      return true;
+    });
+    for (final chat in removedChats) {
+      _conversationStore.remove(chat.id);
+      unawaited(deleteTemporaryChatAttachmentsForChat(chat));
+    }
+    return removed;
+  }
+
+  int _removeLocalChatHistoryForActiveWorkspace() {
+    var removed = 0;
+    final removedChats = <ChatConversation>[];
+    _chats.removeWhere((chat) {
+      if (!_chatBelongsToActiveWorkspace(chat) ||
+          chat.hasLiveWork ||
+          chat.isReusableEmptyChat) {
+        return false;
+      }
+      removed++;
+      removedChats.add(chat);
+      return true;
+    });
+    for (final chat in removedChats) {
+      _conversationStore.remove(chat.id);
+      unawaited(deleteTemporaryChatAttachmentsForChat(chat));
+    }
+    return removed;
+  }
+
+  void _markChatHistoryArchived(String workspacePath, Iterable<String> ids) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty) {
+      return;
+    }
+    final archived = _archivedChatHistoryIds.putIfAbsent(
+      workspace,
+      () => <String>{},
+    );
+    for (final id in ids) {
+      final canonical = canonicalChatHistoryId(id);
+      if (canonical.isNotEmpty) {
+        archived.add(canonical);
+      }
+    }
+  }
+
+  Set<String> _archivedChatHistoryIdsForWorkspace(String workspacePath) {
+    return _archivedChatHistoryIds[normalizeWorkspacePath(workspacePath)] ??
+        const <String>{};
+  }
+
+  List<ProjectChatHistoryItem> _visibleSavedChatHistoryForWorkspace(
+    String workspacePath,
+    Iterable<ProjectChatHistoryItem> history,
+  ) {
+    return filterArchivedChatHistory(
+      history,
+      _archivedChatHistoryIdsForWorkspace(workspacePath),
+    );
+  }
+
+  List<ProjectChatHistoryItem> _savedChatHistoryForWorkspace(
+    String workspacePath,
+  ) {
+    return _chatHistoryByWorkspace[normalizeWorkspacePath(workspacePath)] ??
+        const [];
+  }
+
+  void _activateFreshChatAfterArchive() {
+    final reusable = findReusableEmptyChatForWorkspace(_chats, _workspacePath);
+    if (reusable != null) {
+      _removeDuplicateEmptyChats(reusable);
+      reusable.context = freshChatRuntimeContext(_session);
+      _activeChatId = reusable.id;
+      _conversationStore.activateHydrated(reusable);
+      return;
+    }
+    _createFreshLocalChat(activate: true);
+  }
+
+  String get _activeChatTitle {
+    return _activeChat.resolvedTitle;
+  }
+
+  List<ProjectChatHistoryItem> _projectChatHistoryForWorkspace(
+    String workspacePath,
+  ) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    final local = _conversationStore.summaries.values
+        .where((summary) => sameWorkspacePath(summary.workspacePath, workspace))
+        .where((summary) => summary.messageCount > 0 || summary.running)
+        .map(ProjectChatHistoryItem.fromSummary)
+        .toList();
+    return mergeProjectChatHistory(
+      local: local,
+      saved: _savedChatHistoryForWorkspace(workspace),
+      archivedIds: _archivedChatHistoryIdsForWorkspace(workspace),
+    );
+  }
+
+  List<ProjectChatHistoryItem> get _projectChatHistory {
+    return _projectChatHistoryForWorkspace(_workspacePath);
+  }
+
+  String get _projectName {
+    if (normalizeWorkspacePath(_activeChat.workspacePath).isEmpty) {
+      return 'No workspace';
+    }
+    final activeProject = _activeSidebarProject;
+    if (activeProject.name.trim().isNotEmpty) {
+      return activeProject.name.trim();
+    }
+    return projectNameFromPath(_workspacePath, fallback: 'taste-code');
+  }
+
+  List<ProjectChatHistoryItem> get _standaloneChatHistory {
+    final byId = <String, ProjectChatHistoryItem>{};
+    for (final summary in _conversationStore.summaries.values) {
+      if (normalizeWorkspacePath(summary.workspacePath).isNotEmpty) {
+        continue;
+      }
+      if (!summary.active && summary.messageCount == 0 && !summary.running) {
+        continue;
+      }
+      final item = ProjectChatHistoryItem.fromSummary(summary);
+      byId[canonicalChatHistoryId(item.chatId)] = item;
+    }
+    for (final chat in _chats) {
+      if (normalizeWorkspacePath(chat.workspacePath).isNotEmpty) {
+        continue;
+      }
+      if (!chat.isReusableEmptyChat || _chatIsActive(chat)) {
+        final item = ProjectChatHistoryItem.fromChat(
+          chat,
+          active: _chatIsActive(chat),
+        );
+        byId[canonicalChatHistoryId(item.chatId)] = item;
+      }
+    }
+    return sortProjectChatHistoryByCreatedDesc(byId.values);
+  }
+
+  SidebarProject get _activeSidebarProject {
+    final path = _workspacePath;
+    for (final project in _extraProjects) {
+      if (sameWorkspacePath(project.path, path)) {
+        return SidebarProject(
+          name: project.name,
+          path: normalizeWorkspacePath(project.path),
+          active: true,
+          runtime: sameWorkspacePath(project.path, _runtimeWorkspacePath),
+        );
+      }
+    }
+    final rootName = _projectRoot?.name.trim() ?? '';
+    return SidebarProject(
+      name: rootName.isEmpty
+          ? projectNameFromPath(path, fallback: 'taste-code')
+          : rootName,
+      path: path,
+      active: true,
+      runtime: sameWorkspacePath(path, _runtimeWorkspacePath),
+    );
+  }
+
+  List<SidebarProject> get _sidebarProjects {
+    return mergeSidebarProjects(
+      runtimeWorkspacePath: _runtimeWorkspacePath,
+      activeWorkspacePath: _workspacePath,
+      savedProjects: _extraProjects,
+    );
+  }
+
+  List<TodoListItem> get _visibleTodos {
+    return mergeTodoLists(_workspaceTodos, _currentTurnTodos);
+  }
+
+  List<TodoListItem> get _currentTurnTodos {
+    final tools = _toolFeed.isNotEmpty
+        ? _toolFeed
+        : (_activeAssistant?.tools.values ??
+            (_messages.isNotEmpty
+                ? _messages.last.tools.values
+                : <RuntimeTool>[]));
+    return extractTodoListItems(tools);
+  }
+
+  List<TodoListItem> get _activeTodoPopupTodos {
+    return activeTodoPopupTodos(
+      _currentTurnTodos,
+      turnActive: _busy && (_activeAssistant?.turnDone == false),
+    );
+  }
+
+  TurnToolSummary? get _latestTurnChangeSummary {
+    return latestTurnChangeSummary(
+      _activeChat.messages,
+      workspacePath: _activeChat.workspacePath,
+    );
+  }
+
+  ChatMessage? get _latestAssistantMessage {
+    for (final message in _activeChat.messages.reversed) {
+      if (message.role == MessageRole.assistant) {
+        return message;
+      }
+    }
+    return null;
+  }
+
+  TurnChangeSummaryControls? get _latestTurnChangeControls {
+    final message = _latestAssistantMessage;
+    if (message == null) {
+      return null;
+    }
+    return _turnChangeControlsForMessage(message);
+  }
+
+  TurnChangeSummaryControls? _turnChangeControlsForMessage(
+    ChatMessage message,
+  ) {
+    if (_activeChat.busy) {
+      return null;
+    }
+    if (!identical(message, _latestAssistantMessage)) {
+      return null;
+    }
+    if (!message.turnDone) {
+      return null;
+    }
+    final summary = message.turnSummary ??
+        (message.tools.isEmpty
+            ? null
+            : buildTurnToolSummary(
+                message.tools.values.toList(),
+                workspacePath: _activeChat.workspacePath,
+              ));
+    if (!(summary?.hasChanges ?? false)) {
+      return null;
+    }
+    final patch = buildTurnPatchForApply(
+      summary: summary,
+      tools: message.tools.values.toList(),
+      workspacePath: _activeChat.workspacePath,
+    );
+    if (patch.trim().isEmpty) {
+      return null;
+    }
+    return TurnChangeSummaryControls(
+      reverted: message.turnChangesReverted,
+      busy: message.turnChangeActionRunning,
+      error: message.turnChangeActionError,
+      onPressed: () => unawaited(_toggleTurnChangePatch(message)),
+    );
+  }
+}

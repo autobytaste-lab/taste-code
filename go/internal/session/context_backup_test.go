@@ -10,6 +10,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestListContextBackupsMetadataOmitsTranscript verifies the behavior covered by list context
+// backups metadata omits transcript.
 func TestListContextBackupsMetadataOmitsTranscript(t *testing.T) {
 	root := t.TempDir()
 	sess := New().WithWorkspaceRoot(root)
@@ -58,6 +60,8 @@ func TestListContextBackupsMetadataOmitsTranscript(t *testing.T) {
 	}
 }
 
+// TestRestoreContextBackupReplacesMessages verifies the behavior covered by restore context
+// backup replaces messages.
 func TestRestoreContextBackupReplacesMessages(t *testing.T) {
 	sess := New()
 	_ = sess.PushUserText("current message")

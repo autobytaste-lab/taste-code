@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// fakeLookPath implements the fake look path operation.
 func fakeLookPath(paths map[string]string) LookPathFunc {
 	return func(name string) (string, error) {
 		if path := paths[name]; path != "" {
@@ -16,6 +17,8 @@ func fakeLookPath(paths map[string]string) LookPathFunc {
 	}
 }
 
+// TestResolveInvocationPrefersEnvOverride verifies the behavior covered by resolve invocation
+// prefers env override.
 func TestResolveInvocationPrefersEnvOverride(t *testing.T) {
 	t.Setenv("ACPX_BIN", "")
 	t.Setenv("TASTECODE_ACPX_BIN", "")
@@ -31,6 +34,8 @@ func TestResolveInvocationPrefersEnvOverride(t *testing.T) {
 	}
 }
 
+// TestResolveInvocationUsesPathAcpxBeforeNpx verifies the behavior covered by resolve
+// invocation uses path acpx before npx.
 func TestResolveInvocationUsesPathAcpxBeforeNpx(t *testing.T) {
 	t.Setenv("ACPX_BIN", "")
 	t.Setenv("TASTECODE_ACPX_BIN", "")
@@ -46,6 +51,8 @@ func TestResolveInvocationUsesPathAcpxBeforeNpx(t *testing.T) {
 	}
 }
 
+// TestResolveInvocationFallsBackToNpxLatest verifies the behavior covered by resolve
+// invocation falls back to npx latest.
 func TestResolveInvocationFallsBackToNpxLatest(t *testing.T) {
 	t.Setenv("ACPX_BIN", "")
 	t.Setenv("TASTECODE_ACPX_BIN", "")
@@ -62,6 +69,8 @@ func TestResolveInvocationFallsBackToNpxLatest(t *testing.T) {
 	}
 }
 
+// TestSplitCommandLineHandlesQuotes verifies the behavior covered by split command line
+// handles quotes.
 func TestSplitCommandLineHandlesQuotes(t *testing.T) {
 	args, err := SplitCommandLine(`npx -y "acpx@latest" --agent './bin/acp server'`)
 	if err != nil {
@@ -73,6 +82,8 @@ func TestSplitCommandLineHandlesQuotes(t *testing.T) {
 	}
 }
 
+// TestBuildDoctorReportWarnsOnOldNode verifies the behavior covered by build doctor report
+// warns on old node.
 func TestBuildDoctorReportWarnsOnOldNode(t *testing.T) {
 	t.Setenv("ACPX_BIN", "")
 	t.Setenv("TASTECODE_ACPX_BIN", "")
@@ -104,6 +115,7 @@ func TestBuildDoctorReportWarnsOnOldNode(t *testing.T) {
 	}
 }
 
+// TestBuildReplPlanDefaultCodex verifies the behavior covered by build repl plan default codex.
 func TestBuildReplPlanDefaultCodex(t *testing.T) {
 	plan, err := BuildReplPlan(nil)
 	if err != nil {
@@ -120,6 +132,7 @@ func TestBuildReplPlanDefaultCodex(t *testing.T) {
 	}
 }
 
+// TestBuildReplPlanNamedSession verifies the behavior covered by build repl plan named session.
 func TestBuildReplPlanNamedSession(t *testing.T) {
 	plan, err := BuildReplPlan([]string{"claude", "-s", "frontend", "--timeout", "120"})
 	if err != nil {
@@ -136,6 +149,8 @@ func TestBuildReplPlanNamedSession(t *testing.T) {
 	}
 }
 
+// TestBuildReplPlanRawAgentOverride verifies the behavior covered by build repl plan raw agent
+// override.
 func TestBuildReplPlanRawAgentOverride(t *testing.T) {
 	plan, err := BuildReplPlan([]string{"--agent", "./bin/acp-server --stdio", "--approve-all", "--session=debug"})
 	if err != nil {
@@ -149,6 +164,8 @@ func TestBuildReplPlanRawAgentOverride(t *testing.T) {
 	}
 }
 
+// TestBuildReplPlanRejectsUnexpectedExtraPositional verifies the behavior covered by build
+// repl plan rejects unexpected extra positional.
 func TestBuildReplPlanRejectsUnexpectedExtraPositional(t *testing.T) {
 	if _, err := BuildReplPlan([]string{"codex", "extra"}); err == nil {
 		t.Fatal("expected unexpected positional argument error")

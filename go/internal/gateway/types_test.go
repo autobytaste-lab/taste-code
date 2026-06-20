@@ -6,6 +6,14 @@ import (
 	"time"
 )
 
+// TestAuthProviderClerkConstant verifies the behavior covered by auth provider clerk constant.
+func TestAuthProviderClerkConstant(t *testing.T) {
+	if AuthProviderClerk != AuthProvider("clerk") {
+		t.Fatalf("AuthProviderClerk = %q, want clerk", AuthProviderClerk)
+	}
+}
+
+// TestGatewayErrorJSON verifies the behavior covered by gateway error json.
 func TestGatewayErrorJSON(t *testing.T) {
 	err := GatewayError{
 		Code:      "unauthenticated",
@@ -34,6 +42,7 @@ func TestGatewayErrorJSON(t *testing.T) {
 	}
 }
 
+// TestModelDefaultsAreExplicit verifies the behavior covered by model defaults are explicit.
 func TestModelDefaultsAreExplicit(t *testing.T) {
 	now := time.Unix(1700000000, 0).UTC()
 	device := PairedDevice{ID: "dev-1", OwnerID: "owner", Label: "MacBook", CreatedAt: now, LastSeenAt: now}

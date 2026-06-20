@@ -1,19 +1,19 @@
-# Runtime Superpower Gates Design
+# Runtime AutoByTaste Gates Design
 
 ## Summary
 
-TasteCode should treat bundled Superpowers workflows as first-class runtime state when they are active, beginning with the `brainstorming` skill. The Superpower plugin remains responsible for reading bundled skill files and composing skill prompts, but the Go runtime becomes the source of truth for active workflow state, hard-gate enforcement, milestones, and frontend status.
+TasteCode should treat bundled AutoByTaste workflows as first-class runtime state when they are active, beginning with the `brainstorming` skill. The AutoByTaste plugin remains responsible for reading bundled skill files and composing skill prompts, but the Go runtime becomes the source of truth for active workflow state, hard-gate enforcement, milestones, and frontend status.
 
-Version 1 is intentionally scoped to bundled Superpowers only. It improves bundled skill discovery/loading, enforces the `brainstorming` hard gate, tracks workflow milestones, persists gate state with sessions, and exposes active status in the TUI, Web API, and Flutter UI. It does not add user-local custom skills, generic plugin-declared gates, or a broad workflow engine.
+Version 1 is intentionally scoped to bundled AutoByTaste only. It improves bundled skill discovery/loading, enforces the `brainstorming` hard gate, tracks workflow milestones, persists gate state with sessions, and exposes active status in the TUI, Web API, and Flutter UI. It does not add user-local custom skills, generic plugin-declared gates, or a broad workflow engine.
 
 ## Goals
 
-- Make bundled Superpower skill discovery and loading reliable and explicit.
-- Activate runtime-owned workflow state when `/superpower run brainstorming` is used.
+- Make bundled AutoByTaste skill discovery and loading reliable and explicit.
+- Activate runtime-owned workflow state when `/AutoByTaste run brainstorming` is used.
 - Enforce the `brainstorming` hard gate before implementation behavior begins.
 - Track required brainstorming milestones using explicit markers and obvious inference.
-- Persist active Superpower state across session resume.
-- Show active Superpower gate status in TUI, Web API, and Flutter UI.
+- Persist active AutoByTaste state across session resume.
+- Show active AutoByTaste gate status in TUI, Web API, and Flutter UI.
 - Produce clear errors for missing plugin assets, missing skill files, and gate conflicts.
 
 ## Non-goals
@@ -26,18 +26,18 @@ Version 1 is intentionally scoped to bundled Superpowers only. It improves bundl
 
 ## Existing context
 
-The current `/superpower` command is registered in `internal/commands/slash_commands.go` and delegates to the bundled `superpower` plugin tool. The plugin tool at `plugins/superpower/tools/superpower.py` lists, searches, loads, and composes prompts from `plugins/superpower/assets/skills`. Current behavior is mostly prompt composition: the runtime does not own active Superpower state, does not persist gates, and does not expose a structured active workflow object to all frontends.
+The current `/AutoByTaste` command is registered in `internal/commands/slash_commands.go` and delegates to the bundled `AutoByTaste` plugin tool. The plugin's native Go direct tool and mcp-go stdio server list, search, load, and compose prompts from `plugins/AutoByTaste/assets/skills`. Current behavior is mostly prompt composition: the runtime does not own active AutoByTaste state, does not persist gates, and does not expose a structured active workflow object to all frontends.
 
 ## Architecture
 
-Add a small runtime/session model for active bundled Superpower workflows. The model can be named `SuperpowerState` or equivalent and should be attached to the active conversation/session state.
+Add a small runtime/session model for active bundled AutoByTaste workflows. The model can be named `AutoByTastetate` or equivalent and should be attached to the active conversation/session state.
 
 The state should include:
 
-- `active`: whether a Superpower workflow is active.
+- `active`: whether a AutoByTaste workflow is active.
 - `skill`: active skill name, for example `brainstorming`.
 - `source_type`: `bundled` for v1.
-- `source_path`: stable relative path such as `plugins/superpower/assets/skills/brainstorming/SKILL.md`.
+- `source_path`: stable relative path such as `plugins/AutoByTaste/assets/skills/brainstorming/SKILL.md`.
 - `gate`: gate identifier such as `brainstorming_hard_gate`.
 - `status`: one of `inactive`, `active`, `awaiting_user_review`, or `cleared`.
 - `blocked`: whether implementation behavior is currently blocked.
@@ -48,9 +48,9 @@ The state should include:
 - `message`: concise human-readable status.
 - timestamps for activation and last update.
 
-`/superpower run <skill>` should still invoke the plugin. For recognized bundled gated skills, initially only `brainstorming`, the command/runtime activates `SuperpowerState` after successful plugin output. The state is persisted with the session so status survives TUI, Web, Flutter, and resume flows.
+`/AutoByTaste run <skill>` should still invoke the plugin. For recognized bundled gated skills, initially only `brainstorming`, the command/runtime activates `AutoByTastetate` after successful plugin output. The state is persisted with the session so status survives TUI, Web, Flutter, and resume flows.
 
-Only one gated Superpower workflow may be active at a time. If a second gated skill is requested while one is active, the runtime reports the current active gate and the remaining next step.
+Only one gated AutoByTaste workflow may be active at a time. If a second gated skill is requested while one is active, the runtime reports the current active gate and the remaining next step.
 
 ## Bundled skill discovery and loading
 
@@ -64,7 +64,7 @@ The plugin remains responsible for enumerating and reading bundled skill files. 
 - gate identifier for gated skills
 - composed prompt for `run`
 
-The command layer should validate that the bundled Superpower plugin and skill assets are available before reporting success. Clear errors should cover:
+The command layer should validate that the bundled AutoByTaste plugin and skill assets are available before reporting success. Clear errors should cover:
 
 - missing bundled plugin directory
 - missing tool script
@@ -72,14 +72,14 @@ The command layer should validate that the bundled Superpower plugin and skill a
 - requested skill not found
 - invalid plugin JSON output
 
-The `/superpower` help and guide text should surface the canonical v1 flow:
+The `/AutoByTaste` help and guide text should surface the canonical v1 flow:
 
-- `/superpower guide`
-- `/superpower list`
-- `/superpower search <query>`
-- `/superpower load <skill>`
-- `/superpower run brainstorming`
-- `/superpower status`
+- `/AutoByTaste guide`
+- `/AutoByTaste list`
+- `/AutoByTaste search <query>`
+- `/AutoByTaste load <skill>`
+- `/AutoByTaste run brainstorming`
+- `/AutoByTaste status`
 
 Custom skill paths and override directories are deferred.
 
@@ -138,22 +138,22 @@ The v1 `brainstorming` milestones are:
 
 Explicit milestone recording should be available to command/runtime code. Inference should cover:
 
-- `spec_written` from a write/edit under `docs/superpowers/specs/YYYY-MM-DD-*-design.md`.
+- `spec_written` from a write/edit under `docs/AutoByTaste/specs/YYYY-MM-DD-*-design.md`.
 - `spec_committed` from a git commit that includes the spec path.
 - `user_review_approved` from user text such as “approved,” “looks good,” “proceed,” or “start the plan,” but only after the spec is written and committed.
 - `writing_plans_ready` when all prior brainstorming requirements are complete and the next allowed skill is `writing-plans`.
 
-If evidence is missing, `/superpower status` should say exactly what remains, such as “waiting for spec commit” or “waiting for user review approval.” Ambiguous user approval should not clear the gate; the assistant should ask for explicit review approval.
+If evidence is missing, `/AutoByTaste status` should say exactly what remains, such as “waiting for spec commit” or “waiting for user review approval.” Ambiguous user approval should not clear the gate; the assistant should ask for explicit review approval.
 
 ## Frontend and event behavior
 
 ### TUI
 
-`/status` and `/superpower status` should show the active skill, gate status, next required milestone, and whether implementation is blocked. The TUI header or status area may show a concise badge such as `Superpower: brainstorming · gate active`.
+`/status` and `/AutoByTaste status` should show the active skill, gate status, next required milestone, and whether implementation is blocked. The TUI header or status area may show a concise badge such as `AutoByTaste: brainstorming · gate active`.
 
 ### Web API
 
-Runtime status/session endpoints should include a structured `superpower` object similar to:
+Runtime status/session endpoints should include a structured `AutoByTaste` object similar to:
 
 ```json
 {
@@ -171,16 +171,16 @@ Streaming events should report gate activation, milestone changes, blocked actio
 
 ### Flutter UI
 
-Flutter runtime models should parse the `superpower` object and render a visible, non-intrusive active-mode indicator in conversation/runtime chrome. When a gate blocks an action, the UI should render the block as a normal status message with reason and next step. V1 only requires read-only status display, not milestone editing.
+Flutter runtime models should parse the `AutoByTaste` object and render a visible, non-intrusive active-mode indicator in conversation/runtime chrome. When a gate blocks an action, the UI should render the block as a normal status message with reason and next step. V1 only requires read-only status display, not milestone editing.
 
 ## Data flow
 
-1. User runs `/superpower run brainstorming`.
-2. Command layer parses arguments and calls the bundled Superpower plugin.
+1. User runs `/AutoByTaste run brainstorming`.
+2. Command layer parses arguments and calls the bundled AutoByTaste plugin.
 3. Plugin returns composed prompt plus bundled skill metadata.
-4. Command/runtime recognizes `brainstorming` as a bundled gated skill and activates `SuperpowerState`.
+4. Command/runtime recognizes `brainstorming` as a bundled gated skill and activates `AutoByTastetate`.
 5. Runtime injects or surfaces the skill guidance to the assistant conversation.
-6. Runtime emits a `superpower_state_changed` event.
+6. Runtime emits a `AutoByTaste_state_changed` event.
 7. TUI, Web, and Flutter update from runtime/session state.
 8. Explicit markers and inferred artifacts update milestones as brainstorming proceeds.
 9. Runtime blocks implementation-like behavior until the gate policy is satisfied.
@@ -188,7 +188,7 @@ Flutter runtime models should parse the `superpower` object and render a visible
 
 ## Error handling
 
-- Missing bundled plugin: report “bundled Superpower plugin unavailable” and the expected path.
+- Missing bundled plugin: report “bundled AutoByTaste plugin unavailable” and the expected path.
 - Missing skill asset: report the requested skill and available skill names when possible.
 - Plugin JSON failure: report a normalized command error rather than a raw traceback by default.
 - Gate conflict: explain the active skill and required next step before a new gated skill can start.
@@ -200,15 +200,15 @@ Flutter runtime models should parse the `superpower` object and render a visible
 
 Go tests should cover:
 
-- `/superpower` payload parsing, including `status`.
+- `/AutoByTaste` payload parsing, including `status`.
 - bundled skill list/load/run metadata and missing asset errors.
 - activation of the `brainstorming` gate.
-- persistence and resume of `SuperpowerState`.
+- persistence and resume of `AutoByTastetate`.
 - deterministic tool/slash blocking while the gate is active.
 - assistant response preflight for high-confidence implementation intent.
 - milestone inference for spec write, spec commit, and user approval.
-- `/status` and `/superpower status` output.
-- Web API serialization of the `superpower` object and state-change events.
+- `/status` and `/AutoByTaste status` output.
+- Web API serialization of the `AutoByTaste` object and state-change events.
 
 Flutter tests should cover runtime model parsing and badge/status rendering for active, blocked, awaiting-review, cleared, and degraded states.
 
@@ -216,8 +216,8 @@ Manual smoke tests should cover the full flow in TUI, Web, and Flutter: run brai
 
 ## Future extensions
 
-- User-local custom Superpower skill directories.
+- User-local custom AutoByTaste skill directories.
 - Conflict rules for bundled versus local skills.
 - Generic workflow-gate declarations for plugins.
 - Rich milestone visualization and manual correction UI.
-- More gated Superpowers skills beyond `brainstorming`.
+- More gated AutoByTaste skills beyond `brainstorming`.

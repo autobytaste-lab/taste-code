@@ -5,8 +5,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 )
 
+// TestDefaultRuntimeSQLitePathUsesWorkspaceTastecodeDir verifies the behavior covered by
+// default runtime sq lite path uses workspace tastecode dir.
 func TestDefaultRuntimeSQLitePathUsesWorkspaceTastecodeDir(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "project")
 	got := DefaultRuntimeSQLitePath(root)
@@ -16,7 +20,10 @@ func TestDefaultRuntimeSQLitePathUsesWorkspaceTastecodeDir(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStorePersistsValuesAcrossReopen verifies the behavior covered by runtime sq
+// lite store persists values across reopen.
 func TestRuntimeSQLiteStorePersistsValuesAcrossReopen(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	path := filepath.Join(t.TempDir(), "runtime.sqlite")
 	store, err := OpenRuntimeSQLiteStore(path)
 	if err != nil {
@@ -43,7 +50,10 @@ func TestRuntimeSQLiteStorePersistsValuesAcrossReopen(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreUpsertsAndDeletesValues verifies the behavior covered by runtime sq
+// lite store upserts and deletes values.
 func TestRuntimeSQLiteStoreUpsertsAndDeletesValues(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "nested", "runtime.sqlite"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -75,7 +85,10 @@ func TestRuntimeSQLiteStoreUpsertsAndDeletesValues(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreValidatesRequiredInputs verifies the behavior covered by runtime sq
+// lite store validates required inputs.
 func TestRuntimeSQLiteStoreValidatesRequiredInputs(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	if _, err := OpenRuntimeSQLiteStore(""); err == nil {
 		t.Fatal("OpenRuntimeSQLiteStore empty path error = nil, want error")
 	}
@@ -88,12 +101,217 @@ func TestRuntimeSQLiteStoreValidatesRequiredInputs(t *testing.T) {
 	if err := store.PutValue("", "key", "value"); err == nil {
 		t.Fatal("PutValue empty scope error = nil, want error")
 	}
+	if _, _, err := store.GetValue("scope", ""); err == nil {
+		t.Fatal("GetValue empty key error = nil, want error")
+	}
+	if err := store.DeleteValue("scope", ""); err == nil {
+		t.Fatal("DeleteValue empty key error = nil, want error")
+	}
 	if _, err := store.InsertUIError(RuntimeUIErrorRecord{Kind: "flutter"}); err == nil {
 		t.Fatal("InsertUIError empty message error = nil, want error")
 	}
 }
 
+func TestRuntimeSQLiteStoreUsesBadgerForValuesWhenAvailable(t *testing.T) {
+	kvPath := filepath.Join(t.TempDir(), "badger-kv")
+	t.Setenv(runtimeBadgerPathEnv, kvPath)
+	path := filepath.Join(t.TempDir(), "project", ".tastecode", "runtime.sqlite")
+	store, err := OpenRuntimeSQLiteStore(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	if store.kv == nil {
+		t.Fatal("expected runtime store to open badger kv")
+	}
+	if err := store.PutValue("web_chat_sessions", "/repo\x00chat-a", "session-1"); err != nil {
+		t.Fatalf("put value: %v", err)
+	}
+	namespace := store.kvNamespace
+	key := runtimeValueKey("web_chat_sessions", "/repo\x00chat-a")
+	if _, found, err := store.getSQLiteValue("web_chat_sessions", "/repo\x00chat-a"); err != nil {
+		t.Fatalf("get sqlite value: %v", err)
+	} else if found {
+		t.Fatal("runtime value was written to SQLite while Badger was available")
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	kv, err := kvstore.Open(kvPath)
+	if err != nil {
+		t.Fatalf("open kvstore: %v", err)
+	}
+	defer kv.Close()
+	got, found, err := kv.GetString(namespace, key)
+	if err != nil {
+		t.Fatalf("get badger value: %v", err)
+	}
+	if !found || got != "session-1" {
+		t.Fatalf("badger value = %q found=%v, want session-1 true", got, found)
+	}
+}
+
+func TestRuntimeSQLiteStoreMigratesLegacySQLiteValueOnRead(t *testing.T) {
+	kvPath := filepath.Join(t.TempDir(), "badger-kv")
+	t.Setenv(runtimeBadgerDisableEnv, "1")
+	path := filepath.Join(t.TempDir(), "project", ".tastecode", "runtime.sqlite")
+	legacy, err := OpenRuntimeSQLiteStore(path)
+	if err != nil {
+		t.Fatalf("open legacy store: %v", err)
+	}
+	if err := legacy.PutValue("webui", "active_chat", "chat-a"); err != nil {
+		t.Fatalf("put legacy value: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+
+	t.Setenv(runtimeBadgerDisableEnv, "")
+	t.Setenv(runtimeBadgerPathEnv, kvPath)
+	store, err := OpenRuntimeSQLiteStore(path)
+	if err != nil {
+		t.Fatalf("open migrated store: %v", err)
+	}
+	namespace := store.kvNamespace
+	key := runtimeValueKey("webui", "active_chat")
+	got, found, err := store.GetValue("webui", "active_chat")
+	if err != nil {
+		t.Fatalf("get migrated value: %v", err)
+	}
+	if !found || got != "chat-a" {
+		t.Fatalf("migrated value = %q found=%v, want chat-a true", got, found)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close migrated store: %v", err)
+	}
+
+	kv, err := kvstore.Open(kvPath)
+	if err != nil {
+		t.Fatalf("open kvstore: %v", err)
+	}
+	defer kv.Close()
+	got, found, err = kv.GetString(namespace, key)
+	if err != nil {
+		t.Fatalf("get migrated badger value: %v", err)
+	}
+	if !found || got != "chat-a" {
+		t.Fatalf("badger migrated value = %q found=%v, want chat-a true", got, found)
+	}
+	var marker runtimeMigrationMarker
+	markerFound, err := kv.GetJSON(runtimeMigrationNamespace, storeRuntimeMigrationMarkerKey(namespace), &marker)
+	if err != nil {
+		t.Fatalf("get migration marker: %v", err)
+	}
+	if !markerFound {
+		t.Fatal("migration marker not written")
+	}
+	if marker.Version != runtimeMigrationVersion || marker.Records != 1 || !strings.HasSuffix(marker.SourcePath, filepath.Join("project", ".tastecode", "runtime.sqlite")) {
+		t.Fatalf("migration marker = %+v, want version=%d records=1 source suffix project/.tastecode/runtime.sqlite", marker, runtimeMigrationVersion)
+	}
+}
+
+func TestRuntimeSQLiteStoreBadgerDisableUsesSQLiteOnly(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
+	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if store.kv != nil {
+		t.Fatal("kv store opened despite badger disable env")
+	}
+	if err := store.PutValue("scope", "key", "value"); err != nil {
+		t.Fatalf("put sqlite value: %v", err)
+	}
+	got, found, err := store.GetValue("scope", "key")
+	if err != nil {
+		t.Fatalf("get sqlite value: %v", err)
+	}
+	if !found || got != "value" {
+		t.Fatalf("sqlite fallback value = %q found=%v, want value true", got, found)
+	}
+}
+
+func TestRuntimeSQLiteStoreBulkMigratesRuntimeValuesToBadger(t *testing.T) {
+	kvPath := filepath.Join(t.TempDir(), "badger-kv")
+	t.Setenv(runtimeBadgerDisableEnv, "1")
+	path := filepath.Join(t.TempDir(), "project", ".tastecode", "runtime.sqlite")
+	legacy, err := OpenRuntimeSQLiteStore(path)
+	if err != nil {
+		t.Fatalf("open legacy store: %v", err)
+	}
+	legacyValues := map[string]string{
+		"webui\x00active_chat":                 "chat-a",
+		"web_chat_sessions\x00/repo\x00chat-a": "session-1",
+	}
+	for composite, value := range legacyValues {
+		parts := strings.SplitN(composite, "\x00", 2)
+		if err := legacy.PutValue(parts[0], parts[1], value); err != nil {
+			t.Fatalf("put legacy value %q: %v", composite, err)
+		}
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy store: %v", err)
+	}
+
+	t.Setenv(runtimeBadgerDisableEnv, "")
+	t.Setenv(runtimeBadgerPathEnv, kvPath)
+	store, err := OpenRuntimeSQLiteStore(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	namespace := store.kvNamespace
+	migrated, err := store.MigrateRuntimeValuesToBadger()
+	if err != nil {
+		t.Fatalf("MigrateRuntimeValuesToBadger returned error: %v", err)
+	}
+	if migrated != len(legacyValues) {
+		t.Fatalf("migrated count = %d, want %d", migrated, len(legacyValues))
+	}
+	migratedAgain, err := store.MigrateRuntimeValuesToBadger()
+	if err != nil {
+		t.Fatalf("second MigrateRuntimeValuesToBadger returned error: %v", err)
+	}
+	if migratedAgain != len(legacyValues) {
+		t.Fatalf("second migrated count = %d, want %d", migratedAgain, len(legacyValues))
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+
+	kv, err := kvstore.Open(kvPath)
+	if err != nil {
+		t.Fatalf("open kvstore: %v", err)
+	}
+	defer kv.Close()
+	for composite, want := range legacyValues {
+		parts := strings.SplitN(composite, "\x00", 2)
+		got, found, err := kv.GetString(namespace, runtimeValueKey(parts[0], parts[1]))
+		if err != nil {
+			t.Fatalf("get migrated badger value %q: %v", composite, err)
+		}
+		if !found || got != want {
+			t.Fatalf("badger value %q = %q found=%v, want %q true", composite, got, found, want)
+		}
+	}
+}
+
+func TestRuntimeSQLiteStoreBulkMigrationRequiresBadger(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
+	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+	if _, err := store.MigrateRuntimeValuesToBadger(); err == nil {
+		t.Fatal("MigrateRuntimeValuesToBadger error = nil, want unavailable error")
+	}
+}
+
+// TestRuntimeSQLiteStoreDrainsUIErrors verifies the behavior covered by runtime sq lite store
+// drains ui errors.
 func TestRuntimeSQLiteStoreDrainsUIErrors(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -135,7 +353,10 @@ func TestRuntimeSQLiteStoreDrainsUIErrors(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreListLimitAndDrainAll verifies the behavior covered by runtime sq lite
+// store list limit and drain all.
 func TestRuntimeSQLiteStoreListLimitAndDrainAll(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	store, err := OpenRuntimeSQLiteStore(filepath.Join(t.TempDir(), "runtime.sqlite"))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
@@ -169,7 +390,10 @@ func TestRuntimeSQLiteStoreListLimitAndDrainAll(t *testing.T) {
 	}
 }
 
+// TestRuntimeSQLiteStoreCreatesParentDirectoryAndWALFiles verifies the behavior covered by
+// runtime sq lite store creates parent directory and wal files.
 func TestRuntimeSQLiteStoreCreatesParentDirectoryAndWALFiles(t *testing.T) {
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	dir := filepath.Join(t.TempDir(), "state", "nested")
 	path := filepath.Join(dir, "runtime.sqlite")
 	store, err := OpenRuntimeSQLiteStore(path)
@@ -183,4 +407,9 @@ func TestRuntimeSQLiteStoreCreatesParentDirectoryAndWALFiles(t *testing.T) {
 	if err := store.PutValue("scope", "key", strings.Repeat("x", 128)); err != nil {
 		t.Fatalf("write value: %v", err)
 	}
+}
+
+func storeRuntimeMigrationMarkerKey(namespace string) string {
+	workspaceID := strings.TrimSuffix(strings.TrimPrefix(namespace, "runtime/workspace/"), "/values")
+	return "runtime-values/" + workspaceID
 }

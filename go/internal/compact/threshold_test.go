@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestThresholdEngine_ApplyScanResult verifies the behavior covered by threshold engine apply
+// scan result.
 func TestThresholdEngine_ApplyScanResult(t *testing.T) {
 	cfg := DefaultThresholdConfig()
 	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
@@ -32,6 +34,8 @@ func TestThresholdEngine_ApplyScanResult(t *testing.T) {
 	}
 }
 
+// TestThresholdEngine_ApplyScanResult_LargeCodebase verifies the behavior covered by threshold
+// engine apply scan result large codebase.
 func TestThresholdEngine_ApplyScanResult_LargeCodebase(t *testing.T) {
 	cfg := DefaultThresholdConfig()
 	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
@@ -56,6 +60,8 @@ func TestThresholdEngine_ApplyScanResult_LargeCodebase(t *testing.T) {
 	}
 }
 
+// TestThresholdEngine_ApplyScanResult_Empty verifies the behavior covered by threshold engine
+// apply scan result empty.
 func TestThresholdEngine_ApplyScanResult_Empty(t *testing.T) {
 	cfg := DefaultThresholdConfig()
 	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
@@ -69,6 +75,8 @@ func TestThresholdEngine_ApplyScanResult_Empty(t *testing.T) {
 	}
 }
 
+// TestThresholdEngine_GetEffectiveThresholdWithCodebase verifies the behavior covered by
+// threshold engine get effective threshold with codebase.
 func TestThresholdEngine_GetEffectiveThresholdWithCodebase(t *testing.T) {
 	cfg := DefaultThresholdConfig()
 	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
@@ -87,6 +95,8 @@ func TestThresholdEngine_GetEffectiveThresholdWithCodebase(t *testing.T) {
 	}
 }
 
+// TestThresholdEngine_ScaleFactorForSize verifies the behavior covered by threshold engine
+// scale factor for size.
 func TestThresholdEngine_ScaleFactorForSize(t *testing.T) {
 	engine := &ThresholdEngine{}
 
@@ -112,6 +122,8 @@ func TestThresholdEngine_ScaleFactorForSize(t *testing.T) {
 	}
 }
 
+// TestThresholdEngine_ComplexityAdjustment verifies the behavior covered by threshold engine
+// complexity adjustment.
 func TestThresholdEngine_ComplexityAdjustment(t *testing.T) {
 	engine := &ThresholdEngine{}
 
@@ -139,6 +151,7 @@ func TestThresholdEngine_ComplexityAdjustment(t *testing.T) {
 	}
 }
 
+// TestThresholdEngine_EnvOverride verifies the behavior covered by threshold engine env override.
 func TestThresholdEngine_EnvOverride(t *testing.T) {
 	os.Setenv("TASTECODE_COMPACTION_THRESHOLD", "100000")
 	defer os.Unsetenv("TASTECODE_COMPACTION_THRESHOLD")
@@ -153,6 +166,8 @@ func TestThresholdEngine_EnvOverride(t *testing.T) {
 	}
 }
 
+// TestDynamicThresholdFromCodebase_Reason verifies the behavior covered by dynamic threshold
+// from codebase reason.
 func TestDynamicThresholdFromCodebase_Reason(t *testing.T) {
 	cfg := DefaultThresholdConfig()
 	engine := NewThresholdEngine(cfg).WithCodebaseConfig(DefaultThresholdConfigWithCodebase())
@@ -170,6 +185,8 @@ func TestDynamicThresholdFromCodebase_Reason(t *testing.T) {
 	}
 }
 
+// TestThresholdConfigWithEnvOverride verifies the behavior covered by threshold config with
+// env override.
 func TestThresholdConfigWithEnvOverride(t *testing.T) {
 	os.Setenv("TASTECODE_COMPACTION_THRESHOLD", "80000")
 	defer os.Unsetenv("TASTECODE_COMPACTION_THRESHOLD")
@@ -188,6 +205,7 @@ func TestThresholdConfigWithEnvOverride(t *testing.T) {
 	}
 }
 
+// TestSessionSizeFromString verifies the behavior covered by session size from string.
 func TestSessionSizeFromString(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -209,6 +227,7 @@ func TestSessionSizeFromString(t *testing.T) {
 	}
 }
 
+// TestThresholdConfig_Equal verifies the behavior covered by threshold config equal.
 func TestThresholdConfig_Equal(t *testing.T) {
 	cfg1 := DefaultThresholdConfig()
 	cfg2 := DefaultThresholdConfig()

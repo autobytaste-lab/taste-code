@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -17,10 +18,51 @@ const DefaultSettingsJSON = `{
   "model": "",
   "baseURL": "",
   "modelCapabilities": {},
-  "providers": {},
-  "models": {},
-  "agentModelRouting": {
-    "enabled": false
+  "providers": {
+    "vllm": {
+      "type": "vllm",
+      "label": "vLLM",
+      "baseURL": "http://localhost:8000/v1",
+      "auth": "none",
+      "openAIAPI": "chat_completions",
+      "enabled": true,
+      "local": true
+    },
+    "zai": {
+      "type": "zai",
+      "label": "Z.ai",
+      "baseURL": "https://api.z.ai/api/paas/v4",
+      "auth": "api_key",
+      "openAIAPI": "chat_completions",
+      "enabled": true
+    }
+  },
+  "models": {
+    "vllm_local": {
+      "provider": "vllm",
+      "model": "local",
+      "label": "vLLM Local",
+      "enabled": true
+    },
+    "zai_glm_4_5": {
+      "provider": "zai",
+      "model": "glm-4.5",
+      "label": "GLM-4.5",
+      "enabled": true,
+      "contextWindow": 128000
+    }
+  },
+  "teamAgent": {
+    "laneCount": 3,
+    "isolateWorkspace": true,
+    "privacy": "allow_cloud",
+    "timeoutSeconds": 600,
+    "defaultProvider": "",
+    "defaultModel": "",
+    "defaultBaseURL": "",
+    "defaultResponsibility": "",
+    "defaultComplexity": "",
+    "postMergeCommands": []
   },
   "compaction": {
     "input_token_threshold": 100000,
@@ -38,6 +80,49 @@ const DefaultSettingsJSON = `{
     "fileTreeMaxDepth": 5,
     "chatHistoryLimit": 80
   },
+  "audioInference": {
+    "enabled": true,
+    "speakAloudTurnActivitySummary": false,
+    "speakAloudVoice": "af_heart"
+  },
+  "sessionPersistence": {
+    "backend": "jsonl",
+    "sqlitePath": ".tastecode/sessions.sqlite",
+    "badgerPath": "",
+    "postgresDsnEnv": "TASTECODE_SESSION_DATABASE_URL"
+  },
+  "monitor": {
+    "enabled": false,
+    "coordinatorURL": "",
+    "token": "",
+    "runtimeID": "",
+    "name": "",
+    "labels": {},
+    "snapshotIntervalMs": 5000,
+    "queueSize": 128
+  },
+  "tailscale": {
+    "enabled": false,
+    "hostname": "",
+    "stateDir": "",
+    "authKey": "",
+    "clientID": "",
+    "clientSecret": "",
+    "ephemeral": true,
+    "tags": ["tag:tastecode-runtime"],
+    "serveRuntimeAPI": true,
+    "serveMonitor": false,
+    "listenPort": 8765,
+    "allowFunnel": false,
+    "adminAPI": {
+      "enabled": false,
+      "tailnet": "",
+      "oauthClientID": "",
+      "oauthClientSecret": "",
+      "apiKey": "",
+      "scopes": ["all:read"]
+    }
+  },
   "performance": {
     "auto": true,
     "toolReadParallelism": 0,
@@ -45,7 +130,10 @@ const DefaultSettingsJSON = `{
     "searchParallelism": 0,
     "explorerParallelism": 0,
     "agentLaneParallelism": 0,
-    "mcpParallelismPerServer": 0
+    "mcpParallelismPerServer": 0,
+    "turnEconomy": {
+      "mode": "off"
+    }
   },
   "knowledgeGraph": {
     "enabled": true,
@@ -65,19 +153,18 @@ const DefaultSettingsJSON = `{
   },
   "mcpServers": {
     "github": {
-      "type": "stdio",
-      "command": "docker",
-      "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "GITHUB_PERSONAL_ACCESS_TOKEN",
-        "-e",
-        "GITHUB_TOOLSETS",
-        "ghcr.io/github/github-mcp-server",
-        "stdio"
-      ]
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "oauth": {
+        "xaa": true
+      }
+    },
+    "higgsfield": {
+      "type": "http",
+      "url": "https://mcp.higgsfield.ai/mcp",
+      "oauth": {
+        "auth_server_metadata_url": "https://mcp.higgsfield.ai/.well-known/oauth-authorization-server"
+      }
     },
     "railway-mcp-server": {
       "type": "stdio",
@@ -86,6 +173,11 @@ const DefaultSettingsJSON = `{
         "-y",
         "@railway/mcp-server"
       ]
+    },
+    "firecrawl-mcp": {
+      "type": "http",
+      "url": "https://mcp.firecrawl.dev/v2/mcp",
+      "headers_helper": "key=\"${FIRECRAWL_API_KEY:-}\"; if [ -z \"$key\" ]; then echo \"FIRECRAWL_API_KEY is required\" >&2; exit 1; fi; printf '{\"Authorization\":\"Bearer %s\"}' \"$key\""
     },
     "cloudflare-docs": {
       "type": "http",
@@ -118,8 +210,11 @@ const (
 	ProviderOpenAI
 	ProviderXAI
 	ProviderDashScope
+	ProviderDeepSeek
+	ProviderZAI
 )
 
+// Provider.String returns the string representation used for display and logging.
 func (p Provider) String() string {
 	switch p {
 	case ProviderAnthropic:
@@ -130,6 +225,10 @@ func (p Provider) String() string {
 		return "xai"
 	case ProviderDashScope:
 		return "dashscope"
+	case ProviderDeepSeek:
+		return "deepseek"
+	case ProviderZAI:
+		return "zai"
 	default:
 		return "unknown"
 	}
@@ -140,12 +239,16 @@ func ParseProvider(s string) (Provider, error) {
 	switch strings.ToLower(s) {
 	case "anthropic":
 		return ProviderAnthropic, nil
-	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex", "vllm":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm":
 		return ProviderOpenAI, nil
 	case "xai", "xAI":
 		return ProviderXAI, nil
 	case "dashscope":
 		return ProviderDashScope, nil
+	case "deepseek", "deep-seek", "deep_seek":
+		return ProviderDeepSeek, nil
+	case "zai", "z.ai", "z-ai", "z_ai", "bigmodel", "bigmodel.cn", "glm":
+		return ProviderZAI, nil
 	default:
 		return 0, fmt.Errorf("unknown provider: %s", s)
 	}
@@ -162,6 +265,10 @@ func ProviderBaseURLEnv(provider Provider) string {
 		return "XAI_BASE_URL"
 	case ProviderDashScope:
 		return "DASHSCOPE_BASE_URL"
+	case ProviderDeepSeek:
+		return "DEEPSEEK_BASE_URL"
+	case ProviderZAI:
+		return "ZAI_BASE_URL"
 	default:
 		return ""
 	}
@@ -185,6 +292,7 @@ const (
 	PermissionDangerFullAccess
 )
 
+// PermissionMode.String returns the string representation used for display and logging.
 func (m PermissionMode) String() string {
 	switch m {
 	case PermissionReadOnly:
@@ -224,6 +332,7 @@ const (
 	McpTransportManagedProxy
 )
 
+// McpTransport.String returns the string representation used for display and logging.
 func (t McpTransport) String() string {
 	switch t {
 	case McpTransportStdio:
@@ -252,6 +361,7 @@ const (
 	ConfigSourceLocal
 )
 
+// ConfigSource.String returns the string representation used for display and logging.
 func (s ConfigSource) String() string {
 	switch s {
 	case ConfigSourceUser:
@@ -272,12 +382,14 @@ type McpStdioServerConfig struct {
 	Command           string            `json:"command"`
 	Args              []string          `json:"args,omitempty"`
 	Env               map[string]string `json:"env,omitempty"`
+	StdioFraming      string            `json:"stdio_framing,omitempty"`
 	ToolCallTimeoutMs *uint64           `json:"tool_call_timeout_ms,omitempty"`
 }
 
 // McpOAuthConfig holds OAuth overrides for an MCP server.
 type McpOAuthConfig struct {
 	ClientID              *string `json:"client_id,omitempty"`
+	ClientSecret          *string `json:"client_secret,omitempty"`
 	CallbackPort          *uint16 `json:"callback_port,omitempty"`
 	AuthServerMetadataURL *string `json:"auth_server_metadata_url,omitempty"`
 	XAA                   *bool   `json:"xaa,omitempty"`
@@ -324,6 +436,7 @@ type McpConfigCollection struct {
 	Servers map[string]ScopedMcpServerConfig
 }
 
+// McpConfigCollection.Get returns get for the McpConfigCollection receiver.
 func (c *McpConfigCollection) Get(name string) *ScopedMcpServerConfig {
 	if c == nil {
 		return nil
@@ -381,6 +494,95 @@ type RuntimePluginConfig struct {
 	MaxOutputTokens     *uint32         `json:"max_output_tokens,omitempty"`
 }
 
+// RuntimeMCPProviderConfig holds provider-level MCP state for providers that
+// are not already governed by plugin enablement.
+type RuntimeMCPProviderConfig struct {
+	EnabledProviders   map[string]bool                        `json:"enabled,omitempty"`
+	InstalledProviders map[string]RuntimeMCPInstalledProvider `json:"installed,omitempty"`
+	ApprovalPolicies   map[string]string                      `json:"approvalPolicies,omitempty"`
+}
+
+const (
+	MCPProviderApprovalNever  = "never"
+	MCPProviderApprovalOnce   = "once"
+	MCPProviderApprovalAlways = "always"
+)
+
+type RuntimeMCPInstalledProvider struct {
+	Origin      string `json:"origin,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	Description string `json:"description,omitempty"`
+	SourceURL   string `json:"sourceUrl,omitempty"`
+	Homepage    string `json:"homepage,omitempty"`
+	ServerKey   string `json:"serverKey,omitempty"`
+}
+
+// NormalizeMCPProviderApprovalPolicy normalizes mcp provider approval policy.
+func NormalizeMCPProviderApprovalPolicy(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case MCPProviderApprovalAlways:
+		return MCPProviderApprovalAlways
+	case MCPProviderApprovalOnce:
+		return MCPProviderApprovalOnce
+	default:
+		return MCPProviderApprovalNever
+	}
+}
+
+// StateFor returns the enabled state for a provider, falling back to defaultEnabled.
+func (p *RuntimeMCPProviderConfig) StateFor(id string, defaultEnabled bool) bool {
+	if p == nil {
+		return defaultEnabled
+	}
+	if v, ok := p.EnabledProviders[id]; ok {
+		return v
+	}
+	return defaultEnabled
+}
+
+// SetProviderState updates the enabled state for an MCP provider.
+func (p *RuntimeMCPProviderConfig) SetProviderState(id string, enabled bool) {
+	if p.EnabledProviders == nil {
+		p.EnabledProviders = make(map[string]bool)
+	}
+	p.EnabledProviders[id] = enabled
+}
+
+// RuntimeMCPProviderConfig.ApprovalPolicyFor implements the approval policy for operation for
+// the RuntimeMCPProviderConfig receiver.
+func (p *RuntimeMCPProviderConfig) ApprovalPolicyFor(id string) string {
+	if p == nil {
+		return MCPProviderApprovalNever
+	}
+	return NormalizeMCPProviderApprovalPolicy(p.ApprovalPolicies[strings.TrimSpace(id)])
+}
+
+// RuntimeMCPProviderConfig.SetApprovalPolicy sets approval policy for the
+// RuntimeMCPProviderConfig receiver.
+func (p *RuntimeMCPProviderConfig) SetApprovalPolicy(id string, policy string) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return
+	}
+	if p.ApprovalPolicies == nil {
+		p.ApprovalPolicies = make(map[string]string)
+	}
+	p.ApprovalPolicies[id] = NormalizeMCPProviderApprovalPolicy(policy)
+}
+
+// RuntimeMCPProviderConfig.SetInstalledProvider sets installed provider for the
+// RuntimeMCPProviderConfig receiver.
+func (p *RuntimeMCPProviderConfig) SetInstalledProvider(id string, metadata RuntimeMCPInstalledProvider) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return
+	}
+	if p.InstalledProviders == nil {
+		p.InstalledProviders = make(map[string]RuntimeMCPInstalledProvider)
+	}
+	p.InstalledProviders[id] = metadata
+}
+
 // StateFor returns the enabled state for a plugin, falling back to defaultEnabled.
 func (p *RuntimePluginConfig) StateFor(id string, defaultEnabled bool) bool {
 	if v, ok := p.EnabledPlugins[id]; ok {
@@ -404,21 +606,9 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 	if id == "" {
 		return fmt.Errorf("plugin id is required")
 	}
-	if filepath.Base(configDir) != ".tastecode" {
-		configDir = filepath.Join(configDir, ".tastecode")
-	}
-	settingsPath := filepath.Join(configDir, "settings.json")
-	if err := os.MkdirAll(configDir, 0755); err != nil {
-		return fmt.Errorf("create config dir: %w", err)
-	}
-
-	settings := make(map[string]interface{})
-	if data, err := os.ReadFile(settingsPath); err == nil && strings.TrimSpace(string(data)) != "" {
-		if err := unmarshalJSON(data, &settings); err != nil {
-			return fmt.Errorf("parse settings: %w", err)
-		}
-	} else if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read settings: %w", err)
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
 	}
 
 	plugins, ok := settings["plugins"].(map[string]interface{})
@@ -433,29 +623,116 @@ func SetPluginStateInSettings(configDir, id string, enabled bool) error {
 	}
 	enabledMap[id] = enabled
 
-	data, err := json.MarshalIndent(settings, "", "  ")
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetMCPProviderStateInSettings persists provider enablement to settings.json
+// under mcpProviders.enabled while preserving unrelated settings keys.
+func SetMCPProviderStateInSettings(configDir, id string, enabled bool) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("MCP provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
 	if err != nil {
-		return fmt.Errorf("marshal settings: %w", err)
+		return err
 	}
-	data = append(data, '\n')
-	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
-		return fmt.Errorf("write settings: %w", err)
+	providers, _ := settings["mcpProviders"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["mcpProviders"] = providers
 	}
-	return nil
+	enabledMap, _ := providers["enabled"].(map[string]interface{})
+	if enabledMap == nil {
+		enabledMap = make(map[string]interface{})
+		providers["enabled"] = enabledMap
+	}
+	enabledMap[id] = enabled
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetMCPProviderApprovalPolicyInSettings persists provider-level MCP tool
+// approval policy under mcpProviders.approvalPolicies.
+func SetMCPProviderApprovalPolicyInSettings(configDir, id string, policy string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("MCP provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	providers, _ := settings["mcpProviders"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["mcpProviders"] = providers
+	}
+	policies, _ := providers["approvalPolicies"].(map[string]interface{})
+	if policies == nil {
+		policies = make(map[string]interface{})
+		providers["approvalPolicies"] = policies
+	}
+	policies[id] = NormalizeMCPProviderApprovalPolicy(policy)
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// SetMCPInstalledProviderInSettings persists provider metadata for user-installed
+// MCP providers while preserving unrelated settings keys.
+func SetMCPInstalledProviderInSettings(configDir, id string, metadata RuntimeMCPInstalledProvider) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("MCP provider id is required")
+	}
+	settings, settingsPath, err := readSettingsMap(configDir)
+	if err != nil {
+		return err
+	}
+	providers, _ := settings["mcpProviders"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["mcpProviders"] = providers
+	}
+	installed, _ := providers["installed"].(map[string]interface{})
+	if installed == nil {
+		installed = make(map[string]interface{})
+		providers["installed"] = installed
+	}
+	item := map[string]interface{}{}
+	if strings.TrimSpace(metadata.Origin) != "" {
+		item["origin"] = strings.TrimSpace(metadata.Origin)
+	}
+	if strings.TrimSpace(metadata.DisplayName) != "" {
+		item["displayName"] = strings.TrimSpace(metadata.DisplayName)
+	}
+	if strings.TrimSpace(metadata.Description) != "" {
+		item["description"] = strings.TrimSpace(metadata.Description)
+	}
+	if strings.TrimSpace(metadata.SourceURL) != "" {
+		item["sourceUrl"] = strings.TrimSpace(metadata.SourceURL)
+	}
+	if strings.TrimSpace(metadata.Homepage) != "" {
+		item["homepage"] = strings.TrimSpace(metadata.Homepage)
+	}
+	if strings.TrimSpace(metadata.ServerKey) != "" {
+		item["serverKey"] = strings.TrimSpace(metadata.ServerKey)
+	}
+	installed[id] = item
+	return writeSettingsMap(settingsPath, settings)
 }
 
 // ProviderSelectionSettings is the persisted subset of a live provider switch.
 type ProviderSelectionSettings struct {
-	ID             string
-	Model          string
-	BaseURL        string
-	OpenAIAPI      string
-	APIKeyEnv      string
-	Auth           string
-	OAuthProvider  string
-	OAuthTokenEnv  string
-	OAuthTokenPath string
-	Endpoint       *ProviderEndpointConfig
+	ID                  string
+	Model               string
+	BaseURL             string
+	OpenAIAPI           string
+	APIKey              string
+	ConversationDisplay string
+	Auth                string
+	OAuthProvider       string
+	OAuthTokenEnv       string
+	OAuthTokenPath      string
+	Endpoint            *ProviderEndpointConfig
 }
 
 // ProviderSelectionSettingsState describes the persisted provider selection.
@@ -471,33 +748,57 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	if id == "" {
 		return nil, fmt.Errorf("provider id is required")
 	}
+	secretAPIKey := strings.TrimSpace(selection.APIKey)
+	endpointForSettings := selection.Endpoint
+	if selection.Endpoint != nil {
+		endpoint := *selection.Endpoint
+		if key := strings.TrimSpace(endpoint.APIKey); key != "" {
+			secretAPIKey = key
+		}
+		endpoint.APIKey = ""
+		endpointForSettings = &endpoint
+	}
+
 	settings, settingsPath, err := readSettingsMap(configDir)
 	if err != nil {
 		return nil, err
 	}
 	before, _ := json.Marshal(settings)
+	userSettingsPath := filepath.Join(defaultConfigHome(), "settings.json")
+	targetIsUserSettings := sameSettingsPath(settingsPath, userSettingsPath)
 
 	settings["defaultProvider"] = id
 	setOrDeleteStringSetting(settings, "model", selection.Model)
 	setOrDeleteStringSetting(settings, "baseURL", selection.BaseURL)
 	setOrDeleteStringSetting(settings, "openAIAPI", selection.OpenAIAPI)
-	setOrDeleteStringSetting(settings, "apiKeyEnv", selection.APIKeyEnv)
+	setOrDeleteStringSetting(settings, "conversationDisplay", selection.ConversationDisplay)
 	setOrDeleteStringSetting(settings, "auth", selection.Auth)
 	setOrDeleteStringSetting(settings, "oauthProvider", selection.OAuthProvider)
 	setOrDeleteStringSetting(settings, "oauthTokenEnv", selection.OAuthTokenEnv)
 	setOrDeleteStringSetting(settings, "oauthTokenPath", selection.OAuthTokenPath)
 
-	if selection.Endpoint != nil {
+	if endpointForSettings != nil {
 		providers, _ := settings["providers"].(map[string]interface{})
 		if providers == nil {
 			providers = make(map[string]interface{})
 			settings["providers"] = providers
 		}
-		providers[id] = providerEndpointSettingsMap(*selection.Endpoint)
+		providerSettings := providerEndpointSettingsMap(*endpointForSettings)
+		if secretAPIKey != "" && targetIsUserSettings {
+			providerSettings["apiKey"] = secretAPIKey
+		}
+		providers[id] = providerSettings
+	} else if secretAPIKey != "" && targetIsUserSettings {
+		setProviderAPIKeyInSettings(settings, id, secretAPIKey)
 	}
 
 	if err := writeSettingsMap(settingsPath, settings); err != nil {
 		return nil, err
+	}
+	if secretAPIKey != "" && !targetIsUserSettings {
+		if err := saveProviderAPIKeyToUserSettings(id, secretAPIKey); err != nil {
+			return nil, err
+		}
 	}
 	after, _ := json.Marshal(settings)
 	return &ProviderSelectionSettingsState{
@@ -506,6 +807,7 @@ func SetProviderSelectionInSettings(configDir string, selection ProviderSelectio
 	}, nil
 }
 
+// setOrDeleteStringSetting implements the set or delete string setting operation.
 func setOrDeleteStringSetting(settings map[string]interface{}, key string, value string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -515,6 +817,7 @@ func setOrDeleteStringSetting(settings map[string]interface{}, key string, value
 	settings[key] = value
 }
 
+// providerEndpointSettingsMap implements the provider endpoint settings map operation.
 func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]interface{} {
 	out := make(map[string]interface{})
 	if endpoint.Type != "" {
@@ -526,8 +829,8 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	if endpoint.OpenAIAPI != "" {
 		out["openAIAPI"] = endpoint.OpenAIAPI
 	}
-	if endpoint.APIKeyEnv != "" {
-		out["apiKeyEnv"] = endpoint.APIKeyEnv
+	if endpoint.ConversationDisplay != "" {
+		out["conversationDisplay"] = endpoint.ConversationDisplay
 	}
 	if endpoint.Auth != "" {
 		out["auth"] = endpoint.Auth
@@ -553,7 +856,57 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	return out
 }
 
-// SetWebUIInSettings persists browser/mac app server settings to settings.json while preserving unrelated keys.
+// saveProviderAPIKeyToUserSettings stores provider secrets in the user settings file.
+func saveProviderAPIKeyToUserSettings(providerID string, apiKey string) error {
+	settingsPath := filepath.Join(defaultConfigHome(), "settings.json")
+	if err := ensureDefaultSettings(settingsPath); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return fmt.Errorf("read user settings: %w", err)
+	}
+	settings := make(map[string]interface{})
+	if strings.TrimSpace(string(data)) != "" {
+		if err := unmarshalJSON(data, &settings); err != nil {
+			return fmt.Errorf("parse user settings: %w", err)
+		}
+	}
+	setProviderAPIKeyInSettings(settings, providerID, apiKey)
+	return writeSettingsMap(settingsPath, settings)
+}
+
+// setProviderAPIKeyInSettings updates providers.<id>.apiKey in a settings map.
+func setProviderAPIKeyInSettings(settings map[string]interface{}, providerID string, apiKey string) {
+	providerID = strings.TrimSpace(providerID)
+	apiKey = strings.TrimSpace(apiKey)
+	if providerID == "" || apiKey == "" {
+		return
+	}
+	providers, _ := settings["providers"].(map[string]interface{})
+	if providers == nil {
+		providers = make(map[string]interface{})
+		settings["providers"] = providers
+	}
+	provider, _ := providers[providerID].(map[string]interface{})
+	if provider == nil {
+		provider = make(map[string]interface{})
+		providers[providerID] = provider
+	}
+	provider["apiKey"] = apiKey
+}
+
+func sameSettingsPath(a string, b string) bool {
+	if abs, err := filepath.Abs(a); err == nil {
+		a = abs
+	}
+	if abs, err := filepath.Abs(b); err == nil {
+		b = abs
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// SetWebUIInSettings persists runtime API server settings to settings.json while preserving unrelated keys.
 func SetWebUIInSettings(configDir string, web WebUIConfig) error {
 	settings, settingsPath, err := readSettingsMap(configDir)
 	if err != nil {
@@ -581,13 +934,15 @@ func SetWebUIInSettings(configDir string, web WebUIConfig) error {
 	if web.ChatHistoryLimit > 0 {
 		normalized.ChatHistoryLimit = web.ChatHistoryLimit
 	}
+	normalized.AutoStartFirecrawlLocal = web.AutoStartFirecrawlLocal
 	settings["webUI"] = map[string]interface{}{
-		"host":                 normalized.Host,
-		"port":                 normalized.Port,
-		"readHeaderTimeoutMs":  normalized.ReadHeaderTimeoutMS,
-		"fileTreeDefaultDepth": normalized.FileTreeDefaultDepth,
-		"fileTreeMaxDepth":     normalized.FileTreeMaxDepth,
-		"chatHistoryLimit":     normalized.ChatHistoryLimit,
+		"host":                    normalized.Host,
+		"port":                    normalized.Port,
+		"readHeaderTimeoutMs":     normalized.ReadHeaderTimeoutMS,
+		"fileTreeDefaultDepth":    normalized.FileTreeDefaultDepth,
+		"fileTreeMaxDepth":        normalized.FileTreeMaxDepth,
+		"chatHistoryLimit":        normalized.ChatHistoryLimit,
+		"autoStartFirecrawlLocal": normalized.AutoStartFirecrawlLocal,
 	}
 	return writeSettingsMap(settingsPath, settings)
 }
@@ -700,6 +1055,7 @@ func ReadPlanModeFromSettings(configDir string) (*PlanModeSettingsState, error) 
 	}, nil
 }
 
+// readSettingsMap implements the read settings map operation.
 func readSettingsMap(configDir string) (map[string]interface{}, string, error) {
 	if filepath.Base(configDir) != ".tastecode" {
 		configDir = filepath.Join(configDir, ".tastecode")
@@ -762,6 +1118,7 @@ func WriteSettingsJSON(configDir string, raw string) (string, string, error) {
 	return settingsPath, string(formatted), nil
 }
 
+// formatSettingsJSON implements the format settings json operation.
 func formatSettingsJSON(data []byte) ([]byte, error) {
 	var raw interface{}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -784,6 +1141,7 @@ func formatSettingsJSON(data []byte) ([]byte, error) {
 	return formatted.Bytes(), nil
 }
 
+// writeSettingsMap implements the write settings map operation.
 func writeSettingsMap(settingsPath string, settings map[string]interface{}) error {
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -796,6 +1154,7 @@ func writeSettingsMap(settingsPath string, settings map[string]interface{}) erro
 	return nil
 }
 
+// parsePlanPreviousPermissionMode implements the parse plan previous permission mode operation.
 func parsePlanPreviousPermissionMode(planMode map[string]interface{}) (PermissionMode, bool) {
 	if planMode == nil {
 		return 0, false
@@ -833,6 +1192,7 @@ type ProviderFallbackConfig struct {
 	Fallbacks []string `json:"fallbacks,omitempty"`
 }
 
+// ProviderFallbackConfig.IsEmpty reports whether empty for the ProviderFallbackConfig receiver.
 func (f *ProviderFallbackConfig) IsEmpty() bool {
 	return f.Primary == nil && len(f.Fallbacks) == 0
 }
@@ -844,6 +1204,7 @@ type CompactionConfig struct {
 	MaxTokens            int `json:"max_tokens,omitempty"`
 }
 
+// CompactionConfig.IsEmpty reports whether empty for the CompactionConfig receiver.
 func (c *CompactionConfig) IsEmpty() bool {
 	return c.InputTokenThreshold == 0 && c.OutputTokenThreshold == 0 && c.MaxTokens == 0
 }
@@ -861,18 +1222,30 @@ const (
 	DefaultWebUIFileTreeDepth       = 2
 	DefaultWebUIFileTreeMaxDepth    = 5
 	DefaultWebUIChatHistoryLimit    = 80
+
+	DefaultSessionPersistenceBackend        = "jsonl"
+	DefaultSessionPersistenceSQLitePath     = ".tastecode/sessions.sqlite"
+	DefaultSessionPersistenceBadgerPath     = ""
+	DefaultSessionPersistencePostgresDsnEnv = "TASTECODE_SESSION_DATABASE_URL"
+
+	DefaultMonitorSnapshotIntervalMS = 5000
+	DefaultMonitorQueueSize          = 128
+
+	DefaultTailscaleListenPort = DefaultWebUIPort
 )
 
-// WebUIConfig holds browser/mac app runtime server and workspace panel settings.
+// WebUIConfig holds runtime API server and workspace panel settings.
 type WebUIConfig struct {
-	Host                 string `json:"host,omitempty"`
-	Port                 int    `json:"port,omitempty"`
-	ReadHeaderTimeoutMS  int    `json:"readHeaderTimeoutMs,omitempty"`
-	FileTreeDefaultDepth int    `json:"fileTreeDefaultDepth,omitempty"`
-	FileTreeMaxDepth     int    `json:"fileTreeMaxDepth,omitempty"`
-	ChatHistoryLimit     int    `json:"chatHistoryLimit,omitempty"`
+	Host                    string `json:"host,omitempty"`
+	Port                    int    `json:"port,omitempty"`
+	ReadHeaderTimeoutMS     int    `json:"readHeaderTimeoutMs,omitempty"`
+	FileTreeDefaultDepth    int    `json:"fileTreeDefaultDepth,omitempty"`
+	FileTreeMaxDepth        int    `json:"fileTreeMaxDepth,omitempty"`
+	ChatHistoryLimit        int    `json:"chatHistoryLimit,omitempty"`
+	AutoStartFirecrawlLocal bool   `json:"autoStartFirecrawlLocal,omitempty"`
 }
 
+// DefaultWebUIConfig implements the default web ui config operation.
 func DefaultWebUIConfig() WebUIConfig {
 	return WebUIConfig{
 		Host:                 DefaultWebUIHost,
@@ -884,15 +1257,109 @@ func DefaultWebUIConfig() WebUIConfig {
 	}
 }
 
-// PerformanceConfig holds hardware-aware parallelism settings.
+// SessionPersistenceConfig selects the backend used for conversation sessions.
+type SessionPersistenceConfig struct {
+	Backend        string `json:"backend,omitempty"`
+	SQLitePath     string `json:"sqlitePath,omitempty"`
+	BadgerPath     string `json:"badgerPath,omitempty"`
+	PostgresDsnEnv string `json:"postgresDsnEnv,omitempty"`
+}
+
+// DefaultSessionPersistenceConfig implements the default session persistence config operation.
+func DefaultSessionPersistenceConfig() SessionPersistenceConfig {
+	return SessionPersistenceConfig{
+		Backend:        DefaultSessionPersistenceBackend,
+		SQLitePath:     DefaultSessionPersistenceSQLitePath,
+		BadgerPath:     DefaultSessionPersistenceBadgerPath,
+		PostgresDsnEnv: DefaultSessionPersistencePostgresDsnEnv,
+	}
+}
+
+// SessionPersistenceConfig.NormalizedBackend normalizes d backend for the
+// SessionPersistenceConfig receiver.
+func (c SessionPersistenceConfig) NormalizedBackend() string {
+	backend := strings.ToLower(strings.TrimSpace(c.Backend))
+	if backend == "" {
+		return DefaultSessionPersistenceBackend
+	}
+	return backend
+}
+
+// MonitorConfig holds runtime-to-coordinator monitor client settings.
+type MonitorConfig struct {
+	Enabled            bool              `json:"enabled,omitempty"`
+	CoordinatorURL     string            `json:"coordinatorURL,omitempty"`
+	Token              string            `json:"token,omitempty"`
+	RuntimeID          string            `json:"runtimeID,omitempty"`
+	Name               string            `json:"name,omitempty"`
+	Labels             map[string]string `json:"labels,omitempty"`
+	SnapshotIntervalMS int               `json:"snapshotIntervalMs,omitempty"`
+	QueueSize          int               `json:"queueSize,omitempty"`
+}
+
+// DefaultMonitorConfig implements the default monitor config operation.
+func DefaultMonitorConfig() MonitorConfig {
+	return MonitorConfig{
+		SnapshotIntervalMS: DefaultMonitorSnapshotIntervalMS,
+		QueueSize:          DefaultMonitorQueueSize,
+	}
+}
+
+// TailscaleConfig holds optional embedded tailnet runtime access settings.
+type TailscaleConfig struct {
+	Enabled         bool                    `json:"enabled,omitempty"`
+	Hostname        string                  `json:"hostname,omitempty"`
+	StateDir        string                  `json:"stateDir,omitempty"`
+	AuthKey         string                  `json:"authKey,omitempty"`
+	ClientID        string                  `json:"clientID,omitempty"`
+	ClientSecret    string                  `json:"clientSecret,omitempty"`
+	Ephemeral       bool                    `json:"ephemeral,omitempty"`
+	Tags            []string                `json:"tags,omitempty"`
+	ServeRuntimeAPI bool                    `json:"serveRuntimeAPI,omitempty"`
+	ServeMonitor    bool                    `json:"serveMonitor,omitempty"`
+	ListenPort      int                     `json:"listenPort,omitempty"`
+	AllowFunnel     bool                    `json:"allowFunnel,omitempty"`
+	AdminAPI        TailscaleAdminAPIConfig `json:"adminAPI,omitempty"`
+}
+
+// TailscaleAdminAPIConfig holds optional Tailscale HTTP API credentials.
+type TailscaleAdminAPIConfig struct {
+	Enabled           bool     `json:"enabled,omitempty"`
+	Tailnet           string   `json:"tailnet,omitempty"`
+	OAuthClientID     string   `json:"oauthClientID,omitempty"`
+	OAuthClientSecret string   `json:"oauthClientSecret,omitempty"`
+	APIKey            string   `json:"apiKey,omitempty"`
+	Scopes            []string `json:"scopes,omitempty"`
+}
+
+// DefaultTailscaleConfig implements the default tailscale config operation.
+func DefaultTailscaleConfig() TailscaleConfig {
+	return TailscaleConfig{
+		Ephemeral:       true,
+		Tags:            []string{"tag:tastecode-runtime"},
+		ServeRuntimeAPI: true,
+		ListenPort:      DefaultTailscaleListenPort,
+		AdminAPI: TailscaleAdminAPIConfig{
+			Scopes: []string{"all:read"},
+		},
+	}
+}
+
+// TurnEconomyConfig controls interactive chat model-turn reduction behavior.
+type TurnEconomyConfig struct {
+	Mode string `json:"mode,omitempty"`
+}
+
+// PerformanceConfig holds hardware-aware parallelism and runtime efficiency settings.
 type PerformanceConfig struct {
-	Auto                    *bool `json:"auto,omitempty"`
-	ToolReadParallelism     int   `json:"toolReadParallelism,omitempty"`
-	ToolWriteParallelism    int   `json:"toolWriteParallelism,omitempty"`
-	SearchParallelism       int   `json:"searchParallelism,omitempty"`
-	ExplorerParallelism     int   `json:"explorerParallelism,omitempty"`
-	AgentLaneParallelism    int   `json:"agentLaneParallelism,omitempty"`
-	MCPParallelismPerServer int   `json:"mcpParallelismPerServer,omitempty"`
+	Auto                    *bool             `json:"auto,omitempty"`
+	ToolReadParallelism     int               `json:"toolReadParallelism,omitempty"`
+	ToolWriteParallelism    int               `json:"toolWriteParallelism,omitempty"`
+	SearchParallelism       int               `json:"searchParallelism,omitempty"`
+	ExplorerParallelism     int               `json:"explorerParallelism,omitempty"`
+	AgentLaneParallelism    int               `json:"agentLaneParallelism,omitempty"`
+	MCPParallelismPerServer int               `json:"mcpParallelismPerServer,omitempty"`
+	TurnEconomy             TurnEconomyConfig `json:"turnEconomy,omitempty"`
 }
 
 // KnowledgeGraphEmbeddingConfig configures optional semantic embeddings for the local graph.
@@ -925,33 +1392,35 @@ type ModelCapabilityOverride struct {
 
 // ProviderEndpointConfig configures a named LLM provider endpoint used by
 // multi-provider agent routing. Type accepts provider names such as
-// anthropic, openai, openai-compatible, chatgpt, codex, xai, and dashscope.
+// anthropic, openai, openai-compatible, lmstudio, vmlx, vllm, chatgpt, codex, xai, and dashscope.
 type ProviderEndpointConfig struct {
-	Type           string
-	BaseURL        string
-	OpenAIAPI      string
-	APIKeyEnv      string
-	Auth           string
-	OAuthProvider  string
-	OAuthTokenEnv  string
-	OAuthTokenPath string
-	Enabled        *bool
-	Priority       int
-	Local          bool
+	Type                string
+	BaseURL             string
+	OpenAIAPI           string
+	APIKey              string
+	ConversationDisplay string
+	Auth                string
+	OAuthProvider       string
+	OAuthTokenEnv       string
+	OAuthTokenPath      string
+	Enabled             *bool
+	Priority            int
+	Local               bool
 }
 
 // ModelRegistryEntryConfig configures one named model entry for agent routing.
 type ModelRegistryEntryConfig struct {
-	Provider         string
-	Model            string
-	Capabilities     []string
-	Responsibilities []string
-	Quality          int
-	Speed            int
-	Cost             int
-	ContextWindow    uint32
-	MaxOutputTokens  uint32
-	Enabled          *bool
+	Provider             string
+	Model                string
+	Capabilities         []string
+	Responsibilities     []string
+	Quality              int
+	Speed                int
+	Cost                 int
+	ContextWindow        uint32
+	CompactContextWindow uint32
+	MaxOutputTokens      uint32
+	Enabled              *bool
 }
 
 // AgentModelRoutingConfig controls responsibility-aware model routing.
@@ -965,41 +1434,69 @@ type AgentModelRoutingConfig struct {
 	Responsibilities      map[string][]string
 }
 
+// RuntimeAuthConfig configures server-side authentication enforced by managed services such as the Web UI.
+type RuntimeAuthConfig struct {
+	Required  bool                       `json:"required,omitempty"`
+	Providers RuntimeAuthProvidersConfig `json:"providers,omitempty"`
+}
+
+// RuntimeAuthProvidersConfig groups supported managed authentication providers.
+type RuntimeAuthProvidersConfig struct {
+	Clerk ClerkAuthConfig `json:"clerk,omitempty"`
+}
+
+// ClerkAuthConfig configures Clerk JWT verification for managed auth.
+type ClerkAuthConfig struct {
+	Enabled                 bool     `json:"enabled,omitempty"`
+	Issuer                  string   `json:"issuer,omitempty"`
+	JWKSURL                 string   `json:"jwksURL,omitempty"`
+	Audience                string   `json:"audience,omitempty"`
+	ClientIDs               []string `json:"clientIDs,omitempty"`
+	KeyCacheTTLSeconds      int      `json:"keyCacheTTLSeconds,omitempty"`
+	AllowedClockSkewSeconds int      `json:"allowedClockSkewSeconds,omitempty"`
+}
+
 // RuntimeFeatureConfig holds parsed feature-specific views from the merged config.
 type RuntimeFeatureConfig struct {
-	Hooks             RuntimeHookConfig
-	Plugins           RuntimePluginConfig
-	Mcp               McpConfigCollection
-	Lsp               LspConfigCollection
-	OAuth             *OAuthConfig
-	Model             *string
-	SystemPrompt      *string
-	Temperature       *float64
-	BaseURL           *string
-	DefaultProvider   *string
-	OpenAIAPI         string
-	APIKeyEnv         string
-	Auth              string
-	OAuthProvider     string
-	OAuthTokenEnv     string
-	OAuthTokenPath    string
-	ModelCapabilities map[string]ModelCapabilityOverride
-	Providers         map[string]ProviderEndpointConfig
-	Models            map[string]ModelRegistryEntryConfig
-	AgentModelRouting AgentModelRoutingConfig
-	Compaction        CompactionConfig
-	HTTPClient        HTTPClientConfig
-	WebUI             WebUIConfig
-	Performance       PerformanceConfig
-	KnowledgeGraph    KnowledgeGraphConfig
-	PlanMode          PlanModeConfig
-	MaxIterations     int
-	Aliases           map[string]string
-	PermissionMode    *PermissionMode
-	PermissionRules   RuntimePermissionRuleConfig
-	Sandbox           SandboxConfig
-	ProviderFallbacks ProviderFallbackConfig
-	TrustedRoots      []string
+	Hooks               RuntimeHookConfig
+	Plugins             RuntimePluginConfig
+	MCPProviders        RuntimeMCPProviderConfig
+	Mcp                 McpConfigCollection
+	Lsp                 LspConfigCollection
+	OAuth               *OAuthConfig
+	Model               *string
+	SystemPrompt        *string
+	Temperature         *float64
+	BaseURL             *string
+	DefaultProvider     *string
+	OpenAIAPI           string
+	APIKey              string
+	ConversationDisplay string
+	Auth                string
+	AuthConfig          RuntimeAuthConfig `json:"auth,omitempty"`
+	OAuthProvider       string
+	OAuthTokenEnv       string
+	OAuthTokenPath      string
+	ModelCapabilities   map[string]ModelCapabilityOverride
+	Providers           map[string]ProviderEndpointConfig
+	Models              map[string]ModelRegistryEntryConfig
+	AgentModelRouting   AgentModelRoutingConfig
+	Compaction          CompactionConfig
+	HTTPClient          HTTPClientConfig
+	WebUI               WebUIConfig
+	SessionPersistence  SessionPersistenceConfig
+	Monitor             MonitorConfig
+	Tailscale           TailscaleConfig
+	Performance         PerformanceConfig
+	KnowledgeGraph      KnowledgeGraphConfig
+	PlanMode            PlanModeConfig
+	MaxIterations       int
+	Aliases             map[string]string
+	PermissionMode      *PermissionMode
+	PermissionRules     RuntimePermissionRuleConfig
+	Sandbox             SandboxConfig
+	ProviderFallbacks   ProviderFallbackConfig
+	TrustedRoots        []string
 }
 
 // PlanModeConfig stores the worktree-local planning mode override.
@@ -1042,6 +1539,27 @@ func (c *RuntimeConfig) Validate() error {
 		// Default to full access unless the user explicitly selects a stricter mode.
 		mode := PermissionDangerFullAccess
 		c.FeatureConfig.PermissionMode = &mode
+	}
+	if c.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds <= 0 {
+		c.FeatureConfig.AuthConfig.Providers.Clerk.KeyCacheTTLSeconds = 3600
+	}
+	if c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds <= 0 {
+		c.FeatureConfig.AuthConfig.Providers.Clerk.AllowedClockSkewSeconds = 60
+	}
+	mode := strings.ToLower(strings.TrimSpace(c.FeatureConfig.Performance.TurnEconomy.Mode))
+	if mode != "" {
+		switch mode {
+		case "off", "conservative", "balanced", "aggressive":
+			c.FeatureConfig.Performance.TurnEconomy.Mode = mode
+		default:
+			return fmt.Errorf("performance.turnEconomy.mode must be one of: off, conservative, balanced, aggressive")
+		}
+	}
+	for id, model := range c.FeatureConfig.Models {
+		field := "models." + strings.TrimSpace(id) + ".compactContextWindow"
+		if model.CompactContextWindow > 0 && model.ContextWindow > 0 && model.CompactContextWindow > model.ContextWindow {
+			return fmt.Errorf("%s must be <= contextWindow (%d > %d)", field, model.CompactContextWindow, model.ContextWindow)
+		}
 	}
 	return nil
 }
@@ -1091,6 +1609,7 @@ func (l *ConfigLoader) Discover() []ConfigEntry {
 		{Source: ConfigSourceUser, Path: filepath.Join(filepath.Dir(l.ConfigHome), ".tastecode.json")},
 		{Source: ConfigSourceUser, Path: filepath.Join(l.ConfigHome, "settings.json")},
 		{Source: ConfigSourceProject, Path: filepath.Join(l.Cwd, ".tastecode.json")},
+		{Source: ConfigSourceProject, Path: goRuntimeConfigPath(l.Cwd)},
 		{Source: ConfigSourceProject, Path: filepath.Join(l.Cwd, ".tastecode", "settings.json")},
 		{Source: ConfigSourceLocal, Path: filepath.Join(l.Cwd, ".tastecode", "settings.local.json")},
 	}
@@ -1152,6 +1671,16 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		entries = append(entries, entry)
 	}
 
+	if err := applyUserLLMSettings(merged, filepath.Join(l.ConfigHome, "settings.json")); err != nil {
+		return nil, err
+	}
+
+	if envParsed, err := runtimeConfigFromProcessEnv(); err != nil {
+		return nil, err
+	} else {
+		deepMerge(merged, envParsed)
+	}
+
 	featureConfig := RuntimeFeatureConfig{
 		Mcp: McpConfigCollection{Servers: mcpServers},
 		Lsp: LspConfigCollection{Servers: lspServers},
@@ -1204,13 +1733,12 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 	featureConfig.OpenAIAPI = firstStringValue(merged, "openAIAPI", "openaiAPI", "openai_api", "api")
-	if apiKeyEnv, ok := merged["apiKeyEnv"].(string); ok {
-		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-	} else if apiKeyEnv, ok := merged["api_key_env"].(string); ok {
-		featureConfig.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-	}
+	featureConfig.APIKey = firstStringValue(merged, "apiKey", "api_key")
+	featureConfig.ConversationDisplay = firstStringValue(merged, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 	if auth, ok := merged["auth"].(string); ok {
 		featureConfig.Auth = strings.TrimSpace(auth)
+	} else if authConfig, ok := merged["auth"].(map[string]interface{}); ok {
+		featureConfig.AuthConfig = parseRuntimeAuthConfig(authConfig)
 	} else if auth, ok := merged["authMode"].(string); ok {
 		featureConfig.Auth = strings.TrimSpace(auth)
 	} else if auth, ok := merged["auth_mode"].(string); ok {
@@ -1251,8 +1779,6 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 
-	applyBaseURLEnvOverride(&featureConfig)
-
 	// Parse runtime iteration cap. A missing or non-positive value means the runtime default maximum.
 	if maxIterationsRaw, ok := merged["maxIterations"]; ok {
 		if n, ok := maxIterationsRaw.(float64); ok {
@@ -1292,6 +1818,9 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	}
 
 	featureConfig.WebUI = DefaultWebUIConfig()
+	featureConfig.SessionPersistence = DefaultSessionPersistenceConfig()
+	featureConfig.Monitor = DefaultMonitorConfig()
+	featureConfig.Tailscale = DefaultTailscaleConfig()
 	if webRaw, ok := merged["webUI"]; ok {
 		if web, ok := webRaw.(map[string]interface{}); ok {
 			cfg := featureConfig.WebUI
@@ -1316,12 +1845,75 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			if n, ok := web["chatHistoryLimit"].(float64); ok && n > 0 {
 				cfg.ChatHistoryLimit = int(n)
 			}
+			if enabled, ok := web["autoStartFirecrawlLocal"].(bool); ok {
+				cfg.AutoStartFirecrawlLocal = enabled
+			}
 			if cfg.FileTreeMaxDepth < cfg.FileTreeDefaultDepth {
 				cfg.FileTreeMaxDepth = cfg.FileTreeDefaultDepth
 			}
 			featureConfig.WebUI = cfg
 		}
 	}
+	if persistenceRaw, ok := merged["sessionPersistence"]; ok {
+		if persistence, ok := persistenceRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.SessionPersistence
+			if backend := firstStringValue(persistence, "backend"); backend != "" {
+				cfg.Backend = strings.ToLower(backend)
+			}
+			if path := firstStringValue(persistence, "sqlitePath", "sqlite_path"); path != "" {
+				cfg.SQLitePath = path
+			}
+			if path := firstStringValue(persistence, "badgerPath", "badger_path"); path != "" {
+				cfg.BadgerPath = path
+			}
+			if env := firstStringValue(persistence, "postgresDsnEnv", "postgresDSNEnv", "postgres_dsn_env"); env != "" {
+				cfg.PostgresDsnEnv = env
+			}
+			featureConfig.SessionPersistence = cfg
+		}
+	}
+
+	if monitorRaw, ok := merged["monitor"]; ok {
+		if monitor, ok := monitorRaw.(map[string]interface{}); ok {
+			cfg := featureConfig.Monitor
+			if enabled, ok := monitor["enabled"].(bool); ok {
+				cfg.Enabled = enabled
+			}
+			if coordinatorURL := firstStringValue(monitor, "coordinatorURL", "coordinator_url"); coordinatorURL != "" {
+				cfg.CoordinatorURL = coordinatorURL
+			}
+			if token := firstStringValue(monitor, "token"); token != "" {
+				cfg.Token = token
+			}
+			if runtimeID := firstStringValue(monitor, "runtimeID", "runtime_id"); runtimeID != "" {
+				cfg.RuntimeID = runtimeID
+			}
+			if name := firstStringValue(monitor, "name"); name != "" {
+				cfg.Name = name
+			}
+			if labelsRaw, ok := monitor["labels"].(map[string]interface{}); ok {
+				cfg.Labels = map[string]string{}
+				for key, value := range labelsRaw {
+					if s, ok := value.(string); ok {
+						cfg.Labels[key] = s
+					}
+				}
+			}
+			if n, ok := firstNumberMapValue(monitor, "snapshotIntervalMs", "snapshot_interval_ms"); ok && n > 0 {
+				cfg.SnapshotIntervalMS = int(n)
+			}
+			if n, ok := firstNumberMapValue(monitor, "queueSize", "queue_size"); ok && n > 0 {
+				cfg.QueueSize = int(n)
+			}
+			featureConfig.Monitor = cfg
+		}
+	}
+	if tailscaleRaw, ok := merged["tailscale"]; ok {
+		if tailscale, ok := tailscaleRaw.(map[string]interface{}); ok {
+			featureConfig.Tailscale = parseTailscaleConfig(tailscale)
+		}
+	}
+	applyTailscaleEnvOverrides(&featureConfig.Tailscale)
 
 	// Parse performance settings. A zero parallelism value delegates to
 	// hardware-aware defaults computed by the runtime.
@@ -1348,6 +1940,13 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 			}
 			if n, ok := perf["mcpParallelismPerServer"].(float64); ok {
 				cfg.MCPParallelismPerServer = int(n)
+			}
+			if turnEconomyRaw, ok := perf["turnEconomy"]; ok {
+				if turnEconomy, ok := turnEconomyRaw.(map[string]interface{}); ok {
+					if mode, ok := turnEconomy["mode"].(string); ok {
+						cfg.TurnEconomy.Mode = strings.TrimSpace(mode)
+					}
+				}
 			}
 			featureConfig.Performance = cfg
 		}
@@ -1426,6 +2025,13 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 		}
 	}
 
+	// Parse MCP provider state
+	if providersRaw, ok := merged["mcpProviders"]; ok {
+		if providers, ok := providersRaw.(map[string]interface{}); ok {
+			featureConfig.MCPProviders = parseMCPProviderConfig(providers)
+		}
+	}
+
 	// Parse sandbox
 	if sandboxRaw, ok := merged["sandbox"]; ok {
 		if sb, ok := sandboxRaw.(map[string]interface{}); ok {
@@ -1459,6 +2065,56 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 }
 
 // --- Helper parsing functions ---
+
+func goRuntimeConfigPath(cwd string) string {
+	if filepath.Base(cwd) == "go" {
+		return filepath.Join(cwd, "config.json")
+	}
+	return filepath.Join(cwd, "go", "config.json")
+}
+
+func applyUserLLMSettings(merged map[string]interface{}, settingsPath string) error {
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read user LLM settings: %w", err)
+	}
+	if strings.TrimSpace(string(data)) == "" {
+		return nil
+	}
+	if strings.TrimSpace(string(data)) == strings.TrimSpace(DefaultSettingsJSON) {
+		return nil
+	}
+	userSettings := map[string]interface{}{}
+	if err := unmarshalJSON(data, &userSettings); err != nil {
+		return fmt.Errorf("parse user LLM settings: %w", err)
+	}
+	for _, key := range []string{"defaultProvider", "model", "baseURL", "openAIAPI", "conversationDisplay", "apiKey", "auth", "oauthProvider", "oauthTokenEnv", "oauthTokenPath"} {
+		if value, ok := userSettings[key].(string); ok && strings.TrimSpace(value) != "" {
+			merged[key] = strings.TrimSpace(value)
+		}
+	}
+	for _, key := range []string{"providers", "models", "agentModelRouting"} {
+		if section, ok := userSettings[key].(map[string]interface{}); ok && len(section) > 0 {
+			merged[key] = cloneInterfaceMap(section)
+		}
+	}
+	return nil
+}
+
+func cloneInterfaceMap(input map[string]interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(input))
+	for key, value := range input {
+		if nested, ok := value.(map[string]interface{}); ok {
+			out[key] = cloneInterfaceMap(nested)
+			continue
+		}
+		out[key] = value
+	}
+	return out
+}
 
 func parseMcpServerConfig(name string, val interface{}, path string) McpServerConfig {
 	obj, ok := val.(map[string]interface{})
@@ -1552,6 +2208,7 @@ func parseMcpServerConfig(name string, val interface{}, path string) McpServerCo
 	}
 }
 
+// parseMcpOAuthConfig implements the parse mcp o auth config operation.
 func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	obj, ok := raw.(map[string]interface{})
 	if !ok {
@@ -1560,6 +2217,9 @@ func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	cfg := &McpOAuthConfig{}
 	if clientID, ok := firstMcpStringValue(obj, "client_id", "clientId"); ok {
 		cfg.ClientID = &clientID
+	}
+	if clientSecret, ok := firstMcpStringValue(obj, "client_secret", "clientSecret"); ok {
+		cfg.ClientSecret = &clientSecret
 	}
 	if port, ok := firstMcpUint16Value(obj, "callback_port", "callbackPort"); ok {
 		cfg.CallbackPort = &port
@@ -1570,12 +2230,13 @@ func parseMcpOAuthConfig(raw interface{}) *McpOAuthConfig {
 	if xaa, ok := firstMcpBoolValue(obj, "xaa", "XAA"); ok {
 		cfg.XAA = &xaa
 	}
-	if cfg.ClientID == nil && cfg.CallbackPort == nil && cfg.AuthServerMetadataURL == nil && cfg.XAA == nil {
+	if cfg.ClientID == nil && cfg.ClientSecret == nil && cfg.CallbackPort == nil && cfg.AuthServerMetadataURL == nil && cfg.XAA == nil {
 		return nil
 	}
 	return cfg
 }
 
+// firstMcpStringValue implements the first mcp string value operation.
 func firstMcpStringValue(obj map[string]interface{}, keys ...string) (string, bool) {
 	for _, key := range keys {
 		if value, ok := obj[key].(string); ok && strings.TrimSpace(value) != "" {
@@ -1585,6 +2246,7 @@ func firstMcpStringValue(obj map[string]interface{}, keys ...string) (string, bo
 	return "", false
 }
 
+// firstMcpUint16Value implements the first mcp uint 16 value operation.
 func firstMcpUint16Value(obj map[string]interface{}, keys ...string) (uint16, bool) {
 	for _, key := range keys {
 		switch value := obj[key].(type) {
@@ -1601,6 +2263,7 @@ func firstMcpUint16Value(obj map[string]interface{}, keys ...string) (uint16, bo
 	return 0, false
 }
 
+// firstMcpBoolValue implements the first mcp bool value operation.
 func firstMcpBoolValue(obj map[string]interface{}, keys ...string) (bool, bool) {
 	for _, key := range keys {
 		if value, ok := obj[key].(bool); ok {
@@ -1610,6 +2273,7 @@ func firstMcpBoolValue(obj map[string]interface{}, keys ...string) (bool, bool) 
 	return false, false
 }
 
+// parseLspServerConfig implements the parse lsp server config operation.
 func parseLspServerConfig(language string, val interface{}) LspServerConfig {
 	cfg := LspServerConfig{Language: language}
 	obj, ok := val.(map[string]interface{})
@@ -1648,6 +2312,7 @@ func parseLspServerConfig(language string, val interface{}) LspServerConfig {
 	return cfg
 }
 
+// parseKnowledgeGraphConfig implements the parse knowledge graph config operation.
 func parseKnowledgeGraphConfig(kg map[string]interface{}) KnowledgeGraphConfig {
 	var cfg KnowledgeGraphConfig
 	if enabled, ok := kg["enabled"].(bool); ok {
@@ -1680,6 +2345,7 @@ func parseKnowledgeGraphConfig(kg map[string]interface{}) KnowledgeGraphConfig {
 	return cfg
 }
 
+// parseKnowledgeGraphEmbeddingConfig implements the parse knowledge graph embedding config operation.
 func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGraphEmbeddingConfig {
 	var cfg KnowledgeGraphEmbeddingConfig
 	if enabled, ok := raw["enabled"].(bool); ok {
@@ -1708,6 +2374,7 @@ func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGra
 	return cfg
 }
 
+// parseModelCapabilityOverrides implements the parse model capability overrides operation.
 func parseModelCapabilityOverrides(raw interface{}) map[string]ModelCapabilityOverride {
 	models, ok := raw.(map[string]interface{})
 	if !ok {
@@ -1746,6 +2413,7 @@ func parseModelCapabilityOverrides(raw interface{}) map[string]ModelCapabilityOv
 	return overrides
 }
 
+// parseProviderEndpointConfigs implements the parse provider endpoint configs operation.
 func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]ProviderEndpointConfig {
 	providers := make(map[string]ProviderEndpointConfig)
 	for id, value := range raw {
@@ -1769,11 +2437,8 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 			cfg.BaseURL = strings.TrimSpace(baseURL)
 		}
 		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
-		if apiKeyEnv, ok := obj["apiKeyEnv"].(string); ok {
-			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-		} else if apiKeyEnv, ok := obj["api_key_env"].(string); ok {
-			cfg.APIKeyEnv = strings.TrimSpace(apiKeyEnv)
-		}
+		cfg.APIKey = firstStringValue(obj, "apiKey", "api_key")
+		cfg.ConversationDisplay = firstStringValue(obj, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 		if auth, ok := obj["auth"].(string); ok {
 			cfg.Auth = strings.TrimSpace(auth)
 		} else if auth, ok := obj["authMode"].(string); ok {
@@ -1813,6 +2478,7 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 	return providers
 }
 
+// parseModelRegistryEntryConfigs implements the parse model registry entry configs operation.
 func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]ModelRegistryEntryConfig {
 	models := make(map[string]ModelRegistryEntryConfig)
 	for id, value := range raw {
@@ -1846,14 +2512,27 @@ func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]Model
 		if cost, ok := obj["cost"].(float64); ok {
 			cfg.Cost = int(cost)
 		}
-		if contextWindow, ok := obj["contextWindow"].(float64); ok {
-			cfg.ContextWindow = uint32(contextWindow)
-		} else if contextWindow, ok := obj["context_window"].(float64); ok {
+		if contextWindow, ok := firstNumberMapValue(obj,
+			"contextWindow",
+			"context_window",
+			"maxContextWindow",
+			"max_context_window",
+			"maximumContextWindow",
+			"maximum_context_window",
+			"maximumContextSize",
+			"maximum_context_size",
+		); ok {
 			cfg.ContextWindow = uint32(contextWindow)
 		}
-		if maxOutputTokens, ok := obj["maxOutputTokens"].(float64); ok {
-			cfg.MaxOutputTokens = uint32(maxOutputTokens)
-		} else if maxOutputTokens, ok := obj["max_output_tokens"].(float64); ok {
+		if compactContextWindow, ok := firstNumberMapValue(obj,
+			"compactContextWindow",
+			"compact_context_window",
+			"effectiveContextWindow",
+			"effective_context_window",
+		); ok {
+			cfg.CompactContextWindow = uint32(compactContextWindow)
+		}
+		if maxOutputTokens, ok := firstNumberMapValue(obj, "maxOutputTokens", "max_output_tokens"); ok {
 			cfg.MaxOutputTokens = uint32(maxOutputTokens)
 		}
 		if enabled, ok := obj["enabled"].(bool); ok {
@@ -1867,6 +2546,7 @@ func parseModelRegistryEntryConfigs(raw map[string]interface{}) map[string]Model
 	return models
 }
 
+// parseAgentModelRoutingConfig implements the parse agent model routing config operation.
 func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingConfig {
 	var cfg AgentModelRoutingConfig
 	if enabled, ok := raw["enabled"].(bool); ok {
@@ -1920,6 +2600,284 @@ func parseAgentModelRoutingConfig(raw map[string]interface{}) AgentModelRoutingC
 	return cfg
 }
 
+// runtimeConfigFromProcessEnv maps process environment variables onto runtime config keys.
+func runtimeConfigFromProcessEnv() (map[string]interface{}, error) {
+	values := make(map[string]string)
+	for _, item := range os.Environ() {
+		parts := strings.SplitN(item, "=", 2)
+		if len(parts) == 2 {
+			values[parts[0]] = parts[1]
+		}
+	}
+	return runtimeConfigFromEnvMap(values)
+}
+
+// runtimeConfigFromEnvMap maps process variables to the JSON config schema.
+func runtimeConfigFromEnvMap(values map[string]string) (map[string]interface{}, error) {
+	out := make(map[string]interface{})
+	setStringEnv(out, values, "permissionMode", "TASTECODE_PERMISSION_MODE")
+	setIntEnv(out, values, "maxIterations", "TASTECODE_MAX_ITERATIONS")
+	setNestedStringEnv(out, values, []string{"webUI", "host"}, "TASTECODE_WEBUI_HOST")
+	setNestedIntEnv(out, values, []string{"webUI", "port"}, "TASTECODE_WEBUI_PORT")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "backend"}, "TASTECODE_SESSION_PERSISTENCE_BACKEND")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "sqlitePath"}, "TASTECODE_SESSION_PERSISTENCE_SQLITE_PATH")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "badgerPath"}, "TASTECODE_SESSION_PERSISTENCE_BADGER_PATH")
+	setNestedStringEnv(out, values, []string{"sessionPersistence", "postgresDsnEnv"}, "TASTECODE_SESSION_PERSISTENCE_POSTGRES_DSN_ENV")
+	setNestedBoolEnv(out, values, []string{"agentModelRouting", "enabled"}, "TASTECODE_AGENT_MODEL_ROUTING_ENABLED")
+	setNestedStringEnv(out, values, []string{"agentModelRouting", "defaultProfile"}, "TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE")
+	setNestedBoolEnv(out, values, []string{"agentModelRouting", "localFirst"}, "TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST")
+	setNestedStringEnv(out, values, []string{"agentModelRouting", "fallbackPolicy"}, "TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY")
+	setNestedIntEnv(out, values, []string{"agentModelRouting", "maxFallbacks"}, "TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS")
+	setNestedIntEnv(out, values, []string{"agentModelRouting", "healthCacheTTLSeconds"}, "TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS")
+	setAgentModelRoutingResponsibilitiesEnv(out, values)
+	setNestedBoolEnv(out, values, []string{"monitor", "enabled"}, "TASTECODE_MONITOR_ENABLED")
+	setNestedStringEnv(out, values, []string{"monitor", "coordinatorURL"}, "TASTECODE_MONITOR_COORDINATOR_URL")
+	setNestedStringEnv(out, values, []string{"monitor", "token"}, "TASTECODE_MONITOR_TOKEN")
+	setNestedBoolEnv(out, values, []string{"tailscale", "enabled"}, "TASTECODE_TAILSCALE_ENABLED")
+	setNestedStringEnv(out, values, []string{"tailscale", "authKey"}, "TASTECODE_TAILSCALE_AUTHKEY")
+	return out, nil
+}
+
+func setStringEnv(target map[string]interface{}, values map[string]string, key, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		target[key] = value
+	}
+}
+
+func setIntEnv(target map[string]interface{}, values map[string]string, key, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		if n, err := strconv.Atoi(value); err == nil {
+			target[key] = float64(n)
+		}
+	}
+}
+
+func setNestedStringEnv(target map[string]interface{}, values map[string]string, path []string, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		setNestedValue(target, path, value)
+	}
+}
+
+func setNestedIntEnv(target map[string]interface{}, values map[string]string, path []string, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		if n, err := strconv.Atoi(value); err == nil {
+			setNestedValue(target, path, float64(n))
+		}
+	}
+}
+
+func setNestedBoolEnv(target map[string]interface{}, values map[string]string, path []string, envKey string) {
+	if value := strings.TrimSpace(values[envKey]); value != "" {
+		switch strings.ToLower(value) {
+		case "1", "true", "yes", "on":
+			setNestedValue(target, path, true)
+		case "0", "false", "no", "off":
+			setNestedValue(target, path, false)
+		}
+	}
+}
+
+func setNestedValue(target map[string]interface{}, path []string, value interface{}) {
+	if len(path) == 0 {
+		return
+	}
+	current := target
+	for _, part := range path[:len(path)-1] {
+		next, ok := current[part].(map[string]interface{})
+		if !ok {
+			next = make(map[string]interface{})
+			current[part] = next
+		}
+		current = next
+	}
+	current[path[len(path)-1]] = value
+}
+
+func setAgentModelRoutingResponsibilitiesEnv(target map[string]interface{}, values map[string]string) {
+	for envKey, raw := range values {
+		if !strings.HasPrefix(envKey, "TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_") {
+			continue
+		}
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		responsibility := strings.TrimPrefix(envKey, "TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITY_")
+		responsibility = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(responsibility), "_", "-"))
+		if responsibility == "" {
+			continue
+		}
+		models := splitEnvList(value)
+		if len(models) == 0 {
+			continue
+		}
+		path := []string{"agentModelRouting", "responsibilities", responsibility}
+		items := make([]interface{}, 0, len(models))
+		for _, model := range models {
+			items = append(items, model)
+		}
+		setNestedValue(target, path, items)
+	}
+}
+
+func splitEnvList(value string) []string {
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' '
+	})
+	seen := map[string]bool{}
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		if field == "" || seen[field] {
+			continue
+		}
+		seen[field] = true
+		out = append(out, field)
+	}
+	return out
+}
+
+// parseTailscaleConfig implements the parse tailscale config operation.
+func parseTailscaleConfig(raw map[string]interface{}) TailscaleConfig {
+	cfg := DefaultTailscaleConfig()
+	if enabled, ok := firstBoolMapValue(raw, "enabled"); ok {
+		cfg.Enabled = enabled
+	}
+	if hostname := firstStringValue(raw, "hostname", "hostName", "host_name"); hostname != "" {
+		cfg.Hostname = hostname
+	}
+	if stateDir := firstStringValue(raw, "stateDir", "state_dir"); stateDir != "" {
+		cfg.StateDir = stateDir
+	}
+	if authKey := firstStringValue(raw, "authKey", "auth_key"); authKey != "" {
+		cfg.AuthKey = authKey
+	}
+	if clientID := firstStringValue(raw, "clientID", "clientId", "client_id"); clientID != "" {
+		cfg.ClientID = clientID
+	}
+	if clientSecret := firstStringValue(raw, "clientSecret", "client_secret"); clientSecret != "" {
+		cfg.ClientSecret = clientSecret
+	}
+	if ephemeral, ok := firstBoolMapValue(raw, "ephemeral"); ok {
+		cfg.Ephemeral = ephemeral
+	}
+	if tags, ok := firstStringSliceMapValue(raw, "tags", "advertiseTags", "advertise_tags"); ok {
+		cfg.Tags = cleanStringSlice(tags)
+	}
+	if serveRuntimeAPI, ok := firstBoolMapValue(raw, "serveRuntimeAPI", "serveRuntimeApi", "serve_runtime_api"); ok {
+		cfg.ServeRuntimeAPI = serveRuntimeAPI
+	}
+	if serveMonitor, ok := firstBoolMapValue(raw, "serveMonitor", "serve_monitor"); ok {
+		cfg.ServeMonitor = serveMonitor
+	}
+	if n, ok := firstNumberMapValue(raw, "listenPort", "listen_port", "port"); ok && n > 0 {
+		cfg.ListenPort = int(n)
+	}
+	if allowFunnel, ok := firstBoolMapValue(raw, "allowFunnel", "allow_funnel"); ok {
+		cfg.AllowFunnel = allowFunnel
+	}
+	if adminRaw, ok := raw["adminAPI"].(map[string]interface{}); ok {
+		cfg.AdminAPI = parseTailscaleAdminAPIConfig(adminRaw, cfg.AdminAPI)
+	} else if adminRaw, ok := raw["adminApi"].(map[string]interface{}); ok {
+		cfg.AdminAPI = parseTailscaleAdminAPIConfig(adminRaw, cfg.AdminAPI)
+	} else if adminRaw, ok := raw["admin_api"].(map[string]interface{}); ok {
+		cfg.AdminAPI = parseTailscaleAdminAPIConfig(adminRaw, cfg.AdminAPI)
+	}
+	return cfg
+}
+
+// parseTailscaleAdminAPIConfig implements the parse tailscale admin api config operation.
+func parseTailscaleAdminAPIConfig(raw map[string]interface{}, cfg TailscaleAdminAPIConfig) TailscaleAdminAPIConfig {
+	if enabled, ok := firstBoolMapValue(raw, "enabled"); ok {
+		cfg.Enabled = enabled
+	}
+	if tailnet := firstStringValue(raw, "tailnet"); tailnet != "" {
+		cfg.Tailnet = tailnet
+	}
+	if clientID := firstStringValue(raw, "oauthClientID", "oauthClientId", "oauth_client_id"); clientID != "" {
+		cfg.OAuthClientID = clientID
+	}
+	if clientSecret := firstStringValue(raw, "oauthClientSecret", "oauth_client_secret"); clientSecret != "" {
+		cfg.OAuthClientSecret = clientSecret
+	}
+	if apiKey := firstStringValue(raw, "apiKey", "api_key"); apiKey != "" {
+		cfg.APIKey = apiKey
+	}
+	if scopes, ok := firstStringSliceMapValue(raw, "scopes"); ok {
+		cfg.Scopes = cleanStringSlice(scopes)
+	}
+	return cfg
+}
+
+// applyTailscaleEnvOverrides implements the apply tailscale env overrides operation.
+func applyTailscaleEnvOverrides(cfg *TailscaleConfig) {
+	if cfg == nil {
+		return
+	}
+	if enabled, ok := envBool("TASTECODE_TAILSCALE_ENABLED"); ok {
+		cfg.Enabled = enabled
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_HOSTNAME")); value != "" {
+		cfg.Hostname = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_STATE_DIR")); value != "" {
+		cfg.StateDir = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_AUTHKEY")); value != "" {
+		cfg.AuthKey = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_CLIENT_ID")); value != "" {
+		cfg.ClientID = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_CLIENT_SECRET")); value != "" {
+		cfg.ClientSecret = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_TAILNET")); value != "" {
+		cfg.AdminAPI.Tailnet = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_ID")); value != "" {
+		cfg.AdminAPI.OAuthClientID = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_OAUTH_CLIENT_SECRET")); value != "" {
+		cfg.AdminAPI.OAuthClientSecret = value
+	}
+	if value := strings.TrimSpace(os.Getenv("TASTECODE_TAILSCALE_API_KEY")); value != "" {
+		cfg.AdminAPI.APIKey = value
+	}
+	if enabled, ok := envBool("TASTECODE_TAILSCALE_ALLOW_FUNNEL"); ok {
+		cfg.AllowFunnel = enabled
+	}
+}
+
+// envBool implements the env bool operation.
+func envBool(key string) (bool, bool) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return false, false
+	}
+	switch strings.ToLower(value) {
+	case "1", "true", "yes", "on":
+		return true, true
+	case "0", "false", "no", "off":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// cleanStringSlice implements the clean string slice operation.
+func cleanStringSlice(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+// parseStringList implements the parse string list operation.
 func parseStringList(raw []interface{}) []string {
 	seen := map[string]bool{}
 	var values []string
@@ -1938,6 +2896,7 @@ func parseStringList(raw []interface{}) []string {
 	return values
 }
 
+// parseHooks implements the parse hooks operation.
 func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {
 	var cfg RuntimeHookConfig
 	for _, key := range []string{"pre_tool_use", "PreToolUse"} {
@@ -1976,6 +2935,7 @@ func parseHooks(hooks map[string]interface{}) RuntimeHookConfig {
 	return cfg
 }
 
+// parsePermissionRules implements the parse permission rules operation.
 func parsePermissionRules(perms map[string]interface{}) RuntimePermissionRuleConfig {
 	var cfg RuntimePermissionRuleConfig
 	for _, key := range []string{"allow"} {
@@ -2014,6 +2974,7 @@ func parsePermissionRules(perms map[string]interface{}) RuntimePermissionRuleCon
 	return cfg
 }
 
+// parsePluginConfig implements the parse plugin config operation.
 func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 	var cfg RuntimePluginConfig
 	if enabledRaw, ok := plugins["enabled"]; ok {
@@ -2061,6 +3022,52 @@ func parsePluginConfig(plugins map[string]interface{}) RuntimePluginConfig {
 	return cfg
 }
 
+// parseMCPProviderConfig implements the parse mcp provider config operation.
+func parseMCPProviderConfig(providers map[string]interface{}) RuntimeMCPProviderConfig {
+	var cfg RuntimeMCPProviderConfig
+	if enabledRaw, ok := firstMapValue(providers, "enabled", "state"); ok {
+		if ep, ok := enabledRaw.(map[string]interface{}); ok {
+			cfg.EnabledProviders = make(map[string]bool)
+			for k, v := range ep {
+				if b, ok := v.(bool); ok {
+					cfg.EnabledProviders[k] = b
+				}
+			}
+		}
+	}
+	if installedRaw, ok := providers["installed"]; ok {
+		if installed, ok := installedRaw.(map[string]interface{}); ok {
+			cfg.InstalledProviders = make(map[string]RuntimeMCPInstalledProvider)
+			for id, raw := range installed {
+				item, ok := raw.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				cfg.InstalledProviders[id] = RuntimeMCPInstalledProvider{
+					Origin:      firstStringValue(item, "origin"),
+					DisplayName: firstStringValue(item, "displayName", "display_name"),
+					Description: firstStringValue(item, "description"),
+					SourceURL:   firstStringValue(item, "sourceUrl", "source_url"),
+					Homepage:    firstStringValue(item, "homepage"),
+					ServerKey:   firstStringValue(item, "serverKey", "server_key"),
+				}
+			}
+		}
+	}
+	if approvalRaw, ok := providers["approvalPolicies"]; ok {
+		if policies, ok := approvalRaw.(map[string]interface{}); ok {
+			cfg.ApprovalPolicies = make(map[string]string)
+			for id, raw := range policies {
+				if value, ok := raw.(string); ok {
+					cfg.ApprovalPolicies[id] = NormalizeMCPProviderApprovalPolicy(value)
+				}
+			}
+		}
+	}
+	return cfg
+}
+
+// firstMapValue implements the first map value operation.
 func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
 	for _, key := range keys {
 		if value, ok := values[key]; ok {
@@ -2070,6 +3077,29 @@ func firstMapValue(values map[string]interface{}, keys ...string) (interface{}, 
 	return nil, false
 }
 
+// firstNumberMapValue implements the first number map value operation.
+func firstNumberMapValue(values map[string]interface{}, keys ...string) (float64, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
+		return 0, false
+	}
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case float32:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case uint64:
+		return float64(v), true
+	default:
+		return 0, false
+	}
+}
+
+// firstStringMapValue implements the first string map value operation.
 func firstStringMapValue(values map[string]interface{}, keys ...string) (string, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2079,6 +3109,7 @@ func firstStringMapValue(values map[string]interface{}, keys ...string) (string,
 	return s, ok
 }
 
+// firstStringValue implements the first string value operation.
 func firstStringValue(values map[string]interface{}, keys ...string) string {
 	value, ok := firstStringMapValue(values, keys...)
 	if !ok {
@@ -2087,6 +3118,7 @@ func firstStringValue(values map[string]interface{}, keys ...string) string {
 	return strings.TrimSpace(value)
 }
 
+// firstBoolMapValue implements the first bool map value operation.
 func firstBoolMapValue(values map[string]interface{}, keys ...string) (bool, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2096,6 +3128,7 @@ func firstBoolMapValue(values map[string]interface{}, keys ...string) (bool, boo
 	return b, ok
 }
 
+// firstStringSliceMapValue implements the first string slice map value operation.
 func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]string, bool) {
 	value, ok := firstMapValue(values, keys...)
 	if !ok {
@@ -2117,6 +3150,57 @@ func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]
 	}
 }
 
+// parseRuntimeAuthConfig implements the parse runtime auth config operation.
+func parseRuntimeAuthConfig(auth map[string]interface{}) RuntimeAuthConfig {
+	var cfg RuntimeAuthConfig
+	if required, ok := firstBoolMapValue(auth, "required"); ok {
+		cfg.Required = required
+	}
+	providersRaw, ok := auth["providers"].(map[string]interface{})
+	if !ok || providersRaw == nil {
+		return cfg
+	}
+	if clerkRaw, ok := providersRaw["clerk"]; ok {
+		if clerkMap, ok := clerkRaw.(map[string]interface{}); ok {
+			cfg.Providers.Clerk = parseClerkAuthConfig(clerkMap)
+		}
+	}
+	return cfg
+}
+
+// parseClerkAuthConfig implements the parse clerk auth config operation.
+func parseClerkAuthConfig(provider map[string]interface{}) ClerkAuthConfig {
+	var cfg ClerkAuthConfig
+	if enabled, ok := firstBoolMapValue(provider, "enabled"); ok {
+		cfg.Enabled = enabled
+	}
+	cfg.Issuer = firstStringValue(provider, "issuer")
+	cfg.JWKSURL = firstStringValue(provider, "jwksURL", "jwksUrl", "jwks_url")
+	cfg.Audience = firstStringValue(provider, "audience")
+	if clientIDs, ok := firstStringSliceMapValue(provider, "clientIDs", "client_ids"); ok {
+		cfg.ClientIDs = trimStringSlice(clientIDs)
+	}
+	if n, ok := firstNumberMapValue(provider, "keyCacheTTLSeconds", "key_cache_ttl_seconds"); ok {
+		cfg.KeyCacheTTLSeconds = int(n)
+	}
+	if n, ok := firstNumberMapValue(provider, "allowedClockSkewSeconds", "allowed_clock_skew_seconds"); ok {
+		cfg.AllowedClockSkewSeconds = int(n)
+	}
+	return cfg
+}
+
+// trimStringSlice implements the trim string slice operation.
+func trimStringSlice(values []string) []string {
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			result = append(result, trimmed)
+		}
+	}
+	return result
+}
+
+// parseSandboxConfig implements the parse sandbox config operation.
 func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
 	var cfg SandboxConfig
 	if e, ok := sb["enabled"].(bool); ok {
@@ -2141,6 +3225,7 @@ func parseSandboxConfig(sb map[string]interface{}) SandboxConfig {
 	return cfg
 }
 
+// parseProviderFallbacks implements the parse provider fallbacks operation.
 func parseProviderFallbacks(pf map[string]interface{}) ProviderFallbackConfig {
 	var cfg ProviderFallbackConfig
 	if p, ok := pf["primary"].(string); ok && p != "" {
@@ -2169,6 +3254,7 @@ func deepMerge(target, source map[string]interface{}) {
 	}
 }
 
+// contains implements the contains operation.
 func contains(slice []string, item string) bool {
 	for _, s := range slice {
 		if s == item {
@@ -2176,30 +3262,6 @@ func contains(slice []string, item string) bool {
 		}
 	}
 	return false
-}
-
-func applyBaseURLEnvOverride(featureConfig *RuntimeFeatureConfig) {
-	provider := ProviderAnthropic
-	if featureConfig.DefaultProvider != nil && strings.TrimSpace(*featureConfig.DefaultProvider) != "" {
-		if isCodexProviderName(*featureConfig.DefaultProvider) {
-			return
-		}
-		if parsed, err := ParseProvider(*featureConfig.DefaultProvider); err == nil {
-			provider = parsed
-		}
-	}
-	if baseURL := ProviderBaseURLEnvValue(provider); baseURL != "" {
-		featureConfig.BaseURL = &baseURL
-	}
-}
-
-func isCodexProviderName(provider string) bool {
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "codex", "chatgpt", "openai-codex", "openai_codex":
-		return true
-	default:
-		return false
-	}
 }
 
 // LoadFromDir discovers config files in the given directory and loads them into a RuntimeConfig.
@@ -2212,6 +3274,7 @@ func LoadFromDir(dir string) (*RuntimeConfig, error) {
 	return l.Load()
 }
 
+// ensureDefaultSettings implements the ensure default settings operation.
 func ensureDefaultSettings(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
@@ -2237,4 +3300,54 @@ func defaultConfigHome() string {
 		return filepath.Join(h, ".tastecode")
 	}
 	return ".tastecode"
+}
+
+// UpsertGlobalMCPServer adds or replaces a top-level mcpServers entry while preserving unrelated settings.
+func UpsertGlobalMCPServer(settingsPath, serverKey string, serverConfig map[string]any) (bool, error) {
+	serverKey = strings.TrimSpace(serverKey)
+	if serverKey == "" {
+		return false, fmt.Errorf("mcp server key is required")
+	}
+	if len(serverConfig) == 0 {
+		return false, fmt.Errorf("mcp server config is required")
+	}
+	raw, err := os.ReadFile(settingsPath)
+	if os.IsNotExist(err) {
+		raw = []byte(DefaultSettingsJSON)
+	} else if err != nil {
+		return false, fmt.Errorf("read settings: %w", err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return false, fmt.Errorf("parse settings: %w", err)
+	}
+	servers, _ := root["mcpServers"].(map[string]any)
+	if servers == nil {
+		servers = map[string]any{}
+	}
+	previous, existed := servers[serverKey]
+	servers[serverKey] = serverConfig
+	root["mcpServers"] = servers
+	changed := !existed || !jsonEqual(previous, serverConfig)
+	if !changed {
+		return false, nil
+	}
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return false, fmt.Errorf("marshal settings: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		return false, fmt.Errorf("create settings dir: %w", err)
+	}
+	if err := os.WriteFile(settingsPath, append(out, '\n'), 0644); err != nil {
+		return false, fmt.Errorf("write settings: %w", err)
+	}
+	return true, nil
+}
+
+// jsonEqual implements the json equal operation.
+func jsonEqual(a, b any) bool {
+	aj, _ := json.Marshal(a)
+	bj, _ := json.Marshal(b)
+	return bytes.Equal(aj, bj)
 }

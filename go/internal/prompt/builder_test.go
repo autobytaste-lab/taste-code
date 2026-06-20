@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+// TestFileContextProviderReadsGitContext verifies the behavior covered by file context
+// provider reads git context.
 func TestFileContextProviderReadsGitContext(t *testing.T) {
 	repo := initPromptGitRepo(t)
 	writePromptFile(t, repo, "README.md", "updated\n")
@@ -43,6 +45,8 @@ func TestFileContextProviderReadsGitContext(t *testing.T) {
 	}
 }
 
+// TestWorkspacePathGuidancePrefersGitRootForRepoRelativePaths verifies the behavior covered by
+// workspace path guidance prefers git root for repo relative paths.
 func TestWorkspacePathGuidancePrefersGitRootForRepoRelativePaths(t *testing.T) {
 	workspace := filepath.Join(string(filepath.Separator), "repo", "clients", "flutter", "tastecode_ui")
 	gitRoot := filepath.Join(string(filepath.Separator), "repo")
@@ -64,6 +68,8 @@ func TestWorkspacePathGuidancePrefersGitRootForRepoRelativePaths(t *testing.T) {
 	}
 }
 
+// TestFileContextProviderFileTreeAndRecentFilesSkipNoise verifies the behavior covered by file
+// context provider file tree and recent files skip noise.
 func TestFileContextProviderFileTreeAndRecentFilesSkipNoise(t *testing.T) {
 	root := t.TempDir()
 	writePromptFile(t, root, "cmd/app.go", "package main\n")
@@ -94,6 +100,8 @@ func TestFileContextProviderFileTreeAndRecentFilesSkipNoise(t *testing.T) {
 	}
 }
 
+// TestPromptBuilderIncludesFileContext verifies the behavior covered by prompt builder
+// includes file context.
 func TestPromptBuilderIncludesFileContext(t *testing.T) {
 	repo := initPromptGitRepo(t)
 	writePromptFile(t, repo, "README.md", "changed\n")
@@ -111,6 +119,8 @@ func TestPromptBuilderIncludesFileContext(t *testing.T) {
 	}
 }
 
+// TestFileContextProviderCachesGitCommands verifies the behavior covered by file context
+// provider caches git commands.
 func TestFileContextProviderCachesGitCommands(t *testing.T) {
 	repo := initPromptGitRepo(t)
 	provider := NewFileContextProvider(repo)
@@ -139,6 +149,7 @@ func TestFileContextProviderCachesGitCommands(t *testing.T) {
 	}
 }
 
+// initPromptGitRepo implements the init prompt git repo operation.
 func initPromptGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -151,6 +162,7 @@ func initPromptGitRepo(t *testing.T) string {
 	return dir
 }
 
+// writePromptFile implements the write prompt file operation.
 func writePromptFile(t *testing.T, root, rel, content string) {
 	t.Helper()
 	path := filepath.Join(root, rel)
@@ -162,6 +174,7 @@ func writePromptFile(t *testing.T, root, rel, content string) {
 	}
 }
 
+// runPromptGit implements the run prompt git operation.
 func runPromptGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

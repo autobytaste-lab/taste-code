@@ -19,6 +19,13 @@ const maxWriteSize = 10 * 1024 * 1024
 
 const binaryProbeSize = 8192
 
+const (
+	defaultReadFileSoftLineLimit    = 400
+	defaultReadFileSoftCharLimit    = 64 * 1024
+	defaultPatchToolResultLineLimit = 240
+)
+
+// isBinaryFile implements the is binary file operation.
 func isBinaryFile(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -50,6 +57,7 @@ type TextFilePayload struct {
 type ReadFileOutput struct {
 	Kind string          `json:"type"`
 	File TextFilePayload `json:"file"`
+	Note *string         `json:"note,omitempty"`
 }
 
 type StructuredPatchHunk struct {
@@ -63,18 +71,21 @@ type StructuredPatchHunk struct {
 type WriteFileOutput struct {
 	Kind            string                `json:"type"`
 	FilePath        string                `json:"filePath"`
-	Content         string                `json:"content"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
-	OriginalFile    *string               `json:"originalFile,omitempty"`
+	ContentBytes    int                   `json:"contentBytes"`
+	OriginalBytes   *int                  `json:"originalBytes,omitempty"`
+	PatchTruncated  bool                  `json:"patchTruncated,omitempty"`
+	PatchLines      int                   `json:"patchLines,omitempty"`
 	GitDiff         json.RawMessage       `json:"gitDiff,omitempty"`
 }
 
 type EditFileOutput struct {
 	FilePath        string                `json:"filePath"`
-	OldString       string                `json:"oldString"`
-	NewString       string                `json:"newString"`
-	OriginalFile    string                `json:"originalFile"`
 	StructuredPatch []StructuredPatchHunk `json:"structuredPatch"`
+	OriginalBytes   int                   `json:"originalBytes"`
+	UpdatedBytes    int                   `json:"updatedBytes"`
+	PatchTruncated  bool                  `json:"patchTruncated,omitempty"`
+	PatchLines      int                   `json:"patchLines,omitempty"`
 	UserModified    bool                  `json:"userModified"`
 	ReplaceAll      bool                  `json:"replaceAll"`
 	GitDiff         json.RawMessage       `json:"gitDiff,omitempty"`
@@ -116,6 +127,7 @@ type GrepSearchOutput struct {
 	AppliedOffset *int     `json:"appliedOffset,omitempty"`
 }
 
+// normalizeFilepath implements the normalize filepath operation.
 func normalizeFilepath(path string) (string, error) {
 	p := path
 	if !filepath.IsAbs(p) {
@@ -133,6 +145,7 @@ func normalizeFilepath(path string) (string, error) {
 	return canonical, nil
 }
 
+// normalizeFilepathAllowMissing implements the normalize filepath allow missing operation.
 func normalizeFilepathAllowMissing(path string) (string, error) {
 	p := path
 	if !filepath.IsAbs(p) {
@@ -159,6 +172,7 @@ func normalizeFilepathAllowMissing(path string) (string, error) {
 	return filepath.Join(canonicalParent, fileBase), nil
 }
 
+// ReadFile reads data for file.
 func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 	absolutePath, err := normalizeFilepath(path)
 	if err != nil {
@@ -195,16 +209,35 @@ func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 	startIdx := 0
 	if offset != nil {
 		startIdx = *offset
+		if startIdx < 0 {
+			startIdx = 0
+		}
 		if startIdx > len(lines) {
 			startIdx = len(lines)
 		}
 	}
+	explicitRange := offset != nil || limit != nil
 	endIdx := len(lines)
-	if limit != nil && *limit > 0 {
-		endIdx = startIdx + *limit
-		if endIdx > len(lines) {
-			endIdx = len(lines)
+	if limit != nil {
+		if *limit <= 0 {
+			endIdx = startIdx
+		} else {
+			endIdx = startIdx + *limit
+			if endIdx > len(lines) {
+				endIdx = len(lines)
+			}
 		}
+	}
+	if endIdx < startIdx {
+		endIdx = startIdx
+	}
+	var note *string
+	if !explicitRange {
+		if len(lines)-startIdx > defaultReadFileSoftLineLimit {
+			endIdx = startIdx + defaultReadFileSoftLineLimit
+			note = stringPtr(fmt.Sprintf("Large file read was limited to the first %d lines to keep tool output bounded. Re-run read_file with offset and limit to inspect a specific range. Total lines: %d.", defaultReadFileSoftLineLimit, len(lines)))
+		}
+		endIdx, note = limitReadRangeByChars(lines, startIdx, endIdx, len(lines), note)
 	}
 
 	selected := strings.Join(lines[startIdx:endIdx], "\n")
@@ -218,9 +251,41 @@ func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 			StartLine:  startIdx + 1,
 			TotalLines: len(lines),
 		},
+		Note: note,
 	}, nil
 }
 
+func limitReadRangeByChars(lines []string, startIdx int, endIdx int, totalLines int, existingNote *string) (int, *string) {
+	if startIdx >= endIdx {
+		return endIdx, existingNote
+	}
+	chars := 0
+	limitedEnd := startIdx
+	for i := startIdx; i < endIdx; i++ {
+		next := len(lines[i])
+		if i > startIdx {
+			next++
+		}
+		if limitedEnd > startIdx && chars+next > defaultReadFileSoftCharLimit {
+			break
+		}
+		chars += next
+		limitedEnd = i + 1
+		if chars >= defaultReadFileSoftCharLimit {
+			break
+		}
+	}
+	if limitedEnd == endIdx {
+		return endIdx, existingNote
+	}
+	note := fmt.Sprintf("Large file read was limited to about %d characters to keep tool output bounded. Re-run read_file with offset and limit to inspect a specific range. Returned lines %d-%d of %d.", defaultReadFileSoftCharLimit, startIdx+1, limitedEnd, totalLines)
+	if existingNote != nil && strings.TrimSpace(*existingNote) != "" {
+		note = strings.TrimSpace(*existingNote) + "\n" + note
+	}
+	return limitedEnd, stringPtr(note)
+}
+
+// WriteFile writes data for file.
 func WriteFile(path string, content string) (WriteFileOutput, error) {
 	if len(content) > maxWriteSize {
 		return WriteFileOutput{}, fmt.Errorf("content is too large (%d bytes, max %d bytes)", len(content), maxWriteSize)
@@ -250,16 +315,25 @@ func WriteFile(path string, content string) (WriteFileOutput, error) {
 	}
 
 	patchHunks := makePatch(offsetStr, content)
+	patchHunks, patchTruncated, patchLines := compactStructuredPatchForToolResult(patchHunks, defaultPatchToolResultLineLimit)
+	var originalBytes *int
+	if len(originalFile) > 0 {
+		n := len(originalFile)
+		originalBytes = &n
+	}
 
 	return WriteFileOutput{
 		Kind:            kind,
 		FilePath:        absolutePath,
-		Content:         content,
 		StructuredPatch: patchHunks,
-		OriginalFile:    offsetStrPtr(originalFile),
+		ContentBytes:    len(content),
+		OriginalBytes:   originalBytes,
+		PatchTruncated:  patchTruncated,
+		PatchLines:      patchLines,
 	}, nil
 }
 
+// EditFile implements the edit file operation.
 func EditFile(path string, oldString string, newString string, replaceAll bool) (EditFileOutput, error) {
 	absolutePath, err := normalizeFilepath(path)
 	if err != nil {
@@ -285,6 +359,8 @@ func EditFile(path string, oldString string, newString string, replaceAll bool) 
 	} else {
 		updated = strings.Replace(origStr, oldString, newString, 1)
 	}
+	patch := makePatch(origStr, updated)
+	compactedPatch, patchTruncated, patchLines := compactStructuredPatchForToolResult(patch, defaultPatchToolResultLineLimit)
 
 	if err := os.WriteFile(absolutePath, []byte(updated), 0o644); err != nil {
 		return EditFileOutput{}, fmt.Errorf("edit_file write: %w", err)
@@ -292,14 +368,61 @@ func EditFile(path string, oldString string, newString string, replaceAll bool) 
 
 	return EditFileOutput{
 		FilePath:        absolutePath,
-		OldString:       oldString,
-		NewString:       newString,
-		OriginalFile:    origStr,
-		StructuredPatch: makePatch(origStr, updated),
+		StructuredPatch: compactedPatch,
+		OriginalBytes:   len(origStr),
+		UpdatedBytes:    len(updated),
+		PatchTruncated:  patchTruncated,
+		PatchLines:      patchLines,
 		ReplaceAll:      replaceAll,
 	}, nil
 }
 
+func compactStructuredPatchForToolResult(patch []StructuredPatchHunk, maxLines int) ([]StructuredPatchHunk, bool, int) {
+	if maxLines <= 0 || len(patch) == 0 {
+		return patch, false, 0
+	}
+	totalLines := 0
+	for _, hunk := range patch {
+		totalLines += len(hunk.Lines)
+	}
+	if totalLines <= maxLines {
+		return patch, false, totalLines
+	}
+
+	perHunk := maxLines / len(patch)
+	if perHunk < 20 {
+		perHunk = 20
+	}
+	compacted := make([]StructuredPatchHunk, 0, len(patch))
+	for _, hunk := range patch {
+		if len(hunk.Lines) <= perHunk {
+			compacted = append(compacted, hunk)
+			continue
+		}
+		head := (perHunk * 2) / 3
+		tail := perHunk - head
+		if head < 1 {
+			head = 1
+		}
+		if tail < 1 {
+			tail = 1
+		}
+		omitted := len(hunk.Lines) - head - tail
+		if omitted < 1 {
+			compacted = append(compacted, hunk)
+			continue
+		}
+		next := hunk
+		next.Lines = make([]string, 0, head+tail+1)
+		next.Lines = append(next.Lines, hunk.Lines[:head]...)
+		next.Lines = append(next.Lines, fmt.Sprintf(" ...[%d patch lines omitted from tool result]... ", omitted))
+		next.Lines = append(next.Lines, hunk.Lines[len(hunk.Lines)-tail:]...)
+		compacted = append(compacted, next)
+	}
+	return compacted, true, totalLines
+}
+
+// GlobSearch implements the glob search operation.
 func GlobSearch(pattern string, path *string) (GlobSearchOutput, error) {
 	start := time.Now()
 
@@ -376,6 +499,7 @@ func GlobSearch(pattern string, path *string) (GlobSearchOutput, error) {
 	}, nil
 }
 
+// GrepSearch implements the grep search operation.
 func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 	basePath := ""
 	if input.Path != nil {
@@ -561,16 +685,11 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 		appliedOffset = result.aappliedOffset
 	}
 
-	numMatches := totalMatches
-	if !isCount {
-		numMatches = 0 // only set for count mode
-	}
-
 	return GrepSearchOutput{
 		Mode:          stringPtr(outputMode),
 		NumFiles:      len(filenames),
 		Filenames:     filenames,
-		NumMatches:    intPtr(numMatches),
+		NumMatches:    intPtr(totalMatches),
 		AppliedLimit:  appliedLimit,
 		AppliedOffset: appliedOffset,
 	}, nil
@@ -583,10 +702,17 @@ type applyLimitResult struct {
 	aappliedOffset *int
 }
 
+// applyLimitInts implements the apply limit ints operation.
 func applyLimitInts(items []string, limit *int, offset *int) applyLimitResult {
 	offsetValue := 0
 	if offset != nil {
 		offsetValue = *offset
+	}
+	if offsetValue < 0 {
+		offsetValue = 0
+	}
+	if offsetValue > len(items) {
+		offsetValue = len(items)
 	}
 	var filtered []string
 	for _, item := range items[offsetValue:] {
@@ -621,6 +747,8 @@ func applyLimitInts(items []string, limit *int, offset *int) applyLimitResult {
 
 	return applyLimitResult{items: filtered, appliedLimit: appliedLimit, aappliedOffset: appliedOffset}
 }
+
+// makePatch implements the make patch operation.
 func makePatch(original string, updated string) []StructuredPatchHunk {
 	origLines := strings.Split(original, "\n")
 	newLines := strings.Split(updated, "\n")
@@ -636,6 +764,8 @@ func makePatch(original string, updated string) []StructuredPatchHunk {
 	}
 	return hunks
 }
+
+// computeLCS implements the compute lcs operation.
 func computeLCS(a []string, b []string) [][]int {
 	m, n := len(a), len(b)
 	dp := make([][]int, m+1)
@@ -673,6 +803,7 @@ type alignEntry struct {
 	idx int // line index in orig or new depending on typ
 }
 
+// buildDiffHunks implements the build diff hunks operation.
 func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 	m, n := len(orig), len(new)
 
@@ -789,6 +920,8 @@ func buildDiffHunks(orig, new []string, lcs [][]int) []StructuredPatchHunk {
 		},
 	}
 }
+
+// expandBraces implements the expand braces operation.
 func expandBraces(pattern string) []string {
 	op := strings.Index(pattern, "{")
 	if op < 0 {
@@ -813,13 +946,27 @@ func expandBraces(pattern string) []string {
 
 // Helper pointer utilities.
 func stringPtr(s string) *string { return &s }
+
+// derefString implements the deref string operation.
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// stringPtrIfNotEmpty implements the string ptr if not empty operation.
 func stringPtrIfNotEmpty(s string) *string {
 	if s != "" {
 		return &s
 	}
 	return nil
 }
+
+// intPtr implements the int ptr operation.
 func intPtr(i int) *int { return &i }
+
+// offsetStrPtr implements the offset str ptr operation.
 func offsetStrPtr(b []byte) *string {
 	if len(b) == 0 {
 		return nil

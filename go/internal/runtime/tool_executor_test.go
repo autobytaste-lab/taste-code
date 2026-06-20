@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	osexec "os/exec"
 	"path/filepath"
@@ -12,11 +14,49 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/kvstore"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	taskregistry "github.com/autobytaste-lab/tastecode-go/internal/registry"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// TestToolExecutorDirectAgentUsesContextDefaultRoute verifies that direct Agent tool calls
+// inherit the active per-turn chat route when the lane did not explicitly choose a provider.
+func TestToolExecutorDirectAgentUsesContextDefaultRoute(t *testing.T) {
+	input := tools.AgentInput{Prompt: "inspect route"}
+	defaults := AgentDefaultRoute{
+		Provider: "codex",
+		Model:    "gpt-5.5",
+		BaseURL:  "https://chatgpt.com/backend-api/codex",
+	}
+	applyAgentDefaultRouteToAgentInput(&input, defaults)
+
+	if stringPtrValue(input.Provider) != "codex" {
+		t.Fatalf("provider = %q, want codex", stringPtrValue(input.Provider))
+	}
+	if stringPtrValue(input.Model) != "gpt-5.5" {
+		t.Fatalf("model = %q, want gpt-5.5", stringPtrValue(input.Model))
+	}
+	if stringPtrValue(input.BaseURL) != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("baseURL = %q, want codex backend", stringPtrValue(input.BaseURL))
+	}
+	if stringPtrValue(input.BaseURLCamel) != "https://chatgpt.com/backend-api/codex" {
+		t.Fatalf("baseURL camel = %q, want codex backend", stringPtrValue(input.BaseURLCamel))
+	}
+
+	explicitProvider := "local"
+	explicit := tools.AgentInput{Prompt: "inspect route", Provider: &explicitProvider}
+	applyAgentDefaultRouteToAgentInput(&explicit, defaults)
+	if stringPtrValue(explicit.Provider) != "local" {
+		t.Fatalf("explicit provider was overwritten: %+v", explicit)
+	}
+	if stringPtrValue(explicit.Model) != "" || stringPtrValue(explicit.BaseURL) != "" {
+		t.Fatalf("explicit provider lanes should not receive default model/baseURL: %+v", explicit)
+	}
+}
+
+// TestStaticToolExecutor verifies the behavior covered by static tool executor.
 func TestStaticToolExecutor(t *testing.T) {
 	t.Run("execute registered handler", func(t *testing.T) {
 		exec := NewStaticToolExecutor().Register("test_tool", func(input string) (string, error) {
@@ -67,6 +107,8 @@ func TestStaticToolExecutor(t *testing.T) {
 	})
 }
 
+// TestToolExecutorBashRunsFromBaseDir verifies the behavior covered by tool executor bash runs
+// from base dir.
 func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	baseDir := t.TempDir()
 	nestedDir := filepath.Join(baseDir, "clients", "flutter", "tastecode_ui", "lib")
@@ -94,6 +136,44 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	}
 }
 
+// TestParseBashToolInputHandlesLocalProviderNullMetadata verifies the behavior covered by
+// parse bash tool input handles local provider null metadata.
+func TestParseBashToolInputHandlesLocalProviderNullMetadata(t *testing.T) {
+	input := `{"allowedMounts":null,"autoInstallMissingTools":true,"command":"printf ok","namespaceRestrictions":null,"stdin":null}`
+	parsed := parseBashToolInput(input)
+	if parsed.Command != "printf ok" {
+		t.Fatalf("command = %q, want printf ok", parsed.Command)
+	}
+	if parsed.AllowedMounts != nil {
+		t.Fatalf("allowed mounts = %#v, want nil", parsed.AllowedMounts)
+	}
+	if parsed.Stdin != nil {
+		t.Fatalf("stdin = %#v, want nil", parsed.Stdin)
+	}
+}
+
+// TestParseBashToolInputExtractsCommandFromMalformedLocalProviderInput verifies the behavior
+// covered by parse bash tool input extracts command from malformed local provider input.
+func TestParseBashToolInputExtractsCommandFromMalformedLocalProviderInput(t *testing.T) {
+	input := `"allowedMounts":null,"command":"printf local-ok","stdin":null`
+	parsed := parseBashToolInput(input)
+	if parsed.Command != "printf local-ok" {
+		t.Fatalf("command = %q, want printf local-ok", parsed.Command)
+	}
+}
+
+// TestParseBashToolInputDoesNotExecuteMalformedJSONAsCommand verifies the behavior covered by
+// parse bash tool input does not execute malformed json as command.
+func TestParseBashToolInputDoesNotExecuteMalformedJSONAsCommand(t *testing.T) {
+	input := `{"allowedMounts":null,"stdin":null`
+	parsed := parseBashToolInput(input)
+	if parsed.Command != "" {
+		t.Fatalf("malformed JSON-like tool input should not become a shell command: %q", parsed.Command)
+	}
+}
+
+// TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace verifies the behavior covered
+// by tool executor bash rewrites repo relative find from sub workspace.
 func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) {
 	repoRoot := t.TempDir()
 	workspaceRoot := filepath.Join(repoRoot, "clients", "flutter", "tastecode_ui")
@@ -119,6 +199,8 @@ func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) 
 	}
 }
 
+// TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns verifies the behavior covered
+// by normalize assistant bash path operands preserves quoted patterns.
 func TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns(t *testing.T) {
 	workspaceRoot := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(workspaceRoot, "lib"), 0o755); err != nil {
@@ -141,6 +223,8 @@ func TestNormalizeAssistantBashPathOperandsPreservesQuotedPatterns(t *testing.T)
 	}
 }
 
+// TestToolExecutorVideoBuiltinStatusUsesWorkspace verifies the behavior covered by tool
+// executor video builtin status uses workspace.
 func TestToolExecutorVideoBuiltinStatusUsesWorkspace(t *testing.T) {
 	baseDir := t.TempDir()
 	exec := NewToolExecutor(baseDir)
@@ -164,6 +248,8 @@ func TestToolExecutorVideoBuiltinStatusUsesWorkspace(t *testing.T) {
 	}
 }
 
+// TestVideoToolSchemaExposesSmartZoomOptions verifies the behavior covered by video tool
+// schema exposes smart zoom options.
 func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
 	schema := videoToolInputSchema()
 	properties, ok := schema["properties"].(map[string]interface{})
@@ -200,6 +286,68 @@ func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
 	}
 }
 
+// TestToolExecutorRgSearchBuiltin verifies the behavior covered by tool executor rg search builtin.
+func TestToolExecutorRgSearchBuiltin(t *testing.T) {
+	baseDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(baseDir, "alpha.txt"), []byte("hello rg\nneedle one\n"), 0o644); err != nil {
+		t.Fatalf("write alpha: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(baseDir, "beta.go"), []byte("package main\n// needle two\n"), 0o644); err != nil {
+		t.Fatalf("write beta: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	out, err := exec.Execute(context.Background(), "rg", `{"pattern":"needle","glob":"*.txt","output_mode":"content","head_limit":10}`)
+	if err != nil {
+		t.Fatalf("rg execution failed: %v; output=%s", err, out)
+	}
+	var parsed GrepSearchOutput
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("rg output is not GrepSearchOutput JSON: %v; output=%s", err, out)
+	}
+	if parsed.Content == nil || !strings.Contains(*parsed.Content, "alpha.txt") || strings.Contains(*parsed.Content, "beta.go") {
+		t.Fatalf("rg glob/content output unexpected: %#v", parsed)
+	}
+}
+
+func TestToolExecutorRgImplementationMode(t *testing.T) {
+	baseDir := t.TempDir()
+	source := `package main
+
+func runner() {
+	targetWorker()
+}
+
+func targetWorker() {
+	println("implementation body")
+}
+`
+	if err := os.WriteFile(filepath.Join(baseDir, "worker.go"), []byte(source), 0o644); err != nil {
+		t.Fatalf("write worker: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	out, err := exec.Execute(context.Background(), "rg", `{"pattern":"targetWorker","glob":"**/*.go","output_mode":"implementation","symbol":"targetWorker","head_limit":20}`)
+	if err != nil {
+		t.Fatalf("rg implementation execution failed: %v; output=%s", err, out)
+	}
+	var parsed GrepSearchOutput
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("rg output is not GrepSearchOutput JSON: %v; output=%s", err, out)
+	}
+	if parsed.Mode == nil || *parsed.Mode != "implementation" {
+		t.Fatalf("mode = %v, want implementation", parsed.Mode)
+	}
+	if parsed.Content == nil || !strings.Contains(*parsed.Content, "func targetWorker()") || !strings.Contains(*parsed.Content, "implementation body") {
+		t.Fatalf("rg implementation output missing body: %#v", parsed)
+	}
+	if strings.Contains(*parsed.Content, "func runner()") {
+		t.Fatalf("rg implementation output included call site: %s", *parsed.Content)
+	}
+}
+
+// TestToolExecutorAcceptsCanonicalMvpToolNames verifies the behavior covered by tool executor
+// accepts canonical mvp tool names.
 func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	baseDir := t.TempDir()
@@ -218,6 +366,8 @@ func TestToolExecutorAcceptsCanonicalMvpToolNames(t *testing.T) {
 	}
 }
 
+// TestToolExecutorAcceptsRustMvpToolNamesAsAliases verifies the behavior covered by tool
+// executor accepts rust mvp tool names as aliases.
 func TestToolExecutorAcceptsRustMvpToolNamesAsAliases(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	baseDir := t.TempDir()
@@ -236,6 +386,8 @@ func TestToolExecutorAcceptsRustMvpToolNamesAsAliases(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashAcceptsRustCompatibleJSONInput verifies the behavior covered by tool
+// executor bash accepts rust compatible json input.
 func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -259,6 +411,8 @@ func TestToolExecutorBashAcceptsRustCompatibleJSONInput(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashContextForcesDangerouslyDisableSandbox verifies the behavior covered by
+// tool executor bash context forces dangerously disable sandbox.
 func TestToolExecutorBashContextForcesDangerouslyDisableSandbox(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	ctx := ContextWithDangerouslyDisableSandbox(context.Background())
@@ -277,6 +431,8 @@ func TestToolExecutorBashContextForcesDangerouslyDisableSandbox(t *testing.T) {
 	}
 }
 
+// TestBashToolSchemaExposesAutoInstallOptOut verifies the behavior covered by bash tool schema
+// exposes auto install opt out.
 func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
 	specs := mvpToolSpecs()
 	var bashSpec *ToolSpec
@@ -302,6 +458,8 @@ func TestBashToolSchemaExposesAutoInstallOptOut(t *testing.T) {
 	}
 }
 
+// TestBuiltInFileToolSchemasAskForAbsolutePaths verifies the behavior covered by built in file
+// tool schemas ask for absolute paths.
 func TestBuiltInFileToolSchemasAskForAbsolutePaths(t *testing.T) {
 	for _, spec := range mvpToolSpecs() {
 		switch spec.Name {
@@ -331,6 +489,8 @@ func TestBuiltInFileToolSchemasAskForAbsolutePaths(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashPassesStdinToCommand verifies the behavior covered by tool executor bash
+// passes stdin to command.
 func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -348,6 +508,57 @@ func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 	}
 }
 
+// TestToolExecutorCmdRunsViaCmdExe verifies the Windows cmd built-in dispatches to cmd.exe.
+func TestToolExecutorCmdRunsViaCmdExe(t *testing.T) {
+	dir := t.TempDir()
+	fakeCmd := filepath.Join(dir, "cmd.exe")
+	if err := os.WriteFile(fakeCmd, []byte("#!/bin/sh\necho cmd:$*\n"), 0755); err != nil {
+		t.Fatalf("write fake cmd.exe: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	executor := NewToolExecutor(dir).(*toolExecutor)
+	executor.hostGOOS = "windows"
+	out, err := executor.Execute(context.Background(), "cmd", `{"command":"echo ok"}`)
+	if err != nil {
+		t.Fatalf("cmd Execute error: %v", err)
+	}
+	if !strings.Contains(out, "cmd:/D /S /C echo ok") {
+		t.Fatalf("cmd output = %s", out)
+	}
+}
+
+func TestToolExecutorWindowsStatusReportsShellReadiness(t *testing.T) {
+	executor := NewToolExecutor(t.TempDir()).(*toolExecutor)
+	executor.hostGOOS = "windows"
+	executor.SetWindowsTerminalBackend(&fakeWindowsTerminalBackend{})
+
+	out, err := executor.Execute(context.Background(), "windows_status", `{}`)
+	if err != nil {
+		t.Fatalf("windows_status Execute error: %v", err)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("windows_status output is not JSON: %v; output=%s", err, out)
+	}
+	if parsed["host_os"] != "windows" {
+		t.Fatalf("host_os = %#v; want windows", parsed["host_os"])
+	}
+	commands, ok := parsed["commands"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("commands = %#v; want object", parsed["commands"])
+	}
+	if _, ok := commands["cmd"]; !ok {
+		t.Fatalf("commands missing cmd: %#v", commands)
+	}
+	provider, ok := parsed["windows_computer_use_provider"].(map[string]interface{})
+	if !ok || provider["healthy"] != true {
+		t.Fatalf("windows_computer_use_provider = %#v; want healthy provider", parsed["windows_computer_use_provider"])
+	}
+}
+
+// TestToolExecutorBashIgnoresModelTimeout verifies the behavior covered by tool executor bash
+// ignores model timeout.
 func TestToolExecutorBashIgnoresModelTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	input, err := json.Marshal(map[string]interface{}{
@@ -380,6 +591,8 @@ func TestToolExecutorBashIgnoresModelTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashIgnoresModelIdleTimeout verifies the behavior covered by tool executor
+// bash ignores model idle timeout.
 func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	input, err := json.Marshal(map[string]interface{}{
@@ -407,6 +620,35 @@ func TestToolExecutorBashIgnoresModelIdleTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorBashAppliesRuntimeTimeout verifies hung shell commands become
+// terminal tool results even though model-supplied timeout fields are ignored.
+func TestToolExecutorBashAppliesRuntimeTimeout(t *testing.T) {
+	t.Setenv("TASTECODE_BASH_TOOL_TIMEOUT_SECONDS", "0.02")
+	t.Setenv("TASTECODE_BASH_TOOL_IDLE_TIMEOUT_SECONDS", "1")
+	exec := NewToolExecutor(t.TempDir())
+
+	output, err := exec.Execute(context.Background(), "bash", `{"command":"python3 -c 'import time; time.sleep(5)'","timeout":100000}`)
+	if err == nil {
+		t.Fatalf("bash tool execution should report timeout; output=%s", output)
+	}
+
+	var parsed map[string]interface{}
+	if jsonErr := json.Unmarshal([]byte(output), &parsed); jsonErr != nil {
+		t.Fatalf("bash timeout output is not JSON: %v; output=%s", jsonErr, output)
+	}
+	if interrupted, _ := parsed["interrupted"].(bool); !interrupted {
+		t.Fatalf("bash timeout should mark interrupted: %s", output)
+	}
+	if reason, _ := parsed["returnCodeInterpretation"].(string); reason != "timeout" {
+		t.Fatalf("returnCodeInterpretation = %q; want timeout", reason)
+	}
+	if stderr, _ := parsed["stderr"].(string); !strings.Contains(stderr, "Command interrupted: timeout") {
+		t.Fatalf("stderr = %q; want timeout marker", stderr)
+	}
+}
+
+// TestToolExecutorBashIgnoresTimeoutForPipedRunResult verifies the behavior covered by tool
+// executor bash ignores timeout for piped run result.
 func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {
 	if _, err := osexec.LookPath("rg"); err != nil {
 		t.Skip("rg is required for this regression test")
@@ -466,6 +708,8 @@ func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {
 	}
 }
 
+// TestBashBuiltinIgnoresModelTimeout verifies the behavior covered by bash builtin ignores
+// model timeout.
 func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 	input, err := json.Marshal(map[string]interface{}{
 		"command": `python3 -c 'import time; time.sleep(0.05); print("builtin-ok", end="")'`,
@@ -492,8 +736,11 @@ func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWritePersistsAndReturnsPreviousState verifies the behavior covered by
+// tool executor todo write persists and returns previous state.
 func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	exec := NewToolExecutor(baseDir)
 
 	first, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Add tool","activeForm":"Adding tool","status":"in_progress"},{"content":"Run tests","activeForm":"Running tests","status":"pending"}]}`)
@@ -513,8 +760,8 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 
 	storePath := filepath.Join(baseDir, ".tastecode-todos.json")
-	if _, err := os.Stat(storePath); err != nil {
-		t.Fatalf("expected persisted todo store at %s: %v", storePath, err)
+	if _, err := os.Stat(storePath); !os.IsNotExist(err) {
+		t.Fatalf("legacy todo store should not be written when Badger is available; stat err=%v", err)
 	}
 
 	second, err := exec.Execute(context.Background(), "TodoWrite", `{"todos":[{"content":"Add tool","activeForm":"Adding tool","status":"completed"},{"content":"Run tests","activeForm":"Running tests","status":"completed"},{"content":"Verify","activeForm":"Verifying","status":"completed"}]}`)
@@ -537,9 +784,14 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 
 	var persisted []todoItem
-	data, err := os.ReadFile(storePath)
+	store, err := kvstore.Open(os.Getenv(runtimeBadgerPathEnv))
 	if err != nil {
-		t.Fatalf("read persisted todo store: %v", err)
+		t.Fatalf("open test kvstore: %v", err)
+	}
+	defer store.Close()
+	data, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey(""))
+	if err != nil || !found {
+		t.Fatalf("read persisted todos from badger found=%v err=%v", found, err)
 	}
 	if err := json.Unmarshal(data, &persisted); err != nil {
 		t.Fatalf("persisted todo store is not JSON: %v; data=%s", err, data)
@@ -549,8 +801,11 @@ func TestToolExecutorTodoWritePersistsAndReturnsPreviousState(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWriteCanBeScopedToSession verifies the behavior covered by tool executor
+// todo write can be scoped to session.
 func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerPathEnv, filepath.Join(t.TempDir(), "badger"))
 	first := NewToolExecutor(baseDir).(*toolExecutor)
 	second := NewToolExecutor(baseDir).(*toolExecutor)
 	first.BindTodoSession(baseDir, "session-a", "")
@@ -563,21 +818,18 @@ func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 		t.Fatalf("second todo_write failed: %v", err)
 	}
 
-	firstPath, err := sessionpkg.TodoStorePath(baseDir, "session-a", "")
+	store, err := kvstore.Open(os.Getenv(runtimeBadgerPathEnv))
 	if err != nil {
-		t.Fatalf("first path: %v", err)
+		t.Fatalf("open test kvstore: %v", err)
 	}
-	secondPath, err := sessionpkg.TodoStorePath(baseDir, "session-b", "")
-	if err != nil {
-		t.Fatalf("second path: %v", err)
+	defer store.Close()
+	firstData, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey("session-a"))
+	if err != nil || !found {
+		t.Fatalf("read first session todos from badger found=%v err=%v", found, err)
 	}
-	firstData, err := os.ReadFile(firstPath)
-	if err != nil {
-		t.Fatalf("read first todo store: %v", err)
-	}
-	secondData, err := os.ReadFile(secondPath)
-	if err != nil {
-		t.Fatalf("read second todo store: %v", err)
+	secondData, found, err := store.Get(kvstore.SessionTodosNamespace(baseDir), kvstore.SessionTodoKey("session-b"))
+	if err != nil || !found {
+		t.Fatalf("read second session todos from badger found=%v err=%v", found, err)
 	}
 	if strings.Contains(string(firstData), "Second session task") {
 		t.Fatalf("first session store contains second session todo: %s", firstData)
@@ -587,8 +839,34 @@ func TestToolExecutorTodoWriteCanBeScopedToSession(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoBindingPrefersSessionIDOverPath verifies the behavior covered by tool
+// executor todo binding prefers session id over path.
+func TestToolExecutorTodoBindingPrefersSessionIDOverPath(t *testing.T) {
+	baseDir := t.TempDir()
+	exec := NewToolExecutor(baseDir).(*toolExecutor)
+	exec.BindTodoSession(baseDir, "session-id", filepath.Join(baseDir, ".tastecode", "sessions", "path-id.jsonl"))
+
+	if exec.todoSessionPath != "" {
+		t.Fatalf("todo session path = %q, want empty when logical session id exists", exec.todoSessionPath)
+	}
+	got, err := exec.todoStorePath()
+	if err != nil {
+		t.Fatalf("todoStorePath: %v", err)
+	}
+	want, err := sessionpkg.TodoStorePath(baseDir, "session-id", "")
+	if err != nil {
+		t.Fatalf("want path: %v", err)
+	}
+	if got != want {
+		t.Fatalf("todo path = %q, want %q", got, want)
+	}
+}
+
+// TestToolExecutorTodoWritePreservesOldIncompleteTodos verifies the behavior covered by tool
+// executor todo write preserves old incomplete todos.
 func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	exec := NewToolExecutor(baseDir)
 
 	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Keep old","activeForm":"Keeping old","status":"in_progress"}]}`); err != nil {
@@ -626,8 +904,11 @@ func TestToolExecutorTodoWritePreservesOldIncompleteTodos(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWriteReplacesExistingTodoStatus verifies the behavior covered by tool
+// executor todo write replaces existing todo status.
 func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	exec := NewToolExecutor(baseDir)
 
 	if _, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Update status","activeForm":"Updating status","status":"pending"}]}`); err != nil {
@@ -656,8 +937,11 @@ func TestToolExecutorTodoWriteReplacesExistingTodoStatus(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm verifies the behavior covered by tool
+// executor todo write accepts snake case active form.
 func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	baseDir := t.TempDir()
+	t.Setenv(runtimeBadgerDisableEnv, "1")
 	exec := NewToolExecutor(baseDir)
 
 	output, err := exec.Execute(context.Background(), "todo_write", `{"todos":[{"content":"Port todos","active_form":"Porting todos","status":"in-progress"}]}`)
@@ -672,6 +956,8 @@ func TestToolExecutorTodoWriteAcceptsSnakeCaseActiveForm(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpUsesConfiguredManager verifies the behavior covered by tool executor mcp
+// uses configured manager.
 func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:    "github",
@@ -705,6 +991,8 @@ func TestToolExecutorMcpUsesConfiguredManager(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpAuthReportsUnsupportedTransport verifies the behavior covered by tool
+// executor mcp auth reports unsupported transport.
 func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
 	clientID := "client-123"
 	callbackPort := uint16(8765)
@@ -738,6 +1026,8 @@ func TestToolExecutorMcpAuthReportsUnsupportedTransport(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpAuthReportsSupportedRemoteTransport verifies the behavior covered by tool
+// executor mcp auth reports supported remote transport.
 func TestToolExecutorMcpAuthReportsSupportedRemoteTransport(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:      "remote",
@@ -757,6 +1047,8 @@ func TestToolExecutorMcpAuthReportsSupportedRemoteTransport(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpFallbackResolvesGitAlias verifies the behavior covered by tool executor
+// mcp fallback resolves git alias.
 func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
 	defaultMcpRegistry = NewMcpToolRegistry()
 	defaultMcpRegistry.RegisterServer(
@@ -777,6 +1069,8 @@ func TestToolExecutorMcpFallbackResolvesGitAlias(t *testing.T) {
 	}
 }
 
+// TestToolExecutorMcpListToolsFailureUsesEmptyToolsAndStableFailedShape verifies the behavior
+// covered by tool executor mcp list tools failure uses empty tools and stable failed shape.
 func TestToolExecutorMcpListToolsFailureUsesEmptyToolsAndStableFailedShape(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "bad-mcp.py")
@@ -810,6 +1104,249 @@ sys.exit(1)
 	}
 }
 
+// TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt verifies the behavior covered by tool
+// executor mcp approval policy always skips prompt.
+func TestToolExecutorMcpApprovalPolicyAlwaysSkipsPrompt(t *testing.T) {
+	server, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer server.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:           "docs",
+		Transport:      "http",
+		URL:            server.URL,
+		ProviderID:     "mcp:docs",
+		DisplayName:    "Docs",
+		ApprovalPolicy: config.MCPProviderApprovalAlways,
+	}}, 1000, 1000)
+	prompter := &countingMCPApprovalPrompter{allow: false}
+	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, prompter)
+
+	out, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+	if err != nil {
+		t.Fatalf("mcp call with always approval should not prompt or fail: %v", err)
+	}
+	if !strings.Contains(out, "echo:hi") {
+		t.Fatalf("unexpected mcp output: %s", out)
+	}
+	if prompter.calls != 0 {
+		t.Fatalf("approval prompt calls = %d, want 0", prompter.calls)
+	}
+	if *callCount != 1 {
+		t.Fatalf("tools/call count = %d, want 1", *callCount)
+	}
+}
+
+// TestToolExecutorMcpToolCallDoesNotDiscoverUnrelatedServers verifies specific tool calls do
+// not refresh every configured MCP server before dispatching to the requested server.
+func TestToolExecutorMcpToolCallDoesNotDiscoverUnrelatedServers(t *testing.T) {
+	docs, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer docs.Close()
+	unrelatedCalls := 0
+	unrelated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mcppkg.JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode unrelated MCP request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		if req.Method == "initialize" || req.Method == "tools/list" {
+			unrelatedCalls++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(mcppkg.JsonRpcResponse{
+			JSONRPC: "2.0",
+			ID:      req.ID,
+			Result: map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+				"tools":           []map[string]interface{}{},
+			},
+		}); err != nil {
+			t.Fatalf("encode unrelated MCP response: %v", err)
+		}
+	}))
+	defer unrelated.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{
+		{Name: "docs", Transport: "http", URL: docs.URL},
+		{Name: "slow-unrelated", Transport: "http", URL: unrelated.URL},
+	}, 1000, 1000)
+	exec := NewToolExecutorWithMCP(t.TempDir(), manager)
+
+	out, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+	if err != nil {
+		t.Fatalf("mcp call failed: %v", err)
+	}
+	if !strings.Contains(out, "echo:hi") {
+		t.Fatalf("unexpected mcp output: %s", out)
+	}
+	if *callCount != 1 {
+		t.Fatalf("tools/call count = %d, want 1", *callCount)
+	}
+	if unrelatedCalls != 0 {
+		t.Fatalf("specific MCP call discovered unrelated server %d times", unrelatedCalls)
+	}
+}
+
+// TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt verifies the behavior covered by tool
+// executor mcp approval policy once requires prompt.
+func TestToolExecutorMcpApprovalPolicyOnceRequiresPrompt(t *testing.T) {
+	server, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer server.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:           "docs",
+		Transport:      "http",
+		URL:            server.URL,
+		ProviderID:     "mcp:docs",
+		DisplayName:    "Docs",
+		ApprovalPolicy: config.MCPProviderApprovalOnce,
+	}}, 1000, 1000)
+	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, nil)
+
+	_, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+	if err == nil || !strings.Contains(err.Error(), "requires approval") {
+		t.Fatalf("expected approval error, got %v", err)
+	}
+	if *callCount != 0 {
+		t.Fatalf("tools/call should not run before approval, got %d calls", *callCount)
+	}
+}
+
+// TestToolExecutorMcpApprovalPolicyOnceCachesGrant verifies the behavior covered by tool
+// executor mcp approval policy once caches grant.
+func TestToolExecutorMcpApprovalPolicyOnceCachesGrant(t *testing.T) {
+	server, callCount := newRuntimeMCPApprovalTestServer(t)
+	defer server.Close()
+	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
+		Name:           "docs",
+		Transport:      "http",
+		URL:            server.URL,
+		ProviderID:     "mcp:docs",
+		DisplayName:    "Docs",
+		ApprovalPolicy: config.MCPProviderApprovalOnce,
+	}}, 1000, 1000)
+	prompter := &countingMCPApprovalPrompter{allow: true}
+	exec := NewToolExecutorWithMCPApproval(t.TempDir(), manager, prompter)
+
+	for i := 0; i < 2; i++ {
+		out, err := exec.Execute(context.Background(), "mcp", `{"server":"docs","tool":"echo","arguments":{"text":"hi"}}`)
+		if err != nil {
+			t.Fatalf("mcp call %d failed: %v", i, err)
+		}
+		if !strings.Contains(out, "echo:hi") {
+			t.Fatalf("unexpected mcp output %d: %s", i, out)
+		}
+	}
+	if prompter.calls != 1 {
+		t.Fatalf("approval prompt calls = %d, want 1", prompter.calls)
+	}
+	if *callCount != 2 {
+		t.Fatalf("tools/call count = %d, want 2", *callCount)
+	}
+}
+
+// newRuntimeMCPApprovalTestServer implements the new runtime mcp approval test server operation.
+func newRuntimeMCPApprovalTestServer(t *testing.T) (*httptest.Server, *int) {
+	t.Helper()
+	callCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mcppkg.JsonRpcRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode MCP request: %v", err)
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		response := func(result interface{}) {
+			if err := json.NewEncoder(w).Encode(mcppkg.JsonRpcResponse{JSONRPC: "2.0", ID: req.ID, Result: result}); err != nil {
+				t.Fatalf("encode MCP response: %v", err)
+			}
+		}
+		switch req.Method {
+		case "initialize":
+			response(map[string]interface{}{
+				"protocolVersion": "2025-03-26",
+				"capabilities":    map[string]interface{}{"tools": map[string]interface{}{}},
+				"serverInfo":      map[string]interface{}{"name": "docs", "version": "1.0.0"},
+			})
+		case "tools/list":
+			response(map[string]interface{}{
+				"tools": []map[string]interface{}{
+					{"name": "echo", "description": "Echo text"},
+				},
+			})
+		case "tools/call":
+			callCount++
+			response(map[string]interface{}{
+				"content": []map[string]interface{}{{"type": "text", "text": "echo:hi"}},
+				"isError": false,
+			})
+		default:
+			t.Fatalf("unexpected MCP method: %s", req.Method)
+		}
+	}))
+	return server, &callCount
+}
+
+type countingMCPApprovalPrompter struct {
+	allow bool
+	calls int
+}
+
+// countingMCPApprovalPrompter.Decide implements the decide operation for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) Decide(req *PermissionRequest) PermissionPromptDecision {
+	p.calls++
+	if p.allow {
+		return PromptAllow
+	}
+	return PromptDeny
+}
+
+// countingMCPApprovalPrompter.GetDeniedReason returns denied reason for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) GetDeniedReason() string { return "denied" }
+
+// countingMCPApprovalPrompter.FormatDenyReason formats deny reason for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) FormatDenyReason(toolName, ruleRaw string) string {
+	return "denied"
+}
+
+// countingMCPApprovalPrompter.FormatHookDenied formats hook denied for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) FormatHookDenied(toolName string) string {
+	return "denied"
+}
+
+// countingMCPApprovalPrompter.FormatHookAskReason formats hook ask reason for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) FormatHookAskReason(toolName string) string {
+	return "ask"
+}
+
+// countingMCPApprovalPrompter.FormatAskReason formats ask reason for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) FormatAskReason(toolName, ruleRaw string) string {
+	return "ask"
+}
+
+// countingMCPApprovalPrompter.FormatEscalationReason formats escalation reason for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) FormatEscalationReason(toolName, currentMode, requiredMode string) string {
+	return "approval required"
+}
+
+// countingMCPApprovalPrompter.FormatDefaultDenied formats default denied for the
+// countingMCPApprovalPrompter receiver.
+func (p *countingMCPApprovalPrompter) FormatDefaultDenied(toolName, requiredMode, currentMode string) string {
+	return "denied"
+}
+
+// TestQualifyMcpToolNamePreservesQualifiedNames verifies the behavior covered by qualify mcp
+// tool name preserves qualified names.
 func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 	if got := qualifyMcpToolName("github", "search"); got != "github::search" {
 		t.Fatalf("raw tool qualification = %q", got)
@@ -822,6 +1359,8 @@ func TestQualifyMcpToolNamePreservesQualifiedNames(t *testing.T) {
 	}
 }
 
+// TestToolExecutorTeamLifecycleMatchesRustShape verifies the behavior covered by tool executor
+// team lifecycle matches rust shape.
 func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	installStubAgentRunner(t)
@@ -875,6 +1414,8 @@ func TestToolExecutorTeamLifecycleMatchesRustShape(t *testing.T) {
 	}
 }
 
+// TestToolExecutorCronLifecycleMatchesRustShape verifies the behavior covered by tool executor
+// cron lifecycle matches rust shape.
 func TestToolExecutorCronLifecycleMatchesRustShape(t *testing.T) {
 	defaultCronRegistry = NewCronScheduleRegistry()
 	exec := NewToolExecutor(t.TempDir())
@@ -920,6 +1461,8 @@ func TestToolExecutorCronLifecycleMatchesRustShape(t *testing.T) {
 	}
 }
 
+// TestToolExecutorREPLUsesRustCompatibleSchema verifies the behavior covered by tool executor
+// repl uses rust compatible schema.
 func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -952,6 +1495,8 @@ func TestToolExecutorREPLUsesRustCompatibleSchema(t *testing.T) {
 	}
 }
 
+// TestToolExecutorREPLIgnoresModelTimeout verifies the behavior covered by tool executor repl
+// ignores model timeout.
 func TestToolExecutorREPLIgnoresModelTimeout(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 
@@ -968,6 +1513,8 @@ func TestToolExecutorREPLIgnoresModelTimeout(t *testing.T) {
 	}
 }
 
+// TestToolExecutorAskUserQuestionUsesInjectedHandler verifies the behavior covered by tool
+// executor ask user question uses injected handler.
 func TestToolExecutorAskUserQuestionUsesInjectedHandler(t *testing.T) {
 	exec := NewToolExecutorWithAskUserQuestion(t.TempDir(), func(ctx context.Context, input string) (string, error) {
 		if input != `{"question":"Pick","options":["a","b"]}` {
@@ -985,6 +1532,7 @@ func TestToolExecutorAskUserQuestionUsesInjectedHandler(t *testing.T) {
 	}
 }
 
+// nonExecutingProbeInput implements the non executing probe input operation.
 func nonExecutingProbeInput(toolName string, roots ...string) string {
 	root := ""
 	if len(roots) > 0 {
@@ -1015,6 +1563,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "grep_search":
 		return `{}`
+	case "rg":
+		return `{}`
 	case "web_search":
 		return `{}`
 	case "todo_write":
@@ -1031,6 +1581,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{"action":"status"}`
 	case "tool_search":
 		return `{}`
+	case "codebase_explore":
+		return kgInput(`"max_files":1`)
 	case "knowledge_graph_build":
 		return kgInput("")
 	case "knowledge_graph_update":
@@ -1080,6 +1632,8 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "powershell":
 		return `{}`
+	case "cmd":
+		return `{}`
 	case "ask_user_question":
 		return `{}`
 	case "task_create":
@@ -1122,6 +1676,10 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 		return `{}`
 	case "team_delete":
 		return `{}`
+	case "team_orchestrate":
+		return `{}`
+	case "team_cleanup":
+		return `{}`
 	case "cron_create":
 		return `{}`
 	case "cron_delete":
@@ -1147,6 +1705,7 @@ func nonExecutingProbeInput(toolName string, roots ...string) string {
 	}
 }
 
+// rustToolNameAliases implements the rust tool name aliases operation.
 func rustToolNameAliases() map[string]string {
 	return map[string]string{
 		"bash":                         "bash",
@@ -1155,6 +1714,7 @@ func rustToolNameAliases() map[string]string {
 		"edit_file":                    "edit_file",
 		"glob_search":                  "glob_search",
 		"grep_search":                  "grep_search",
+		"rg":                           "rg",
 		"WebFetch":                     "web_fetch",
 		"WebSearch":                    "web_search",
 		"TodoWrite":                    "todo_write",
@@ -1163,6 +1723,7 @@ func rustToolNameAliases() map[string]string {
 		"Railway":                      "railway",
 		"Video":                        "video",
 		"ToolSearch":                   "tool_search",
+		"CodebaseExplore":              "codebase_explore",
 		"ModelRegistryStatus":          "model_registry_status",
 		"ModelRoutePreview":            "model_route_preview",
 		"KnowledgeGraphBuild":          "knowledge_graph_build",
@@ -1189,6 +1750,7 @@ func rustToolNameAliases() map[string]string {
 		"StructuredOutput":             "structured_output",
 		"REPL":                         "repl",
 		"PowerShell":                   "powershell",
+		"CMD":                          "cmd",
 		"AskUserQuestion":              "ask_user_question",
 		"TaskCreate":                   "task_create",
 		"RunTaskPacket":                "run_task_packet",
@@ -1211,6 +1773,8 @@ func rustToolNameAliases() map[string]string {
 		"TeamGet":                      "team_get",
 		"TeamStatus":                   "team_get",
 		"TeamDelete":                   "team_delete",
+		"TeamOrchestrate":              "team_orchestrate",
+		"TeamCleanup":                  "team_cleanup",
 		"CronCreate":                   "cron_create",
 		"CronDelete":                   "cron_delete",
 		"CronList":                     "cron_list",
@@ -1224,6 +1788,7 @@ func rustToolNameAliases() map[string]string {
 	}
 }
 
+// TestRailwayMCPConfigAction verifies the behavior covered by railway mcp config action.
 func TestRailwayMCPConfigAction(t *testing.T) {
 	exec := NewToolExecutor(t.TempDir())
 	output, err := exec.Execute(context.Background(), "railway", `{"action":"mcp_config","server_name":"railway"}`)
@@ -1258,25 +1823,31 @@ func TestRailwayMCPConfigAction(t *testing.T) {
 	}
 }
 
-func TestSuperpowerGateBlocksImplementationTool(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+// TestAutoByTasteGateBlocksImplementationTool verifies the behavior covered by AutoByTaste gate
+// blocks implementation tool.
+func TestAutoByTasteGateBlocksImplementationTool(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`)
 	if !result.Blocked {
 		t.Fatalf("write_file should be blocked")
 	}
 }
 
-func TestSuperpowerGateAllowsImplementationToolInDangerFullAccess(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
+// TestAutoByTasteGateAllowsImplementationToolInDangerFullAccess verifies the behavior covered
+// by AutoByTaste gate allows implementation tool in danger full access.
+func TestAutoByTasteGateAllowsImplementationToolInDangerFullAccess(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
 	result := state.CheckToolAllowed("write_file", `{"path":"internal/runtime/foo.go","content":"package runtime"}`, PermissionDangerFull)
 	if result.Blocked {
 		t.Fatalf("write_file should be allowed in danger full access: %+v", result)
 	}
 }
 
-func TestSuperpowerGateAllowsSpecWrite(t *testing.T) {
-	state := NewBundledBrainstormingSuperpowerState()
-	result := state.CheckToolAllowed("write_file", `{"path":"docs/superpowers/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
+// TestAutoByTasteGateAllowsSpecWrite verifies the behavior covered by AutoByTaste gate allows
+// spec write.
+func TestAutoByTasteGateAllowsSpecWrite(t *testing.T) {
+	state := NewBundledBrainstormingAutoByTastetate()
+	result := state.CheckToolAllowed("write_file", `{"path":"docs/AutoByTaste/specs/2026-05-08-demo-design.md","content":"# Demo"}`)
 	if result.Blocked {
 		t.Fatalf("spec write should be allowed: %+v", result)
 	}

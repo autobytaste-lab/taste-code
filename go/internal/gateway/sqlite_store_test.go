@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit verifies the behavior covered by
+// sq lite repository persists owner device project worker audit.
 func TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "gateway.sqlite")
@@ -59,7 +61,9 @@ func TestSQLiteRepositoryPersistsOwnerDeviceProjectWorkerAudit(t *testing.T) {
 	}
 }
 
-func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
+// TestSQLiteRepositoryPersistsProjectAutoByTastetate verifies the behavior covered by sq lite
+// repository persists project AutoByTaste state.
+func TestSQLiteRepositoryPersistsProjectAutoByTastetate(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "gateway.sqlite")
 	repo, err := OpenSQLiteRepository(path)
@@ -69,36 +73,52 @@ func TestSQLiteRepositoryPersistsProjectSuperpowerState(t *testing.T) {
 	defer repo.Close()
 
 	now := time.Unix(1700000000, 0).UTC()
-	state := SuperpowerProjectState{
-		ProjectID:    ProjectID("proj-1"),
-		Active:       true,
-		Skill:        "brainstorming",
-		Status:       SuperpowerStatusActive,
-		Blocked:      true,
-		NextRequired: "context_explored",
+	state := AutoByTasteProjectState{
+		ProjectID:         ProjectID("proj-1"),
+		Active:            true,
+		Skill:             "brainstorming",
+		Mode:              "transformer",
+		Requirement:       "build pairing recovery",
+		AutoClearSpecGate: true,
+		WorkflowStage:     "spec",
+		SelectedSkills:    []string{"using-AutoByTaste", "brainstorming", "writing-plans"},
+		Status:            AutoByTastetatusActive,
+		Blocked:           true,
+		NextRequired:      "context_explored",
 		Milestones: map[string]bool{
 			"context_explored": true,
 			"spec_written":     false,
 		},
-		AvailableActions: []SuperpowerAction{{ID: "mark_context", Label: "Mark context explored", Skill: "brainstorming"}},
-		SpecPath:         "docs/superpowers/specs/example.md",
+		AvailableActions: []AutoByTasteAction{{ID: "mark_context", Label: "Mark context explored", Skill: "brainstorming"}},
+		SpecPath:         "docs/AutoByTaste/specs/example.md",
 		SpecCommit:       "abc123",
 		UpdatedAt:        now,
 	}
 
-	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
-		t.Fatalf("SaveSuperpowerState: %v", err)
+	if err := repo.SaveAutoByTastetate(ctx, state); err != nil {
+		t.Fatalf("SaveAutoByTastetate: %v", err)
 	}
 
-	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	got, ok, err := repo.GetAutoByTastetate(ctx, ProjectID("proj-1"))
 	if err != nil {
-		t.Fatalf("GetSuperpowerState: %v", err)
+		t.Fatalf("GetAutoByTastetate: %v", err)
 	}
 	if !ok {
 		t.Fatalf("expected saved state")
 	}
 	if got.ProjectID != state.ProjectID || got.Skill != state.Skill || got.Status != state.Status || got.SpecPath != state.SpecPath || got.SpecCommit != state.SpecCommit {
 		t.Fatalf("state mismatch: %#v", got)
+	}
+	if got.Mode != state.Mode || got.Requirement != state.Requirement || got.AutoClearSpecGate != state.AutoClearSpecGate || got.WorkflowStage != state.WorkflowStage {
+		t.Fatalf("transformer metadata mismatch: %#v", got)
+	}
+	if len(got.SelectedSkills) != len(state.SelectedSkills) {
+		t.Fatalf("selected skills mismatch: %#v", got.SelectedSkills)
+	}
+	for i, skill := range state.SelectedSkills {
+		if got.SelectedSkills[i] != skill {
+			t.Fatalf("selected skills mismatch: %#v", got.SelectedSkills)
+		}
 	}
 	if !got.Milestones["context_explored"] || got.Milestones["spec_written"] {
 		t.Fatalf("milestones mismatch: %#v", got.Milestones)

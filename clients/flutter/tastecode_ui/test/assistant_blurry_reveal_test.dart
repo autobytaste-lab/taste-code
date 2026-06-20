@@ -1,0 +1,529 @@
+import 'dart:io' as io;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+Duration _assistantRevealSettleDuration(int textLength) {
+  return assistantRevealProfileForTextLength(textLength).duration +
+      const Duration(milliseconds: 1);
+}
+
+void main() {
+  testWidgets('inspect user message renders compact text without full prompt',
+      (tester) async {
+    const fullInspectPrompt = '''
+Update the selected browser preview element:
+
+User request:
+Make this primary.
+
+Selected browser element context:
+- Selector: #save-button
+- Text: Save changes
+''';
+
+    await tester.pumpWidget(
+      ConversationMessageTestHarness(
+        message: ChatMessage.user('Inspect Save project'),
+      ),
+    );
+
+    expect(find.text('Inspect Save project'), findsOneWidget);
+    expect(
+        find.textContaining('Selected browser element context'), findsNothing);
+    expect(find.textContaining(fullInspectPrompt), findsNothing);
+  });
+
+  testWidgets(
+      'markdown-formatted assistant text renders without dark background panel',
+      (tester) async {
+    const panelKey = ValueKey('conversation-markdown-dark-background');
+
+    Widget build(String text) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: text,
+            selectable: true,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Plain assistant response.'));
+    expect(find.byKey(panelKey), findsNothing);
+
+    await tester.pumpWidget(build('## Heading\n\n- item one\n- item two'));
+    await tester.pump();
+
+    expect(find.byKey(panelKey), findsNothing);
+    expect(find.text('Heading'), findsOneWidget);
+    expect(find.text('item one'), findsOneWidget);
+  });
+
+  testWidgets('inline markdown artifact preview uses transparent container',
+      (tester) async {
+    final workspace = io.Directory(
+      '${io.Directory.current.path}/.dart_tool/test_markdown_preview',
+    );
+    if (workspace.existsSync()) {
+      workspace.deleteSync(recursive: true);
+    }
+    workspace.createSync(recursive: true);
+    addTearDown(() {
+      if (workspace.existsSync()) {
+        workspace.deleteSync(recursive: true);
+      }
+    });
+    final docs = io.Directory('${workspace.path}/docs')..createSync();
+    final markdownFile = io.File('${docs.path}/preview.md')
+      ..writeAsStringSync('# Artifact preview\n\nPreview body.');
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        workspacePath: workspace.path,
+        elements: [
+          ConversationElement.text(
+            'Created ${markdownFile.path} for review.',
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    final containerFinder =
+        find.byKey(const ValueKey('inline-markdown-artifact-dark-container'));
+    expect(containerFinder, findsOneWidget);
+    final container = tester.widget<Container>(containerFinder);
+    final containerDecoration = container.decoration as BoxDecoration;
+    expect(containerDecoration.color, Colors.transparent);
+
+    final headerFinder =
+        find.byKey(const ValueKey('inline-markdown-artifact-dark-header'));
+    expect(headerFinder, findsOneWidget);
+    expect(tester.widget<Material>(headerFinder).color, Colors.transparent);
+    expect(find.text('Artifact preview'), findsNothing);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+
+    await tester.tap(headerFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.expand_less), findsOneWidget);
+    expect(find.text('Artifact preview'), findsOneWidget);
+  });
+
+  testWidgets('streaming assistant placeholder shows Thinking shimmer',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Starting an incomplete thought',
+            selectable: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Thinking', findRichText: true), findsOneWidget);
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.byType(ShaderMask), findsOneWidget);
+  });
+
+  testWidgets('AssistantBlurryReveal starts blurred and settles sharp',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('stream-1'),
+            textLength: 80,
+            isStreaming: true,
+            child: Text('hello assistant'),
+          ),
+        ),
+      ),
+    );
+
+    ImageFiltered filter() => tester.widget<ImageFiltered>(
+          find.descendant(
+            of: find.byType(AssistantBlurryReveal),
+            matching: find.byType(ImageFiltered),
+          ),
+        );
+
+    expect(filter().imageFilter, isA<ui.ImageFilter>());
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+    expect(assistantRevealProfileForTextLength(80).duration,
+        greaterThan(const Duration(milliseconds: 500)));
+
+    const midRevealSample = Duration(milliseconds: 300);
+    await tester.pump(midRevealSample);
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+
+    await tester.pump(_assistantRevealSettleDuration(80) - midRevealSample);
+
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
+  testWidgets('AssistantBlurryReveal restarts when reveal key changes',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('stream-1'),
+            textLength: 80,
+            isStreaming: true,
+            child: Text('hello assistant'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(_assistantRevealSettleDuration(120));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('stream-2'),
+            textLength: 90,
+            isStreaming: true,
+            child: Text('hello assistant again'),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, lessThan(1));
+  });
+  testWidgets(
+      'AssistantBlurryReveal keeps artifact widgets outside caller control',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              AssistantBlurryReveal(
+                revealKey: ValueKey('assistant-text'),
+                textLength: 30,
+                isStreaming: true,
+                child: Text('assistant text'),
+              ),
+              Text('artifact preview outside reveal'),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final revealFinder = find.byType(AssistantBlurryReveal);
+    expect(revealFinder, findsOneWidget);
+    expect(
+      find.descendant(of: revealFinder, matching: find.text('assistant text')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: revealFinder,
+        matching: find.text('artifact preview outside reveal'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('AssistantBlurryReveal accepts final selectable markdown profile',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: ValueKey('final-markdown'),
+            textLength: 28,
+            isStreaming: false,
+            child: SelectableText('final assistant markdown'),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(AssistantBlurryReveal), findsOneWidget);
+    expect(find.text('final assistant markdown'), findsOneWidget);
+  });
+
+  testWidgets('completed assistant reveal does not restart for same reveal key',
+      (tester) async {
+    Widget build(String label) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              Text(label),
+              const AssistantBlurryReveal(
+                revealKey: ValueKey('final-same-text'),
+                textLength: 120,
+                isStreaming: false,
+                child: Text('completed assistant text'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('first'));
+    await tester.pump(_assistantRevealSettleDuration(80));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+
+    await tester.pumpWidget(build('second'));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
+  testWidgets('streaming assistant text uses a single word reveal layer',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Complete assistant response.\n\n',
+            selectable: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(AssistantBlurryReveal), findsNothing);
+    expect(find.byType(ImageFiltered), findsWidgets);
+    expect(find.textContaining('Complete', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets(
+      'streaming to completed assistant text does not flash reveal again',
+      (tester) async {
+    Widget build({required bool selectable}) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Complete assistant response.\n\n',
+            selectable: selectable,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(selectable: false));
+    expect(find.byType(AssistantBlurryReveal), findsNothing);
+
+    await tester.pumpWidget(build(selectable: true));
+
+    expect(find.byType(AssistantBlurryReveal), findsNothing);
+    expect(find.byType(ImageFiltered), findsNothing);
+    expect(find.textContaining('Complete assistant response.'), findsOneWidget);
+  });
+
+  testWidgets('hidden incomplete streaming chunks do not restart reveal',
+      (tester) async {
+    Widget build(String rawText) {
+      final visibleText = assistantVisibleStreamingText(rawText);
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: assistantRevealKey(messageRevealKey: 'message-1'),
+            textLength: visibleText.length,
+            isStreaming: true,
+            child: Text(visibleText),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Complete paragraph.\n\nHidden'));
+    await tester.pump(_assistantRevealSettleDuration(80));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+
+    await tester.pumpWidget(
+      build('Complete paragraph.\n\nHidden chunk keeps growing'),
+    );
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+  });
+
+  testWidgets(
+      'completed streaming paragraph does not restart reveal for same message',
+      (tester) async {
+    Widget build(String rawText) {
+      final visibleText = assistantVisibleStreamingText(rawText);
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: assistantRevealKey(messageRevealKey: 'message-1'),
+            textLength: visibleText.length,
+            isStreaming: true,
+            child: Text(visibleText),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Complete paragraph.\n\nHidden'));
+    await tester.pump(_assistantRevealSettleDuration(80));
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+
+    await tester.pumpWidget(
+      build('Complete paragraph.\n\nHidden chunk is complete.\n\n'),
+    );
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    expect(
+        find.textContaining(
+            'Complete paragraph.\n\nHidden chunk is complete.\n\n',
+            findRichText: true),
+        findsOneWidget);
+  });
+
+  testWidgets('streaming placeholder appears before first complete sentence',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Partial paragraph',
+            selectable: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Partial paragraph', findRichText: true),
+        findsNothing);
+    expect(find.textContaining('Thinking', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('streaming placeholder is replaced by completed visible block',
+      (tester) async {
+    Widget build(String text) {
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: text,
+            selectable: false,
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Partial paragraph'));
+    expect(find.textContaining('Thinking', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Partial paragraph', findRichText: true),
+        findsNothing);
+
+    await tester.pumpWidget(build('Complete paragraph.\n\nHidden tail'));
+    await tester.pump();
+
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.textContaining('Complete', findRichText: true), findsOneWidget);
+    expect(
+        find.textContaining('paragraph.', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Hidden', findRichText: true), findsNothing);
+    expect(find.textContaining('tail', findRichText: true), findsNothing);
+  });
+
+  testWidgets('streaming placeholder follows later tool activity',
+      (tester) async {
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        selectableText: false,
+        elements: [
+          ConversationElement.text('Partial paragraph'),
+          ConversationElement.tool(RuntimeTool(
+            id: 'tool-1',
+            name: 'bash',
+            input: 'echo ok',
+            output: '',
+            isError: false,
+            running: true,
+          )),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    final activity = find.byKey(const ValueKey('turn-activity-summary'));
+    final thinking = find.textContaining('Thinking', findRichText: true);
+
+    expect(activity, findsOneWidget);
+    expect(thinking, findsNothing);
+    final partial = find.textContaining('Partial', findRichText: true);
+    expect(partial, findsOneWidget);
+    expect(
+        find.textContaining('paragraph', findRichText: true), findsOneWidget);
+    expect(
+      tester.getTopLeft(partial).dy,
+      lessThan(tester.getTopLeft(activity).dy),
+    );
+  });
+
+  testWidgets('final selectable assistant text bypasses streaming placeholder',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: 'Only paragraph without trailing blank line',
+            selectable: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Writing…'), findsNothing);
+    expect(find.text('Only paragraph without trailing blank line'),
+        findsOneWidget);
+  });
+
+  testWidgets('first streaming sentence reveals and updates by sentence',
+      (tester) async {
+    Widget build(String rawText) {
+      final visibleText = assistantVisibleStreamingText(rawText);
+      return MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantBlurryReveal(
+            revealKey: assistantRevealKey(messageRevealKey: 'message-1'),
+            textLength: visibleText.length,
+            isStreaming: true,
+            child: Text(visibleText),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build('Partial'));
+    await tester.pump(_assistantRevealSettleDuration(80));
+    expect(find.text('Partial'), findsNothing);
+    expect(find.text(''), findsOneWidget);
+
+    await tester.pumpWidget(build('Partial sentence. Keeps growing'));
+    expect(find.textContaining('Partial sentence. ', findRichText: true),
+        findsOneWidget);
+    expect(find.textContaining('Keeps growing'), findsNothing);
+  });
+}

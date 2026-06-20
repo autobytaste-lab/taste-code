@@ -28,15 +28,15 @@ const (
 // anthropicRequestIDHeader and altAnthropicRequestIDHeader are local copies
 // since the ones in openai_compat.go are not exported.
 const (
-	anthropicRequestIDHeader         = "request-id"
-	altAnthropicRequestIDHeader      = "x-request-id"
+	anthropicRequestIDHeader    = "request-id"
+	altAnthropicRequestIDHeader = "x-request-id"
 )
 
 // AuthSource represents how we authenticate with the Anthropic API.
 type AuthSource struct {
-	kind         authSourceKind
-	apiKey       string
-	bearerToken  string
+	kind        authSourceKind
+	apiKey      string
+	bearerToken string
 }
 
 type authSourceKind int
@@ -151,6 +151,7 @@ type OAuthTokenSet struct {
 	Scopes       []string `json:"scopes,omitempty"`
 }
 
+// isExpired implements the is expired operation.
 func isExpired(t *OAuthTokenSet) bool {
 	if t.ExpiresAt == nil {
 		return false
@@ -180,6 +181,7 @@ type OAuthConfig struct {
 	Scopes            []string `json:"scopes,omitempty"`
 }
 
+// loadOAuthConfig implements the load o auth config operation.
 func loadOAuthConfig(configHome string) *OAuthConfig {
 	cfgPath := filepath.Join(configHome, "oauth_anthropic.json")
 	data, err := os.ReadFile(cfgPath)
@@ -193,6 +195,7 @@ func loadOAuthConfig(configHome string) *OAuthConfig {
 	return &cfg
 }
 
+// saveOAuthCredentials implements the save o auth credentials operation.
 func saveOAuthCredentials(tokenSet *OAuthTokenSet) error {
 	configHome := anthropicConfigHome()
 	os.MkdirAll(configHome, 0700)
@@ -203,6 +206,7 @@ func saveOAuthCredentials(tokenSet *OAuthTokenSet) error {
 	return os.WriteFile(filepath.Join(configHome, "oauth_anthropic.json"), data, 0600)
 }
 
+// loadSavedOAuthToken implements the load saved o auth token operation.
 func loadSavedOAuthToken() (*OAuthTokenSet, error) {
 	configHome := anthropicConfigHome()
 	data, err := os.ReadFile(filepath.Join(configHome, "oauth_anthropic.json"))
@@ -216,6 +220,7 @@ func loadSavedOAuthToken() (*OAuthTokenSet, error) {
 	return &token, nil
 }
 
+// refreshToken implements the refresh token operation.
 func refreshToken(cfg *OAuthConfig, refreshToken string, scopes []string) (*OAuthTokenSet, error) {
 	form := "grant_type=refresh_token&refresh_token=" + url.QueryEscape(refreshToken)
 	if len(scopes) > 0 {
@@ -249,14 +254,15 @@ func refreshToken(cfg *OAuthConfig, refreshToken string, scopes []string) (*OAut
 // --- Retry Logic with Jittered Backoff ---
 
 type retryConfig struct {
-	maxRetries    uint32
+	maxRetries     uint32
 	initialBackoff time.Duration
 	maxBackoff     time.Duration
 }
 
+// defaultRetryConfig implements the default retry config operation.
 func defaultRetryConfig() *retryConfig {
 	return &retryConfig{
-		maxRetries:    defaultMaxRetries,
+		maxRetries:     defaultMaxRetries,
 		initialBackoff: defaultInitialBackoff,
 		maxBackoff:     defaultMaxBackoff,
 	}
@@ -317,6 +323,7 @@ func stripBetaBodyFields(body map[string]interface{}) {
 
 const skAntBearerHint = "sk-ant-* keys go in ANTHROPIC_API_KEY (x-api-key header), not ANTHROPIC_AUTH_TOKEN (Bearer header). Move your key to ANTHROPIC_API_KEY."
 
+// enrichBearerAuthError implements the enrich bearer auth error operation.
 func enrichBearerAuthError(err error, auth *AuthSource) error {
 	if auth == nil || auth.BearerToken() == "" {
 		return err
@@ -374,6 +381,7 @@ type SessionTracer struct {
 	maxEvents int
 }
 
+// NewSessionTracer constructs and returns session tracer.
 func NewSessionTracer(sessionID string, maxEvents int) *SessionTracer {
 	return &SessionTracer{
 		sessionID: sessionID,
@@ -387,9 +395,9 @@ func (t *SessionTracer) RecordAnalytics(eventType string, action string, propert
 	defer t.mu.Unlock()
 
 	event := map[string]interface{}{
-		"type":     eventType,
-		"action":   action,
-		"session":  t.sessionID,
+		"type":       eventType,
+		"action":     action,
+		"session":    t.sessionID,
 		"properties": properties,
 	}
 	data, _ := json.Marshal(event)
@@ -412,22 +420,22 @@ func (t *SessionTracer) RecordHTTPRequestStarted(attempt uint32, method string, 
 // RecordHTTPRequestSucceeded records a successful HTTP request.
 func (t *SessionTracer) RecordHTTPRequestSucceeded(attempt uint32, method string, path string, statusCode uint16, requestID string) {
 	t.RecordAnalytics("http", "request_succeeded", map[string]interface{}{
-		"attempt":    attempt,
-		"method":     method,
-		"path":       path,
+		"attempt":     attempt,
+		"method":      method,
+		"path":        path,
 		"status_code": statusCode,
-		"request_id": requestID,
+		"request_id":  requestID,
 	})
 }
 
 // RecordHTTPRequestFailed records a failed HTTP request.
 func (t *SessionTracer) RecordHTTPRequestFailed(attempt uint32, method string, path string, errorMessage string, retryable bool) {
 	t.RecordAnalytics("http", "request_failed", map[string]interface{}{
-		"attempt":    attempt,
-		"method":     method,
-		"path":       path,
-		"error":      errorMessage,
-		"retryable":  retryable,
+		"attempt":   attempt,
+		"method":    method,
+		"path":      path,
+		"error":     errorMessage,
+		"retryable": retryable,
 	})
 }
 
@@ -454,10 +462,12 @@ type ClientIdentity struct {
 	Runtime string
 }
 
+// NewClientIdentity constructs and returns client identity.
 func NewClientIdentity(name, version string) ClientIdentity {
 	return ClientIdentity{Name: name, Version: version}
 }
 
+// ClientIdentity.WithRuntime implements the with runtime operation for the ClientIdentity receiver.
 func (ci ClientIdentity) WithRuntime(runtime string) ClientIdentity {
 	ci.Runtime = runtime
 	return ci
@@ -506,26 +516,27 @@ func (p *AnthropicRequestProfile) RenderJSONBody(body map[string]interface{}) ma
 
 // AnthropicClient is a dedicated client for the Anthropic API with full feature support.
 type AnthropicClient struct {
-	httpClient          *http.Client
-	auth                *AuthSource
-	baseURL             string
-	retryConfig         *retryConfig
-	requestProfile      *AnthropicRequestProfile
-	sessionTracer       *SessionTracer
-	promptCacheEnabled  bool
+	httpClient            *http.Client
+	auth                  *AuthSource
+	baseURL               string
+	retryConfig           *retryConfig
+	requestProfile        *AnthropicRequestProfile
+	sessionTracer         *SessionTracer
+	promptCacheEnabled    bool
 	lastPromptCacheRecord map[string]interface{}
 }
 
 // AnthropicClientOption configures an AnthropicClient.
 type AnthropicClientOption func(*AnthropicClient)
 
+// newAnthropicClient implements the new anthropic client operation.
 func newAnthropicClient(auth *AuthSource, opts ...AnthropicClientOption) *AnthropicClient {
 	c := &AnthropicClient{
-		httpClient:          BuildHTTPClientOrDefault(),
-		auth:                auth,
-		baseURL:             anthropicDefaultBaseURL,
-		retryConfig:         defaultRetryConfig(),
-		requestProfile:      &AnthropicRequestProfile{},
+		httpClient:            BuildHTTPClientOrDefault(),
+		auth:                  auth,
+		baseURL:               anthropicDefaultBaseURL,
+		retryConfig:           defaultRetryConfig(),
+		requestProfile:        &AnthropicRequestProfile{},
 		lastPromptCacheRecord: make(map[string]interface{}),
 	}
 	for _, opt := range opts {
@@ -712,8 +723,8 @@ func (c *AnthropicClient) RecordUsageAnalytics(requestID string, totalTokens int
 		return
 	}
 	c.sessionTracer.RecordAnalytics("api", "message_usage", map[string]interface{}{
-		"request_id":        requestID,
-		"total_tokens":      totalTokens,
+		"request_id":         requestID,
+		"total_tokens":       totalTokens,
 		"estimated_cost_usd": fmt.Sprintf("$%.4f", costUSD),
 	})
 }
@@ -750,6 +761,8 @@ func (c *AnthropicClient) doRawRequest(ctx context.Context, bodyBytes []byte) (*
 	return c.httpClient.Do(req)
 }
 
+// AnthropicClient.recordFailure implements the record failure operation for the
+// AnthropicClient receiver.
 func (c *AnthropicClient) recordFailure(attempt uint32, err error) {
 	if c.sessionTracer != nil {
 		c.sessionTracer.RecordHTTPRequestFailed(
@@ -758,7 +771,7 @@ func (c *AnthropicClient) recordFailure(attempt uint32, err error) {
 	}
 }
 
-
+// isRetryableError implements the is retryable error operation.
 func isRetryableError(err error) bool {
 	if err == nil {
 		return false
@@ -771,6 +784,7 @@ func isRetryableError(err error) bool {
 		strings.Contains(msg, "429")
 }
 
+// parseAnthropicError implements the parse anthropic error operation.
 func parseAnthropicError(status int, body string) error {
 	var envelope struct {
 		Error struct {

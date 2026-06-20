@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 )
+
+var builtinAPIToolSchemaCache sync.Map
 
 // SearchableToolSpec is a lightweight spec for tool search indexing.
 type SearchableToolSpec struct {
@@ -29,6 +32,7 @@ const (
 	ToolSourceConditional                   // Conditionally included tools
 )
 
+// ToolSource.String returns the string representation used for display and logging.
 func (s ToolSource) String() string {
 	switch s {
 	case ToolSourceBase:
@@ -45,10 +49,12 @@ type ToolRegistry struct {
 	entries []ToolManifestEntry
 }
 
+// NewToolRegistry constructs and returns tool registry.
 func NewToolRegistry(entries []ToolManifestEntry) *ToolRegistry {
 	return &ToolRegistry{entries: entries}
 }
 
+// ToolRegistry.Entries implements the entries operation for the ToolRegistry receiver.
 func (r *ToolRegistry) Entries() []ToolManifestEntry {
 	if r == nil {
 		return nil
@@ -95,6 +101,7 @@ type GlobalToolRegistry struct {
 	enforcer     *PermissionEnforcer
 }
 
+// NewGlobalToolRegistry constructs and returns global tool registry.
 func NewGlobalToolRegistry() *GlobalToolRegistry {
 	return &GlobalToolRegistry{
 		pluginTools:  nil,
@@ -105,12 +112,11 @@ func NewGlobalToolRegistry() *GlobalToolRegistry {
 
 // WithPluginTools creates a registry with plugin tools, validating no name conflicts.
 func (r *GlobalToolRegistry) WithPluginTools(pluginTools []PluginTool) (*GlobalToolRegistry, error) {
-	builtinNames := mvpToolSpecsByName()
 	seenPluginNames := make(map[string]struct{})
 
 	for _, tool := range pluginTools {
 		name := tool.Definition().Name
-		if _, ok := builtinNames[name]; ok {
+		if isMVPToolName(name) {
 			return nil, fmt.Errorf("plugin tool `%s` conflicts with a built-in tool name", name)
 		}
 		if _, seen := seenPluginNames[name]; seen {
@@ -184,11 +190,14 @@ func (r *GlobalToolRegistry) NormalizeAllowedTools(values []string) (*map[string
 
 	// Add aliases
 	aliases := map[string]string{
-		"read":  "read_file",
-		"write": "write_file",
-		"edit":  "edit_file",
-		"glob":  "glob_search",
-		"grep":  "grep_search",
+		"read":            "read_file",
+		"write":           "write_file",
+		"edit":            "edit_file",
+		"glob":            "glob_search",
+		"grep":            "grep_search",
+		"ripgrep":         "rg",
+		"explore":         "codebase_explore",
+		"codebaseexplore": "codebase_explore",
 	}
 	for alias, canonical := range aliases {
 		nameMap[alias] = canonical
@@ -254,10 +263,11 @@ func (r *GlobalToolRegistry) Definitions(allowedTools *map[string]struct{}) []To
 	return result
 }
 
+// apiToolDefinitions implements the api tool definitions operation.
 func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
 	result := make([]api.ToolDef, 0, len(defs))
 	for _, def := range defs {
-		schema, err := json.Marshal(def.InputSchema)
+		schema, err := marshaledAPIToolSchema(def)
 		if err != nil {
 			continue
 		}
@@ -268,6 +278,25 @@ func apiToolDefinitions(defs []ToolDefinition) []api.ToolDef {
 		})
 	}
 	return result
+}
+
+// marshaledAPIToolSchema implements the marshaled api tool schema operation.
+func marshaledAPIToolSchema(def ToolDefinition) (json.RawMessage, error) {
+	if isMVPToolName(def.Name) {
+		if cached, ok := builtinAPIToolSchemaCache.Load(def.Name); ok {
+			raw := cached.(json.RawMessage)
+			return append(json.RawMessage(nil), raw...), nil
+		}
+	}
+	schema, err := json.Marshal(def.InputSchema)
+	if err != nil {
+		return nil, err
+	}
+	raw := json.RawMessage(schema)
+	if isMVPToolName(def.Name) {
+		builtinAPIToolSchemaCache.Store(def.Name, append(json.RawMessage(nil), raw...))
+	}
+	return raw, nil
 }
 
 // PermissionSpecs returns (name, required_permission) pairs for all tools.
@@ -364,13 +393,15 @@ func (r *GlobalToolRegistry) Search(query string, maxResults int) ToolSearchOutp
 	}
 }
 
+// GlobalToolRegistry.searchableToolSpecs implements the searchable tool specs operation for
+// the GlobalToolRegistry receiver.
 func (r *GlobalToolRegistry) searchableToolSpecs() []SearchableToolSpec {
 	var specs []SearchableToolSpec
 
 	// Deferred tools (non-base builtins)
 	for _, spec := range mvpToolSpecs() {
 		switch spec.Name {
-		case "bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search":
+		case "bash", "read_file", "write_file", "edit_file", "glob_search", "grep_search", "rg":
 			continue
 		}
 		specs = append(specs, SearchableToolSpec{
@@ -429,6 +460,7 @@ func NormalizeToolName(value string) string {
 	return strings.ToLower(value)
 }
 
+// hasKey implements the has key operation.
 func hasKey(m map[string]struct{}, key string) bool {
 	_, ok := m[key]
 	return ok
@@ -452,6 +484,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleGlobSearchBuiltin(input)
 	case "grep_search":
 		return handleGrepSearchBuiltin(input)
+	case "rg":
+		return handleRgBuiltin(input)
 
 	// Web tools
 	case "web_fetch":
@@ -476,6 +510,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleVideoBuiltin(input)
 	case "tool_search":
 		return handleToolSearchBuiltin(input)
+	case "codebase_explore":
+		return handleCodebaseExploreBuiltin(input)
 	case "model_registry_status":
 		return handleModelRegistryStatusBuiltin(input)
 	case "model_route_preview":
@@ -530,6 +566,10 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleReplBuiltin(input)
 	case "powershell":
 		return handlePowershellBuiltin(input)
+	case "cmd":
+		return handleCmdBuiltin(input)
+	case "windows_status":
+		return handleWindowsStatusBuiltin(input)
 	case "macos_system_profiler":
 		return handleMacOSSystemProfilerBuiltin(input)
 	case "macos_spotlight_search":
@@ -540,6 +580,8 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleMacOSOpenBuiltin(input)
 	case "macos_screen_record":
 		return handleMacOSScreenRecordBuiltin(input)
+	case "macos_vm_service_screenshot":
+		return handleMacOSVMServiceScreenshotBuiltin(input)
 
 	// User interaction
 	case "ask_user_question":
@@ -581,7 +623,11 @@ func executeBuiltinTool(name string, input string) (string, error) {
 	case "worker_observe_completion":
 		return handleWorkerObserveCompletion(input)
 
-	// Teams
+	// Teams / work ledger
+	case "work_ledger":
+		return handleWorkLedgerBuiltin(input)
+	case "work_ledger_prune":
+		return handleWorkLedgerPruneBuiltin(input)
 	case "team_create":
 		return handleTeamCreateBuiltin(input)
 	case "team_list":
@@ -590,6 +636,10 @@ func executeBuiltinTool(name string, input string) (string, error) {
 		return handleTeamGetBuiltin(input)
 	case "team_delete":
 		return handleTeamDeleteBuiltin(input)
+	case "team_orchestrate":
+		return handleTeamOrchestrateBuiltin(input)
+	case "team_cleanup":
+		return handleTeamCleanupBuiltin(input)
 
 	// Cron
 	case "cron_create":

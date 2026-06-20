@@ -3,9 +3,13 @@ package tools
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
+// TestSearchWebExtractsAndFiltersResults verifies the behavior covered by search web extracts
+// and filters results.
 func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/search" || r.URL.Query().Get("q") != "rust web search" {
@@ -43,6 +47,8 @@ func TestSearchWebExtractsAndFiltersResults(t *testing.T) {
 	}
 }
 
+// TestSearchWebGenericLinksDedupeAndInvalidBaseURL verifies the behavior covered by search web
+// generic links dedupe and invalid base url.
 func TestSearchWebGenericLinksDedupeAndInvalidBaseURL(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/fallback" || r.URL.Query().Get("q") != "generic links" {
@@ -74,5 +80,24 @@ func TestSearchWebGenericLinksDedupeAndInvalidBaseURL(t *testing.T) {
 	t.Setenv("TASTECODE_WEB_SEARCH_BASE_URL", "://bad-base-url")
 	if _, err := SearchWeb(WebSearchInput{Query: "generic links"}); err == nil {
 		t.Fatal("expected invalid base URL to fail")
+	}
+}
+
+// TestFetchURLLimitsResponseBody verifies the behavior covered by fetch url limits response body.
+func TestFetchURLLimitsResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", maxWebResponseBytes+1024)))
+	}))
+	defer server.Close()
+
+	result, err := FetchURL(server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatalf("FetchURL error: %v", err)
+	}
+	if result.Error != nil {
+		t.Fatalf("FetchURL result error: %v", result.Error)
+	}
+	if len(result.Content) != maxWebResponseBytes {
+		t.Fatalf("content length = %d, want %d", len(result.Content), maxWebResponseBytes)
 	}
 }

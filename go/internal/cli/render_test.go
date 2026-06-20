@@ -4,6 +4,7 @@ import (
 	"testing"
 )
 
+// TestNewRenderer verifies the behavior covered by new renderer.
 func TestNewRenderer(t *testing.T) {
 	r := NewRenderer(true)
 	if r == nil || !r.useColor {
@@ -16,6 +17,7 @@ func TestNewRenderer(t *testing.T) {
 	}
 }
 
+// TestTruncateString verifies the behavior covered by truncate string.
 func TestTruncateString(t *testing.T) {
 	if truncateString("hello", 10) != "hello" {
 		t.Error("short string should not be truncated")
@@ -32,6 +34,7 @@ func TestTruncateString(t *testing.T) {
 	}
 }
 
+// TestColorize verifies the behavior covered by colorize.
 func TestColorize(t *testing.T) {
 	// Just verify it doesn't panic and returns a non-empty string
 	result := colorize("test", colorGreen)
@@ -46,6 +49,7 @@ func TestColorize(t *testing.T) {
 	}
 }
 
+// TestColorConstants verifies the behavior covered by color constants.
 func TestColorConstants(t *testing.T) {
 	colors := []string{colorReset, colorGreen, colorRed, colorYellow, colorCyan}
 	for _, c := range colors {
@@ -55,6 +59,7 @@ func TestColorConstants(t *testing.T) {
 	}
 }
 
+// TestExitCommand verifies the behavior covered by exit command.
 func TestExitCommand(t *testing.T) {
 	var _ InputAction = (*ExitCommand)(nil)
 }

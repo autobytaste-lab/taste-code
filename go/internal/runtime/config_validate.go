@@ -25,6 +25,7 @@ const (
 	DiagnosticDeprecated
 )
 
+// ConfigDiagnostic.String returns the string representation used for display and logging.
 func (d ConfigDiagnostic) String() string {
 	var location string
 	if d.Line != nil {
@@ -48,6 +49,7 @@ type ValidationResult struct {
 	Warnings []ConfigDiagnostic `json:"warnings"`
 }
 
+// ValidationResult.IsOk reports whether ok for the ValidationResult receiver.
 func (r *ValidationResult) IsOk() bool {
 	return len(r.Errors) == 0
 }
@@ -68,6 +70,7 @@ const (
 	FieldNumber                       // a number
 )
 
+// FieldType.Label implements the label operation for the FieldType receiver.
 func (t FieldType) Label() string {
 	switch t {
 	case FieldString:
@@ -85,6 +88,7 @@ func (t FieldType) Label() string {
 	}
 }
 
+// FieldType.Matches implements the matches operation for the FieldType receiver.
 func (t FieldType) Matches(value interface{}) bool {
 	switch t {
 	case FieldString:
@@ -115,6 +119,7 @@ func (t FieldType) Matches(value interface{}) bool {
 	}
 }
 
+// jsonTypeLabel implements the json type label operation.
 func jsonTypeLabel(value interface{}) string {
 	switch value.(type) {
 	case nil:
@@ -149,8 +154,10 @@ var topLevelFields = []FieldSpec{
 	{"openAIAPI", FieldString},
 	{"openaiAPI", FieldString},
 	{"openai_api", FieldString},
-	{"apiKeyEnv", FieldString},
-	{"api_key_env", FieldString},
+	{"conversationDisplay", FieldString},
+	{"conversation_display", FieldString},
+	{"chatDisplay", FieldString},
+	{"chat_display", FieldString},
 	{"auth", FieldString},
 	{"authMode", FieldString},
 	{"auth_mode", FieldString},
@@ -254,6 +261,7 @@ var deprecatedFields = []DeprecatedField{
 	{"enabledPlugins", "plugins.enabled"},
 }
 
+// findKeyLine implements the find key line operation.
 func findKeyLine(source, key string) *int {
 	needle := fmt.Sprintf("\"%s\"", key)
 	searchStart := 0
@@ -287,6 +295,8 @@ func findKeyLine(source, key string) *int {
 	}
 	return nil
 }
+
+// validateObjectKeys implements the validate object keys operation.
 func validateObjectKeys(
 	object map[string]interface{},
 	knownFields []FieldSpec,
@@ -351,6 +361,8 @@ func validateObjectKeys(
 
 	return result
 }
+
+// suggestField implements the suggest field operation.
 func suggestField(input string, candidates []string) *string {
 	inputLower := strings.ToLower(input)
 	var bestDist int = -1
@@ -367,6 +379,8 @@ func suggestField(input string, candidates []string) *string {
 	}
 	return nil
 }
+
+// simpleEditDistance implements the simple edit distance operation.
 func simpleEditDistance(left, right string) int {
 	leftRunes := []rune(left)
 	rightRunes := []rune(right)
@@ -404,6 +418,8 @@ func simpleEditDistance(left, right string) int {
 
 	return previous[len(rightRunes)]
 }
+
+// ValidateConfigFile validates config file.
 func ValidateConfigFile(
 	object map[string]interface{},
 	source string,
@@ -470,10 +486,12 @@ func ValidateConfigFile(
 
 	return result
 }
+
+// CheckUnsupportedFormat implements the check unsupported format operation.
 func CheckUnsupportedFormat(filePath string) error {
 	ext := filepath.Ext(filePath)
 	if strings.EqualFold(ext, ".toml") {
-		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json) instead", filePath)
+		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json or go/config.json) instead", filePath)
 	}
 	return nil
 }

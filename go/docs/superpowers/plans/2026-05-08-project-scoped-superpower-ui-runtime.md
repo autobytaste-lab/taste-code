@@ -1,18 +1,18 @@
-# Project-Scoped Superpower UI Runtime Implementation Plan
+# Project-Scoped AutoByTaste UI Runtime Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use AutoByTaste:subagent-driven-development (recommended) or AutoByTaste:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build project-scoped Superpower workflow control across the Go gateway/runtime and Flutter UI, including validated milestones, authenticated REST/SSE APIs, and a persistent right-side Superpower panel.
+**Goal:** Build project-scoped AutoByTaste workflow control across the Go gateway/runtime and Flutter UI, including validated milestones, authenticated REST/SSE APIs, and a persistent right-side AutoByTaste panel.
 
-**Architecture:** Add a focused gateway `SuperpowerService` with bundled-only workflow catalog, project-scoped repository storage, validation, audit, and SSE fan-out. Expose authenticated project endpoints from `internal/gateway.Server`, then add Flutter models/API methods and a right-side panel that renders state and sends validated actions. Keep v1 bundled-only and use existing `runtime.SuperpowerState` concepts without allowing external plugins to enforce gates.
+**Architecture:** Add a focused gateway `AutoByTasteervice` with bundled-only workflow catalog, project-scoped repository storage, validation, audit, and SSE fan-out. Expose authenticated project endpoints from `internal/gateway.Server`, then add Flutter models/API methods and a right-side panel that renders state and sends validated actions. Keep v1 bundled-only and use existing `runtime.AutoByTastetate` concepts without allowing external plugins to enforce gates.
 
-**Tech Stack:** Go 1.24, `net/http`, `httptest`, existing `internal/gateway` repository/audit/auth patterns, existing `internal/runtime.SuperpowerState`, Flutter/Dart, `http`, existing TasteCode UI part-file structure.
+**Tech Stack:** Go 1.24, `net/http`, `httptest`, existing `internal/gateway` repository/audit/auth patterns, existing `internal/runtime.AutoByTastetate`, Flutter/Dart, `http`, existing TasteCode UI part-file structure.
 
 ---
 
 ## Scope check
 
-The approved spec covers one coherent slice: project-scoped Superpower workflow state, gateway APIs/events, and Flutter UI controls. It intentionally excludes full external plugin workflow enforcement, cloud sync, polling fallback, and broad runtime refactors. This plan keeps server and UI work in separate tasks while ensuring each task is testable.
+The approved spec covers one coherent slice: project-scoped AutoByTaste workflow state, gateway APIs/events, and Flutter UI controls. It intentionally excludes full external plugin workflow enforcement, cloud sync, polling fallback, and broad runtime refactors. This plan keeps server and UI work in separate tasks while ensuring each task is testable.
 
 ## File structure
 
@@ -20,26 +20,26 @@ Create or modify these files:
 
 ### Go gateway/runtime files
 
-- Modify `internal/gateway/types.go` — add Superpower audit event type and gateway-facing Superpower types if they are not kept in a dedicated file.
-- Modify `internal/gateway/repository.go` — add `SuperpowerRepository` to the composed repository and implement it for `MemoryRepository`.
-- Modify `internal/gateway/sqlite_store.go` — add a `gateway_superpower_states` table and SQLite repository methods.
-- Create `internal/gateway/superpower_catalog.go` — bundled workflow catalog, milestone order, prerequisite validation metadata.
-- Create `internal/gateway/superpower_service.go` — project-scoped workflow service, validation, persistence, audit, and event publish/subscribe.
-- Create `internal/gateway/superpower_service_test.go` — catalog/service validation tests.
-- Modify `internal/gateway/server.go` — add Superpower endpoints and handlers.
-- Create `internal/gateway/server_superpower_test.go` — authenticated HTTP/SSE tests.
+- Modify `internal/gateway/types.go` — add AutoByTaste audit event type and gateway-facing AutoByTaste types if they are not kept in a dedicated file.
+- Modify `internal/gateway/repository.go` — add `AutoByTasteRepository` to the composed repository and implement it for `MemoryRepository`.
+- Modify `internal/gateway/sqlite_store.go` — add a `gateway_AutoByTaste_states` table and SQLite repository methods.
+- Create `internal/gateway/AutoByTaste_catalog.go` — bundled workflow catalog, milestone order, prerequisite validation metadata.
+- Create `internal/gateway/AutoByTaste_service.go` — project-scoped workflow service, validation, persistence, audit, and event publish/subscribe.
+- Create `internal/gateway/AutoByTaste_service_test.go` — catalog/service validation tests.
+- Modify `internal/gateway/server.go` — add AutoByTaste endpoints and handlers.
+- Create `internal/gateway/server_AutoByTaste_test.go` — authenticated HTTP/SSE tests.
 
 ### Flutter UI files
 
-- Modify `clients/flutter/tastecode_ui/lib/main.dart` — add `part 'src/components/superpower_panel.dart';`, app state, API calls, SSE subscription lifecycle, and panel selection in the right-side pane.
-- Modify `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` — add Superpower project models and `TasteCodeApi` methods.
-- Create `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart` — right-side Superpower panel.
+- Modify `clients/flutter/tastecode_ui/lib/main.dart` — add `part 'src/components/AutoByTaste_panel.dart';`, app state, API calls, SSE subscription lifecycle, and panel selection in the right-side pane.
+- Modify `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` — add AutoByTaste project models and `TasteCodeApi` methods.
+- Create `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart` — right-side AutoByTaste panel.
 - Modify `clients/flutter/tastecode_ui/test/runtime_models_test.dart` — add model/API helper tests.
-- Create `clients/flutter/tastecode_ui/test/superpower_panel_test.dart` — panel rendering/helper tests.
+- Create `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart` — panel rendering/helper tests.
 
 ---
 
-### Task 1: Gateway Superpower model and repository
+### Task 1: Gateway AutoByTaste model and repository
 
 **Files:**
 - Modify: `internal/gateway/types.go`
@@ -53,14 +53,14 @@ Create or modify these files:
 Append this test to `internal/gateway/repository_test.go`:
 
 ```go
-func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
+func TestMemoryRepositorySavesProjectAutoByTastetate(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
-	state := SuperpowerProjectState{
+	state := AutoByTasteProjectState{
 		ProjectID:    ProjectID("proj-1"),
 		Active:       true,
 		Skill:        "brainstorming",
-		Status:       SuperpowerStatusActive,
+		Status:       AutoByTastetatusActive,
 		Blocked:      true,
 		NextRequired: "context_explored",
 		Milestones: map[string]bool{
@@ -69,12 +69,12 @@ func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
 		UpdatedAt: time.Unix(1700000000, 0).UTC(),
 	}
 
-	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
-		t.Fatalf("SaveSuperpowerState: %v", err)
+	if err := repo.SaveAutoByTastetate(ctx, state); err != nil {
+		t.Fatalf("SaveAutoByTastetate: %v", err)
 	}
-	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	got, ok, err := repo.GetAutoByTastetate(ctx, ProjectID("proj-1"))
 	if err != nil {
-		t.Fatalf("GetSuperpowerState: %v", err)
+		t.Fatalf("GetAutoByTastetate: %v", err)
 	}
 	if !ok {
 		t.Fatalf("expected state to be found")
@@ -93,7 +93,7 @@ func TestMemoryRepositorySavesProjectSuperpowerState(t *testing.T) {
 Append this test to `internal/gateway/sqlite_store_test.go`:
 
 ```go
-func TestSQLiteRepositorySavesProjectSuperpowerState(t *testing.T) {
+func TestSQLiteRepositorySavesProjectAutoByTastetate(t *testing.T) {
 	ctx := context.Background()
 	repo, err := OpenSQLiteRepository(filepath.Join(t.TempDir(), "gateway.db"))
 	if err != nil {
@@ -101,25 +101,25 @@ func TestSQLiteRepositorySavesProjectSuperpowerState(t *testing.T) {
 	}
 	defer repo.Close()
 
-	state := SuperpowerProjectState{
+	state := AutoByTasteProjectState{
 		ProjectID:    ProjectID("proj-1"),
 		Active:       true,
 		Skill:        "brainstorming",
-		SourceType:   SuperpowerSourceBundled,
-		Gate:         SuperpowerGateBrainstorming,
-		Status:       SuperpowerStatusActive,
+		SourceType:   AutoByTasteourceBundled,
+		Gate:         AutoByTasteGateBrainstorming,
+		Status:       AutoByTastetatusActive,
 		Blocked:      true,
 		NextRequired: "context_explored",
 		Message:      "active",
 		Milestones:   map[string]bool{"context_explored": false},
 		UpdatedAt:    time.Unix(1700000000, 0).UTC(),
 	}
-	if err := repo.SaveSuperpowerState(ctx, state); err != nil {
-		t.Fatalf("SaveSuperpowerState: %v", err)
+	if err := repo.SaveAutoByTastetate(ctx, state); err != nil {
+		t.Fatalf("SaveAutoByTastetate: %v", err)
 	}
-	got, ok, err := repo.GetSuperpowerState(ctx, ProjectID("proj-1"))
+	got, ok, err := repo.GetAutoByTastetate(ctx, ProjectID("proj-1"))
 	if err != nil {
-		t.Fatalf("GetSuperpowerState: %v", err)
+		t.Fatalf("GetAutoByTastetate: %v", err)
 	}
 	if !ok || got.ProjectID != "proj-1" || got.Skill != "brainstorming" || got.Milestones["context_explored"] {
 		t.Fatalf("unexpected state: found=%v state=%#v", ok, got)
@@ -133,62 +133,62 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'Test(MemoryRepository|SQLiteRepository)SavesProjectSuperpowerState' -count=1
+go test ./internal/gateway -run 'Test(MemoryRepository|SQLiteRepository)SavesProjectAutoByTastetate' -count=1
 ```
 
-Expected: FAIL with undefined `SuperpowerProjectState`, `SaveSuperpowerState`, `GetSuperpowerState`, and Superpower constants.
+Expected: FAIL with undefined `AutoByTasteProjectState`, `SaveAutoByTastetate`, `GetAutoByTastetate`, and AutoByTaste constants.
 
-- [ ] **Step 4: Add gateway Superpower types**
+- [ ] **Step 4: Add gateway AutoByTaste types**
 
 Add to `internal/gateway/types.go` after `AuditEventType` constants and before model structs:
 
 ```go
 const (
-	AuditSuperpowerAction AuditEventType = "superpower_action"
+	AuditAutoByTasteAction AuditEventType = "AutoByTaste_action"
 )
 
-type SuperpowerSourceType string
-type SuperpowerGate string
-type SuperpowerStatus string
+type AutoByTasteourceType string
+type AutoByTasteGate string
+type AutoByTastetatus string
 
 const (
-	SuperpowerSourceBundled SuperpowerSourceType = "bundled"
+	AutoByTasteourceBundled AutoByTasteourceType = "bundled"
 
-	SuperpowerGateBrainstorming SuperpowerGate = "brainstorming_hard_gate"
+	AutoByTasteGateBrainstorming AutoByTasteGate = "brainstorming_hard_gate"
 
-	SuperpowerStatusInactive           SuperpowerStatus = "inactive"
-	SuperpowerStatusActive             SuperpowerStatus = "active"
-	SuperpowerStatusAwaitingUserReview SuperpowerStatus = "awaiting_user_review"
-	SuperpowerStatusCleared            SuperpowerStatus = "cleared"
+	AutoByTastetatusInactive           AutoByTastetatus = "inactive"
+	AutoByTastetatusActive             AutoByTastetatus = "active"
+	AutoByTastetatusAwaitingUserReview AutoByTastetatus = "awaiting_user_review"
+	AutoByTastetatusCleared            AutoByTastetatus = "cleared"
 )
 
-type SuperpowerProjectState struct {
+type AutoByTasteProjectState struct {
 	ProjectID      ProjectID             `json:"project_id"`
 	Active         bool                  `json:"active"`
 	Skill          string                `json:"skill,omitempty"`
-	SourceType     SuperpowerSourceType  `json:"source_type,omitempty"`
+	SourceType     AutoByTasteourceType  `json:"source_type,omitempty"`
 	SourcePath     string                `json:"source_path,omitempty"`
-	Gate           SuperpowerGate        `json:"gate,omitempty"`
-	Status         SuperpowerStatus      `json:"status"`
+	Gate           AutoByTasteGate        `json:"gate,omitempty"`
+	Status         AutoByTastetatus      `json:"status"`
 	Blocked        bool                  `json:"blocked"`
 	Milestones     map[string]bool       `json:"milestones,omitempty"`
 	NextRequired   string                `json:"next_required,omitempty"`
 	SpecPath       string                `json:"spec_path,omitempty"`
 	SpecCommit     string                `json:"spec_commit,omitempty"`
 	Message        string                `json:"message,omitempty"`
-	Available      []SuperpowerAction    `json:"available_actions,omitempty"`
+	Available      []AutoByTasteAction    `json:"available_actions,omitempty"`
 	UpdatedAt      time.Time             `json:"updated_at"`
-	LastError      *SuperpowerValidation `json:"last_error,omitempty"`
+	LastError      *AutoByTasteValidation `json:"last_error,omitempty"`
 }
 
-type SuperpowerAction struct {
+type AutoByTasteAction struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Skill       string `json:"skill,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 
-type SuperpowerValidation struct {
+type AutoByTasteValidation struct {
 	Code                 string   `json:"code"`
 	Message              string   `json:"message"`
 	Milestone            string   `json:"milestone,omitempty"`
@@ -209,31 +209,31 @@ type Repository interface {
 	WorkerRepository
 	SessionRepository
 	AuditRepository
-	SuperpowerRepository
+	AutoByTasteRepository
 }
 
-type SuperpowerRepository interface {
-	SaveSuperpowerState(context.Context, SuperpowerProjectState) error
-	GetSuperpowerState(context.Context, ProjectID) (SuperpowerProjectState, bool, error)
+type AutoByTasteRepository interface {
+	SaveAutoByTastetate(context.Context, AutoByTasteProjectState) error
+	GetAutoByTastetate(context.Context, ProjectID) (AutoByTasteProjectState, bool, error)
 }
 ```
 
-Add a `superpower` field to `MemoryRepository`:
+Add a `AutoByTaste` field to `MemoryRepository`:
 
 ```go
-	superpower map[ProjectID]SuperpowerProjectState
+	AutoByTaste map[ProjectID]AutoByTasteProjectState
 ```
 
 Initialize it in `NewMemoryRepository`:
 
 ```go
-		superpower: map[ProjectID]SuperpowerProjectState{},
+		AutoByTaste: map[ProjectID]AutoByTasteProjectState{},
 ```
 
 Add these methods to `internal/gateway/repository.go`:
 
 ```go
-func (r *MemoryRepository) SaveSuperpowerState(_ context.Context, state SuperpowerProjectState) error {
+func (r *MemoryRepository) SaveAutoByTastetate(_ context.Context, state AutoByTasteProjectState) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	copy := state
@@ -241,16 +241,16 @@ func (r *MemoryRepository) SaveSuperpowerState(_ context.Context, state Superpow
 	for key, value := range state.Milestones {
 		copy.Milestones[key] = value
 	}
-	r.superpower[state.ProjectID] = copy
+	r.AutoByTaste[state.ProjectID] = copy
 	return nil
 }
 
-func (r *MemoryRepository) GetSuperpowerState(_ context.Context, id ProjectID) (SuperpowerProjectState, bool, error) {
+func (r *MemoryRepository) GetAutoByTastetate(_ context.Context, id ProjectID) (AutoByTasteProjectState, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state, ok := r.superpower[id]
+	state, ok := r.AutoByTaste[id]
 	if !ok {
-		return SuperpowerProjectState{}, false, nil
+		return AutoByTasteProjectState{}, false, nil
 	}
 	copy := state
 	copy.Milestones = map[string]bool{}
@@ -266,33 +266,33 @@ func (r *MemoryRepository) GetSuperpowerState(_ context.Context, id ProjectID) (
 Modify `internal/gateway/sqlite_store.go` `applySchema` statement list to include:
 
 ```go
-		`CREATE TABLE IF NOT EXISTS gateway_superpower_states (project_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS gateway_AutoByTaste_states (project_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 ```
 
 Add these methods near the session/audit methods:
 
 ```go
-func (r *SQLiteRepository) SaveSuperpowerState(ctx context.Context, state SuperpowerProjectState) error {
+func (r *SQLiteRepository) SaveAutoByTastetate(ctx context.Context, state AutoByTasteProjectState) error {
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `INSERT INTO gateway_superpower_states(project_id, state_json, updated_at) VALUES(?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at`, state.ProjectID, string(data), encodeTime(state.UpdatedAt))
+	_, err = r.db.ExecContext(ctx, `INSERT INTO gateway_AutoByTaste_states(project_id, state_json, updated_at) VALUES(?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at`, state.ProjectID, string(data), encodeTime(state.UpdatedAt))
 	return err
 }
 
-func (r *SQLiteRepository) GetSuperpowerState(ctx context.Context, projectID ProjectID) (SuperpowerProjectState, bool, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT state_json FROM gateway_superpower_states WHERE project_id = ?`, projectID)
+func (r *SQLiteRepository) GetAutoByTastetate(ctx context.Context, projectID ProjectID) (AutoByTasteProjectState, bool, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT state_json FROM gateway_AutoByTaste_states WHERE project_id = ?`, projectID)
 	var raw string
 	if err := row.Scan(&raw); err != nil {
 		if err == sql.ErrNoRows {
-			return SuperpowerProjectState{}, false, nil
+			return AutoByTasteProjectState{}, false, nil
 		}
-		return SuperpowerProjectState{}, false, err
+		return AutoByTasteProjectState{}, false, err
 	}
-	var state SuperpowerProjectState
+	var state AutoByTasteProjectState
 	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		return SuperpowerProjectState{}, false, err
+		return AutoByTasteProjectState{}, false, err
 	}
 	return state, true, nil
 }
@@ -304,7 +304,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'Test(MemoryRepository|SQLiteRepository)SavesProjectSuperpowerState' -count=1
+go test ./internal/gateway -run 'Test(MemoryRepository|SQLiteRepository)SavesProjectAutoByTastetate' -count=1
 ```
 
 Expected: PASS.
@@ -313,20 +313,20 @@ Commit:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/types.go /Users/dev/autobytaste/taste-code/go/internal/gateway/repository.go /Users/dev/autobytaste/taste-code/go/internal/gateway/sqlite_store.go /Users/dev/autobytaste/taste-code/go/internal/gateway/repository_test.go /Users/dev/autobytaste/taste-code/go/internal/gateway/sqlite_store_test.go
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: persist gateway superpower state"
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: persist gateway AutoByTaste state"
 ```
 
 ---
 
-### Task 2: Bundled Superpower workflow catalog
+### Task 2: Bundled AutoByTaste workflow catalog
 
 **Files:**
-- Create: `internal/gateway/superpower_catalog.go`
-- Create: `internal/gateway/superpower_service_test.go`
+- Create: `internal/gateway/AutoByTaste_catalog.go`
+- Create: `internal/gateway/AutoByTaste_service_test.go`
 
 - [ ] **Step 1: Write failing catalog tests**
 
-Create `internal/gateway/superpower_service_test.go` with:
+Create `internal/gateway/AutoByTaste_service_test.go` with:
 
 ```go
 package gateway
@@ -337,8 +337,8 @@ import (
 	"time"
 )
 
-func TestBundledSuperpowerCatalogBrainstormingOrder(t *testing.T) {
-	catalog := NewBundledSuperpowerCatalog()
+func TestBundledAutoByTasteCatalogBrainstormingOrder(t *testing.T) {
+	catalog := NewBundledAutoByTasteCatalog()
 	workflow, ok := catalog.Workflow("brainstorming")
 	if !ok {
 		t.Fatalf("brainstorming workflow not found")
@@ -354,8 +354,8 @@ func TestBundledSuperpowerCatalogBrainstormingOrder(t *testing.T) {
 	}
 }
 
-func TestBundledSuperpowerCatalogRejectsUnknownSkill(t *testing.T) {
-	catalog := NewBundledSuperpowerCatalog()
+func TestBundledAutoByTasteCatalogRejectsUnknownSkill(t *testing.T) {
+	catalog := NewBundledAutoByTasteCatalog()
 	if _, ok := catalog.Workflow("external-demo"); ok {
 		t.Fatalf("external workflow should not be supported in v1")
 	}
@@ -368,49 +368,49 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'TestBundledSuperpowerCatalog' -count=1
+go test ./internal/gateway -run 'TestBundledAutoByTasteCatalog' -count=1
 ```
 
-Expected: FAIL with undefined `NewBundledSuperpowerCatalog`.
+Expected: FAIL with undefined `NewBundledAutoByTasteCatalog`.
 
 - [ ] **Step 3: Implement the bundled catalog**
 
-Create `internal/gateway/superpower_catalog.go`:
+Create `internal/gateway/AutoByTaste_catalog.go`:
 
 ```go
 package gateway
 
 import "strings"
 
-type SuperpowerCatalog struct {
-	workflows map[string]SuperpowerWorkflow
-	actions   []SuperpowerAction
+type AutoByTasteCatalog struct {
+	workflows map[string]AutoByTasteWorkflow
+	actions   []AutoByTasteAction
 }
 
-type SuperpowerWorkflow struct {
+type AutoByTasteWorkflow struct {
 	Skill       string
-	SourceType  SuperpowerSourceType
+	SourceType  AutoByTasteourceType
 	SourcePath  string
-	Gate        SuperpowerGate
-	Milestones  []SuperpowerMilestoneSpec
+	Gate        AutoByTasteGate
+	Milestones  []AutoByTasteMilestoneSpec
 	Description string
 }
 
-type SuperpowerMilestoneSpec struct {
+type AutoByTasteMilestoneSpec struct {
 	ID               string   `json:"id"`
 	Label            string   `json:"label"`
 	ArtifactEvidence bool     `json:"artifact_evidence"`
 	Prerequisites    []string `json:"prerequisites,omitempty"`
 }
 
-func NewBundledSuperpowerCatalog() *SuperpowerCatalog {
-	brainstorming := SuperpowerWorkflow{
+func NewBundledAutoByTasteCatalog() *AutoByTasteCatalog {
+	brainstorming := AutoByTasteWorkflow{
 		Skill:       "brainstorming",
-		SourceType:  SuperpowerSourceBundled,
-		SourcePath:  "plugins/superpower/assets/skills/brainstorming/SKILL.md",
-		Gate:        SuperpowerGateBrainstorming,
+		SourceType:  AutoByTasteourceBundled,
+		SourcePath:  "plugins/AutoByTaste/assets/skills/brainstorming/SKILL.md",
+		Gate:        AutoByTasteGateBrainstorming,
 		Description: "Refine an idea into an approved design before implementation.",
-		Milestones: []SuperpowerMilestoneSpec{
+		Milestones: []AutoByTasteMilestoneSpec{
 			{ID: "context_explored", Label: "Context explored"},
 			{ID: "visual_companion_decided", Label: "Visual companion decided", Prerequisites: []string{"context_explored"}},
 			{ID: "clarifying_questions_complete", Label: "Clarifying questions complete", Prerequisites: []string{"visual_companion_decided"}},
@@ -423,9 +423,9 @@ func NewBundledSuperpowerCatalog() *SuperpowerCatalog {
 			{ID: "writing_plans_ready", Label: "Writing plans ready", Prerequisites: []string{"user_review_approved"}},
 		},
 	}
-	return &SuperpowerCatalog{
-		workflows: map[string]SuperpowerWorkflow{brainstorming.Skill: brainstorming},
-		actions: []SuperpowerAction{
+	return &AutoByTasteCatalog{
+		workflows: map[string]AutoByTasteWorkflow{brainstorming.Skill: brainstorming},
+		actions: []AutoByTasteAction{
 			{ID: "start_brainstorming", Label: "Start brainstorming", Skill: "brainstorming", Description: brainstorming.Description},
 			{ID: "run_writing_plans", Label: "Run writing-plans", Skill: "writing-plans", Description: "Create a detailed implementation plan after design approval."},
 			{ID: "run_systematic_debugging", Label: "Run systematic-debugging", Skill: "systematic-debugging", Description: "Investigate an issue from symptoms to root cause."},
@@ -433,30 +433,30 @@ func NewBundledSuperpowerCatalog() *SuperpowerCatalog {
 	}
 }
 
-func (c *SuperpowerCatalog) Workflow(skill string) (SuperpowerWorkflow, bool) {
+func (c *AutoByTasteCatalog) Workflow(skill string) (AutoByTasteWorkflow, bool) {
 	if c == nil {
-		return SuperpowerWorkflow{}, false
+		return AutoByTasteWorkflow{}, false
 	}
 	workflow, ok := c.workflows[strings.TrimSpace(skill)]
 	return workflow, ok
 }
 
-func (c *SuperpowerCatalog) Actions() []SuperpowerAction {
+func (c *AutoByTasteCatalog) Actions() []AutoByTasteAction {
 	if c == nil {
 		return nil
 	}
-	out := make([]SuperpowerAction, len(c.actions))
+	out := make([]AutoByTasteAction, len(c.actions))
 	copy(out, c.actions)
 	return out
 }
 
-func (w SuperpowerWorkflow) Milestone(id string) (SuperpowerMilestoneSpec, bool) {
+func (w AutoByTasteWorkflow) Milestone(id string) (AutoByTasteMilestoneSpec, bool) {
 	for _, milestone := range w.Milestones {
 		if milestone.ID == id {
 			return milestone, true
 		}
 	}
-	return SuperpowerMilestoneSpec{}, false
+	return AutoByTasteMilestoneSpec{}, false
 }
 ```
 
@@ -466,7 +466,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'TestBundledSuperpowerCatalog' -count=1
+go test ./internal/gateway -run 'TestBundledAutoByTasteCatalog' -count=1
 ```
 
 Expected: PASS.
@@ -474,33 +474,33 @@ Expected: PASS.
 Commit:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/superpower_catalog.go /Users/dev/autobytaste/taste-code/go/internal/gateway/superpower_service_test.go
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: add bundled superpower workflow catalog"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/AutoByTaste_catalog.go /Users/dev/autobytaste/taste-code/go/internal/gateway/AutoByTaste_service_test.go
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: add bundled AutoByTaste workflow catalog"
 ```
 
 ---
 
-### Task 3: Superpower service validation and SSE fan-out
+### Task 3: AutoByTaste service validation and SSE fan-out
 
 **Files:**
-- Create: `internal/gateway/superpower_service.go`
-- Modify: `internal/gateway/superpower_service_test.go`
+- Create: `internal/gateway/AutoByTaste_service.go`
+- Modify: `internal/gateway/AutoByTaste_service_test.go`
 
 - [ ] **Step 1: Add failing service tests**
 
-Append to `internal/gateway/superpower_service_test.go`:
+Append to `internal/gateway/AutoByTaste_service_test.go`:
 
 ```go
-func TestSuperpowerServiceStartsBrainstormingPerProject(t *testing.T) {
+func TestAutoByTasteerviceStartsBrainstormingPerProject(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
 	repo := NewMemoryRepository()
-	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), NewAuditService(repo, func() time.Time { return now }, 0), func() time.Time { return now })
+	service := NewAutoByTasteervice(repo, NewBundledAutoByTasteCatalog(), NewAuditService(repo, func() time.Time { return now }, 0), func() time.Time { return now })
 	state, err := service.StartProjectWorkflow(ctx, ProjectID("proj-1"), "brainstorming", "")
 	if err != nil {
 		t.Fatalf("StartProjectWorkflow: %v", err)
 	}
-	if !state.Active || state.Skill != "brainstorming" || state.Status != SuperpowerStatusActive || !state.Blocked || state.NextRequired != "context_explored" {
+	if !state.Active || state.Skill != "brainstorming" || state.Status != AutoByTastetatusActive || !state.Blocked || state.NextRequired != "context_explored" {
 		t.Fatalf("unexpected state: %#v", state)
 	}
 	if state.Milestones["context_explored"] {
@@ -508,61 +508,61 @@ func TestSuperpowerServiceStartsBrainstormingPerProject(t *testing.T) {
 	}
 }
 
-func TestSuperpowerServiceRejectsOutOfOrderMilestone(t *testing.T) {
+func TestAutoByTasteerviceRejectsOutOfOrderMilestone(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
 	repo := NewMemoryRepository()
-	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), NewAuditService(repo, func() time.Time { return now }, 0), func() time.Time { return now })
+	service := NewAutoByTasteervice(repo, NewBundledAutoByTasteCatalog(), NewAuditService(repo, func() time.Time { return now }, 0), func() time.Time { return now })
 	_, _ = service.StartProjectWorkflow(ctx, ProjectID("proj-1"), "brainstorming", "")
-	_, err := service.RequestMilestone(ctx, ProjectID("proj-1"), SuperpowerMilestoneRequest{Milestone: "design_approved"})
+	_, err := service.RequestMilestone(ctx, ProjectID("proj-1"), AutoByTasteMilestoneRequest{Milestone: "design_approved"})
 	if err == nil {
 		t.Fatalf("expected validation error")
 	}
-	validation, ok := err.(SuperpowerValidationError)
+	validation, ok := err.(AutoByTasteValidationError)
 	if !ok {
-		t.Fatalf("expected SuperpowerValidationError, got %T", err)
+		t.Fatalf("expected AutoByTasteValidationError, got %T", err)
 	}
-	if validation.Validation.Code != "superpower_milestone_blocked" || len(validation.Validation.MissingPrerequisites) == 0 {
+	if validation.Validation.Code != "AutoByTaste_milestone_blocked" || len(validation.Validation.MissingPrerequisites) == 0 {
 		t.Fatalf("unexpected validation: %#v", validation.Validation)
 	}
 }
 
-func TestSuperpowerServiceRequiresEvidenceForSpecWritten(t *testing.T) {
+func TestAutoByTasteerviceRequiresEvidenceForSpecWritten(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
 	repo := NewMemoryRepository()
-	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), nil, func() time.Time { return now })
+	service := NewAutoByTasteervice(repo, NewBundledAutoByTasteCatalog(), nil, func() time.Time { return now })
 	_, _ = service.StartProjectWorkflow(ctx, ProjectID("proj-1"), "brainstorming", "")
 	for _, milestone := range []string{"context_explored", "visual_companion_decided", "clarifying_questions_complete", "approaches_proposed", "design_approved"} {
-		if _, err := service.RequestMilestone(ctx, ProjectID("proj-1"), SuperpowerMilestoneRequest{Milestone: milestone}); err != nil {
+		if _, err := service.RequestMilestone(ctx, ProjectID("proj-1"), AutoByTasteMilestoneRequest{Milestone: milestone}); err != nil {
 			t.Fatalf("RequestMilestone(%s): %v", milestone, err)
 		}
 	}
-	_, err := service.RequestMilestone(ctx, ProjectID("proj-1"), SuperpowerMilestoneRequest{Milestone: "spec_written"})
+	_, err := service.RequestMilestone(ctx, ProjectID("proj-1"), AutoByTasteMilestoneRequest{Milestone: "spec_written"})
 	if err == nil {
 		t.Fatalf("expected evidence error")
 	}
-	validation := err.(SuperpowerValidationError).Validation
-	if validation.Code != "superpower_evidence_required" {
+	validation := err.(AutoByTasteValidationError).Validation
+	if validation.Code != "AutoByTaste_evidence_required" {
 		t.Fatalf("code = %q", validation.Code)
 	}
 }
 
-func TestSuperpowerServiceApprovalClearsGateAndPublishesEvent(t *testing.T) {
+func TestAutoByTasteerviceApprovalClearsGateAndPublishesEvent(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1700000000, 0).UTC()
 	repo := NewMemoryRepository()
-	service := NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), nil, func() time.Time { return now })
+	service := NewAutoByTasteervice(repo, NewBundledAutoByTasteCatalog(), nil, func() time.Time { return now })
 	_, _ = service.StartProjectWorkflow(ctx, ProjectID("proj-1"), "brainstorming", "")
 	events, cancel := service.SubscribeProject(ctx, ProjectID("proj-1"))
 	defer cancel()
-	for _, request := range []SuperpowerMilestoneRequest{
+	for _, request := range []AutoByTasteMilestoneRequest{
 		{Milestone: "context_explored"},
 		{Milestone: "visual_companion_decided"},
 		{Milestone: "clarifying_questions_complete"},
 		{Milestone: "approaches_proposed"},
 		{Milestone: "design_approved"},
-		{Milestone: "spec_written", SpecPath: "docs/superpowers/specs/demo-design.md"},
+		{Milestone: "spec_written", SpecPath: "docs/AutoByTaste/specs/demo-design.md"},
 		{Milestone: "spec_committed", SpecCommit: "abcdef1"},
 		{Milestone: "spec_self_reviewed", Note: "No placeholders, contradictions, ambiguity, or scope issues found."},
 	} {
@@ -574,16 +574,16 @@ func TestSuperpowerServiceApprovalClearsGateAndPublishesEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApproveUserReview: %v", err)
 	}
-	if state.Status != SuperpowerStatusCleared || state.Blocked || !state.Milestones["writing_plans_ready"] {
+	if state.Status != AutoByTastetatusCleared || state.Blocked || !state.Milestones["writing_plans_ready"] {
 		t.Fatalf("unexpected approved state: %#v", state)
 	}
 	select {
 	case event := <-events:
-		if event.Type != "superpower_state_changed" || event.State.ProjectID != "proj-1" {
+		if event.Type != "AutoByTaste_state_changed" || event.State.ProjectID != "proj-1" {
 			t.Fatalf("unexpected event: %#v", event)
 		}
 	case <-time.After(time.Second):
-		t.Fatalf("timed out waiting for superpower event")
+		t.Fatalf("timed out waiting for AutoByTaste event")
 	}
 }
 ```
@@ -594,14 +594,14 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'TestSuperpowerService' -count=1
+go test ./internal/gateway -run 'TestAutoByTasteervice' -count=1
 ```
 
-Expected: FAIL with undefined `SuperpowerService`, request/event types, and validation error type.
+Expected: FAIL with undefined `AutoByTasteervice`, request/event types, and validation error type.
 
 - [ ] **Step 3: Implement service types and constructor**
 
-Create `internal/gateway/superpower_service.go`:
+Create `internal/gateway/AutoByTaste_service.go`:
 
 ```go
 package gateway
@@ -614,88 +614,88 @@ import (
 	"time"
 )
 
-type SuperpowerMilestoneRequest struct {
+type AutoByTasteMilestoneRequest struct {
 	Milestone  string `json:"milestone"`
 	Note       string `json:"note,omitempty"`
 	SpecPath   string `json:"spec_path,omitempty"`
 	SpecCommit string `json:"spec_commit,omitempty"`
 }
 
-type SuperpowerRunRequest struct {
+type AutoByTasteRunRequest struct {
 	Skill string `json:"skill"`
 	Args  string `json:"args,omitempty"`
 }
 
-type SuperpowerEvent struct {
+type AutoByTasteEvent struct {
 	Type      string                 `json:"type"`
 	ProjectID ProjectID              `json:"project_id"`
-	State     SuperpowerProjectState `json:"state"`
+	State     AutoByTasteProjectState `json:"state"`
 	CreatedAt time.Time              `json:"created_at"`
 }
 
-type SuperpowerValidationError struct {
-	Validation SuperpowerValidation
+type AutoByTasteValidationError struct {
+	Validation AutoByTasteValidation
 }
 
-func (e SuperpowerValidationError) Error() string { return e.Validation.Message }
+func (e AutoByTasteValidationError) Error() string { return e.Validation.Message }
 
-type SuperpowerService struct {
+type AutoByTasteervice struct {
 	mu          sync.Mutex
-	repo        SuperpowerRepository
-	catalog     *SuperpowerCatalog
+	repo        AutoByTasteRepository
+	catalog     *AutoByTasteCatalog
 	audit       *AuditService
 	clock       Clock
-	subscribers map[ProjectID]map[chan SuperpowerEvent]struct{}
+	subscribers map[ProjectID]map[chan AutoByTasteEvent]struct{}
 }
 
-func NewSuperpowerService(repo SuperpowerRepository, catalog *SuperpowerCatalog, audit *AuditService, clock Clock) *SuperpowerService {
+func NewAutoByTasteervice(repo AutoByTasteRepository, catalog *AutoByTasteCatalog, audit *AuditService, clock Clock) *AutoByTasteervice {
 	if catalog == nil {
-		catalog = NewBundledSuperpowerCatalog()
+		catalog = NewBundledAutoByTasteCatalog()
 	}
 	if clock == nil {
 		clock = time.Now
 	}
-	return &SuperpowerService{repo: repo, catalog: catalog, audit: audit, clock: clock, subscribers: map[ProjectID]map[chan SuperpowerEvent]struct{}{}}
+	return &AutoByTasteervice{repo: repo, catalog: catalog, audit: audit, clock: clock, subscribers: map[ProjectID]map[chan AutoByTasteEvent]struct{}{}}
 }
 ```
 
 - [ ] **Step 4: Implement get/start/run methods**
 
-Add to `internal/gateway/superpower_service.go`:
+Add to `internal/gateway/AutoByTaste_service.go`:
 
 ```go
-func (s *SuperpowerService) GetProjectState(ctx context.Context, projectID ProjectID) (SuperpowerProjectState, error) {
-	state, ok, err := s.repo.GetSuperpowerState(ctx, projectID)
+func (s *AutoByTasteervice) GetProjectState(ctx context.Context, projectID ProjectID) (AutoByTasteProjectState, error) {
+	state, ok, err := s.repo.GetAutoByTastetate(ctx, projectID)
 	if err != nil {
-		return SuperpowerProjectState{}, err
+		return AutoByTasteProjectState{}, err
 	}
 	if !ok {
-		return SuperpowerProjectState{ProjectID: projectID, Status: SuperpowerStatusInactive, Available: s.catalog.Actions(), UpdatedAt: s.clock().UTC()}, nil
+		return AutoByTasteProjectState{ProjectID: projectID, Status: AutoByTastetatusInactive, Available: s.catalog.Actions(), UpdatedAt: s.clock().UTC()}, nil
 	}
 	state.Available = s.catalog.Actions()
 	return state, nil
 }
 
-func (s *SuperpowerService) StartProjectWorkflow(ctx context.Context, projectID ProjectID, skill, args string) (SuperpowerProjectState, error) {
+func (s *AutoByTasteervice) StartProjectWorkflow(ctx context.Context, projectID ProjectID, skill, args string) (AutoByTasteProjectState, error) {
 	workflow, ok := s.catalog.Workflow(strings.TrimSpace(skill))
 	if !ok {
-		return SuperpowerProjectState{}, SuperpowerValidationError{Validation: SuperpowerValidation{Code: "superpower_skill_unsupported", Message: "requested Superpower skill is not bundled or supported in v1"}}
+		return AutoByTasteProjectState{}, AutoByTasteValidationError{Validation: AutoByTasteValidation{Code: "AutoByTaste_skill_unsupported", Message: "requested AutoByTaste skill is not bundled or supported in v1"}}
 	}
 	now := s.clock().UTC()
 	milestones := map[string]bool{}
 	for _, milestone := range workflow.Milestones {
 		milestones[milestone.ID] = false
 	}
-	state := SuperpowerProjectState{ProjectID: projectID, Active: true, Skill: workflow.Skill, SourceType: workflow.SourceType, SourcePath: workflow.SourcePath, Gate: workflow.Gate, Status: SuperpowerStatusActive, Blocked: true, Milestones: milestones, NextRequired: workflow.Milestones[0].ID, Message: "Superpower brainstorming gate active; implementation is blocked until the spec is written, committed, self-reviewed, and approved.", Available: s.catalog.Actions(), UpdatedAt: now}
-	if err := s.repo.SaveSuperpowerState(ctx, state); err != nil {
-		return SuperpowerProjectState{}, err
+	state := AutoByTasteProjectState{ProjectID: projectID, Active: true, Skill: workflow.Skill, SourceType: workflow.SourceType, SourcePath: workflow.SourcePath, Gate: workflow.Gate, Status: AutoByTastetatusActive, Blocked: true, Milestones: milestones, NextRequired: workflow.Milestones[0].ID, Message: "AutoByTaste brainstorming gate active; implementation is blocked until the spec is written, committed, self-reviewed, and approved.", Available: s.catalog.Actions(), UpdatedAt: now}
+	if err := s.repo.SaveAutoByTastetate(ctx, state); err != nil {
+		return AutoByTasteProjectState{}, err
 	}
 	s.recordAudit(ctx, projectID, "start", workflow.Skill, "success")
-	s.publish(projectID, "superpower_state_changed", state)
+	s.publish(projectID, "AutoByTaste_state_changed", state)
 	return state, nil
 }
 
-func (s *SuperpowerService) RunProjectSkill(ctx context.Context, projectID ProjectID, skill, args string) (SuperpowerProjectState, error) {
+func (s *AutoByTasteervice) RunProjectSkill(ctx context.Context, projectID ProjectID, skill, args string) (AutoByTasteProjectState, error) {
 	if strings.TrimSpace(skill) == "brainstorming" {
 		return s.StartProjectWorkflow(ctx, projectID, skill, args)
 	}
@@ -703,41 +703,41 @@ func (s *SuperpowerService) RunProjectSkill(ctx context.Context, projectID Proje
 		if action.Skill == strings.TrimSpace(skill) {
 			state, err := s.GetProjectState(ctx, projectID)
 			if err != nil {
-				return SuperpowerProjectState{}, err
+				return AutoByTasteProjectState{}, err
 			}
 			s.recordAudit(ctx, projectID, "run", skill, "success")
-			s.publish(projectID, "superpower_action_completed", state)
+			s.publish(projectID, "AutoByTaste_action_completed", state)
 			return state, nil
 		}
 	}
-	return SuperpowerProjectState{}, SuperpowerValidationError{Validation: SuperpowerValidation{Code: "superpower_skill_unsupported", Message: "requested Superpower skill is not bundled or supported in v1"}}
+	return AutoByTasteProjectState{}, AutoByTasteValidationError{Validation: AutoByTasteValidation{Code: "AutoByTaste_skill_unsupported", Message: "requested AutoByTaste skill is not bundled or supported in v1"}}
 }
 ```
 
 - [ ] **Step 5: Implement validation, milestone, approval, and events**
 
-Add to `internal/gateway/superpower_service.go`:
+Add to `internal/gateway/AutoByTaste_service.go`:
 
 ```go
-func (s *SuperpowerService) RequestMilestone(ctx context.Context, projectID ProjectID, req SuperpowerMilestoneRequest) (SuperpowerProjectState, error) {
+func (s *AutoByTasteervice) RequestMilestone(ctx context.Context, projectID ProjectID, req AutoByTasteMilestoneRequest) (AutoByTasteProjectState, error) {
 	state, err := s.GetProjectState(ctx, projectID)
 	if err != nil {
-		return SuperpowerProjectState{}, err
+		return AutoByTasteProjectState{}, err
 	}
 	workflow, ok := s.catalog.Workflow(state.Skill)
 	if !ok {
-		return SuperpowerProjectState{}, SuperpowerValidationError{Validation: SuperpowerValidation{Code: "superpower_skill_unsupported", Message: "no active bundled Superpower workflow is available"}}
+		return AutoByTasteProjectState{}, AutoByTasteValidationError{Validation: AutoByTasteValidation{Code: "AutoByTaste_skill_unsupported", Message: "no active bundled AutoByTaste workflow is available"}}
 	}
 	milestone, ok := workflow.Milestone(strings.TrimSpace(req.Milestone))
 	if !ok {
-		return SuperpowerProjectState{}, SuperpowerValidationError{Validation: SuperpowerValidation{Code: "superpower_milestone_unknown", Message: "unknown Superpower milestone", Milestone: req.Milestone, NextRequired: state.NextRequired}}
+		return AutoByTasteProjectState{}, AutoByTasteValidationError{Validation: AutoByTasteValidation{Code: "AutoByTaste_milestone_unknown", Message: "unknown AutoByTaste milestone", Milestone: req.Milestone, NextRequired: state.NextRequired}}
 	}
 	missing := missingPrerequisites(state, milestone.Prerequisites)
 	if len(missing) > 0 {
-		return SuperpowerProjectState{}, SuperpowerValidationError{Validation: SuperpowerValidation{Code: "superpower_milestone_blocked", Message: "milestone prerequisites are not complete", Milestone: milestone.ID, NextRequired: state.NextRequired, MissingPrerequisites: missing}}
+		return AutoByTasteProjectState{}, AutoByTasteValidationError{Validation: AutoByTasteValidation{Code: "AutoByTaste_milestone_blocked", Message: "milestone prerequisites are not complete", Milestone: milestone.ID, NextRequired: state.NextRequired, MissingPrerequisites: missing}}
 	}
 	if milestone.ArtifactEvidence && !hasEvidence(milestone.ID, req) {
-		return SuperpowerProjectState{}, SuperpowerValidationError{Validation: SuperpowerValidation{Code: "superpower_evidence_required", Message: "this milestone requires spec path, commit hash, or self-review evidence", Milestone: milestone.ID, NextRequired: state.NextRequired}}
+		return AutoByTasteProjectState{}, AutoByTasteValidationError{Validation: AutoByTasteValidation{Code: "AutoByTaste_evidence_required", Message: "this milestone requires spec path, commit hash, or self-review evidence", Milestone: milestone.ID, NextRequired: state.NextRequired}}
 	}
 	state.Milestones[milestone.ID] = true
 	if req.SpecPath != "" {
@@ -747,24 +747,24 @@ func (s *SuperpowerService) RequestMilestone(ctx context.Context, projectID Proj
 		state.SpecCommit = req.SpecCommit
 	}
 	state.UpdatedAt = s.clock().UTC()
-	recomputeSuperpowerState(&state, workflow)
-	if err := s.repo.SaveSuperpowerState(ctx, state); err != nil {
-		return SuperpowerProjectState{}, err
+	recomputeAutoByTastetate(&state, workflow)
+	if err := s.repo.SaveAutoByTastetate(ctx, state); err != nil {
+		return AutoByTasteProjectState{}, err
 	}
 	s.recordAudit(ctx, projectID, "milestone", milestone.ID, "success")
-	s.publish(projectID, "superpower_state_changed", state)
+	s.publish(projectID, "AutoByTaste_state_changed", state)
 	return state, nil
 }
 
-func (s *SuperpowerService) ApproveUserReview(ctx context.Context, projectID ProjectID, note string) (SuperpowerProjectState, error) {
-	return s.RequestMilestone(ctx, projectID, SuperpowerMilestoneRequest{Milestone: "user_review_approved", Note: note})
+func (s *AutoByTasteervice) ApproveUserReview(ctx context.Context, projectID ProjectID, note string) (AutoByTasteProjectState, error) {
+	return s.RequestMilestone(ctx, projectID, AutoByTasteMilestoneRequest{Milestone: "user_review_approved", Note: note})
 }
 
-func (s *SuperpowerService) SubscribeProject(ctx context.Context, projectID ProjectID) (<-chan SuperpowerEvent, func()) {
-	ch := make(chan SuperpowerEvent, 8)
+func (s *AutoByTasteervice) SubscribeProject(ctx context.Context, projectID ProjectID) (<-chan AutoByTasteEvent, func()) {
+	ch := make(chan AutoByTasteEvent, 8)
 	s.mu.Lock()
 	if s.subscribers[projectID] == nil {
-		s.subscribers[projectID] = map[chan SuperpowerEvent]struct{}{}
+		s.subscribers[projectID] = map[chan AutoByTasteEvent]struct{}{}
 	}
 	s.subscribers[projectID][ch] = struct{}{}
 	s.mu.Unlock()
@@ -781,8 +781,8 @@ func (s *SuperpowerService) SubscribeProject(ctx context.Context, projectID Proj
 	return ch, cancel
 }
 
-func (s *SuperpowerService) publish(projectID ProjectID, typ string, state SuperpowerProjectState) {
-	event := SuperpowerEvent{Type: typ, ProjectID: projectID, State: state, CreatedAt: s.clock().UTC()}
+func (s *AutoByTasteervice) publish(projectID ProjectID, typ string, state AutoByTasteProjectState) {
+	event := AutoByTasteEvent{Type: typ, ProjectID: projectID, State: state, CreatedAt: s.clock().UTC()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for ch := range s.subscribers[projectID] {
@@ -793,14 +793,14 @@ func (s *SuperpowerService) publish(projectID ProjectID, typ string, state Super
 	}
 }
 
-func (s *SuperpowerService) recordAudit(ctx context.Context, projectID ProjectID, action, target, result string) {
+func (s *AutoByTasteervice) recordAudit(ctx context.Context, projectID ProjectID, action, target, result string) {
 	if s.audit == nil {
 		return
 	}
-	_, _ = s.audit.Record(ctx, AuditEvent{Type: AuditSuperpowerAction, ProjectID: projectID, Target: target, Result: result, Details: map[string]any{"action": action}})
+	_, _ = s.audit.Record(ctx, AuditEvent{Type: AuditAutoByTasteAction, ProjectID: projectID, Target: target, Result: result, Details: map[string]any{"action": action}})
 }
 
-func missingPrerequisites(state SuperpowerProjectState, prerequisites []string) []string {
+func missingPrerequisites(state AutoByTasteProjectState, prerequisites []string) []string {
 	missing := []string{}
 	for _, prerequisite := range prerequisites {
 		if !state.Milestones[prerequisite] {
@@ -810,10 +810,10 @@ func missingPrerequisites(state SuperpowerProjectState, prerequisites []string) 
 	return missing
 }
 
-func hasEvidence(milestone string, req SuperpowerMilestoneRequest) bool {
+func hasEvidence(milestone string, req AutoByTasteMilestoneRequest) bool {
 	switch milestone {
 	case "spec_written":
-		return strings.HasPrefix(req.SpecPath, "docs/superpowers/specs/") && strings.HasSuffix(req.SpecPath, "-design.md")
+		return strings.HasPrefix(req.SpecPath, "docs/AutoByTaste/specs/") && strings.HasSuffix(req.SpecPath, "-design.md")
 	case "spec_committed":
 		return strings.TrimSpace(req.SpecCommit) != ""
 	case "spec_self_reviewed":
@@ -823,23 +823,23 @@ func hasEvidence(milestone string, req SuperpowerMilestoneRequest) bool {
 	}
 }
 
-func recomputeSuperpowerState(state *SuperpowerProjectState, workflow SuperpowerWorkflow) {
+func recomputeAutoByTastetate(state *AutoByTasteProjectState, workflow AutoByTasteWorkflow) {
 	if state.Milestones["user_review_approved"] {
 		state.Milestones["writing_plans_ready"] = true
-		state.Status = SuperpowerStatusCleared
+		state.Status = AutoByTastetatusCleared
 		state.Blocked = false
 		state.NextRequired = "writing_plans_ready"
-		state.Message = "Superpower brainstorming gate cleared; writing-plans is allowed."
+		state.Message = "AutoByTaste brainstorming gate cleared; writing-plans is allowed."
 		return
 	}
 	if state.Milestones["spec_committed"] && state.Milestones["spec_self_reviewed"] {
-		state.Status = SuperpowerStatusAwaitingUserReview
+		state.Status = AutoByTastetatusAwaitingUserReview
 		state.Blocked = true
 		state.NextRequired = "user_review_approved"
-		state.Message = "Waiting for user review approval of the committed Superpower spec."
+		state.Message = "Waiting for user review approval of the committed AutoByTaste spec."
 		return
 	}
-	state.Status = SuperpowerStatusActive
+	state.Status = AutoByTastetatusActive
 	state.Blocked = true
 	for _, milestone := range workflow.Milestones {
 		if !state.Milestones[milestone.ID] {
@@ -849,7 +849,7 @@ func recomputeSuperpowerState(state *SuperpowerProjectState, workflow Superpower
 	}
 }
 
-func (s SuperpowerValidationError) GatewayError(requestID string) GatewayError {
+func (s AutoByTasteValidationError) GatewayError(requestID string) GatewayError {
 	return GatewayError{Code: s.Validation.Code, Message: s.Validation.Message, RequestID: requestID, Details: map[string]any{"milestone": s.Validation.Milestone, "next_required": s.Validation.NextRequired, "missing_prerequisites": s.Validation.MissingPrerequisites}}
 }
 
@@ -862,7 +862,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'TestSuperpowerService|TestBundledSuperpowerCatalog' -count=1
+go test ./internal/gateway -run 'TestAutoByTasteervice|TestBundledAutoByTasteCatalog' -count=1
 ```
 
 Expected: PASS.
@@ -870,21 +870,21 @@ Expected: PASS.
 Commit:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/superpower_service.go /Users/dev/autobytaste/taste-code/go/internal/gateway/superpower_service_test.go
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: add gateway superpower workflow service"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/AutoByTaste_service.go /Users/dev/autobytaste/taste-code/go/internal/gateway/AutoByTaste_service_test.go
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: add gateway AutoByTaste workflow service"
 ```
 
 ---
 
-### Task 4: Authenticated gateway Superpower endpoints
+### Task 4: Authenticated gateway AutoByTaste endpoints
 
 **Files:**
 - Modify: `internal/gateway/server.go`
-- Create: `internal/gateway/server_superpower_test.go`
+- Create: `internal/gateway/server_AutoByTaste_test.go`
 
 - [ ] **Step 1: Add failing server endpoint tests**
 
-Create `internal/gateway/server_superpower_test.go`:
+Create `internal/gateway/server_AutoByTaste_test.go`:
 
 ```go
 package gateway
@@ -900,7 +900,7 @@ import (
 	"time"
 )
 
-func newSuperpowerServerFixture(t *testing.T) (*Server, string, Project) {
+func newAutoByTasteerverFixture(t *testing.T) (*Server, string, Project) {
 	t.Helper()
 	ctx := context.Background()
 	repo := NewMemoryRepository()
@@ -916,20 +916,20 @@ func newSuperpowerServerFixture(t *testing.T) (*Server, string, Project) {
 		t.Fatalf("OpenProject: %v", err)
 	}
 	audit := NewAuditService(repo, clock, 0)
-	server := NewServer(ServerConfig{Repository: repo, Auth: auth, Audit: audit, Projects: projects, Workers: NewWorkerManager(repo, clock), Sandbox: NewDefaultSandboxAdapter(), Runtime: NewMemoryRuntimeBridge(clock), Superpower: NewSuperpowerService(repo, NewBundledSuperpowerCatalog(), audit, clock)})
+	server := NewServer(ServerConfig{Repository: repo, Auth: auth, Audit: audit, Projects: projects, Workers: NewWorkerManager(repo, clock), Sandbox: NewDefaultSandboxAdapter(), Runtime: NewMemoryRuntimeBridge(clock), AutoByTaste: NewAutoByTasteervice(repo, NewBundledAutoByTasteCatalog(), audit, clock)})
 	return server, credential, project
 }
 
-func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
-	server, credential, project := newSuperpowerServerFixture(t)
-	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
+func TestServerAutoByTastetartMilestoneAndApprove(t *testing.T) {
+	server, credential, project := newAutoByTasteerverFixture(t)
+	startReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/AutoByTaste/start", bytes.NewBufferString(`{"skill":"brainstorming"}`))
 	startReq.Header.Set("Authorization", "Bearer "+credential)
 	startRec := httptest.NewRecorder()
 	server.ServeHTTP(startRec, startReq)
 	if startRec.Code != http.StatusCreated {
 		t.Fatalf("start status = %d body=%s", startRec.Code, startRec.Body.String())
 	}
-	var state SuperpowerProjectState
+	var state AutoByTasteProjectState
 	if err := json.Unmarshal(startRec.Body.Bytes(), &state); err != nil {
 		t.Fatalf("decode state: %v", err)
 	}
@@ -937,21 +937,21 @@ func TestServerSuperpowerStartMilestoneAndApprove(t *testing.T) {
 		t.Fatalf("unexpected state: %#v", state)
 	}
 
-	badReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/superpower/milestones", bytes.NewBufferString(`{"milestone":"design_approved"}`))
+	badReq := httptest.NewRequest(http.MethodPost, "/api/gateway/projects/"+string(project.ID)+"/AutoByTaste/milestones", bytes.NewBufferString(`{"milestone":"design_approved"}`))
 	badReq.Header.Set("Authorization", "Bearer "+credential)
 	badRec := httptest.NewRecorder()
 	server.ServeHTTP(badRec, badReq)
 	if badRec.Code != http.StatusConflict {
 		t.Fatalf("bad milestone status = %d body=%s", badRec.Code, badRec.Body.String())
 	}
-	if !strings.Contains(badRec.Body.String(), "superpower_milestone_blocked") {
+	if !strings.Contains(badRec.Body.String(), "AutoByTaste_milestone_blocked") {
 		t.Fatalf("expected validation body, got %s", badRec.Body.String())
 	}
 }
 
-func TestServerSuperpowerEventsOnce(t *testing.T) {
-	server, credential, project := newSuperpowerServerFixture(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/superpower/events?once=1", nil)
+func TestServerAutoByTasteEventsOnce(t *testing.T) {
+	server, credential, project := newAutoByTasteerverFixture(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/gateway/projects/"+string(project.ID)+"/AutoByTaste/events?once=1", nil)
 	req.Header.Set("Authorization", "Bearer "+credential)
 	rec := httptest.NewRecorder()
 	server.ServeHTTP(rec, req)
@@ -973,34 +973,34 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./internal/gateway -run 'TestServerSuperpower' -count=1
+go test ./internal/gateway -run 'TestServerAutoByTaste' -count=1
 ```
 
-Expected: FAIL with `ServerConfig.Superpower` undefined and 404 endpoints.
+Expected: FAIL with `ServerConfig.AutoByTaste` undefined and 404 endpoints.
 
 - [ ] **Step 3: Wire service into server config and routing**
 
 Modify `internal/gateway/server.go` `ServerConfig`:
 
 ```go
-	Superpower *SuperpowerService
+	AutoByTaste *AutoByTasteervice
 ```
 
 Add routes in `ServeHTTP` before the default case:
 
 ```go
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower"):
-		s.withAuth(w, r, s.handleSuperpowerState)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/start"):
-		s.withAuth(w, r, s.handleSuperpowerStart)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/run"):
-		s.withAuth(w, r, s.handleSuperpowerRun)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/milestones"):
-		s.withAuth(w, r, s.handleSuperpowerMilestone)
-	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/approve"):
-		s.withAuth(w, r, s.handleSuperpowerApprove)
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/superpower/events"):
-		s.withAuth(w, r, s.handleSuperpowerEvents)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste"):
+		s.withAuth(w, r, s.handleAutoByTastetate)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/start"):
+		s.withAuth(w, r, s.handleAutoByTastetart)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/run"):
+		s.withAuth(w, r, s.handleAutoByTasteRun)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/milestones"):
+		s.withAuth(w, r, s.handleAutoByTasteMilestone)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/approve"):
+		s.withAuth(w, r, s.handleAutoByTasteApprove)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/gateway/projects/") && strings.HasSuffix(r.URL.Path, "/AutoByTaste/events"):
+		s.withAuth(w, r, s.handleAutoByTasteEvents)
 ```
 
 - [ ] **Step 4: Add project path parsing and service guard**
@@ -1008,7 +1008,7 @@ Add routes in `ServeHTTP` before the default case:
 Add to `internal/gateway/server.go`:
 
 ```go
-func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
+func projectIDFromAutoByTastePath(path, suffix string) (ProjectID, bool) {
 	trimmed := strings.TrimPrefix(path, "/api/gateway/projects/")
 	trimmed = strings.TrimSuffix(trimmed, suffix)
 	trimmed = strings.TrimSuffix(trimmed, "/")
@@ -1018,12 +1018,12 @@ func projectIDFromSuperpowerPath(path, suffix string) (ProjectID, bool) {
 	return ProjectID(trimmed), true
 }
 
-func (s *Server) requireSuperpower(w http.ResponseWriter, r *http.Request) (*SuperpowerService, bool) {
-	if s.cfg.Superpower == nil {
-		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "superpower_not_configured", Message: "Superpower service is not configured", RequestID: requestID(r)})
+func (s *Server) requireAutoByTaste(w http.ResponseWriter, r *http.Request) (*AutoByTasteervice, bool) {
+	if s.cfg.AutoByTaste == nil {
+		writeError(w, http.StatusServiceUnavailable, GatewayError{Code: "AutoByTaste_not_configured", Message: "AutoByTaste service is not configured", RequestID: requestID(r)})
 		return nil, false
 	}
-	return s.cfg.Superpower, true
+	return s.cfg.AutoByTaste, true
 }
 
 func (s *Server) ensureProjectExists(w http.ResponseWriter, r *http.Request, projectID ProjectID) bool {
@@ -1035,105 +1035,105 @@ func (s *Server) ensureProjectExists(w http.ResponseWriter, r *http.Request, pro
 }
 ```
 
-- [ ] **Step 5: Add Superpower handlers**
+- [ ] **Step 5: Add AutoByTaste handlers**
 
 Add to `internal/gateway/server.go`:
 
 ```go
-func (s *Server) handleSuperpowerState(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower")
+func (s *Server) handleAutoByTastetate(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
 	state, err := service.GetProjectState(r.Context(), projectID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_state_failed", Message: err.Error(), RequestID: requestID(r)})
+		writeError(w, http.StatusInternalServerError, GatewayError{Code: "AutoByTaste_state_failed", Message: err.Error(), RequestID: requestID(r)})
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-func (s *Server) handleSuperpowerStart(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/start")
+func (s *Server) handleAutoByTastetart(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/start")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
-	var input SuperpowerRunRequest
+	var input AutoByTasteRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
 	state, err := service.StartProjectWorkflow(r.Context(), projectID, input.Skill, input.Args)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, state)
 }
 
-func (s *Server) handleSuperpowerRun(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/run")
+func (s *Server) handleAutoByTasteRun(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/run")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
-	var input SuperpowerRunRequest
+	var input AutoByTasteRunRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
 	state, err := service.RunProjectSkill(r.Context(), projectID, input.Skill, input.Args)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-func (s *Server) handleSuperpowerMilestone(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/milestones")
+func (s *Server) handleAutoByTasteMilestone(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/milestones")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
-	var input SuperpowerMilestoneRequest
+	var input AutoByTasteMilestoneRequest
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, http.StatusBadRequest, GatewayError{Code: "bad_json", Message: "request body must be valid JSON", RequestID: requestID(r)})
 		return
 	}
 	state, err := service.RequestMilestone(r.Context(), projectID, input)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/approve")
+func (s *Server) handleAutoByTasteApprove(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/approve")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
@@ -1141,19 +1141,19 @@ func (s *Server) handleSuperpowerApprove(w http.ResponseWriter, r *http.Request,
 	_ = json.NewDecoder(r.Body).Decode(&input)
 	state, err := service.ApproveUserReview(r.Context(), projectID, input.Note)
 	if err != nil {
-		s.writeSuperpowerError(w, r, err)
+		s.writeAutoByTasteError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, state)
 }
 
-func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
-	projectID, ok := projectIDFromSuperpowerPath(r.URL.Path, "/superpower/events")
+func (s *Server) handleAutoByTasteEvents(w http.ResponseWriter, r *http.Request, _ PairedDevice) {
+	projectID, ok := projectIDFromAutoByTastePath(r.URL.Path, "/AutoByTaste/events")
 	if !ok {
 		writeError(w, http.StatusNotFound, GatewayError{Code: "not_found", Message: "endpoint not found", RequestID: requestID(r)})
 		return
 	}
-	service, ok := s.requireSuperpower(w, r)
+	service, ok := s.requireAutoByTaste(w, r)
 	if !ok || !s.ensureProjectExists(w, r, projectID) {
 		return
 	}
@@ -1170,16 +1170,16 @@ func (s *Server) handleSuperpowerEvents(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-func (s *Server) writeSuperpowerError(w http.ResponseWriter, r *http.Request, err error) {
-	if validation, ok := err.(SuperpowerValidationError); ok {
+func (s *Server) writeAutoByTasteError(w http.ResponseWriter, r *http.Request, err error) {
+	if validation, ok := err.(AutoByTasteValidationError); ok {
 		status := http.StatusConflict
-		if validation.Validation.Code == "superpower_skill_unsupported" || validation.Validation.Code == "superpower_milestone_unknown" {
+		if validation.Validation.Code == "AutoByTaste_skill_unsupported" || validation.Validation.Code == "AutoByTaste_milestone_unknown" {
 			status = http.StatusBadRequest
 		}
 		writeError(w, status, validation.GatewayError(requestID(r)))
 		return
 	}
-	writeError(w, http.StatusInternalServerError, GatewayError{Code: "superpower_action_failed", Message: err.Error(), RequestID: requestID(r)})
+	writeError(w, http.StatusInternalServerError, GatewayError{Code: "AutoByTaste_action_failed", Message: err.Error(), RequestID: requestID(r)})
 }
 ```
 
@@ -1197,13 +1197,13 @@ Expected: PASS.
 Commit:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/server.go /Users/dev/autobytaste/taste-code/go/internal/gateway/server_superpower_test.go
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: expose gateway superpower endpoints"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/internal/gateway/server.go /Users/dev/autobytaste/taste-code/go/internal/gateway/server_AutoByTaste_test.go
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: expose gateway AutoByTaste endpoints"
 ```
 
 ---
 
-### Task 5: Wire Superpower service into gateway startup
+### Task 5: Wire AutoByTaste service into gateway startup
 
 **Files:**
 - Modify: `cmd/tastecode/main.go`
@@ -1222,24 +1222,24 @@ Expected: output includes the local gateway startup path in `cmd/tastecode/main.
 
 - [ ] **Step 2: Add failing startup/config test**
 
-In the existing gateway startup test file, add or update a test to assert `ServerConfig.Superpower` is non-nil. If there is no direct test seam, add this small helper to `cmd/tastecode/main.go` near the gateway setup:
+In the existing gateway startup test file, add or update a test to assert `ServerConfig.AutoByTaste` is non-nil. If there is no direct test seam, add this small helper to `cmd/tastecode/main.go` near the gateway setup:
 
 ```go
-func newGatewaySuperpowerService(repo gateway.Repository, audit *gateway.AuditService, clock gateway.Clock) *gateway.SuperpowerService {
-	return gateway.NewSuperpowerService(repo, gateway.NewBundledSuperpowerCatalog(), audit, clock)
+func newGatewayAutoByTasteervice(repo gateway.Repository, audit *gateway.AuditService, clock gateway.Clock) *gateway.AutoByTasteervice {
+	return gateway.NewAutoByTasteervice(repo, gateway.NewBundledAutoByTasteCatalog(), audit, clock)
 }
 ```
 
 Then add to `cmd/tastecode/main_test.go`:
 
 ```go
-func TestNewGatewaySuperpowerService(t *testing.T) {
+func TestNewGatewayAutoByTasteervice(t *testing.T) {
 	repo := gateway.NewMemoryRepository()
 	now := time.Unix(1700000000, 0).UTC()
 	audit := gateway.NewAuditService(repo, func() time.Time { return now }, 0)
-	service := newGatewaySuperpowerService(repo, audit, func() time.Time { return now })
+	service := newGatewayAutoByTasteervice(repo, audit, func() time.Time { return now })
 	if service == nil {
-		t.Fatalf("expected superpower service")
+		t.Fatalf("expected AutoByTaste service")
 	}
 }
 ```
@@ -1250,7 +1250,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/go
-go test ./cmd/tastecode -run TestNewGatewaySuperpowerService -count=1
+go test ./cmd/tastecode -run TestNewGatewayAutoByTasteervice -count=1
 ```
 
 Expected: FAIL if the helper is not yet present or imports are missing.
@@ -1260,13 +1260,13 @@ Expected: FAIL if the helper is not yet present or imports are missing.
 In `cmd/tastecode/main.go`, where `gateway.NewServer(gateway.ServerConfig{...})` is called, create the service after repository and audit creation:
 
 ```go
-superpower := newGatewaySuperpowerService(repo, audit, clock)
+AutoByTaste := newGatewayAutoByTasteervice(repo, audit, clock)
 ```
 
 Set the config field:
 
 ```go
-Superpower: superpower,
+AutoByTaste: AutoByTaste,
 ```
 
 Ensure tests import `time` and `github.com/autobytaste-lab/tastecode-go/internal/gateway` if needed.
@@ -1287,12 +1287,12 @@ Commit:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/cmd/tastecode/main.go /Users/dev/autobytaste/taste-code/go/cmd/tastecode/main_test.go
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: wire superpower service into gateway startup"
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: wire AutoByTaste service into gateway startup"
 ```
 
 ---
 
-### Task 6: Flutter Superpower models and API methods
+### Task 6: Flutter AutoByTaste models and API methods
 
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart`
@@ -1303,8 +1303,8 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat: wire superpower servic
 Append to `clients/flutter/tastecode_ui/test/runtime_models_test.dart`:
 
 ```dart
-test('ProjectSuperpowerState parses status, milestones, actions, and validation', () {
-  final state = ProjectSuperpowerState.fromJson({
+test('ProjectAutoByTastetate parses status, milestones, actions, and validation', () {
+  final state = ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -1316,7 +1316,7 @@ test('ProjectSuperpowerState parses status, milestones, actions, and validation'
       {'id': 'start_brainstorming', 'label': 'Start brainstorming', 'skill': 'brainstorming'}
     ],
     'last_error': {
-      'code': 'superpower_milestone_blocked',
+      'code': 'AutoByTaste_milestone_blocked',
       'message': 'blocked',
       'missing_prerequisites': ['context_explored']
     }
@@ -1330,8 +1330,8 @@ test('ProjectSuperpowerState parses status, milestones, actions, and validation'
   expect(state.lastError!.missingPrerequisites, ['context_explored']);
 });
 
-test('ProjectSuperpowerState helpers expose badges and enabled milestones', () {
-  final state = ProjectSuperpowerState.fromJson({
+test('ProjectAutoByTastetate helpers expose badges and enabled milestones', () {
+  final state = ProjectAutoByTastetate.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -1341,9 +1341,9 @@ test('ProjectSuperpowerState helpers expose badges and enabled milestones', () {
     'milestones': {'spec_written': true, 'spec_committed': true, 'spec_self_reviewed': true}
   });
 
-  expect(superpowerStatusLabel(state.status), 'Awaiting review');
-  expect(canRequestSuperpowerMilestone(state, 'user_review_approved'), isTrue);
-  expect(canRequestSuperpowerMilestone(state, 'design_approved'), isFalse);
+  expect(AutoByTastetatusLabel(state.status), 'Awaiting review');
+  expect(canRequestAutoByTasteMilestone(state, 'user_review_approved'), isTrue);
+  expect(canRequestAutoByTasteMilestone(state, 'design_approved'), isFalse);
 });
 ```
 
@@ -1353,18 +1353,18 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name ProjectSuperpowerState
+flutter test test/runtime_models_test.dart --plain-name ProjectAutoByTastetate
 ```
 
-Expected: FAIL with undefined `ProjectSuperpowerState` and helpers.
+Expected: FAIL with undefined `ProjectAutoByTastetate` and helpers.
 
 - [ ] **Step 3: Add Dart models and helpers**
 
-Add to `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` near `RuntimeSuperpowerStatus`:
+Add to `clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart` near `RuntimeAutoByTastetatus`:
 
 ```dart
-class ProjectSuperpowerState {
-  const ProjectSuperpowerState({
+class ProjectAutoByTastetate {
+  const ProjectAutoByTastetate({
     required this.projectId,
     required this.active,
     required this.skill,
@@ -1379,7 +1379,7 @@ class ProjectSuperpowerState {
     this.lastError,
   });
 
-  const ProjectSuperpowerState.inactive()
+  const ProjectAutoByTastetate.inactive()
       : projectId = '',
         active = false,
         skill = '',
@@ -1393,9 +1393,9 @@ class ProjectSuperpowerState {
         message = '',
         lastError = null;
 
-  factory ProjectSuperpowerState.fromJson(Object? json) {
+  factory ProjectAutoByTastetate.fromJson(Object? json) {
     final data = _jsonMap(json);
-    return ProjectSuperpowerState(
+    return ProjectAutoByTastetate(
       projectId: _string(data['project_id']),
       active: data['active'] == true,
       skill: _string(data['skill']),
@@ -1407,14 +1407,14 @@ class ProjectSuperpowerState {
           entry.key: entry.value == true,
       },
       availableActions: _list(data['available_actions'])
-          .map((item) => SuperpowerActionItem.fromJson(item))
+          .map((item) => AutoByTasteActionItem.fromJson(item))
           .toList(),
       specPath: _string(data['spec_path']),
       specCommit: _string(data['spec_commit']),
       message: _string(data['message']),
       lastError: data['last_error'] == null
           ? null
-          : SuperpowerValidationError.fromJson(data['last_error']),
+          : AutoByTasteValidationError.fromJson(data['last_error']),
     );
   }
 
@@ -1425,19 +1425,19 @@ class ProjectSuperpowerState {
   final bool blocked;
   final String nextRequired;
   final Map<String, bool> milestones;
-  final List<SuperpowerActionItem> availableActions;
+  final List<AutoByTasteActionItem> availableActions;
   final String specPath;
   final String specCommit;
   final String message;
-  final SuperpowerValidationError? lastError;
+  final AutoByTasteValidationError? lastError;
 }
 
-class SuperpowerActionItem {
-  const SuperpowerActionItem({required this.id, required this.label, this.skill = '', this.description = ''});
+class AutoByTasteActionItem {
+  const AutoByTasteActionItem({required this.id, required this.label, this.skill = '', this.description = ''});
 
-  factory SuperpowerActionItem.fromJson(Object? json) {
+  factory AutoByTasteActionItem.fromJson(Object? json) {
     final data = _jsonMap(json);
-    return SuperpowerActionItem(id: _string(data['id']), label: _string(data['label']), skill: _string(data['skill']), description: _string(data['description']));
+    return AutoByTasteActionItem(id: _string(data['id']), label: _string(data['label']), skill: _string(data['skill']), description: _string(data['description']));
   }
 
   final String id;
@@ -1446,12 +1446,12 @@ class SuperpowerActionItem {
   final String description;
 }
 
-class SuperpowerValidationError {
-  const SuperpowerValidationError({required this.code, required this.message, this.milestone = '', this.nextRequired = '', this.missingPrerequisites = const []});
+class AutoByTasteValidationError {
+  const AutoByTasteValidationError({required this.code, required this.message, this.milestone = '', this.nextRequired = '', this.missingPrerequisites = const []});
 
-  factory SuperpowerValidationError.fromJson(Object? json) {
+  factory AutoByTasteValidationError.fromJson(Object? json) {
     final data = _jsonMap(json);
-    return SuperpowerValidationError(
+    return AutoByTasteValidationError(
       code: _string(data['code']),
       message: _string(data['message']),
       milestone: _string(data['milestone']),
@@ -1467,7 +1467,7 @@ class SuperpowerValidationError {
   final List<String> missingPrerequisites;
 }
 
-String superpowerStatusLabel(String status) {
+String AutoByTastetatusLabel(String status) {
   switch (status) {
     case 'active':
       return 'Active';
@@ -1480,7 +1480,7 @@ String superpowerStatusLabel(String status) {
   }
 }
 
-bool canRequestSuperpowerMilestone(ProjectSuperpowerState state, String milestone) {
+bool canRequestAutoByTasteMilestone(ProjectAutoByTastetate state, String milestone) {
   return state.nextRequired == milestone && !state.milestones.containsKey(milestone) || state.milestones[milestone] == false && state.nextRequired == milestone;
 }
 ```
@@ -1490,48 +1490,48 @@ bool canRequestSuperpowerMilestone(ProjectSuperpowerState state, String mileston
 Add methods to `TasteCodeApi` in `runtime_models.dart`:
 
 ```dart
-Future<ProjectSuperpowerState> fetchProjectSuperpower(String projectId) async {
-  final response = await _client.get(_uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower'));
+Future<ProjectAutoByTastetate> fetchProjectAutoByTaste(String projectId) async {
+  final response = await _client.get(_uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste'));
   if (response.statusCode != 200) {
     throw TasteCodeApiException(response.statusCode, response.body);
   }
-  return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
 }
 
-Future<ProjectSuperpowerState> startProjectSuperpower(String projectId, {String skill = 'brainstorming', String args = ''}) async {
+Future<ProjectAutoByTastetate> startProjectAutoByTaste(String projectId, {String skill = 'brainstorming', String args = ''}) async {
   final response = await _client.post(
-    _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/start'),
+    _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/start'),
     headers: {'Content-Type': 'application/json'},
     body: jsonEncode({'skill': skill, 'args': args}),
   );
   if (response.statusCode != 201) {
     throw TasteCodeApiException(response.statusCode, response.body);
   }
-  return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
 }
 
-Future<ProjectSuperpowerState> requestProjectSuperpowerMilestone(String projectId, String milestone, {String note = '', String specPath = '', String specCommit = ''}) async {
+Future<ProjectAutoByTastetate> requestProjectAutoByTasteMilestone(String projectId, String milestone, {String note = '', String specPath = '', String specCommit = ''}) async {
   final response = await _client.post(
-    _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/milestones'),
+    _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/milestones'),
     headers: {'Content-Type': 'application/json'},
     body: jsonEncode({'milestone': milestone, 'note': note, 'spec_path': specPath, 'spec_commit': specCommit}),
   );
   if (response.statusCode != 200) {
     throw TasteCodeApiException(response.statusCode, response.body);
   }
-  return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
 }
 
-Future<ProjectSuperpowerState> approveProjectSuperpower(String projectId, {String note = 'approved'}) async {
+Future<ProjectAutoByTastetate> approveProjectAutoByTaste(String projectId, {String note = 'approved'}) async {
   final response = await _client.post(
-    _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/approve'),
+    _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/approve'),
     headers: {'Content-Type': 'application/json'},
     body: jsonEncode({'note': note}),
   );
   if (response.statusCode != 200) {
     throw TasteCodeApiException(response.statusCode, response.body);
   }
-  return ProjectSuperpowerState.fromJson(jsonDecode(response.body));
+  return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
 }
 ```
 
@@ -1541,7 +1541,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/runtime_models_test.dart --plain-name ProjectSuperpowerState
+flutter test test/runtime_models_test.dart --plain-name ProjectAutoByTastetate
 ```
 
 Expected: PASS.
@@ -1550,21 +1550,21 @@ Commit:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/runtime_models_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: add flutter superpower api models"
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: add flutter AutoByTaste api models"
 ```
 
 ---
 
-### Task 7: Flutter right-side Superpower panel
+### Task 7: Flutter right-side AutoByTaste panel
 
 **Files:**
 - Modify: `clients/flutter/tastecode_ui/lib/main.dart`
-- Create: `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`
-- Create: `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`
+- Create: `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`
+- Create: `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`
 
 - [ ] **Step 1: Add failing panel widget test**
 
-Create `clients/flutter/tastecode_ui/test/superpower_panel_test.dart`:
+Create `clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart`:
 
 ```dart
 import 'package:flutter/material.dart';
@@ -1572,8 +1572,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
 void main() {
-  testWidgets('Superpower panel renders status, milestone, and action', (tester) async {
-    final state = ProjectSuperpowerState.fromJson({
+  testWidgets('AutoByTaste panel renders status, milestone, and action', (tester) async {
+    final state = ProjectAutoByTastetate.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -1588,7 +1588,7 @@ void main() {
     var requested = '';
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: SuperpowerPanel(
+        body: AutoByTastePanel(
           state: state,
           connected: true,
           busy: false,
@@ -1600,7 +1600,7 @@ void main() {
       ),
     ));
 
-    expect(find.text('Superpower'), findsOneWidget);
+    expect(find.text('AutoByTaste'), findsOneWidget);
     expect(find.text('brainstorming'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
     expect(find.text('Context explored'), findsOneWidget);
@@ -1616,28 +1616,28 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/superpower_panel_test.dart
+flutter test test/AutoByTaste_panel_test.dart
 ```
 
-Expected: FAIL with missing `SuperpowerPanel`.
+Expected: FAIL with missing `AutoByTastePanel`.
 
 - [ ] **Step 3: Register the panel part file**
 
 Add to `clients/flutter/tastecode_ui/lib/main.dart` part declarations:
 
 ```dart
-part 'src/components/superpower_panel.dart';
+part 'src/components/AutoByTaste_panel.dart';
 ```
 
 - [ ] **Step 4: Create panel component**
 
-Create `clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart`:
+Create `clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart`:
 
 ```dart
 part of '../../main.dart';
 
-class SuperpowerPanel extends StatelessWidget {
-  const SuperpowerPanel({
+class AutoByTastePanel extends StatelessWidget {
+  const AutoByTastePanel({
     super.key,
     required this.state,
     required this.connected,
@@ -1648,7 +1648,7 @@ class SuperpowerPanel extends StatelessWidget {
     required this.onRefresh,
   });
 
-  final ProjectSuperpowerState state;
+  final ProjectAutoByTastetate state;
   final bool connected;
   final bool busy;
   final Future<void> Function() onStart;
@@ -1683,7 +1683,7 @@ class SuperpowerPanel extends StatelessWidget {
             children: [
               const Icon(Icons.bolt, color: _blue, size: 18),
               const SizedBox(width: 8),
-              const Expanded(child: Text('Superpower', style: TextStyle(color: _text, fontSize: 16, fontWeight: FontWeight.w600))),
+              const Expanded(child: Text('AutoByTaste', style: TextStyle(color: _text, fontSize: 16, fontWeight: FontWeight.w600))),
               IconButton(tooltip: 'Refresh', onPressed: busy ? null : () => unawaited(onRefresh()), icon: const Icon(Icons.refresh, color: _muted, size: 18)),
             ],
           ),
@@ -1717,7 +1717,7 @@ class SuperpowerPanel extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(state.skill.isEmpty ? 'No active workflow' : state.skill, style: const TextStyle(color: _text, fontSize: 14)),
         const SizedBox(height: 6),
-        Text(superpowerStatusLabel(state.status), style: TextStyle(color: state.status == 'cleared' ? _green : _blue, fontSize: 12)),
+        Text(AutoByTastetatusLabel(state.status), style: TextStyle(color: state.status == 'cleared' ? _green : _blue, fontSize: 12)),
         if (state.nextRequired.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text('Next: ${_milestoneLabels[state.nextRequired] ?? state.nextRequired}', style: const TextStyle(color: _muted, fontSize: 12)),
@@ -1739,7 +1739,7 @@ class SuperpowerPanel extends StatelessWidget {
 
   Widget _milestoneTile(String milestone) {
     final done = state.milestones[milestone] == true;
-    final enabled = canRequestSuperpowerMilestone(state, milestone) && !busy;
+    final enabled = canRequestAutoByTasteMilestone(state, milestone) && !busy;
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -1753,7 +1753,7 @@ class SuperpowerPanel extends StatelessWidget {
     return Text([if (state.specPath.isNotEmpty) 'Spec: ${state.specPath}', if (state.specCommit.isNotEmpty) 'Commit: ${state.specCommit}'].join('\n'), style: const TextStyle(color: _muted, fontSize: 12));
   }
 
-  Widget _warningCard(SuperpowerValidationError error) {
+  Widget _warningCard(AutoByTasteValidationError error) {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(color: const Color(0x22ff6b8a), borderRadius: BorderRadius.circular(10), border: Border.all(color: _red)),
@@ -1769,7 +1769,7 @@ Run:
 
 ```bash
 cd /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui
-flutter test test/superpower_panel_test.dart
+flutter test test/AutoByTaste_panel_test.dart
 ```
 
 Expected: PASS.
@@ -1777,8 +1777,8 @@ Expected: PASS.
 Commit:
 
 ```bash
-git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/components/superpower_panel.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/superpower_panel_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: add flutter superpower panel"
+git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/components/AutoByTaste_panel.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/AutoByTaste_panel_test.dart
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: add flutter AutoByTaste panel"
 ```
 
 ---
@@ -1795,9 +1795,9 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat: add flutter superpower
 Add to `TasteCodeApi` in `runtime_models.dart`:
 
 ```dart
-Stream<ProjectSuperpowerState> streamProjectSuperpower(String projectId) async* {
+Stream<ProjectAutoByTastetate> streamProjectAutoByTaste(String projectId) async* {
   final client = _streamClientFactory();
-  final request = http.Request('GET', _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/superpower/events'));
+  final request = http.Request('GET', _uri('/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste/events'));
   final response = await client.send(request);
   if (response.statusCode != 200) {
     client.close();
@@ -1817,7 +1817,7 @@ Stream<ProjectSuperpowerState> streamProjectSuperpower(String projectId) async* 
         }
         final decoded = _jsonMap(jsonDecode(dataLines));
         if (decoded['state'] != null) {
-          yield ProjectSuperpowerState.fromJson(decoded['state']);
+          yield ProjectAutoByTastetate.fromJson(decoded['state']);
         }
       }
     }
@@ -1832,16 +1832,16 @@ Stream<ProjectSuperpowerState> streamProjectSuperpower(String projectId) async* 
 In `_TasteCodeAppState` in `main.dart`, add fields near other runtime state:
 
 ```dart
-ProjectSuperpowerState _projectSuperpower = const ProjectSuperpowerState.inactive();
-StreamSubscription<ProjectSuperpowerState>? _superpowerSubscription;
-bool _superpowerConnected = false;
-bool _superpowerBusy = false;
+ProjectAutoByTastetate _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+StreamSubscription<ProjectAutoByTastetate>? _AutoByTasteubscription;
+bool _AutoByTasteConnected = false;
+bool _AutoByTasteBusy = false;
 ```
 
 Dispose the subscription in `dispose()`:
 
 ```dart
-_superpowerSubscription?.cancel();
+_AutoByTasteubscription?.cancel();
 ```
 
 - [ ] **Step 3: Add load/subscribe/action methods**
@@ -1849,77 +1849,77 @@ _superpowerSubscription?.cancel();
 Add methods to `_TasteCodeAppState`:
 
 ```dart
-Future<void> _loadProjectSuperpower() async {
+Future<void> _loadProjectAutoByTaste() async {
   final projectID = _selectedGatewayProjectID();
   if (projectID.isEmpty) {
     return;
   }
   try {
-    final state = await _api.fetchProjectSuperpower(projectID);
+    final state = await _api.fetchProjectAutoByTaste(projectID);
     if (!mounted) return;
-    setState(() => _projectSuperpower = state);
-    _subscribeProjectSuperpower(projectID);
+    setState(() => _projectAutoByTaste = state);
+    _subscribeProjectAutoByTaste(projectID);
   } catch (_) {
     if (!mounted) return;
-    setState(() => _superpowerConnected = false);
+    setState(() => _AutoByTasteConnected = false);
   }
 }
 
-void _subscribeProjectSuperpower(String projectID) {
-  _superpowerSubscription?.cancel();
-  _superpowerSubscription = _api.streamProjectSuperpower(projectID).listen((state) {
+void _subscribeProjectAutoByTaste(String projectID) {
+  _AutoByTasteubscription?.cancel();
+  _AutoByTasteubscription = _api.streamProjectAutoByTaste(projectID).listen((state) {
     if (!mounted) return;
     setState(() {
-      _projectSuperpower = state;
-      _superpowerConnected = true;
+      _projectAutoByTaste = state;
+      _AutoByTasteConnected = true;
     });
   }, onError: (_) {
     if (!mounted) return;
-    setState(() => _superpowerConnected = false);
+    setState(() => _AutoByTasteConnected = false);
   }, onDone: () {
     if (!mounted) return;
-    setState(() => _superpowerConnected = false);
+    setState(() => _AutoByTasteConnected = false);
   });
 }
 
-Future<void> _startProjectSuperpower() async {
+Future<void> _startProjectAutoByTaste() async {
   final projectID = _selectedGatewayProjectID();
   if (projectID.isEmpty) return;
-  setState(() => _superpowerBusy = true);
+  setState(() => _AutoByTasteBusy = true);
   try {
-    final state = await _api.startProjectSuperpower(projectID);
+    final state = await _api.startProjectAutoByTaste(projectID);
     if (!mounted) return;
-    setState(() => _projectSuperpower = state);
+    setState(() => _projectAutoByTaste = state);
   } finally {
-    if (mounted) setState(() => _superpowerBusy = false);
+    if (mounted) setState(() => _AutoByTasteBusy = false);
   }
 }
 
-Future<void> _requestProjectSuperpowerMilestone(String milestone) async {
+Future<void> _requestProjectAutoByTasteMilestone(String milestone) async {
   final projectID = _selectedGatewayProjectID();
   if (projectID.isEmpty) return;
-  setState(() => _superpowerBusy = true);
+  setState(() => _AutoByTasteBusy = true);
   try {
-    final state = await _api.requestProjectSuperpowerMilestone(projectID, milestone);
+    final state = await _api.requestProjectAutoByTasteMilestone(projectID, milestone);
     if (!mounted) return;
-    setState(() => _projectSuperpower = state);
+    setState(() => _projectAutoByTaste = state);
   } catch (error) {
-    _appendSystemMessage('Superpower milestone was rejected: $error');
+    _appendSystemMessage('AutoByTaste milestone was rejected: $error');
   } finally {
-    if (mounted) setState(() => _superpowerBusy = false);
+    if (mounted) setState(() => _AutoByTasteBusy = false);
   }
 }
 
-Future<void> _approveProjectSuperpower() async {
+Future<void> _approveProjectAutoByTaste() async {
   final projectID = _selectedGatewayProjectID();
   if (projectID.isEmpty) return;
-  setState(() => _superpowerBusy = true);
+  setState(() => _AutoByTasteBusy = true);
   try {
-    final state = await _api.approveProjectSuperpower(projectID);
+    final state = await _api.approveProjectAutoByTaste(projectID);
     if (!mounted) return;
-    setState(() => _projectSuperpower = state);
+    setState(() => _projectAutoByTaste = state);
   } finally {
-    if (mounted) setState(() => _superpowerBusy = false);
+    if (mounted) setState(() => _AutoByTasteBusy = false);
   }
 }
 ```
@@ -1941,25 +1941,25 @@ void _appendSystemMessage(String text) {
 }
 ```
 
-- [ ] **Step 4: Render SuperpowerPanel in the right-side pane**
+- [ ] **Step 4: Render AutoByTastePanel in the right-side pane**
 
-In `_buildReviewPanel()` or the right-panel builder in `main.dart`, return `SuperpowerPanel` when Superpower mode or active workflow is selected:
+In `_buildReviewPanel()` or the right-panel builder in `main.dart`, return `AutoByTastePanel` when AutoByTaste mode or active workflow is selected:
 
 ```dart
-if (_uiMode == TasteCodeUIMode.superpower || _projectSuperpower.active) {
-  return SuperpowerPanel(
-    state: _projectSuperpower,
-    connected: _superpowerConnected,
-    busy: _superpowerBusy,
-    onStart: _startProjectSuperpower,
-    onRequestMilestone: _requestProjectSuperpowerMilestone,
-    onApprove: _approveProjectSuperpower,
-    onRefresh: _loadProjectSuperpower,
+if (_uiMode == TasteCodeUIMode.AutoByTaste || _projectAutoByTaste.active) {
+  return AutoByTastePanel(
+    state: _projectAutoByTaste,
+    connected: _AutoByTasteConnected,
+    busy: _AutoByTasteBusy,
+    onStart: _startProjectAutoByTaste,
+    onRequestMilestone: _requestProjectAutoByTasteMilestone,
+    onApprove: _approveProjectAutoByTaste,
+    onRefresh: _loadProjectAutoByTaste,
   );
 }
 ```
 
-Call `_loadProjectSuperpower()` when the selected project/workspace changes and when toggling to Superpower mode. Reuse existing `setState` locations for mode/project changes rather than adding a new global event bus.
+Call `_loadProjectAutoByTaste()` when the selected project/workspace changes and when toggling to AutoByTaste mode. Reuse existing `setState` locations for mode/project changes rather than adding a new global event bus.
 
 - [ ] **Step 5: Run Flutter tests and commit**
 
@@ -1976,7 +1976,7 @@ Commit:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/main.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src/data/runtime_models.dart /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/test/widget_test.dart
-git -C /Users/dev/autobytaste/taste-code commit -m "feat: wire superpower panel to project state"
+git -C /Users/dev/autobytaste/taste-code commit -m "feat: wire AutoByTaste panel to project state"
 ```
 
 ---
@@ -1987,29 +1987,29 @@ git -C /Users/dev/autobytaste/taste-code commit -m "feat: wire superpower panel 
 - Modify: `go/README.md`
 - Modify: `clients/flutter/tastecode_ui/README.md` if it already documents modes/API setup.
 
-- [ ] **Step 1: Add gateway Superpower API smoke docs**
+- [ ] **Step 1: Add gateway AutoByTaste API smoke docs**
 
 Add to `go/README.md` near gateway runtime API examples:
 
 ```markdown
-### Project Superpower workflow APIs
+### Project AutoByTaste workflow APIs
 
-The local gateway exposes project-scoped Superpower workflow state for paired devices.
+The local gateway exposes project-scoped AutoByTaste workflow state for paired devices.
 
 ```sh
 # Fetch state
 curl -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
-  http://127.0.0.1:8765/api/gateway/projects/$PROJECT_ID/superpower
+  http://127.0.0.1:8765/api/gateway/projects/$PROJECT_ID/AutoByTaste
 
 # Start bundled brainstorming workflow
 curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"skill":"brainstorming"}' \
-  http://127.0.0.1:8765/api/gateway/projects/$PROJECT_ID/superpower/start
+  http://127.0.0.1:8765/api/gateway/projects/$PROJECT_ID/AutoByTaste/start
 
 # Stream state changes
 curl -N -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
-  http://127.0.0.1:8765/api/gateway/projects/$PROJECT_ID/superpower/events
+  http://127.0.0.1:8765/api/gateway/projects/$PROJECT_ID/AutoByTaste/events
 ```
 ```
 
@@ -2041,11 +2041,11 @@ Expected manual results:
 
 - Pair/authenticate the UI if prompted.
 - Open a project.
-- Switch to Superpower mode.
-- Right panel shows Superpower controls.
+- Switch to AutoByTaste mode.
+- Right panel shows AutoByTaste controls.
 - Start brainstorming from the panel.
 - Mark `context_explored` successfully.
-- Try `design_approved` out of order in an API client and receive `superpower_milestone_blocked`.
+- Try `design_approved` out of order in an API client and receive `AutoByTaste_milestone_blocked`.
 - SSE updates the panel after accepted state changes.
 
 - [ ] **Step 4: Commit docs and final verification**
@@ -2054,7 +2054,7 @@ Commit:
 
 ```bash
 git -C /Users/dev/autobytaste/taste-code add /Users/dev/autobytaste/taste-code/go/README.md /Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/README.md
-git -C /Users/dev/autobytaste/taste-code commit -m "docs: document project superpower workflow APIs"
+git -C /Users/dev/autobytaste/taste-code commit -m "docs: document project AutoByTaste workflow APIs"
 ```
 
 - [ ] **Step 5: Final status check**
@@ -2091,4 +2091,4 @@ This plan intentionally contains no `TBD`, `TODO`, or “implement later” step
 
 ### Type consistency
 
-The central names are consistent across tasks: `SuperpowerProjectState`, `SuperpowerService`, `SuperpowerCatalog`, `SuperpowerMilestoneRequest`, `SuperpowerValidationError`, and `ProjectSuperpowerState`. Gateway JSON fields use snake_case and Flutter models parse those exact keys.
+The central names are consistent across tasks: `AutoByTasteProjectState`, `AutoByTasteervice`, `AutoByTasteCatalog`, `AutoByTasteMilestoneRequest`, `AutoByTasteValidationError`, and `ProjectAutoByTastetate`. Gateway JSON fields use snake_case and Flutter models parse those exact keys.

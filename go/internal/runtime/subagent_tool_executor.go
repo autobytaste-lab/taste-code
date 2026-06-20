@@ -19,6 +19,7 @@ type SubagentToolExecutor struct {
 	delegate     ToolExecutor
 }
 
+// NewSubagentToolExecutor constructs and returns subagent tool executor.
 func NewSubagentToolExecutor(allowedTools []string) *SubagentToolExecutor {
 	m := make(map[string]struct{}, len(allowedTools))
 	for _, t := range allowedTools {
@@ -66,43 +67,43 @@ func AllowedToolsForSubagent(subagentType string) []string {
 	switch subagentType {
 	case "Explore":
 		return []string{
-			"read_file", "glob_search", "grep_search",
-			"web_fetch", "web_search", "tool_search",
+			"read_file", "glob_search", "grep_search", "rg",
+			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"skill", "structured_output",
 		}
 	case "Plan":
 		return []string{
-			"read_file", "glob_search", "grep_search",
-			"web_fetch", "web_search", "tool_search",
+			"read_file", "glob_search", "grep_search", "rg",
+			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"skill", "todo_write", "structured_output",
 			"send_user_message",
 		}
 	case "Verification":
 		return []string{
-			"bash", "read_file", "glob_search", "grep_search",
-			"web_fetch", "web_search", "tool_search",
+			"bash", "read_file", "glob_search", "grep_search", "rg",
+			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"todo_write", "structured_output",
-			"send_user_message", "powershell",
+			"send_user_message", "powershell", "cmd", "windows_status",
 		}
 	case "claw-guide":
 		return []string{
-			"read_file", "glob_search", "grep_search",
-			"web_fetch", "web_search", "tool_search",
+			"read_file", "glob_search", "grep_search", "rg",
+			"web_fetch", "web_search", "tool_search", "codebase_explore",
 			"skill", "structured_output", "send_user_message",
 		}
 	case "statusline-setup":
 		return []string{
 			"bash", "read_file", "write_file", "edit_file",
-			"glob_search", "grep_search", "tool_search",
+			"glob_search", "grep_search", "rg", "tool_search",
 		}
 	default: // general-purpose
 		return []string{
 			"bash", "read_file", "write_file", "edit_file",
-			"glob_search", "grep_search",
+			"glob_search", "grep_search", "rg",
 			"web_fetch", "web_search",
-			"todo_write", "skill", "tool_search",
+			"todo_write", "skill", "tool_search", "codebase_explore",
 			"notebook_edit", "sleep", "send_user_message",
-			"config", "structured_output", "repl", "powershell",
+			"config", "structured_output", "repl", "powershell", "cmd", "windows_status",
 		}
 	}
 }
@@ -315,8 +316,14 @@ type branchFreshness interface {
 	branchFreshness()
 }
 
-func (branchFresh) branchFreshness()    {}
-func (branchStale) branchFreshness()    {}
+// branchFresh.branchFreshness implements the branch freshness operation for the branchFresh receiver.
+func (branchFresh) branchFreshness() {}
+
+// branchStale.branchFreshness implements the branch freshness operation for the branchStale receiver.
+func (branchStale) branchFreshness() {}
+
+// branchDiverged.branchFreshness implements the branch freshness operation for the
+// branchDiverged receiver.
 func (branchDiverged) branchFreshness() {}
 
 // checkFreshness checks if a branch is fresh, stale, or diverged relative to main.
@@ -352,6 +359,7 @@ func checkFreshness(branch, mainRef string) branchFreshness {
 	return branchFresh{}
 }
 
+// parseCount implements the parse count operation.
 func parseCount(s string) int {
 	n := 0
 	for _, c := range s {
@@ -364,4 +372,5 @@ func parseCount(s string) int {
 	return n
 }
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string { return &s }

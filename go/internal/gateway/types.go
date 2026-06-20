@@ -7,6 +7,22 @@ type DeviceID string
 type ProjectID string
 type WorkerID string
 type SessionID string
+type RuntimeUserID string
+type RuntimeIdentityID string
+type RuntimeAuthSessionID string
+
+type AuthProvider string
+
+const (
+	AuthProviderTailscale AuthProvider = "tailscale"
+	AuthProviderGoogle    AuthProvider = "google"
+	AuthProviderApple     AuthProvider = "apple"
+	AuthProviderMicrosoft AuthProvider = "microsoft"
+	AuthProviderGitHub    AuthProvider = "github"
+	AuthProviderClerk     AuthProvider = "clerk"
+	AuthProviderPairing   AuthProvider = "pairing"
+	AuthProviderDev       AuthProvider = "dev"
+)
 
 type SandboxProfile string
 
@@ -37,7 +53,7 @@ const (
 	AuditWorkerStopped       AuditEventType = "worker_stopped"
 	AuditFileOperation       AuditEventType = "file_operation"
 	AuditToolOperation       AuditEventType = "tool_operation"
-	AuditSuperpowerOperation AuditEventType = "superpower_operation"
+	AuditAutoByTasteOperation AuditEventType = "AutoByTaste_operation"
 )
 
 type LocalUser struct {
@@ -74,6 +90,48 @@ type GatewaySession struct {
 	LastUsedAt       time.Time `json:"last_used_at"`
 }
 
+type RuntimeUser struct {
+	ID           RuntimeUserID `json:"id"`
+	PrimaryEmail string        `json:"primary_email"`
+	DisplayName  string        `json:"display_name"`
+	AvatarURL    string        `json:"avatar_url,omitempty"`
+	CreatedAt    time.Time     `json:"created_at"`
+	LastSeenAt   time.Time     `json:"last_seen_at"`
+	DisabledAt   *time.Time    `json:"disabled_at,omitempty"`
+}
+
+type RuntimeIdentity struct {
+	ID              RuntimeIdentityID `json:"id"`
+	UserID          RuntimeUserID     `json:"user_id"`
+	Provider        AuthProvider      `json:"provider"`
+	ProviderSubject string            `json:"provider_subject"`
+	Email           string            `json:"email"`
+	EmailVerified   bool              `json:"email_verified"`
+	DisplayName     string            `json:"display_name"`
+	AvatarURL       string            `json:"avatar_url,omitempty"`
+	TailnetUser     string            `json:"tailnet_user,omitempty"`
+	TailnetDevice   string            `json:"tailnet_device,omitempty"`
+	TailnetNodeID   string            `json:"tailnet_node_id,omitempty"`
+	Groups          []string          `json:"groups,omitempty"`
+	CreatedAt       time.Time         `json:"created_at"`
+	LastSeenAt      time.Time         `json:"last_seen_at"`
+	DisabledAt      *time.Time        `json:"disabled_at,omitempty"`
+}
+
+type RuntimeAuthSession struct {
+	ID         RuntimeAuthSessionID `json:"id"`
+	UserID     RuntimeUserID        `json:"user_id"`
+	IdentityID RuntimeIdentityID    `json:"identity_id"`
+	TokenHash  string               `json:"-"`
+	Provider   AuthProvider         `json:"provider"`
+	UserAgent  string               `json:"user_agent,omitempty"`
+	RemoteAddr string               `json:"remote_addr,omitempty"`
+	CreatedAt  time.Time            `json:"created_at"`
+	LastSeenAt time.Time            `json:"last_seen_at"`
+	ExpiresAt  time.Time            `json:"expires_at"`
+	RevokedAt  *time.Time           `json:"revoked_at,omitempty"`
+}
+
 type WorkerRecord struct {
 	ID           WorkerID    `json:"id"`
 	ProjectID    ProjectID   `json:"project_id"`
@@ -105,50 +163,55 @@ type GatewayError struct {
 	Details   map[string]any `json:"details,omitempty"`
 }
 
-type SuperpowerStatus string
+type AutoByTastetatus string
 
 const (
-	SuperpowerStatusInactive SuperpowerStatus = "inactive"
-	SuperpowerStatusActive   SuperpowerStatus = "active"
-	SuperpowerStatusBlocked  SuperpowerStatus = "blocked"
-	SuperpowerStatusCleared  SuperpowerStatus = "cleared"
+	AutoByTastetatusInactive AutoByTastetatus = "inactive"
+	AutoByTastetatusActive   AutoByTastetatus = "active"
+	AutoByTastetatusBlocked  AutoByTastetatus = "blocked"
+	AutoByTastetatusCleared  AutoByTastetatus = "cleared"
 )
 
-type SuperpowerSourceType string
+type AutoByTasteourceType string
 
-type SuperpowerGate string
+type AutoByTasteGate string
 
 const (
-	SuperpowerSourceBundled SuperpowerSourceType = "bundled"
+	AutoByTasteourceBundled AutoByTasteourceType = "bundled"
 
-	SuperpowerGateBrainstorming SuperpowerGate = "brainstorming_hard_gate"
+	AutoByTasteGateBrainstorming AutoByTasteGate = "brainstorming_hard_gate"
 )
 
-type SuperpowerAction struct {
+type AutoByTasteAction struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Skill       string `json:"skill"`
 	Description string `json:"description,omitempty"`
 }
 
-type SuperpowerValidationError struct {
+type AutoByTasteValidationError struct {
 	Code                 string   `json:"code"`
 	Message              string   `json:"message"`
 	Milestone            string   `json:"milestone,omitempty"`
 	MissingPrerequisites []string `json:"missing_prerequisites,omitempty"`
 }
 
-type SuperpowerProjectState struct {
-	ProjectID        ProjectID                  `json:"project_id"`
-	Active           bool                       `json:"active"`
-	Skill            string                     `json:"skill"`
-	Status           SuperpowerStatus           `json:"status"`
-	Blocked          bool                       `json:"blocked"`
-	NextRequired     string                     `json:"next_required,omitempty"`
-	Milestones       map[string]bool            `json:"milestones"`
-	AvailableActions []SuperpowerAction         `json:"available_actions,omitempty"`
-	SpecPath         string                     `json:"spec_path,omitempty"`
-	SpecCommit       string                     `json:"spec_commit,omitempty"`
-	LastError        *SuperpowerValidationError `json:"last_error,omitempty"`
-	UpdatedAt        time.Time                  `json:"updated_at"`
+type AutoByTasteProjectState struct {
+	ProjectID         ProjectID                  `json:"project_id"`
+	Active            bool                       `json:"active"`
+	Skill             string                     `json:"skill"`
+	Mode              string                     `json:"mode,omitempty"`
+	Requirement       string                     `json:"requirement,omitempty"`
+	AutoClearSpecGate bool                       `json:"auto_clear_spec_gate,omitempty"`
+	WorkflowStage     string                     `json:"workflow_stage,omitempty"`
+	SelectedSkills    []string                   `json:"selected_skills,omitempty"`
+	Status            AutoByTastetatus           `json:"status"`
+	Blocked           bool                       `json:"blocked"`
+	NextRequired      string                     `json:"next_required,omitempty"`
+	Milestones        map[string]bool            `json:"milestones"`
+	AvailableActions  []AutoByTasteAction         `json:"available_actions,omitempty"`
+	SpecPath          string                     `json:"spec_path,omitempty"`
+	SpecCommit        string                     `json:"spec_commit,omitempty"`
+	LastError         *AutoByTasteValidationError `json:"last_error,omitempty"`
+	UpdatedAt         time.Time                  `json:"updated_at"`
 }

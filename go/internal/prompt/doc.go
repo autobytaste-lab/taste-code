@@ -4,6 +4,6 @@
 //
 // # File layout
 //
-//   builder.go     — PromptBuilder, ContextProvider: assembles system prompts from context and configurable templates
-//   tool_def.go    — ToolDefinition: represents a callable tool in the prompt sent to the LLM
+//	builder.go     — PromptBuilder, ContextProvider: assembles system prompts from context and configurable templates
+//	tool_def.go    — ToolDefinition: represents a callable tool in the prompt sent to the LLM
 package prompt

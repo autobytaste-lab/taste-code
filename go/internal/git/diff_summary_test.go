@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestTurnDiffSummaryIncludesCommittedChanges verifies the behavior covered by turn diff
+// summary includes committed changes.
 func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
@@ -37,6 +39,8 @@ func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 	assertChangedPaths(t, summary.Files, []string{"README.md", "docs/spec.md"})
 }
 
+// TestTurnDiffSummaryIncludesWorkingTreeChangesAfterEndRef verifies the behavior covered by
+// turn diff summary includes working tree changes after end ref.
 func TestTurnDiffSummaryIncludesWorkingTreeChangesAfterEndRef(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
@@ -60,6 +64,35 @@ func TestTurnDiffSummaryIncludesWorkingTreeChangesAfterEndRef(t *testing.T) {
 	assertChangedPaths(t, summary.Files, []string{"README.md", "notes.txt"})
 }
 
+// TestTurnDiffSummarySinceFiltersUnchangedPreTurnWorkingTree verifies the behavior covered by
+// turn diff summary since filters unchanged pre turn working tree.
+func TestTurnDiffSummarySinceFiltersUnchangedPreTurnWorkingTree(t *testing.T) {
+	ctx := context.Background()
+	repo := initTempGitRepo(t)
+	writeRepoFile(t, repo, "README.md", "base\n")
+	writeRepoFile(t, repo, "old.txt", "old\n")
+	gitCmd(t, repo, "add", "README.md", "old.txt")
+	gitCmd(t, repo, "commit", "-m", "base")
+
+	writeRepoFile(t, repo, "old.txt", "old\ndirty before turn\n")
+	preTurn, err := WorkingTreeSummary(ctx, repo)
+	if err != nil {
+		t.Fatalf("WorkingTreeSummary: %v", err)
+	}
+	start, _ := HeadRef(ctx, repo)
+
+	writeRepoFile(t, repo, "latest.txt", "new this turn\n")
+	end, _ := HeadRef(ctx, repo)
+
+	summary, err := TurnDiffSummarySince(ctx, repo, start, end, preTurn)
+	if err != nil {
+		t.Fatalf("TurnDiffSummarySince: %v", err)
+	}
+	assertChangedPaths(t, summary.Files, []string{"latest.txt"})
+}
+
+// TestReviewDiffSummaryUsesDefaultBranchMergeBase verifies the behavior covered by review diff
+// summary uses default branch merge base.
 func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
@@ -74,7 +107,7 @@ func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	gitCmd(t, repo, "commit", "-m", "feature one")
 	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
 	gitCmd(t, repo, "add", "docs/spec.md")
-	gitCmd(t, repo, "commit", "-m", "superpower spec")
+	gitCmd(t, repo, "commit", "-m", "AutoByTaste spec")
 
 	summary, err := ReviewDiffSummary(ctx, repo)
 	if err != nil {
@@ -86,6 +119,7 @@ func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	assertChangedPaths(t, summary.Files, []string{"README.md", "docs/spec.md"})
 }
 
+// initTempGitRepo implements the init temp git repo operation.
 func initTempGitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -95,6 +129,7 @@ func initTempGitRepo(t *testing.T) string {
 	return dir
 }
 
+// writeRepoFile implements the write repo file operation.
 func writeRepoFile(t *testing.T, repo, rel, content string) {
 	t.Helper()
 	path := filepath.Join(repo, filepath.FromSlash(rel))
@@ -106,6 +141,7 @@ func writeRepoFile(t *testing.T, repo, rel, content string) {
 	}
 }
 
+// gitCmd implements the git cmd operation.
 func gitCmd(t *testing.T, repo string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -117,6 +153,7 @@ func gitCmd(t *testing.T, repo string, args ...string) string {
 	return string(out)
 }
 
+// assertChangedPaths implements the assert changed paths operation.
 func assertChangedPaths(t *testing.T, files []ChangedFile, want []string) {
 	t.Helper()
 	got := map[string]bool{}

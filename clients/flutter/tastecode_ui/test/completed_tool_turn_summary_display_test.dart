@@ -1,0 +1,498 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+RuntimeTool _tool({
+  String id = 'tool-1',
+  String name = 'bash',
+  bool running = false,
+  bool isError = false,
+  String output = 'RAW_TOOL_RESULT should stay hidden',
+}) {
+  return RuntimeTool(
+    id: id,
+    name: name,
+    input: '{"command":"echo visible"}',
+    output: output,
+    isError: isError,
+    running: running,
+  );
+}
+
+ChatMessage _completedToolMessage({
+  String finalText = 'FINAL ASSISTANT OUTPUT should be clear',
+}) {
+  final message = ChatMessage.assistant('', turnDone: false);
+  message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
+  message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
+  message.appendText(finalText);
+  message.markTurnDone();
+  return message;
+}
+
+ChatMessage _completedFileSummaryMessage() {
+  return ChatMessage.assistant('', turnDone: true)
+    ..turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+      ],
+    );
+}
+
+ChatMessage _completedExpandableToolMessage() {
+  final message = ChatMessage.assistant('', turnDone: false);
+  message.upsertTool(_tool(
+    id: 'tool-expandable',
+    running: false,
+    output: 'RAW_TOOL_RESULT can be viewed after expanding details',
+  ));
+  message.markTurnDone();
+  return message;
+}
+
+ChatMessage _completedExpandableEditToolMessage() {
+  final message = ChatMessage.assistant('', turnDone: false);
+  message.upsertTool(RuntimeTool(
+    id: 'tool-edit-file',
+    name: 'edit_file',
+    input:
+        '{"path":"lib/edited_file.dart","old_string":"old","new_string":"new"}',
+    output: '{"status":"success"}',
+    isError: false,
+    running: false,
+  ));
+  message.markTurnDone();
+  return message;
+}
+
+void main() {
+  testWidgets(
+      'completed assistant tool turn clears old activity when final output is visible',
+      (tester) async {
+    final message = _completedToolMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('turn-activity-assistant-summary')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets('completed assistant tool turn keeps long final answer visible', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const tail = 'LAST SENTENCE MUST REMAIN VISIBLE AFTER TURN COMPLETE.';
+    final longFinalText =
+        '${List.filled(80, 'Detailed final answer').join(' ')} $tail';
+    final message = _completedToolMessage(finalText: longFinalText);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Detailed final answer'), findsOneWidget);
+    expect(find.textContaining(tail), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+  });
+
+  testWidgets('running assistant tool turn keeps live mixed rendering',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('Live assistant preface remains visible while running.');
+    message.upsertTool(_tool(running: true, output: ''));
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(
+      find.textContaining('Live assistant preface remains visible'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'running assistant tool turn does not use completed summary reveal',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool(running: true, output: ''));
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.byType(CompactSummaryBlurryReveal), findsNothing);
+  });
+
+  testWidgets('assistant turn without tools keeps normal assistant text',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      'Plain assistant response remains visible.',
+      turnDone: true,
+    );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(
+      find.textContaining('Plain assistant response remains visible'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'light mode keeps status words hidden but allows tool details expansion',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool(
+      isError: true,
+      output: 'RAW_TOOL_RESULT can be viewed after expanding details',
+    ));
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('success', findRichText: true), findsNothing);
+    expect(find.textContaining('failed', findRichText: true), findsNothing);
+    expect(find.textContaining('fail', findRichText: true), findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('tool-row')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('expanding completed summary does not restart compact reveal',
+      (tester) async {
+    final message = _completedExpandableToolMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+    await tester.pump(compactSummaryRevealSettleDuration);
+
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+  });
+
+  testWidgets('expanded empty bash tool hides implementation JSON arguments',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(RuntimeTool(
+      id: 'tool-empty-bash',
+      name: 'bash',
+      input: jsonEncode({
+        'allowedMounts': [],
+        'autoInstallMissingTools': true,
+        'command': 'python3 tools/smoke_test.py',
+        'dangerouslyDisableSandbox': false,
+        'filesystemMode': 'workspace-only',
+      }),
+      output: '',
+      isError: false,
+      running: false,
+    ));
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tool-row')));
+    await tester.pumpAndSettle();
+
+    expect(
+        find.textContaining(r'$ python3 tools/smoke_test.py'), findsOneWidget);
+    expect(
+        find.textContaining('allowedMounts', findRichText: true), findsNothing);
+    expect(
+      find.textContaining('autoInstallMissingTools', findRichText: true),
+      findsNothing,
+    );
+    expect(find.textContaining('dangerouslyDisableSandbox'), findsNothing);
+    expect(find.textContaining('{"allowedMounts"'), findsNothing);
+  });
+
+  testWidgets('expanded edit tool row colors the edited file name',
+      (tester) async {
+    final message = _completedExpandableEditToolMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('edited '), findsOneWidget);
+    final fileTexts =
+        tester.widgetList<Text>(find.text('lib/edited_file.dart'));
+    expect(
+      fileTexts.any((text) => text.style?.color == tcChatAccentBlue),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+      'completed file-only turn summary starts blurred and settles sharp',
+      (tester) async {
+    final message = _completedFileSummaryMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(find.byType(ImageFiltered), findsOneWidget);
+    expect(
+      tester.widget<ImageFiltered>(find.byType(ImageFiltered)).imageFilter,
+      isA<ui.ImageFilter>(),
+    );
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity,
+        lessThan(1));
+
+    await tester.pump(compactSummaryRevealSettleDuration);
+
+    expect(find.byType(CompactSummaryBlurryReveal), findsOneWidget);
+    expect(find.textContaining('1 file changed'), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity).first).opacity, 1);
+  });
+
+  testWidgets('completed file-only turn summary renders final change controls',
+      (tester) async {
+    var pressed = 0;
+    final message = _completedFileSummaryMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      turnChangeControls: TurnChangeSummaryControls(
+        reverted: false,
+        busy: false,
+        error: '',
+        onPressed: () => pressed++,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('1 file changed'), findsOneWidget);
+    expect(find.textContaining('+12 -0'), findsOneWidget);
+    expect(find.byIcon(Icons.undo), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.undo));
+    expect(pressed, 1);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      turnChangeControls: TurnChangeSummaryControls(
+        reverted: true,
+        busy: false,
+        error: '',
+        onPressed: () => pressed++,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.redo), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.redo));
+    expect(pressed, 2);
+  });
+
+  testWidgets('completed file-only turn summary renders total line counts',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: true)
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/one.dart', added: 3, removed: 2),
+          DiffFileSummary(path: 'lib/two.dart', added: 7, removed: 5),
+        ],
+      );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('2 files changed'), findsOneWidget);
+    expect(find.textContaining('+10 -7'), findsOneWidget);
+  });
+
+  test('unknown tool summary displays the actual tool name', () {
+    final summary = buildToolLineSummary(RuntimeTool(
+      id: 'custom-tool-1',
+      name: 'plugin.weather_lookup',
+      input: '{}',
+      output: '',
+      isError: false,
+      running: false,
+    ));
+
+    expect(summary.title, 'used plugin.weather_lookup');
+  });
+
+  test('running unknown tool summary displays the actual tool name', () {
+    final summary = buildToolLineSummary(RuntimeTool(
+      id: 'custom-tool-2',
+      name: 'plugin.weather_lookup',
+      input: '{}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    expect(summary.title, 'using plugin.weather_lookup');
+  });
+
+  testWidgets('completed assistant tool turn without final text keeps summary',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool());
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
+  });
+
+  test('completed tool turn copy text keeps assistant conversation text', () {
+    final message = _completedToolMessage();
+    final copyText = formatChatMessageCopyText(message);
+
+    expect(copyText, contains('OLD ASSISTANT ACTIVITY CONTEXT'));
+    expect(copyText, contains('FINAL ASSISTANT OUTPUT should be clear'));
+    expect(copyText, isNot(contains('RAW_TOOL_RESULT')));
+  });
+
+  test('streaming assistant continuation after tool starts new text element',
+      () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('I will inspect the files and ');
+    message.upsertTool(_tool(running: true, output: ''));
+    message.appendText('summarize the issue.');
+
+    final textElements = message.displayElements
+        .where((element) => element.kind == ConversationElementKind.text)
+        .toList();
+
+    expect(textElements, hasLength(2));
+    expect(textElements.first.text, 'I will inspect the files and ');
+    expect(textElements.last.text, 'summarize the issue.');
+    expect(formatChatMessageCopyText(message),
+        'I will inspect the files and \n\nsummarize the issue.');
+  });
+
+  test('new assistant sentence after tool remains a separate text element', () {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('I inspected the files.');
+    message.upsertTool(_tool(running: true, output: ''));
+    message.appendText('Next I will summarize the issue.');
+
+    final textElements = message.displayElements
+        .where((element) => element.kind == ConversationElementKind.text)
+        .toList();
+
+    expect(textElements, hasLength(2));
+    expect(textElements.first.text, 'I inspected the files.');
+    expect(textElements.last.text, 'Next I will summarize the issue.');
+  });
+
+  testWidgets('streaming assistant after tool renders in display order',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('I will inspect the files and ');
+    message.upsertTool(_tool(running: true, output: ''));
+    message.appendText('summarize the issue.');
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(
+      find.textContaining('I will inspect the files and '),
+      findsOneWidget,
+    );
+    expect(find.textContaining('summarize the issue.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+  });
+
+  testWidgets('running scoped tool turn finalizes to completed summary safely',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('Inspecting before tool.');
+    message.upsertTool(_tool(
+      id: 'tool-finalize',
+      running: true,
+      output: '',
+    ));
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.textContaining('Inspecting before tool.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+
+    message.upsertTool(_tool(
+      id: 'tool-finalize',
+      running: false,
+      output: 'RAW_TOOL_RESULT should stay hidden after finalize',
+    ));
+    message.appendText('Final answer after tool.');
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Final answer after tool.'), findsOneWidget);
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
+  });
+}

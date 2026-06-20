@@ -9,6 +9,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// Resolve resolves resolve.
 func Resolve(cfg *config.RuntimeConfig, req RouteRequest) (RouteDecision, error) {
 	reg, diagnostics := LoadRegistry(cfg)
 	decision, err := ResolveWithRegistry(reg, reg.Policy, req)
@@ -26,6 +27,7 @@ func Resolve(cfg *config.RuntimeConfig, req RouteRequest) (RouteDecision, error)
 	return decision, nil
 }
 
+// ResolveWithRegistry resolves with registry.
 func ResolveWithRegistry(reg Registry, policy RoutingPolicy, req RouteRequest) (RouteDecision, error) {
 	responsibility := req.Responsibility
 	if responsibility == "" {
@@ -76,6 +78,7 @@ func ResolveWithRegistry(reg Registry, policy RoutingPolicy, req RouteRequest) (
 	return decision, nil
 }
 
+// explicitDecision implements the explicit decision operation.
 func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (RouteDecision, error) {
 	providerValue := strings.TrimSpace(req.Explicit.Provider)
 	model := strings.TrimSpace(req.Explicit.Model)
@@ -91,21 +94,26 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 	if providerValue != "" {
 		if provider, ok := reg.Providers[providerValue]; ok {
 			providerID = provider.ID
-			providerDisplay = provider.Provider.String()
+			providerDisplay = ProviderConfigName(provider)
 			providerAuth = provider
 			if baseURL == "" {
 				baseURL = provider.BaseURL
 			}
 		}
 	}
-	if providerDisplay == "" && reg.DefaultID != "" {
+	if reg.DefaultID != "" {
 		if def, ok := reg.Models[reg.DefaultID]; ok {
-			if provider, ok := reg.Providers[def.ProviderID]; ok {
-				providerID = provider.ID
-				providerDisplay = provider.Provider.String()
-				providerAuth = provider
-				if baseURL == "" {
-					baseURL = provider.BaseURL
+			if model == "" {
+				model = strings.TrimSpace(def.Model)
+			}
+			if providerDisplay == "" {
+				if provider, ok := reg.Providers[def.ProviderID]; ok {
+					providerID = provider.ID
+					providerDisplay = ProviderConfigName(provider)
+					providerAuth = provider
+					if baseURL == "" {
+						baseURL = provider.BaseURL
+					}
 				}
 			}
 		}
@@ -118,7 +126,6 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 		Model:                 model,
 		BaseURL:               baseURL,
 		OpenAIAPI:             providerAuth.OpenAIAPI,
-		APIKeyEnv:             providerAuth.APIKeyEnv,
 		Auth:                  providerAuth.Auth,
 		OAuthProvider:         providerAuth.OAuthProvider,
 		OAuthTokenEnv:         providerAuth.OAuthTokenEnv,
@@ -134,6 +141,8 @@ func explicitDecision(reg Registry, req RouteRequest, plan CapabilityPlan) (Rout
 	return decision, nil
 }
 
+// defaultDecisionForConflictingExplicitModel implements the default decision for conflicting
+// explicit model operation.
 func defaultDecisionForConflictingExplicitModel(reg Registry, req RouteRequest, plan CapabilityPlan, model string) (RouteDecision, bool) {
 	model = strings.TrimSpace(model)
 	if model == "" || reg.DefaultID == "" {
@@ -159,6 +168,7 @@ func defaultDecisionForConflictingExplicitModel(reg Registry, req RouteRequest, 
 	return decision, true
 }
 
+// providerKindMatchesConfig implements the provider kind matches config operation.
 func providerKindMatchesConfig(kind api.ProviderKind, provider config.Provider) bool {
 	switch kind {
 	case api.ProviderAnthropic:
@@ -172,6 +182,7 @@ func providerKindMatchesConfig(kind api.ProviderKind, provider config.Provider) 
 	}
 }
 
+// providerKindLabel implements the provider kind label operation.
 func providerKindLabel(kind api.ProviderKind) string {
 	switch kind {
 	case api.ProviderAnthropic:
@@ -185,6 +196,7 @@ func providerKindLabel(kind api.ProviderKind) string {
 	}
 }
 
+// defaultDecision implements the default decision operation.
 func defaultDecision(reg Registry, responsibility AgentResponsibility, plan CapabilityPlan, privacy PrivacyHint, reason string) (RouteDecision, error) {
 	if reg.DefaultID == "" {
 		reg.DefaultID = "default"
@@ -213,29 +225,32 @@ func defaultDecision(reg Registry, responsibility AgentResponsibility, plan Capa
 	return decision, nil
 }
 
+// decisionForEntry implements the decision for entry operation.
 func decisionForEntry(reg Registry, entry ModelEntry, responsibility AgentResponsibility, plan CapabilityPlan) RouteDecision {
 	provider := reg.Providers[entry.ProviderID]
 	return RouteDecision{
-		ModelEntryID:          entry.ID,
-		ProviderID:            provider.ID,
-		Provider:              provider.Provider.String(),
-		Model:                 entry.Model,
-		BaseURL:               provider.BaseURL,
-		OpenAIAPI:             provider.OpenAIAPI,
-		APIKeyEnv:             provider.APIKeyEnv,
-		Auth:                  provider.Auth,
-		OAuthProvider:         provider.OAuthProvider,
-		OAuthTokenEnv:         provider.OAuthTokenEnv,
-		OAuthTokenPath:        provider.OAuthTokenPath,
-		Responsibility:        responsibility,
-		RequiredCapabilities:  plan.Required,
-		PreferredCapabilities: plan.Preferred,
-		Capabilities:          entry.Capabilities,
-		ContextWindow:         entry.ContextWindow,
-		MaxOutputTokens:       entry.MaxOutputTokens,
+		ModelEntryID:           entry.ID,
+		ProviderID:             provider.ID,
+		Provider:               ProviderConfigName(provider),
+		Model:                  entry.Model,
+		BaseURL:                provider.BaseURL,
+		OpenAIAPI:              provider.OpenAIAPI,
+		Auth:                   provider.Auth,
+		OAuthProvider:          provider.OAuthProvider,
+		OAuthTokenEnv:          provider.OAuthTokenEnv,
+		OAuthTokenPath:         provider.OAuthTokenPath,
+		Responsibility:         responsibility,
+		RequiredCapabilities:   plan.Required,
+		PreferredCapabilities:  plan.Preferred,
+		Capabilities:           entry.Capabilities,
+		ContextWindow:          entry.ContextWindow,
+		CompactContextWindow:   entry.CompactContextWindow,
+		EffectiveContextWindow: entry.EffectiveContextWindow,
+		MaxOutputTokens:        entry.MaxOutputTokens,
 	}
 }
 
+// candidateModels implements the candidate models operation.
 func candidateModels(reg Registry, responsibility AgentResponsibility, plan CapabilityPlan, privacy PrivacyHint) []ModelEntry {
 	ids := sortedModelIDs(reg.Models)
 	candidates := make([]ModelEntry, 0, len(ids))
@@ -259,6 +274,7 @@ func candidateModels(reg Registry, responsibility AgentResponsibility, plan Capa
 	return candidates
 }
 
+// missingCapabilities implements the missing capabilities operation.
 func missingCapabilities(have []api.ModelCapability, required []api.ModelCapability) []api.ModelCapability {
 	missing := []api.ModelCapability{}
 	for _, cap := range required {
@@ -269,6 +285,7 @@ func missingCapabilities(have []api.ModelCapability, required []api.ModelCapabil
 	return sortedModelCapabilities(missing)
 }
 
+// generationOnlyForToolLane implements the generation only for tool lane operation.
 func generationOnlyForToolLane(caps []api.ModelCapability, responsibility AgentResponsibility) bool {
 	if !responsibilityUsesToolsByDefault(responsibility) {
 		return false
@@ -284,6 +301,7 @@ type scoredCandidate struct {
 	score int
 }
 
+// scoreCandidates implements the score candidates operation.
 func scoreCandidates(reg Registry, policy RoutingPolicy, responsibility AgentResponsibility, plan CapabilityPlan, req RouteRequest, entries []ModelEntry) []scoredCandidate {
 	weights := scoreWeightsForResponsibility(responsibility, req.Complexity)
 	routingOrder := routingPreferenceOrder(policy, responsibility)
@@ -339,6 +357,7 @@ type scoreWeights struct {
 	context int
 }
 
+// scoreWeightsForResponsibility implements the score weights for responsibility operation.
 func scoreWeightsForResponsibility(responsibility AgentResponsibility, complexity string) scoreWeights {
 	weights := map[AgentResponsibility]scoreWeights{
 		ResponsibilityResearch:         {4, 1, 1, 3},
@@ -374,6 +393,7 @@ func scoreWeightsForResponsibility(responsibility AgentResponsibility, complexit
 	return weight
 }
 
+// contextScore implements the context score operation.
 func contextScore(window uint32) int {
 	switch {
 	case window >= 250000:
@@ -391,6 +411,7 @@ func contextScore(window uint32) int {
 	}
 }
 
+// routingPreferenceOrder implements the routing preference order operation.
 func routingPreferenceOrder(policy RoutingPolicy, responsibility AgentResponsibility) map[string]int {
 	order := map[string]int{}
 	for idx, id := range policy.Responsibilities[responsibility] {
@@ -401,6 +422,7 @@ func routingPreferenceOrder(policy RoutingPolicy, responsibility AgentResponsibi
 	return order
 }
 
+// modelSupportsResponsibility implements the model supports responsibility operation.
 func modelSupportsResponsibility(entry ModelEntry, responsibility AgentResponsibility) bool {
 	for _, item := range entry.Responsibilities {
 		if item == responsibility {
@@ -410,6 +432,7 @@ func modelSupportsResponsibility(entry ModelEntry, responsibility AgentResponsib
 	return false
 }
 
+// fallbackChain implements the fallback chain operation.
 func fallbackChain(reg Registry, scored []scoredCandidate, selected string, policy RoutingPolicy, responsibility AgentResponsibility, plan CapabilityPlan, privacy PrivacyHint) []string {
 	policyName := strings.ToLower(strings.TrimSpace(policy.FallbackPolicy))
 	if policyName == "none" {
@@ -454,6 +477,7 @@ func fallbackChain(reg Registry, scored []scoredCandidate, selected string, poli
 	return fallbacks
 }
 
+// containsModelID implements the contains model id operation.
 func containsModelID(values []string, id string) bool {
 	for _, value := range values {
 		if value == id {
@@ -463,6 +487,7 @@ func containsModelID(values []string, id string) bool {
 	return false
 }
 
+// tieBreak implements the tie break operation.
 func tieBreak(reg Registry, policy RoutingPolicy, responsibility AgentResponsibility, left, right ModelEntry) bool {
 	order := routingPreferenceOrder(policy, responsibility)
 	leftOrder, leftOK := order[left.ID]
@@ -484,6 +509,7 @@ func tieBreak(reg Registry, policy RoutingPolicy, responsibility AgentResponsibi
 	return left.ID < right.ID
 }
 
+// sortedModelIDs implements the sorted model i ds operation.
 func sortedModelIDs(models map[string]ModelEntry) []string {
 	ids := make([]string, 0, len(models))
 	for id := range models {

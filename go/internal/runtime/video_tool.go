@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+// videoToolInputSchema implements the video tool input schema operation.
 func videoToolInputSchema() map[string]interface{} {
 	return map[string]interface{}{
 		"type":                 "object",
@@ -82,15 +83,18 @@ func videoToolInputSchema() map[string]interface{} {
 	}
 }
 
+// toolExecutor.handleVideo implements the handle video operation for the toolExecutor receiver.
 func (t *toolExecutor) handleVideo(ctx context.Context, input string) (string, error) {
 	return handleVideoBuiltinWithWorkspace(ctx, input, t.baseDir)
 }
 
+// handleVideoBuiltin implements the handle video builtin operation.
 func handleVideoBuiltin(input string) (string, error) {
 	cwd, _ := os.Getwd()
 	return handleVideoBuiltinWithWorkspace(context.Background(), input, cwd)
 }
 
+// handleVideoBuiltinWithWorkspace implements the handle video builtin with workspace operation.
 func handleVideoBuiltinWithWorkspace(ctx context.Context, input string, workspace string) (string, error) {
 	payload, err := videoPayload(input)
 	if err != nil {
@@ -162,6 +166,7 @@ func handleVideoBuiltinWithWorkspace(ctx context.Context, input string, workspac
 	return out, nil
 }
 
+// videoPayload implements the video payload operation.
 func videoPayload(input string) (map[string]interface{}, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -180,6 +185,7 @@ func videoPayload(input string) (map[string]interface{}, error) {
 	return payload, nil
 }
 
+// findPythonForVideoTool implements the find python for video tool operation.
 func findPythonForVideoTool() (string, error) {
 	if value := strings.TrimSpace(os.Getenv("TASTECODE_PYTHON")); value != "" {
 		return value, nil
@@ -192,6 +198,7 @@ func findPythonForVideoTool() (string, error) {
 	return "", fmt.Errorf("video tool requires python3 or python on PATH")
 }
 
+// findVideoToolScript implements the find video tool script operation.
 func findVideoToolScript(workspace string) (string, string, error) {
 	var candidates []string
 	if value := strings.TrimSpace(os.Getenv("TASTECODE_VIDEO_TOOL_PATH")); value != "" {
@@ -250,6 +257,7 @@ func findVideoToolScript(workspace string) (string, string, error) {
 	return "", "", fmt.Errorf("bundled video tool not found; expected go/plugins/video/tools/video.py or installed bundled video plugin")
 }
 
+// pathAncestors implements the path ancestors operation.
 func pathAncestors(path string) []string {
 	path = filepath.Clean(path)
 	var out []string
@@ -264,6 +272,7 @@ func pathAncestors(path string) []string {
 	return out
 }
 
+// truncateForError implements the truncate for error operation.
 func truncateForError(value string, max int) string {
 	value = strings.TrimSpace(value)
 	if max <= 0 || len(value) <= max {

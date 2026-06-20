@@ -1,8 +1,10 @@
 # TasteCode Go Codebase Architecture
 
-TasteCode is an AI-powered coding assistant implemented in Go. It supports an interactive TUI REPL, a browser UI, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
+TasteCode is an AI-powered coding assistant implemented in Go. It supports an interactive TUI REPL, a runtime API for Flutter clients, one-shot prompts, session persistence, built-in tools, permission enforcement, MCP integration, plugin/skill loading, telemetry, and terminal UI rendering.
 
 This document describes the Go codebase architecture, package responsibilities, component connectivity, and the main runtime flows.
+
+For a focused Mermaid diagram of the runtime process boundaries and turn flow, see [docs/runtime-architecture-diagram.md](docs/runtime-architecture-diagram.md).
 
 ## Quick Start
 
@@ -10,8 +12,8 @@ This document describes the Go codebase architecture, package responsibilities, 
 # Interactive REPL
 go run ./cmd/tastecode
 
-# Browser UI backed by the same interactive runtime
-go run ./cmd/tastecode web --open
+# Runtime API backed by the same interactive runtime
+go run ./cmd/tastecode web
 
 # Flutter desktop/web/mobile client
 cd ../clients/flutter/tastecode_ui
@@ -23,8 +25,36 @@ go run ./cmd/tastecode -- "summarize this repo"
 # Use a specific model
 go run ./cmd/tastecode --model claude-sonnet-4-20250514 -- "explain go/internal/runtime/conversation.go"
 
+# Use DeepSeek (OpenAI-compatible API)
+# Save providers.deepseek.apiKey in ~/.tastecode/settings.json first.
+go run ./cmd/tastecode --provider deepseek --model deepseek-chat -- "summarize this repo"
+
 # Run tests
 go test ./...
+```
+
+## LLM Provider Configuration
+
+TasteCode supports Anthropic, OpenAI, xAI, Alibaba DashScope, DeepSeek, and custom OpenAI-compatible endpoints.
+
+DeepSeek uses the documented OpenAI-compatible API at `https://api.deepseek.com` with bearer-token authentication, API URL, and model configuration saved under `providers`, `models`, and `agentModelRouting` in `~/.tastecode/settings.json`. Supported documented model names include `deepseek-chat` and `deepseek-reasoner`.
+
+```sh
+# Save this first in ~/.tastecode/settings.json:
+# {"providers":{"deepseek":{"baseURL":"https://api.deepseek.com/v1","apiKey":"sk-..."}}}
+
+go run ./cmd/tastecode --provider deepseek --model deepseek-chat -- "hello"
+# `deepseek` is also a model alias for `deepseek-chat`.
+go run ./cmd/tastecode --model deepseek -- "hello"
+```
+
+Equivalent settings JSON:
+
+```json
+{
+  "defaultProvider": "deepseek",
+  "model": "deepseek-chat"
+}
 ```
 
 ## Repository Layout
@@ -43,8 +73,7 @@ go/
 ├── internal/lsp/           Language Server Protocol client helpers
 ├── internal/mcp/           MCP clients, transports, lifecycle manager
 ├── internal/oauth/         OAuth state and token helpers
-├── internal/plugin/        Plugin manager and plugin descriptors
-├── internal/plugins/       Plugin-facing data model
+├── internal/plugin/        Plugin manager, plugin descriptors, and plugin-facing models
 ├── internal/policy/        Policy engine and recovery recipes
 ├── internal/prompt/        Prompt and tool definition helpers
 ├── internal/recovery/      Recovery recipe catalog
@@ -56,7 +85,7 @@ go/
 ├── internal/tools/         Concrete local tool implementations
 ├── internal/tracing/       Trace helpers
 ├── internal/tui/           Terminal UI components and renderers
-├── internal/webui/         Browser UI HTTP handler and streaming runtime bridge
+├── internal/webui/         Runtime API HTTP handler and streaming runtime bridge
 └── internal/types/         Shared conversation, event, usage, and hash types
 ```
 
@@ -65,7 +94,7 @@ go/
 TasteCode is organized around a small set of core layers:
 
 - `cmd/tastecode` owns process startup, CLI mode selection, REPL loop setup, and user-facing command flow.
-- `internal/tui` and `internal/webui` present the same interactive runtime through terminal and browser frontends.
+- `internal/tui` presents the terminal frontend, while `internal/webui` exposes the HTTP/SSE/WebSocket runtime API used by Flutter clients.
 - `internal/runtime` owns conversation turns, tool advertisement, tool execution, permission decisions, hooks, compaction, and usage accounting.
 - `internal/acpx` owns the `tastecode acpx` bridge to the openclaw/acpx headless ACP client.
 - `internal/api` owns provider-specific HTTP request construction and streaming event parsing.
@@ -79,7 +108,7 @@ flowchart TD
     CLI --> CLIArgs["internal/cli"]
     CLI --> Commands["internal/commands"]
     CLI --> TUI["internal/tui"]
-    CLI --> WebUI["internal/webui"]
+    CLI --> RuntimeAPI["internal/webui"]
     CLI --> Config["internal/config"]
     CLI --> Runtime["internal/runtime"]
     CLI --> ACPX["internal/acpx"]
@@ -199,6 +228,17 @@ graph LR
 - `tastecode acpx install-skill` forwards `--skill install acpx`.
 - Other arguments pass through to `acpx`, for example `tastecode acpx codex sessions new` and `tastecode acpx codex "fix the tests"`.
 - Command resolution prefers `TASTECODE_ACPX_BIN` or `ACPX_BIN`, then `acpx` on `PATH`, then `npx -y acpx@latest`.
+
+### OpenClaw Runtime Control
+
+The Web runtime also exposes a small OpenClaw-facing control contract:
+
+- `GET /api/openclaw/manifest` advertises the control version, pairing flow, supported actions, and event stream shape.
+- `POST /api/openclaw/control` accepts `{"action":"status"}` for runtime status.
+- `POST /api/openclaw/control` accepts `{"action":"prompt","input":"...","chatId":"...","workspaceRoot":"..."}` and streams the same NDJSON events as `/api/turn`.
+- `POST /api/openclaw/control` accepts `{"action":"stop","chatId":"..."}` and forwards to the existing turn stop path.
+
+When the runtime is public or pairing auth is forced, OpenClaw must use the same bearer token issued by `/api/pairing` and `/api/pairing/verify`.
 
 ### Session Resume
 
@@ -442,10 +482,11 @@ Important files:
 
 Common config locations:
 
+- Runtime-behavior environment variables `go/.env` and `go/.env.example`
+- Non-LLM runtime defaults `go/config.json`
 - Workspace `.tastecode/settings.json`
 - Workspace `.tastecode.json`
-- User `~/.tastecode/settings.json`
-- Environment variables used by provider/API setup.
+- User UI customizations, LLM provider API keys, provider API URLs, model registry, and agent brain routing `/Users/dev/.tastecode/settings.json`
 
 ### `internal/tools`
 
@@ -565,13 +606,24 @@ Runtime MCP tools:
 
 Default MCP integrations:
 
-- `github`: stdio preset for GitHub. It runs `ghcr.io/github/github-mcp-server`
-  through Docker in `stdio` mode. Set `GITHUB_PERSONAL_ACCESS_TOKEN` before
-  starting TasteCode. Optional tool filtering can be supplied with
-  `GITHUB_TOOLSETS`, which is passed through to the container.
+- `github`: remote HTTP preset for GitHub's hosted MCP server at
+  `https://api.githubcopilot.com/mcp/`. Set `GITHUB_PERSONAL_ACCESS_TOKEN` or
+  `GITHUB_PAT_TOKEN` before starting TasteCode; the default `headers_helper`
+  sends it as a bearer token. Optional tool filtering can be supplied with
+  `GITHUB_TOOLSETS`, which is sent as the `X-MCP-Toolsets` header.
 - `railway-mcp-server`: stdio preset for Railway deployment automation. It runs
   `npx -y @railway/mcp-server`. Install/authenticate the Railway CLI with
   `railway login` before using the external MCP server.
+- `higgsfield`: remote HTTP preset for Higgsfield's hosted MCP server at
+  `https://mcp.higgsfield.ai/mcp`. It uses OAuth through the MCP client, so run
+  `mcp_auth` for `server=higgsfield` before media generation. Higgsfield's
+  public connector page also shows the base connector URL
+  `https://mcp.higgsfield.ai` for clients that ask for a connector URL.
+- `firecrawl-mcp`: remote HTTP preset for Firecrawl's hosted MCP server at
+  `https://mcp.firecrawl.dev/v2/mcp`. Set `FIRECRAWL_API_KEY` before starting
+  TasteCode; the default `headers_helper` sends it as a bearer token. The
+  Firecrawl plugin still exposes a local `npx -y firecrawl-mcp` fallback for
+  explicit local/self-hosted setups.
 - `cloudflare-docs`: remote HTTP preset for Cloudflare documentation at
   `https://docs.mcp.cloudflare.com/mcp`. This endpoint does not require a token.
 - `cloudflare-bindings`: remote HTTP preset for Cloudflare Workers bindings at
@@ -598,7 +650,9 @@ Example:
 
 ```sh
 export GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
+# or: export GITHUB_PAT_TOKEN=ghp_...
 export GITHUB_TOOLSETS=repos,issues,pull_requests
+export FIRECRAWL_API_KEY=fc-...
 export CLOUDFLARE_API_TOKEN=...
 railway login
 go run ./cmd/tastecode
@@ -670,22 +724,38 @@ Important files:
 - `session_picker.go`
 - `pager.go`
 
-### `internal/plugin` and `internal/plugins`
+### Plugin system packages
 
-Plugin system packages.
+The plugin code is split by boundary, not by feature name:
 
-Responsibilities:
+- `internal/plugin` owns plugin manifests and lifecycle: it discovers `plugin.json`, validates descriptors, tracks enabled plugins, exposes manifest-declared direct tools, and fires lifecycle hooks.
+- `plugins/mcpservers` contains plugin-owned MCP server implementations such as Office Skills, AutoByTaste, and Espressif docs.
+- `internal/webui` owns plugin MCP guide generation, secret storage, and status DTO helpers used by the web UI.
+- `internal/plugintool` owns the helper framework for direct plugin tool binaries: JSON stdin/stdout, action dispatch, plugin-root resolution, and error redaction.
 
-- Load plugin descriptors.
-- Manage plugin lifecycle.
-- Track enabled plugins.
-- Expose plugin metadata to runtime integration.
+This split keeps core plugin manifests/lifecycle in `internal/plugin`, while plugin-owned MCP server implementations live under `plugins/`; web UI-specific MCP helpers remain in `internal/webui`, and direct plugin tool runtime helpers remain in `internal/plugintool`.
+
+## Independent Plugin Bundles
+
+TasteCode plugins are local directory bundles consumed through `plugin.json` plus executable artifacts. Plugin implementation code is not imported into the TasteCode Go runtime. A plugin team can build a bundle in a separate repository and use TasteCode to validate and install it:
+
+```sh
+tastecode plugin validate ./dist/my-plugin
+tastecode plugin install ./dist/my-plugin
+tastecode plugin list
+tastecode plugin enable my-plugin@external
+tastecode plugin disable my-plugin@external
+tastecode plugin uninstall my-plugin@external
+```
+
+A v2 manifest declares `manifestVersion: 2`, package identity, compatibility metadata, direct tools, MCP servers, and host-rendered UI metadata. Manifests without `manifestVersion` are treated as v1 for compatibility. Basic validation and install are static and do not execute plugin code; plugin direct tools and stdio MCP servers run later as child processes when enabled and invoked.
 
 Important files:
 
 - `internal/plugin/manager.go`
 - `internal/plugin/plugin.go`
-- `internal/plugins/plugin.go`
+- `internal/webui/plugin_mcp_util.go`
+- `internal/plugintool/runner.go`
 
 Bundled project plugins live under `plugins/`. TasteCode discovers the nearest
 ancestor `plugins/` directory from the current working directory, so running from
@@ -700,27 +770,27 @@ automation run metadata under `.tastecode/gsd/automation`. For fresh projects,
 phase. Runtime plugin execution passes the active workspace through
 `TASTECODE_WORKSPACE` and `TASTECODE_CWD` while keeping the tool process rooted
 at the plugin directory so bundled assets remain stable. The bundled
-`plugins/superpower` plugin vendors the Superpowers skill library from
-`obra/superpowers` and exposes `/superpower` (`/superpowers`) for full
+`plugins/AutoByTaste` plugin vendors the AutoByTaste skill library from
+`obra/AutoByTaste` and exposes `/AutoByTaste` (`/AutoByTaste`) for full
 software-development workflows such as brainstorming, writing plans, TDD,
 systematic debugging, subagent-driven development, code review, verification,
-and finishing a branch. `/superpower run ...` and direct skill-name shortcuts
+and finishing a branch. `/AutoByTaste run ...` and direct skill-name shortcuts
 load the selected skill and hand the resulting workflow prompt back into the
 assistant turn so the skill is applied live instead of shown as raw JSON.
 
-### Superpower workflow gates
+### AutoByTaste workflow gates
 
-Bundled Superpowers can be loaded with `/superpower`. The first runtime-gated
+Bundled AutoByTaste can be loaded with `/AutoByTaste`. The first runtime-gated
 workflow is brainstorming:
 
 ```sh
-/superpower run brainstorming
-/superpower status
+/AutoByTaste run brainstorming
+/AutoByTaste status
 ```
 
 While the brainstorming gate is active, implementation actions are blocked until
 the design spec is written, committed, self-reviewed, and approved for the
-`writing-plans` handoff. `/status`, `/superpower status`, the browser session API,
+`writing-plans` handoff. `/status`, `/AutoByTaste status`, the browser session API,
 and the Flutter client expose the active gate, blocked state, and next required
 milestone.
 
@@ -738,8 +808,8 @@ GSD shortcut:
 ```text
 /plugin run gsd autonomous_start
 /gsd new_project
-/superpower guide
-/superpower run systematic-debugging "login fails after release"
+/AutoByTaste guide
+/AutoByTaste run systematic-debugging "login fails after release"
 /video new "Launch short for our product"
 /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4
 /gsd run autonomous
@@ -918,7 +988,8 @@ Major tool groups:
 
 | Tool group | Runtime entry | Implementation |
 | --- | --- | --- |
-| Shell | `bash`, `powershell` | `internal/tools/bash.go`, `internal/runtime/handler_builtins.go` |
+| Shell | `bash`, `powershell`, `cmd`, `windows_status` | `internal/tools/bash.go`, `internal/runtime/tool_executor.go`, `internal/runtime/windows_status_tool.go` |
+| Windows desktop/terminal | `windows_terminal.*`, `windows_computer.*` | `internal/runtime/windows_terminal_tools.go`, `internal/runtime/windows_computer_tools.go`, bundled `plugins/windows-mcp` |
 | File/search | `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search` | `internal/tools/file_ops.go` |
 | Web | `web_fetch`, `web_search` | `internal/tools/web_fetch.go` |
 | Runtime state | `config`, `todo_write`, `sleep`, `structured_output`, `repl` | `internal/runtime/handler_builtins.go`, `internal/runtime/repl.go` |
@@ -1100,28 +1171,28 @@ curl -sS -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
 Project file paths are resolved relative to the registered workspace and path escapes are rejected. Tool calls are audited and remain subject to the runtime tool executor and permission policy used by the configured gateway runtime bridge.
 
 
-### Project Superpower workflow APIs
+### Project AutoByTaste workflow APIs
 
-The local gateway exposes project-scoped Superpower workflow state for paired devices. V1 uses bundled Superpower workflows and validates milestone order before recording progress.
+The local gateway exposes project-scoped AutoByTaste workflow state for paired devices. V1 uses bundled AutoByTaste workflows and validates milestone order before recording progress.
 
 ```sh
 # Fetch state
 curl -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste
 
 # Start bundled brainstorming workflow
 curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"skill":"brainstorming"}' \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/start
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste/start
 
 # Complete the next required milestone
 curl -X POST -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"milestone":"context_explored","note":"Reviewed repository context"}' \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/milestones
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste/milestones
 
 # Stream state changes
 curl -N -H "Authorization: Bearer $TASTECODE_GATEWAY_TOKEN" \
-  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/superpower/events
+  http://127.0.0.1:8766/api/gateway/projects/$PROJECT_ID/AutoByTaste/events
 ```

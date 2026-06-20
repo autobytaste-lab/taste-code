@@ -20,6 +20,7 @@ const (
 	McpError                                   // Error state
 )
 
+// McpConnectionStatus.String returns the string representation used for display and logging.
 func (s McpConnectionStatus) String() string {
 	switch s {
 	case McpDisconnected:
@@ -66,6 +67,7 @@ type McpServerState struct {
 // Default stale MCP server TTL: 30 minutes.
 const DefaultMcpStaleTtlSecs = 1800
 
+// mcpNowSecs implements the mcp now secs operation.
 func mcpNowSecs() uint64 {
 	return uint64(time.Now().Unix())
 }
@@ -154,6 +156,8 @@ func (r *McpToolRegistry) ResolveServerName(serverName string) (string, bool) {
 	return r.resolveServerNameLocked(serverName)
 }
 
+// McpToolRegistry.resolveServerNameLocked implements the resolve server name locked operation
+// for the McpToolRegistry receiver.
 func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bool) {
 	requested := strings.TrimSpace(serverName)
 	if requested == "" {
@@ -167,6 +171,14 @@ func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bo
 	for name := range r.servers {
 		if normalizeMcpRegistryServerKey(name) == normalized {
 			return name, true
+		}
+	}
+
+	for name := range r.servers {
+		for _, aliasKey := range pluginRuntimeMcpRegistryServerAliasKeys(name) {
+			if aliasKey == normalized {
+				return name, true
+			}
 		}
 	}
 
@@ -184,6 +196,7 @@ func (r *McpToolRegistry) resolveServerNameLocked(serverName string) (string, bo
 	return "", false
 }
 
+// normalizeMcpRegistryServerKey implements the normalize mcp registry server key operation.
 func normalizeMcpRegistryServerKey(name string) string {
 	key := strings.ToLower(strings.TrimSpace(name))
 	key = strings.ReplaceAll(key, "-", "_")
@@ -191,6 +204,36 @@ func normalizeMcpRegistryServerKey(name string) string {
 	return key
 }
 
+func pluginRuntimeMcpRegistryServerAliasKeys(name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	pluginID, declaredName, ok := strings.Cut(name, "__")
+	if !ok {
+		return nil
+	}
+	aliases := make([]string, 0, 6)
+	if key := normalizeMcpRegistryServerKey(declaredName); key != "" {
+		aliases = append(aliases, key)
+	}
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID != "" {
+		if key := normalizeMcpRegistryServerKey(pluginID); key != "" {
+			aliases = append(aliases, key)
+			aliases = append(aliases, normalizeMcpRegistryServerKey("tastecode-plugin-"+pluginID+"-"+declaredName))
+		}
+		if before, _, hasOriginSuffix := strings.Cut(pluginID, "_"); hasOriginSuffix {
+			if key := normalizeMcpRegistryServerKey(before); key != "" {
+				aliases = append(aliases, key)
+				aliases = append(aliases, normalizeMcpRegistryServerKey("tastecode-plugin-"+before+"-"+declaredName))
+			}
+		}
+	}
+	return aliases
+}
+
+// isGitHubMcpRegistryAlias implements the is git hub mcp registry alias operation.
 func isGitHubMcpRegistryAlias(normalized string) bool {
 	switch normalized {
 	case "git", "gh", "github", "github_mcp", "github_mcp_server":

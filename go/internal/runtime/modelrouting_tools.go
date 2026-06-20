@@ -11,6 +11,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 )
 
+// handleModelRegistryStatusBuiltin implements the handle model registry status builtin operation.
 func handleModelRegistryStatusBuiltin(input string) (string, error) {
 	var params struct {
 		Cwd             string `json:"cwd,omitempty"`
@@ -40,7 +41,6 @@ func handleModelRegistryStatusBuiltin(input string) (string, error) {
 			"provider":        provider.Provider.String(),
 			"base_url":        provider.BaseURL,
 			"api":             provider.OpenAIAPI,
-			"api_key_env":     provider.APIKeyEnv,
 			"auth":            provider.Auth,
 			"oauth_provider":  provider.OAuthProvider,
 			"oauth_token_env": provider.OAuthTokenEnv,
@@ -77,16 +77,18 @@ func handleModelRegistryStatusBuiltin(input string) (string, error) {
 		})
 	}
 	return toJSON(map[string]interface{}{
-		"cwd":         cwd,
-		"enabled":     reg.Policy.Enabled,
-		"default_id":  reg.DefaultID,
-		"policy":      routingPolicyOutput(reg.Policy),
-		"providers":   providers,
-		"models":      models,
-		"diagnostics": diagnosticsOutput(diagnostics),
+		"cwd":               cwd,
+		"enabled":           reg.Policy.Enabled,
+		"default_id":        reg.DefaultID,
+		"policy":            routingPolicyOutput(reg.Policy),
+		"provider_managers": providerManagersOutput(cfg, reg),
+		"providers":         providers,
+		"models":            models,
+		"diagnostics":       diagnosticsOutput(diagnostics),
 	})
 }
 
+// handleModelRoutePreviewBuiltin implements the handle model route preview builtin operation.
 func handleModelRoutePreviewBuiltin(input string) (string, error) {
 	var params struct {
 		Cwd                   string   `json:"cwd,omitempty"`
@@ -149,6 +151,7 @@ func handleModelRoutePreviewBuiltin(input string) (string, error) {
 	})
 }
 
+// loadRoutingConfig implements the load routing config operation.
 func loadRoutingConfig(cwd string) (*config.RuntimeConfig, string, error) {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
@@ -165,6 +168,7 @@ func loadRoutingConfig(cwd string) (*config.RuntimeConfig, string, error) {
 	return cfg, cwd, nil
 }
 
+// routeDecisionOutput implements the route decision output operation.
 func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interface{} {
 	return map[string]interface{}{
 		"model_entry_id":         decision.ModelEntryID,
@@ -173,7 +177,6 @@ func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interfa
 		"model":                  decision.Model,
 		"base_url":               decision.BaseURL,
 		"api":                    decision.OpenAIAPI,
-		"api_key_env":            decision.APIKeyEnv,
 		"auth":                   decision.Auth,
 		"oauth_provider":         decision.OAuthProvider,
 		"oauth_token_env":        decision.OAuthTokenEnv,
@@ -191,6 +194,7 @@ func routeDecisionOutput(decision modelrouting.RouteDecision) map[string]interfa
 	}
 }
 
+// routingPolicyOutput implements the routing policy output operation.
 func routingPolicyOutput(policy modelrouting.RoutingPolicy) map[string]interface{} {
 	responsibilities := map[string][]string{}
 	for responsibility, models := range policy.Responsibilities {
@@ -207,6 +211,138 @@ func routingPolicyOutput(policy modelrouting.RoutingPolicy) map[string]interface
 	}
 }
 
+// providerManagersOutput implements the provider managers output operation.
+func providerManagersOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
+	main := mainProviderManagerOutput(cfg, reg)
+	sub := subAgentProviderManagerOutput(cfg, reg)
+	return map[string]interface{}{
+		"main_agent": main,
+		"sub_agents": sub,
+	}
+}
+
+// mainProviderManagerOutput implements the main provider manager output operation.
+func mainProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
+	provider := ""
+	model := ""
+	baseURL := ""
+	if cfg != nil {
+		provider = stringPtrTrim(cfg.FeatureConfig.DefaultProvider)
+		model = stringPtrTrim(cfg.FeatureConfig.Model)
+		baseURL = stringPtrTrim(cfg.FeatureConfig.BaseURL)
+	}
+	defaultID := strings.TrimSpace(reg.DefaultID)
+	if defaultID == "" {
+		defaultID = "default"
+	}
+	modelEntryID := ""
+	selectedBy := "configured_default"
+	if entry, ok := reg.Models[defaultID]; ok {
+		modelEntryID = entry.ID
+		if model == "" {
+			model = entry.Model
+		}
+		if provider == "" {
+			if endpoint, ok := reg.Providers[entry.ProviderID]; ok {
+				provider = modelrouting.ProviderConfigName(endpoint)
+			}
+		}
+		if baseURL == "" {
+			if endpoint, ok := reg.Providers[entry.ProviderID]; ok {
+				baseURL = endpoint.BaseURL
+			}
+		}
+	} else if _, ok := reg.Providers["default"]; ok {
+		modelEntryID = defaultID
+	}
+	if provider == "" {
+		if endpoint, ok := reg.Providers["default"]; ok {
+			provider = modelrouting.ProviderConfigName(endpoint)
+			if baseURL == "" {
+				baseURL = endpoint.BaseURL
+			}
+		}
+	}
+	return map[string]interface{}{
+		"scope":           "main_agent",
+		"provider":        provider,
+		"model":           model,
+		"base_url":        baseURL,
+		"model_entry_id":  modelEntryID,
+		"selected_by":     selectedBy,
+		"routing_enabled": false,
+		"source":          "runtime_config",
+	}
+}
+
+// subAgentProviderManagerOutput implements the sub agent provider manager output operation.
+func subAgentProviderManagerOutput(cfg *config.RuntimeConfig, reg modelrouting.Registry) map[string]interface{} {
+	policy := reg.Policy
+	defaultsProvider := ""
+	defaultsModel := ""
+	defaultsBaseURL := ""
+	if cfg != nil {
+		defaultsProvider = stringPtrTrim(cfg.FeatureConfig.DefaultProvider)
+		defaultsModel = stringPtrTrim(cfg.FeatureConfig.Model)
+		defaultsBaseURL = stringPtrTrim(cfg.FeatureConfig.BaseURL)
+	}
+	return map[string]interface{}{
+		"scope":                 "sub_agents",
+		"routing_enabled":       policy.Enabled,
+		"selected_by":           subAgentProviderManagerSelectedBy(policy),
+		"default_provider":      defaultsProvider,
+		"default_model":         defaultsModel,
+		"default_base_url":      defaultsBaseURL,
+		"responsibility_routes": responsibilityRoutesOutput(policy, reg),
+		"fallback_policy":       policy.FallbackPolicy,
+		"max_fallbacks":         policy.MaxFallbacks,
+		"source":                "agentModelRouting",
+	}
+}
+
+// subAgentProviderManagerSelectedBy implements the sub agent provider manager selected by operation.
+func subAgentProviderManagerSelectedBy(policy modelrouting.RoutingPolicy) string {
+	if policy.Enabled {
+		return "model_router"
+	}
+	return "configured_default"
+}
+
+// responsibilityRoutesOutput implements the responsibility routes output operation.
+func responsibilityRoutesOutput(policy modelrouting.RoutingPolicy, reg modelrouting.Registry) map[string][]map[string]interface{} {
+	routes := map[string][]map[string]interface{}{}
+	responsibilities := make([]string, 0, len(policy.Responsibilities))
+	for responsibility := range policy.Responsibilities {
+		responsibilities = append(responsibilities, string(responsibility))
+	}
+	sort.Strings(responsibilities)
+	for _, responsibility := range responsibilities {
+		modelIDs := policy.Responsibilities[modelrouting.AgentResponsibility(responsibility)]
+		for _, modelID := range modelIDs {
+			modelID = strings.TrimSpace(modelID)
+			if modelID == "" {
+				continue
+			}
+			route := map[string]interface{}{
+				"model_entry_id": modelID,
+			}
+			if entry, ok := reg.Models[modelID]; ok {
+				route["model"] = entry.Model
+				route["provider_id"] = entry.ProviderID
+				if provider, ok := reg.Providers[entry.ProviderID]; ok {
+					route["provider"] = modelrouting.ProviderConfigName(provider)
+					route["base_url"] = provider.BaseURL
+					route["local"] = provider.Local
+					route["enabled"] = entry.Enabled && provider.Enabled
+				}
+			}
+			routes[responsibility] = append(routes[responsibility], route)
+		}
+	}
+	return routes
+}
+
+// diagnosticsOutput implements the diagnostics output operation.
 func diagnosticsOutput(diagnostics modelrouting.Diagnostics) []map[string]string {
 	if len(diagnostics) == 0 {
 		return nil
@@ -222,6 +358,7 @@ func diagnosticsOutput(diagnostics modelrouting.Diagnostics) []map[string]string
 	return out
 }
 
+// responsibilityStrings implements the responsibility strings operation.
 func responsibilityStrings(values []modelrouting.AgentResponsibility) []string {
 	if len(values) == 0 {
 		return nil
@@ -236,6 +373,7 @@ func responsibilityStrings(values []modelrouting.AgentResponsibility) []string {
 	return out
 }
 
+// decodeLooseJSON implements the decode loose json operation.
 func decodeLooseJSON(input string, target interface{}) error {
 	input = strings.TrimSpace(input)
 	if input == "" {

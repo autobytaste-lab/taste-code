@@ -169,6 +169,7 @@ func ParseModelCapability(value string) (ModelCapability, bool) {
 	}
 }
 
+// inferModelCapabilities implements the infer model capabilities operation.
 func inferModelCapabilities(model string) ModelCapabilities {
 	canonical := ResolveModelAlias(model)
 	stripped := StripRoutingPrefix(canonical)
@@ -208,6 +209,7 @@ func inferModelCapabilities(model string) ModelCapabilities {
 	return finalizeModelCapabilities(caps)
 }
 
+// inferChatCapabilities implements the infer chat capabilities operation.
 func inferChatCapabilities(caps *ModelCapabilities, lower string) {
 	switch {
 	case strings.HasPrefix(lower, "claude"):
@@ -222,11 +224,12 @@ func inferChatCapabilities(caps *ModelCapabilities, lower string) {
 		if strings.Contains(lower, "vision") {
 			addCapabilities(caps, CapabilityVision)
 		}
-	case strings.HasPrefix(lower, "qwen"), strings.HasPrefix(lower, "qwq"), strings.HasPrefix(lower, "kimi"), strings.HasPrefix(lower, "qwopus"):
+	case strings.HasPrefix(lower, "qwen"), strings.HasPrefix(lower, "qwq"), strings.HasPrefix(lower, "kimi"), strings.HasPrefix(lower, "qwopus"), strings.HasPrefix(lower, "deepseek"):
 		addCapabilities(caps, CapabilityToolCall)
 	}
 }
 
+// applyCapabilityRegistration implements the apply capability registration operation.
 func applyCapabilityRegistration(caps *ModelCapabilities, registration ModelCapabilityRegistration) {
 	if registration.Provider != ProviderUnknown {
 		caps.Provider = registration.Provider
@@ -234,6 +237,7 @@ func applyCapabilityRegistration(caps *ModelCapabilities, registration ModelCapa
 	addCapabilities(caps, registration.Capabilities...)
 }
 
+// addCapabilities implements the add capabilities operation.
 func addCapabilities(caps *ModelCapabilities, capabilities ...ModelCapability) {
 	for _, cap := range normalizeCapabilities(capabilities) {
 		caps.Capabilities = append(caps.Capabilities, cap)
@@ -254,6 +258,7 @@ func addCapabilities(caps *ModelCapabilities, capabilities ...ModelCapability) {
 	}
 }
 
+// normalizeCapabilities implements the normalize capabilities operation.
 func normalizeCapabilities(capabilities []ModelCapability) []ModelCapability {
 	var normalized []ModelCapability
 	for _, cap := range capabilities {
@@ -264,6 +269,7 @@ func normalizeCapabilities(capabilities []ModelCapability) []ModelCapability {
 	return normalized
 }
 
+// finalizeModelCapabilities implements the finalize model capabilities operation.
 func finalizeModelCapabilities(caps ModelCapabilities) ModelCapabilities {
 	seen := map[ModelCapability]bool{}
 	unique := make([]ModelCapability, 0, len(caps.Capabilities))
@@ -281,12 +287,14 @@ func finalizeModelCapabilities(caps ModelCapabilities) ModelCapabilities {
 	return caps
 }
 
+// lookupRegisteredModelCapabilities implements the lookup registered model capabilities operation.
 func lookupRegisteredModelCapabilities(model string) (ModelCapabilityRegistration, bool) {
 	registeredModelCapabilities.RLock()
 	defer registeredModelCapabilities.RUnlock()
 	return lookupModelCapabilityRegistration(registeredModelCapabilities.entries, model)
 }
 
+// lookupModelCapabilityRegistration implements the lookup model capability registration operation.
 func lookupModelCapabilityRegistration(registrations map[string]ModelCapabilityRegistration, model string) (ModelCapabilityRegistration, bool) {
 	if len(registrations) == 0 {
 		return ModelCapabilityRegistration{}, false
@@ -299,6 +307,7 @@ func lookupModelCapabilityRegistration(registrations map[string]ModelCapabilityR
 	return ModelCapabilityRegistration{}, false
 }
 
+// modelCapabilityKeys implements the model capability keys operation.
 func modelCapabilityKeys(model string) []string {
 	canonical := ResolveModelAlias(model)
 	stripped := StripRoutingPrefix(canonical)
@@ -319,10 +328,12 @@ func modelCapabilityKeys(model string) []string {
 	return result
 }
 
+// modelCapabilityKey implements the model capability key operation.
 func modelCapabilityKey(model string) string {
 	return strings.ToLower(strings.TrimSpace(model))
 }
 
+// modelNameHasReasoningCapability implements the model name has reasoning capability operation.
 func modelNameHasReasoningCapability(lower string) bool {
 	if strings.HasPrefix(lower, "o1") ||
 		strings.HasPrefix(lower, "o3") ||
@@ -330,7 +341,7 @@ func modelNameHasReasoningCapability(lower string) bool {
 		strings.HasPrefix(lower, "gpt-5") {
 		return true
 	}
-	if lower == "grok-3-mini" {
+	if lower == "grok-3-mini" || lower == "deepseek-reasoner" || lower == "deepseek-chat" {
 		return true
 	}
 	return strings.HasPrefix(lower, "qwen-qwq") ||
@@ -339,24 +350,28 @@ func modelNameHasReasoningCapability(lower string) bool {
 		strings.Contains(lower, "reasoning")
 }
 
+// isTextToImageModel implements the is text to image model operation.
 func isTextToImageModel(lower string) bool {
 	return strings.HasPrefix(lower, "gpt-image") ||
 		strings.HasPrefix(lower, "dall-e") ||
 		strings.Contains(lower, "imagen")
 }
 
+// isTextToVideoModel implements the is text to video model operation.
 func isTextToVideoModel(lower string) bool {
 	return strings.HasPrefix(lower, "sora") ||
 		strings.Contains(lower, "text-to-video") ||
 		strings.HasPrefix(lower, "veo")
 }
 
+// isTextToAudioModel implements the is text to audio model operation.
 func isTextToAudioModel(lower string) bool {
 	return strings.HasPrefix(lower, "tts") ||
 		strings.Contains(lower, "text-to-speech") ||
 		strings.Contains(lower, "audio")
 }
 
+// isAudioToTextModel implements the is audio to text model operation.
 func isAudioToTextModel(lower string) bool {
 	return strings.HasPrefix(lower, "whisper") ||
 		strings.Contains(lower, "transcribe") ||

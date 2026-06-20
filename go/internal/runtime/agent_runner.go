@@ -16,18 +16,30 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
+	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
+const (
+	agentLiveConversationPreviewMinInterval = 200 * time.Millisecond
+	agentDoctorDiagnosticsSource            = "runtime.sub_agent"
+	agentDoctorDiagnosticsToolName          = "agent"
+)
+
+// init performs package initialization before normal execution starts.
 func init() {
 	installRuntimeAgentRunner()
 }
 
+// installRuntimeAgentRunner implements the install runtime agent runner operation.
 func installRuntimeAgentRunner() func() {
 	return tools.InstallAgentJobRunner(runRuntimeBackedAgent)
 }
 
+// runRuntimeBackedAgent implements the run runtime backed agent operation.
 func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	if job == nil {
 		return fmt.Errorf("agent job is nil")
@@ -45,13 +57,15 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 	}
 	cfg, err := config.LoadFromDir(workspaceDir)
 	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+		return failRuntimeBackedAgent(workspaceDir, job, fmt.Errorf("load config: %w", err))
 	}
+	applyAgentBadgerPersistencePath(cfg, job.Manifest)
 	attempts := agentRunAttempts(cfg, job.Manifest)
 	logger.Default().Debug("runtime agent starting",
 		"agent_id", job.Manifest.AgentID,
 		"name", job.Manifest.Name,
 		"workspace_dir", workspaceDir,
+		"badger_path", job.Manifest.BadgerPath,
 		"attempt_count", len(attempts),
 		"responsibility", stringPtrTrim(job.Manifest.Responsibility),
 		"privacy", stringPtrTrim(job.Manifest.Privacy),
@@ -77,9 +91,7 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				continue
 			}
 			finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-			writeAgentFailureConversationPreview(job, finalErr)
-			markRuntimeAgentFailed(&job.Manifest, finalErr)
-			return finalErr
+			return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 		}
 		if missing := missingAgentRequiredCapabilities(client, attempt); len(missing) > 0 {
 			lastErr = fmt.Errorf("model %s is missing required capabilities: %s", client.Model(), strings.Join(missing, ", "))
@@ -88,12 +100,10 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 				continue
 			}
 			finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-			writeAgentFailureConversationPreview(job, finalErr)
-			markRuntimeAgentFailed(&job.Manifest, finalErr)
-			return finalErr
+			return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 		}
 		tracker := &agentRunTracker{}
-		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker)
+		err = runRuntimeBackedAgentWithClient(workspaceDir, client, job, tracker, cfg)
 		if err == nil {
 			logger.Default().Debug("runtime agent attempt completed", "agent_id", job.Manifest.AgentID, "attempt_index", idx, "model", attempt.Model, "provider", attempt.Provider)
 			return nil
@@ -105,23 +115,83 @@ func runRuntimeBackedAgent(_ *tools.AgentStore, job *tools.AgentJob) error {
 			continue
 		}
 		finalErr := fmt.Errorf("%w%s", err, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-		writeAgentFailureConversationPreview(job, finalErr)
-		markRuntimeAgentFailed(&job.Manifest, finalErr)
-		return finalErr
+		return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 	}
 	if lastErr != nil {
 		finalErr := fmt.Errorf("%w%s", lastErr, agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-		writeAgentFailureConversationPreview(job, finalErr)
-		markRuntimeAgentFailed(&job.Manifest, finalErr)
-		return finalErr
+		return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 	}
 	finalErr := fmt.Errorf("agent has no runnable model route%s", agentModelSwitchGuidance(cfg, job.Manifest, attempts))
-	writeAgentFailureConversationPreview(job, finalErr)
-	markRuntimeAgentFailed(&job.Manifest, finalErr)
-	return finalErr
+	return failRuntimeBackedAgent(workspaceDir, job, finalErr)
 }
 
-func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker) error {
+// applyAgentBadgerPersistencePath routes Badger-backed session persistence for a
+// team-agent lane to the per-agent directory recorded in its manifest. This
+// preserves the user's selected backend while ensuring parallel lanes do not
+// contend for the same Badger file lock.
+func applyAgentBadgerPersistencePath(cfg *config.RuntimeConfig, manifest tools.AgentOutput) {
+	if cfg == nil {
+		return
+	}
+	path := strings.TrimSpace(manifest.BadgerPath)
+	if path == "" {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(cfg.FeatureConfig.SessionPersistence.Backend), "badger") {
+		return
+	}
+	if !filepath.IsAbs(path) {
+		base := strings.TrimSpace(manifest.WorkspaceDir)
+		if base == "" {
+			base = strings.TrimSpace(manifest.TeamWorkspaceRoot)
+		}
+		if base == "" {
+			if cwd, err := os.Getwd(); err == nil {
+				base = cwd
+			}
+		}
+		path = filepath.Join(base, path)
+	}
+	cfg.FeatureConfig.SessionPersistence.BadgerPath = filepath.Clean(path)
+}
+
+// agentSessionRepositoryOption opens the configured session repository for a
+// runtime-backed agent when the user selected a backend-neutral persistence
+// backend. JSONL remains on the legacy per-agent session file path above.
+func agentSessionRepositoryOption(ctx context.Context, cfg *config.RuntimeConfig, workspaceDir string, sess *session.Session) (Option, func() error, error) {
+	if cfg == nil || sess == nil {
+		return nil, nil, nil
+	}
+	resolver := configured.NewResolver(cfg.FeatureConfig.SessionPersistence, workspaceDir)
+	backend := resolver.Backend()
+	if backend == persist.BackendJSONL {
+		return nil, resolver.Close, nil
+	}
+	repo, err := resolver.Repository(ctx, workspaceDir)
+	if err != nil {
+		_ = resolver.Close()
+		return nil, nil, err
+	}
+	handle := persist.SessionHandle{
+		ID:            sess.SessionID,
+		WorkspaceRoot: workspaceDir,
+		Backend:       backend,
+	}
+	return WithSessionRepository(repo, handle), resolver.Close, nil
+}
+
+// failRuntimeBackedAgent implements the fail runtime backed agent operation.
+func failRuntimeBackedAgent(workspaceDir string, job *tools.AgentJob, cause error) error {
+	writeAgentFailureConversationPreview(job, cause)
+	if job != nil {
+		markRuntimeAgentFailed(&job.Manifest, cause)
+	}
+	recordRuntimeAgentDoctorFailure(workspaceDir, job, cause)
+	return cause
+}
+
+// runRuntimeBackedAgentWithClient implements the run runtime backed agent with client operation.
+func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, job *tools.AgentJob, tracker *agentRunTracker, cfg *config.RuntimeConfig) error {
 	updateAgentCurrentActivity(&job.Manifest, "starting runtime")
 	logger.Default().Debug("runtime agent client ready",
 		"agent_id", job.Manifest.AgentID,
@@ -130,6 +200,9 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		"model", client.Model(),
 	)
 	agentSession := session.New()
+	if diagnosticsSessionID := agentDoctorDiagnosticsSessionID(job); diagnosticsSessionID != "" {
+		agentSession.SessionID = diagnosticsSessionID
+	}
 	agentSession.WithWorkspaceRoot(workspaceDir)
 	liveConversationPath := ""
 	if job.Manifest.ManifestFile != "" {
@@ -143,10 +216,10 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			"session_path", sessionPath,
 			"live_conversation_path", liveConversationPath,
 		)
-		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{{
-			Role: "user",
-			Text: compactAgentConversationText(job.Prompt),
-		}})
+		writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
+			{Role: "user", Text: compactAgentConversationText(job.Prompt)},
+			{Role: "assistant", Text: "Starting runtime agent…"},
+		})
 	} else {
 		logger.Default().Debug("runtime agent progress tracking limited",
 			"agent_id", job.Manifest.AgentID,
@@ -159,29 +232,96 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	trackingExecutor := &mutationTrackingToolExecutor{inner: subagentExecutor, tracker: tracker}
 	profile := BuildTaskContextProfile(job.Prompt, stringPtrTrim(job.Manifest.SubagentType), stringPtrTrim(job.Manifest.Responsibility))
 	filteredContext := filteredProjectContextForAgent(workspaceDir, profile)
-	rt := New(agentSession, client,
+	runtimeOptions := []Option{
 		WithAllowedTools(allowedTools),
 		WithToolExecutor(trackingExecutor),
 		WithPermissionPolicy(NewPermissionPolicy(PermissionDangerFull, nil, nil, nil)),
 		WithProjectContext(filteredContext.Context),
-		WithMaxIterations(8),
-	)
+	}
+	var sessionRepoCloser func() error
+	if repoOption, closer, err := agentSessionRepositoryOption(context.Background(), cfg, workspaceDir, agentSession); err != nil {
+		return fmt.Errorf("open agent session persistence: %w", err)
+	} else {
+		if repoOption != nil {
+			runtimeOptions = append(runtimeOptions, repoOption)
+		}
+		sessionRepoCloser = closer
+	}
+	if sessionRepoCloser != nil {
+		defer sessionRepoCloser()
+	}
+	if recorder := newAgentDoctorDiagnosticsRecorder(workspaceDir, job); recorder != nil {
+		runtimeOptions = append(runtimeOptions, WithToolErrorDiagnostics(recorder))
+	}
+	rt := New(agentSession, client, runtimeOptions...)
 
 	var streamed strings.Builder
-	summary, err := rt.RunTurn(context.Background(), job.Prompt,
+	var usage types.TokenUsage
+	var liveLines []teamAgentConversationLine
+	lastPreviewWrite := time.Time{}
+	appendLiveLine := func(role, text string) {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return
+		}
+		liveLines = append(liveLines, teamAgentConversationLine{Role: role, Text: text})
+		const maxLiveLines = 80
+		if len(liveLines) > maxLiveLines {
+			liveLines = liveLines[len(liveLines)-maxLiveLines:]
+		}
+	}
+	appendLiveLine("user", job.Prompt)
+	writeLivePreview := func(force bool) {
+		if liveConversationPath == "" {
+			return
+		}
+		now := time.Now()
+		if !force && !lastPreviewWrite.IsZero() && now.Sub(lastPreviewWrite) < agentLiveConversationPreviewMinInterval {
+			return
+		}
+		lastPreviewWrite = now
+		assistantText := streamed.String()
+		if strings.TrimSpace(assistantText) == "" {
+			assistantText = job.Result
+		}
+		if strings.TrimSpace(assistantText) == "" {
+			assistantText = agentActivityPreviewText(job.Manifest.CurrentActivity)
+		}
+		lines := append([]teamAgentConversationLine(nil), liveLines...)
+		if strings.TrimSpace(assistantText) != "" {
+			if len(lines) > 0 && lines[len(lines)-1].Role == "assistant" {
+				lines[len(lines)-1].Text = assistantText
+			} else {
+				lines = append(lines, teamAgentConversationLine{Role: "assistant", Text: assistantText})
+			}
+		}
+		writeAgentLiveConversationPreview(liveConversationPath, lines)
+	}
+	runCtx := job.Context
+	if runCtx == nil {
+		runCtx = context.Background()
+	}
+	summary, err := rt.RunTurn(runCtx, job.Prompt,
 		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
+			updateAgentUsageFromEvent(&job.Manifest, &usage, event)
 			updateAgentActivityFromEvent(&job.Manifest, event)
+			recordAgentLaneEventFromAssistantEvent(&job.Manifest, event)
 			if tracker != nil {
 				tracker.observeEvent(event)
 			}
 			logRuntimeAgentProgressEvent(job.Manifest.AgentID, event, streamed.Len())
+			switch event.Type {
+			case types.EventToolUse:
+				appendLiveLine("tool", agentToolUsePreviewText(event))
+				writeLivePreview(true)
+			case types.EventToolResult:
+				appendLiveLine("tool", agentToolResultPreviewText(event))
+				writeLivePreview(true)
+			}
 			if event.IsText() {
 				streamed.WriteString(event.TextDelta)
-				writeAgentLiveConversationPreview(liveConversationPath, []teamAgentConversationLine{
-					{Role: "user", Text: compactAgentConversationText(job.Prompt)},
-					{Role: "assistant", Text: compactAgentConversationText(streamed.String())},
-				})
+				writeLivePreview(false)
 			}
 		}),
 	)
@@ -201,12 +341,16 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 
 	result := strings.TrimSpace(streamed.String())
 	if result == "" {
+		result = strings.TrimSpace(agentTurnSummaryAssistantText(summary))
+	}
+	if result == "" {
 		result = strings.TrimSpace(turnSummaryText(summary))
 	}
 	if result == "" {
 		result = "Agent completed without text output."
 	}
 	job.Result = result
+	writeAgentFinalConversationPreview(liveConversationPath, job, agentSession, result)
 	updateAgentCurrentActivity(&job.Manifest, "writing result")
 	logger.Default().Debug("runtime agent turn completed",
 		"agent_id", job.Manifest.AgentID,
@@ -227,6 +371,66 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 	return nil
 }
 
+// agentActivityPreviewText turns runtime progress/activity into a visible
+// assistant placeholder so team-agent conversation panes do not look stuck on
+// only the delegated user prompt while the provider is still thinking or waiting.
+func agentActivityPreviewText(activity string) string {
+	activity = strings.TrimSpace(activity)
+	if activity == "" {
+		return "Starting runtime agent…"
+	}
+	return "Agent is " + activity + "…"
+}
+
+// writeAgentFinalConversationPreview persists the final subagent assistant response for
+// team status snapshots. Some providers can complete a turn with assistant text present
+// in the persisted session/turn summary while emitting no text deltas to the stream;
+// relying only on streamed text leaves team subagent details with no assistant message.
+func writeAgentFinalConversationPreview(path string, job *tools.AgentJob, agentSession *session.Session, result string) {
+	path = strings.TrimSpace(path)
+	if path == "" || job == nil {
+		return
+	}
+	lines := make([]teamAgentConversationLine, 0, 2)
+	if prompt := strings.TrimSpace(job.Prompt); prompt != "" {
+		lines = append(lines, teamAgentConversationLine{Role: "user", Text: compactAgentConversationText(prompt)})
+	}
+	assistantText := strings.TrimSpace(result)
+	if agentSession != nil {
+		for i := len(agentSession.Messages) - 1; i >= 0; i-- {
+			msg := agentSession.Messages[i]
+			if msg.Role != types.MessageRoleAssistant {
+				continue
+			}
+			if text := strings.TrimSpace(msg.TextContent()); text != "" {
+				assistantText = text
+				break
+			}
+		}
+	}
+	if assistantText != "" {
+		lines = append(lines, teamAgentConversationLine{Role: "assistant", Text: compactAgentConversationText(assistantText)})
+	}
+	writeAgentLiveConversationPreview(path, lines)
+}
+
+// agentTurnSummaryAssistantText returns the latest assistant text captured in a turn
+// summary. It is intentionally separate from turnSummaryText, which may render a
+// broader operational summary; subagent result/conversation should prefer the model's
+// actual assistant response when streaming deltas were unavailable.
+func agentTurnSummaryAssistantText(summary *types.TurnSummary) string {
+	if summary == nil {
+		return ""
+	}
+	for i := len(summary.AssistantMessages) - 1; i >= 0; i-- {
+		if text := strings.TrimSpace(summary.AssistantMessages[i].TextContent()); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// writeAgentLiveConversationPreview implements the write agent live conversation preview operation.
 func writeAgentLiveConversationPreview(path string, lines []teamAgentConversationLine) {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -283,6 +487,138 @@ func writeAgentLiveConversationPreview(path string, lines []teamAgentConversatio
 	)
 }
 
+// newAgentDoctorDiagnosticsRecorder implements the new agent doctor diagnostics recorder operation.
+func newAgentDoctorDiagnosticsRecorder(workspaceDir string, job *tools.AgentJob) *ToolErrorDiagnosticsRecorder {
+	sessionID := agentDoctorDiagnosticsSessionID(job)
+	if sessionID == "" {
+		return nil
+	}
+	return NewToolErrorDiagnosticsRecorder(ToolErrorDiagnosticsOptions{
+		WorkspaceRoot: agentDoctorDiagnosticsWorkspaceRoot(workspaceDir, job),
+		SessionID:     sessionID,
+		Logger:        logger.Default(),
+	})
+}
+
+// recordRuntimeAgentDoctorFailure implements the record runtime agent doctor failure operation.
+func recordRuntimeAgentDoctorFailure(workspaceDir string, job *tools.AgentJob, cause error) {
+	if job == nil || cause == nil || strings.TrimSpace(cause.Error()) == "" {
+		return
+	}
+	recorder := newAgentDoctorDiagnosticsRecorder(workspaceDir, job)
+	if recorder == nil {
+		return
+	}
+	err := recorder.RecordToolFailure(ToolErrorDiagnosticEvent{
+		SessionID:         agentDoctorDiagnosticsSessionID(job),
+		ToolUseID:         agentDoctorDiagnosticsToolUseID(job),
+		Source:            agentDoctorDiagnosticsSource,
+		WorkspaceRoot:     agentDoctorDiagnosticsWorkspaceRoot(workspaceDir, job),
+		ToolName:          agentDoctorDiagnosticsToolName,
+		CanonicalToolName: agentDoctorDiagnosticsToolName,
+		Input:             agentDoctorDiagnosticsInput(workspaceDir, job),
+		FailureOutput:     agentDoctorDiagnosticsOutput(job),
+		Error:             cause.Error(),
+	})
+	if err != nil {
+		logger.Default().Debug("runtime agent doctor diagnostics record failed",
+			"agent_id", job.Manifest.AgentID,
+			"workspace_dir", workspaceDir,
+			"error", err.Error(),
+			"cause", cause.Error(),
+		)
+	}
+}
+
+// agentDoctorDiagnosticsSessionID implements the agent doctor diagnostics session id operation.
+func agentDoctorDiagnosticsSessionID(job *tools.AgentJob) string {
+	if job == nil {
+		return ""
+	}
+	return strings.TrimSpace(job.Manifest.AgentID)
+}
+
+// agentDoctorDiagnosticsToolUseID implements the agent doctor diagnostics tool use id operation.
+func agentDoctorDiagnosticsToolUseID(job *tools.AgentJob) string {
+	sessionID := agentDoctorDiagnosticsSessionID(job)
+	if sessionID == "" {
+		return agentDoctorDiagnosticsToolName
+	}
+	return sessionID
+}
+
+// agentDoctorDiagnosticsWorkspaceRoot implements the agent doctor diagnostics workspace root
+// operation.
+func agentDoctorDiagnosticsWorkspaceRoot(workspaceDir string, job *tools.AgentJob) string {
+	if root := strings.TrimSpace(workspaceDir); root != "" {
+		return root
+	}
+	if job != nil {
+		if root := strings.TrimSpace(job.WorkspaceDir); root != "" {
+			return root
+		}
+		if root := strings.TrimSpace(job.Manifest.WorkspaceDir); root != "" {
+			return root
+		}
+	}
+	return ""
+}
+
+// agentDoctorDiagnosticsInput implements the agent doctor diagnostics input operation.
+func agentDoctorDiagnosticsInput(workspaceDir string, job *tools.AgentJob) string {
+	if job == nil {
+		return ""
+	}
+	payload := struct {
+		AgentID         string `json:"agent_id,omitempty"`
+		Name            string `json:"name,omitempty"`
+		Description     string `json:"description,omitempty"`
+		SubagentType    string `json:"subagent_type,omitempty"`
+		Responsibility  string `json:"responsibility,omitempty"`
+		Status          string `json:"status,omitempty"`
+		CurrentActivity string `json:"current_activity,omitempty"`
+		WorkspaceDir    string `json:"workspace_dir,omitempty"`
+		ManifestFile    string `json:"manifest_file,omitempty"`
+		OutputFile      string `json:"output_file,omitempty"`
+	}{
+		AgentID:         strings.TrimSpace(job.Manifest.AgentID),
+		Name:            strings.TrimSpace(job.Manifest.Name),
+		Description:     strings.TrimSpace(job.Manifest.Description),
+		SubagentType:    stringPtrTrim(job.Manifest.SubagentType),
+		Responsibility:  stringPtrTrim(job.Manifest.Responsibility),
+		Status:          strings.TrimSpace(job.Manifest.Status),
+		CurrentActivity: strings.TrimSpace(job.Manifest.CurrentActivity),
+		WorkspaceDir:    agentDoctorDiagnosticsWorkspaceRoot(workspaceDir, job),
+		ManifestFile:    strings.TrimSpace(job.Manifest.ManifestFile),
+		OutputFile:      strings.TrimSpace(job.Manifest.OutputFile),
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// agentDoctorDiagnosticsOutput implements the agent doctor diagnostics output operation.
+func agentDoctorDiagnosticsOutput(job *tools.AgentJob) string {
+	if job == nil {
+		return ""
+	}
+	var parts []string
+	if blocker := job.Manifest.CurrentBlocker; blocker != nil {
+		parts = append(parts, "blocker_class="+strings.TrimSpace(blocker.Class))
+		if message := compactAgentConversationText(blocker.Message); message != "" {
+			parts = append(parts, "blocker_message="+message)
+		}
+	}
+	if result := compactAgentConversationText(job.Result); result != "" {
+		parts = append(parts, "result="+result)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// writeAgentFailureConversationPreview implements the write agent failure conversation preview
+// operation.
 func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {
 	if job == nil || strings.TrimSpace(job.Manifest.ManifestFile) == "" || strings.TrimSpace(job.Manifest.AgentID) == "" {
 		return
@@ -304,9 +640,10 @@ func writeAgentFailureConversationPreview(job *tools.AgentJob, cause error) {
 	writeAgentLiveConversationPreview(path, lines)
 }
 
+// logRuntimeAgentProgressEvent implements the log runtime agent progress event operation.
 func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, streamedChars int) {
 	switch event.Type {
-	case types.EventMessageStart, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventToolUse, types.EventToolResult, types.EventMessageStop, "error":
+	case types.EventMessageStart, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventToolUse, types.EventToolResult, types.EventMessageStop, types.EventAutoCompaction, "error":
 	default:
 		if !event.IsText() {
 			return
@@ -329,6 +666,44 @@ func logRuntimeAgentProgressEvent(agentID string, event types.AssistantEvent, st
 	logger.Default().Debug("runtime agent progress event", args...)
 }
 
+// updateAgentUsageFromEvent accumulates provider token usage for this child-agent
+// run and persists the latest total into the manifest for live team status.
+func updateAgentUsageFromEvent(manifest *tools.AgentOutput, total *types.TokenUsage, event types.AssistantEvent) {
+	if manifest == nil || total == nil || event.Type != types.EventUsage || event.Usage == nil {
+		return
+	}
+	usage := *event.Usage
+	total.InputTokens += usage.InputTokens
+	total.OutputTokens += usage.OutputTokens
+	total.CacheReadInput += usage.CacheReadInput
+	total.CacheCreation += usage.CacheCreation
+	if usage.TotalTokens > 0 {
+		total.TotalTokens += usage.TotalTokens
+	} else {
+		total.TotalTokens += usage.InputTokens + usage.OutputTokens + usage.CacheReadInput + usage.CacheCreation
+	}
+	persistAgentUsage(manifest, *total)
+}
+
+func persistAgentUsage(manifest *tools.AgentOutput, usage types.TokenUsage) {
+	if manifest == nil {
+		return
+	}
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.Usage = &usage
+	manifest.Usage = &usage
+	manifest.HeartbeatAt = latest.HeartbeatAt
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
+	if err := tools.SaveAgentManifest(latest); err != nil {
+		logger.Default().Debug("runtime agent usage save failed",
+			"agent_id", latest.AgentID,
+			"manifest_file", latest.ManifestFile,
+			"error", err.Error(),
+		)
+	}
+}
+
+// updateAgentActivityFromEvent implements the update agent activity from event operation.
 func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
 	if manifest == nil {
 		return
@@ -340,6 +715,8 @@ func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.Assis
 		updateAgentCurrentActivity(manifest, "provider processing prompt")
 	case types.EventPromptProcessingDone:
 		updateAgentCurrentActivity(manifest, "reading provider response")
+	case types.EventReasoningDelta:
+		updateAgentCurrentActivity(manifest, "reasoning")
 	case types.EventTextDelta:
 		updateAgentCurrentActivity(manifest, "writing response")
 	case types.EventToolUse:
@@ -360,11 +737,133 @@ func updateAgentActivityFromEvent(manifest *tools.AgentOutput, event types.Assis
 		}
 	case types.EventMessageStop:
 		updateAgentCurrentActivity(manifest, "finishing")
+	case types.EventAutoCompaction:
+		updateAgentCurrentActivity(manifest, "compacting context")
 	case "error":
 		updateAgentCurrentActivity(manifest, "provider error")
 	}
 }
 
+// recordAgentLaneEventFromAssistantEvent persists high-signal child-agent runtime
+// activity into the agent manifest so live team_status polling can display tool calls
+// even when the session JSONL has not flushed a complete message yet.
+func recordAgentLaneEventFromAssistantEvent(manifest *tools.AgentOutput, event types.AssistantEvent) {
+	if manifest == nil {
+		return
+	}
+	var laneEvent tools.LaneEvent
+	switch event.Type {
+	case types.EventToolUse:
+		toolName := strings.TrimSpace(event.ToolName)
+		if toolName == "" {
+			toolName = "tool"
+		}
+		detail := strings.TrimSpace(event.ToolInput)
+		laneEvent = tools.LaneEvent{
+			Name:   "tool_use",
+			At:     time.Now().UTC().Format(time.RFC3339),
+			Detail: optionalStringPtr(truncateTeamStatusText(detail, defaultTeamStatusMaxEventTextChars)),
+			Data: map[string]interface{}{
+				"tool":          toolName,
+				"tool_name":     toolName,
+				"tool_use_id":   event.ToolUseID,
+				"input":         detail,
+				"input_summary": compactAgentConversationText(detail),
+			},
+		}
+	case types.EventToolResult:
+		toolName := strings.TrimSpace(event.ToolName)
+		if toolName == "" {
+			toolName = "tool"
+		}
+		detail := strings.TrimSpace(event.ToolOutput)
+		name := "tool_result"
+		if event.IsError {
+			name = "tool_error"
+		}
+		laneEvent = tools.LaneEvent{
+			Name:   name,
+			At:     time.Now().UTC().Format(time.RFC3339),
+			Detail: optionalStringPtr(truncateTeamStatusText(detail, defaultTeamStatusMaxEventTextChars)),
+			Data: map[string]interface{}{
+				"tool":           toolName,
+				"tool_name":      toolName,
+				"tool_use_id":    event.ToolUseID,
+				"output":         detail,
+				"output_summary": compactAgentConversationText(detail),
+				"is_error":       event.IsError,
+			},
+		}
+	default:
+		return
+	}
+	recordAgentLaneEvent(manifest, laneEvent)
+}
+
+func recordAgentLaneEvent(manifest *tools.AgentOutput, event tools.LaneEvent) {
+	if manifest == nil || strings.TrimSpace(event.Name) == "" {
+		return
+	}
+	if strings.TrimSpace(event.At) == "" {
+		event.At = time.Now().UTC().Format(time.RFC3339)
+	}
+	publisher := manifest.LaneEventPublisher
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.LaneEvents = append(latest.LaneEvents, event)
+	const maxPersistedLaneEvents = 200
+	if len(latest.LaneEvents) > maxPersistedLaneEvents {
+		latest.LaneEvents = latest.LaneEvents[len(latest.LaneEvents)-maxPersistedLaneEvents:]
+	}
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
+	if err := tools.SaveAgentManifest(latest); err != nil {
+		logger.Default().Debug("runtime agent lane event save failed",
+			"agent_id", latest.AgentID,
+			"event", event.Name,
+			"manifest_file", latest.ManifestFile,
+			"error", err.Error(),
+		)
+		return
+	}
+	publishRuntimeAgentLaneEvent(latest, publisher, event)
+}
+
+func optionalStringPtr(text string) *string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	return &text
+}
+
+func agentToolUsePreviewText(event types.AssistantEvent) string {
+	toolName := strings.TrimSpace(event.ToolName)
+	if toolName == "" {
+		toolName = "tool"
+	}
+	detail := compactAgentConversationText(event.ToolInput)
+	if detail == "" {
+		return "Using tool: " + toolName
+	}
+	return "Using tool: " + toolName + " — " + detail
+}
+
+func agentToolResultPreviewText(event types.AssistantEvent) string {
+	toolName := strings.TrimSpace(event.ToolName)
+	if toolName == "" {
+		toolName = "tool"
+	}
+	label := "Tool finished"
+	if event.IsError {
+		label = "Tool failed"
+	}
+	detail := compactAgentConversationText(event.ToolOutput)
+	if detail == "" {
+		return label + ": " + toolName
+	}
+	return label + ": " + toolName + " — " + detail
+}
+
+// updateAgentCurrentActivity implements the update agent current activity operation.
 func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
 	if manifest == nil {
 		return
@@ -373,26 +872,73 @@ func updateAgentCurrentActivity(manifest *tools.AgentOutput, activity string) {
 	if activity == "" || manifest.CurrentActivity == activity {
 		return
 	}
-	previous := manifest.CurrentActivity
+	publisher := manifest.LaneEventPublisher
+	latest := latestAgentManifestForUpdate(manifest)
+	previous := latest.CurrentActivity
+	if previous == activity {
+		manifest.CurrentActivity = activity
+		return
+	}
+	latest.CurrentActivity = activity
 	manifest.CurrentActivity = activity
-	if err := tools.SaveAgentManifest(manifest); err != nil {
+	manifest.HeartbeatAt = latest.HeartbeatAt
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
+	if err := tools.SaveAgentManifest(latest); err != nil {
 		logger.Default().Debug("runtime agent activity save failed",
-			"agent_id", manifest.AgentID,
+			"agent_id", latest.AgentID,
 			"previous_activity", previous,
 			"current_activity", activity,
-			"manifest_file", manifest.ManifestFile,
+			"manifest_file", latest.ManifestFile,
 			"error", err.Error(),
 		)
 		return
 	}
 	logger.Default().Debug("runtime agent activity updated",
-		"agent_id", manifest.AgentID,
+		"agent_id", latest.AgentID,
 		"previous_activity", previous,
 		"current_activity", activity,
-		"manifest_file", manifest.ManifestFile,
+		"manifest_file", latest.ManifestFile,
 	)
+	publishRuntimeAgentLaneEvent(latest, publisher, tools.LaneEvent{
+		Name:   "activity_changed",
+		At:     time.Now().UTC().Format(time.RFC3339),
+		Detail: optionalStringPtr(activity),
+		Data: map[string]interface{}{
+			"activity": activity,
+		},
+	})
 }
 
+func publishRuntimeAgentLaneEvent(manifest *tools.AgentOutput, publisher tools.LaneEventPublisher, event tools.LaneEvent) {
+	if manifest == nil || publisher == nil || strings.TrimSpace(event.Name) == "" {
+		return
+	}
+	copy := *manifest
+	copy.LaneEventPublisher = publisher
+	publisher(copy, event)
+}
+
+// latestAgentManifestForUpdate returns the freshest manifest from disk before applying
+// an incremental runner update. Agent runners update activity/lane-events while a
+// heartbeat goroutine also reloads and saves the same manifest; saving the runner's
+// older in-memory copy can otherwise clobber fields that changed milliseconds ago
+// and make the UI appear permanently stuck on the initial queued activity.
+func latestAgentManifestForUpdate(manifest *tools.AgentOutput) *tools.AgentOutput {
+	if manifest == nil {
+		return nil
+	}
+	path := strings.TrimSpace(manifest.ManifestFile)
+	if path == "" {
+		return manifest
+	}
+	latest, err := tools.LoadAgentManifestFile(path)
+	if err != nil || latest == nil {
+		return manifest
+	}
+	return latest
+}
+
+// markRuntimeAgentFailed implements the mark runtime agent failed operation.
 func markRuntimeAgentFailed(manifest *tools.AgentOutput, cause error) {
 	if manifest == nil {
 		return
@@ -403,31 +949,46 @@ func markRuntimeAgentFailed(manifest *tools.AgentOutput, cause error) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	blocker := tools.ClassifyLaneBlockerForRuntime(message)
-	manifest.Status = "failed"
-	manifest.DerivedState = "failed"
-	manifest.CompletedAt = &now
-	manifest.CurrentActivity = "failed: " + blocker.Class
-	manifest.CurrentBlocker = &blocker
-	manifest.Error = &message
-	manifest.LaneEvents = append(manifest.LaneEvents,
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.Status = "failed"
+	latest.DerivedState = "failed"
+	latest.CompletedAt = &now
+	latest.CurrentActivity = "failed: " + blocker.Class
+	latest.CurrentBlocker = &blocker
+	latest.Error = &message
+	latest.LaneEvents = append(latest.LaneEvents,
 		tools.LaneEvent{Name: "blocked", At: now, Detail: &blocker.Message},
 		tools.LaneEvent{Name: "failed", At: now, Detail: &blocker.Message},
 	)
-	if err := tools.SaveAgentManifest(manifest); err != nil {
+	*manifest = *latest
+	if err := tools.SaveAgentManifest(latest); err != nil {
 		logger.Default().Debug("runtime agent failure save failed",
-			"agent_id", manifest.AgentID,
-			"manifest_file", manifest.ManifestFile,
+			"agent_id", latest.AgentID,
+			"manifest_file", latest.ManifestFile,
 			"error", err.Error(),
 			"cause", message,
 		)
 		return
 	}
 	logger.Default().Debug("runtime agent marked failed",
-		"agent_id", manifest.AgentID,
-		"manifest_file", manifest.ManifestFile,
+		"agent_id", latest.AgentID,
+		"manifest_file", latest.ManifestFile,
 		"blocker_class", blocker.Class,
 		"error", message,
 	)
+	_, _ = workledger.Append(workledger.Event{
+		Type:          "lane.failed",
+		WorkspaceRoot: manifest.WorkspaceDir,
+		AgentID:       manifest.AgentID,
+		Status:        "failed",
+		Message:       message,
+		Data: map[string]any{
+			"name":           manifest.Name,
+			"blocker_class":  blocker.Class,
+			"workspace_mode": manifest.WorkspaceMode,
+			"manifest_file":  manifest.ManifestFile,
+		},
+	})
 }
 
 type agentRunAttempt struct {
@@ -436,7 +997,6 @@ type agentRunAttempt struct {
 	Model          string
 	BaseURL        string
 	OpenAIAPI      string
-	APIKeyEnv      string
 	Auth           string
 	OAuthProvider  string
 	OAuthTokenEnv  string
@@ -446,6 +1006,7 @@ type agentRunAttempt struct {
 	Capabilities   []string
 }
 
+// agentRunAttempts implements the agent run attempts operation.
 func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []agentRunAttempt {
 	manifestModel := stringPtrTrim(manifest.Model)
 	primary := agentRunAttempt{
@@ -453,12 +1014,11 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 		Provider:       stringPtrTrim(manifest.Provider),
 		Model:          manifestModel,
 		BaseURL:        stringPtrTrim(manifest.BaseURL),
-		OpenAIAPI:      strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OpenAIAPI })),
-		APIKeyEnv:      strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.APIKeyEnv })),
-		Auth:           strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.Auth })),
-		OAuthProvider:  strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthProvider })),
-		OAuthTokenEnv:  strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenEnv })),
-		OAuthTokenPath: strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenPath })),
+		OpenAIAPI:      firstNonEmpty(stringPtrTrim(manifest.OpenAIAPI), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OpenAIAPI }))),
+		Auth:           firstNonEmpty(stringPtrTrim(manifest.Auth), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.Auth }))),
+		OAuthProvider:  firstNonEmpty(stringPtrTrim(manifest.OAuthProvider), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthProvider }))),
+		OAuthTokenEnv:  firstNonEmpty(stringPtrTrim(manifest.OAuthTokenEnv), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenEnv }))),
+		OAuthTokenPath: firstNonEmpty(stringPtrTrim(manifest.OAuthTokenPath), strings.TrimSpace(cfgValue(cfg, func(f config.RuntimeFeatureConfig) string { return f.OAuthTokenPath }))),
 		Required:       append([]string(nil), manifest.RequiredCapabilities...),
 		Preferred:      append([]string(nil), manifest.PreferredCapabilities...),
 		Capabilities:   append([]string(nil), manifest.Capabilities...),
@@ -500,11 +1060,10 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 		}
 		attempts = append(attempts, agentRunAttempt{
 			ModelEntryID:   entry.ID,
-			Provider:       provider.Provider.String(),
+			Provider:       modelrouting.ProviderConfigName(provider),
 			Model:          entry.Model,
 			BaseURL:        provider.BaseURL,
 			OpenAIAPI:      provider.OpenAIAPI,
-			APIKeyEnv:      provider.APIKeyEnv,
 			Auth:           provider.Auth,
 			OAuthProvider:  provider.OAuthProvider,
 			OAuthTokenEnv:  provider.OAuthTokenEnv,
@@ -518,6 +1077,7 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 	return attempts
 }
 
+// implicitAgentFallbackAttempts implements the implicit agent fallback attempts operation.
 func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.AgentOutput, primary agentRunAttempt) []agentRunAttempt {
 	if strings.EqualFold(stringPtrTrim(manifest.SelectedBy), "explicit") {
 		return nil
@@ -558,11 +1118,10 @@ func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.Age
 		}
 		attempt := agentRunAttempt{
 			ModelEntryID:   entry.ID,
-			Provider:       provider.Provider.String(),
+			Provider:       modelrouting.ProviderConfigName(provider),
 			Model:          entry.Model,
 			BaseURL:        provider.BaseURL,
 			OpenAIAPI:      provider.OpenAIAPI,
-			APIKeyEnv:      provider.APIKeyEnv,
 			Auth:           provider.Auth,
 			OAuthProvider:  provider.OAuthProvider,
 			OAuthTokenEnv:  provider.OAuthTokenEnv,
@@ -582,6 +1141,7 @@ func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.Age
 	return attempts
 }
 
+// missingEntryCapabilities implements the missing entry capabilities operation.
 func missingEntryCapabilities(have []api.ModelCapability, required []api.ModelCapability) []api.ModelCapability {
 	if len(required) == 0 {
 		return nil
@@ -602,6 +1162,7 @@ func missingEntryCapabilities(have []api.ModelCapability, required []api.ModelCa
 	return missing
 }
 
+// agentAttemptKey implements the agent attempt key operation.
 func agentAttemptKey(attempt agentRunAttempt) string {
 	return strings.Join([]string{
 		strings.ToLower(strings.TrimSpace(attempt.Provider)),
@@ -610,6 +1171,7 @@ func agentAttemptKey(attempt agentRunAttempt) string {
 	}, "\x00")
 }
 
+// agentModelSwitchGuidance implements the agent model switch guidance operation.
 func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOutput, attempts []agentRunAttempt) string {
 	reg, _ := modelrouting.LoadRegistry(cfg)
 	models := availableAgentModelChoices(reg, manifest, attempts)
@@ -625,6 +1187,7 @@ func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOut
 	return b.String()
 }
 
+// availableAgentModelChoices implements the available agent model choices operation.
 func availableAgentModelChoices(reg modelrouting.Registry, manifest tools.AgentOutput, attempts []agentRunAttempt) []string {
 	attempted := map[string]bool{}
 	for _, attempt := range attempts {
@@ -652,7 +1215,7 @@ func availableAgentModelChoices(reg modelrouting.Registry, manifest tools.AgentO
 		}
 		attempt := agentRunAttempt{
 			ModelEntryID: entry.ID,
-			Provider:     provider.Provider.String(),
+			Provider:     modelrouting.ProviderConfigName(provider),
 			Model:        entry.Model,
 			BaseURL:      provider.BaseURL,
 		}
@@ -671,14 +1234,15 @@ func availableAgentModelChoices(reg modelrouting.Registry, manifest tools.AgentO
 	return choices
 }
 
+// applyProviderEndpointToAttempt implements the apply provider endpoint to attempt operation.
 func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouting.ProviderEndpoint) agentRunAttempt {
-	if attempt.Provider == "" {
-		attempt.Provider = provider.Provider.String()
+	routeProvider := modelrouting.ProviderConfigName(provider)
+	if attempt.Provider == "" || (strings.EqualFold(strings.TrimSpace(attempt.Provider), provider.Provider.String()) && !strings.EqualFold(routeProvider, provider.Provider.String())) {
+		attempt.Provider = routeProvider
 	}
 	if attempt.BaseURL == "" {
 		attempt.BaseURL = provider.BaseURL
 	}
-	attempt.APIKeyEnv = provider.APIKeyEnv
 	attempt.OpenAIAPI = provider.OpenAIAPI
 	attempt.Auth = provider.Auth
 	attempt.OAuthProvider = provider.OAuthProvider
@@ -687,6 +1251,7 @@ func applyProviderEndpointToAttempt(attempt agentRunAttempt, provider modelrouti
 	return attempt
 }
 
+// applyAgentRunAttempt implements the apply agent run attempt operation.
 func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *config.RuntimeConfig {
 	if cfg == nil {
 		cfg = &config.RuntimeConfig{}
@@ -710,7 +1275,6 @@ func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *c
 		baseURL := strings.TrimSpace(attempt.BaseURL)
 		copyFeature.BaseURL = &baseURL
 	}
-	copyFeature.APIKeyEnv = strings.TrimSpace(attempt.APIKeyEnv)
 	copyFeature.OpenAIAPI = strings.TrimSpace(attempt.OpenAIAPI)
 	copyFeature.Auth = strings.TrimSpace(attempt.Auth)
 	copyFeature.OAuthProvider = strings.TrimSpace(attempt.OAuthProvider)
@@ -720,6 +1284,7 @@ func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *c
 	return &copyCfg
 }
 
+// missingAgentRequiredCapabilities implements the missing agent required capabilities operation.
 func missingAgentRequiredCapabilities(client *api.Client, attempt agentRunAttempt) []string {
 	required := parseRouteCapabilities(attempt.Required)
 	if len(required) == 0 {
@@ -746,6 +1311,7 @@ func missingAgentRequiredCapabilities(client *api.Client, attempt agentRunAttemp
 	return missing
 }
 
+// recordAgentFallbackAttempt implements the record agent fallback attempt operation.
 func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAttempt, cause error) {
 	if manifest == nil {
 		return
@@ -754,7 +1320,8 @@ func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAtt
 	if cause != nil {
 		reason = cause.Error()
 	}
-	manifest.FallbackAttempts = append(manifest.FallbackAttempts, tools.AgentFallbackAttempt{
+	latest := latestAgentManifestForUpdate(manifest)
+	latest.FallbackAttempts = append(latest.FallbackAttempts, tools.AgentFallbackAttempt{
 		ModelEntryID: attempt.ModelEntryID,
 		Provider:     attempt.Provider,
 		Model:        attempt.Model,
@@ -762,17 +1329,22 @@ func recordAgentFallbackAttempt(manifest *tools.AgentOutput, attempt agentRunAtt
 		Reason:       reason,
 		At:           time.Now().UTC().Format(time.RFC3339),
 	})
+	manifest.FallbackAttempts = append([]tools.AgentFallbackAttempt(nil), latest.FallbackAttempts...)
+	manifest.HeartbeatAt = latest.HeartbeatAt
+	manifest.CurrentActivity = latest.CurrentActivity
+	manifest.LaneEvents = append([]tools.LaneEvent(nil), latest.LaneEvents...)
 	logger.Default().Debug("runtime agent fallback recorded",
-		"agent_id", manifest.AgentID,
+		"agent_id", latest.AgentID,
 		"model_entry_id", attempt.ModelEntryID,
 		"provider", attempt.Provider,
 		"model", attempt.Model,
 		"base_url", attempt.BaseURL,
 		"reason", reason,
 	)
-	_ = tools.SaveAgentManifest(manifest)
+	_ = tools.SaveAgentManifest(latest)
 }
 
+// stringPtrTrim implements the string ptr trim operation.
 func stringPtrTrim(value *string) string {
 	if value == nil {
 		return ""
@@ -780,6 +1352,7 @@ func stringPtrTrim(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// cfgValue implements the cfg value operation.
 func cfgValue(cfg *config.RuntimeConfig, pick func(config.RuntimeFeatureConfig) string) string {
 	if cfg == nil {
 		return ""
@@ -793,12 +1366,14 @@ type agentRunTracker struct {
 	mutatingToolRun bool
 }
 
+// agentRunTracker.observeEvent implements the observe event operation for the agentRunTracker
+// receiver.
 func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
 	if t == nil {
 		return
 	}
 	switch event.Type {
-	case "", types.EventMessageStart, types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone:
+	case "", types.EventMessageStart, types.EventUsage, types.EventPromptCache, types.EventPromptProcessing, types.EventPromptProcessingDone, types.EventAutoCompaction:
 		return
 	}
 	t.mu.Lock()
@@ -806,6 +1381,7 @@ func (t *agentRunTracker) observeEvent(event types.AssistantEvent) {
 	t.mu.Unlock()
 }
 
+// agentRunTracker.markTool implements the mark tool operation for the agentRunTracker receiver.
 func (t *agentRunTracker) markTool(toolName string) {
 	if t == nil {
 		return
@@ -819,6 +1395,7 @@ func (t *agentRunTracker) markTool(toolName string) {
 	t.mu.Unlock()
 }
 
+// agentRunTracker.canFallback implements the can fallback operation for the agentRunTracker receiver.
 func (t *agentRunTracker) canFallback() bool {
 	if t == nil {
 		return true
@@ -833,6 +1410,8 @@ type mutationTrackingToolExecutor struct {
 	tracker *agentRunTracker
 }
 
+// mutationTrackingToolExecutor.Execute implements the execute operation for the
+// mutationTrackingToolExecutor receiver.
 func (e *mutationTrackingToolExecutor) Execute(ctx context.Context, toolName string, input string) (string, error) {
 	if e != nil && e.tracker != nil {
 		e.tracker.markTool(toolName)
@@ -843,6 +1422,7 @@ func (e *mutationTrackingToolExecutor) Execute(ctx context.Context, toolName str
 	return e.inner.Execute(ctx, toolName, input)
 }
 
+// allowedToolNamesForAgentJob implements the allowed tool names for agent job operation.
 func allowedToolNamesForAgentJob(allowed map[string]struct{}) []string {
 	if len(allowed) == 0 {
 		return nil
@@ -861,6 +1441,7 @@ func allowedToolNamesForAgentJob(allowed map[string]struct{}) []string {
 	return names
 }
 
+// turnSummaryText implements the turn summary text operation.
 func turnSummaryText(summary *types.TurnSummary) string {
 	if summary == nil {
 		return ""
@@ -879,6 +1460,7 @@ func turnSummaryText(summary *types.TurnSummary) string {
 	return b.String()
 }
 
+// appendAgentResult implements the append agent result operation.
 func appendAgentResult(outputFile, result string) error {
 	if strings.TrimSpace(outputFile) == "" {
 		return nil

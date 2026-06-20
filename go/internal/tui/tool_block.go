@@ -15,6 +15,7 @@ const clawToolExpandEnv = "CLAW_TOOL_EXPAND"
 // SessionExpandTools is a global flag controlling whether all tool bodies are shown.
 var SessionExpandTools atomic.Bool
 
+// init performs package initialization before normal execution starts.
 func init() {
 	SessionExpandTools.Store(false)
 }
@@ -296,6 +297,7 @@ type diffLine struct {
 	content string
 }
 
+// renderDiffLine implements the render diff line operation.
 func renderDiffLine(out *strings.Builder, dl *diffLine) {
 	const redBg = "\x1b[48;2;60;0;0m"
 	const greenBg = "\x1b[48;2;0;50;0m"
@@ -314,6 +316,7 @@ func renderDiffLine(out *strings.Builder, dl *diffLine) {
 	}
 }
 
+// buildSummary implements the build summary operation.
 func buildSummary(metaLine *string, statusRight string) string {
 	meta := ""
 	if metaLine != nil && *metaLine != "" {

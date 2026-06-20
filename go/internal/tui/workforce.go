@@ -26,6 +26,7 @@ func WorkforceEventFromToolResult(toolName, output string) (*BubbleREPLWorkforce
 	return &event, true
 }
 
+// workforceEventFromPayload implements the workforce event from payload operation.
 func workforceEventFromPayload(toolName string, payload map[string]interface{}) BubbleREPLWorkforceEvent {
 	var event BubbleREPLWorkforceEvent
 	switch toolName {
@@ -71,6 +72,7 @@ func workforceEventFromPayload(toolName string, payload map[string]interface{}) 
 	return event
 }
 
+// normalizeWorkforceToolName implements the normalize workforce tool name operation.
 func normalizeWorkforceToolName(toolName string) string {
 	token := strings.ToLower(strings.TrimSpace(toolName))
 	token = strings.NewReplacer("-", "", "_", "", " ", "").Replace(token)
@@ -92,6 +94,7 @@ func normalizeWorkforceToolName(toolName string) string {
 	}
 }
 
+// isWorkforceTool implements the is workforce tool operation.
 func isWorkforceTool(toolName string) bool {
 	switch normalizeWorkforceToolName(toolName) {
 	case "team_create", "team_get", "team_list", "autonomous", "automation", "agent":
@@ -101,10 +104,12 @@ func isWorkforceTool(toolName string) bool {
 	}
 }
 
+// workforceEventEmpty implements the workforce event empty operation.
 func workforceEventEmpty(event BubbleREPLWorkforceEvent) bool {
 	return len(event.Teams) == 0 && len(event.Agents) == 0
 }
 
+// workforceTeamFromMap implements the workforce team from map operation.
 func workforceTeamFromMap(payload map[string]interface{}) BubbleREPLTeamStatus {
 	if payload == nil {
 		return BubbleREPLTeamStatus{}
@@ -124,6 +129,9 @@ func workforceTeamFromMap(payload map[string]interface{}) BubbleREPLTeamStatus {
 			Unknown:   workforceIntField(summary, "unknown"),
 		}
 	}
+	if orchestration := workforceMap(payload["orchestration"]); orchestration != nil {
+		team.Orchestration = workforceTeamOrchestrationFromMap(orchestration)
+	}
 	for _, agentMap := range workforceMapSlice(payload["agents"]) {
 		if agent := normalizeWorkforceAgent(workforceAgentFromMap(agentMap)); agent.AgentID != "" {
 			team.Agents = append(team.Agents, agent)
@@ -132,30 +140,43 @@ func workforceTeamFromMap(payload map[string]interface{}) BubbleREPLTeamStatus {
 	return team
 }
 
+// workforceAgentFromMap implements the workforce agent from map operation.
 func workforceAgentFromMap(payload map[string]interface{}) BubbleREPLAgentStatus {
 	if payload == nil {
 		return BubbleREPLAgentStatus{}
 	}
+	usage := workforceMap(payload["usage"])
 	return BubbleREPLAgentStatus{
-		AgentID:        workforceStringField(payload, "agent_id", "agentId", "id"),
-		Name:           workforceStringField(payload, "name"),
-		Status:         workforceStringField(payload, "status", "derivedState", "derived_state"),
-		Activity:       workforceStringField(payload, "current_activity", "currentActivity", "activity"),
-		Responsibility: workforceStringField(payload, "responsibility"),
-		Model:          workforceStringField(payload, "model"),
-		Provider:       workforceStringField(payload, "provider"),
-		WorkspaceMode:  workforceStringField(payload, "workspace_mode", "workspaceMode"),
-		Error:          workforceStringField(payload, "error", "err"),
-		Blocker:        workforceBlockerText(payload["current_blocker"], payload["currentBlocker"], payload["blocker"]),
-		DerivedState:   workforceStringField(payload, "derived_state", "derivedState"),
-		Conversation:   workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
+		AgentID:          workforceStringField(payload, "agent_id", "agentId", "id"),
+		TeamID:           workforceStringField(payload, "team_id", "teamId"),
+		Name:             workforceStringField(payload, "name"),
+		Status:           workforceStringField(payload, "status", "derivedState", "derived_state"),
+		Activity:         workforceStringField(payload, "current_activity", "currentActivity", "activity"),
+		Responsibility:   workforceStringField(payload, "responsibility"),
+		Model:            workforceStringField(payload, "model"),
+		Provider:         workforceStringField(payload, "provider"),
+		WorkspaceMode:    workforceStringField(payload, "workspace_mode", "workspaceMode"),
+		OutputFile:       workforceStringField(payload, "output_file", "outputFile"),
+		ManifestFile:     workforceStringField(payload, "manifest_file", "manifestFile"),
+		Error:            workforceStringField(payload, "error", "err"),
+		Blocker:          workforceBlockerText(payload["current_blocker"], payload["currentBlocker"], payload["blocker"]),
+		DerivedState:     workforceStringField(payload, "derived_state", "derivedState"),
+		ResultSummary:    workforceStringField(payload, "result_summary", "resultSummary", "summary", "result"),
+		ResultDetail:     workforceStringField(payload, "result_detail", "resultDetail", "full_result", "fullResult"),
+		Conversation:     workforceConversationLines(payload["conversation"], payload["conversation_preview"], payload["conversationPreview"]),
+		FullConversation: workforceConversationLines(payload["full_conversation"], payload["fullConversation"], payload["FullConversation"]),
+		LaneEvents:       workforceLaneEvents(payload["lane_events"], payload["laneEvents"], payload["LaneEvents"]),
+		InputTokens:      uint32(workforceFirstIntField(payload, usage, "input_tokens", "inputTokens", "InputTokens", "prompt_tokens", "promptTokens")),
+		OutputTokens:     uint32(workforceFirstIntField(payload, usage, "output_tokens", "outputTokens", "OutputTokens", "completion_tokens", "completionTokens")),
 	}
 }
 
+// normalizeWorkforceTeam implements the normalize workforce team operation.
 func normalizeWorkforceTeam(team BubbleREPLTeamStatus) BubbleREPLTeamStatus {
 	team.TeamID = strings.TrimSpace(team.TeamID)
 	team.Name = strings.TrimSpace(team.Name)
 	team.Status = normalizeWorkforceStatus(team.Status)
+	team.Orchestration = normalizeWorkforceTeamOrchestration(team.Orchestration)
 	agents := make([]BubbleREPLAgentStatus, 0, len(team.Agents))
 	summary := BubbleREPLTeamSummary{}
 	for _, agent := range team.Agents {
@@ -194,11 +215,56 @@ func normalizeWorkforceTeam(team BubbleREPLTeamStatus) BubbleREPLTeamStatus {
 			team.Status = "unknown"
 		}
 	}
+	switch team.Orchestration.Status {
+	case "waiting", "recovering", "merging", "verifying", "synthesizing":
+		team.Status = "running"
+	case "failed":
+		if team.Status != "completed" {
+			team.Status = "failed"
+		}
+	}
 	return team
 }
 
+// workforceTeamOrchestrationFromMap implements the workforce team orchestration from map operation.
+func workforceTeamOrchestrationFromMap(payload map[string]interface{}) BubbleREPLTeamOrchestration {
+	if payload == nil {
+		return BubbleREPLTeamOrchestration{}
+	}
+	verification := ""
+	if verificationMap := workforceMap(payload["verification"]); verificationMap != nil {
+		verification = workforceStringField(verificationMap, "status")
+	}
+	return BubbleREPLTeamOrchestration{
+		Status:          workforceStringField(payload, "status"),
+		CurrentActivity: workforceStringField(payload, "current_activity", "currentActivity", "activity"),
+		ResultSummary:   workforceStringField(payload, "result_summary", "resultSummary", "summary", "result"),
+		ResultFile:      workforceStringField(payload, "result_file", "resultFile"),
+		Error:           workforceStringField(payload, "error", "err"),
+		Verification:    verification,
+		MergedCount:     len(workforceStringSlice(payload["merged_branches"], payload["mergedBranches"])),
+		SkippedCount:    len(workforceStringSlice(payload["skipped_branches"], payload["skippedBranches"])),
+	}
+}
+
+// normalizeWorkforceTeamOrchestration implements the normalize workforce team orchestration operation.
+func normalizeWorkforceTeamOrchestration(orchestration BubbleREPLTeamOrchestration) BubbleREPLTeamOrchestration {
+	orchestration.Status = normalizeWorkforceStatus(orchestration.Status)
+	orchestration.CurrentActivity = strings.TrimSpace(orchestration.CurrentActivity)
+	orchestration.ResultSummary = strings.TrimSpace(orchestration.ResultSummary)
+	orchestration.ResultFile = strings.TrimSpace(orchestration.ResultFile)
+	orchestration.Error = strings.TrimSpace(orchestration.Error)
+	orchestration.Verification = normalizeWorkforceStatus(orchestration.Verification)
+	if orchestration.Error != "" {
+		orchestration.Status = "failed"
+	}
+	return orchestration
+}
+
+// normalizeWorkforceAgent implements the normalize workforce agent operation.
 func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus {
 	agent.AgentID = strings.TrimSpace(agent.AgentID)
+	agent.TeamID = strings.TrimSpace(agent.TeamID)
 	agent.Name = strings.TrimSpace(agent.Name)
 	agent.Status = normalizeWorkforceStatus(agent.Status)
 	agent.Activity = strings.TrimSpace(agent.Activity)
@@ -206,10 +272,16 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	agent.Model = strings.TrimSpace(agent.Model)
 	agent.Provider = strings.TrimSpace(agent.Provider)
 	agent.WorkspaceMode = strings.TrimSpace(agent.WorkspaceMode)
+	agent.OutputFile = strings.TrimSpace(agent.OutputFile)
+	agent.ManifestFile = strings.TrimSpace(agent.ManifestFile)
 	agent.Error = strings.TrimSpace(agent.Error)
 	agent.Blocker = strings.TrimSpace(agent.Blocker)
 	agent.DerivedState = strings.TrimSpace(agent.DerivedState)
-	agent.Conversation = normalizeWorkforceConversation(agent.Conversation)
+	agent.ResultSummary = strings.TrimSpace(agent.ResultSummary)
+	agent.ResultDetail = strings.TrimSpace(agent.ResultDetail)
+	agent.Conversation = normalizeWorkforceConversation(agent.Conversation, 6)
+	agent.FullConversation = normalizeWorkforceConversation(agent.FullConversation, 200)
+	agent.LaneEvents = normalizeWorkforceLaneEvents(agent.LaneEvents)
 	if agent.Error != "" {
 		agent.Status = "failed"
 	} else if agent.Status == "" && agent.DerivedState != "" {
@@ -221,6 +293,7 @@ func normalizeWorkforceAgent(agent BubbleREPLAgentStatus) BubbleREPLAgentStatus 
 	return agent
 }
 
+// normalizeWorkforceStatus implements the normalize workforce status operation.
 func normalizeWorkforceStatus(status string) string {
 	status = strings.ToLower(strings.TrimSpace(status))
 	switch status {
@@ -231,6 +304,7 @@ func normalizeWorkforceStatus(status string) string {
 	}
 }
 
+// isActiveWorkforceStatus implements the is active workforce status operation.
 func isActiveWorkforceStatus(status string) bool {
 	switch normalizeWorkforceStatus(status) {
 	case "created", "running", "working", "in_progress", "active", "queued", "pending", "waiting":
@@ -240,6 +314,7 @@ func isActiveWorkforceStatus(status string) bool {
 	}
 }
 
+// formatWorkforceEventNotice implements the format workforce event notice operation.
 func formatWorkforceEventNotice(event BubbleREPLWorkforceEvent) string {
 	if workforceEventEmpty(event) {
 		return ""
@@ -274,6 +349,7 @@ func formatWorkforceEventNotice(event BubbleREPLWorkforceEvent) string {
 	return strings.Join(lines, "\n")
 }
 
+// formatWorkforceTeamLine implements the format workforce team line operation.
 func formatWorkforceTeamLine(team BubbleREPLTeamStatus) string {
 	team = normalizeWorkforceTeam(team)
 	label := team.Name
@@ -291,6 +367,7 @@ func formatWorkforceTeamLine(team BubbleREPLTeamStatus) string {
 	return fmt.Sprintf("team %s  %s  agents:%d", label, status, agentCount)
 }
 
+// formatWorkforceAgentLine implements the format workforce agent line operation.
 func formatWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
 	agent = normalizeWorkforceAgent(agent)
 	label := workforceAgentLabel(agent)
@@ -311,6 +388,7 @@ func formatWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
 	return fmt.Sprintf("%s  %s", label, status)
 }
 
+// workforceAgentLabel implements the workforce agent label operation.
 func workforceAgentLabel(agent BubbleREPLAgentStatus) string {
 	agent = normalizeWorkforceAgent(agent)
 	if agent.Name != "" {
@@ -325,6 +403,17 @@ func workforceAgentLabel(agent BubbleREPLAgentStatus) string {
 	return "agent"
 }
 
+// workforceAgentFooterLabel implements the workforce agent footer label operation.
+func workforceAgentFooterLabel(agent BubbleREPLAgentStatus) string {
+	agent = normalizeWorkforceAgent(agent)
+	label := workforceAgentLabel(agent)
+	if agent.Responsibility == "" || strings.EqualFold(agent.Responsibility, label) {
+		return label
+	}
+	return label + " (" + agent.Responsibility + ")"
+}
+
+// formatWorkforceTeamFooter implements the format workforce team footer operation.
 func formatWorkforceTeamFooter(team BubbleREPLTeamStatus) string {
 	team = normalizeWorkforceTeam(team)
 	total := team.AgentCount
@@ -340,7 +429,7 @@ func formatWorkforceTeamFooter(team BubbleREPLTeamStatus) string {
 		if !isActiveWorkforceStatus(agent.Status) {
 			continue
 		}
-		names = append(names, workforceAgentLabel(agent))
+		names = append(names, workforceAgentFooterLabel(agent))
 		if len(names) >= 3 {
 			break
 		}
@@ -359,6 +448,7 @@ func formatWorkforceTeamFooter(team BubbleREPLTeamStatus) string {
 	return fmt.Sprintf("team %s %s · agents %d/%d%s", label, defaultString(team.Status, "unknown"), running, total, detail)
 }
 
+// formatLiveWorkforceTeamLine implements the format live workforce team line operation.
 func formatLiveWorkforceTeamLine(team BubbleREPLTeamStatus, width int) string {
 	team = normalizeWorkforceTeam(team)
 	total := team.AgentCount
@@ -398,13 +488,46 @@ func formatLiveWorkforceTeamLine(team BubbleREPLTeamStatus, width int) string {
 	if failed > 0 {
 		parts = append(parts, fmt.Sprintf("fail %d", failed))
 	}
+	if detail := workforceTeamOrchestrationDetail(team.Orchestration); detail != "" {
+		parts = append(parts, detail)
+	}
 	return workforceStatusStyle.Render(strings.Join(parts, " · "))
 }
 
+// workforceTeamOrchestrationDetail implements the workforce team orchestration detail operation.
+func workforceTeamOrchestrationDetail(orchestration BubbleREPLTeamOrchestration) string {
+	orchestration = normalizeWorkforceTeamOrchestration(orchestration)
+	if orchestration.Status == "" {
+		return ""
+	}
+	if orchestration.CurrentActivity != "" {
+		return "coord: " + orchestration.CurrentActivity
+	}
+	switch orchestration.Status {
+	case "waiting", "recovering", "merging", "verifying", "synthesizing":
+		return "coord: " + orchestration.Status
+	case "failed":
+		if orchestration.Error != "" {
+			return "coord failed: " + orchestration.Error
+		}
+		return "coord failed"
+	case "completed":
+		if orchestration.ResultSummary != "" {
+			return "coord done: " + orchestration.ResultSummary
+		}
+		return "coord done"
+	default:
+		return ""
+	}
+}
+
+// formatLiveWorkforceAgentLine implements the format live workforce agent line operation.
 func formatLiveWorkforceAgentLine(agent BubbleREPLAgentStatus) string {
 	return formatLiveWorkforceAgentLineWithFrame(agent, 0)
 }
 
+// formatLiveWorkforceAgentLineWithFrame implements the format live workforce agent line with
+// frame operation.
 func formatLiveWorkforceAgentLineWithFrame(agent BubbleREPLAgentStatus, frame int) string {
 	agent = normalizeWorkforceAgent(agent)
 	status := defaultString(agent.Status, "unknown")
@@ -427,6 +550,7 @@ func formatLiveWorkforceAgentLineWithFrame(agent BubbleREPLAgentStatus, frame in
 	return workforceAgentStyle.Render(strings.Join(parts, "  "))
 }
 
+// renderLiveWorkforceAgentBlock implements the render live workforce agent block operation.
 func renderLiveWorkforceAgentBlock(agent BubbleREPLAgentStatus, frame, width int) []string {
 	agent = normalizeWorkforceAgent(agent)
 	lines := []string{fitLine("    "+formatLiveWorkforceAgentLineWithFrame(agent, frame), width)}
@@ -451,6 +575,7 @@ func renderLiveWorkforceAgentBlock(agent BubbleREPLAgentStatus, frame, width int
 	return lines
 }
 
+// compactWorkforceRole implements the compact workforce role operation.
 func compactWorkforceRole(role string) string {
 	role = strings.ToLower(strings.TrimSpace(role))
 	switch role {
@@ -465,6 +590,7 @@ func compactWorkforceRole(role string) string {
 	}
 }
 
+// liveWorkforceAgentStatusLabel implements the live workforce agent status label operation.
 func liveWorkforceAgentStatusLabel(status string, frame int) string {
 	status = normalizeWorkforceStatus(status)
 	if status == "" {
@@ -484,6 +610,7 @@ func liveWorkforceAgentStatusLabel(status string, frame int) string {
 	}
 }
 
+// workforceProgressBar implements the workforce progress bar operation.
 func workforceProgressBar(completed, failed, total, width int) string {
 	if width <= 0 {
 		width = 12
@@ -518,6 +645,7 @@ func workforceProgressBar(completed, failed, total, width int) string {
 	return "[" + strings.Repeat("#", doneCells) + strings.Repeat("!", failedCells) + strings.Repeat("-", pendingCells) + "]"
 }
 
+// renderWorkforceBlock implements the render workforce block operation.
 func renderWorkforceBlock(content string, width int) []string {
 	content = strings.TrimSpace(content)
 	if content == "" {
@@ -535,7 +663,16 @@ func renderWorkforceBlock(content string, width int) []string {
 	return lines
 }
 
+// formatWorkforceToolOutput implements the format workforce tool output operation.
 func formatWorkforceToolOutput(toolName, output string) []string {
+	if normalizeWorkforceToolName(toolName) == "team_create" {
+		var payload map[string]interface{}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &payload); err == nil {
+			if report := workforceStringField(payload, "user_report", "userReport"); report != "" {
+				return strings.Split(report, "\n")
+			}
+		}
+	}
 	event, ok := WorkforceEventFromToolResult(toolName, output)
 	if !ok {
 		return nil
@@ -547,6 +684,7 @@ func formatWorkforceToolOutput(toolName, output string) []string {
 	return strings.Split(notice, "\n")
 }
 
+// workforceStringField implements the workforce string field operation.
 func workforceStringField(payload map[string]interface{}, names ...string) string {
 	for _, name := range names {
 		value, ok := payload[name]
@@ -568,6 +706,35 @@ func workforceStringField(payload map[string]interface{}, names ...string) strin
 	return ""
 }
 
+// workforceStringSlice implements the workforce string slice operation.
+func workforceStringSlice(values ...interface{}) []string {
+	var out []string
+	for _, value := range values {
+		switch typed := value.(type) {
+		case []interface{}:
+			for _, item := range typed {
+				if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
+					out = append(out, text)
+				}
+			}
+			return out
+		case []string:
+			for _, item := range typed {
+				if text := strings.TrimSpace(item); text != "" {
+					out = append(out, text)
+				}
+			}
+			return out
+		case string:
+			if text := strings.TrimSpace(typed); text != "" {
+				return []string{text}
+			}
+		}
+	}
+	return nil
+}
+
+// workforceIntField implements the workforce int field operation.
 func workforceIntField(payload map[string]interface{}, names ...string) int {
 	for _, name := range names {
 		value, ok := payload[name]
@@ -587,6 +754,17 @@ func workforceIntField(payload map[string]interface{}, names ...string) int {
 	return 0
 }
 
+func workforceFirstIntField(payload, nested map[string]interface{}, names ...string) int {
+	if value := workforceIntField(payload, names...); value > 0 {
+		return value
+	}
+	if value := workforceIntField(nested, names...); value > 0 {
+		return value
+	}
+	return 0
+}
+
+// workforceConversationLines implements the workforce conversation lines operation.
 func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversationLine {
 	for _, value := range values {
 		switch typed := value.(type) {
@@ -607,7 +785,7 @@ func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversa
 				}
 			}
 			if len(lines) > 0 {
-				return normalizeWorkforceConversation(lines)
+				return normalizeWorkforceConversation(lines, 6)
 			}
 		case []string:
 			lines := make([]BubbleREPLAgentConversationLine, 0, len(typed))
@@ -617,13 +795,14 @@ func workforceConversationLines(values ...interface{}) []BubbleREPLAgentConversa
 				}
 			}
 			if len(lines) > 0 {
-				return normalizeWorkforceConversation(lines)
+				return normalizeWorkforceConversation(lines, 6)
 			}
 		}
 	}
 	return nil
 }
 
+// workforceBlockerText implements the workforce blocker text operation.
 func workforceBlockerText(values ...interface{}) string {
 	for _, value := range values {
 		switch typed := value.(type) {
@@ -647,11 +826,14 @@ func workforceBlockerText(values ...interface{}) string {
 	return ""
 }
 
-func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine) []BubbleREPLAgentConversationLine {
+// normalizeWorkforceConversation implements the normalize workforce conversation operation.
+func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine, maxLines int) []BubbleREPLAgentConversationLine {
 	if len(lines) == 0 {
 		return nil
 	}
-	const maxLines = 6
+	if maxLines <= 0 {
+		maxLines = 6
+	}
 	out := make([]BubbleREPLAgentConversationLine, 0, min(maxLines, len(lines)))
 	for _, line := range lines {
 		role := strings.TrimSpace(line.Role)
@@ -667,11 +849,69 @@ func normalizeWorkforceConversation(lines []BubbleREPLAgentConversationLine) []B
 	return out
 }
 
+// workforceLaneEvents implements the workforce lane events operation.
+func workforceLaneEvents(values ...interface{}) []BubbleREPLLaneEvent {
+	for _, value := range values {
+		switch typed := value.(type) {
+		case []BubbleREPLLaneEvent:
+			if len(typed) > 0 {
+				return normalizeWorkforceLaneEvents(typed)
+			}
+		case []interface{}:
+			events := make([]BubbleREPLLaneEvent, 0, len(typed))
+			for _, item := range typed {
+				switch event := item.(type) {
+				case string:
+					if detail := strings.TrimSpace(event); detail != "" {
+						events = append(events, BubbleREPLLaneEvent{Detail: detail})
+					}
+				case map[string]interface{}:
+					events = append(events, BubbleREPLLaneEvent{
+						Name:   workforceStringField(event, "name", "event", "type"),
+						At:     workforceStringField(event, "at", "time", "timestamp"),
+						Detail: workforceStringField(event, "detail", "message", "activity", "text"),
+						Data:   event,
+					})
+				}
+			}
+			if len(events) > 0 {
+				return normalizeWorkforceLaneEvents(events)
+			}
+		}
+	}
+	return nil
+}
+
+// normalizeWorkforceLaneEvents implements the normalize workforce lane events operation.
+func normalizeWorkforceLaneEvents(events []BubbleREPLLaneEvent) []BubbleREPLLaneEvent {
+	if len(events) == 0 {
+		return nil
+	}
+	const maxEvents = 20
+	start := 0
+	if len(events) > maxEvents {
+		start = len(events) - maxEvents
+	}
+	out := make([]BubbleREPLLaneEvent, 0, len(events)-start)
+	for _, event := range events[start:] {
+		event.Name = strings.TrimSpace(event.Name)
+		event.At = strings.TrimSpace(event.At)
+		event.Detail = strings.Join(strings.Fields(strings.TrimSpace(event.Detail)), " ")
+		if event.Name == "" && event.At == "" && event.Detail == "" && len(event.Data) == 0 {
+			continue
+		}
+		out = append(out, event)
+	}
+	return out
+}
+
+// workforceMap implements the workforce map operation.
 func workforceMap(value interface{}) map[string]interface{} {
 	item, _ := value.(map[string]interface{})
 	return item
 }
 
+// workforceMapSlice implements the workforce map slice operation.
 func workforceMapSlice(value interface{}) []map[string]interface{} {
 	raw, ok := value.([]interface{})
 	if !ok {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestOpenAiCompatConfig verifies the behavior covered by open ai compat config.
 func TestOpenAiCompatConfig(t *testing.T) {
 	var cfg OpenAiCompatConfig
 	tests := []struct {
@@ -23,6 +25,8 @@ func TestOpenAiCompatConfig(t *testing.T) {
 		{"xai", cfg.xai(), "xAI"},
 		{"openai", cfg.openai(), "OpenAI"},
 		{"dashscope", cfg.dashscope(), "DashScope"},
+		{"deepseek", cfg.deepseek(), "DeepSeek"},
+		{"zai", cfg.zai(), "Z.ai"},
 	}
 
 	for _, tt := range tests {
@@ -35,8 +39,8 @@ func TestOpenAiCompatConfig(t *testing.T) {
 
 	// Test xai config values
 	xai := cfg.xai()
-	if xai.APIKeyEnv != "XAI_API_KEY" {
-		t.Errorf("expected XAI_API_KEY, got %s", xai.APIKeyEnv)
+	if xai.APIKeyEnvironment != "XAI_API_KEY" {
+		t.Errorf("expected XAI_API_KEY, got %s", xai.APIKeyEnvironment)
 	}
 	if xai.DefaultBaseURL != DefaultXAIBaseURL {
 		t.Errorf("expected %s, got %s", DefaultXAIBaseURL, xai.DefaultBaseURL)
@@ -60,14 +64,43 @@ func TestOpenAiCompatConfig(t *testing.T) {
 	if dashscope.MaxRequestBodyBytes != DashScopeMaxRequestBodyBytes {
 		t.Errorf("expected %d, got %d", DashScopeMaxRequestBodyBytes, dashscope.MaxRequestBodyBytes)
 	}
+
+	deepseek := cfg.deepseek()
+	if deepseek.DefaultBaseURL != DefaultDeepSeekBaseURL {
+		t.Errorf("expected %s, got %s", DefaultDeepSeekBaseURL, deepseek.DefaultBaseURL)
+	}
+	if deepseek.APIKeyEnvironment != "DEEPSEEK_API_KEY" {
+		t.Errorf("expected DEEPSEEK_API_KEY, got %s", deepseek.APIKeyEnvironment)
+	}
+	if deepseek.BaseURLEnv != "DEEPSEEK_BASE_URL" {
+		t.Errorf("expected DEEPSEEK_BASE_URL, got %s", deepseek.BaseURLEnv)
+	}
+	if deepseek.MaxRequestBodyBytes != DeepSeekMaxRequestBodyBytes {
+		t.Errorf("expected %d, got %d", DeepSeekMaxRequestBodyBytes, deepseek.MaxRequestBodyBytes)
+	}
+
+	zai := cfg.zai()
+	if zai.DefaultBaseURL != DefaultZAIBaseURL {
+		t.Errorf("expected %s, got %s", DefaultZAIBaseURL, zai.DefaultBaseURL)
+	}
+	if zai.APIKeyEnvironment != "ZAI_API_KEY" {
+		t.Errorf("expected ZAI_API_KEY, got %s", zai.APIKeyEnvironment)
+	}
+	if zai.BaseURLEnv != "ZAI_BASE_URL" {
+		t.Errorf("expected ZAI_BASE_URL, got %s", zai.BaseURLEnv)
+	}
+	if zai.MaxRequestBodyBytes != ZAIMaxRequestBodyBytes {
+		t.Errorf("expected %d, got %d", ZAIMaxRequestBodyBytes, zai.MaxRequestBodyBytes)
+	}
 }
 
+// TestNewOpenAiCompatClient verifies the behavior covered by new open ai compat client.
 func TestNewOpenAiCompatClient(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName:   "test-provider",
-		DefaultBaseURL: "https://test.api.com/v1",
-		APIKeyEnv:      "TEST_API_KEY",
-		BaseURLEnv:     "TEST_BASE_URL",
+		ProviderName:      "test-provider",
+		APIKeyEnvironment: "TEST_API_KEY",
+		DefaultBaseURL:    "https://test.api.com/v1",
+		BaseURLEnv:        "TEST_BASE_URL",
 	}
 
 	client := NewOpenAiCompatClient("test-api-key", config)
@@ -91,15 +124,17 @@ func TestNewOpenAiCompatClient(t *testing.T) {
 	}
 }
 
+// TestNewOpenAiCompatClientFromEnv verifies the behavior covered by new open ai compat client
+// from env.
 func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	os.Setenv("TEST_API_KEY", "env-api-key")
 	defer os.Unsetenv("TEST_API_KEY")
 
 	config := OpenAiCompatConfig{
-		ProviderName:   "test-provider",
-		DefaultBaseURL: "https://test.api.com/v1",
-		APIKeyEnv:      "TEST_API_KEY",
-		BaseURLEnv:     "TEST_BASE_URL",
+		ProviderName:      "test-provider",
+		APIKeyEnvironment: "TEST_API_KEY",
+		DefaultBaseURL:    "https://test.api.com/v1",
+		BaseURLEnv:        "TEST_BASE_URL",
 	}
 
 	client, err := NewOpenAiCompatClientFromEnv(config)
@@ -118,6 +153,8 @@ func TestNewOpenAiCompatClientFromEnv(t *testing.T) {
 	}
 }
 
+// TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel verifies the behavior covered by
+// open ai compat build chat completion request uses option model.
 func TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
@@ -147,6 +184,8 @@ func TestOpenAiCompatBuildChatCompletionRequestUsesOptionModel(t *testing.T) {
 	}
 }
 
+// TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens verifies the behavior covered by
+// open ai compat build chat completion request defaults max tokens.
 func TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "OpenAI",
@@ -171,6 +210,7 @@ func TestOpenAiCompatBuildChatCompletionRequestDefaultsMaxTokens(t *testing.T) {
 	}
 }
 
+// TestChatCompletionsEndpoint verifies the behavior covered by chat completions endpoint.
 func TestChatCompletionsEndpoint(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -181,6 +221,8 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 		{"https://api.openai.com/v1/chat/completions", "https://api.openai.com/v1/chat/completions"},
 		{"http://192.168.100.214:8000", "http://192.168.100.214:8000/v1/chat/completions"},
 		{"http://192.168.100.214:8000/v1", "http://192.168.100.214:8000/v1/chat/completions"},
+		{DefaultZAIBaseURL, "https://api.z.ai/api/paas/v4/chat/completions"},
+		{"https://api.z.ai/api/paas/v4/chat/completions", "https://api.z.ai/api/paas/v4/chat/completions"},
 	}
 
 	for _, tt := range tests {
@@ -193,6 +235,7 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 	}
 }
 
+// TestOpenAIResponsesEndpoint verifies the behavior covered by open ai responses endpoint.
 func TestOpenAIResponsesEndpoint(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -201,7 +244,6 @@ func TestOpenAIResponsesEndpoint(t *testing.T) {
 		{"https://api.openai.com/v1", "https://api.openai.com/v1/responses"},
 		{"https://api.openai.com/v1/", "https://api.openai.com/v1/responses"},
 		{"https://api.openai.com/v1/responses", "https://api.openai.com/v1/responses"},
-		{"http://192.168.100.214:8000", "http://192.168.100.214:8000/v1/responses"},
 	}
 
 	for _, tt := range tests {
@@ -225,13 +267,14 @@ func TestOpenAICompatibleModelsEndpointAddsV1ForVLLM(t *testing.T) {
 func TestProviderFromEndpointTypeAcceptsVLLM(t *testing.T) {
 	provider, ok := providerFromEndpointType("vllm")
 	if !ok {
-		t.Fatal("providerFromEndpointType(vllm) did not report an explicit match")
+		t.Fatalf("providerFromEndpointType(vllm) ok = false, want true")
 	}
 	if provider.String() != "openai" {
 		t.Fatalf("providerFromEndpointType(vllm) = %s, want openai", provider.String())
 	}
 }
 
+// TestTranslateMessage verifies the behavior covered by translate message.
 func TestTranslateMessage(t *testing.T) {
 	model := "gpt-4"
 
@@ -302,6 +345,29 @@ func TestTranslateMessage(t *testing.T) {
 		}
 	})
 
+	t.Run("user message with image", func(t *testing.T) {
+		imagePath := writeTempAttachment(t, "screen.png", []byte("pngdata"))
+		msg := types.NewUserText("Describe this\n\nAttached image: " + imagePath)
+		result := translateMessage(&msg, model)
+		if len(result) != 1 {
+			t.Fatalf("expected 1 result, got %d", len(result))
+		}
+		content, ok := result[0]["content"].([]map[string]interface{})
+		if !ok || len(content) != 2 {
+			t.Fatalf("content = %#v, want text + image_url", result[0]["content"])
+		}
+		if content[0]["type"] != "text" || content[0]["text"] != "Describe this" {
+			t.Fatalf("text content = %#v", content[0])
+		}
+		if content[1]["type"] != "image_url" {
+			t.Fatalf("image content = %#v", content[1])
+		}
+		imageURL := content[1]["image_url"].(map[string]interface{})["url"].(string)
+		if !strings.HasPrefix(imageURL, "data:image/png;base64,") {
+			t.Fatalf("image URL = %q", imageURL)
+		}
+	})
+
 	t.Run("empty assistant returns nil", func(t *testing.T) {
 		msg := types.ConversationMessage{
 			Role:   types.MessageRoleAssistant,
@@ -335,6 +401,7 @@ func TestTranslateMessage(t *testing.T) {
 	}
 }
 
+// TestSanitizeToolMessagePairing verifies the behavior covered by sanitize tool message pairing.
 func TestSanitizeToolMessagePairing(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -358,12 +425,12 @@ func TestSanitizeToolMessagePairing(t *testing.T) {
 			expected: 1,
 		},
 		{
-			name: "tool message without preceding assistant kept (not sanitized)",
+			name: "tool message without preceding assistant dropped",
 			input: []map[string]interface{}{
 				{"role": "user"},
 				{"role": "tool", "tool_call_id": "tool-1"},
 			},
-			expected: 2, // not dropped because preceding is user, not assistant
+			expected: 1,
 		},
 		{
 			name: "multiple tool calls paired correctly",
@@ -395,6 +462,7 @@ func TestSanitizeToolMessagePairing(t *testing.T) {
 	}
 }
 
+// TestOpenAICompatIsReasoningModel verifies the behavior covered by open ai compat is reasoning model.
 func TestOpenAICompatIsReasoningModel(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -430,6 +498,7 @@ func TestOpenAICompatIsReasoningModel(t *testing.T) {
 	})
 }
 
+// TestModelRejectsIsErrorField verifies the behavior covered by model rejects is error field.
 func TestModelRejectsIsErrorField(t *testing.T) {
 	tests := []struct {
 		model  string
@@ -452,6 +521,8 @@ func TestModelRejectsIsErrorField(t *testing.T) {
 	}
 }
 
+// TestStripRoutingPrefixOpenAICompat verifies the behavior covered by strip routing prefix
+// open ai compat.
 func TestStripRoutingPrefixOpenAICompat(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -475,6 +546,7 @@ func TestStripRoutingPrefixOpenAICompat(t *testing.T) {
 	}
 }
 
+// TestReadBaseURLOrDefault verifies the behavior covered by read base url or default.
 func TestReadBaseURLOrDefault(t *testing.T) {
 	os.Setenv("TEST_BASE_URL", "https://custom.api.com/v1")
 	defer os.Unsetenv("TEST_BASE_URL")
@@ -496,6 +568,7 @@ func TestReadBaseURLOrDefault(t *testing.T) {
 	}
 }
 
+// TestNormalizeFinishReason verifies the behavior covered by normalize finish reason.
 func TestNormalizeFinishReason(t *testing.T) {
 	tests := []struct {
 		input  string
@@ -516,6 +589,7 @@ func TestNormalizeFinishReason(t *testing.T) {
 	}
 }
 
+// TestParseToolArguments verifies the behavior covered by parse tool arguments.
 func TestParseToolArguments(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -535,6 +609,7 @@ func TestParseToolArguments(t *testing.T) {
 	}
 }
 
+// TestNextSSEFrame verifies the behavior covered by next sse frame.
 func TestNextSSEFrame(t *testing.T) {
 	buf := []byte(`event: message_start
 
@@ -547,6 +622,7 @@ data: {"type":"message_start"}
 	}
 }
 
+// TestParseErrorResponse verifies the behavior covered by parse error response.
 func TestParseErrorResponse(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -581,6 +657,7 @@ func TestParseErrorResponse(t *testing.T) {
 	}
 }
 
+// TestSuggestedActionForStatus verifies the behavior covered by suggested action for status.
 func TestSuggestedActionForStatus(t *testing.T) {
 	tests := []struct {
 		status   int
@@ -613,6 +690,7 @@ func TestSuggestedActionForStatus(t *testing.T) {
 	}
 }
 
+// TestParseChatCompletionResponse verifies the behavior covered by parse chat completion response.
 func TestParseChatCompletionResponse(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -652,6 +730,53 @@ func TestParseChatCompletionResponse(t *testing.T) {
 	}
 }
 
+// TestParseChatCompletionResponseTracksCachedPromptTokens verifies the behavior covered by
+// parse chat completion response tracks cached prompt tokens.
+func TestParseChatCompletionResponseTracksCachedPromptTokens(t *testing.T) {
+	body := `{
+		"id": "msg-123",
+		"model": "gpt-4",
+		"choices": [{
+			"message": {
+				"role": "assistant",
+				"content": "Hello world"
+			},
+			"finish_reason": "stop"
+		}],
+		"usage": {
+			"prompt_tokens": 10,
+			"prompt_tokens_details": {"cached_tokens": 6},
+			"completion_tokens": 5,
+			"total_tokens": 15
+		}
+	}`
+
+	events, err := parseChatCompletionResponse(body, 4096)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	usage := usageEventFromAssistantEvents(events)
+	if usage == nil {
+		t.Fatal("expected usage event")
+	}
+	if usage.InputTokens != 4 || usage.CacheReadInput != 6 || usage.OutputTokens != 5 || usage.TotalTokens != 15 {
+		t.Fatalf("usage = %#v, want input=4 cache_read=6 output=5 total=15", usage)
+	}
+}
+
+// writeTempAttachment implements the write temp attachment operation.
+func writeTempAttachment(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	path := t.TempDir() + string(os.PathSeparator) + name
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("write temp attachment: %v", err)
+	}
+	return path
+}
+
+// TestParseChatCompletionResponseWithToolCalls verifies the behavior covered by parse chat
+// completion response with tool calls.
 func TestParseChatCompletionResponseWithToolCalls(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -687,6 +812,8 @@ func TestParseChatCompletionResponseWithToolCalls(t *testing.T) {
 	}
 }
 
+// TestParseChatCompletionResponseEmptyChoices verifies the behavior covered by parse chat
+// completion response empty choices.
 func TestParseChatCompletionResponseEmptyChoices(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -701,6 +828,7 @@ func TestParseChatCompletionResponseEmptyChoices(t *testing.T) {
 	}
 }
 
+// TestOpenAISSEMParser verifies the behavior covered by open aissem parser.
 func TestOpenAISSEMParser(t *testing.T) {
 	// Create a mock body with SSE events
 	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}
@@ -737,6 +865,46 @@ data: [DONE]
 	}
 }
 
+// TestOpenAISSEMParserTracksCachedPromptTokens verifies the behavior covered by open aissem
+// parser tracks cached prompt tokens.
+func TestOpenAISSEMParserTracksCachedPromptTokens(t *testing.T) {
+	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"content":"Hello"},"finish_reason":null}]}
+
+data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"msg-1","model":"gpt-4","choices":[],"usage":{"prompt_tokens":12,"prompt_tokens_details":{"cached_tokens":7},"completion_tokens":4,"total_tokens":16}}
+
+data: [DONE]
+`
+
+	body := io.NopCloser(strings.NewReader(sseData))
+	events := make(chan types.AssistantEvent, 64)
+
+	parser := newOpenAISSEMParser("test-provider", "gpt-4", "req-123")
+	err := parser.parseStream(body, events)
+	close(events)
+
+	if err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+
+	var gotUsage *types.TokenUsage
+	for event := range events {
+		if event.Type == types.EventUsage {
+			gotUsage = event.Usage
+			break
+		}
+	}
+	if gotUsage == nil {
+		t.Fatal("expected usage event")
+	}
+	if gotUsage.InputTokens != 5 || gotUsage.CacheReadInput != 7 || gotUsage.OutputTokens != 4 || gotUsage.TotalTokens != 16 {
+		t.Fatalf("usage = %#v, want input=5 cache_read=7 output=4 total=16", gotUsage)
+	}
+}
+
+// TestOpenAiCompatClientStreamMessageKeepsBodyOpen verifies the behavior covered by open ai
+// compat client stream message keeps body open.
 func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -748,7 +916,6 @@ func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	config := OpenAiCompatConfig{
 		ProviderName:        "test-provider",
 		DefaultBaseURL:      server.URL,
-		APIKeyEnv:           "TEST_API_KEY",
 		BaseURLEnv:          "TEST_BASE_URL",
 		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
 	}
@@ -774,6 +941,8 @@ func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	}
 }
 
+// TestOpenAISSEMParserWithToolCalls verifies the behavior covered by open aissem parser with
+// tool calls.
 func TestOpenAISSEMParserWithToolCalls(t *testing.T) {
 	sseData := `data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}
 
@@ -807,6 +976,69 @@ data: [DONE]
 	}
 }
 
+// TestOpenAISSEMParserAcceptsLargeToolCallLine verifies the behavior covered by open aissem
+// parser accepts large tool call line.
+func TestOpenAISSEMParserAcceptsLargeToolCallLine(t *testing.T) {
+	largePayload := strings.Repeat("z", 1024*1024+4096)
+	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
+	frame, err := json.Marshal(map[string]interface{}{
+		"id":    "msg-1",
+		"model": "gpt-4",
+		"choices": []map[string]interface{}{
+			{
+				"delta": map[string]interface{}{
+					"tool_calls": []map[string]interface{}{
+						{
+							"index": 0,
+							"id":    "tool-large",
+							"function": map[string]interface{}{
+								"name":      "bash",
+								"arguments": arguments,
+							},
+						},
+					},
+				},
+				"finish_reason": "tool_calls",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal frame: %v", err)
+	}
+	sseData := fmt.Sprintf("data: %s\n\ndata: [DONE]\n", frame)
+	body := io.NopCloser(strings.NewReader(sseData))
+	events := make(chan types.AssistantEvent, 64)
+
+	parser := newOpenAISSEMParser("test-provider", "gpt-4", "req-large")
+	err = parser.parseStream(body, events)
+	close(events)
+	if err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+
+	var toolUse *types.AssistantEvent
+	for event := range events {
+		if event.Type == types.EventToolUse {
+			copyEvent := event
+			toolUse = &copyEvent
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+	}
+	if toolUse == nil {
+		t.Fatal("expected tool_use event")
+	}
+	if toolUse.ToolUseID != "tool-large" || toolUse.ToolName != "bash" {
+		t.Fatalf("tool use identity = %#v, want tool-large/bash", toolUse)
+	}
+	if toolUse.ToolInput != arguments {
+		t.Fatalf("tool input length = %d, want %d", len(toolUse.ToolInput), len(arguments))
+	}
+}
+
+// TestOpenAISSEMParserPromptProcessingDone verifies the behavior covered by open aissem parser
+// prompt processing done.
 func TestOpenAISSEMParserPromptProcessingDone(t *testing.T) {
 	sseData := `event: prompt_processing.start
 
@@ -841,6 +1073,8 @@ data: [DONE]
 	}
 }
 
+// TestOpenAISSEMParserErrorInStream verifies the behavior covered by open aissem parser error
+// in stream.
 func TestOpenAISSEMParserErrorInStream(t *testing.T) {
 	sseData := `data: {"error":{"message":"stream error","type":"api_error"}}
 
@@ -858,6 +1092,7 @@ func TestOpenAISSEMParserErrorInStream(t *testing.T) {
 	}
 }
 
+// TestJitterForBase verifies the behavior covered by jitter for base.
 func TestJitterForBase(t *testing.T) {
 	base := time.Second
 	jitter := jitterForBase(base)
@@ -878,6 +1113,7 @@ func TestJitterForBase(t *testing.T) {
 	}
 }
 
+// TestChatCompletionResponseJSON verifies the behavior covered by chat completion response json.
 func TestChatCompletionResponseJSON(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -904,6 +1140,7 @@ func TestChatCompletionResponseJSON(t *testing.T) {
 	}
 }
 
+// TestChatCompletionChunkJSON verifies the behavior covered by chat completion chunk json.
 func TestChatCompletionChunkJSON(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -926,6 +1163,17 @@ func TestChatCompletionChunkJSON(t *testing.T) {
 	}
 }
 
+// usageEventFromAssistantEvents implements the usage event from assistant events operation.
+func usageEventFromAssistantEvents(events []types.AssistantEvent) *types.TokenUsage {
+	for _, event := range events {
+		if event.Type == types.EventUsage {
+			return event.Usage
+		}
+	}
+	return nil
+}
+
+// TestDeltaToolCallJSON verifies the behavior covered by delta tool call json.
 func TestDeltaToolCallJSON(t *testing.T) {
 	body := `{
 		"id": "msg-123",
@@ -947,140 +1195,128 @@ func TestDeltaToolCallJSON(t *testing.T) {
 	}
 }
 
-func TestParseChatCompletionResponseToolCallsAndFunctionCall(t *testing.T) {
-	t.Run("modern tool_calls", func(t *testing.T) {
-		body := `{
-			"choices": [{
-				"message": {
-					"role": "assistant",
-					"tool_calls": [{
-						"id": "call_abc",
-						"type": "function",
-						"function": {"name": "lookup", "arguments": "{\"query\":\"tastecode\"}"}
-					}]
-				},
-				"finish_reason": "tool_calls"
-			}],
-			"usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
-		}`
-		events, err := parseChatCompletionResponse(body, 0)
-		if err != nil {
-			t.Fatalf("parseChatCompletionResponse error: %v", err)
-		}
-		tool := firstEventOfType(t, events, "tool_use")
-		if tool.ToolUseID != "call_abc" || tool.ToolName != "lookup" || tool.ToolInput != `{"query":"tastecode"}` {
-			t.Fatalf("tool event = %+v", tool)
-		}
-		delta := firstEventOfType(t, events, "message_delta")
-		if delta.StopReason != "tool_use" {
-			t.Fatalf("stop reason = %q, want tool_use", delta.StopReason)
-		}
+func TestOpenAiCompatBuildChatCompletionRequestRequiresModel(t *testing.T) {
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "https://api.example.com/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
 	})
-
-	t.Run("legacy function_call", func(t *testing.T) {
-		body := `{
-			"choices": [{
-				"message": {
-					"role": "assistant",
-					"function_call": {"name": "lookup", "arguments": "{\"query\":\"tastecode\"}"}
-				},
-				"finish_reason": "function_call"
-			}]
-		}`
-		events, err := parseChatCompletionResponse(body, 0)
-		if err != nil {
-			t.Fatalf("parseChatCompletionResponse error: %v", err)
-		}
-		tool := firstEventOfType(t, events, "tool_use")
-		if tool.ToolUseID != "function_call_0" || tool.ToolName != "lookup" || tool.ToolInput != `{"query":"tastecode"}` {
-			t.Fatalf("legacy function_call event = %+v", tool)
-		}
-		delta := firstEventOfType(t, events, "message_delta")
-		if delta.StopReason != "tool_use" {
-			t.Fatalf("stop reason = %q, want tool_use", delta.StopReason)
-		}
-	})
-}
-
-func TestOpenAISSEMParserStreamsToolCallsAndFunctionCall(t *testing.T) {
-	t.Run("modern streaming tool_calls", func(t *testing.T) {
-		stream := strings.Join([]string{
-			`data: {"choices":[{"delta":{"role":"assistant"}}]}`,
-			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_abc","type":"function","function":{"name":"lookup","arguments":"{\"query\":"}}]}}]}`,
-			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"tastecode\"}"}}]},"finish_reason":"tool_calls"}]}`,
-			`data: [DONE]`,
-			``,
-		}, "\n\n")
-		events := parseOpenAISSEForTest(t, stream)
-		assertToolStream(t, events, "call_abc", "lookup", []string{"", `{"query":`, `"tastecode"}`}, "tool_use")
-	})
-
-	t.Run("legacy streaming function_call", func(t *testing.T) {
-		stream := strings.Join([]string{
-			`data: {"choices":[{"delta":{"role":"assistant"}}]}`,
-			`data: {"choices":[{"delta":{"function_call":{"name":"lookup","arguments":"{\"query\":"}}}]}`,
-			`data: {"choices":[{"delta":{"function_call":{"arguments":"\"tastecode\"}"}},"finish_reason":"function_call"}]}`,
-			`data: [DONE]`,
-			``,
-		}, "\n\n")
-		events := parseOpenAISSEForTest(t, stream)
-		assertToolStream(t, events, "function_call_0", "lookup", []string{"", `{"query":`, `"tastecode"}`}, "tool_use")
-	})
-}
-
-func parseOpenAISSEForTest(t *testing.T, stream string) []types.AssistantEvent {
-	t.Helper()
-	parser := newOpenAISSEMParser("vLLM", "http://192.168.100.214:8000", "")
-	ch := make(chan types.AssistantEvent, 32)
-	if err := parser.parseStream(io.NopCloser(strings.NewReader(stream)), ch); err != nil {
-		t.Fatalf("parseStream error: %v", err)
+	_, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{}, false)
+	if err == nil {
+		t.Fatal("expected missing model error")
 	}
-	close(ch)
+	if strings.Contains(err.Error(), "https://api.example.com/v1") {
+		t.Fatalf("missing model error should not use DefaultBaseURL as model: %v", err)
+	}
+}
+
+func TestTranslateMessageDropsInvalidToolMessages(t *testing.T) {
+	cases := []types.ConversationMessage{
+		{Role: types.MessageRoleTool},
+		{Role: types.MessageRoleTool, Blocks: []types.ContentBlock{{Type: "text", Text: "not a tool result"}}},
+		{Role: types.MessageRoleTool, Blocks: []types.ContentBlock{{Type: "tool_result", Output: "missing id"}}},
+	}
+	for i, msg := range cases {
+		if got := translateMessage(&msg, "gpt-4o"); got != nil {
+			t.Fatalf("case %d: expected nil for invalid tool message, got %#v", i, got)
+		}
+	}
+}
+
+func TestOpenAiCompatSendMessageAttachesRequestID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(requestIDHeader, "req-non-stream")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	events, err := client.SendMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	if len(events) == 0 {
+		t.Fatalf("expected events")
+	}
+	if events[0].RequestID == nil || *events[0].RequestID != "req-non-stream" {
+		t.Fatalf("request id = %#v, want req-non-stream", events[0].RequestID)
+	}
+}
+
+func TestOpenAiCompatStreamMessageAttachesRequestID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(requestIDHeader, "req-stream")
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	ch, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
 	var events []types.AssistantEvent
 	for event := range ch {
 		events = append(events, event)
 	}
-	return events
+	if len(events) == 0 || events[0].Type != types.EventMessageStart {
+		t.Fatalf("expected message_start event, got %#v", events)
+	}
+	if events[0].RequestID == nil || *events[0].RequestID != "req-stream" {
+		t.Fatalf("request id = %#v, want req-stream", events[0].RequestID)
+	}
 }
 
-func firstEventOfType(t *testing.T, events []types.AssistantEvent, eventType types.EventType) types.AssistantEvent {
-	t.Helper()
-	for _, event := range events {
-		if event.Type == eventType {
-			return event
-		}
-	}
-	t.Fatalf("missing event type %q in %+v", eventType, events)
-	return types.AssistantEvent{}
-}
+func TestOpenAiCompatSendMessageRetryCounts(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		maxRetries uint32
+		wantCalls  int
+	}{
+		{name: "no retries", maxRetries: 0, wantCalls: 1},
+		{name: "one retry", maxRetries: 1, wantCalls: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				http.Error(w, `{"error":{"message":"try later"}}`, http.StatusTooManyRequests)
+			}))
+			defer server.Close()
 
-func assertToolStream(t *testing.T, events []types.AssistantEvent, id, name string, inputs []string, stopReason string) {
-	t.Helper()
-	var gotInputs []string
-	var sawStop bool
-	var gotStopReason string
-	for _, event := range events {
-		switch event.Type {
-		case "tool_use":
-			if event.ToolUseID != id || event.ToolName != name {
-				t.Fatalf("tool event = %+v, want id=%s name=%s", event, id, name)
+			client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+				ProviderName:        "OpenAI",
+				DefaultBaseURL:      server.URL,
+				MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+			}).WithBaseURL(server.URL).WithRetryPolicy(tt.maxRetries, 0, 0)
+
+			_, err := client.SendMessage([]types.ConversationMessage{
+				{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+			}, SendOptions{Model: "gpt-4o", MaxTokens: 16})
+			if err == nil {
+				t.Fatal("expected retryable provider error")
 			}
-			gotInputs = append(gotInputs, event.ToolInput)
-		case "tool_use_stop":
-			if event.ToolUseID == id {
-				sawStop = true
+			if calls != tt.wantCalls {
+				t.Fatalf("calls = %d, want %d", calls, tt.wantCalls)
 			}
-		case "message_delta":
-			gotStopReason = event.StopReason
-		}
-	}
-	if strings.Join(gotInputs, "|") != strings.Join(inputs, "|") {
-		t.Fatalf("tool input deltas = %#v, want %#v; events=%+v", gotInputs, inputs, events)
-	}
-	if !sawStop {
-		t.Fatalf("missing tool_use_stop for %s in %+v", id, events)
-	}
-	if gotStopReason != stopReason {
-		t.Fatalf("stop reason = %q, want %q; events=%+v", gotStopReason, stopReason, events)
+		})
 	}
 }

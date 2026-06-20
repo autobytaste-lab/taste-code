@@ -1,0 +1,812 @@
+// Extracted from conversation.dart to keep conversation UI maintainable.
+part of '../tastecode_ui.dart';
+
+class TurnChangeSummaryControls {
+  const TurnChangeSummaryControls({
+    required this.reverted,
+    required this.busy,
+    required this.error,
+    required this.onPressed,
+  });
+
+  final bool reverted;
+  final bool busy;
+  final String error;
+  final VoidCallback onPressed;
+
+  String get tooltip =>
+      reverted ? 'Reapply latest turn changes' : 'Undo latest turn changes';
+
+  IconData get icon => reverted ? Icons.redo : Icons.undo;
+}
+
+class _TurnChangeSummaryButton extends StatelessWidget {
+  const _TurnChangeSummaryButton({required this.controls});
+
+  final TurnChangeSummaryControls controls;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: controls.busy ? 'Applying latest turn patch' : controls.tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: controls.busy ? null : controls.onPressed,
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: Center(
+            child: controls.busy
+                ? SizedBox(
+                    width: 10,
+                    height: 10,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.3,
+                      color: context.tcPalette.text,
+                    ),
+                  )
+                : Icon(controls.icon, size: 12, color: context.tcPalette.text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+@visibleForTesting
+const compactSummaryRevealSettleDuration = Duration(milliseconds: 260);
+
+@visibleForTesting
+class CompactSummaryBlurryReveal extends StatefulWidget {
+  const CompactSummaryBlurryReveal({
+    super.key,
+    required this.child,
+    required this.revealKey,
+  });
+
+  final Widget child;
+  final Object revealKey;
+
+  @override
+  State<CompactSummaryBlurryReveal> createState() =>
+      _CompactSummaryBlurryRevealState();
+}
+
+class _CompactSummaryBlurryRevealState extends State<CompactSummaryBlurryReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: compactSummaryRevealSettleDuration,
+    )..forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant CompactSummaryBlurryReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.revealKey != oldWidget.revealKey) {
+      _controller
+        ..reset()
+        ..forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final value = Curves.easeOutCubic.transform(
+          _controller.value.clamp(0.0, 1.0),
+        );
+        final blur = (1 - value) * 2.2;
+        final opacity = ui.lerpDouble(0.62, 1, value) ?? 1;
+        final revealedChild = blur <= 0.01
+            ? child
+            : ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: child,
+              );
+        return Opacity(
+          opacity: opacity.clamp(0.0, 1.0),
+          child: revealedChild,
+        );
+      },
+      child: widget.child,
+    );
+  }
+}
+
+class _TurnSummaryFileRow extends StatelessWidget {
+  const _TurnSummaryFileRow({
+    required this.file,
+    required this.workspacePath,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final DiffFileSummary file;
+  final String workspacePath;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final link = ArtifactFileLink.fromPath(file.path, workspacePath);
+    final isVideo = _artifactLinkIsVideo(link);
+    if (isVideo) {
+      return _TurnSummaryVideoFileRow(
+        file: file,
+        link: link,
+        onOpenArtifact: onOpenArtifact,
+      );
+    }
+    return Row(
+      children: [
+        Expanded(
+          child: _InlineArtifactFileLink(
+            link: link,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            color: context.tcPalette.text,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '+${file.added}',
+          style: const TextStyle(
+            color: tcGreen,
+            fontSize: 12,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '-${file.removed}',
+          style: const TextStyle(
+            color: tcRed,
+            fontSize: 12,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+bool _artifactLinkIsVideo(ArtifactFileLink link) {
+  return isVideoAttachmentPath(link.absolutePath) ||
+      isVideoAttachmentPath(link.reviewPath) ||
+      isVideoAttachmentPath(link.displayPath);
+}
+
+class _TurnSummaryVideoFileRow extends StatelessWidget {
+  const _TurnSummaryVideoFileRow({
+    required this.file,
+    required this.link,
+    required this.onOpenArtifact,
+  });
+
+  final DiffFileSummary file;
+  final ArtifactFileLink link;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: const ValueKey('turn-summary-video-file-row'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () =>
+          onOpenArtifact(link.reviewPath, ArtifactOpenAction.externalBrowser),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+        child: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 24,
+              decoration: BoxDecoration(
+                color: context.tcPalette.selectedFill,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: context.tcPalette.selectedBorder),
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                size: 18,
+                color: context.tcPalette.text,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    link.displayPath,
+                    key: const ValueKey('turn-summary-video-file-path'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
+                      fontSize: 12,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    'Tap to play video',
+                    key: const ValueKey('turn-summary-video-play-label'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: responsiveToolCallFontSize(context) - 1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (file.added > 0 || file.removed > 0) ...[
+              Text(
+                '+${file.added}',
+                style: const TextStyle(
+                  color: tcGreen,
+                  fontSize: 12,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '-${file.removed}',
+                style: const TextStyle(
+                  color: tcRed,
+                  fontSize: 12,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+@visibleForTesting
+class TurnActivitySummaryTestHarness extends StatelessWidget {
+  const TurnActivitySummaryTestHarness({
+    super.key,
+    required this.display,
+    this.assistantText = '',
+    this.assistantPreviewText = '',
+    this.workspacePath = '',
+    this.runtimeBaseUrl = '',
+    this.allowExpandedDetails = true,
+    this.onOpenBrowserTarget,
+    this.onOpenArtifact,
+  });
+
+  final TurnActivitySummaryDisplay display;
+  final String assistantText;
+  final String assistantPreviewText;
+  final bool allowExpandedDetails;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String>? onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)?
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return _TurnActivitySummary(
+      display: display,
+      assistantText: assistantText,
+      assistantPreviewText: assistantPreviewText,
+      allowExpandedDetails: allowExpandedDetails,
+      workspacePath: workspacePath,
+      runtimeBaseUrl: runtimeBaseUrl,
+      onShowArtifactInReview: (_) {},
+      onOpenBrowserTarget: onOpenBrowserTarget ?? (_) {},
+      onOpenArtifact: onOpenArtifact ?? (_, __) async {},
+    );
+  }
+}
+
+class _TurnActivitySummary extends StatefulWidget {
+  const _TurnActivitySummary({
+    required this.display,
+    this.toolLoopActive = false,
+    this.onStopRunningTool,
+    this.turnChangeControls,
+    this.assistantText = '',
+    this.assistantPreviewText = '',
+    this.allowExpandedDetails = true,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final TurnActivitySummaryDisplay display;
+  final bool toolLoopActive;
+  final VoidCallback? onStopRunningTool;
+  final TurnChangeSummaryControls? turnChangeControls;
+  final String assistantText;
+  final String assistantPreviewText;
+  final bool allowExpandedDetails;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  State<_TurnActivitySummary> createState() => _TurnActivitySummaryState();
+}
+
+class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final display = widget.display;
+    if (!display.hasActivity) {
+      return const SizedBox.shrink();
+    }
+    final running = display.status == TurnActivityStatus.running;
+    final toolLoopActive =
+        display.activeToolLoop || running || widget.toolLoopActive;
+    final failed = display.status == TurnActivityStatus.failed;
+    final success = display.status == TurnActivityStatus.success;
+    final latestTool = display.tools.isEmpty ? null : display.tools.last.tool;
+    final palette = context.tcPalette;
+    final neutralToolDisplay = palette.brightness == Brightness.light;
+    final statusColor = neutralToolDisplay
+        ? palette.toolDoneText
+        : failed
+            ? tcRed
+            : running
+                ? tcToolRunningText
+                : success
+                    ? tcGreen
+                    : tcMuted;
+    final titleColor = neutralToolDisplay
+        ? (running ? palette.toolRunningText : palette.toolDoneText)
+        : failed
+            ? tcRed
+            : running
+                ? tcToolRunningText
+                : success
+                    ? tcToolDoneText
+                    : tcMuted;
+    final hasExpandedDetails = widget.allowExpandedDetails &&
+        (display.tools.isNotEmpty || display.changedFiles.isNotEmpty);
+    final collapsedLabel = neutralToolDisplay
+        ? _neutralTurnActivityLabel(display.collapsedLabel)
+        : display.collapsedLabel;
+    final changedFiles = display.changedFiles.take(8).toList();
+    final extraFiles = display.changedFiles.length - changedFiles.length;
+    final imageRefs = _toolImageAssetRefs(
+      display.tools.map((toolDisplay) => toolDisplay.tool),
+      workspacePath: widget.workspacePath,
+    );
+    final assistantPreview = widget.assistantPreviewText.trim();
+    final controls = widget.turnChangeControls;
+    final summaryRevealKey = Object.hash(
+      display.collapsedLabel,
+      display.status,
+      latestTool?.id,
+      display.changedFiles.length,
+    );
+    final summaryRow = Row(
+      key: const ValueKey('turn-activity-summary-row'),
+      children: [
+        if (hasExpandedDetails && _expanded) ...[
+          Icon(
+            Icons.keyboard_arrow_down,
+            size: 12,
+            color: context.tcPalette.muted,
+          ),
+          const SizedBox(width: 4),
+        ],
+        Icon(
+          latestTool == null
+              ? Icons.difference_outlined
+              : toolIcon(latestTool.name, latestTool.input),
+          size: 12,
+          color: titleColor,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: toolLoopActive
+              ? _RunningToolRevealText(
+                  collapsedLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: responsiveToolCallFontSize(context),
+                    fontWeight: tcAppFontWeight,
+                    letterSpacing: 0,
+                  ),
+                )
+              : _TurnActivityCollapsedLabelText(
+                  label: collapsedLabel,
+                  added: display.added,
+                  removed: display.removed,
+                  color: titleColor,
+                ),
+        ),
+        if (running && widget.onStopRunningTool != null) ...[
+          const SizedBox(width: 6),
+          _ToolStopButton(onStop: widget.onStopRunningTool!),
+        ] else if (controls != null) ...[
+          const SizedBox(width: 6),
+          _TurnChangeSummaryButton(controls: controls),
+        ] else if (!running && latestTool == null) ...[
+          const SizedBox(width: 8),
+          Icon(
+            success ? Icons.check_rounded : Icons.circle,
+            size: success ? 11 : 5,
+            color: statusColor,
+          ),
+        ],
+      ],
+    );
+    return InkWell(
+      key: const ValueKey('turn-activity-summary'),
+      onTap: !hasExpandedDetails
+          ? null
+          : () {
+              setState(() {
+                _expanded = !_expanded;
+              });
+            },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (toolLoopActive)
+              summaryRow
+            else
+              CompactSummaryBlurryReveal(
+                revealKey: summaryRevealKey,
+                child: summaryRow,
+              ),
+            if ((controls?.error.trim().isNotEmpty ?? false)) ...[
+              const SizedBox(height: 6),
+              Text(
+                controls!.error,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: tcRed,
+                  fontSize: 12,
+                  height: 1.25,
+                ),
+              ),
+            ],
+            if (assistantPreview.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                assistantPreview,
+                key: const ValueKey('turn-activity-assistant-summary'),
+                softWrap: true,
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: responsiveToolCallFontSize(context),
+                  height: 1.35,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+            if (!_expanded && imageRefs.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _ToolImageAssetsPreview(
+                imageRefs: imageRefs.take(6).toList(growable: false),
+                runtimeBaseUrl: widget.runtimeBaseUrl,
+                compact: true,
+                onOpenArtifact: widget.onOpenArtifact,
+              ),
+            ],
+            if (_expanded) ...[
+              const SizedBox(height: 8),
+              for (final toolDisplay in display.tools) ...[
+                KeyedSubtree(
+                  key: ValueKey('tool-row-${toolDisplay.tool.id}'),
+                  child: KeyedSubtree(
+                    key: const ValueKey('tool-row'),
+                    child: _ToolRow(
+                      tool: toolDisplay.tool,
+                      onStopRunningTool: widget.onStopRunningTool,
+                      workspacePath: widget.workspacePath,
+                      runtimeBaseUrl: widget.runtimeBaseUrl,
+                      onShowArtifactInReview: widget.onShowArtifactInReview,
+                      onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                      onOpenArtifact: widget.onOpenArtifact,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
+              if (changedFiles.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                for (var index = 0; index < changedFiles.length; index++) ...[
+                  _TurnSummaryFileRow(
+                    file: changedFiles[index],
+                    workspacePath: widget.workspacePath,
+                    onShowArtifactInReview: widget.onShowArtifactInReview,
+                    onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                    onOpenArtifact: widget.onOpenArtifact,
+                  ),
+                  if (index != changedFiles.length - 1)
+                    const SizedBox(height: 6),
+                ],
+                if (extraFiles > 0) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '+$extraFiles more files',
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: responsiveToolCallFontSize(context),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _neutralTurnActivityLabel(String label) {
+  final parts = label.split(' · ').map((part) => part.trim()).where((part) {
+    final normalized = part.toLowerCase();
+    return normalized != 'success' &&
+        normalized != 'failed' &&
+        normalized != 'fail' &&
+        normalized != 'failure' &&
+        normalized != 'error';
+  }).toList();
+  return parts.isEmpty ? label : parts.join(' · ');
+}
+
+class _TurnActivityCollapsedLabelText extends StatelessWidget {
+  const _TurnActivityCollapsedLabelText({
+    required this.label,
+    required this.added,
+    required this.removed,
+    required this.color,
+  });
+
+  final String label;
+  final int added;
+  final int removed;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final baseStyle = TextStyle(
+      color: color,
+      fontSize: responsiveToolCallFontSize(context),
+      fontWeight: tcAppFontWeight,
+      letterSpacing: 0,
+    );
+    final totals = '+$added -$removed';
+    final totalsStart = label.indexOf(totals);
+    if (totalsStart < 0) {
+      return Text(
+        label,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+    final beforeTotals = label.substring(0, totalsStart);
+    final afterTotals = label.substring(totalsStart + totals.length);
+    return Text.rich(
+      TextSpan(
+        style: baseStyle,
+        children: [
+          if (beforeTotals.isNotEmpty) TextSpan(text: beforeTotals),
+          TextSpan(
+            text: '+$added',
+            style: const TextStyle(color: tcGreen),
+          ),
+          const TextSpan(text: ' '),
+          TextSpan(
+            text: '-$removed',
+            style: const TextStyle(color: tcRed),
+          ),
+          if (afterTotals.isNotEmpty) TextSpan(text: afterTotals),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class _SummaryPill extends StatelessWidget {
+  const _SummaryPill({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '$label $value',
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: color,
+        fontSize: 11,
+        fontWeight: tcAppFontWeight,
+      ),
+    );
+  }
+}
+
+class _RunningToolRevealText extends StatefulWidget {
+  const _RunningToolRevealText(
+    this.text, {
+    required this.style,
+    this.maxLines,
+    this.overflow,
+    this.showPulsingStar = false,
+  });
+
+  final String text;
+  final TextStyle style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final bool showPulsingStar;
+
+  @override
+  State<_RunningToolRevealText> createState() => _RunningToolRevealTextState();
+}
+
+class _RunningToolRevealTextState extends State<_RunningToolRevealText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2500),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveStyle = widget.style.copyWith(
+      color: Colors.white,
+      fontWeight: widget.style.fontWeight ?? tcAppFontWeight,
+      letterSpacing: widget.style.letterSpacing ?? 0,
+    );
+    final text = Text(
+      widget.text,
+      maxLines: widget.maxLines,
+      softWrap: widget.maxLines == 1 ? false : null,
+      overflow: widget.overflow,
+      style: effectiveStyle,
+    );
+    final starScale = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 0.72, end: 1.22),
+        weight: 50,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(begin: 1.22, end: 0.72),
+        weight: 50,
+      ),
+    ]).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeInOutSine,
+      ),
+    );
+    final textChild = widget.showPulsingStar
+        ? Text.rich(
+            TextSpan(
+              style: effectiveStyle,
+              children: [
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: ScaleTransition(
+                    scale: starScale,
+                    child: Text('*', style: effectiveStyle),
+                  ),
+                ),
+                const TextSpan(text: ' '),
+                TextSpan(text: widget.text),
+              ],
+            ),
+            maxLines: widget.maxLines,
+            softWrap: widget.maxLines == 1 ? false : null,
+            overflow: widget.overflow,
+          )
+        : text;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            final width = math.max(bounds.width, 1.0);
+            final shimmerWidth = width * 2;
+            final left = -shimmerWidth + (shimmerWidth * 2 * _controller.value);
+            return const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xff64748b),
+                Color(0xff64748b),
+                Color(0xffe2e8f0),
+                Colors.white,
+                Color(0xffe2e8f0),
+                Color(0xff64748b),
+                Color(0xff64748b),
+              ],
+              stops: [0.0, 0.32, 0.44, 0.5, 0.56, 0.68, 1.0],
+            ).createShader(
+              Rect.fromLTWH(left, 0, shimmerWidth, bounds.height),
+            );
+          },
+          child: child,
+        );
+      },
+      child: textChild,
+    );
+  }
+}

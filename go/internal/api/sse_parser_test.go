@@ -6,6 +6,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestParseSingleFrame verifies the behavior covered by parse single frame.
 func TestParseSingleFrame(t *testing.T) {
 	frame := "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"Hi\"}}\n\n"
 
@@ -33,6 +34,7 @@ func TestParseSingleFrame(t *testing.T) {
 	}
 }
 
+// TestParseChunkedStream verifies the behavior covered by parse chunked stream.
 func TestParseChunkedStream(t *testing.T) {
 	parser := NewSseParser()
 
@@ -69,6 +71,7 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
+// TestIgnoresPingAndDone verifies the behavior covered by ignores ping and done.
 func TestIgnoresPingAndDone(t *testing.T) {
 	parser := NewSseParser()
 	payload := `: keepalive
@@ -116,6 +119,7 @@ data: [DONE]
 	}
 }
 
+// TestIgnoresDataLessEventFrames verifies the behavior covered by ignores data less event frames.
 func TestIgnoresDataLessEventFrames(t *testing.T) {
 	frame := "event: ping\n\n"
 	event, err := parseFrame(frame)
@@ -127,6 +131,8 @@ func TestIgnoresDataLessEventFrames(t *testing.T) {
 	}
 }
 
+// TestParseSplitJsonAcrossDataLines verifies the behavior covered by parse split json across
+// data lines.
 func TestParseSplitJsonAcrossDataLines(t *testing.T) {
 	frame := `event: content_block_delta
 data: {"type":"content_block_delta","index":0,
@@ -149,6 +155,8 @@ data: "delta":{"type":"text_delta","text":"Hello"}}
 	}
 }
 
+// TestParseThinkingContentBlockStart verifies the behavior covered by parse thinking content
+// block start.
 func TestParseThinkingContentBlockStart(t *testing.T) {
 	frame := `event: content_block_start
 data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":null}}
@@ -167,6 +175,7 @@ data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking"
 	}
 }
 
+// TestParseThinkingRelatedDeltas verifies the behavior covered by parse thinking related deltas.
 func TestParseThinkingRelatedDeltas(t *testing.T) {
 	thinking := `event: content_block_delta
 data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"step 1"}}
@@ -205,6 +214,8 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta",
 	}
 }
 
+// TestMessageDeltaEmptyUsageDefaults verifies the behavior covered by message delta empty
+// usage defaults.
 func TestMessageDeltaEmptyUsageDefaults(t *testing.T) {
 	frame := `event: message_delta
 data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{}}
@@ -228,6 +239,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":
 	}
 }
 
+// TestSseParserWithContext verifies the behavior covered by sse parser with context.
 func TestSseParserWithContext(t *testing.T) {
 	parser := NewSseParser().WithContext("anthropic", "claude-sonnet-4-20250514")
 
@@ -247,6 +259,7 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
+// TestSseParserFinish verifies the behavior covered by sse parser finish.
 func TestSseParserFinish(t *testing.T) {
 	parser := NewSseParser()
 
@@ -274,6 +287,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{}}`)
 	}
 }
 
+// TestSseParserEmptyFinish verifies the behavior covered by sse parser empty finish.
 func TestSseParserEmptyFinish(t *testing.T) {
 	parser := NewSseParser()
 	events, err := parser.Finish()
@@ -285,6 +299,7 @@ func TestSseParserEmptyFinish(t *testing.T) {
 	}
 }
 
+// TestParseMessageStart verifies the behavior covered by parse message start.
 func TestParseMessageStart(t *testing.T) {
 	frame := `event: message_start
 data: {"type":"message_start","id":"msg_123","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":0}}
@@ -309,6 +324,7 @@ data: {"type":"message_start","id":"msg_123","role":"assistant","content":[],"mo
 	}
 }
 
+// TestParseMessageStop verifies the behavior covered by parse message stop.
 func TestParseMessageStop(t *testing.T) {
 	frame := `event: message_stop
 data: {"type":"message_stop"}
@@ -327,6 +343,7 @@ data: {"type":"message_stop"}
 	}
 }
 
+// TestParseContentBlockStop verifies the behavior covered by parse content block stop.
 func TestParseContentBlockStop(t *testing.T) {
 	frame := `event: content_block_stop
 data: {"type":"content_block_stop","index":0}
@@ -348,6 +365,7 @@ data: {"type":"content_block_stop","index":0}
 	}
 }
 
+// TestParseEmptyFrame verifies the behavior covered by parse empty frame.
 func TestParseEmptyFrame(t *testing.T) {
 	event, err := parseFrame("")
 	if err != nil {
@@ -363,6 +381,7 @@ func TestParseEmptyFrame(t *testing.T) {
 	}
 }
 
+// TestParseCommentLines verifies the behavior covered by parse comment lines.
 func TestParseCommentLines(t *testing.T) {
 	frame := `: keepalive
 event: content_block_delta
@@ -382,6 +401,7 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
+// TestParseCrlfLineEndings verifies the behavior covered by parse crlf line endings.
 func TestParseCrlfLineEndings(t *testing.T) {
 	frame := "event: content_block_delta\r\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"CRLF\"}}\r\n\r\n"
 
@@ -397,6 +417,7 @@ func TestParseCrlfLineEndings(t *testing.T) {
 	}
 }
 
+// TestParseMultipleEventsInOnePush verifies the behavior covered by parse multiple events in one push.
 func TestParseMultipleEventsInOnePush(t *testing.T) {
 	parser := NewSseParser()
 	payload := `event: message_start
@@ -432,6 +453,7 @@ data: {"type":"message_stop"}
 	}
 }
 
+// TestParseToolUseDelta verifies the behavior covered by parse tool use delta.
 func TestParseToolUseDelta(t *testing.T) {
 	frame := `event: content_block_delta
 data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"name\":\"bash\"}"}}
@@ -453,6 +475,7 @@ data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta"
 	}
 }
 
+// TestParseWithProviderContext verifies the behavior covered by parse with provider context.
 func TestParseWithProviderContext(t *testing.T) {
 	parser := NewSseParser().WithContext("openai", "gpt-4")
 
@@ -469,6 +492,8 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
+// TestParsePromptProcessingLifecycleEvents verifies the behavior covered by parse prompt
+// processing lifecycle events.
 func TestParsePromptProcessingLifecycleEvents(t *testing.T) {
 	parser := NewSseParser()
 	payload := `event: prompt_processing.start
@@ -507,6 +532,7 @@ event: prompt_processing.end
 	}
 }
 
+// TestParseInvalidJson verifies the behavior covered by parse invalid json.
 func TestParseInvalidJson(t *testing.T) {
 	frame := `event: content_block_delta
 data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"unclosed

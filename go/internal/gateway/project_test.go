@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+// TestProjectServiceRegistersAndBlocksPathEscape verifies the behavior covered by project
+// service registers and blocks path escape.
 func TestProjectServiceRegistersAndBlocksPathEscape(t *testing.T) {
 	ctx := context.Background()
 	repo := NewMemoryRepository()
@@ -38,5 +40,13 @@ func TestProjectServiceRegistersAndBlocksPathEscape(t *testing.T) {
 
 	if _, err := service.ResolveProjectPath(ctx, project.ID, "../outside.txt"); err == nil {
 		t.Fatalf("path escape was allowed")
+	}
+
+	outsideDir := t.TempDir()
+	if err := os.Symlink(outsideDir, filepath.Join(root, "escape")); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	if _, err := service.ResolveProjectPath(ctx, project.ID, "escape/created.txt"); err == nil {
+		t.Fatalf("symlink path escape was allowed")
 	}
 }

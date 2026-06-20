@@ -21,6 +21,7 @@ const (
 	LlmExecutingTool
 )
 
+// LlmStatus.String returns the string representation used for display and logging.
 func (s LlmStatus) String() string {
 	switch s {
 	case LlmIdle:
@@ -122,7 +123,7 @@ type StatusBar struct {
 	ToolTotal         *uint32
 	RequestStartedAt  *time.Time
 	PromptProgress    *float32 // fractional [0,1] for prompt processing
-	Superpower        string
+	AutoByTaste        string
 }
 
 // Default returns a zero-value StatusBar.
@@ -176,6 +177,7 @@ func (s *StatusBar) FormatPlain(maxWidth int) string {
 	}
 }
 
+// StatusBar.sessionDisplay implements the session display operation for the StatusBar receiver.
 func (s *StatusBar) sessionDisplay(aggressive bool) string {
 	if s.SessionID == "" {
 		return "—"
@@ -196,6 +198,7 @@ func (s *StatusBar) sessionDisplay(aggressive bool) string {
 	return prefix + "…"
 }
 
+// StatusBar.composePlain implements the compose plain operation for the StatusBar receiver.
 func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, includeBudget bool) string {
 	total := s.TotalTokens()
 	var tokensBody string
@@ -228,8 +231,8 @@ func (s *StatusBar) composePlain(includeBranch, includeIn bool, session string, 
 	if includeBranch && s.GitBranch != nil && *s.GitBranch != "" {
 		parts = append(parts, fmt.Sprintf("branch:%s", *s.GitBranch))
 	}
-	if superpower := strings.TrimSpace(s.Superpower); superpower != "" {
-		parts = append(parts, "Superpower:"+superpower)
+	if AutoByTaste := strings.TrimSpace(s.AutoByTaste); AutoByTaste != "" {
+		parts = append(parts, "AutoByTaste:"+AutoByTaste)
 	}
 
 	line := strings.Join(parts, "  ")
@@ -435,6 +438,7 @@ func formatUSDShort(cost float64) string {
 	return fmt.Sprintf("$%.3f", cost)
 }
 
+// formatStatusTokenSpeed implements the format status token speed operation.
 func formatStatusTokenSpeed(tokensPerSecond float64) string {
 	return formatTokenSpeed(tokensPerSecond)
 }

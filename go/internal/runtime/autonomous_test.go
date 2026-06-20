@@ -10,10 +10,14 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 
+// TestAutonomousStartCreatesDefaultCoworkTeam verifies the behavior covered by autonomous
+// start creates default cowork team.
 func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
+	defer restoreOrchestrator()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil
@@ -54,24 +58,34 @@ func TestAutonomousStartCreatesDefaultCoworkTeam(t *testing.T) {
 	if wantLanes > 5 {
 		wantLanes = 5
 	}
-	if len(got.Lanes) != wantLanes {
-		t.Fatalf("expected %d default cowork lanes, got %d: %s", wantLanes, len(got.Lanes), raw)
+	team := waitForTeamWorkflowLaunchProgress(defaultTeamRegistry, got.TeamID, wantLanes, 5*time.Second)
+	if len(team.AgentIDs) != wantLanes {
+		t.Fatalf("expected %d default cowork lanes, got %d: %s", wantLanes, len(team.AgentIDs), raw)
 	}
 	if len(defaultTaskRegistry.List(nil)) != wantLanes {
 		t.Fatalf("expected %d task registry entries", wantLanes)
 	}
-	if team, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(team.AgentIDs) != wantLanes {
-		t.Fatalf("team registry missing agent lanes: ok=%v team=%+v", ok, team)
+	if registered, ok := defaultTeamRegistry.Get(got.TeamID); !ok || len(registered.AgentIDs) != wantLanes {
+		t.Fatalf("team registry missing agent lanes: ok=%v team=%+v", ok, registered)
 	}
-	for _, lane := range got.Lanes {
-		waitForRuntimeAgentManifestStatus(t, lane.ManifestFile, "completed")
+	for _, agentID := range team.AgentIDs {
+		manifest, err := tools.LoadAgentManifest(agentID)
+		if err != nil {
+			t.Fatalf("load agent manifest %s: %v", agentID, err)
+		}
+		waitForRuntimeAgentManifestStatus(t, manifest.ManifestFile, "completed")
 	}
+	waitForRuntimeTeamOrchestrationTerminal(t, got.TeamID)
 }
 
+// TestAutonomousCustomLanesAndStatus verifies the behavior covered by autonomous custom lanes
+// and status.
 func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()
 	defaultTeamRegistry = NewTeamRegistry()
+	restoreOrchestrator := InstallTeamOrchestratorForTest(runTeamOrchestrator)
+	defer restoreOrchestrator()
 	restore := tools.InstallAgentJobRunner(func(_ *tools.AgentStore, job *tools.AgentJob) error {
 		job.Result = "done"
 		return nil
@@ -107,8 +121,11 @@ func TestAutonomousCustomLanesAndStatus(t *testing.T) {
 	for _, lane := range started.Lanes {
 		waitForRuntimeAgentManifestStatus(t, lane.ManifestFile, "completed")
 	}
+	waitForRuntimeTeamOrchestrationTerminal(t, started.TeamID)
 }
 
+// TestAutonomousLanePromptGuidesKnowledgeGraphUse verifies the behavior covered by autonomous
+// lane prompt guides knowledge graph use.
 func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
 	prompt := autonomousLanePrompt("ship feature", "review", "review final changes", "verification")
 	for _, want := range []string{"knowledge_graph_status", "knowledge_graph_update", "knowledge_graph_architecture", "knowledge_graph_related_context", "knowledge_graph_review_context", "QA and review lanes", "concrete evidence", "unverified critical requirement"} {
@@ -118,6 +135,8 @@ func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
 	}
 }
 
+// TestAutonomousDefaultLanesCarryRoutingResponsibilities verifies the behavior covered by
+// autonomous default lanes carry routing responsibilities.
 func TestAutonomousDefaultLanesCarryRoutingResponsibilities(t *testing.T) {
 	lanes := buildAutonomousLanes(autonomousInput{Objective: "ship feature", LaneCount: 5})
 	if len(lanes) < 5 {
@@ -137,6 +156,8 @@ func TestAutonomousDefaultLanesCarryRoutingResponsibilities(t *testing.T) {
 	}
 }
 
+// TestAutonomousLanesCarryProviderRouting verifies the behavior covered by autonomous lanes
+// carry provider routing.
 func TestAutonomousLanesCarryProviderRouting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	defaultTaskRegistry = taskregistry.NewTaskRegistry()

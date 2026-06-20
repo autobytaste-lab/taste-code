@@ -2,7 +2,7 @@
 
 ## Summary
 
-TasteCode currently risks showing incomplete change information when Superpower or task automation commits after each task. A post-turn summary can miss total file changes because the working tree may be clean by the time the summary renders. The right-sidebar Review panel can also show an empty or partial diff if it relies on uncommitted changes or the most recent commit boundary instead of the branch's baseline.
+TasteCode currently risks showing incomplete change information when AutoByTaste or task automation commits after each task. A post-turn summary can miss total file changes because the working tree may be clean by the time the summary renders. The right-sidebar Review panel can also show an empty or partial diff if it relies on uncommitted changes or the most recent commit boundary instead of the branch's baseline.
 
 Fix this by treating Review diff and Turn summary diff as separate concepts:
 
@@ -11,7 +11,7 @@ Fix this by treating Review diff and Turn summary diff as separate concepts:
 
 ## Problem
 
-The existing turn summary renderer infers changed files mostly from write-like tool calls. That misses changes made through shell commands, formatters, generators, git commits, or any tool that does not expose a file path in a standard input field. When Superpower commits after a task, the working tree may be clean, so a summary based on uncommitted status cannot show the files changed by that turn.
+The existing turn summary renderer infers changed files mostly from write-like tool calls. That misses changes made through shell commands, formatters, generators, git commits, or any tool that does not expose a file path in a standard input field. When AutoByTaste commits after a task, the working tree may be clean, so a summary based on uncommitted status cannot show the files changed by that turn.
 
 The Review panel has a different purpose. It should answer, "What changed on this branch compared with the default branch?" It should not be limited to the current working tree or to changes after the most recent automated commit.
 
@@ -21,7 +21,7 @@ The Review panel has a different purpose. It should answer, "What changed on thi
 - Make Turn summary show files changed during one assistant turn by comparing git state at turn start and turn end.
 - Include commits created during a turn in that turn's summary.
 - Include staged, unstaged, and untracked changes that remain at turn end.
-- Keep Superpower/task commits visible in Review because they are part of the branch diff.
+- Keep AutoByTaste/task commits visible in Review because they are part of the branch diff.
 - Degrade gracefully when git is unavailable or a baseline cannot be resolved.
 - Preserve the current visual style unless the existing UI needs a clear baseline warning.
 
@@ -29,8 +29,8 @@ The Review panel has a different purpose. It should answer, "What changed on thi
 
 - Redesigning the right-sidebar Review UI.
 - Redesigning the Turn summary card.
-- Changing Superpower workflow milestones, approvals, or commit policy.
-- Preventing Superpower or task automation from committing completed work.
+- Changing AutoByTaste workflow milestones, approvals, or commit policy.
+- Preventing AutoByTaste or task automation from committing completed work.
 - Building a complete pull-request review system.
 - Replacing existing tool-count rendering in Turn summary.
 
@@ -40,7 +40,7 @@ The Review panel has a different purpose. It should answer, "What changed on thi
 
 The Go codebase already has git-related helpers in packages such as `internal/git` and runtime git workflow code. Existing helpers can run git commands, inspect status, and compute basic diffs, but this design needs an explicit distinction between per-turn diffs and branch review diffs.
 
-The recent Superpower work added project-scoped workflow state and a Superpower right-sidebar tab. Because Superpower can produce design/spec commits during a workflow, diff logic must not assume that a clean working tree means no work happened.
+The recent AutoByTaste work added project-scoped workflow state and a AutoByTaste right-sidebar tab. Because AutoByTaste can produce design/spec commits during a workflow, diff logic must not assume that a clean working tree means no work happened.
 
 ## Proposed design
 
@@ -77,7 +77,7 @@ At turn start, capture:
 turnStartRef = git rev-parse HEAD
 ```
 
-After model output, tool calls, and any Superpower/task commits complete, capture:
+After model output, tool calls, and any AutoByTaste/task commits complete, capture:
 
 ```text
 turnEndRef = git rev-parse HEAD
@@ -121,7 +121,7 @@ Compute the review baseline with:
 git merge-base defaultBranch HEAD
 ```
 
-Then compute the branch diff from that baseline to current branch state. The Review panel should include committed branch changes plus staged, unstaged, and untracked working tree changes. This makes the panel show all changes that would be reviewed for the branch, including Superpower spec commits and task commits.
+Then compute the branch diff from that baseline to current branch state. The Review panel should include committed branch changes plus staged, unstaged, and untracked working tree changes. This makes the panel show all changes that would be reviewed for the branch, including AutoByTaste spec commits and task commits.
 
 If the default branch cannot be resolved, Review should stay usable. It should fall back to current working tree/index changes and expose a clear warning such as:
 
@@ -139,7 +139,7 @@ A failed baseline must not be presented as a true empty diff.
 assistant turn starts
   -> capture HEAD as turnStartRef
 assistant/model/tools run
-Superpower/task automation may commit
+AutoByTaste/task automation may commit
 assistant turn completes
   -> capture HEAD as turnEndRef
   -> diff turnStartRef..turnEndRef
@@ -162,7 +162,7 @@ Review panel opens or refreshes
 
 ## Error handling
 
-Git failures should not interrupt chat, Superpower workflows, commits, or UI rendering.
+Git failures should not interrupt chat, AutoByTaste workflows, commits, or UI rendering.
 
 For Turn summary:
 
@@ -181,7 +181,7 @@ For Review:
 
 ## Edge cases
 
-- **Superpower commits during a turn:** included by `turnStartRef..turnEndRef`.
+- **AutoByTaste commits during a turn:** included by `turnStartRef..turnEndRef`.
 - **Multiple commits during a turn:** included as one combined turn diff.
 - **No commit during a turn:** staged, unstaged, and untracked changes at turn end are still included.
 - **File changed in commit and again after commit:** counted once in the turn summary.
@@ -203,7 +203,7 @@ Add helper tests using temporary git repositories:
 - Turn summary includes untracked files at turn end.
 - Turn summary dedupes a file changed in a commit and then changed again in the working tree.
 - Review diff shows branch changes across multiple commits after branching from the default branch.
-- Review diff includes Superpower/spec commits because they are branch changes.
+- Review diff includes AutoByTaste/spec commits because they are branch changes.
 - Default branch fallback order works for `origin/HEAD`, `origin/main`, `origin/master`, `main`, and `master`.
 - Missing git repository degrades without panic.
 - Invalid refs or failed merge-base degrade without panic.
@@ -216,7 +216,7 @@ Add integration-style coverage around the assistant submit/turn path so a commit
 ## Acceptance criteria
 
 - After a turn that commits file changes, the Turn summary shows the correct changed-file count instead of `No file edits`.
-- After Superpower commits task/spec changes, the right-sidebar Review still shows total branch changes against the default branch.
+- After AutoByTaste commits task/spec changes, the right-sidebar Review still shows total branch changes against the default branch.
 - Review does not silently show an empty diff when default branch baseline resolution fails.
 - Existing Turn summary tool-count rendering continues to work.
 - Git failures degrade gracefully without interrupting the conversation or workflow.

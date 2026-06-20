@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestManagerListResolveAndLoadProjectSkill verifies the behavior covered by manager list
+// resolve and load project skill.
 func TestManagerListResolveAndLoadProjectSkill(t *testing.T) {
 	workspace := isolatedSkillWorkspace(t)
 	writeSkill(t, filepath.Join(workspace, ".claude", "skills", "reviewer", "SKILL.md"), "Reviewer", "Reviews code", "Review instructions")
@@ -40,6 +42,69 @@ func TestManagerListResolveAndLoadProjectSkill(t *testing.T) {
 	}
 }
 
+// TestManagerListResolveAndLoadPluginSkill verifies plugin skill definitions under
+// go/plugins are visible in the same catalog as project/user skills.
+func TestManagerListResolveAndLoadPluginSkill(t *testing.T) {
+	workspace := isolatedSkillWorkspace(t)
+	writeSkill(t, filepath.Join(workspace, "go", "plugins", "codegraph-mcp", "skill.md"), "CodeGraph MCP", "Queries indexed repositories", "Use codegraph tools")
+
+	manager := NewManager(workspace)
+	items, err := manager.List()
+	if err != nil {
+		t.Fatalf("list skills: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("skills = %#v, want one plugin skill", items)
+	}
+	if items[0].Name != "CodeGraph MCP" || items[0].Slug != "codegraph-mcp" || !items[0].Project || items[0].Format != "plugin" || items[0].Origin != "plugin go/plugins" {
+		t.Fatalf("unexpected plugin skill metadata: %#v", items[0])
+	}
+
+	info, err := manager.Resolve("codegraph-mcp")
+	if err != nil {
+		t.Fatalf("resolve plugin skill by slug: %v", err)
+	}
+	if filepath.Base(info.Path) != "skill.md" {
+		t.Fatalf("resolved plugin skill path = %q", info.Path)
+	}
+
+	loaded, err := manager.Load(LoadInput{Skill: "CodeGraph MCP", Args: "repo query"})
+	if err != nil {
+		t.Fatalf("load plugin skill by frontmatter name: %v", err)
+	}
+	if loaded.Skill != "CodeGraph MCP" || loaded.Description != "Queries indexed repositories" || loaded.Args != "repo query" || !strings.Contains(loaded.Prompt, "Use codegraph tools") {
+		t.Fatalf("unexpected plugin skill load output: %#v", loaded)
+	}
+}
+
+// TestManagerDiscoversBundledPronunciationPluginSkill verifies the real bundled
+// pronunciation plugin exposes a plugin-owned SKILL.md through skill discovery.
+func TestManagerDiscoversBundledPronunciationPluginSkill(t *testing.T) {
+	workspace := filepath.Clean(filepath.Join(repoRootFromTest(t), "workspace-placeholder"))
+	manager := NewManager(workspace)
+	info, err := manager.Resolve("pronunciation-mcp")
+	if err != nil {
+		t.Fatalf("resolve pronunciation-mcp plugin skill: %v", err)
+	}
+	if info.Name != "pronunciation-mcp" || info.Format != "plugin" || info.Origin != "plugin go/plugins" {
+		t.Fatalf("unexpected pronunciation plugin skill metadata: %#v", info)
+	}
+	if filepath.Base(info.Path) != "SKILL.md" || !strings.Contains(info.Path, filepath.Join("go", "plugins", "pronunciation-mcp")) {
+		t.Fatalf("unexpected pronunciation plugin skill path: %q", info.Path)
+	}
+}
+
+func repoRootFromTest(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Clean(filepath.Join(wd, "..", ".."))
+}
+
+// TestManagerInstallMarkdownAndRemoveProjectSkill verifies the behavior covered by manager
+// install markdown and remove project skill.
 func TestManagerInstallMarkdownAndRemoveProjectSkill(t *testing.T) {
 	workspace := isolatedSkillWorkspace(t)
 	sourceDir := t.TempDir()
@@ -74,6 +139,8 @@ func TestManagerInstallMarkdownAndRemoveProjectSkill(t *testing.T) {
 	}
 }
 
+// TestExecuteCommandListShowLoadDoctor verifies the behavior covered by execute command list
+// show load doctor.
 func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 	workspace := isolatedSkillWorkspace(t)
 	writeSkill(t, filepath.Join(workspace, ".claude", "skills", "planner", "SKILL.md"), "Planner", "Plans work", "Plan instructions")
@@ -111,6 +178,7 @@ func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 	}
 }
 
+// isolatedSkillWorkspace implements the isolated skill workspace operation.
 func isolatedSkillWorkspace(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -123,6 +191,7 @@ func isolatedSkillWorkspace(t *testing.T) string {
 	return filepath.Join(home, "workspace")
 }
 
+// writeSkill implements the write skill operation.
 func writeSkill(t *testing.T, path string, name string, description string, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

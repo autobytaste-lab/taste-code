@@ -28,6 +28,8 @@ func TestEachScenarioHasAMatchingRecipe(t *testing.T) {
 	}
 }
 
+// TestSuccessfulRecoveryReturnsRecoveredAndEmitsEvents verifies the behavior covered by
+// successful recovery returns recovered and emits events.
 func TestSuccessfulRecoveryReturnsRecoveredAndEmitsEvents(t *testing.T) {
 	// Rust: successful_recovery_returns_recovered_and_emits_events
 	ctx := NewRecoveryContext()
@@ -57,6 +59,8 @@ func TestSuccessfulRecoveryReturnsRecoveredAndEmitsEvents(t *testing.T) {
 	}
 }
 
+// TestEscalationAfterMaxAttemptsExceeded verifies the behavior covered by escalation after max
+// attempts exceeded.
 func TestEscalationAfterMaxAttemptsExceeded(t *testing.T) {
 	// Rust: escalation_after_max_attempts_exceeded
 	ctx := NewRecoveryContext()
@@ -92,6 +96,8 @@ func TestEscalationAfterMaxAttemptsExceeded(t *testing.T) {
 	}
 }
 
+// TestPartialRecoveryWhenStepFailsMidway verifies the behavior covered by partial recovery
+// when step fails midway.
 func TestPartialRecoveryWhenStepFailsMidway(t *testing.T) {
 	// Rust: partial_recovery_when_step_fails_midway — PartialPluginStartup has two steps; fail at step 1
 	ctx := NewRecoveryContext().WithFailAtStep(1)
@@ -131,6 +137,8 @@ func TestPartialRecoveryWhenStepFailsMidway(t *testing.T) {
 	}
 }
 
+// TestFirstStepFailureEscalatesImmediately verifies the behavior covered by first step failure
+// escalates immediately.
 func TestFirstStepFailureEscalatesImmediately(t *testing.T) {
 	// Rust: first_step_failure_escalates_immediately — fail at step index 0
 	ctx := NewRecoveryContext().WithFailAtStep(0)
@@ -154,6 +162,8 @@ func TestFirstStepFailureEscalatesImmediately(t *testing.T) {
 	}
 }
 
+// TestEmittedEventsIncludeStructuredAttemptData verifies the behavior covered by emitted
+// events include structured attempt data.
 func TestEmittedEventsIncludeStructuredAttemptData(t *testing.T) {
 	// Rust: emitted_events_include_structured_attempt_data
 	ctx := NewRecoveryContext()
@@ -189,6 +199,8 @@ func TestEmittedEventsIncludeStructuredAttemptData(t *testing.T) {
 	}
 }
 
+// TestRecoveryContextTracksAttemptsPerScenario verifies the behavior covered by recovery
+// context tracks attempts per scenario.
 func TestRecoveryContextTracksAttemptsPerScenario(t *testing.T) {
 	// Rust: recovery_context_tracks_attempts_per_scenario
 	ctx := NewRecoveryContext()
@@ -207,6 +219,8 @@ func TestRecoveryContextTracksAttemptsPerScenario(t *testing.T) {
 	}
 }
 
+// TestStaleBranchRecipeHasRebaseThenCleanBuild verifies the behavior covered by stale branch
+// recipe has rebase then clean build.
 func TestStaleBranchRecipeHasRebaseThenCleanBuild(t *testing.T) {
 	// Rust: stale_branch_recipe_has_rebase_then_clean_build
 	recipe := RecipeFor(StaleBranch)
@@ -222,6 +236,8 @@ func TestStaleBranchRecipeHasRebaseThenCleanBuild(t *testing.T) {
 	}
 }
 
+// TestPartialPluginStartupRecipeHasRestartThenHandshake verifies the behavior covered by
+// partial plugin startup recipe has restart then handshake.
 func TestPartialPluginStartupRecipeHasRestartThenHandshake(t *testing.T) {
 	// Rust: partial_plugin_startup_recipe_has_restart_then_handshake
 	recipe := RecipeFor(PartialPluginStartup)
@@ -244,6 +260,8 @@ func TestPartialPluginStartupRecipeHasRestartThenHandshake(t *testing.T) {
 	}
 }
 
+// TestFailureScenarioDisplayAllVariants verifies the behavior covered by failure scenario
+// display all variants.
 func TestFailureScenarioDisplayAllVariants(t *testing.T) {
 	// Rust: failure_scenario_display_all_variants
 	cases := []struct {
@@ -266,6 +284,8 @@ func TestFailureScenarioDisplayAllVariants(t *testing.T) {
 	}
 }
 
+// TestMultiStepSuccessReportsCorrectStepsTaken verifies the behavior covered by multi step
+// success reports correct steps taken.
 func TestMultiStepSuccessReportsCorrectStepsTaken(t *testing.T) {
 	// Rust: multi_step_success_reports_correct_steps_taken — StaleBranch has 2 steps
 	ctx := NewRecoveryContext()
@@ -278,6 +298,8 @@ func TestMultiStepSuccessReportsCorrectStepsTaken(t *testing.T) {
 	}
 }
 
+// TestMcpHandshakeRecipeUsesAbortEscalationPolicy verifies the behavior covered by mcp
+// handshake recipe uses abort escalation policy.
 func TestMcpHandshakeRecipeUsesAbortEscalationPolicy(t *testing.T) {
 	// Rust: mcp_handshake_recipe_uses_abort_escalation_policy
 	recipe := RecipeFor(McpHandshakeFailure)
@@ -290,6 +312,8 @@ func TestMcpHandshakeRecipeUsesAbortEscalationPolicy(t *testing.T) {
 	}
 }
 
+// TestProviderFailureRecipeUsesRestartWorkerStep verifies the behavior covered by provider
+// failure recipe uses restart worker step.
 func TestProviderFailureRecipeUsesRestartWorkerStep(t *testing.T) {
 	// Rust: provider_failure_recipe_uses_restart_worker_step
 	recipe := RecipeFor(ProviderFailure)
@@ -315,6 +339,8 @@ func TestProviderFailureRecipeUsesRestartWorkerStep(t *testing.T) {
 	}
 }
 
+// TestProviderFailureRecoveryAttemptSucceedsThenEscalates verifies the behavior covered by
+// provider failure recovery attempt succeeds then escalates.
 func TestProviderFailureRecoveryAttemptSucceedsThenEscalates(t *testing.T) {
 	// Rust: provider_failure_recovery_attempt_succeeds_then_escalates
 	ctx := NewRecoveryContext()

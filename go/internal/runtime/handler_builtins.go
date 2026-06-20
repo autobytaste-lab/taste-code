@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
@@ -21,6 +22,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools/notebook"
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 var defaultTaskRegistry = taskregistry.NewTaskRegistry()
@@ -78,6 +80,7 @@ func optionalStringValue(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// normalizeDomains implements the normalize domains operation.
 func normalizeDomains(domains []string) []string {
 	if len(domains) == 0 {
 		return nil
@@ -279,12 +282,20 @@ func handleGrepSearchBuiltin(input string) (string, error) {
 	}
 	cwd, _ := os.Getwd()
 	ops := tools.NewFileOps(cwd)
+	policy := applySearchPolicyToGrepInput(cwd, &grepInput)
 	out, err := ops.GrepSearch(&grepInput)
 	if err != nil {
 		return "", err
 	}
+	applySearchPolicyToGrepOutput(policy, out)
 	result, _ := toJSON(out)
 	return result, nil
+}
+
+// handleRgBuiltin handles rg tool calls using the same workspace-safe search
+// implementation as grep_search.
+func handleRgBuiltin(input string) (string, error) {
+	return handleGrepSearchBuiltin(input)
 }
 
 // handleWebFetchBuiltin handles web_fetch tool calls.
@@ -523,6 +534,7 @@ type taskPacketRouteInput struct {
 	Cwd                   string
 	Responsibility        string
 	Privacy               string
+	MergePolicy           string
 	Complexity            string
 	Model                 string
 	Provider              string
@@ -531,6 +543,7 @@ type taskPacketRouteInput struct {
 	PreferredCapabilities []string
 }
 
+// resolveTaskPacketRoute implements the resolve task packet route operation.
 func resolveTaskPacketRoute(params taskPacketRouteInput) (map[string]interface{}, error) {
 	workspaceDir := strings.TrimSpace(firstNonEmpty(params.Cwd, params.Repo))
 	if workspaceDir == "" {
@@ -585,8 +598,14 @@ type teamAgentLaunch struct {
 	Model                 string
 	Provider              string
 	BaseURL               string
+	OpenAIAPI             string
+	Auth                  string
+	OAuthProvider         string
+	OAuthTokenEnv         string
+	OAuthTokenPath        string
 	Responsibility        string
 	Privacy               string
+	MergePolicy           string
 	Complexity            string
 	RequiredCapabilities  []string
 	PreferredCapabilities []string
@@ -595,13 +614,36 @@ type teamAgentLaunch struct {
 	ToolUsing             *bool
 	Isolate               *bool
 	WorkspaceDir          string
+	WorkflowPhase         *int
+}
+
+type teamWorkflowPlan struct {
+	Mode       string              `json:"mode"`
+	Phases     []teamWorkflowPhase `json:"phases"`
+	Sequential bool                `json:"sequential"`
+}
+
+type teamWorkflowPhase struct {
+	Index    int               `json:"index"`
+	Name     string            `json:"name"`
+	Launches []teamAgentLaunch `json:"-"`
+	Tasks    []string          `json:"tasks"`
+	Roles    []string          `json:"roles"`
 }
 
 // handleTeamCreateBuiltin handles team creation.
 func handleTeamCreateBuiltin(input string) (string, error) {
+	return handleTeamCreateBuiltinWithDefaults(input, AgentDefaultRoute{}, nil)
+}
+
+// handleTeamCreateBuiltinWithDefaults implements the handle team create builtin with defaults
+// operation.
+func handleTeamCreateBuiltinWithDefaults(input string, defaults AgentDefaultRoute, publisher TeamMonitorPublisher) (string, error) {
 	var params struct {
 		Name        string        `json:"name"`
 		Tasks       []interface{} `json:"tasks"`
+		Agents      []interface{} `json:"agents"`
+		Lanes       []interface{} `json:"lanes"`
 		PlanningDir string        `json:"planning_dir"`
 		Cwd         string        `json:"cwd"`
 		Phase       string        `json:"phase"`
@@ -610,117 +652,47 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		return "", fmt.Errorf("invalid team_create input: %w", err)
 	}
 	params.Name = strings.TrimSpace(params.Name)
-	logger.Default().Debug("team_create requested", "name", params.Name, "raw_task_count", len(params.Tasks))
+	rawItems := make([]interface{}, 0, len(params.Tasks)+len(params.Agents)+len(params.Lanes))
+	rawItems = append(rawItems, params.Tasks...)
+	rawItems = append(rawItems, params.Agents...)
+	rawItems = append(rawItems, params.Lanes...)
+	logger.Default().Debug("team_create requested", "name", params.Name, "raw_task_count", len(params.Tasks), "raw_agent_count", len(params.Agents), "raw_lane_count", len(params.Lanes), "raw_item_count", len(rawItems))
 
-	taskIDs := make([]string, 0, len(params.Tasks))
-	launches := make([]teamAgentLaunch, 0, len(params.Tasks))
+	taskIDs := make([]string, 0, len(rawItems))
+	launches := make([]teamAgentLaunch, 0, len(rawItems))
 	warnings := []string{}
-	for _, task := range params.Tasks {
+	for _, task := range rawItems {
 		taskMap, ok := task.(map[string]interface{})
 		if !ok {
 			continue
 		}
-		if taskID, ok := taskMap["task_id"].(string); ok && taskID != "" {
-			subagentType, _ := taskMap["subagent_type"].(string)
-			name, _ := taskMap["name"].(string)
-			model, _ := taskMap["model"].(string)
-			provider, _ := taskMap["provider"].(string)
-			baseURL := stringValue(taskMap["base_url"])
-			if strings.TrimSpace(baseURL) == "" {
-				baseURL = stringValue(taskMap["baseURL"])
-			}
-			responsibility, _ := taskMap["responsibility"].(string)
-			privacy, _ := taskMap["privacy"].(string)
-			complexity, _ := taskMap["complexity"].(string)
-			requiredCapabilities := parseRawStringList(taskMap["required_capabilities"])
-			preferredCapabilities := parseRawStringList(taskMap["preferred_capabilities"])
-			hasImageInput, _ := taskMap["has_image_input"].(bool)
-			outputKind, _ := taskMap["output_kind"].(string)
-			toolUsing := optionalBool(taskMap["tool_using"])
-			workspaceDir, _ := taskMap["workspace_dir"].(string)
-			isolate := true
-			if raw, ok := taskMap["isolate_workspace"].(bool); ok {
-				isolate = raw
-			}
+		if taskID := teamCreateTaskID(taskMap); taskID != "" {
 			taskIDs = append(taskIDs, taskID)
 			if existing := defaultTaskRegistry.Get(taskID); existing != nil {
 				description := ""
 				if existing.Description != nil {
 					description = *existing.Description
 				}
-				launches = append(launches, teamAgentLaunch{
-					TaskID:                taskID,
-					Prompt:                existing.Prompt,
-					Description:           description,
-					SubagentType:          subagentType,
-					Name:                  name,
-					Model:                 model,
-					Provider:              provider,
-					BaseURL:               baseURL,
-					Responsibility:        responsibility,
-					Privacy:               privacy,
-					Complexity:            complexity,
-					RequiredCapabilities:  requiredCapabilities,
-					PreferredCapabilities: preferredCapabilities,
-					HasImageInput:         hasImageInput,
-					OutputKind:            outputKind,
-					ToolUsing:             toolUsing,
-					Isolate:               &isolate,
-					WorkspaceDir:          workspaceDir,
-				})
+				launch := teamAgentLaunchFromMap(taskMap, params.Cwd, existing.Prompt, description)
+				launch.TaskID = taskID
+				launches = append(launches, launch)
+			} else if launch := teamAgentLaunchFromMap(taskMap, params.Cwd, "", ""); strings.TrimSpace(launch.Prompt) != "" {
+				launch.TaskID = taskID
+				launches = append(launches, launch)
+				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; launching from provided lane prompt", taskID))
 			} else {
 				warnings = append(warnings, fmt.Sprintf("task %s is not in the local task registry; skipped agent launch", taskID))
 			}
 			continue
 		}
-		prompt, _ := taskMap["prompt"].(string)
-		if prompt == "" {
+		launch := teamAgentLaunchFromMap(taskMap, params.Cwd, "", "")
+		if strings.TrimSpace(launch.Prompt) == "" {
 			continue
 		}
-		description, _ := taskMap["description"].(string)
-		subagentType, _ := taskMap["subagent_type"].(string)
-		name, _ := taskMap["name"].(string)
-		model, _ := taskMap["model"].(string)
-		provider, _ := taskMap["provider"].(string)
-		baseURL := stringValue(taskMap["base_url"])
-		if strings.TrimSpace(baseURL) == "" {
-			baseURL = stringValue(taskMap["baseURL"])
-		}
-		responsibility, _ := taskMap["responsibility"].(string)
-		privacy, _ := taskMap["privacy"].(string)
-		complexity, _ := taskMap["complexity"].(string)
-		requiredCapabilities := parseRawStringList(taskMap["required_capabilities"])
-		preferredCapabilities := parseRawStringList(taskMap["preferred_capabilities"])
-		hasImageInput, _ := taskMap["has_image_input"].(bool)
-		outputKind, _ := taskMap["output_kind"].(string)
-		toolUsing := optionalBool(taskMap["tool_using"])
-		workspaceDir, _ := taskMap["workspace_dir"].(string)
-		isolate := true
-		if raw, ok := taskMap["isolate_workspace"].(bool); ok {
-			isolate = raw
-		}
-		created := defaultTaskRegistry.Create(prompt, description)
+		created := defaultTaskRegistry.Create(launch.Prompt, launch.Description)
 		taskIDs = append(taskIDs, created.TaskID)
-		launches = append(launches, teamAgentLaunch{
-			TaskID:                created.TaskID,
-			Prompt:                prompt,
-			Description:           description,
-			SubagentType:          subagentType,
-			Name:                  name,
-			Model:                 model,
-			Provider:              provider,
-			BaseURL:               baseURL,
-			Responsibility:        responsibility,
-			Privacy:               privacy,
-			Complexity:            complexity,
-			RequiredCapabilities:  requiredCapabilities,
-			PreferredCapabilities: preferredCapabilities,
-			HasImageInput:         hasImageInput,
-			OutputKind:            outputKind,
-			ToolUsing:             toolUsing,
-			Isolate:               &isolate,
-			WorkspaceDir:          workspaceDir,
-		})
+		launch.TaskID = created.TaskID
+		launches = append(launches, launch)
 	}
 	if len(taskIDs) == 0 {
 		planningLaunches, planningWarnings, err := buildPlanningTeamLaunches(params.Cwd, params.PlanningDir, params.Phase)
@@ -761,111 +733,92 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 	}
 
-	agentIDs := make([]string, 0, len(launches))
-	agents := make([]map[string]interface{}, 0, len(launches))
-	logger.Default().Debug("team_create launching agents", "name", params.Name, "task_count", len(taskIDs), "launch_count", len(launches), "warning_count", len(warnings))
-	for _, launch := range launches {
-		description := strings.TrimSpace(launch.Description)
-		if description == "" {
-			description = launch.Prompt
+	workflow := planTeamWorkflow(launches)
+	initialLaunches := launches
+	if workflow.Sequential && len(workflow.Phases) > 0 {
+		initialLaunches = workflow.Phases[0].Launches
+	}
+	workspaceRoot := resolvedTeamWorkspaceDir(params.Cwd, launches)
+	team := defaultTeamRegistry.Create(params.Name, taskIDs)
+	agentIDs, agents, launchWarnings := launchTeamAgentBatch(initialLaunches, defaults, team.TeamID, workspaceRoot, publisher)
+	warnings = append(warnings, launchWarnings...)
+	if len(agentIDs) > 0 {
+		if updated, ok := defaultTeamRegistry.AppendAgentIDs(team.TeamID, agentIDs...); ok {
+			team = updated
 		}
-		agentInput := tools.AgentInput{
-			Description:      description,
-			Prompt:           launch.Prompt,
-			IsolateWorkspace: launch.Isolate,
+	}
+	for _, agentID := range agentIDs {
+		if manifest, err := tools.AssignAgentToTeam(agentID, team.TeamID); err != nil {
+			warnings = append(warnings, fmt.Sprintf("agent %s team assignment metadata could not be persisted: %v", agentID, err))
+		} else if strings.EqualFold(strings.TrimSpace(manifest.Status), "failed") {
+			message := "agent lane failed"
+			if manifest.Error != nil && strings.TrimSpace(*manifest.Error) != "" {
+				message = strings.TrimSpace(*manifest.Error)
+			}
+			_, _ = workledger.Append(workledger.Event{
+				Type:          "lane.failed",
+				WorkspaceRoot: workspaceRoot,
+				TeamID:        team.TeamID,
+				AgentID:       agentID,
+				Status:        "failed",
+				Message:       message,
+				Data: map[string]any{
+					"manifest_file": manifest.ManifestFile,
+					"output_file":   manifest.OutputFile,
+				},
+			})
 		}
-		if strings.TrimSpace(launch.WorkspaceDir) != "" {
-			agentInput.WorkspaceDir = &launch.WorkspaceDir
-		}
-		if strings.TrimSpace(launch.SubagentType) != "" {
-			agentInput.SubagentType = &launch.SubagentType
-		}
-		if strings.TrimSpace(launch.Name) != "" {
-			agentInput.Name = &launch.Name
-		}
-		if responsibility := teamLaunchResponsibility(launch); responsibility != "" {
-			agentInput.Responsibility = &responsibility
-		}
-		if privacy := strings.TrimSpace(launch.Privacy); privacy != "" {
-			agentInput.Privacy = &privacy
-		}
-		agentInput.RequiredCapabilities = append([]string(nil), launch.RequiredCapabilities...)
-		agentInput.PreferredCapabilities = append([]string(nil), launch.PreferredCapabilities...)
-		if strings.TrimSpace(launch.Model) != "" {
-			agentInput.Model = &launch.Model
-		}
-		if strings.TrimSpace(launch.Provider) != "" {
-			agentInput.Provider = &launch.Provider
-		}
-		if strings.TrimSpace(launch.BaseURL) != "" {
-			agentInput.BaseURL = &launch.BaseURL
-		}
-		routeDecision, routeWarnings := resolveTeamAgentRoute(launch)
-		warnings = append(warnings, routeWarnings...)
-		if routeDecision != nil {
-			logger.Default().Debug("team_create route selected",
-				"task_id", launch.TaskID,
-				"lane_name", launch.Name,
-				"responsibility", string(routeDecision.Responsibility),
-				"privacy", string(routeDecision.Privacy),
-				"model_entry_id", routeDecision.ModelEntryID,
-				"provider", routeDecision.Provider,
-				"model", routeDecision.Model,
-				"selected_by", routeDecision.SelectedBy,
-				"fallback_chain", routeDecision.FallbackChain,
-			)
-			applyTeamRouteToAgentInput(&agentInput, *routeDecision)
-		}
-		logger.Default().Debug("team_create launching agent lane",
-			"task_id", launch.TaskID,
-			"description", description,
-			"name", launch.Name,
-			"workspace_dir", launch.WorkspaceDir,
-			"isolate_workspace", launch.Isolate != nil && *launch.Isolate,
-			"responsibility", optionalStringValue(agentInput.Responsibility),
-			"privacy", optionalStringValue(agentInput.Privacy),
-			"model", optionalStringValue(agentInput.Model),
-			"provider", optionalStringValue(agentInput.Provider),
-			"model_entry_id", optionalStringValue(agentInput.ModelEntryID),
-		)
-		agent, err := tools.ExecuteAgent(agentInput)
-		if err != nil {
-			logger.Default().Error("team_create agent launch failed", err, "task_id", launch.TaskID, "name", launch.Name)
-			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, err))
-			continue
-		}
-		logger.Default().Debug("team_create agent lane launched", "task_id", launch.TaskID, "agent_id", agent.AgentID, "name", agent.Name, "manifest_file", agent.ManifestFile, "workspace_dir", agent.WorkspaceDir, "workspace_mode", agent.WorkspaceMode)
-		agentIDs = append(agentIDs, agent.AgentID)
-		agents = append(agents, map[string]interface{}{
-			"task_id":                launch.TaskID,
-			"agent_id":               agent.AgentID,
-			"name":                   agent.Name,
-			"status":                 agent.Status,
-			"current_activity":       agent.CurrentActivity,
-			"model":                  agent.Model,
-			"provider":               agent.Provider,
-			"base_url":               agent.BaseURL,
-			"responsibility":         agent.Responsibility,
-			"privacy":                agent.Privacy,
-			"model_entry_id":         agent.ModelEntryID,
-			"selected_by":            agent.SelectedBy,
-			"selection_reason":       agent.SelectionReason,
-			"required_capabilities":  agent.RequiredCapabilities,
-			"preferred_capabilities": agent.PreferredCapabilities,
-			"capabilities":           agent.Capabilities,
-			"fallback_chain":         agent.FallbackChain,
-			"workspace_dir":          agent.WorkspaceDir,
-			"workspace_mode":         agent.WorkspaceMode,
-			"workspace_repo":         agent.WorkspaceRepo,
-			"workspace_branch":       agent.WorkspaceBranch,
-			"workspace_managed":      agent.WorkspaceManaged,
-			"workspace_note":         agent.WorkspaceNote,
-			"output_file":            agent.OutputFile,
-			"manifest_file":          agent.ManifestFile,
+	}
+	recordTeamWorkLedgerEvent(team, workspaceRoot, "team.created", "team created")
+	publishTeamMonitorEvent(publisher, TeamMonitorEvent{
+		Type:   TeamMonitorEventTeamCreated,
+		TeamID: team.TeamID,
+		Payload: map[string]any{
+			"name":                team.Name,
+			"status":              team.Status.String(),
+			"task_ids":            append([]string(nil), team.TaskIDs...),
+			"agent_ids":           append([]string(nil), team.AgentIDs...),
+			"planned_agent_count": len(launches),
+			"workspace_root":      workspaceRoot,
+		},
+	})
+	for _, agentID := range agentIDs {
+		publishTeamMonitorEvent(publisher, TeamMonitorEvent{
+			Type:    TeamMonitorEventAgentCreated,
+			TeamID:  team.TeamID,
+			AgentID: agentID,
+			LaneID:  agentID,
+			Payload: map[string]any{
+				"status":         "assigned",
+				"message":        "agent lane assigned to team",
+				"workspace_root": workspaceRoot,
+			},
+		})
+		_, _ = workledger.Append(workledger.Event{
+			Type:          "lane.assigned",
+			WorkspaceRoot: workspaceRoot,
+			TeamID:        team.TeamID,
+			AgentID:       agentID,
+			Status:        "assigned",
+			Message:       "agent lane assigned to team",
 		})
 	}
-
-	team := defaultTeamRegistry.Create(params.Name, taskIDs, agentIDs)
+	orchestratorOpts := teamOrchestratorOptions{
+		WorkspaceDir: workspaceRoot,
+		Enabled:      true,
+		Publisher:    publisher,
+	}
+	if workflow.Sequential {
+		startTeamWorkflowOrchestrator(defaultTeamRegistry, team, workflow, orchestratorOpts, defaults, agentIDs)
+		team = waitForTeamWorkflowLaunchProgress(defaultTeamRegistry, team.TeamID, len(launches), 750*time.Millisecond)
+		agentIDs = append([]string(nil), team.AgentIDs...)
+		agents = teamAgentSummariesFromManifests(agentIDs, taskIDs)
+	} else {
+		startTeamOrchestrator(defaultTeamRegistry, team, orchestratorOpts)
+	}
+	if updated, ok := defaultTeamRegistry.Get(team.TeamID); ok {
+		team = updated
+	}
 	logger.Default().Debug("team_create completed", "team_id", team.TeamID, "name", team.Name, "task_count", len(taskIDs), "agent_count", len(agentIDs), "warnings", warnings)
 	for _, taskID := range taskIDs {
 		if err := defaultTaskRegistry.AssignTeam(taskID, team.TeamID); err != nil {
@@ -874,20 +827,93 @@ func handleTeamCreateBuiltin(input string) (string, error) {
 		}
 	}
 	result, _ := toJSON(map[string]interface{}{
-		"team_id":     team.TeamID,
-		"name":        team.Name,
-		"task_count":  len(team.TaskIDs),
-		"task_ids":    team.TaskIDs,
-		"agent_count": len(agentIDs),
-		"agent_ids":   agentIDs,
-		"agents":      agents,
-		"status":      team.Status.String(),
-		"created_at":  team.CreatedAt,
-		"warnings":    warnings,
+		"team_id":              team.TeamID,
+		"name":                 team.Name,
+		"user_report":          teamCreateUserReport(team, len(agentIDs), len(launches)),
+		"task_count":           len(team.TaskIDs),
+		"task_ids":             team.TaskIDs,
+		"agent_count":          len(agentIDs),
+		"planned_agent_count":  len(launches),
+		"launched_agent_count": len(agentIDs),
+		"agent_ids":            agentIDs,
+		"agents":               agents,
+		"status":               team.Status.String(),
+		"orchestration":        buildTeamOrchestrationSnapshot(team.Orchestration),
+		"workflow":             buildTeamWorkflowSnapshot(workflow),
+		"created_at":           team.CreatedAt,
+		"warnings":             warnings,
 	})
 	return result, nil
 }
 
+// teamCreateUserReport returns the short, user-facing status that assistants
+// should show after team_create instead of narrating creation internals.
+func teamCreateUserReport(team Team, launchedAgents, plannedAgents int) string {
+	count := launchedAgents
+	if count <= 0 {
+		count = plannedAgents
+	}
+	agentLabel := "agents"
+	if count == 1 {
+		agentLabel = "agent"
+	}
+	name := strings.TrimSpace(team.Name)
+	if name == "" {
+		name = "Team"
+	}
+	if count <= 0 {
+		return fmt.Sprintf("%s started. You can monitor progress in the sidebar.", name)
+	}
+	return fmt.Sprintf("%s started with %d %s. You can monitor progress in the sidebar.", name, count, agentLabel)
+}
+
+func publishTeamMonitorEvent(publisher TeamMonitorPublisher, event TeamMonitorEvent) {
+	if publisher == nil {
+		return
+	}
+	if event.Timestamp.IsZero() {
+		event.Timestamp = time.Now().UTC()
+	}
+	publisher.Publish(event)
+}
+
+// recordTeamWorkLedgerEvent implements the record team work ledger event operation.
+func recordTeamWorkLedgerEvent(team Team, workspaceRoot, eventType, message string) {
+	recordTeamWorkLedgerEventWithData(team, workspaceRoot, eventType, message, nil)
+}
+
+// recordTeamWorkLedgerEventWithData implements the record team work ledger event with data operation.
+func recordTeamWorkLedgerEventWithData(team Team, workspaceRoot, eventType, message string, extra map[string]any) {
+	data := map[string]any{
+		"name":        team.Name,
+		"task_count":  len(team.TaskIDs),
+		"agent_count": len(team.AgentIDs),
+		"task_ids":    append([]string(nil), team.TaskIDs...),
+		"agent_ids":   append([]string(nil), team.AgentIDs...),
+	}
+	if team.Orchestration != nil {
+		data["orchestration_status"] = team.Orchestration.Status.String()
+		data["orchestration_activity"] = team.Orchestration.CurrentActivity
+		data["orchestration_error"] = team.Orchestration.Error
+		data["orchestration_result_summary"] = team.Orchestration.ResultSummary
+		data["orchestration_workspace_dir"] = team.Orchestration.WorkspaceDir
+	}
+	for key, value := range extra {
+		if strings.TrimSpace(key) != "" {
+			data[key] = value
+		}
+	}
+	_, _ = workledger.Append(workledger.Event{
+		Type:          eventType,
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        team.TeamID,
+		Status:        team.Status.String(),
+		Message:       message,
+		Data:          data,
+	})
+}
+
+// buildPlanningTeamLaunches implements the build planning team launches operation.
 func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgentLaunch, []string, error) {
 	resolved, workspaceDir, err := resolvePlanningDir(cwd, planningDir)
 	if err != nil {
@@ -922,12 +948,516 @@ func buildPlanningTeamLaunches(cwd, planningDir, phaseFilter string) ([]teamAgen
 	return launches, nil, nil
 }
 
+// resolvedTeamWorkspaceDir implements the resolved team workspace dir operation.
+func resolvedTeamWorkspaceDir(cwd string, launches []teamAgentLaunch) string {
+	if workspace := strings.TrimSpace(cwd); workspace != "" {
+		if abs, err := filepath.Abs(workspace); err == nil {
+			return abs
+		}
+		return workspace
+	}
+	for _, launch := range launches {
+		if workspace := strings.TrimSpace(launch.WorkspaceDir); workspace != "" {
+			if abs, err := filepath.Abs(workspace); err == nil {
+				return abs
+			}
+			return workspace
+		}
+	}
+	if workspace, err := os.Getwd(); err == nil {
+		return workspace
+	}
+	return ""
+}
+
+// teamCreateTaskID implements the team create task id operation.
+func teamCreateTaskID(taskMap map[string]interface{}) string {
+	return firstNonEmpty(
+		stringValue(taskMap["task_id"]),
+		stringValue(taskMap["taskId"]),
+		stringValue(taskMap["id"]),
+	)
+}
+
+// teamAgentLaunchFromMap implements the team agent launch from map operation.
+func teamAgentLaunchFromMap(taskMap map[string]interface{}, fallbackWorkspace, existingPrompt, existingDescription string) teamAgentLaunch {
+	prompt := firstNonEmpty(
+		existingPrompt,
+		stringValue(taskMap["prompt"]),
+		stringValue(taskMap["instructions"]),
+		stringValue(taskMap["instruction"]),
+		stringValue(taskMap["goal"]),
+		stringValue(taskMap["objective"]),
+		stringValue(taskMap["task"]),
+		stringValue(taskMap["description"]),
+	)
+	description := firstNonEmpty(
+		existingDescription,
+		stringValue(taskMap["description"]),
+		stringValue(taskMap["title"]),
+		stringValue(taskMap["name"]),
+		prompt,
+	)
+	workspaceDir := firstNonEmpty(
+		stringValue(taskMap["workspace_dir"]),
+		stringValue(taskMap["workspaceDir"]),
+		stringValue(taskMap["cwd"]),
+		fallbackWorkspace,
+	)
+	baseURL := firstNonEmpty(stringValue(taskMap["base_url"]), stringValue(taskMap["baseURL"]))
+	isolate := true
+	if raw, ok := taskMap["isolate_workspace"].(bool); ok {
+		isolate = raw
+	} else if raw, ok := taskMap["isolateWorkspace"].(bool); ok {
+		isolate = raw
+	}
+	return teamAgentLaunch{
+		Prompt:                prompt,
+		Description:           description,
+		SubagentType:          firstNonEmpty(stringValue(taskMap["subagent_type"]), stringValue(taskMap["subagentType"]), stringValue(taskMap["type"])),
+		Name:                  firstNonEmpty(stringValue(taskMap["name"]), stringValue(taskMap["agent_name"]), stringValue(taskMap["agentName"])),
+		Model:                 stringValue(taskMap["model"]),
+		Provider:              stringValue(taskMap["provider"]),
+		BaseURL:               baseURL,
+		OpenAIAPI:             firstNonEmpty(stringValue(taskMap["openAIAPI"]), stringValue(taskMap["openaiAPI"]), stringValue(taskMap["openai_api"]), stringValue(taskMap["api"])),
+		Auth:                  firstNonEmpty(stringValue(taskMap["auth"]), stringValue(taskMap["authMode"]), stringValue(taskMap["auth_mode"])),
+		OAuthProvider:         firstNonEmpty(stringValue(taskMap["oauthProvider"]), stringValue(taskMap["oauth_provider"])),
+		OAuthTokenEnv:         firstNonEmpty(stringValue(taskMap["oauthTokenEnv"]), stringValue(taskMap["oauth_token_env"])),
+		OAuthTokenPath:        firstNonEmpty(stringValue(taskMap["oauthTokenPath"]), stringValue(taskMap["oauth_token_path"])),
+		Responsibility:        firstNonEmpty(stringValue(taskMap["responsibility"]), stringValue(taskMap["role"])),
+		Privacy:               stringValue(taskMap["privacy"]),
+		MergePolicy:           firstNonEmpty(stringValue(taskMap["merge_policy"]), stringValue(taskMap["mergePolicy"])),
+		Complexity:            stringValue(taskMap["complexity"]),
+		RequiredCapabilities:  parseRawStringList(taskMap["required_capabilities"]),
+		PreferredCapabilities: parseRawStringList(taskMap["preferred_capabilities"]),
+		HasImageInput:         boolValue(taskMap["has_image_input"]) || boolValue(taskMap["hasImageInput"]),
+		OutputKind:            firstNonEmpty(stringValue(taskMap["output_kind"]), stringValue(taskMap["outputKind"])),
+		ToolUsing:             firstOptionalBool(taskMap["tool_using"], taskMap["toolUsing"]),
+		Isolate:               &isolate,
+		WorkspaceDir:          workspaceDir,
+		WorkflowPhase:         firstOptionalInt(taskMap["workflow_phase"], taskMap["workflowPhase"], taskMap["phase"]),
+	}
+}
+
+type teamAgentLaneLauncher func(teamAgentLaunch, AgentDefaultRoute, string, string, TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error)
+
+var launchTeamAgentLaneFunc teamAgentLaneLauncher = launchTeamAgentLane
+
+type teamAgentLaunchResult struct {
+	agent    *tools.AgentOutput
+	summary  map[string]interface{}
+	warnings []string
+	err      error
+}
+
+// launchTeamAgentBatch implements the launch team agent batch operation.
+func launchTeamAgentBatch(launches []teamAgentLaunch, defaults AgentDefaultRoute, teamID, teamWorkspaceRoot string, publisher TeamMonitorPublisher) ([]string, []map[string]interface{}, []string) {
+	agentIDs := make([]string, 0, len(launches))
+	agents := make([]map[string]interface{}, 0, len(launches))
+	warnings := []string{}
+	logger.Default().Debug("team_create launching agent batch", "launch_count", len(launches))
+	if len(launches) == 0 {
+		return agentIDs, agents, warnings
+	}
+
+	parallelism := DetectParallelism().AgentLaneParallelism
+	if parallelism < 1 {
+		parallelism = 1
+	}
+	if parallelism > len(launches) {
+		parallelism = len(launches)
+	}
+	logger.Default().Debug("team_create agent batch parallelism selected", "launch_count", len(launches), "parallelism", parallelism)
+
+	results := make([]teamAgentLaunchResult, len(launches))
+	sem := make(chan struct{}, parallelism)
+	var wg sync.WaitGroup
+	for i, launch := range launches {
+		i, launch := i, launch
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			agent, summary, launchWarnings, err := launchTeamAgentLaneFunc(launch, defaults, teamID, teamWorkspaceRoot, publisher)
+			results[i] = teamAgentLaunchResult{agent: agent, summary: summary, warnings: launchWarnings, err: err}
+		}()
+	}
+	wg.Wait()
+
+	for i, result := range results {
+		launch := launches[i]
+		warnings = append(warnings, result.warnings...)
+		if result.err != nil {
+			logger.Default().Error("team_create agent launch failed", result.err, "task_id", launch.TaskID, "name", launch.Name)
+			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: %v", launch.TaskID, result.err))
+			continue
+		}
+		if result.agent == nil || result.summary == nil {
+			logger.Default().Error("team_create agent launch failed", fmt.Errorf("agent launcher returned empty result"), "task_id", launch.TaskID, "name", launch.Name)
+			warnings = append(warnings, fmt.Sprintf("task %s agent launch failed: empty launch result", launch.TaskID))
+			continue
+		}
+		agentIDs = append(agentIDs, result.agent.AgentID)
+		agents = append(agents, result.summary)
+	}
+	return agentIDs, agents, warnings
+}
+
+// launchTeamAgentLane implements the launch team agent lane operation.
+func launchTeamAgentLane(launch teamAgentLaunch, defaults AgentDefaultRoute, teamID, teamWorkspaceRoot string, publisher TeamMonitorPublisher) (*tools.AgentOutput, map[string]interface{}, []string, error) {
+	warnings := []string{}
+	routeLaunch := launch
+	var inheritanceWarnings []string
+	launch, inheritanceWarnings = inheritTeamLaunchDefaultProvider(launch, defaults)
+	warnings = append(warnings, inheritanceWarnings...)
+	description := strings.TrimSpace(launch.Description)
+	if description == "" {
+		description = launch.Prompt
+	}
+	agentInput := tools.AgentInput{
+		Description:        description,
+		TeamID:             strings.TrimSpace(teamID),
+		Prompt:             launch.Prompt,
+		IsolateWorkspace:   launch.Isolate,
+		TeamWorkspaceRoot:  strings.TrimSpace(teamWorkspaceRoot),
+		LaneEventPublisher: teamAgentLaneEventPublisher(publisher),
+	}
+	if strings.TrimSpace(launch.WorkspaceDir) != "" {
+		agentInput.WorkspaceDir = &launch.WorkspaceDir
+	}
+	if strings.TrimSpace(launch.SubagentType) != "" {
+		agentInput.SubagentType = &launch.SubagentType
+	}
+	if strings.TrimSpace(launch.Name) != "" {
+		agentInput.Name = &launch.Name
+	}
+	if responsibility := teamLaunchResponsibility(launch); responsibility != "" {
+		agentInput.Responsibility = &responsibility
+	}
+	if privacy := strings.TrimSpace(launch.Privacy); privacy != "" {
+		agentInput.Privacy = &privacy
+	}
+	if mergePolicy := teamLaunchMergePolicy(launch); mergePolicy != "" {
+		agentInput.MergePolicy = &mergePolicy
+	}
+	agentInput.RequiredCapabilities = append([]string(nil), launch.RequiredCapabilities...)
+	agentInput.PreferredCapabilities = append([]string(nil), launch.PreferredCapabilities...)
+	if strings.TrimSpace(launch.Model) != "" {
+		agentInput.Model = &launch.Model
+	}
+	if strings.TrimSpace(launch.Provider) != "" {
+		agentInput.Provider = &launch.Provider
+	}
+	if strings.TrimSpace(launch.BaseURL) != "" {
+		agentInput.BaseURL = &launch.BaseURL
+	}
+	if strings.TrimSpace(launch.OpenAIAPI) != "" {
+		agentInput.OpenAIAPI = &launch.OpenAIAPI
+	}
+	if strings.TrimSpace(launch.Auth) != "" {
+		agentInput.Auth = &launch.Auth
+	}
+	if strings.TrimSpace(launch.OAuthProvider) != "" {
+		agentInput.OAuthProvider = &launch.OAuthProvider
+	}
+	if strings.TrimSpace(launch.OAuthTokenEnv) != "" {
+		agentInput.OAuthTokenEnv = &launch.OAuthTokenEnv
+	}
+	if strings.TrimSpace(launch.OAuthTokenPath) != "" {
+		agentInput.OAuthTokenPath = &launch.OAuthTokenPath
+	}
+	// Resolve model routing from the original lane request, before inheriting the
+	// parent Agent Brain route. Inherited parent provider/model values are ambient
+	// defaults for routing-disabled workspaces; treating them as explicit route
+	// overrides here prevents agentModelRouting/defaultProfile from selecting the
+	// configured sub-agent brain.
+	routeDecision, routeWarnings := resolveTeamAgentRoute(routeLaunch, launch)
+	warnings = append(warnings, routeWarnings...)
+	if routeDecision != nil {
+		logger.Default().Debug("team_create route selected",
+			"task_id", launch.TaskID,
+			"lane_name", launch.Name,
+			"responsibility", string(routeDecision.Responsibility),
+			"privacy", string(routeDecision.Privacy),
+			"model_entry_id", routeDecision.ModelEntryID,
+			"provider", routeDecision.Provider,
+			"model", routeDecision.Model,
+			"selected_by", routeDecision.SelectedBy,
+			"fallback_chain", routeDecision.FallbackChain,
+		)
+		applyTeamRouteToAgentInput(&agentInput, *routeDecision)
+	}
+	logger.Default().Debug("team_create launching agent lane",
+		"task_id", launch.TaskID,
+		"description", description,
+		"name", launch.Name,
+		"workspace_dir", launch.WorkspaceDir,
+		"isolate_workspace", launch.Isolate != nil && *launch.Isolate,
+		"responsibility", optionalStringValue(agentInput.Responsibility),
+		"privacy", optionalStringValue(agentInput.Privacy),
+		"model", optionalStringValue(agentInput.Model),
+		"provider", optionalStringValue(agentInput.Provider),
+		"model_entry_id", optionalStringValue(agentInput.ModelEntryID),
+	)
+	agent, err := tools.ExecuteAgent(agentInput)
+	if err != nil {
+		return nil, nil, warnings, err
+	}
+	logger.Default().Debug("team_create agent lane launched", "task_id", launch.TaskID, "agent_id", agent.AgentID, "name", agent.Name, "manifest_file", agent.ManifestFile, "workspace_dir", agent.WorkspaceDir, "workspace_mode", agent.WorkspaceMode)
+	return agent, teamAgentSummary(launch, agent), warnings, nil
+}
+
+func teamAgentLaneEventPublisher(publisher TeamMonitorPublisher) tools.LaneEventPublisher {
+	if publisher == nil {
+		return nil
+	}
+	return func(manifest tools.AgentOutput, event tools.LaneEvent) {
+		publishTeamMonitorEvent(publisher, teamMonitorEventFromAgentLaneEvent(manifest, event))
+	}
+}
+
+func teamMonitorEventFromAgentLaneEvent(manifest tools.AgentOutput, event tools.LaneEvent) TeamMonitorEvent {
+	eventType := TeamMonitorEventAgentActivityChanged
+	switch strings.TrimSpace(event.Name) {
+	case "runner_started":
+		eventType = TeamMonitorEventAgentStarted
+	case "finished":
+		eventType = TeamMonitorEventAgentCompleted
+	case "runner_failed", "blocked", "failed":
+		eventType = TeamMonitorEventAgentFailed
+	}
+	payload := map[string]any{
+		"event":          event.Name,
+		"status":         manifest.Status,
+		"activity":       manifest.CurrentActivity,
+		"name":           manifest.Name,
+		"workspace_root": firstNonEmpty(manifest.TeamWorkspaceRoot, manifest.WorkspaceDir),
+		"workspace_dir":  manifest.WorkspaceDir,
+		"workspace_mode": manifest.WorkspaceMode,
+		"manifest_file":  manifest.ManifestFile,
+		"output_file":    manifest.OutputFile,
+	}
+	if event.Detail != nil && strings.TrimSpace(*event.Detail) != "" {
+		payload["message"] = strings.TrimSpace(*event.Detail)
+	}
+	if len(event.Data) > 0 {
+		payload["data"] = event.Data
+	}
+	if manifest.CurrentBlocker != nil {
+		payload["blocker"] = map[string]any{
+			"class":   manifest.CurrentBlocker.Class,
+			"message": manifest.CurrentBlocker.Message,
+		}
+	}
+	monitorEvent := TeamMonitorEvent{
+		Type:    eventType,
+		TeamID:  manifest.TeamID,
+		AgentID: manifest.AgentID,
+		LaneID:  manifest.AgentID,
+		Payload: payload,
+	}
+	if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(event.At)); err == nil {
+		monitorEvent.Timestamp = parsed.UTC()
+	}
+	return monitorEvent
+}
+
+// teamAgentSummary implements the team agent summary operation.
+func teamAgentSummary(launch teamAgentLaunch, agent *tools.AgentOutput) map[string]interface{} {
+	return teamAgentSummaryFromManifest(launch.TaskID, agent)
+}
+
+// teamAgentSummariesFromManifests implements the team agent summaries from manifests operation.
+func teamAgentSummariesFromManifests(agentIDs, taskIDs []string) []map[string]interface{} {
+	agents := make([]map[string]interface{}, 0, len(agentIDs))
+	for i, agentID := range agentIDs {
+		agent, err := tools.LoadAgentManifest(agentID)
+		if err != nil {
+			continue
+		}
+		taskID := ""
+		if i < len(taskIDs) {
+			taskID = taskIDs[i]
+		}
+		agents = append(agents, teamAgentSummaryFromManifest(taskID, agent))
+	}
+	return agents
+}
+
+// teamAgentSummaryFromManifest implements the team agent summary from manifest operation.
+func teamAgentSummaryFromManifest(taskID string, agent *tools.AgentOutput) map[string]interface{} {
+	return map[string]interface{}{
+		"task_id":                taskID,
+		"agent_id":               agent.AgentID,
+		"name":                   agent.Name,
+		"status":                 agent.Status,
+		"current_activity":       agent.CurrentActivity,
+		"model":                  agent.Model,
+		"provider":               agent.Provider,
+		"base_url":               agent.BaseURL,
+		"merge_policy":           agent.MergePolicy,
+		"responsibility":         agent.Responsibility,
+		"privacy":                agent.Privacy,
+		"model_entry_id":         agent.ModelEntryID,
+		"selected_by":            agent.SelectedBy,
+		"selection_reason":       agent.SelectionReason,
+		"required_capabilities":  agent.RequiredCapabilities,
+		"preferred_capabilities": agent.PreferredCapabilities,
+		"capabilities":           agent.Capabilities,
+		"fallback_chain":         agent.FallbackChain,
+		"workspace_dir":          agent.WorkspaceDir,
+		"team_workspace_root":    agent.TeamWorkspaceRoot,
+		"workspace_mode":         agent.WorkspaceMode,
+		"workspace_repo":         agent.WorkspaceRepo,
+		"workspace_branch":       agent.WorkspaceBranch,
+		"workspace_managed":      agent.WorkspaceManaged,
+		"workspace_note":         agent.WorkspaceNote,
+		"output_file":            agent.OutputFile,
+		"manifest_file":          agent.ManifestFile,
+	}
+}
+
+// waitForTeamWorkflowLaunchProgress implements the wait for team workflow launch progress operation.
+func waitForTeamWorkflowLaunchProgress(registry *TeamRegistry, teamID string, planned int, timeout time.Duration) Team {
+	deadline := time.Now().Add(timeout)
+	var latest Team
+	for {
+		if team, ok := registry.Get(teamID); ok {
+			latest = team
+			if planned <= 0 || len(team.AgentIDs) >= planned {
+				return team
+			}
+		}
+		if time.Now().After(deadline) {
+			return latest
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// planTeamWorkflow implements the plan team workflow operation.
+func planTeamWorkflow(launches []teamAgentLaunch) teamWorkflowPlan {
+	plan := teamWorkflowPlan{Mode: "parallel"}
+	if len(launches) == 0 {
+		return plan
+	}
+	hasExplicit := false
+	hasBuild := false
+	for _, launch := range launches {
+		if launch.WorkflowPhase != nil {
+			hasExplicit = true
+		}
+		switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
+		case modelrouting.ResponsibilityImplement, modelrouting.ResponsibilityDebug:
+			hasBuild = true
+		}
+	}
+	phaseMap := map[int]*teamWorkflowPhase{}
+	order := []int{}
+	for _, launch := range launches {
+		phase := 0
+		if launch.WorkflowPhase != nil {
+			phase = *launch.WorkflowPhase
+			if phase < 0 {
+				phase = 0
+			}
+		} else if hasBuild {
+			phase = inferredTeamWorkflowPhase(launch)
+		}
+		if _, ok := phaseMap[phase]; !ok {
+			name := teamWorkflowPhaseName(phase)
+			phaseMap[phase] = &teamWorkflowPhase{Index: phase, Name: name}
+			order = append(order, phase)
+		}
+		responsibility := teamLaunchResponsibility(launch)
+		phaseMap[phase].Launches = append(phaseMap[phase].Launches, launch)
+		phaseMap[phase].Tasks = append(phaseMap[phase].Tasks, launch.TaskID)
+		phaseMap[phase].Roles = appendUniqueStrings(phaseMap[phase].Roles, []string{responsibility})
+	}
+	sortInts(order)
+	for _, index := range order {
+		plan.Phases = append(plan.Phases, *phaseMap[index])
+	}
+	if hasExplicit || len(plan.Phases) > 1 {
+		plan.Mode = "phased"
+		plan.Sequential = len(plan.Phases) > 1
+	}
+	if !plan.Sequential {
+		plan.Mode = "parallel"
+	}
+	return plan
+}
+
+// inferredTeamWorkflowPhase implements the inferred team workflow phase operation.
+func inferredTeamWorkflowPhase(launch teamAgentLaunch) int {
+	switch modelrouting.NormalizeResponsibility(teamLaunchResponsibility(launch)) {
+	case modelrouting.ResponsibilityResearch,
+		modelrouting.ResponsibilityBusinessAnalysis,
+		modelrouting.ResponsibilityPlan,
+		modelrouting.ResponsibilityArchitecture,
+		modelrouting.ResponsibilityClassification,
+		modelrouting.ResponsibilityMultimodal:
+		return 0
+	case modelrouting.ResponsibilityImplement,
+		modelrouting.ResponsibilityDebug,
+		modelrouting.ResponsibilityDocs:
+		return 1
+	case modelrouting.ResponsibilityQA:
+		return 2
+	case modelrouting.ResponsibilityReview:
+		return 3
+	case modelrouting.ResponsibilitySummary:
+		return 4
+	default:
+		return 1
+	}
+}
+
+// teamWorkflowPhaseName implements the team workflow phase name operation.
+func teamWorkflowPhaseName(phase int) string {
+	switch phase {
+	case 0:
+		return "research and planning"
+	case 1:
+		return "implementation"
+	case 2:
+		return "qa"
+	case 3:
+		return "review"
+	case 4:
+		return "summary"
+	default:
+		return fmt.Sprintf("phase %d", phase)
+	}
+}
+
+// buildTeamWorkflowSnapshot implements the build team workflow snapshot operation.
+func buildTeamWorkflowSnapshot(plan teamWorkflowPlan) map[string]interface{} {
+	phases := make([]map[string]interface{}, 0, len(plan.Phases))
+	for _, phase := range plan.Phases {
+		phases = append(phases, map[string]interface{}{
+			"index": phase.Index,
+			"name":  phase.Name,
+			"tasks": append([]string(nil), phase.Tasks...),
+			"roles": append([]string(nil), phase.Roles...),
+			"count": len(phase.Launches),
+		})
+	}
+	return map[string]interface{}{
+		"mode":       plan.Mode,
+		"sequential": plan.Sequential,
+		"phases":     phases,
+	}
+}
+
 type planningRoadmapPhase struct {
 	Number string
 	Title  string
 	Body   string
 }
 
+// resolvePlanningDir implements the resolve planning dir operation.
 func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
 	workspaceDir := strings.TrimSpace(cwd)
 	if workspaceDir == "" {
@@ -956,6 +1486,7 @@ func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
 	return resolved, workspaceDir, nil
 }
 
+// parsePlanningRoadmapPhases implements the parse planning roadmap phases operation.
 func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPhase {
 	lines := strings.Split(roadmap, "\n")
 	var phases []planningRoadmapPhase
@@ -998,6 +1529,7 @@ func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPh
 	return phases
 }
 
+// planningPhasePrompt implements the planning phase prompt operation.
 func planningPhasePrompt(planningDir, workspaceDir, roadmapPath string, phase planningRoadmapPhase) string {
 	body := strings.TrimSpace(phase.Body)
 	if body == "" {
@@ -1021,6 +1553,7 @@ Instructions:
 - Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, roadmapPath, phase.Title, body)
 }
 
+// buildFallbackPlanningLaunch implements the build fallback planning launch operation.
 func buildFallbackPlanningLaunch(planningDir, workspaceDir string, roadmapErr error) ([]teamAgentLaunch, []string, error) {
 	entries, err := os.ReadDir(planningDir)
 	if err != nil {
@@ -1063,6 +1596,7 @@ Instructions:
 	}}, warnings, nil
 }
 
+// compactTeamName implements the compact team name operation.
 func compactTeamName(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -1082,6 +1616,7 @@ func compactTeamName(value string) string {
 	return name
 }
 
+// teamLaunchResponsibility implements the team launch responsibility operation.
 func teamLaunchResponsibility(launch teamAgentLaunch) string {
 	if responsibility := modelrouting.NormalizeResponsibility(launch.Responsibility); responsibility != "" {
 		return string(responsibility)
@@ -1095,7 +1630,196 @@ func teamLaunchResponsibility(launch teamAgentLaunch) string {
 	}))
 }
 
-func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
+// teamLaunchMergePolicy implements the team launch merge policy operation.
+func teamLaunchMergePolicy(launch teamAgentLaunch) string {
+	if policy := normalizeTeamMergePolicy(launch.MergePolicy); policy != "" {
+		return policy
+	}
+	return "auto"
+}
+
+// normalizeTeamMergePolicy implements the normalize team merge policy operation.
+func normalizeTeamMergePolicy(value string) string {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	normalized = strings.ReplaceAll(normalized, "-", "_")
+	normalized = strings.ReplaceAll(normalized, " ", "_")
+	switch normalized {
+	case "none", "no_merge", "readonly", "read_only", "summary_only":
+		return "none"
+	case "auto", "automatic":
+		return "auto"
+	case "required", "require", "must_merge", "merge":
+		return "required"
+	default:
+		return ""
+	}
+}
+
+// inheritTeamLaunchDefaultProvider implements the inherit team launch default provider operation.
+func inheritTeamLaunchDefaultProvider(launch teamAgentLaunch, defaults AgentDefaultRoute) (teamAgentLaunch, []string) {
+	defaults = trimAgentDefaultRoute(defaults)
+	defaultProvider := strings.TrimSpace(defaults.Provider)
+	launchProvider := strings.TrimSpace(launch.Provider)
+	if defaultProvider != "" {
+		// The active chat/Agent Brain route is the safest default for child lanes.
+		// Tool calls often contain a generic provider such as "openai" because many
+		// OpenAI-compatible providers use that API shape. If the parent selected a
+		// concrete provider (for example DeepSeek), keep children on that route
+		// unless they have supplied a non-generic provider themselves.
+		if launchProvider == "" || shouldPreferAgentDefaultProvider(launchProvider, defaultProvider) {
+			launch.Provider = defaultProvider
+			launchProvider = defaultProvider
+		}
+		if providerMatchesDefaultRoute(launchProvider, defaultProvider) {
+			inheritTeamLaunchDefaultModelEndpoint(&launch, defaults)
+			inheritTeamLaunchDefaultAuth(&launch, defaults)
+			return launch, nil
+		}
+		return launch, nil
+	}
+	if launchProvider != "" {
+		return launch, nil
+	}
+	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
+	if workspaceDir == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: get cwd: %v", launch.TaskID, err)}
+		}
+		workspaceDir = cwd
+	}
+	cfg, err := config.LoadFromDir(workspaceDir)
+	if err != nil {
+		return launch, []string{fmt.Sprintf("task %s provider inheritance skipped: load config: %v", launch.TaskID, err)}
+	}
+	if cfg.FeatureConfig.AgentModelRouting.Enabled {
+		return launch, nil
+	}
+	provider := teamExplicitDefaultProvider(cfg)
+	if provider == "" {
+		return launch, nil
+	}
+	launch.Provider = provider
+	if cfg.FeatureConfig.Model != nil {
+		if model := strings.TrimSpace(*cfg.FeatureConfig.Model); model != "" {
+			launch.Model = model
+		}
+	}
+	if cfg.FeatureConfig.BaseURL != nil {
+		if baseURL := strings.TrimSpace(*cfg.FeatureConfig.BaseURL); baseURL != "" {
+			launch.BaseURL = baseURL
+		}
+	}
+	launch.OpenAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
+	launch.Auth = strings.TrimSpace(cfg.FeatureConfig.Auth)
+	launch.OAuthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
+	launch.OAuthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
+	launch.OAuthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
+	return launch, nil
+}
+
+// shouldPreferAgentDefaultProvider returns true when a child lane supplied a
+// generic OpenAI-compatible provider but the parent turn has a concrete route.
+func shouldPreferAgentDefaultProvider(launchProvider, defaultProvider string) bool {
+	launchProvider = strings.ToLower(strings.TrimSpace(launchProvider))
+	defaultProvider = strings.ToLower(strings.TrimSpace(defaultProvider))
+	if launchProvider == "" || defaultProvider == "" || launchProvider == defaultProvider {
+		return false
+	}
+	return launchProvider == "openai"
+}
+
+func providerMatchesDefaultRoute(launchProvider, defaultProvider string) bool {
+	launchProvider = strings.TrimSpace(launchProvider)
+	defaultProvider = strings.TrimSpace(defaultProvider)
+	return launchProvider == "" || strings.EqualFold(launchProvider, defaultProvider)
+}
+
+func inheritTeamLaunchDefaultModelEndpoint(launch *teamAgentLaunch, defaults AgentDefaultRoute) {
+	if launch == nil {
+		return
+	}
+	if model := strings.TrimSpace(defaults.Model); model != "" && strings.TrimSpace(launch.Model) == "" {
+		launch.Model = model
+	}
+	if baseURL := strings.TrimSpace(defaults.BaseURL); baseURL != "" && strings.TrimSpace(launch.BaseURL) == "" {
+		launch.BaseURL = baseURL
+	}
+}
+
+// inheritTeamLaunchDefaultAuth copies auth metadata from the active chat route
+// into inherited lanes. This is necessary for OpenAI-compatible aliases such as
+// DeepSeek: provider/model/base_url alone can accidentally select Codex OAuth in
+// a child process, while the parent route knows the API mode and key env.
+func inheritTeamLaunchDefaultAuth(launch *teamAgentLaunch, defaults AgentDefaultRoute) {
+	if launch == nil {
+		return
+	}
+	if openAIAPI := strings.TrimSpace(defaults.OpenAIAPI); openAIAPI != "" && strings.TrimSpace(launch.OpenAIAPI) == "" {
+		launch.OpenAIAPI = openAIAPI
+	}
+	if auth := strings.TrimSpace(defaults.Auth); auth != "" && strings.TrimSpace(launch.Auth) == "" {
+		launch.Auth = auth
+	}
+	if oauthProvider := strings.TrimSpace(defaults.OAuthProvider); oauthProvider != "" && strings.TrimSpace(launch.OAuthProvider) == "" {
+		launch.OAuthProvider = oauthProvider
+	}
+	if oauthTokenEnv := strings.TrimSpace(defaults.OAuthTokenEnv); oauthTokenEnv != "" && strings.TrimSpace(launch.OAuthTokenEnv) == "" {
+		launch.OAuthTokenEnv = oauthTokenEnv
+	}
+	if oauthTokenPath := strings.TrimSpace(defaults.OAuthTokenPath); oauthTokenPath != "" && strings.TrimSpace(launch.OAuthTokenPath) == "" {
+		launch.OAuthTokenPath = oauthTokenPath
+	}
+}
+
+// teamExplicitDefaultProvider implements the team explicit default provider operation.
+func teamExplicitDefaultProvider(cfg *config.RuntimeConfig) string {
+	if cfg == nil {
+		return ""
+	}
+	for i := len(cfg.LoadedEntries) - 1; i >= 0; i-- {
+		entry := cfg.LoadedEntries[i]
+		data, err := os.ReadFile(entry.Path)
+		if err != nil || strings.TrimSpace(string(data)) == "" {
+			continue
+		}
+		var doc map[string]interface{}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			continue
+		}
+		raw, ok := doc["defaultProvider"].(string)
+		if !ok {
+			continue
+		}
+		provider := strings.TrimSpace(raw)
+		if provider == "" || teamSettingsDocumentIsGeneratedDefault(doc) {
+			continue
+		}
+		return provider
+	}
+	return ""
+}
+
+// teamSettingsDocumentIsGeneratedDefault implements the team settings document is generated
+// default operation.
+func teamSettingsDocumentIsGeneratedDefault(doc map[string]interface{}) bool {
+	var defaults map[string]interface{}
+	if err := json.Unmarshal([]byte(config.DefaultSettingsJSON), &defaults); err != nil {
+		return false
+	}
+	docData, err := json.Marshal(doc)
+	if err != nil {
+		return false
+	}
+	defaultData, err := json.Marshal(defaults)
+	if err != nil {
+		return false
+	}
+	return string(docData) == string(defaultData)
+}
+
+// resolveTeamAgentRoute implements the resolve team agent route operation.
+func resolveTeamAgentRoute(launch teamAgentLaunch, inheritedLaunch ...teamAgentLaunch) (*modelrouting.RouteDecision, []string) {
 	workspaceDir := strings.TrimSpace(launch.WorkspaceDir)
 	if workspaceDir == "" {
 		cwd, err := os.Getwd()
@@ -1108,10 +1832,17 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 	if err != nil {
 		return nil, []string{fmt.Sprintf("task %s route skipped: load config: %v", launch.TaskID, err)}
 	}
+	if !cfg.FeatureConfig.AgentModelRouting.Enabled && len(inheritedLaunch) > 0 {
+		launch = inheritedLaunch[0]
+	}
 	toolUsing := true
 	if launch.ToolUsing != nil {
 		toolUsing = *launch.ToolUsing
 	}
+	provider := strings.TrimSpace(launch.Provider)
+	model := strings.TrimSpace(launch.Model)
+	baseURL := strings.TrimSpace(launch.BaseURL)
+	provider, model, baseURL = agentExplicitRouteOverride(cfg, provider, model, baseURL)
 	decision, err := modelrouting.Resolve(cfg, modelrouting.RouteRequest{
 		Responsibility: modelrouting.NormalizeResponsibility(launch.Responsibility),
 		SubagentType:   launch.SubagentType,
@@ -1126,9 +1857,9 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 		Required:       parseRouteCapabilities(launch.RequiredCapabilities),
 		Preferred:      parseRouteCapabilities(launch.PreferredCapabilities),
 		Explicit: modelrouting.ExplicitModelOverride{
-			Provider: launch.Provider,
-			Model:    launch.Model,
-			BaseURL:  launch.BaseURL,
+			Provider: provider,
+			Model:    model,
+			BaseURL:  baseURL,
 		},
 	})
 	if err != nil {
@@ -1141,6 +1872,7 @@ func resolveTeamAgentRoute(launch teamAgentLaunch) (*modelrouting.RouteDecision,
 	return &decision, warnings
 }
 
+// applyTeamRouteToAgentInput implements the apply team route to agent input operation.
 func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.RouteDecision) {
 	if input == nil {
 		return
@@ -1163,6 +1895,21 @@ func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.R
 	if modelEntryID := strings.TrimSpace(decision.ModelEntryID); modelEntryID != "" {
 		input.ModelEntryID = &modelEntryID
 	}
+	if openAIAPI := strings.TrimSpace(decision.OpenAIAPI); openAIAPI != "" {
+		input.OpenAIAPI = &openAIAPI
+	}
+	if auth := strings.TrimSpace(decision.Auth); auth != "" {
+		input.Auth = &auth
+	}
+	if oauthProvider := strings.TrimSpace(decision.OAuthProvider); oauthProvider != "" {
+		input.OAuthProvider = &oauthProvider
+	}
+	if oauthTokenEnv := strings.TrimSpace(decision.OAuthTokenEnv); oauthTokenEnv != "" {
+		input.OAuthTokenEnv = &oauthTokenEnv
+	}
+	if oauthTokenPath := strings.TrimSpace(decision.OAuthTokenPath); oauthTokenPath != "" {
+		input.OAuthTokenPath = &oauthTokenPath
+	}
 	if selectedBy := strings.TrimSpace(decision.SelectedBy); selectedBy != "" {
 		input.SelectedBy = &selectedBy
 	}
@@ -1175,6 +1922,7 @@ func applyTeamRouteToAgentInput(input *tools.AgentInput, decision modelrouting.R
 	input.FallbackChain = append([]string(nil), decision.FallbackChain...)
 }
 
+// parseRawStringList implements the parse raw string list operation.
 func parseRawStringList(value interface{}) []string {
 	seen := map[string]bool{}
 	var values []string
@@ -1205,6 +1953,7 @@ func parseRawStringList(value interface{}) []string {
 	return values
 }
 
+// optionalBool implements the optional bool operation.
 func optionalBool(value interface{}) *bool {
 	if typed, ok := value.(bool); ok {
 		return &typed
@@ -1212,6 +1961,67 @@ func optionalBool(value interface{}) *bool {
 	return nil
 }
 
+// boolValue implements the bool value operation.
+func boolValue(value interface{}) bool {
+	if typed, ok := value.(bool); ok {
+		return typed
+	}
+	return false
+}
+
+// firstOptionalBool implements the first optional bool operation.
+func firstOptionalBool(values ...interface{}) *bool {
+	for _, value := range values {
+		if typed, ok := value.(bool); ok {
+			return &typed
+		}
+	}
+	return nil
+}
+
+// firstOptionalInt implements the first optional int operation.
+func firstOptionalInt(values ...interface{}) *int {
+	for _, value := range values {
+		switch typed := value.(type) {
+		case int:
+			result := typed
+			return &result
+		case int64:
+			result := int(typed)
+			return &result
+		case float64:
+			result := int(typed)
+			if float64(result) == typed {
+				return &result
+			}
+		case string:
+			trimmed := strings.TrimSpace(typed)
+			if trimmed == "" {
+				continue
+			}
+			if parsed, err := strconv.Atoi(trimmed); err == nil {
+				result := parsed
+				return &result
+			}
+		}
+	}
+	return nil
+}
+
+// sortInts implements the sort ints operation.
+func sortInts(values []int) {
+	for i := 1; i < len(values); i++ {
+		current := values[i]
+		j := i - 1
+		for j >= 0 && values[j] > current {
+			values[j+1] = values[j]
+			j--
+		}
+		values[j+1] = current
+	}
+}
+
+// parseRouteCapabilities implements the parse route capabilities operation.
 func parseRouteCapabilities(values []string) []api.ModelCapability {
 	caps := make([]api.ModelCapability, 0, len(values))
 	for _, value := range values {
@@ -1222,6 +2032,7 @@ func parseRouteCapabilities(values []string) []api.ModelCapability {
 	return caps
 }
 
+// capabilityStrings implements the capability strings operation.
 func capabilityStrings(values []api.ModelCapability) []string {
 	if len(values) == 0 {
 		return nil
@@ -1238,7 +2049,13 @@ func capabilityStrings(values []api.ModelCapability) []string {
 // handleTeamGetBuiltin returns a team status snapshot with aggregated agent lane state.
 func handleTeamGetBuiltin(input string) (string, error) {
 	var params struct {
-		TeamID string `json:"team_id"`
+		TeamID                   string `json:"team_id"`
+		IncludeFullConversation  bool   `json:"include_full_conversation"`
+		IncludeResultDetail      bool   `json:"include_result_detail"`
+		MaxResultDetailChars     int    `json:"max_result_detail_chars"`
+		MaxFullConversationLines int    `json:"max_full_conversation_lines"`
+		MaxLaneEvents            int    `json:"max_lane_events"`
+		MaxOrchestrationEvents   int    `json:"max_orchestration_events"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
 		return "", fmt.Errorf("team_get requires team_id")
@@ -1247,7 +2064,14 @@ func handleTeamGetBuiltin(input string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("team not found: %s", params.TeamID)
 	}
-	snapshot := buildTeamStatusSnapshot(team)
+	snapshot := buildTeamStatusSnapshotWithOptions(team, teamStatusSnapshotOptions{
+		IncludeFullConversation:  params.IncludeFullConversation,
+		IncludeResultDetail:      params.IncludeResultDetail,
+		MaxResultDetailChars:     params.MaxResultDetailChars,
+		MaxFullConversationLines: params.MaxFullConversationLines,
+		MaxLaneEvents:            params.MaxLaneEvents,
+		MaxOrchestrationEvents:   params.MaxOrchestrationEvents,
+	})
 	logger.Default().Debug("team_get snapshot built", "team_id", team.TeamID, "status", snapshot.Status, "agent_count", snapshot.AgentCount, "running", snapshot.Summary.Running, "completed", snapshot.Summary.Completed, "failed", snapshot.Summary.Failed, "unknown", snapshot.Summary.Unknown, "warning_count", len(snapshot.Warnings))
 	status := TeamCreated
 	switch snapshot.Status {
@@ -1296,10 +2120,16 @@ func handleTeamListBuiltin() (string, error) {
 	return result, nil
 }
 
+// DeleteTeam cancels and deletes a team using the same implementation as the team_delete tool.
+func DeleteTeam(input string) (string, error) {
+	return handleTeamDeleteBuiltin(input)
+}
+
 // handleTeamDeleteBuiltin handles team deletion.
 func handleTeamDeleteBuiltin(input string) (string, error) {
 	var params struct {
-		TeamID string `json:"team_id"`
+		TeamID           string `json:"team_id"`
+		DeleteAgentFiles bool   `json:"delete_agent_files"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil || params.TeamID == "" {
 		return "", fmt.Errorf("team_delete requires team_id")
@@ -1309,18 +2139,95 @@ func handleTeamDeleteBuiltin(input string) (string, error) {
 		return "", err
 	}
 	logger.Default().Debug("team_delete requested", "team_id", team.TeamID, "name", team.Name, "agent_count", len(team.AgentIDs))
+	orchestratorCancelled := cancelTeamOrchestrator(team.TeamID)
+	cancelledAgents := tools.CancelAgents(team.AgentIDs)
 	cleanupWarnings := cleanupTeamManagedWorktrees(team)
+	if params.DeleteAgentFiles {
+		cleanupWarnings = append(cleanupWarnings, cleanupTeamAgentFiles(team)...)
+	}
 	if len(cleanupWarnings) > 0 {
 		logger.Default().Debug("team_delete cleanup warnings", "team_id", team.TeamID, "warnings", cleanupWarnings)
 	}
+	recordTeamWorkLedgerEventWithData(team, "", "team.deleted", "team deleted", map[string]any{
+		"orchestrator_cancelled": orchestratorCancelled,
+		"cancelled_agent_count":  cancelledAgents,
+		"agent_files_deleted":    params.DeleteAgentFiles,
+		"warnings":               append([]string(nil), cleanupWarnings...),
+	})
 	result, _ := toJSON(map[string]interface{}{
-		"team_id":  team.TeamID,
-		"name":     team.Name,
-		"status":   "deleted",
-		"message":  "Team deleted",
-		"warnings": cleanupWarnings,
+		"team_id":                team.TeamID,
+		"name":                   team.Name,
+		"status":                 "deleted",
+		"message":                "Team deleted",
+		"orchestrator_cancelled": orchestratorCancelled,
+		"cancelled_agent_count":  cancelledAgents,
+		"agent_files_deleted":    params.DeleteAgentFiles,
+		"warnings":               cleanupWarnings,
 	})
 	return result, nil
+}
+
+// handleTeamOrchestrateBuiltin implements the handle team orchestrate builtin operation.
+func handleTeamOrchestrateBuiltin(input string) (string, error) {
+	var params struct {
+		TeamID       string `json:"team_id"`
+		WorkspaceDir string `json:"workspace_dir"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
+		return "", fmt.Errorf("team_orchestrate requires team_id")
+	}
+	team, ok := defaultTeamRegistry.Get(params.TeamID)
+	if !ok {
+		return "", fmt.Errorf("team not found: %s", params.TeamID)
+	}
+	if team.Orchestration != nil && team.Orchestration.Status.IsActive() && activeTeamOrchestratorRegistered(team.TeamID) {
+		return toJSON(buildTeamStatusSnapshot(team))
+	}
+	workspaceDir := strings.TrimSpace(params.WorkspaceDir)
+	if workspaceDir == "" && team.Orchestration != nil {
+		workspaceDir = strings.TrimSpace(team.Orchestration.WorkspaceDir)
+	}
+	if workspaceDir == "" {
+		workspaceDir = resolvedTeamWorkspaceDir("", nil)
+	}
+	startTeamOrchestrator(defaultTeamRegistry, team, teamOrchestratorOptions{
+		WorkspaceDir: workspaceDir,
+		Enabled:      true,
+	})
+	if updated, ok := defaultTeamRegistry.Get(team.TeamID); ok {
+		team = updated
+	}
+	return toJSON(buildTeamStatusSnapshot(team))
+}
+
+// handleTeamCleanupBuiltin implements the handle team cleanup builtin operation.
+func handleTeamCleanupBuiltin(input string) (string, error) {
+	var params struct {
+		TeamID           string `json:"team_id"`
+		DeleteAgentFiles bool   `json:"delete_agent_files"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil || strings.TrimSpace(params.TeamID) == "" {
+		return "", fmt.Errorf("team_cleanup requires team_id")
+	}
+	team, ok := defaultTeamRegistry.Get(params.TeamID)
+	if !ok {
+		return "", fmt.Errorf("team not found: %s", params.TeamID)
+	}
+	warnings := cleanupTeamManagedWorktrees(team)
+	if params.DeleteAgentFiles {
+		warnings = append(warnings, cleanupTeamAgentFiles(team)...)
+	}
+	recordTeamWorkLedgerEventWithData(team, "", "team.cleaned", "team cleanup completed", map[string]any{
+		"agent_files_deleted": params.DeleteAgentFiles,
+		"warnings":            append([]string(nil), warnings...),
+	})
+	return toJSON(map[string]any{
+		"team_id":             team.TeamID,
+		"name":                team.Name,
+		"status":              team.Status.String(),
+		"agent_files_deleted": params.DeleteAgentFiles,
+		"warnings":            warnings,
+	})
 }
 
 // handleCronCreateBuiltin handles cron job creation.
@@ -1762,6 +2669,11 @@ func handlePowershellBuiltin(input string) (string, error) {
 	return handleBashBuiltin(bashInput)
 }
 
+func handleCmdBuiltin(input string) (string, error) {
+	exec := NewToolExecutor(".").(*toolExecutor)
+	return exec.handleCmd(context.Background(), input)
+}
+
 // handleAskUserQuestionBuiltin renders a question with numbered options to stdout and reads user input.
 func handleAskUserQuestionBuiltin(input string) (string, error) {
 	var params struct {
@@ -1814,6 +2726,124 @@ func handleAskUserQuestionBuiltin(input string) (string, error) {
 		"status":   "answered",
 	})
 	return result, nil
+}
+
+// handleWorkLedgerPruneBuiltin implements the handle work ledger prune builtin operation.
+func handleWorkLedgerPruneBuiltin(input string) (string, error) {
+	var params struct {
+		WorkspaceRoot string `json:"workspace_root,omitempty"`
+		Workspace     string `json:"workspace,omitempty"`
+		CWD           string `json:"cwd,omitempty"`
+		TeamID        string `json:"team_id,omitempty"`
+		AgentID       string `json:"agent_id,omitempty"`
+		Type          string `json:"type,omitempty"`
+		Before        string `json:"before,omitempty"`
+		KeepLast      int    `json:"keep_last,omitempty"`
+		DryRun        bool   `json:"dry_run,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid work_ledger_prune input: %w", err)
+	}
+	workspaceRoot := firstNonEmpty(params.WorkspaceRoot, params.Workspace, params.CWD)
+	if abs, err := filepath.Abs(strings.TrimSpace(workspaceRoot)); err == nil && strings.TrimSpace(workspaceRoot) != "" {
+		workspaceRoot = abs
+	}
+	var before time.Time
+	if strings.TrimSpace(params.Before) != "" {
+		parsed, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(params.Before))
+		if err != nil {
+			parsed, err = time.Parse(time.RFC3339, strings.TrimSpace(params.Before))
+		}
+		if err != nil {
+			return "", fmt.Errorf("invalid before timestamp %q: %w", params.Before, err)
+		}
+		before = parsed
+	}
+	result, err := workledger.Prune(workledger.PruneOptions{
+		Filter: workledger.Filter{
+			WorkspaceRoot: workspaceRoot,
+			TeamID:        strings.TrimSpace(params.TeamID),
+			AgentID:       strings.TrimSpace(params.AgentID),
+			Type:          strings.TrimSpace(params.Type),
+		},
+		Before:   before,
+		KeepLast: params.KeepLast,
+		DryRun:   params.DryRun,
+	})
+	if err != nil {
+		return "", err
+	}
+	return toJSON(map[string]any{
+		"source":         "work-ledger",
+		"workspace_root": workspaceRoot,
+		"result":         result,
+	})
+}
+
+// handleWorkLedgerBuiltin implements the handle work ledger builtin operation.
+func handleWorkLedgerBuiltin(input string) (string, error) {
+	var params struct {
+		Action        string `json:"action,omitempty"`
+		WorkspaceRoot string `json:"workspace_root,omitempty"`
+		Workspace     string `json:"workspace,omitempty"`
+		CWD           string `json:"cwd,omitempty"`
+		TeamID        string `json:"team_id,omitempty"`
+		AgentID       string `json:"agent_id,omitempty"`
+		Type          string `json:"type,omitempty"`
+		Limit         int    `json:"limit,omitempty"`
+		Snapshot      *bool  `json:"snapshot,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(input), &params); err != nil {
+		return "", fmt.Errorf("invalid work_ledger input: %w", err)
+	}
+	action := strings.ToLower(strings.TrimSpace(params.Action))
+	if action == "" {
+		action = "snapshot"
+	}
+	workspaceRoot := firstNonEmpty(params.WorkspaceRoot, params.Workspace, params.CWD)
+	if abs, err := filepath.Abs(strings.TrimSpace(workspaceRoot)); err == nil && strings.TrimSpace(workspaceRoot) != "" {
+		workspaceRoot = abs
+	}
+	filter := workledger.Filter{
+		WorkspaceRoot: workspaceRoot,
+		TeamID:        strings.TrimSpace(params.TeamID),
+		AgentID:       strings.TrimSpace(params.AgentID),
+		Type:          strings.TrimSpace(params.Type),
+		Limit:         params.Limit,
+	}
+	switch action {
+	case "events", "replay", "list":
+		events, err := workledger.Replay(filter)
+		if err != nil {
+			return "", err
+		}
+		return toJSON(map[string]any{
+			"source":         "work-ledger",
+			"workspace_root": workspaceRoot,
+			"path":           workledger.Default().Path(),
+			"events":         events,
+			"count":          len(events),
+		})
+	case "snapshot", "status", "summary", "get", "show":
+		events, err := workledger.Replay(filter)
+		if err != nil {
+			return "", err
+		}
+		snapshot := workledger.Reduce(events)
+		if strings.TrimSpace(snapshot.WorkspaceRoot) == "" {
+			snapshot.WorkspaceRoot = workspaceRoot
+		}
+		return toJSON(map[string]any{
+			"source":         "work-ledger",
+			"workspace_root": workspaceRoot,
+			"path":           workledger.Default().Path(),
+			"snapshot":       snapshot,
+			"events":         events,
+			"count":          len(events),
+		})
+	default:
+		return "", fmt.Errorf("unknown work_ledger action %q", params.Action)
+	}
 }
 
 // handleListMcpResourcesBuiltin lists resources from MCP servers.
@@ -2016,6 +3046,13 @@ func handleMcpToolBuiltin(input string) (string, error) {
 	tools, err := defaultMcpRegistry.ListTools(params.Server)
 	if err != nil {
 		return "", err
+	}
+	if params.Tool == "__list_tools" || params.Tool == "list_tools" {
+		return toJSON(map[string]interface{}{
+			"server": params.Server,
+			"tools":  tools,
+			"count":  len(tools),
+		})
 	}
 	for _, tool := range tools {
 		if tool.Name == params.Tool {

@@ -10,19 +10,20 @@ import (
 
 // MessageRequest represents an LLM API request — equivalent to Rust's MessageRequest.
 type MessageRequest struct {
-	Model            string         `json:"model"`
-	MaxTokens        uint32         `json:"max_tokens"`
-	Messages         []InputMessage `json:"messages"`
-	System           *string        `json:"system,omitempty"`
-	Tools            *[]ToolDef     `json:"tools,omitempty"`
-	ToolChoice       *ToolChoice    `json:"tool_choice,omitempty"`
-	Stream           bool           `json:"stream,omitempty"`
-	Temperature      *float64       `json:"temperature,omitempty"`
-	TopP             *float64       `json:"top_p,omitempty"`
-	FrequencyPenalty *float64       `json:"frequency_penalty,omitempty"`
-	PresencePenalty  *float64       `json:"presence_penalty,omitempty"`
-	Stop             *[]string      `json:"stop,omitempty"`
-	ReasoningEffort  *string        `json:"reasoning_effort,omitempty"`
+	Model                  string         `json:"model"`
+	MaxTokens              uint32         `json:"max_tokens"`
+	Messages               []InputMessage `json:"messages"`
+	System                 *string        `json:"system,omitempty"`
+	Tools                  *[]ToolDef     `json:"tools,omitempty"`
+	ToolChoice             *ToolChoice    `json:"tool_choice,omitempty"`
+	Stream                 bool           `json:"stream,omitempty"`
+	Temperature            *float64       `json:"temperature,omitempty"`
+	TopP                   *float64       `json:"top_p,omitempty"`
+	FrequencyPenalty       *float64       `json:"frequency_penalty,omitempty"`
+	PresencePenalty        *float64       `json:"presence_penalty,omitempty"`
+	Stop                   *[]string      `json:"stop,omitempty"`
+	ReasoningEffort        *string        `json:"reasoning_effort,omitempty"`
+	EffectiveContextWindow uint32         `json:"-"`
 }
 
 // WithStreaming sets the stream flag to true.
@@ -69,7 +70,9 @@ type InputContentBlock struct {
 	Text       *string              `json:"text,omitempty"`
 	ID         *string              `json:"id,omitempty"`
 	Name       *string              `json:"name,omitempty"`
+	Title      *string              `json:"title,omitempty"`
 	Input      *json.RawMessage     `json:"input,omitempty"`
+	Source     *json.RawMessage     `json:"source,omitempty"`
 	ToolUseID  *string              `json:"tool_use_id,omitempty"`
 	ToolResult *[]ToolResultContent `json:"content,omitempty"`
 	IsError    *bool                `json:"is_error,omitempty"`
@@ -171,6 +174,7 @@ type apiModelPricing struct {
 	cacheReadCostPerMillion     float64
 }
 
+// apiPricingForModel implements the api pricing for model operation.
 func apiPricingForModel(model string) apiModelPricing {
 	norm := strings.ToLower(model)
 	switch {
@@ -185,6 +189,7 @@ func apiPricingForModel(model string) apiModelPricing {
 	}
 }
 
+// defaultAPISonnetTier implements the default api sonnet tier operation.
 func defaultAPISonnetTier() apiModelPricing {
 	return apiModelPricing{
 		inputCostPerMillion:         15.0,
@@ -194,6 +199,7 @@ func defaultAPISonnetTier() apiModelPricing {
 	}
 }
 
+// apiCostForTokens implements the api cost for tokens operation.
 func apiCostForTokens(tokens uint32, usdPerMillion float64) float64 {
 	return float64(tokens) / 1_000_000.0 * usdPerMillion
 }

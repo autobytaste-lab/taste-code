@@ -4,7 +4,6 @@ package tui
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -12,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	commandspkg "github.com/autobytaste-lab/tastecode-go/internal/commands"
 	gitpkg "github.com/autobytaste-lab/tastecode-go/internal/git"
@@ -28,6 +29,8 @@ type BubbleREPLConfig struct {
 	ProviderError   string
 	SessionID       string
 	AutosavePath    string
+	SessionBackend  string
+	SessionURI      string
 	PermissionMode  string
 	Theme           string
 	CWD             string
@@ -42,6 +45,8 @@ type BubbleREPLConfig struct {
 // BubbleREPLStreamEvent streams assistant deltas and finish state into the active TUI response.
 type BubbleREPLStreamEvent struct {
 	Text          string
+	Reasoning     string
+	Status        string
 	FinishReason  string
 	Tool          *BubbleREPLToolBlock
 	Ask           *BubbleREPLAskPrompt
@@ -50,7 +55,7 @@ type BubbleREPLStreamEvent struct {
 	Compaction    *BubbleREPLCompactionEvent
 	Workforce     *BubbleREPLWorkforceEvent
 	Provider      *BubbleREPLProviderInfo
-	Superpower    *runtimepkg.SuperpowerPublicStatus
+	AutoByTaste    *runtimepkg.AutoByTastePublicStatus
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -107,13 +112,14 @@ type BubbleREPLProviderInfo struct {
 
 // BubbleREPLTeamStatus is a compact TUI snapshot of a team lane group.
 type BubbleREPLTeamStatus struct {
-	TeamID     string
-	Name       string
-	Status     string
-	TaskCount  int
-	AgentCount int
-	Summary    BubbleREPLTeamSummary
-	Agents     []BubbleREPLAgentStatus
+	TeamID        string
+	Name          string
+	Status        string
+	TaskCount     int
+	AgentCount    int
+	Summary       BubbleREPLTeamSummary
+	Orchestration BubbleREPLTeamOrchestration
+	Agents        []BubbleREPLAgentStatus
 }
 
 // BubbleREPLTeamSummary aggregates agent status counts for one team.
@@ -124,20 +130,49 @@ type BubbleREPLTeamSummary struct {
 	Unknown   int
 }
 
+// BubbleREPLTeamOrchestration is the team-level coordinator status after lanes finish.
+type BubbleREPLTeamOrchestration struct {
+	Status          string
+	CurrentActivity string
+	ResultSummary   string
+	ResultFile      string
+	Error           string
+	Verification    string
+	MergedCount     int
+	SkippedCount    int
+}
+
 // BubbleREPLAgentStatus is a compact TUI snapshot of an agent lane.
 type BubbleREPLAgentStatus struct {
-	AgentID        string
-	Name           string
-	Status         string
-	Activity       string
-	Responsibility string
-	Model          string
-	Provider       string
-	WorkspaceMode  string
-	Error          string
-	Blocker        string
-	DerivedState   string
-	Conversation   []BubbleREPLAgentConversationLine
+	AgentID          string
+	TeamID           string
+	Name             string
+	Status           string
+	Activity         string
+	Responsibility   string
+	Model            string
+	Provider         string
+	WorkspaceMode    string
+	OutputFile       string
+	ManifestFile     string
+	Error            string
+	Blocker          string
+	DerivedState     string
+	ResultSummary    string
+	ResultDetail     string
+	Conversation     []BubbleREPLAgentConversationLine
+	FullConversation []BubbleREPLAgentConversationLine
+	LaneEvents       []BubbleREPLLaneEvent
+	InputTokens      uint32
+	OutputTokens     uint32
+}
+
+// BubbleREPLLaneEvent is a compact live activity event for one child agent lane.
+type BubbleREPLLaneEvent struct {
+	Name   string                 `json:"name,omitempty"`
+	At     string                 `json:"at,omitempty"`
+	Detail string                 `json:"detail,omitempty"`
+	Data   map[string]interface{} `json:"data,omitempty"`
 }
 
 // BubbleREPLAgentConversationLine is a compact transcript preview for one agent.
@@ -148,12 +183,13 @@ type BubbleREPLAgentConversationLine struct {
 
 // BubbleREPLToolBlock carries one tool execution result for the conversation view.
 type BubbleREPLToolBlock struct {
-	ToolUseID string
-	Name      string
-	Input     string
-	Output    string
-	IsError   bool
-	Running   bool
+	ToolUseID  string
+	Name       string
+	Input      string
+	Output     string
+	ImagePaths []string
+	IsError    bool
+	Running    bool
 }
 
 // BubbleREPLSubmitResult is the complete result of one submitted prompt.
@@ -162,7 +198,7 @@ type BubbleREPLSubmitResult struct {
 	Tools         []BubbleREPLToolBlock
 	ContextWindow BubbleREPLContextWindow
 	Provider      *BubbleREPLProviderInfo
-	Superpower    *runtimepkg.SuperpowerPublicStatus
+	AutoByTaste    *runtimepkg.AutoByTastePublicStatus
 }
 
 // BubbleREPLSubmit handles one submitted prompt or slash command.
@@ -183,48 +219,78 @@ func RunBubbleREPL(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLS
 }
 
 type bubbleREPLModel struct {
-	ctx               context.Context
-	cancel            context.CancelFunc
-	cfg               BubbleREPLConfig
-	submit            BubbleREPLSubmit
-	width             int
-	height            int
-	input             []rune
-	cursor            int
-	queuedInputs      []bubbleQueuedInput
-	nextQueueID       int
-	history           []bubbleEntry
-	status            string
-	busy              bool
-	frame             int
-	finish            string
-	streamCh          chan tea.Msg
-	ctxUsed           uint32
-	ctxMax            uint32
-	llmOutputTokens   uint32
-	llmTokenSpeed     float64
-	llmPromptTime     time.Duration
-	llmTTFT           time.Duration
-	llmDecodeTime     time.Duration
-	turnChangedFiles  []string
-	turnChangedStats  []changedFileSummary
-	turnSummaryIndex  int
-	compactionNotice  string
-	copyNotice        string
-	workforceTeams    map[string]BubbleREPLTeamStatus
-	workforceAgents   map[string]BubbleREPLAgentStatus
-	lastWorkforcePoll time.Time
-	superpowerStatus  *runtimepkg.SuperpowerPublicStatus
-	scroll            int
-	followTail        bool
-	showToolOutput    bool
-	askPrompt         *BubbleREPLAskPrompt
-	askSelected       int
-	askMultiSelected  map[int]bool
-	slashSelected     int
-	errText           string
-	quitting          bool
+	ctx                context.Context
+	cancel             context.CancelFunc
+	cfg                BubbleREPLConfig
+	submit             BubbleREPLSubmit
+	width              int
+	height             int
+	input              []rune
+	cursor             int
+	promptHistory      []string
+	promptHistoryPos   int
+	promptHistoryDraft string
+	queuedInputs       []bubbleQueuedInput
+	nextQueueID        int
+	history            []bubbleEntry
+	historyVersion     int
+	status             string
+	busy               bool
+	frame              int
+	finish             string
+	streamCh           chan tea.Msg
+	ctxUsed            uint32
+	ctxMax             uint32
+	llmOutputTokens    uint32
+	llmTokenSpeed      float64
+	llmPromptTime      time.Duration
+	llmTTFT            time.Duration
+	llmDecodeTime      time.Duration
+	turnChangedFiles   []string
+	turnChangedStats   []changedFileSummary
+	turnPreviewImages  []string
+	turnSummaryIndex   int
+	currentToolLoop    int
+	compactionNotice   string
+	copyNotice         string
+	workforceTeams     map[string]BubbleREPLTeamStatus
+	workforceAgents    map[string]BubbleREPLAgentStatus
+	lastWorkforcePoll  time.Time
+	rightPanelTab      bubbleRightPanelTab
+	AutoByTastetatus   *runtimepkg.AutoByTastePublicStatus
+	scroll             int
+	followTail         bool
+	showToolOutput     bool
+	historyRenderCache bubbleHistoryRenderCache
+	askPrompt          *BubbleREPLAskPrompt
+	askSelected        int
+	askMultiSelected   map[int]bool
+	slashSelected      int
+	errText            string
+	quitting           bool
 }
+
+type bubbleHistoryRenderCache struct {
+	Valid          bool
+	Width          int
+	Frame          int
+	ShowToolOutput bool
+	Busy           bool
+	HistoryVersion int
+	Lines          []string
+}
+
+const (
+	bubbleHistoryTailRenderEntrySeed = 16
+	bubbleHistoryTailRenderMaxPasses = 8
+	bubbleStreamingTailRenderRunes   = 12000
+)
+
+type bubbleRightPanelTab int
+
+const (
+	bubbleRightPanelTabTeamAgents bubbleRightPanelTab = iota
+)
 
 type bubbleQueuedInput struct {
 	ID        int
@@ -238,6 +304,8 @@ type bubbleEntry struct {
 	ToolUseID     string
 	ToolName      string
 	ToolInput     string
+	ImagePaths    []string
+	ToolLoopID    int
 	IsError       bool
 	Running       bool
 	Parallel      bool
@@ -253,6 +321,7 @@ type bubbleEntry struct {
 	DecodeTime    time.Duration
 	ChangedFiles  []string
 	ChangedStats  []changedFileSummary
+	PreviewImages []string
 	RevealStart   int
 	RevealEnd     int
 	RevealFrame   int
@@ -274,6 +343,11 @@ type bubbleResponseMsg struct {
 
 type bubbleStreamDeltaMsg struct {
 	Text string
+}
+
+type bubbleStreamBatchMsg struct {
+	Text string
+	Next tea.Msg
 }
 
 type bubbleStreamFinishMsg struct {
@@ -310,8 +384,8 @@ type bubbleProviderMsg struct {
 	Provider BubbleREPLProviderInfo
 }
 
-type bubbleSuperpowerMsg struct {
-	Superpower runtimepkg.SuperpowerPublicStatus
+type bubbleAutoByTasteMsg struct {
+	AutoByTaste runtimepkg.AutoByTastePublicStatus
 }
 
 type bubbleClipboardMsg struct {
@@ -331,15 +405,18 @@ type bubbleAnimationTickMsg time.Time
 
 const workforcePollInterval = 2 * time.Second
 
+// bubbleREPLProgramOptions implements the bubble repl program options operation.
 func bubbleREPLProgramOptions() []tea.ProgramOption {
 	// Do not enable Bubble Tea mouse tracking here. Terminal mouse tracking
 	// captures drag events, which prevents the terminal emulator from scanning
-	// and selecting conversation text for copy/paste. Keyboard PageUp/PageDown
-	// remain available for scrollback inside the alt-screen UI.
+	// and selecting conversation text for copy/paste. Scrollback is handled by
+	// terminal/native mouse scrolling; PageUp/PageDown recall input history.
 	return []tea.ProgramOption{tea.WithAltScreen()}
 }
 
+// newBubbleREPLModel implements the new bubble repl model operation.
 func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit BubbleREPLSubmit) bubbleREPLModel {
+	applyBubbleREPLTheme(cfg.Theme)
 	return bubbleREPLModel{
 		ctx:              ctx,
 		cfg:              cfg,
@@ -351,6 +428,7 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 		ctxMax:           cfg.ContextMax,
 		followTail:       true,
 		history:          nil,
+		promptHistoryPos: -1,
 		nextQueueID:      1,
 		turnSummaryIndex: -1,
 		workforceTeams:   map[string]BubbleREPLTeamStatus{},
@@ -358,10 +436,12 @@ func newBubbleREPLModel(ctx context.Context, cfg BubbleREPLConfig, submit Bubble
 	}
 }
 
+// bubbleREPLModel.Init implements the init operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) Init() tea.Cmd {
-	return bubbleAnimationTickCmd()
+	return tea.Batch(tea.EnableBracketedPaste, bubbleAnimationTickCmd())
 }
 
+// bubbleREPLModel.Update updates update for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case bubbleAnimationTickMsg:
@@ -397,9 +477,10 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.llmDecodeTime = 0
 		m.turnChangedFiles = nil
 		m.turnChangedStats = nil
+		m.turnPreviewImages = nil
 		m.turnSummaryIndex = -1
 		m.updateProviderInfo(msg.Result.Provider)
-		m.updateSuperpowerStatus(msg.Result.Superpower)
+		m.updateAutoByTastetatus(msg.Result.AutoByTaste)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -421,16 +502,28 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Text == "" {
 			return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 		}
+		if m.lastHistoryRole() == "tool" {
+			m.currentToolLoop = 0
+		}
 		m.appendStreamingAssistant(msg.Text)
 		m.scrollAfterHistoryChange()
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
+	case bubbleStreamBatchMsg:
+		if msg.Text != "" {
+			if m.lastHistoryRole() == "tool" {
+				m.currentToolLoop = 0
+			}
+			m.appendStreamingAssistant(msg.Text)
+			m.scrollAfterHistoryChange()
+		}
+		return m, func() tea.Msg { return msg.Next }
 	case bubbleSubmitDoneMsg:
 		m.busy = false
 		m.status = "ready"
 		finish := m.finish
 		m.streamCh = nil
 		m.updateProviderInfo(msg.Result.Provider)
-		m.updateSuperpowerStatus(msg.Result.Superpower)
+		m.updateAutoByTastetatus(msg.Result.AutoByTaste)
 		m.updateContextWindow(msg.Result.ContextWindow)
 		if msg.Err != nil {
 			m.errText = msg.Err.Error()
@@ -440,9 +533,19 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.errText = ""
 			m.mergeStreamingAssistantOutput(msg.Result.Output)
 			if m.streamingAssistantContentEmpty() {
-				m.removeEmptyStreamingAssistant()
 				m.appendToolEntries(msg.Result.Tools, msg.Duration)
 				m.applyTurnDiffSummary(msg.TurnDiff)
+				if m.completeEmptyStreamingAssistantWithChangedFiles(msg.Duration, finish) {
+					m.finish = ""
+					m.llmOutputTokens = 0
+					m.llmTokenSpeed = 0
+					m.llmPromptTime = 0
+					m.llmTTFT = 0
+					m.llmDecodeTime = 0
+					m.scrollAfterHistoryChange()
+					return m, m.afterTurnCmd()
+				}
+				m.removeEmptyStreamingAssistant()
 				m.applyTurnChangedFilesToSummary()
 				m.finish = ""
 				m.scrollAfterHistoryChange()
@@ -519,8 +622,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case bubbleProviderMsg:
 		m.updateProviderInfo(&msg.Provider)
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
-	case bubbleSuperpowerMsg:
-		m.updateSuperpowerStatus(&msg.Superpower)
+	case bubbleAutoByTasteMsg:
+		m.updateAutoByTastetatus(&msg.AutoByTaste)
 		return m, waitBubbleStreamCmd(m.ctx, m.streamCh)
 	case bubbleClipboardMsg:
 		if msg.Err != nil {
@@ -551,7 +654,15 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case tea.KeyCtrlO:
 			m.showToolOutput = !m.showToolOutput
+			m.invalidateHistoryRenderCache()
 			m.clampScroll()
+			return m, nil
+		case tea.KeyCtrlR:
+			if m.shouldShowRightPanel() && m.cfg.WorkforceStatus != nil {
+				m.copyNotice = "refreshing team agents"
+				m.lastWorkforcePoll = time.Now()
+				return m, bubbleWorkforcePollCmd(m.cfg.WorkforceStatus)
+			}
 			return m, nil
 		case tea.KeyCtrlD:
 			if len(m.queuedInputs) > 0 {
@@ -604,6 +715,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.slashSelected = 0
 				return m, m.prepareClipboardCopy(m.copyCommandText(text), copyCommandLabel(text))
 			}
+			m.rememberPrompt(displayText)
 			if m.busy {
 				m.enqueueInput(submittedText, displayText)
 				m.input = nil
@@ -619,6 +731,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.cursor == 0 || len(m.input) == 0 {
 				return m, nil
 			}
+			m.resetPromptHistoryNavigation()
 			m.input = append(m.input[:m.cursor-1], m.input[m.cursor:]...)
 			m.cursor--
 			m.clampSlashSelection()
@@ -640,10 +753,10 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = len(m.input)
 			return m, nil
 		case tea.KeyPgUp:
-			m.scrollBy(-m.visibleHistoryLines())
+			m.recallPromptHistory(-1)
 			return m, nil
 		case tea.KeyPgDown:
-			m.scrollBy(m.visibleHistoryLines())
+			m.recallPromptHistory(1)
 			return m, nil
 		case tea.KeyUp:
 			if m.askPrompt != nil && m.moveAskSelection(-1) {
@@ -669,7 +782,12 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case tea.KeyRunes:
-			m.insertRunes(msg.Runes)
+			m.resetPromptHistoryNavigation()
+			runes := msg.Runes
+			if msg.Paste {
+				runes = normalizeBubblePastedRunes(runes)
+			}
+			m.insertRunes(runes)
 			m.clampSlashSelection()
 			return m, nil
 		case tea.KeySpace:
@@ -677,6 +795,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toggleAskSelection()
 				return m, nil
 			}
+			m.resetPromptHistoryNavigation()
 			m.insertRunes([]rune{' '})
 			m.clampSlashSelection()
 			return m, nil
@@ -685,6 +804,7 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// isBubbleMouseEscapeKey implements the is bubble mouse escape key operation.
 func isBubbleMouseEscapeKey(msg tea.KeyMsg) bool {
 	if msg.Type == tea.KeyRunes {
 		return isBubbleMouseEscapeSequence(string(msg.Runes))
@@ -692,6 +812,7 @@ func isBubbleMouseEscapeKey(msg tea.KeyMsg) bool {
 	return isBubbleMouseEscapeSequence(msg.String())
 }
 
+// isBubbleMouseEscapeSequence implements the is bubble mouse escape sequence operation.
 func isBubbleMouseEscapeSequence(seq string) bool {
 	if seq == "" {
 		return false
@@ -722,6 +843,84 @@ func isBubbleMouseEscapeSequence(seq string) bool {
 	return false
 }
 
+// bubbleREPLModel.recallPromptHistory implements the recall prompt history operation for the
+// bubbleREPLModel receiver.
+func (m *bubbleREPLModel) recallPromptHistory(direction int) {
+	if len(m.promptHistory) == 0 {
+		return
+	}
+	if direction < 0 {
+		if m.promptHistoryPos == -1 {
+			m.promptHistoryDraft = string(m.input)
+			m.promptHistoryPos = len(m.promptHistory) - 1
+		} else if m.promptHistoryPos > 0 {
+			m.promptHistoryPos--
+		}
+	} else if direction > 0 {
+		if m.promptHistoryPos == -1 {
+			return
+		}
+		if m.promptHistoryPos < len(m.promptHistory)-1 {
+			m.promptHistoryPos++
+		} else {
+			m.input = []rune(m.promptHistoryDraft)
+			m.cursor = len(m.input)
+			m.promptHistoryPos = -1
+			m.promptHistoryDraft = ""
+			m.clampSlashSelection()
+			return
+		}
+	}
+	if m.promptHistoryPos >= 0 && m.promptHistoryPos < len(m.promptHistory) {
+		m.input = []rune(m.promptHistory[m.promptHistoryPos])
+		m.cursor = len(m.input)
+		m.clampSlashSelection()
+	}
+}
+
+// bubbleREPLModel.rememberPrompt implements the remember prompt operation for the
+// bubbleREPLModel receiver.
+func (m *bubbleREPLModel) rememberPrompt(prompt string) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return
+	}
+	if len(m.promptHistory) == 0 || m.promptHistory[len(m.promptHistory)-1] != prompt {
+		m.promptHistory = append(m.promptHistory, prompt)
+	}
+	m.resetPromptHistoryNavigation()
+}
+
+// bubbleREPLModel.resetPromptHistoryNavigation implements the reset prompt history navigation
+// operation for the bubbleREPLModel receiver.
+func (m *bubbleREPLModel) resetPromptHistoryNavigation() {
+	m.promptHistoryPos = -1
+	m.promptHistoryDraft = ""
+}
+
+// normalizeBubblePastedRunes normalizes terminal paste newlines before inserting
+// them into the prompt buffer. Bracketed paste delivers the entire pasted block
+// as one KeyRunes message, so these newlines are content, not submit keys.
+func normalizeBubblePastedRunes(runes []rune) []rune {
+	if len(runes) == 0 {
+		return runes
+	}
+	next := make([]rune, 0, len(runes))
+	for i := 0; i < len(runes); i++ {
+		switch runes[i] {
+		case '\r':
+			if i+1 < len(runes) && runes[i+1] == '\n' {
+				continue
+			}
+			next = append(next, '\n')
+		default:
+			next = append(next, runes[i])
+		}
+	}
+	return next
+}
+
+// bubbleREPLModel.insertRunes implements the insert runes operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	next := make([]rune, 0, len(m.input)+len(runes))
 	next = append(next, m.input[:m.cursor]...)
@@ -731,6 +930,8 @@ func (m *bubbleREPLModel) insertRunes(runes []rune) {
 	m.cursor += len(runes)
 }
 
+// bubbleREPLModel.enqueueInput implements the enqueue input operation for the bubbleREPLModel
+// receiver.
 func (m *bubbleREPLModel) enqueueInput(submitted string, display string) {
 	submitted = strings.TrimSpace(submitted)
 	display = strings.TrimSpace(display)
@@ -750,6 +951,8 @@ func (m *bubbleREPLModel) enqueueInput(submitted string, display string) {
 	m.copyNotice = fmt.Sprintf("queued %d", len(m.queuedInputs))
 }
 
+// bubbleREPLModel.startSubmittedTurn implements the start submitted turn operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText string) tea.Cmd {
 	submittedText = strings.TrimSpace(submittedText)
 	displayText = strings.TrimSpace(displayText)
@@ -774,15 +977,20 @@ func (m *bubbleREPLModel) startSubmittedTurn(submittedText string, displayText s
 	m.llmDecodeTime = 0
 	m.turnChangedFiles = nil
 	m.turnChangedStats = nil
+	m.turnPreviewImages = nil
 	m.turnSummaryIndex = len(m.history) - 1
 	m.scrollToBottom()
 	return tea.Batch(startBubbleSubmitCmd(m.ctx, m.submit, submittedText, m.cfg.CWD, m.streamCh), waitBubbleStreamCmd(m.ctx, m.streamCh))
 }
 
+// bubbleREPLModel.afterTurnCmd implements the after turn cmd operation for the bubbleREPLModel
+// receiver.
 func (m *bubbleREPLModel) afterTurnCmd() tea.Cmd {
 	return tea.Batch(m.startNextQueuedTurn(), m.workforcePollCmd())
 }
 
+// bubbleREPLModel.workforcePollCmd implements the workforce poll cmd operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) workforcePollCmd() tea.Cmd {
 	if !m.shouldPollWorkforce() {
 		return nil
@@ -790,6 +998,8 @@ func (m bubbleREPLModel) workforcePollCmd() tea.Cmd {
 	return bubbleWorkforcePollCmd(m.cfg.WorkforceStatus)
 }
 
+// bubbleREPLModel.shouldPollWorkforce implements the should poll workforce operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) shouldPollWorkforce() bool {
 	if m.cfg.WorkforceStatus == nil {
 		return false
@@ -798,6 +1008,8 @@ func (m bubbleREPLModel) shouldPollWorkforce() bool {
 	return teams > 0 || agents > 0
 }
 
+// bubbleREPLModel.startNextQueuedTurn implements the start next queued turn operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) startNextQueuedTurn() tea.Cmd {
 	if m.busy || m.askPrompt != nil || len(m.queuedInputs) == 0 {
 		return nil
@@ -813,6 +1025,8 @@ type bubbleImageMarker struct {
 	Path string
 }
 
+// prepareBubblePromptWithImageMarkers implements the prepare bubble prompt with image markers
+// operation.
 func prepareBubblePromptWithImageMarkers(input string) (submitted string, display string) {
 	text, markers := extractBubbleImageMarkers(input)
 	if len(markers) == 0 {
@@ -851,6 +1065,7 @@ func prepareBubblePromptWithImageMarkers(input string) (submitted string, displa
 	return strings.TrimSpace(submitted), strings.TrimSpace(display)
 }
 
+// extractBubbleImageMarkers implements the extract bubble image markers operation.
 func extractBubbleImageMarkers(input string) (string, []bubbleImageMarker) {
 	fields := strings.Fields(input)
 	if len(fields) == 0 {
@@ -872,6 +1087,7 @@ func extractBubbleImageMarkers(input string) (string, []bubbleImageMarker) {
 	return strings.TrimSpace(strings.Join(kept, " ")), markers
 }
 
+// bubbleImageMarkerPath implements the bubble image marker path operation.
 func bubbleImageMarkerPath(field string) (string, bool) {
 	for _, prefix := range []string{"@image:", "@image="} {
 		if strings.HasPrefix(field, prefix) {
@@ -882,6 +1098,8 @@ func bubbleImageMarkerPath(field string) (string, bool) {
 	return "", false
 }
 
+// bubbleREPLModel.prepareClipboardCopy implements the prepare clipboard copy operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cmd {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
@@ -892,6 +1110,8 @@ func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cm
 	return copyTextToClipboardCmd(text, label)
 }
 
+// bubbleREPLModel.latestCopyableText implements the latest copyable text operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) latestCopyableText() string {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		entry := m.history[i]
@@ -912,6 +1132,8 @@ func (m bubbleREPLModel) latestCopyableText() string {
 	return ""
 }
 
+// bubbleREPLModel.transcriptCopyText implements the transcript copy text operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) transcriptCopyText() string {
 	var out strings.Builder
 	for _, entry := range m.history {
@@ -937,6 +1159,8 @@ func (m bubbleREPLModel) transcriptCopyText() string {
 	return strings.TrimRight(out.String(), "\n")
 }
 
+// bubbleREPLModel.copyCommandText implements the copy command text operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) copyCommandText(command string) string {
 	switch copyCommandScope(command) {
 	case "all":
@@ -946,11 +1170,13 @@ func (m bubbleREPLModel) copyCommandText(command string) string {
 	}
 }
 
+// isBubbleCopyCommand implements the is bubble copy command operation.
 func isBubbleCopyCommand(command string) bool {
 	fields := strings.Fields(strings.TrimSpace(command))
 	return len(fields) > 0 && strings.EqualFold(fields[0], "/copy")
 }
 
+// copyCommandScope implements the copy command scope operation.
 func copyCommandScope(command string) string {
 	fields := strings.Fields(strings.TrimSpace(command))
 	if len(fields) < 2 {
@@ -964,6 +1190,7 @@ func copyCommandScope(command string) string {
 	}
 }
 
+// copyCommandLabel implements the copy command label operation.
 func copyCommandLabel(command string) string {
 	if copyCommandScope(command) == "all" {
 		return "conversation"
@@ -971,6 +1198,7 @@ func copyCommandLabel(command string) string {
 	return "output"
 }
 
+// copyTextToClipboardCmd implements the copy text to clipboard cmd operation.
 func copyTextToClipboardCmd(text string, label string) tea.Cmd {
 	return func() tea.Msg {
 		err := copyTextToSystemClipboard(text)
@@ -978,6 +1206,7 @@ func copyTextToClipboardCmd(text string, label string) tea.Cmd {
 	}
 }
 
+// copyTextToSystemClipboard implements the copy text to system clipboard operation.
 func copyTextToSystemClipboard(text string) error {
 	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
@@ -1002,6 +1231,7 @@ type clipboardCommand struct {
 	Args []string
 }
 
+// runFirstClipboardCommand implements the run first clipboard command operation.
 func runFirstClipboardCommand(commands []clipboardCommand, text string) error {
 	var failures []string
 	for _, candidate := range commands {
@@ -1018,6 +1248,7 @@ func runFirstClipboardCommand(commands []clipboardCommand, text string) error {
 	return errors.New(strings.Join(failures, "; "))
 }
 
+// runClipboardCommand implements the run clipboard command operation.
 func runClipboardCommand(candidate clipboardCommand, text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -1037,74 +1268,31 @@ func runClipboardCommand(candidate clipboardCommand, text string) error {
 	return nil
 }
 
+// submitBubbleCmd implements the submit bubble cmd operation.
 func submitBubbleCmd(ctx context.Context, submit BubbleREPLSubmit, input string, cwd string) tea.Cmd {
 	return func() tea.Msg {
 		started := time.Now()
 		startRef, _ := gitpkg.HeadRef(ctx, cwd)
+		preTurnWorkingTree, _ := gitpkg.WorkingTreeSummary(ctx, cwd)
 		result, err := submit(ctx, input, func(BubbleREPLStreamEvent) {})
-		turnDiff := collectTurnDiff(ctx, cwd, startRef)
+		turnDiff := collectTurnDiff(ctx, cwd, startRef, preTurnWorkingTree)
 		return bubbleResponseMsg{Input: input, Result: result, Err: err, Duration: time.Since(started), TurnDiff: turnDiff}
 	}
 }
 
+// startBubbleSubmitCmd implements the start bubble submit cmd operation.
 func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input string, cwd string, streamCh chan tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		go func() {
 			started := time.Now()
 			startRef, _ := gitpkg.HeadRef(ctx, cwd)
+			preTurnWorkingTree, _ := gitpkg.WorkingTreeSummary(ctx, cwd)
+			emitter := newBubbleStreamEmitter(ctx, streamCh, started)
 			output, err := submit(ctx, input, func(event BubbleREPLStreamEvent) {
-				if event.Text != "" {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamDeltaMsg{Text: event.Text}) {
-						return
-					}
-				}
-				if event.FinishReason != "" {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamFinishMsg{Reason: event.FinishReason}) {
-						return
-					}
-				}
-				if event.Tool != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(started)}) {
-						return
-					}
-				}
-				if event.Ask != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleAskPromptMsg{Prompt: *event.Ask}) {
-						return
-					}
-				}
-				if event.ContextWindow != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleContextWindowMsg{ContextWindow: *event.ContextWindow}) {
-						return
-					}
-				}
-				if event.TokenSpeed != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed}) {
-						return
-					}
-				}
-				if event.Compaction != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleCompactionMsg{Compaction: *event.Compaction}) {
-						return
-					}
-				}
-				if event.Workforce != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleWorkforceMsg{Workforce: *event.Workforce}) {
-						return
-					}
-				}
-				if event.Provider != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleProviderMsg{Provider: *event.Provider}) {
-						return
-					}
-				}
-				if event.Superpower != nil {
-					if !sendBubbleStreamMsg(ctx, streamCh, bubbleSuperpowerMsg{Superpower: *event.Superpower}) {
-						return
-					}
-				}
+				emitter.Emit(event)
 			})
-			turnDiff := collectTurnDiff(ctx, cwd, startRef)
+			emitter.FlushText()
+			turnDiff := collectTurnDiff(ctx, cwd, startRef, preTurnWorkingTree)
 			_ = sendBubbleStreamMsg(ctx, streamCh, bubbleSubmitDoneMsg{Result: output, Err: err, Duration: time.Since(started), TurnDiff: turnDiff})
 			close(streamCh)
 		}()
@@ -1112,6 +1300,89 @@ func startBubbleSubmitCmd(ctx context.Context, submit BubbleREPLSubmit, input st
 	}
 }
 
+type bubbleStreamEmitter struct {
+	ctx       context.Context
+	streamCh  chan<- tea.Msg
+	started   time.Time
+	textBuf   strings.Builder
+	lastFlush time.Time
+	closed    bool
+	textSent  bool
+}
+
+func newBubbleStreamEmitter(ctx context.Context, streamCh chan<- tea.Msg, started time.Time) *bubbleStreamEmitter {
+	return &bubbleStreamEmitter{ctx: ctx, streamCh: streamCh, started: started, lastFlush: time.Now()}
+}
+
+func (e *bubbleStreamEmitter) Emit(event BubbleREPLStreamEvent) {
+	if e == nil || e.closed {
+		return
+	}
+	if event.Text != "" {
+		e.textBuf.WriteString(event.Text)
+		if !e.textSent || e.textBuf.Len() >= 256 || time.Since(e.lastFlush) >= 30*time.Millisecond {
+			e.FlushText()
+		}
+	}
+	if event.FinishReason != "" {
+		e.FlushText()
+		e.send(bubbleStreamFinishMsg{Reason: event.FinishReason})
+	}
+	if event.Tool != nil {
+		e.FlushText()
+		e.send(bubbleStreamToolMsg{Tool: *event.Tool, Duration: time.Since(e.started)})
+	}
+	if event.Ask != nil {
+		e.FlushText()
+		e.send(bubbleAskPromptMsg{Prompt: *event.Ask})
+	}
+	if event.ContextWindow != nil {
+		e.FlushText()
+		e.send(bubbleContextWindowMsg{ContextWindow: *event.ContextWindow})
+	}
+	if event.TokenSpeed != nil {
+		e.send(bubbleTokenSpeedMsg{TokenSpeed: *event.TokenSpeed})
+	}
+	if event.Compaction != nil {
+		e.FlushText()
+		e.send(bubbleCompactionMsg{Compaction: *event.Compaction})
+	}
+	if event.Workforce != nil {
+		e.FlushText()
+		e.send(bubbleWorkforceMsg{Workforce: *event.Workforce})
+	}
+	if event.Provider != nil {
+		e.send(bubbleProviderMsg{Provider: *event.Provider})
+	}
+	if event.AutoByTaste != nil {
+		e.send(bubbleAutoByTasteMsg{AutoByTaste: *event.AutoByTaste})
+	}
+}
+
+func (e *bubbleStreamEmitter) FlushText() {
+	if e == nil || e.closed || e.textBuf.Len() == 0 {
+		return
+	}
+	text := e.textBuf.String()
+	e.textBuf.Reset()
+	e.lastFlush = time.Now()
+	if e.send(bubbleStreamDeltaMsg{Text: text}) {
+		e.textSent = true
+	}
+}
+
+func (e *bubbleStreamEmitter) send(msg tea.Msg) bool {
+	if e == nil || e.closed {
+		return false
+	}
+	if !sendBubbleStreamMsg(e.ctx, e.streamCh, msg) {
+		e.closed = true
+		return false
+	}
+	return true
+}
+
+// sendBubbleStreamMsg implements the send bubble stream msg operation.
 func sendBubbleStreamMsg(ctx context.Context, streamCh chan<- tea.Msg, msg tea.Msg) bool {
 	select {
 	case <-ctx.Done():
@@ -1121,6 +1392,7 @@ func sendBubbleStreamMsg(ctx context.Context, streamCh chan<- tea.Msg, msg tea.M
 	}
 }
 
+// waitBubbleStreamCmd implements the wait bubble stream cmd operation.
 func waitBubbleStreamCmd(ctx context.Context, streamCh <-chan tea.Msg) tea.Cmd {
 	if streamCh == nil {
 		return nil
@@ -1133,17 +1405,52 @@ func waitBubbleStreamCmd(ctx context.Context, streamCh <-chan tea.Msg) tea.Cmd {
 			if !ok {
 				return nil
 			}
+			if delta, ok := msg.(bubbleStreamDeltaMsg); ok {
+				return coalesceBubbleStreamDelta(ctx, streamCh, delta)
+			}
 			return msg
 		}
 	}
 }
 
+// coalesceBubbleStreamDelta drains immediately available adjacent text deltas into one UI
+// update. Providers often emit tiny token fragments faster than a terminal can repaint; batching
+// them here keeps the assistant display smooth without adding latency when a non-text event is
+// next in the stream.
+func coalesceBubbleStreamDelta(ctx context.Context, streamCh <-chan tea.Msg, first bubbleStreamDeltaMsg) tea.Msg {
+	var b strings.Builder
+	b.WriteString(first.Text)
+	for b.Len() < 4096 {
+		select {
+		case <-ctx.Done():
+			return bubbleStreamDeltaMsg{Text: b.String()}
+		case msg, ok := <-streamCh:
+			if !ok {
+				return bubbleStreamDeltaMsg{Text: b.String()}
+			}
+			delta, ok := msg.(bubbleStreamDeltaMsg)
+			if !ok {
+				return bubbleStreamBatchMsg{Text: b.String(), Next: msg}
+			}
+			if delta.Text == "" {
+				continue
+			}
+			b.WriteString(delta.Text)
+		default:
+			return bubbleStreamDeltaMsg{Text: b.String()}
+		}
+	}
+	return bubbleStreamDeltaMsg{Text: b.String()}
+}
+
+// bubbleAnimationTickCmd implements the bubble animation tick cmd operation.
 func bubbleAnimationTickCmd() tea.Cmd {
 	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
 		return bubbleAnimationTickMsg(t)
 	})
 }
 
+// bubbleWorkforcePollCmd implements the bubble workforce poll cmd operation.
 func bubbleWorkforcePollCmd(provider func() *BubbleREPLWorkforceEvent) tea.Cmd {
 	return func() tea.Msg {
 		if provider == nil {
@@ -1157,7 +1464,17 @@ func bubbleWorkforcePollCmd(provider func() *BubbleREPLWorkforceEvent) tea.Cmd {
 	}
 }
 
+// bubbleREPLModel.View implements the view operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) View() string {
+	if m.shouldShowRightPanel() {
+		return m.rightPanelLayoutView()
+	}
+	return fitViewport(appStyle.Render(m.mainColumnView(false)), m.width, m.height)
+}
+
+// bubbleREPLModel.mainColumnView implements the main column view operation for the
+// bubbleREPLModel receiver.
+func (m *bubbleREPLModel) mainColumnView(panelActive bool) string {
 	var b strings.Builder
 	b.WriteString(appStyle.Render(m.header()))
 	b.WriteString("\n")
@@ -1166,24 +1483,167 @@ func (m bubbleREPLModel) View() string {
 		b.WriteString("\n")
 		b.WriteString(appStyle.Render(status))
 	}
-	if workforce := m.liveWorkforceView(); workforce != "" {
-		b.WriteString("\n")
-		b.WriteString(appStyle.Render(workforce))
+	if !panelActive {
+		if workforce := m.liveWorkforceView(); workforce != "" {
+			b.WriteString("\n")
+			b.WriteString(appStyle.Render(workforce))
+		}
 	}
 	b.WriteString("\n")
 	b.WriteString(appStyle.Render(m.footer()))
-	return appStyle.Render(b.String())
+	return b.String()
 }
 
+// bubbleREPLModel.rightPanelLayoutView implements the right panel layout view operation for
+// the bubbleREPLModel receiver.
+func (m bubbleREPLModel) rightPanelLayoutView() string {
+	panelWidth := m.rightPanelWidth()
+	gutterWidth := 1
+	mainWidth := m.width - panelWidth - gutterWidth
+	if mainWidth < 60 {
+		return fitViewport(appStyle.Render(m.mainColumnView(false)), m.width, m.height)
+	}
+	main := m
+	main.width = mainWidth
+	panel := m.rightPanelView(panelWidth, m.height)
+	joined := lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		fitViewport(appStyle.Render(main.mainColumnView(true)), mainWidth, m.height),
+		strings.Repeat(" ", gutterWidth),
+		fitViewport(panel, panelWidth, m.height),
+	)
+	return fitViewport(joined, m.width, m.height)
+}
+
+// bubbleREPLModel.shouldShowRightPanel implements the should show right panel operation for
+// the bubbleREPLModel receiver.
+func (m bubbleREPLModel) shouldShowRightPanel() bool {
+	if m.width < 110 || m.height < 16 {
+		return false
+	}
+	return m.hasWorkforceState()
+}
+
+// bubbleREPLModel.hasWorkforceState implements the has workforce state operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) hasWorkforceState() bool {
+	return len(m.workforceTeams) > 0 || len(m.workforceAgents) > 0
+}
+
+// bubbleREPLModel.rightPanelWidth implements the right panel width operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) rightPanelWidth() int {
+	width := m.width / 3
+	if width < 32 {
+		width = 32
+	}
+	if width > 48 {
+		width = 48
+	}
+	return width
+}
+
+// bubbleREPLModel.rightPanelView implements the right panel view operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) rightPanelView(width, height int) string {
+	switch m.rightPanelTab {
+	case bubbleRightPanelTabTeamAgents:
+		fallthrough
+	default:
+		return m.teamAgentsTabView(width, height)
+	}
+}
+
+// bubbleREPLModel.teamAgentsTabView implements the team agents tab view operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) teamAgentsTabView(width, height int) string {
+	if width < 20 {
+		width = 20
+	}
+	innerWidth := max(1, width-2)
+	lineBudget := max(1, height-2)
+	teams := m.sortedWorkforceTeams()
+	agents := m.sortedStandaloneWorkforceAgents()
+	activeTeams, activeAgents := m.activeWorkforceCounts()
+	var lines []string
+	appendLine := func(line string) bool {
+		if len(lines) >= lineBudget {
+			return false
+		}
+		lines = append(lines, fitLine(line, innerWidth))
+		return true
+	}
+	appendLine(workforceHeaderStyle.Render("Team progress"))
+	appendLine(workforceHeaderStyle.Render("Monitor · Team Agents"))
+	summary := fmt.Sprintf("teams %d", len(teams))
+	if activeTeams > 0 || activeAgents > 0 {
+		summary = fmt.Sprintf("teams %d active %d/%d", len(teams), activeTeams, activeAgents)
+	}
+	appendLine(workforceStatusStyle.Render(summary))
+	if len(teams) == 0 && len(agents) == 0 {
+		appendLine(mutedStyle.Render("No active team agents."))
+		return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
+	}
+	hidden := 0
+	for _, team := range teams {
+		team = normalizeWorkforceTeam(team)
+		if !appendLine("  " + formatLiveWorkforceTeamLine(team, innerWidth-2)) {
+			hidden++
+			break
+		}
+		for _, agent := range team.Agents {
+			agent = normalizeWorkforceAgent(agent)
+			if !appendLine("    " + formatLiveWorkforceAgentLineWithFrame(agent, m.frame)) {
+				hidden++
+				break
+			}
+			if agent.Activity != "" && !appendLine(workforceAgentStyle.Render("      now: "+agent.Activity)) {
+				hidden++
+				break
+			}
+		}
+	}
+	if len(agents) > 0 && len(lines) < lineBudget {
+		appendLine(workforceStatusStyle.Render("  standalone"))
+		for _, agent := range agents {
+			agent = normalizeWorkforceAgent(agent)
+			if !appendLine("    " + formatLiveWorkforceAgentLineWithFrame(agent, m.frame)) {
+				hidden++
+				break
+			}
+		}
+	}
+	if hidden > 0 && len(lines) > 0 {
+		lines[len(lines)-1] = workforceAgentStyle.Render(fitLine(fmt.Sprintf("... %d hidden by panel size", hidden), innerWidth))
+	}
+	return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
+}
+
+// panelBoxStyle implements the panel box style operation.
+func panelBoxStyle(width int) lipgloss.Style {
+	return lipgloss.NewStyle().Width(max(1, width-2)).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#9EA1A8")).Padding(0, 1)
+}
+
+// bubbleREPLModel.header implements the header operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) header() string {
-	logo := pixelRobotTigerLogo()
 	title := titleStyle.Render("TasteCode") + mutedStyle.Render(" v0.1.0")
 	modelLine := mutedStyle.Render(defaultString(m.cfg.Model, "unknown model") + " • " + defaultString(m.cfg.Provider, "provider"))
 	cwdLine := mutedStyle.Render(defaultString(m.cfg.CWD, "."))
+	if m.width < 64 {
+		return strings.Join([]string{
+			fitLine(title+" "+modelLine, max(1, m.width)),
+			fitLine(cwdLine, max(1, m.width)),
+		}, "\n")
+	}
+	logo := pixelRobotTigerLogo()
+	bodyWidth := max(20, m.width-lipgloss.Width(logo)-2)
+	modelLine = mutedStyle.Render(fitLine(defaultString(m.cfg.Model, "unknown model")+" • "+defaultString(m.cfg.Provider, "provider"), bodyWidth))
+	cwdLine = mutedStyle.Render(fitLine(defaultString(m.cfg.CWD, "."), bodyWidth))
 	body := title + "\n" + modelLine + "\n" + cwdLine
-	return lipgloss.JoinHorizontal(lipgloss.Top, logo, "  ", body)
+	return fitMultiline(lipgloss.JoinHorizontal(lipgloss.Top, logo, "  ", body), max(1, m.width))
 }
 
+// pixelRobotTigerLogo implements the pixel robot tiger logo operation.
 func pixelRobotTigerLogo() string {
 	pattern := []string{
 		"         ",
@@ -1212,12 +1672,20 @@ func pixelRobotTigerLogo() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m bubbleREPLModel) historyView() string {
-	lines := m.historyLines()
+// bubbleREPLModel.historyView implements the history view operation for the bubbleREPLModel receiver.
+func (m *bubbleREPLModel) historyView() string {
 	visible := m.visibleHistoryLines()
 	if visible < 1 {
 		visible = 1
 	}
+	if m.canRenderHistoryTailFast() {
+		lines := m.renderHistoryTailLines(visible)
+		if len(lines) <= visible {
+			return strings.Join(lines, "\n")
+		}
+		return strings.Join(lines[len(lines)-visible:], "\n")
+	}
+	lines := m.historyLines()
 	if len(lines) <= visible {
 		return strings.Join(lines, "\n")
 	}
@@ -1232,21 +1700,183 @@ func (m bubbleREPLModel) historyView() string {
 	return strings.Join(lines[scroll:scroll+visible], "\n")
 }
 
-func (m bubbleREPLModel) historyLines() []string {
+// bubbleREPLModel.historyLineCount returns the rendered conversation height, reusing the same
+// cache as historyView so scroll math does not render the transcript a second time.
+func (m *bubbleREPLModel) historyLineCount() int {
+	return len(m.historyLines())
+}
+
+// bubbleREPLModel.invalidateHistoryRenderCache marks cached rendered history stale.
+func (m *bubbleREPLModel) invalidateHistoryRenderCache() {
+	m.historyVersion++
+	m.historyRenderCache.Valid = false
+}
+
+// bubbleREPLModel.historyLines implements the history lines operation for the bubbleREPLModel
+// receiver.
+func (m *bubbleREPLModel) historyLines() []string {
+	frameKey := m.historyRenderFrameKey()
+	if m.historyRenderCache.Valid &&
+		m.historyRenderCache.Width == m.width &&
+		m.historyRenderCache.Frame == frameKey &&
+		m.historyRenderCache.ShowToolOutput == m.showToolOutput &&
+		m.historyRenderCache.Busy == m.busy &&
+		m.historyRenderCache.HistoryVersion == m.historyVersion {
+		return m.historyRenderCache.Lines
+	}
+	lines := m.renderHistoryLines()
+	m.historyRenderCache = bubbleHistoryRenderCache{
+		Valid:          true,
+		Width:          m.width,
+		Frame:          frameKey,
+		ShowToolOutput: m.showToolOutput,
+		Busy:           m.busy,
+		HistoryVersion: m.historyVersion,
+		Lines:          lines,
+	}
+	return lines
+}
+
+// bubbleREPLModel.historyRenderFrameKey returns the animation frame value that affects the
+// rendered history. Completed/static transcript entries do not depend on animation frames;
+// keeping a stable key prevents every spinner tick from rerendering long conversations.
+func (m bubbleREPLModel) historyRenderFrameKey() int {
+	if m.busy || m.historyHasActiveAnimations() {
+		return m.frame
+	}
+	return 0
+}
+
+// bubbleREPLModel.historyHasActiveAnimations reports whether any history entry depends on the
+// current animation frame.
+func (m bubbleREPLModel) historyHasActiveAnimations() bool {
+	for _, entry := range m.history {
+		if entry.Running || (entry.Streaming && entry.Finish == "") {
+			return true
+		}
+	}
+	return false
+}
+
+// bubbleREPLModel.canRenderHistoryTailFast reports whether the current viewport can skip
+// rendering old off-screen transcript entries. This is the hot path for long conversations while
+// streaming at the bottom of the TUI.
+func (m bubbleREPLModel) canRenderHistoryTailFast() bool {
+	return m.followTail && len(m.history) > bubbleHistoryTailRenderEntrySeed
+}
+
+// bubbleREPLModel.renderHistoryTailLines renders enough trailing history entries to fill the
+// visible viewport without walking the entire transcript. If the initial tail is still too short,
+// it widens geometrically and falls back to the full renderer only for unusually tall entries.
+func (m bubbleREPLModel) renderHistoryTailLines(visible int) []string {
+	if visible < 1 {
+		visible = 1
+	}
+	if len(m.history) == 0 {
+		return m.renderHistoryLines()
+	}
+	take := min(len(m.history), max(bubbleHistoryTailRenderEntrySeed, visible/2))
+	for pass := 0; pass < bubbleHistoryTailRenderMaxPasses; pass++ {
+		lines := m.renderHistoryLinesFrom(max(0, len(m.history)-take))
+		if len(lines) >= visible || take >= len(m.history) {
+			return lines
+		}
+		take *= 2
+		if take > len(m.history) {
+			take = len(m.history)
+		}
+	}
+	return m.renderHistoryLines()
+}
+
+// bubbleREPLModel.renderHistoryLinesFrom renders the transcript starting at a history index.
+func (m bubbleREPLModel) renderHistoryLinesFrom(start int) []string {
+	if start <= 0 {
+		return m.renderHistoryLines()
+	}
+	if start > len(m.history) {
+		start = len(m.history)
+	}
+	tail := m
+	tail.history = m.history[start:]
+	tail.trimLeadingStreamingAssistantForTail()
+	if m.turnSummaryIndex >= start {
+		tail.turnSummaryIndex = m.turnSummaryIndex - start
+	} else {
+		tail.turnSummaryIndex = -1
+	}
+	return tail.renderHistoryLines()
+}
+
+// trimLeadingStreamingAssistantForTail limits live tail rendering to the recent portion of a very
+// large streaming answer. The full transcript is still kept in history and used when the user
+// scrolls away from the bottom; this only avoids repeatedly markdown-formatting megabytes of
+// already off-screen assistant text while following the live tail.
+func (m *bubbleREPLModel) trimLeadingStreamingAssistantForTail() {
+	if len(m.history) == 0 {
+		return
+	}
+	entry := m.history[0]
+	if entry.Role != "assistant" || !entry.Streaming || entry.Finish != "" {
+		return
+	}
+	if utf8.RuneCountInString(entry.Content) <= bubbleStreamingTailRenderRunes {
+		return
+	}
+	excerpt := tailRuneExcerpt(entry.Content, bubbleStreamingTailRenderRunes)
+	if excerpt == entry.Content {
+		return
+	}
+	trimmedRunes := utf8.RuneCountInString(entry.Content) - utf8.RuneCountInString(excerpt)
+	entry.Content = mutedStyle.Render("… earlier assistant output hidden while streaming …") + "\n" + excerpt
+	entry.RevealStart = max(0, entry.RevealStart-trimmedRunes)
+	entry.RevealEnd = max(entry.RevealStart, entry.RevealEnd-trimmedRunes)
+	m.history[0] = entry
+}
+
+// tailRuneExcerpt returns a line-friendly suffix of s containing at most maxRunes runes.
+func tailRuneExcerpt(s string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	start := len(runes) - maxRunes
+	for start < len(runes) && runes[start] != '\n' {
+		start++
+	}
+	if start >= len(runes) {
+		start = len(runes) - maxRunes
+	} else if start < len(runes)-1 {
+		start++
+	}
+	return string(runes[start:])
+}
+
+// bubbleREPLModel.renderHistoryLines renders the full conversation transcript.
+func (m bubbleREPLModel) renderHistoryLines() []string {
 	var lines []string
 	for i := 0; i < len(m.history); i++ {
 		entry := m.history[i]
+		entryStart := i
 		switch entry.Role {
 		case "user":
 			lines = append(lines, renderUserBlock(entry, max(20, m.width-4), m.width)...)
 		case "assistant":
-			lines = append(lines, renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)...)
+			block := renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)
+			if i+1 < len(m.history) && m.history[i+1].Role == "tool" {
+				block = trimTrailingBlankLines(block)
+			}
+			lines = append(lines, block...)
 		case "tool":
 			j := i + 1
-			for j < len(m.history) && m.history[j].Role == "tool" {
+			for j < len(m.history) && m.history[j].Role == "tool" && sameToolLoop(m.history[i], m.history[j]) {
 				j++
 			}
-			lines = append(lines, renderToolSectionWithFrame(m.history[i:j], max(20, m.width-4), m.showToolOutput, m.frame)...)
+			block := renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)
+			if j < len(m.history) && m.history[j].Role == "assistant" {
+				block = trimTrailingBlankLines(block)
+			}
+			lines = append(lines, block...)
 			i = j - 1
 		case "error":
 			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)
@@ -1258,6 +1888,10 @@ func (m bubbleREPLModel) historyLines() []string {
 		case "workforce":
 			lines = append(lines, renderWorkforceBlock(entry.Content, max(20, m.width-4))...)
 		}
+		if summary := m.turnSummaryAfterHistoryEntry(entryStart, i); summary != "" {
+			lines = append(lines, strings.Split(strings.TrimRight(summary, "\n"), "\n")...)
+			lines = append(lines, "")
+		}
 	}
 	if len(lines) == 0 {
 		return []string{mutedStyle.Render("Type a message below. Use /help for commands, /exit to quit.")}
@@ -1265,24 +1899,88 @@ func (m bubbleREPLModel) historyLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.turnSummaryAfterHistoryEntry renders optional completed-turn summary
+// content after the final history entry that belongs to the summarized turn.
+func (m bubbleREPLModel) turnSummaryAfterHistoryEntry(start, end int) string {
+	if m.busy || start < 0 || end < start || end >= len(m.history) {
+		return ""
+	}
+	if m.turnEndIndex(start) != end {
+		return ""
+	}
+	summaryStart := m.turnStartIndex(start)
+	if summaryStart < 0 || summaryStart > end {
+		return ""
+	}
+	hasTurnArtifact := false
+	for i := summaryStart; i <= end; i++ {
+		entry := m.history[i]
+		if len(entry.ChangedFiles) > 0 || len(entry.ChangedStats) > 0 || len(entry.PreviewImages) > 0 {
+			hasTurnArtifact = true
+			break
+		}
+		if entry.Role == "tool" && IsWriteTool(entry.ToolName) {
+			if path := ExtractFilePath(entry.ToolInput); path != nil {
+				hasTurnArtifact = true
+				break
+			}
+		}
+	}
+	if !hasTurnArtifact {
+		return ""
+	}
+	var stats []changedFileSummary
+	for i := summaryStart; i <= end; i++ {
+		stats = mergeChangedFileSummaries(stats, m.history[i].ChangedStats...)
+	}
+	if len(stats) == 0 {
+		return ""
+	}
+	return strings.Join(renderChangedFilesSummary(changedFilePathsFromSummaries(stats), stats, max(20, m.width-4)), "\n") + "\n"
+}
+
+// bubbleREPLModel.turnStartIndex returns the first assistant/tool entry after the user prompt
+// that started the turn containing index.
+func (m bubbleREPLModel) turnStartIndex(index int) int {
+	start := 0
+	for i := index; i >= 0; i-- {
+		if m.history[i].Role == "user" {
+			start = i + 1
+			break
+		}
+	}
+	return start
+}
+
+// bubbleREPLModel.turnEndIndex returns the last assistant/tool entry before the next user turn.
+func (m bubbleREPLModel) turnEndIndex(index int) int {
+	end := len(m.history) - 1
+	for i := index + 1; i < len(m.history); i++ {
+		if m.history[i].Role == "user" {
+			end = i - 1
+			break
+		}
+	}
+	for end >= index {
+		switch m.history[end].Role {
+		case "assistant", "tool":
+			return end
+		}
+		end--
+	}
+	return index
+}
+
+// bubbleREPLModel.activeMainContentStatus implements the active main content status operation
+// for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) activeMainContentStatus() string {
 	if !m.busy || m.askPrompt != nil {
 		return ""
 	}
-	// The streaming assistant entry renders its own live status line. When it is
-	// still empty, that line is the initial "Thinking" placeholder; once content
-	// arrives, it becomes the assistant streaming status. Suppress the separate
-	// active main-content status in both cases so submitting chat input does not
-	// show duplicate spinners such as "Thinking" and "Writing" at the same time.
-	if m.hasStreamingAssistant() {
-		return ""
-	}
-	if phase := m.activePhaseLabel(); phase != "" {
-		return renderActiveMainContentStatusLine(phase, m.frame, activeMainContentStatusSuffix(m), m.width)
-	}
-	return ""
+	return renderActiveMainContentStatusLine("Thinking", m.frame, activeMainContentStatusSuffix(m), m.width)
 }
 
+// activeMainContentStatusSuffix implements the active main content status suffix operation.
 func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 	if metrics := formatLLMDecodeMetrics(m.llmPromptTime, m.llmTTFT, m.llmDecodeTime, m.llmTokenSpeed, m.llmOutputTokens); metrics != "" {
 		return mutedStyle.Render(" · ") + providerStatusStyle.Render(metrics)
@@ -1293,8 +1991,9 @@ func activeMainContentStatusSuffix(m bubbleREPLModel) string {
 	return ""
 }
 
+// renderActiveMainContentStatusLine implements the render active main content status line operation.
 func renderActiveMainContentStatusLine(phase string, frame int, suffix string, width int) string {
-	label := "  " + animatedPhaseLabel(phase, frame)
+	label := animatedPhaseLabel(phase, frame)
 	labelWidth := visibleRuneLen(label)
 	if suffix == "" {
 		// Keep the phase label intact even when Bubble Tea reports a very narrow
@@ -1315,6 +2014,7 @@ func renderActiveMainContentStatusLine(phase string, frame int, suffix string, w
 	return label + fitLine(suffix, width-labelWidth)
 }
 
+// bubbleREPLModel.footer implements the footer operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) footer() string {
 	input := string(m.input)
 	if m.cursor >= 0 && m.cursor <= len([]rune(input)) {
@@ -1367,10 +2067,6 @@ func (m bubbleREPLModel) footer() string {
 	}
 	session := sessionFooterStyle.Render("session " + defaultString(m.cfg.SessionID, "new"))
 	help := ""
-	if m.errText != "" {
-		session = errorStyle.Render(">> error: " + m.errText)
-		help = mutedStyle.Render(" (" + permissionFooterText(m.cfg.PermissionMode) + ")")
-	}
 	lines := []string{
 		rule,
 	}
@@ -1380,21 +2076,27 @@ func (m bubbleREPLModel) footer() string {
 	lines = append(lines,
 		inputLine,
 		rule,
-		fitLine("  "+topStatus, m.width),
 	)
+	lines = append(lines, wrapFooterLine("  "+topStatus, m.width)...)
 	for _, contextStatus := range m.contextWindowFooterLines() {
-		lines = append(lines, fitLine("  "+contextStatus, m.width))
+		lines = append(lines, wrapFooterLine("  "+contextStatus, m.width)...)
 	}
 	for _, workforceStatus := range m.workforceFooterLines() {
-		lines = append(lines, fitLine("  "+workforceStatus, m.width))
+		lines = append(lines, wrapFooterLine("  "+workforceStatus, m.width)...)
 	}
-	if superpowerStatus := m.superpowerFooterLine(); superpowerStatus != "" {
-		lines = append(lines, fitLine("  "+superpowerStatusStyle.Render("Superpower: "+superpowerStatus), m.width))
+	if AutoByTastetatus := m.AutoByTasteFooterLine(); AutoByTastetatus != "" {
+		lines = append(lines, wrapFooterLine("  "+AutoByTastetatusStyle.Render("AutoByTaste: "+AutoByTastetatus), m.width)...)
 	}
-	lines = append(lines, fitLine("  "+session+help+mutedStyle.Render("  ·  ctrl+o details · pgup/pgdn scroll · drag to select/copy"), m.width))
+	footerHelp := "  ·  ctrl+o details · pgup/pgdn input history · mouse scroll"
+	if m.shouldShowRightPanel() && m.cfg.WorkforceStatus != nil {
+		footerHelp = "  ·  ctrl+r refresh teams · ctrl+o details · pgup/pgdn input history · mouse scroll"
+	}
+	lines = append(lines, wrapFooterLine("  "+session+help+mutedStyle.Render(footerHelp), m.width)...)
 	return strings.Join(lines, "\n")
 }
 
+// bubbleREPLModel.queuedInputLines implements the queued input lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) queuedInputLines() []string {
 	if len(m.queuedInputs) == 0 {
 		return nil
@@ -1415,6 +2117,8 @@ func (m bubbleREPLModel) queuedInputLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.askPromptLines implements the ask prompt lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) askPromptLines() []string {
 	if m.askPrompt == nil {
 		return nil
@@ -1462,6 +2166,8 @@ type slashSuggestion struct {
 	Hint    string
 }
 
+// bubbleREPLModel.slashSuggestions implements the slash suggestions operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	if m.busy || m.askPrompt != nil {
 		return nil
@@ -1471,7 +2177,7 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 		return nil
 	}
 	if strings.Contains(strings.TrimPrefix(input, "/"), " ") {
-		argSuggestions := commandspkg.SuggestSlashCommandArguments(input, 6)
+		argSuggestions := commandspkg.SuggestSlashCommandArguments(input, 9)
 		suggestions := make([]slashSuggestion, 0, len(argSuggestions))
 		for _, item := range argSuggestions {
 			suggestions = append(suggestions, slashSuggestion{Command: item.Command, Summary: item.Summary, Hint: item.Hint})
@@ -1481,9 +2187,9 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	var commands []string
 	query := strings.TrimPrefix(strings.TrimSpace(input), "/")
 	if query == "" {
-		commands = commandspkg.DefaultSlashCommandSuggestions(6)
+		commands = commandspkg.DefaultSlashCommandSuggestions(9)
 	} else {
-		commands = commandspkg.SuggestSlashCommands(input, 6)
+		commands = commandspkg.SuggestSlashCommands(input, 9)
 	}
 	suggestions := make([]slashSuggestion, 0, len(commands))
 	for _, command := range commands {
@@ -1501,6 +2207,8 @@ func (m bubbleREPLModel) slashSuggestions() []slashSuggestion {
 	return suggestions
 }
 
+// bubbleREPLModel.slashSuggestionLines implements the slash suggestion lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) slashSuggestionLines() []string {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1532,6 +2240,8 @@ func (m bubbleREPLModel) slashSuggestionLines() []string {
 	return lines
 }
 
+// bubbleREPLModel.moveSlashSelection implements the move slash selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) moveSlashSelection(delta int) bool {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1547,6 +2257,8 @@ func (m *bubbleREPLModel) moveSlashSelection(delta int) bool {
 	return true
 }
 
+// bubbleREPLModel.acceptSlashSuggestion implements the accept slash suggestion operation for
+// the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) acceptSlashSuggestion() bool {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1567,6 +2279,8 @@ func (m *bubbleREPLModel) acceptSlashSuggestion() bool {
 	return true
 }
 
+// bubbleREPLModel.clampSlashSelection implements the clamp slash selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) clampSlashSelection() {
 	suggestions := m.slashSuggestions()
 	if len(suggestions) == 0 {
@@ -1581,6 +2295,8 @@ func (m *bubbleREPLModel) clampSlashSelection() {
 	}
 }
 
+// bubbleREPLModel.moveAskSelection implements the move ask selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) moveAskSelection(delta int) bool {
 	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
 		return false
@@ -1595,6 +2311,8 @@ func (m *bubbleREPLModel) moveAskSelection(delta int) bool {
 	return true
 }
 
+// bubbleREPLModel.toggleAskSelection implements the toggle ask selection operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) toggleAskSelection() {
 	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
 		return
@@ -1614,6 +2332,8 @@ func (m *bubbleREPLModel) toggleAskSelection() {
 	m.askMultiSelected[selected] = true
 }
 
+// bubbleREPLModel.selectedAskAnswer implements the selected ask answer operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) selectedAskAnswer() string {
 	if m.askPrompt == nil || len(m.askPrompt.Options) == 0 {
 		return ""
@@ -1639,6 +2359,8 @@ func (m bubbleREPLModel) selectedAskAnswer() string {
 	return strings.TrimSpace(m.askPrompt.Options[selected])
 }
 
+// bubbleREPLModel.providerStatus implements the provider status operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) providerStatus() string {
 	provider := defaultString(m.cfg.Provider, "provider")
 	if m.finish != "" {
@@ -1650,6 +2372,8 @@ func (m bubbleREPLModel) providerStatus() string {
 	return fmt.Sprintf("%s connected", provider)
 }
 
+// bubbleREPLModel.providerStatusRenderStyle implements the provider status render style
+// operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) providerStatusRenderStyle() lipgloss.Style {
 	if m.finish != "" {
 		return providerDoneStatusStyle
@@ -1657,6 +2381,8 @@ func (m bubbleREPLModel) providerStatusRenderStyle() lipgloss.Style {
 	return providerStatusStyle
 }
 
+// bubbleREPLModel.activePhaseLabel implements the active phase label operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) activePhaseLabel() string {
 	if !m.busy {
 		return ""
@@ -1670,6 +2396,8 @@ func (m bubbleREPLModel) activePhaseLabel() string {
 	return "Thinking"
 }
 
+// bubbleREPLModel.runningToolPhase implements the running tool phase operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) runningToolPhase() string {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		entry := m.history[i]
@@ -1680,6 +2408,8 @@ func (m bubbleREPLModel) runningToolPhase() string {
 	return ""
 }
 
+// bubbleREPLModel.contextWindowFooterLines implements the context window footer lines
+// operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	if m.ctxUsed == 0 && m.ctxMax == 0 {
 		return nil
@@ -1707,6 +2437,7 @@ func (m bubbleREPLModel) contextWindowFooterLines() []string {
 	return lines
 }
 
+// contextWindowStyle implements the context window style operation.
 func contextWindowStyle(percent uint32) lipgloss.Style {
 	if percent >= 90 {
 		return contextDangerStyle
@@ -1717,6 +2448,7 @@ func contextWindowStyle(percent uint32) lipgloss.Style {
 	return contextOKStyle
 }
 
+// contextProgressBar implements the context progress bar operation.
 func contextProgressBar(used, maxTokens uint32, width int) string {
 	if width <= 0 {
 		width = 10
@@ -1737,15 +2469,23 @@ func contextProgressBar(used, maxTokens uint32, width int) string {
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
 }
 
+// bubbleREPLModel.appendStreamingAssistant implements the append streaming assistant operation
+// for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
+	if m.lastHistoryRole() == "tool" {
+		m.currentToolLoop = 0
+	}
 	idx := m.streamingAssistantIndex()
 	if idx < 0 {
 		m.history = append(m.history, bubbleEntry{Role: "assistant", Streaming: true})
 		idx = len(m.history) - 1
 	}
-	start := len([]rune(m.history[idx].Content))
+	start := m.history[idx].RevealEnd
+	if start == 0 && m.history[idx].Content != "" {
+		start = utf8.RuneCountInString(m.history[idx].Content)
+	}
 	m.history[idx].Content += delta
-	end := len([]rune(m.history[idx].Content))
+	end := start + utf8.RuneCountInString(delta)
 	m.history[idx].RevealStart = start
 	m.history[idx].RevealEnd = end
 	m.history[idx].RevealFrame = m.frame
@@ -1756,9 +2496,12 @@ func (m *bubbleREPLModel) appendStreamingAssistant(delta string) {
 	m.history[idx].DecodeTime = m.llmDecodeTime
 	m.history[idx].ChangedFiles = append([]string(nil), m.turnChangedFiles...)
 	m.history[idx].ChangedStats = append([]changedFileSummary(nil), m.turnChangedStats...)
+	m.history[idx].PreviewImages = append([]string(nil), m.turnPreviewImages...)
 	m.turnSummaryIndex = idx
 }
 
+// bubbleREPLModel.appendSystemNotice implements the append system notice operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) appendSystemNotice(content string) {
 	entry := bubbleEntry{Role: "system", Content: content}
 	idx := m.streamingAssistantIndex()
@@ -1774,13 +2517,34 @@ func (m *bubbleREPLModel) appendSystemNotice(content string) {
 	}
 }
 
+// bubbleREPLModel.appendToolEntries implements the append tool entries operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) appendToolEntries(tools []BubbleREPLToolBlock, duration time.Duration) {
+	if len(tools) == 0 {
+		return
+	}
+	loopID := m.ensureToolLoopID()
 	for _, tool := range tools {
-		m.upsertToolEntry(tool, duration)
+		m.upsertToolEntryInLoop(tool, duration, loopID)
 	}
 }
 
+// bubbleREPLModel.upsertToolEntry implements the upsert tool entry operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration time.Duration) {
+	loopID := m.currentToolLoop
+	if existingLoopID := m.toolLoopIDForUse(tool.ToolUseID); existingLoopID != 0 {
+		loopID = existingLoopID
+	}
+	if loopID == 0 {
+		loopID = m.ensureToolLoopID()
+	}
+	m.upsertToolEntryInLoop(tool, duration, loopID)
+}
+
+// bubbleREPLModel.upsertToolEntryInLoop implements the upsert tool entry in loop operation for
+// the bubbleREPLModel receiver.
+func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, duration time.Duration, loopID int) {
 	if m.hasStreamingAssistant() {
 		if m.streamingAssistantContentEmpty() {
 			m.removeEmptyStreamingAssistant()
@@ -1795,29 +2559,41 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 	content := strings.TrimRight(tool.Output, "\n")
 	running := tool.Running
 	if strings.TrimSpace(content) == "" {
-		if strings.TrimSpace(tool.Input) != "" {
-			content = "running with " + summarizeToolInput(tool.Input)
-		} else if running {
-			content = "running"
+		if running {
+			if summary := FormatLiveToolAction(tool); summary.Known && strings.TrimSpace(summary.Action) != "" {
+				content = summary.Action
+			} else if strings.TrimSpace(tool.Input) != "" {
+				content = "running with " + summarizeToolInput(tool.Input)
+			} else {
+				content = "running"
+			}
 		} else {
 			content = ""
 		}
 	}
 	entry := bubbleEntry{
-		Role:      "tool",
-		Content:   content,
-		ToolUseID: tool.ToolUseID,
-		ToolName:  name,
-		ToolInput: tool.Input,
-		IsError:   tool.IsError,
-		Running:   running,
-		Duration:  duration,
+		Role:       "tool",
+		Content:    content,
+		ToolUseID:  tool.ToolUseID,
+		ToolName:   name,
+		ToolInput:  tool.Input,
+		ImagePaths: append([]string(nil), tool.ImagePaths...),
+		ToolLoopID: loopID,
+		IsError:    tool.IsError,
+		Running:    running,
+		Duration:   duration,
 	}
 	if tool.ToolUseID != "" {
 		for i := len(m.history) - 1; i >= 0; i-- {
 			if m.history[i].Role == "tool" && m.history[i].ToolUseID == tool.ToolUseID {
 				if entry.ToolInput == "" {
 					entry.ToolInput = m.history[i].ToolInput
+				}
+				if len(entry.ImagePaths) == 0 {
+					entry.ImagePaths = append([]string(nil), m.history[i].ImagePaths...)
+				}
+				if m.history[i].ToolLoopID != 0 {
+					entry.ToolLoopID = m.history[i].ToolLoopID
 				}
 				if !entry.Running && m.history[i].Running && duration > m.history[i].Duration {
 					entry.Duration = duration - m.history[i].Duration
@@ -1826,6 +2602,7 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 				entry.ParallelIndex = m.history[i].ParallelIndex
 				entry.ParallelTotal = m.history[i].ParallelTotal
 				m.history[i] = entry
+				m.recordPreviewImagesFromToolEntry(entry)
 				m.recordChangedFilesFromToolEntry(entry)
 				m.markParallelRunningTools()
 				return
@@ -1833,11 +2610,73 @@ func (m *bubbleREPLModel) upsertToolEntry(tool BubbleREPLToolBlock, duration tim
 		}
 	}
 	m.history = append(m.history, entry)
+	m.recordPreviewImagesFromToolEntry(entry)
 	m.recordChangedFilesFromToolEntry(entry)
 	m.markParallelRunningTools()
 }
 
-func collectTurnDiff(ctx context.Context, cwd string, startRef string) *gitpkg.DiffSummary {
+// bubbleREPLModel.toolLoopIDForUse implements the tool loop id for use operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) toolLoopIDForUse(toolUseID string) int {
+	if strings.TrimSpace(toolUseID) == "" {
+		return 0
+	}
+	for i := len(m.history) - 1; i >= 0; i-- {
+		entry := m.history[i]
+		if entry.Role == "tool" && entry.ToolUseID == toolUseID {
+			return entry.ToolLoopID
+		}
+	}
+	return 0
+}
+
+// bubbleREPLModel.ensureToolLoopID implements the ensure tool loop id operation for the
+// bubbleREPLModel receiver.
+func (m *bubbleREPLModel) ensureToolLoopID() int {
+	if m.currentToolLoop == 0 {
+		m.currentToolLoop = m.nextToolLoopID()
+	}
+	return m.currentToolLoop
+}
+
+// bubbleREPLModel.nextToolLoopID implements the next tool loop id operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) nextToolLoopID() int {
+	maxID := m.currentToolLoop
+	for _, entry := range m.history {
+		if entry.ToolLoopID > maxID {
+			maxID = entry.ToolLoopID
+		}
+	}
+	return maxID + 1
+}
+
+// bubbleREPLModel.lastHistoryRole implements the last history role operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) lastHistoryRole() string {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		if m.history[i].Role != "" {
+			return m.history[i].Role
+		}
+	}
+	return ""
+}
+
+// sameToolLoop implements the same tool loop operation.
+func sameToolLoop(a, b bubbleEntry) bool {
+	return toolLoopIDForGrouping(a) == toolLoopIDForGrouping(b)
+}
+
+// toolLoopIDForGrouping implements the tool loop id for grouping operation.
+func toolLoopIDForGrouping(entry bubbleEntry) int {
+	if entry.ToolLoopID != 0 {
+		return entry.ToolLoopID
+	}
+	return -1
+}
+
+// collectTurnDiff implements the collect turn diff operation.
+func collectTurnDiff(ctx context.Context, cwd string, startRef string, preTurnWorkingTree []gitpkg.ChangedFile) *gitpkg.DiffSummary {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(startRef) == "" {
 		return nil
 	}
@@ -1845,13 +2684,15 @@ func collectTurnDiff(ctx context.Context, cwd string, startRef string) *gitpkg.D
 	if err != nil {
 		return nil
 	}
-	summary, err := gitpkg.TurnDiffSummary(ctx, cwd, startRef, endRef)
+	summary, err := gitpkg.TurnDiffSummarySince(ctx, cwd, startRef, endRef, preTurnWorkingTree)
 	if err != nil {
 		return nil
 	}
 	return &summary
 }
 
+// bubbleREPLModel.applyTurnDiffSummary implements the apply turn diff summary operation for
+// the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) applyTurnDiffSummary(summary *gitpkg.DiffSummary) {
 	if summary == nil || len(summary.Files) == 0 {
 		return
@@ -1865,6 +2706,59 @@ func (m *bubbleREPLModel) applyTurnDiffSummary(summary *gitpkg.DiffSummary) {
 	m.applyTurnChangedFilesToSummary()
 }
 
+// bubbleREPLModel.completeEmptyStreamingAssistantWithChangedFiles implements the complete
+// empty streaming assistant with changed files operation for the bubbleREPLModel receiver.
+func (m *bubbleREPLModel) completeEmptyStreamingAssistantWithChangedFiles(duration time.Duration, finish string) bool {
+	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 {
+		return false
+	}
+	content := changedFilesAssistantSummary(m.turnChangedFiles, m.turnChangedStats)
+	idx := m.streamingAssistantIndex()
+	if idx < 0 {
+		m.history = append(m.history, bubbleEntry{
+			Role:          "assistant",
+			Content:       content,
+			Duration:      duration,
+			Finish:        finish,
+			OutputTokens:  m.llmOutputTokens,
+			TokenSpeed:    m.llmTokenSpeed,
+			PromptTime:    m.llmPromptTime,
+			TTFT:          m.llmTTFT,
+			DecodeTime:    m.llmDecodeTime,
+			ChangedFiles:  append([]string(nil), m.turnChangedFiles...),
+			ChangedStats:  append([]changedFileSummary(nil), m.turnChangedStats...),
+			PreviewImages: append([]string(nil), m.turnPreviewImages...),
+		})
+		m.turnSummaryIndex = len(m.history) - 1
+		return true
+	}
+	if strings.TrimSpace(m.history[idx].Content) != "" {
+		return false
+	}
+	m.history[idx].Content = content
+	m.finishStreamingAssistant(duration, finish)
+	return true
+}
+
+// changedFilesAssistantSummary implements the changed files assistant summary operation.
+func changedFilesAssistantSummary(files []string, stats []changedFileSummary) string {
+	stats = normalizeChangedFileSummaries(stats, files)
+	count := len(stats)
+	if count == 0 {
+		count = len(uniqueStrings(files))
+	}
+	if count <= 0 {
+		return "Turn completed."
+	}
+	label := "files"
+	if count == 1 {
+		label = "file"
+	}
+	return fmt.Sprintf("Turn completed with %d changed %s.", count, label)
+}
+
+// bubbleREPLModel.recordChangedFilesFromToolEntry implements the record changed files from
+// tool entry operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
 	if entry.Running || entry.IsError {
 		return
@@ -1876,8 +2770,10 @@ func (m *bubbleREPLModel) recordChangedFilesFromToolEntry(entry bubbleEntry) {
 	m.applyTurnChangedFilesToSummary()
 }
 
+// bubbleREPLModel.applyTurnChangedFilesToSummary implements the apply turn changed files to
+// summary operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) applyTurnChangedFilesToSummary() {
-	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 {
+	if len(m.turnChangedFiles) == 0 && len(m.turnChangedStats) == 0 && len(m.turnPreviewImages) == 0 {
 		return
 	}
 	idx := m.turnSummaryIndex
@@ -1896,8 +2792,11 @@ func (m *bubbleREPLModel) applyTurnChangedFilesToSummary() {
 	m.turnSummaryIndex = idx
 	m.history[idx].ChangedFiles = append([]string(nil), m.turnChangedFiles...)
 	m.history[idx].ChangedStats = append([]changedFileSummary(nil), m.turnChangedStats...)
+	m.history[idx].PreviewImages = append([]string(nil), m.turnPreviewImages...)
 }
 
+// bubbleREPLModel.rebuildTurnChangedFilesFromHistory implements the rebuild turn changed files
+// from history operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) rebuildTurnChangedFilesFromHistory() {
 	start := 0
 	for i := len(m.history) - 1; i >= 0; i-- {
@@ -1924,6 +2823,8 @@ func (m *bubbleREPLModel) rebuildTurnChangedFilesFromHistory() {
 	m.turnChangedFiles = changedFilePathsFromSummaries(stats)
 }
 
+// bubbleREPLModel.markParallelRunningTools implements the mark parallel running tools
+// operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) markParallelRunningTools() {
 	count := m.runningToolCount()
 	if count < 2 {
@@ -1940,6 +2841,8 @@ func (m *bubbleREPLModel) markParallelRunningTools() {
 	}
 }
 
+// bubbleREPLModel.runningToolCount implements the running tool count operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) runningToolCount() int {
 	count := 0
 	for _, entry := range m.history {
@@ -1950,6 +2853,8 @@ func (m bubbleREPLModel) runningToolCount() int {
 	return count
 }
 
+// bubbleREPLModel.mergeWorkforceEvent implements the merge workforce event operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) mergeWorkforceEvent(event BubbleREPLWorkforceEvent) {
 	if m.workforceTeams == nil {
 		m.workforceTeams = map[string]BubbleREPLTeamStatus{}
@@ -1981,6 +2886,8 @@ func (m *bubbleREPLModel) mergeWorkforceEvent(event BubbleREPLWorkforceEvent) {
 	}
 }
 
+// bubbleREPLModel.activeWorkforceCounts implements the active workforce counts operation for
+// the bubbleREPLModel receiver.
 func (m bubbleREPLModel) activeWorkforceCounts() (int, int) {
 	activeTeams := 0
 	activeAgents := 0
@@ -2015,6 +2922,8 @@ func (m bubbleREPLModel) activeWorkforceCounts() (int, int) {
 	return activeTeams, activeAgents
 }
 
+// bubbleREPLModel.workforceFooterLines implements the workforce footer lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) workforceFooterLines() []string {
 	teams := m.sortedWorkforceTeams()
 	agents := m.sortedStandaloneWorkforceAgents()
@@ -2040,6 +2949,17 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 			break
 		}
 		lines = append(lines, workforceStatusStyle.Render(formatWorkforceTeamFooter(team)))
+		shownAgents := 0
+		for _, agent := range team.Agents {
+			if !isActiveWorkforceStatus(agent.Status) {
+				continue
+			}
+			if shownAgents >= 3 {
+				break
+			}
+			lines = append(lines, workforceStatusStyle.Render("agent "+workforceAgentFooterLabel(agent)))
+			shownAgents++
+		}
 	}
 	if len(activeAgents) > 0 {
 		names := make([]string, 0, min(3, len(activeAgents)))
@@ -2047,17 +2967,25 @@ func (m bubbleREPLModel) workforceFooterLines() []string {
 			if i >= 3 {
 				break
 			}
-			names = append(names, workforceAgentLabel(agent))
+			names = append(names, workforceAgentFooterLabel(agent))
 		}
 		suffix := ""
 		if len(activeAgents) > len(names) {
 			suffix = fmt.Sprintf(" +%d", len(activeAgents)-len(names))
 		}
 		lines = append(lines, workforceStatusStyle.Render(fmt.Sprintf("agents working %d · %s%s", len(activeAgents), strings.Join(names, ", "), suffix)))
+		for i, agent := range activeAgents {
+			if i >= 3 {
+				break
+			}
+			lines = append(lines, workforceStatusStyle.Render("agent "+workforceAgentFooterLabel(agent)))
+		}
 	}
 	return lines
 }
 
+// bubbleREPLModel.liveWorkforceView implements the live workforce view operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) liveWorkforceView() string {
 	teams := m.sortedWorkforceTeams()
 	agents := m.sortedStandaloneWorkforceAgents()
@@ -2152,6 +3080,8 @@ func (m bubbleREPLModel) liveWorkforceView() string {
 	return strings.Join(lines, "\n")
 }
 
+// bubbleREPLModel.liveWorkforceLineBudget implements the live workforce line budget operation
+// for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) liveWorkforceLineBudget() int {
 	if m.height <= 0 {
 		return 16
@@ -2166,6 +3096,8 @@ func (m bubbleREPLModel) liveWorkforceLineBudget() int {
 	return budget
 }
 
+// bubbleREPLModel.sortedWorkforceTeams implements the sorted workforce teams operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
 	if len(m.workforceTeams) == 0 {
 		return nil
@@ -2185,6 +3117,8 @@ func (m bubbleREPLModel) sortedWorkforceTeams() []BubbleREPLTeamStatus {
 	return teams
 }
 
+// bubbleREPLModel.sortedStandaloneWorkforceAgents implements the sorted standalone workforce
+// agents operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) sortedStandaloneWorkforceAgents() []BubbleREPLAgentStatus {
 	if len(m.workforceAgents) == 0 {
 		return nil
@@ -2216,10 +3150,14 @@ func (m bubbleREPLModel) sortedStandaloneWorkforceAgents() []BubbleREPLAgentStat
 	return agents
 }
 
+// bubbleREPLModel.hasStreamingAssistant implements the has streaming assistant operation for
+// the bubbleREPLModel receiver.
 func (m bubbleREPLModel) hasStreamingAssistant() bool {
 	return m.streamingAssistantIndex() >= 0
 }
 
+// bubbleREPLModel.streamingAssistantIndex implements the streaming assistant index operation
+// for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) streamingAssistantIndex() int {
 	for i := len(m.history) - 1; i >= 0; i-- {
 		entry := m.history[i]
@@ -2233,35 +3171,207 @@ func (m bubbleREPLModel) streamingAssistantIndex() int {
 	return -1
 }
 
+// bubbleREPLModel.streamingAssistantContentEmpty implements the streaming assistant content
+// empty operation for the bubbleREPLModel receiver.
 func (m bubbleREPLModel) streamingAssistantContentEmpty() bool {
 	idx := m.streamingAssistantIndex()
 	return idx >= 0 && strings.TrimSpace(m.history[idx].Content) == ""
 }
 
+// isAssistantContinuationDelta implements the is assistant continuation delta operation.
+func isAssistantContinuationDelta(delta string) bool {
+	if delta == "" {
+		return false
+	}
+	trimmed := strings.TrimLeft(delta, " \t\r\n")
+	if trimmed == "" {
+		return true
+	}
+	first, _ := utf8.DecodeRuneInString(trimmed)
+	return first == 0 || !unicode.IsUpper(first)
+}
+
+// bubbleREPLModel.trailingToolEntriesCompleted reports whether the current trailing tool block
+// has no live tool entries, allowing a later lowercase delta to be reconciled as a continuation
+// of the assistant text that preceded those completed tool results.
+func (m bubbleREPLModel) trailingToolEntriesCompleted() bool {
+	seenTool := false
+	for i := len(m.history) - 1; i >= 0; i-- {
+		switch m.history[i].Role {
+		case "tool":
+			seenTool = true
+			if m.history[i].Running {
+				return false
+			}
+			continue
+		case "assistant":
+			return seenTool
+		case "user":
+			return false
+		default:
+			if strings.TrimSpace(m.history[i].Role) != "" {
+				return false
+			}
+		}
+	}
+	return false
+}
+
+// bubbleREPLModel.latestAssistantBeforeTrailingToolsIndex implements the latest assistant
+// before trailing tools index operation for the bubbleREPLModel receiver.
+func (m bubbleREPLModel) latestAssistantBeforeTrailingToolsIndex() int {
+	for i := len(m.history) - 1; i >= 0; i-- {
+		switch m.history[i].Role {
+		case "tool":
+			continue
+		case "assistant":
+			return i
+		case "user":
+			return -1
+		default:
+			if strings.TrimSpace(m.history[i].Role) != "" {
+				return -1
+			}
+		}
+	}
+	return -1
+}
+
+// bubbleREPLModel.mergeStreamingAssistantOutput implements the merge streaming assistant
+// output operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 	idx := m.streamingAssistantIndex()
 	if idx < 0 {
 		return
 	}
-	output = strings.TrimRight(output, "\n")
+	output = strings.TrimRight(output, "\r\n")
 	if strings.TrimSpace(output) == "" {
 		return
 	}
 	current := strings.TrimRight(m.history[idx].Content, "\n")
-	if strings.TrimSpace(current) == "" {
-		m.history[idx].Content = output
-		return
+	merged := mergeAssistantStreamAndFinalOutput(current, output)
+	if merged != current {
+		m.history[idx].Content = merged
 	}
-	if current == output || strings.Contains(current, output) {
-		return
-	}
-	if strings.HasPrefix(output, current) || strings.Contains(output, current) {
-		m.history[idx].Content = output
-		return
-	}
-	m.history[idx].Content = current + "\n" + output
 }
 
+// mergeAssistantStreamAndFinalOutput reconciles a live stream buffer with the
+// final turn output returned by the submit handler. Some local providers return
+// the complete assistant text at turn completion after already streaming deltas;
+// appending that final text makes the TUI show the same assistant answer twice.
+func mergeAssistantStreamAndFinalOutput(current, output string) string {
+	current = strings.TrimRight(current, "\n")
+	output = strings.TrimRight(output, "\r\n")
+	if strings.TrimSpace(current) == "" {
+		return output
+	}
+	if strings.TrimSpace(output) == "" {
+		return current
+	}
+	if current == output || strings.Contains(current, output) {
+		return current
+	}
+	if assistantTextEquivalentForMerge(current, output) || assistantFinalOutputOnlyRepeatsCurrent(current, output) {
+		return current
+	}
+	if strings.HasPrefix(output, current) {
+		return output
+	}
+	if strings.Contains(output, current) {
+		suffix := output[strings.Index(output, current)+len(current):]
+		if strings.TrimSpace(suffix) == "" {
+			return current
+		}
+		return current + suffix
+	}
+	if assistantTextContainsForMerge(output, current) {
+		return current
+	}
+	if strings.TrimSpace(current) == strings.TrimSpace(output) {
+		return current
+	}
+	if overlap := assistantTextOverlapSuffixPrefix(current, output); overlap > 0 {
+		return current + output[overlap:]
+	}
+	if overlap := assistantTextOverlapSuffixPrefix(output, current); overlap > 0 {
+		return output + current[overlap:]
+	}
+	return current + "\n" + output
+}
+
+// assistantTextOverlapSuffixPrefix returns the largest byte length where a suffix of a
+// equals a prefix of b. It only reports non-trivial overlaps so unrelated repeated short
+// words do not hide real final output.
+func assistantTextOverlapSuffixPrefix(a, b string) int {
+	maxOverlap := min(len(a), len(b))
+	for n := maxOverlap; n > 0; n-- {
+		if a[len(a)-n:] == b[:n] && assistantTextOverlapMeaningful(n, a, b) {
+			return n
+		}
+	}
+	return 0
+}
+
+// assistantTextOverlapMeaningful implements the assistant text overlap meaningful operation.
+func assistantTextOverlapMeaningful(n int, a, b string) bool {
+	if n >= min(len(a), len(b)) {
+		return true
+	}
+	if n >= 32 {
+		return true
+	}
+	overlap := a[len(a)-n:]
+	if strings.HasPrefix(overlap, "- ") || strings.HasPrefix(overlap, "* ") {
+		return true
+	}
+	return strings.ContainsAny(overlap, "\n.!?;:")
+}
+
+// assistantTextEquivalentForMerge compares assistant text after normalizing carriage returns
+// and whitespace. Local providers can return final text with terminal CR artifacts even when the
+// streamed content already contains the same answer.
+func assistantTextEquivalentForMerge(a, b string) bool {
+	return assistantTextMergeKey(a) == assistantTextMergeKey(b)
+}
+
+// assistantTextContainsForMerge is a whitespace/CR-tolerant containment check used only to
+// reconcile streamed assistant text with a provider's final output payload.
+func assistantTextContainsForMerge(haystack, needle string) bool {
+	haystackKey := assistantTextMergeKey(haystack)
+	needleKey := assistantTextMergeKey(needle)
+	return needleKey != "" && strings.Contains(haystackKey, needleKey)
+}
+
+// assistantFinalOutputOnlyRepeatsCurrent returns true when the final provider output is only one
+// or more copies of the already streamed assistant text. This avoids rendering local-provider
+// final payload echoes as duplicate assistant paragraphs.
+func assistantFinalOutputOnlyRepeatsCurrent(current, output string) bool {
+	currentKey := assistantTextMergeKey(current)
+	outputKey := assistantTextMergeKey(output)
+	if currentKey == "" || outputKey == "" || outputKey == currentKey {
+		return outputKey == currentKey
+	}
+	if !strings.HasPrefix(outputKey, currentKey) {
+		return false
+	}
+	rest := strings.TrimSpace(outputKey)
+	for rest != "" {
+		if !strings.HasPrefix(rest, currentKey) {
+			return false
+		}
+		rest = strings.TrimSpace(rest[len(currentKey):])
+	}
+	return true
+}
+
+func assistantTextMergeKey(value string) string {
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = strings.ReplaceAll(value, "\r", "\n")
+	return strings.Join(strings.Fields(value), " ")
+}
+
+// bubbleREPLModel.updateTokenSpeed implements the update token speed operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 	if speed.OutputTokens == 0 && speed.TokensPerSecond == 0 && speed.PromptProcessingTime == 0 && speed.TimeToFirstToken == 0 && speed.DecodeTime == 0 {
 		m.llmOutputTokens = 0
@@ -2302,6 +3412,8 @@ func (m *bubbleREPLModel) updateTokenSpeed(speed BubbleREPLTokenSpeed) {
 	}
 }
 
+// bubbleREPLModel.removeEmptyStreamingAssistant implements the remove empty streaming
+// assistant operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
 	idx := m.streamingAssistantIndex()
 	if idx < 0 || strings.TrimSpace(m.history[idx].Content) != "" {
@@ -2315,6 +3427,8 @@ func (m *bubbleREPLModel) removeEmptyStreamingAssistant() {
 	}
 }
 
+// bubbleREPLModel.updateContextWindow implements the update context window operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWindow) {
 	if contextWindow.Used > 0 || contextWindow.Max > 0 {
 		m.ctxUsed = contextWindow.Used
@@ -2324,32 +3438,38 @@ func (m *bubbleREPLModel) updateContextWindow(contextWindow BubbleREPLContextWin
 	}
 }
 
-func (m *bubbleREPLModel) updateSuperpowerStatus(status *runtimepkg.SuperpowerPublicStatus) {
+// bubbleREPLModel.updateAutoByTastetatus implements the update AutoByTaste status operation for
+// the bubbleREPLModel receiver.
+func (m *bubbleREPLModel) updateAutoByTastetatus(status *runtimepkg.AutoByTastePublicStatus) {
 	if status == nil {
 		return
 	}
 	copy := *status
-	m.superpowerStatus = &copy
+	m.AutoByTastetatus = &copy
 }
 
-func (m bubbleREPLModel) superpowerFooterLine() string {
-	if m.superpowerStatus == nil || !m.superpowerStatus.Active {
+// bubbleREPLModel.AutoByTasteFooterLine implements the AutoByTaste footer line operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) AutoByTasteFooterLine() string {
+	if m.AutoByTastetatus == nil || !m.AutoByTastetatus.Active {
 		return ""
 	}
-	label := strings.TrimSpace(m.superpowerStatus.Skill)
+	label := strings.TrimSpace(m.AutoByTastetatus.Skill)
 	if label == "" {
 		label = "active"
 	}
 	state := "gate active"
-	switch m.superpowerStatus.Status {
-	case runtimepkg.SuperpowerStatusAwaitingUserReview:
+	switch m.AutoByTastetatus.Status {
+	case runtimepkg.AutoByTastetatusAwaitingUserReview:
 		state = "awaiting review"
-	case runtimepkg.SuperpowerStatusCleared:
+	case runtimepkg.AutoByTastetatusCleared:
 		state = "cleared"
 	}
 	return label + " · " + state
 }
 
+// bubbleREPLModel.updateProviderInfo implements the update provider info operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
 	if info == nil {
 		return
@@ -2368,6 +3488,8 @@ func (m *bubbleREPLModel) updateProviderInfo(info *BubbleREPLProviderInfo) {
 	}
 }
 
+// bubbleREPLModel.finishStreamingAssistant implements the finish streaming assistant operation
+// for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finish string) {
 	idx := m.streamingAssistantIndex()
 	if idx < 0 {
@@ -2388,22 +3510,33 @@ func (m *bubbleREPLModel) finishStreamingAssistant(duration time.Duration, finis
 	}
 }
 
+// bubbleREPLModel.scrollBy implements the scroll by operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollBy(delta int) {
+	if m.followTail && delta < 0 {
+		m.scrollToBottom()
+	}
 	m.scroll += delta
 	m.clampScroll()
 	m.followTail = m.isScrolledToBottom()
 }
 
+// bubbleREPLModel.scrollAfterHistoryChange implements the scroll after history change
+// operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollAfterHistoryChange() {
+	m.invalidateHistoryRenderCache()
 	if m.followTail {
-		m.scrollToBottom()
+		// Keep the live bottom view cheap for long conversations. Computing the exact
+		// bottom scroll offset renders the whole transcript; defer that work until the
+		// user explicitly scrolls away from the tail.
 		return
 	}
 	m.clampScroll()
 }
 
+// bubbleREPLModel.scrollToBottom implements the scroll to bottom operation for the
+// bubbleREPLModel receiver.
 func (m *bubbleREPLModel) scrollToBottom() {
-	lines := len(m.historyLines())
+	lines := m.historyLineCount()
 	visible := m.visibleHistoryLines()
 	m.scroll = lines - visible
 	if m.scroll < 0 {
@@ -2412,8 +3545,9 @@ func (m *bubbleREPLModel) scrollToBottom() {
 	m.followTail = true
 }
 
+// bubbleREPLModel.clampScroll implements the clamp scroll operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) clampScroll() {
-	lines := len(m.historyLines())
+	lines := m.historyLineCount()
 	visible := m.visibleHistoryLines()
 	maxScroll := lines - visible
 	if maxScroll < 0 {
@@ -2427,8 +3561,10 @@ func (m *bubbleREPLModel) clampScroll() {
 	}
 }
 
-func (m bubbleREPLModel) isScrolledToBottom() bool {
-	lines := len(m.historyLines())
+// bubbleREPLModel.isScrolledToBottom implements the is scrolled to bottom operation for the
+// bubbleREPLModel receiver.
+func (m *bubbleREPLModel) isScrolledToBottom() bool {
+	lines := m.historyLineCount()
 	visible := m.visibleHistoryLines()
 	maxScroll := lines - visible
 	if maxScroll < 0 {
@@ -2437,10 +3573,15 @@ func (m bubbleREPLModel) isScrolledToBottom() bool {
 	return m.scroll >= maxScroll
 }
 
+// bubbleREPLModel.visibleHistoryLines implements the visible history lines operation for the
+// bubbleREPLModel receiver.
 func (m bubbleREPLModel) visibleHistoryLines() int {
-	visible := visibleHistoryLines(m.height)
+	visible := m.height - m.staticChromeHeight()
+	if status := m.activeMainContentStatus(); status != "" {
+		visible -= renderedLineHeight(status) + 1
+	}
 	if workforce := m.liveWorkforceView(); workforce != "" {
-		visible -= strings.Count(workforce, "\n") + 2
+		visible -= renderedLineHeight(workforce) + 1
 	}
 	if visible < 1 {
 		return 1
@@ -2448,3130 +3589,29 @@ func (m bubbleREPLModel) visibleHistoryLines() int {
 	return visible
 }
 
+// bubbleREPLModel.staticChromeHeight implements the static chrome height operation for the
+// bubbleREPLModel receiver.
+func (m bubbleREPLModel) staticChromeHeight() int {
+	// View renders the startup/header banner, then a newline, then the history,
+	// then a newline before the footer. Use the actual rendered heights instead
+	// of a fixed constant so the conversation viewport cannot extend underneath
+	// the header/banner or footer when either grows.
+	return renderedLineHeight(m.header()) + 1 + renderedLineHeight(m.footer()) + 1
+}
+
+// renderedLineHeight implements the rendered line height operation.
+func renderedLineHeight(s string) int {
+	if s == "" {
+		return 0
+	}
+	return lipgloss.Height(s)
+}
+
+// visibleHistoryLines implements the visible history lines operation.
 func visibleHistoryLines(height int) int {
 	visible := height - 10
 	if visible < 1 {
 		return 1
 	}
 	return visible
-}
-
-var (
-	appStyle                      = lipgloss.NewStyle().Foreground(lipgloss.Color("#F1F3F5"))
-	titleStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F1F3F5"))
-	mutedStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8"))
-	accentStyle                   = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	robotBodyPixelStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	robotDarkPixelStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#050505"))
-	promptBandStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#F6F6F6"))
-	responseStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#F3F4F8"))
-	streamBulletStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	doneBulletStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#9EA1A8"))
-	errorStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	ruleStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#9B9B9B"))
-	inputStyle                    = lipgloss.NewStyle().Foreground(lipgloss.Color("#F4F5F8"))
-	slashSuggestionHelpStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	slashSuggestionStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	slashSuggestionSelectedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	queueHeaderStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	queueItemStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#D8DEE9"))
-	statusArrowStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	sessionFooterStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
-	providerStatusStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	providerDoneStatusStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
-	superpowerStatusStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
-	contextOKStyle                = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
-	contextWarnStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	contextDangerStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	guideLabelStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	guideCommandStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	toolStyle                     = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolHeaderStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolDoneHeaderStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolDoneDetailStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolDoneBodyStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolDoneMetaStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolErrorHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	toolHeaderDetailStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolSectionHeaderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolParallelStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	toolParallelDoneStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoSummaryLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#C7D2FE"))
-	todoPendingLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	todoActiveLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	todoDoneLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#70D47B"))
-	todoMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	todoTipLineStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#E3C75F"))
-	workforceStatusStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#BAE6FD"))
-	workforceHeaderStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#7DD3FC"))
-	workforceAgentStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#C9CDD6"))
-	askToolHeaderStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	askToolHeaderAltStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	askToolStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	askToolAltStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	diffAddStyle                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#B9FBC0")).Background(lipgloss.Color("#123D24"))
-	diffRemoveStyle               = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFD6D6")).Background(lipgloss.Color("#4A1518"))
-	diffMetaStyle                 = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	diffContextStyle              = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	bashPromptLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	bashMetaLineStyle             = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	bashSuccessLineStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	bashErrorLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF6B83"))
-	bashOutputLineStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	bashMutedLineStyle            = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	compactDiffMetaStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	compactDiffContextStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("#8D929C"))
-	changedFileSummaryHeaderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#F0D166"))
-	changedFileSummaryLineStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E8B0"))
-	changedFileSummaryAddStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00A847"))
-	changedFileSummaryRemoveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#D01B1B"))
-)
-
-func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {
-	content := markdownDisplayContent(strings.TrimRight(entry.Content, "\n"))
-	if strings.TrimSpace(content) == "" {
-		content = strings.TrimRight(entry.Content, "\n")
-	}
-	wrapped := wrapText(content, max(1, contentWidth))
-	if len(wrapped) == 0 {
-		return nil
-	}
-	lines := make([]string, 0, len(wrapped)+1)
-	for i, line := range wrapped {
-		prefix := "  "
-		if i == 0 {
-			prefix = "› "
-		}
-		lines = append(lines, promptBandStyle.Width(max(1, bandWidth)).Render(prefix+line))
-	}
-	lines = append(lines, "")
-	return lines
-}
-
-func renderAssistantBlock(entry bubbleEntry, width int) []string {
-	return renderAssistantBlockWithFrame(entry, width, 0)
-}
-
-func renderAssistantBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
-	content := normalizeAssistantDisplayContent(entry.Content)
-	if content == "" {
-		if entry.Streaming && entry.Finish == "" {
-			return []string{
-				assistantBullet(entry, frame) + " " + animatedPhaseLabel("Thinking", frame),
-				"",
-			}
-		}
-		return nil
-	}
-	if looksLikeCodeReviewDiff(content) {
-		entry.Content = content
-		return renderCodeReviewDiffBlockWithFrame(entry, width, frame)
-	}
-	content = markdownDisplayContent(content)
-	entry.Content = content
-	var lines []string
-	statusRenderedFirst := entry.Streaming && entry.Finish == ""
-	if statusRenderedFirst {
-		lines = append(lines, renderAssistantStreamingStatusLine(entry, frame))
-		lines = append(lines, "")
-	}
-	contentWidth := max(1, width-2)
-	wrapped := wrapAssistantDisplaySegments(entry, content, contentWidth, frame)
-	for i, line := range wrapped {
-		if i == 0 && !statusRenderedFirst {
-			lines = append(lines, assistantBullet(entry, frame)+" "+line)
-			continue
-		}
-		lines = append(lines, renderAssistantDisplayLineWithPrefix("  ", line))
-	}
-	lines = append(lines, "")
-	if entry.Streaming {
-		if entry.Finish != "" {
-			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
-		}
-	} else if entry.Finish != "" {
-		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	} else {
-		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	}
-	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
-	lines = append(lines, "")
-	return lines
-}
-
-func renderAssistantTextLine(line string) string {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" {
-		return responseStyle.Render(line)
-	}
-	if isMarkdownRuleLine(trimmed) {
-		return ruleStyle.Render(line)
-	}
-	if isMarkdownCodeAddedLine(trimmed) {
-		return diffAddStyle.Render(line)
-	}
-	if isMarkdownCodeRemovedLine(trimmed) {
-		return diffRemoveStyle.Render(line)
-	}
-	if isMarkdownCodeDisplayLine(trimmed) {
-		return mutedStyle.Render(line)
-	}
-	if isGuideLabelLine(trimmed) {
-		return guideLabelStyle.Render(line)
-	}
-	if containsSlashCommand(trimmed) {
-		return guideCommandStyle.Render(line)
-	}
-	return responseStyle.Render(line)
-}
-
-func wrapAssistantDisplaySegments(entry bubbleEntry, content string, width int, frame int) []string {
-	if width <= 0 {
-		width = 80
-	}
-	trimmedRunes := []rune(content)
-	trimDelta := len([]rune(entry.Content)) - len(trimmedRunes)
-	freshStart := max(0, entry.RevealStart-trimDelta)
-	freshEnd := max(freshStart, entry.RevealEnd-trimDelta)
-	freshAge := frame - entry.RevealFrame
-	animateFresh := entry.Streaming && entry.Finish == "" && freshEnd > freshStart && freshAge >= 0 && freshAge < assistantRevealAnimationFrames()
-
-	var out []string
-	position := 0
-	for _, paragraph := range strings.Split(content, "\n") {
-		paragraphRunes := []rune(paragraph)
-		if len(paragraphRunes) == 0 {
-			out = append(out, "")
-			position++
-			continue
-		}
-		for len(paragraphRunes) > width {
-			cut := width
-			for i := width; i > 0; i-- {
-				if paragraphRunes[i-1] == ' ' || paragraphRunes[i-1] == '\t' {
-					cut = i
-					break
-				}
-			}
-			out = append(out, renderAssistantDisplayRunes(paragraphRunes[:cut], position, freshStart, freshEnd, animateFresh, freshAge))
-			position += cut
-			paragraphRunes = []rune(strings.TrimLeft(string(paragraphRunes[cut:]), " \t"))
-		}
-		out = append(out, renderAssistantDisplayRunes(paragraphRunes, position, freshStart, freshEnd, animateFresh, freshAge))
-		position += len(paragraphRunes) + 1
-	}
-	return out
-}
-
-func renderAssistantDisplayRunes(runes []rune, lineStart int, freshStart int, freshEnd int, animateFresh bool, freshAge int) string {
-	if len(runes) == 0 {
-		return ""
-	}
-	line := string(runes)
-	if !animateFresh || freshEnd <= lineStart || freshStart >= lineStart+len(runes) {
-		return renderAssistantTextLine(line)
-	}
-	trimmed := strings.TrimSpace(line)
-	baseStyle := responseStyle
-	if isGuideLabelLine(trimmed) {
-		baseStyle = guideLabelStyle
-	} else if containsSlashCommand(trimmed) {
-		baseStyle = guideCommandStyle
-	}
-	var b strings.Builder
-	segmentStart := 0
-	segmentFresh := lineStart >= freshStart && lineStart < freshEnd
-	for i, r := range runes {
-		fresh := lineStart+i >= freshStart && lineStart+i < freshEnd
-		if i == 0 {
-			segmentFresh = fresh
-		} else if fresh != segmentFresh {
-			writeAssistantDisplaySegment(&b, string(runes[segmentStart:i]), segmentFresh, freshAge, baseStyle)
-			segmentStart = i
-			segmentFresh = fresh
-		}
-		_ = r
-	}
-	writeAssistantDisplaySegment(&b, string(runes[segmentStart:]), segmentFresh, freshAge, baseStyle)
-	return b.String()
-}
-
-func writeAssistantDisplaySegment(b *strings.Builder, text string, fresh bool, freshAge int, baseStyle lipgloss.Style) {
-	if text == "" {
-		return
-	}
-	if !fresh {
-		b.WriteString(baseStyle.Render(text))
-		return
-	}
-	b.WriteString(assistantRevealStyle(freshAge).Render(text))
-}
-
-func renderAssistantDisplayLineWithPrefix(prefix string, renderedLine string) string {
-	if renderedLine == "" {
-		return responseStyle.Render(prefix)
-	}
-	return responseStyle.Render(prefix) + renderedLine
-}
-
-func assistantRevealAnimationFrames() int {
-	return 6
-}
-
-func assistantRevealStyle(age int) lipgloss.Style {
-	if age < 0 {
-		age = 0
-	}
-	palette := []lipgloss.Color{"#7A8799", "#9BA8B8", "#BFD1E5", "#D7E8FF", "#EAF4FF", "#F7FBFF"}
-	idx := age
-	if idx >= len(palette) {
-		idx = len(palette) - 1
-	}
-	style := lipgloss.NewStyle().Foreground(palette[idx])
-	if age <= 1 {
-		style = style.Faint(true).Italic(true)
-	} else if age <= 3 {
-		style = style.Italic(true)
-	}
-	return style
-}
-
-func renderAssistantStreamingStatusLine(entry bubbleEntry, frame int) string {
-	return assistantBullet(entry, frame) + " " + animatedPhaseLabel("Writing", frame) + assistantSpeedSuffix(entry)
-}
-
-func isGuideLabelLine(line string) bool {
-	switch strings.TrimSuffix(line, ":") {
-	case "Guide", "Next", "Tips", "Recommended answers":
-		return true
-	default:
-		return false
-	}
-}
-
-func containsSlashCommand(line string) bool {
-	for _, field := range strings.Fields(line) {
-		token := strings.Trim(field, " \t\r\n.,;:()[]{}<>\"'")
-		if len(token) > 1 && strings.HasPrefix(token, "/") {
-			return true
-		}
-	}
-	return false
-}
-
-func markdownDisplayContent(content string) string {
-	if strings.TrimSpace(content) == "" {
-		return ""
-	}
-	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
-	out := make([]string, 0, len(lines))
-	inFence := false
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			if inFence {
-				inFence = false
-				continue
-			}
-			inFence = true
-			lang := strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
-			if lang == "" {
-				out = append(out, "Code")
-			} else {
-				out = append(out, "Code ("+lang+")")
-			}
-			continue
-		}
-		if inFence {
-			if line == "" {
-				out = append(out, "│")
-			} else {
-				out = append(out, "│ "+line)
-			}
-			continue
-		}
-		out = append(out, markdownDisplayLine(line))
-	}
-	return strings.Join(out, "\n")
-}
-
-func markdownDisplayLine(line string) string {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" {
-		return ""
-	}
-	if heading := markdownHeadingText(trimmed); heading != "" {
-		return heading
-	}
-	if isMarkdownRuleSource(trimmed) {
-		return "────────────────────────"
-	}
-	if strings.HasPrefix(trimmed, ">") {
-		quote := strings.TrimSpace(strings.TrimLeft(trimmed, ">"))
-		return "│ " + stripMarkdownInlineEmphasis(quote)
-	}
-	if item, ok := markdownTaskItem(trimmed); ok {
-		return item
-	}
-	if item, ok := markdownBulletItem(trimmed); ok {
-		return item
-	}
-	return stripMarkdownInlineEmphasis(line)
-}
-
-func markdownHeadingText(trimmed string) string {
-	count := 0
-	for count < len(trimmed) && trimmed[count] == '#' {
-		count++
-	}
-	if count == 0 || count > 6 || count >= len(trimmed) || trimmed[count] != ' ' {
-		return ""
-	}
-	return stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[count:]))
-}
-
-func markdownTaskItem(trimmed string) (string, bool) {
-	if len(trimmed) < 6 {
-		return "", false
-	}
-	marker := trimmed[:2]
-	if marker != "- " && marker != "* " && marker != "+ " {
-		return "", false
-	}
-	box := strings.ToLower(trimmed[2:5])
-	if box != "[ ]" && box != "[x]" {
-		return "", false
-	}
-	symbol := "☐"
-	if box == "[x]" {
-		symbol = "☑"
-	}
-	return symbol + " " + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[5:])), true
-}
-
-func markdownBulletItem(trimmed string) (string, bool) {
-	if len(trimmed) >= 3 {
-		marker := trimmed[:2]
-		if marker == "- " || marker == "* " || marker == "+ " {
-			return "• " + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[2:])), true
-		}
-	}
-	for i, r := range trimmed {
-		if r < '0' || r > '9' {
-			if i > 0 && i+1 < len(trimmed) && trimmed[i] == '.' && trimmed[i+1] == ' ' {
-				return trimmed[:i+2] + stripMarkdownInlineEmphasis(strings.TrimSpace(trimmed[i+2:])), true
-			}
-			break
-		}
-	}
-	return "", false
-}
-
-func stripMarkdownInlineEmphasis(text string) string {
-	replacer := strings.NewReplacer("**", "", "__", "", "`", "")
-	return replacer.Replace(text)
-}
-
-func isMarkdownRuleSource(trimmed string) bool {
-	if len(trimmed) < 3 {
-		return false
-	}
-	first := trimmed[0]
-	if first != '-' && first != '*' && first != '_' {
-		return false
-	}
-	for i := 0; i < len(trimmed); i++ {
-		if trimmed[i] != first && trimmed[i] != ' ' {
-			return false
-		}
-	}
-	return true
-}
-
-func isMarkdownRuleLine(trimmed string) bool {
-	if trimmed == "" {
-		return false
-	}
-	for _, r := range trimmed {
-		if r != '─' {
-			return false
-		}
-	}
-	return true
-}
-
-func isMarkdownCodeDisplayLine(trimmed string) bool {
-	return trimmed == "Code" || strings.HasPrefix(trimmed, "Code (") || strings.HasPrefix(trimmed, "│")
-}
-
-func isMarkdownCodeAddedLine(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "│ +") && !strings.HasPrefix(trimmed, "│ +++")
-}
-
-func isMarkdownCodeRemovedLine(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "│ -") && !strings.HasPrefix(trimmed, "│ ---")
-}
-
-func normalizeAssistantDisplayContent(content string) string {
-	if strings.TrimSpace(content) == "" {
-		return ""
-	}
-	return strings.TrimLeft(content, " \t\r\n")
-}
-
-func assistantBullet(entry bubbleEntry, frame int) string {
-	return doneBulletStyle.Render("●")
-}
-
-func assistantBulletFrame(frame int) string {
-	return "●"
-}
-
-func renderCodeReviewDiffBlock(entry bubbleEntry, width int) []string {
-	return renderCodeReviewDiffBlockWithFrame(entry, width, 0)
-}
-
-func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int) []string {
-	var lines []string
-	statusRenderedFirst := entry.Streaming && entry.Finish == ""
-	if statusRenderedFirst {
-		lines = append(lines, renderAssistantStreamingStatusLine(entry, frame))
-		lines = append(lines, "")
-		lines = append(lines, renderAssistantTextLine("  Code changes"))
-	} else {
-		lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" Code changes"))
-	}
-	for _, raw := range strings.Split(entry.Content, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(raw), "```") {
-			continue
-		}
-		if raw == "" {
-			lines = append(lines, "")
-			continue
-		}
-		lines = append(lines, renderCodeReviewDiffLine(raw, max(1, width-2)))
-	}
-	lines = append(lines, "")
-	if entry.Streaming {
-		if entry.Finish != "" {
-			lines = append(lines, providerDoneStatusStyle.Render("* Done ("+entry.Finish+")"+assistantSpeedSuffix(entry)))
-		}
-	} else if entry.Finish != "" {
-		lines = append(lines, mutedStyle.Render("* Done ("+entry.Finish+") for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	} else {
-		lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)+assistantSpeedSuffix(entry)))
-	}
-	lines = append(lines, renderChangedFilesSummary(entry.ChangedFiles, entry.ChangedStats, width)...)
-	lines = append(lines, "")
-	return lines
-}
-
-func renderChangedFilesSummary(files []string, stats []changedFileSummary, width int) []string {
-	stats = normalizeChangedFileSummaries(stats, files)
-	if len(stats) == 0 {
-		return nil
-	}
-	label := "files changed"
-	if len(stats) == 1 {
-		label = "file changed"
-	}
-	lineWidth := max(20, width-2)
-	lines := []string{changedFileSummaryHeaderStyle.Width(lineWidth).Render(fmt.Sprintf("  %s:", label))}
-	for _, stat := range stats {
-		lines = append(lines, renderChangedFileSummaryLine(stat, lineWidth))
-	}
-	return lines
-}
-
-func renderChangedFileSummaryLine(stat changedFileSummary, width int) string {
-	width = max(20, width)
-	addText := fmt.Sprintf("  +%d", stat.Added)
-	removeText := fmt.Sprintf(" -%d", stat.Removed)
-	pathWidth := max(8, width-2-utf8Runes(addText)-utf8Runes(removeText))
-	pathText := "  " + shortenMiddle(stat.Path, pathWidth)
-	visibleWidth := utf8Runes(pathText) + utf8Runes(addText) + utf8Runes(removeText)
-	padding := strings.Repeat(" ", max(0, width-visibleWidth))
-	return changedFileSummaryLineStyle.Render(pathText) +
-		changedFileSummaryAddStyle.Render(addText) +
-		changedFileSummaryRemoveStyle.Render(removeText) +
-		changedFileSummaryLineStyle.Render(padding)
-}
-
-func renderCodeReviewDiffLine(line string, width int) string {
-	line = fitLine(line, width)
-	display := "  " + line
-	lineWidth := max(1, width+2)
-	switch {
-	case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "@@") || isDiffMetaPrefix(line):
-		return diffMetaStyle.Render(display)
-	case strings.HasPrefix(line, "+"):
-		return diffAddStyle.Width(lineWidth).Render(display)
-	case strings.HasPrefix(line, "-"):
-		return diffRemoveStyle.Width(lineWidth).Render(display)
-	default:
-		return diffContextStyle.Render(display)
-	}
-}
-
-func looksLikeCodeReviewDiff(content string) bool {
-	if strings.TrimSpace(content) == "" {
-		return false
-	}
-	hasAdd := false
-	hasRemove := false
-	for _, line := range strings.Split(content, "\n") {
-		if strings.HasPrefix(line, "diff --git ") || strings.HasPrefix(line, "@@") {
-			return true
-		}
-		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
-			continue
-		}
-		if strings.HasPrefix(line, "+") {
-			hasAdd = true
-			continue
-		}
-		if strings.HasPrefix(line, "-") {
-			hasRemove = true
-		}
-	}
-	return hasAdd && hasRemove
-}
-
-func renderErrorBlock(entry bubbleEntry, width int) []string {
-	var lines []string
-	contentWidth := max(1, width-2)
-	for i, line := range wrapText(entry.Content, contentWidth) {
-		if strings.TrimSpace(line) == "" && i == 0 {
-			line = "(error)"
-		}
-		if i == 0 {
-			lines = append(lines, errorStyle.Render("● "+line))
-			continue
-		}
-		lines = append(lines, errorStyle.Render("  "+line))
-	}
-	lines = append(lines, "")
-	lines = append(lines, mutedStyle.Render("* Cooked for "+formatCookedDuration(entry.Duration)))
-	lines = append(lines, "")
-	return lines
-}
-
-func renderToolBlock(entry bubbleEntry, width int, showOutput bool) []string {
-	return renderToolBlockWithFrame(entry, width, showOutput, 0)
-}
-
-func renderToolSectionWithFrame(entries []bubbleEntry, width int, showOutput bool, frame int) []string {
-	if len(entries) == 0 {
-		return nil
-	}
-	groups := groupToolEntries(entries)
-	lines := make([]string, 0, len(groups)*4+2)
-	if header := renderToolSectionHeader(entries, groups, frame); header != "" {
-		lines = append(lines, header)
-	}
-	innerWidth := max(20, width-2)
-	for idx, group := range groups {
-		block := trimTrailingBlankLines(renderToolGroupWithFrame(group, innerWidth, showOutput, frame, idx+1, len(groups)))
-		for _, line := range block {
-			lines = append(lines, "  "+line)
-		}
-	}
-	lines = append(lines, "")
-	return lines
-}
-
-type toolEntryGroup struct {
-	Entries   []bubbleEntry
-	Exploring bool
-}
-
-func groupToolEntries(entries []bubbleEntry) []toolEntryGroup {
-	groups := make([]toolEntryGroup, 0, len(entries))
-	exploring := make([]bubbleEntry, 0)
-	flushExploring := func() {
-		if len(exploring) == 0 {
-			return
-		}
-		group := make([]bubbleEntry, len(exploring))
-		copy(group, exploring)
-		groups = append(groups, toolEntryGroup{Entries: group, Exploring: true})
-		exploring = exploring[:0]
-	}
-	for _, entry := range entries {
-		if isExplorationToolName(entry.ToolName) {
-			exploring = append(exploring, entry)
-			continue
-		}
-		flushExploring()
-		groups = append(groups, toolEntryGroup{Entries: []bubbleEntry{entry}})
-	}
-	flushExploring()
-	return groups
-}
-
-func renderToolGroupWithFrame(group toolEntryGroup, width int, showOutput bool, frame int, index int, total int) []string {
-	if len(group.Entries) == 0 {
-		return nil
-	}
-	if group.Exploring {
-		return renderExploringToolGroupWithFrame(group.Entries, width, showOutput, frame, index, total)
-	}
-	return renderToolBlockRowWithFrame(group.Entries[0], width, showOutput, frame, index, total)
-}
-
-func renderToolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup, frame int) string {
-	label := toolSectionHeader(entries, groups)
-	if label == "" {
-		return ""
-	}
-	header := toolSectionHeaderStyle.Render(label)
-	stats := make([]string, 0, 3)
-	if phase := toolSectionRunningPhase(entries); phase != "" {
-		stats = append(stats, animatedPhaseLabel(phase, frame))
-	}
-	stats = append(stats, toolSectionStatusParts(entries, frame)...)
-	if len(stats) == 0 {
-		return header
-	}
-	return header + mutedStyle.Render("  ·  ") + strings.Join(stats, mutedStyle.Render("  ·  "))
-}
-
-func toolSectionHeader(entries []bubbleEntry, groups []toolEntryGroup) string {
-	if len(groups) <= 1 {
-		return ""
-	}
-	if len(groups) != len(entries) {
-		label := "Steps"
-		if len(groups) == 1 {
-			label = "Step"
-		}
-		return fmt.Sprintf("%s  %d", label, len(groups))
-	}
-	label := "Tools"
-	if len(entries) == 1 {
-		label = "Tool"
-	}
-	return fmt.Sprintf("%s  %d", label, len(entries))
-}
-
-func toolSectionStatusParts(entries []bubbleEntry, frame int) []string {
-	running := 0
-	failed := 0
-	for _, entry := range entries {
-		if entry.Running {
-			running++
-		}
-		if entry.IsError {
-			failed++
-		}
-	}
-	parts := make([]string, 0, 2)
-	if running > 0 {
-		parts = append(parts, toolRunningStatusStyle(frame).Render(fmt.Sprintf("%d running", running)))
-	}
-	if failed > 0 {
-		parts = append(parts, toolErrorHeaderStyle.Render(fmt.Sprintf("%d failed", failed)))
-	}
-	return parts
-}
-
-func toolSectionRunningPhase(entries []bubbleEntry) string {
-	phase := ""
-	for _, entry := range entries {
-		if entry.Role != "tool" || !entry.Running {
-			continue
-		}
-		next := toolPhaseLabel(entry.ToolName)
-		if phase == "" {
-			phase = next
-			continue
-		}
-		if phase != next {
-			return "Working"
-		}
-	}
-	return phase
-}
-
-func trimTrailingBlankLines(lines []string) []string {
-	end := len(lines)
-	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	return lines[:end]
-}
-
-func renderToolBlockWithFrame(entry bubbleEntry, width int, showOutput bool, frame int) []string {
-	return renderToolBlockRowWithFrame(entry, width, showOutput, frame, 0, 0)
-}
-
-func renderExploringToolGroupWithFrame(entries []bubbleEntry, width int, showOutput bool, frame int, index int, total int) []string {
-	running := 0
-	failed := 0
-	for _, entry := range entries {
-		if entry.Running {
-			running++
-		}
-		if entry.IsError {
-			failed++
-		}
-	}
-	glyph := "◆"
-	glyphStyle := toolDoneHeaderStyle
-	nameText := toolDoneHeaderStyle.Render("Exploring")
-	statusStyle := toolDoneMetaStyle
-	detailStyle := toolDoneDetailStyle
-	status := ""
-	if failed > 0 {
-		glyphStyle = toolErrorHeaderStyle
-		nameText = toolErrorHeaderStyle.Render("Exploring")
-		statusStyle = toolErrorHeaderStyle
-		detailStyle = toolErrorHeaderStyle
-		status = " error"
-	} else if running > 0 {
-		glyphStyle = toolHeaderStyle
-		nameText = animatedToolName("Exploring", frame, true)
-		statusStyle = toolHeaderStyle
-		detailStyle = toolHeaderDetailStyle
-		status = " running"
-	}
-	header := glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
-	if meta := exploringGroupMeta(entries, index, total); meta != "" {
-		header += mutedStyle.Render("  ·  " + meta)
-	}
-	if detail := exploringGroupDetail(entries); detail != "" {
-		header += detailStyle.Render(" " + detail)
-	}
-	lines := []string{header}
-	if showOutput {
-		innerWidth := max(20, width-2)
-		for idx, entry := range entries {
-			block := trimTrailingBlankLines(renderToolBlockRowWithFrame(entry, innerWidth, showOutput, frame, idx+1, len(entries)))
-			for _, line := range block {
-				lines = append(lines, "  "+line)
-			}
-		}
-	}
-	lines = append(lines, "")
-	return lines
-}
-
-func exploringGroupMeta(entries []bubbleEntry, index int, total int) string {
-	parts := make([]string, 0, 2)
-	if index > 0 && total > 1 {
-		parts = append(parts, fmt.Sprintf("%d/%d", index, total))
-	}
-	parts = append(parts, fmt.Sprintf("%d tools", len(entries)))
-	return strings.Join(parts, "  ·  ")
-}
-
-func exploringGroupDetail(entries []bubbleEntry) string {
-	labels := make([]string, 0, min(3, len(entries)))
-	for _, entry := range entries {
-		label := explorationToolDetail(entry)
-		if label != "" {
-			labels = append(labels, label)
-		}
-		if len(labels) == 3 {
-			break
-		}
-	}
-	if len(labels) == 0 {
-		return ""
-	}
-	detail := strings.Join(labels, ", ")
-	if extra := len(entries) - len(labels); extra > 0 {
-		detail += fmt.Sprintf(", +%d", extra)
-	}
-	return shortenMiddle(detail, 72)
-}
-
-func explorationToolDetail(entry bubbleEntry) string {
-	name := displayToolName(entry.ToolName)
-	if detail := toolHeaderDetail(entry.ToolName, entry); detail != "" {
-		return strings.TrimSpace(name + " " + detail)
-	}
-	return name
-}
-
-func isExplorationToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "read_file", "read", "read_mcp_resource", "list_mcp_resources",
-		"grep_search", "glob_search", "web_search", "tool_search", "grep", "glob", "search":
-		return true
-	default:
-		return false
-	}
-}
-
-func renderToolBlockRowWithFrame(entry bubbleEntry, width int, showOutput bool, frame int, index int, total int) []string {
-	rawName := defaultString(entry.ToolName, "tool")
-	name := displayToolName(rawName)
-	askWaiting := entry.Running && isAskUserQuestionTool(rawName)
-	glyph := "◆"
-	nameText := toolDoneHeaderStyle.Render(name)
-	statusStyle := toolDoneMetaStyle
-	glyphStyle := toolDoneHeaderStyle
-	detailStyle := toolDoneDetailStyle
-	metaStyle := toolDoneMetaStyle
-	status := ""
-	if entry.IsError {
-		nameText = toolErrorHeaderStyle.Render(name)
-		statusStyle = toolErrorHeaderStyle
-		glyphStyle = toolErrorHeaderStyle
-		detailStyle = toolErrorHeaderStyle
-		metaStyle = toolErrorHeaderStyle
-		status = " error"
-	} else if entry.Running {
-		nameText = animatedToolName(name, frame, true)
-		statusStyle = toolHeaderStyle
-		glyphStyle = toolHeaderStyle
-		detailStyle = toolHeaderDetailStyle
-		metaStyle = mutedStyle
-		status = " running"
-		if isBashToolName(rawName) {
-			nameText = animatedToolName("Executing", frame, true)
-		}
-		if askWaiting {
-			nameText = askUserQuestionHeaderStyle(frame).Render(name)
-			glyphStyle = askUserQuestionHeaderStyle(frame)
-			detailStyle = askUserQuestionHeaderStyle(frame)
-			status += "  " + askUserQuestionWaitLabel(frame)
-		}
-	}
-	header := glyphStyle.Render(glyph) + " " + nameText + statusStyle.Render(status)
-	if detail := toolHeaderDetail(rawName, entry); detail != "" && !askWaiting {
-		header += detailStyle.Render(" " + detail)
-	}
-	if meta := toolHeaderMeta(entry, index, total); meta != "" {
-		header += metaStyle.Render("  ·  " + meta)
-	}
-	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
-		header += mutedStyle.Render("  ·  ctrl+o details")
-	}
-	lines := []string{header}
-	if entry.Running && isBashToolName(rawName) {
-		lines = append(lines, "")
-		return lines
-	}
-	contentWidth := max(1, width-2)
-	for _, line := range preparedToolOutputDisplayLines(entry, showOutput, frame, contentWidth) {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		rendered := "  " + line
-		if entry.IsError {
-			lines = append(lines, errorStyle.Render(rendered))
-		} else if askWaiting {
-			lines = append(lines, askUserQuestionLineStyle(frame).Render(rendered))
-		} else if isFileChangeTool(name) {
-			lines = append(lines, renderToolDiffLine(rendered, !showOutput, width))
-		} else if isBashToolName(rawName) {
-			lines = append(lines, renderBashToolLine(rendered, width))
-		} else if isTodoToolName(rawName) {
-			lines = append(lines, renderTodoToolLine(rendered))
-		} else if !entry.Running {
-			lines = append(lines, toolDoneBodyStyle.Render(rendered))
-		} else {
-			lines = append(lines, toolStyle.Render(rendered))
-		}
-	}
-	lines = append(lines, "")
-	return lines
-}
-
-func isBashToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "bash", "run_shell_command", "shell", "powershell":
-		return true
-	default:
-		return false
-	}
-}
-
-func renderBashToolLine(line string, width int) string {
-	line = fitLine(line, max(1, width))
-	trimmed := strings.TrimSpace(line)
-	switch {
-	case strings.HasPrefix(trimmed, "$ "):
-		return bashPromptLineStyle.Render(line)
-	case strings.HasPrefix(trimmed, "exit "), strings.Contains(trimmed, " · "), strings.HasPrefix(trimmed, "background pid "), strings.HasPrefix(trimmed, "output saved "):
-		return bashMetaLineStyle.Render(line)
-	case strings.HasPrefix(trimmed, "no output"), strings.HasPrefix(trimmed, "running"):
-		return bashMutedLineStyle.Render(line)
-	default:
-		return bashOutputLineStyle.Render(line)
-	}
-}
-
-func isTodoToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "todowrite", "todo_write", "todos", "todo":
-		return true
-	default:
-		return false
-	}
-}
-
-func renderTodoToolLine(line string) string {
-	return todoToolLineStyle(line).Render(line)
-}
-
-func todoToolLineStyle(line string) lipgloss.Style {
-	trimmed := strings.TrimSpace(line)
-	switch {
-	case strings.HasPrefix(trimmed, "todos updated"):
-		return todoSummaryLineStyle
-	case strings.HasPrefix(trimmed, "✓ "):
-		return todoDoneLineStyle
-	case strings.HasPrefix(trimmed, "◆ "):
-		return todoActiveLineStyle
-	case strings.HasPrefix(trimmed, "○ "):
-		return todoPendingLineStyle
-	case strings.HasPrefix(trimmed, "previous saved state:"):
-		return todoMetaLineStyle
-	case strings.HasPrefix(trimmed, "tip:"):
-		return todoTipLineStyle
-	default:
-		return toolStyle
-	}
-}
-
-func toolHeaderMeta(entry bubbleEntry, index int, total int) string {
-	var parts []string
-	if index > 0 && total > 1 {
-		parts = append(parts, fmt.Sprintf("%d/%d", index, total))
-	}
-	if entry.IsError {
-		parts = append(parts, "failed")
-	}
-	if !entry.Running && isBashToolName(entry.ToolName) {
-		if parsed, ok := parseJSONMap(entry.Content); ok {
-			if status := bashStatusMeta(parsed); status != "" {
-				parts = append(parts, status)
-			}
-		}
-	}
-	if entry.Duration > 0 && !entry.Running {
-		parts = append(parts, formatCookedDuration(entry.Duration))
-	}
-	return strings.Join(parts, "  ·  ")
-}
-
-func animatedToolName(name string, frame int, running bool) string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = "tool"
-	}
-	if running {
-		return revealText(name, frame, runningRevealPalette())
-	}
-	return gradientText(name, 1, []lipgloss.Color{"#E3C75F"})
-}
-
-func revealText(text string, frame int, palette []lipgloss.Color) string {
-	if len(palette) == 0 || text == "" {
-		return text
-	}
-	runes := []rune(text)
-	stripeWidth := len(palette)
-	cycle := max(1, len(runes)+stripeWidth)
-	center := positiveMod(frame, cycle) - stripeWidth/2
-	var b strings.Builder
-	for i, r := range runes {
-		idx := i - center
-		if idx < 0 || idx >= stripeWidth {
-			idx = 0
-		}
-		b.WriteString(lipgloss.NewStyle().Foreground(palette[idx]).Render(string(r)))
-	}
-	return b.String()
-}
-
-func runningRevealPalette() []lipgloss.Color {
-	// Terminal adaptation of the referenced CSS reveal:
-	// light gray text, bright white center, light gray text, swept left-to-right by frame.
-	return []lipgloss.Color{
-		"#999999",
-		"#B3B3B3",
-		"#D9D9D9",
-		"#FFFFFF",
-		"#D9D9D9",
-		"#B3B3B3",
-		"#999999",
-	}
-}
-
-func gradientText(text string, offset int, palette []lipgloss.Color) string {
-	if len(palette) == 0 {
-		return text
-	}
-	var b strings.Builder
-	for i, r := range []rune(text) {
-		color := palette[positiveMod(i+offset, len(palette))]
-		b.WriteString(lipgloss.NewStyle().Foreground(color).Render(string(r)))
-	}
-	return b.String()
-}
-
-func toolHeaderDetail(rawName string, entry bubbleEntry) string {
-	token := strings.ToLower(strings.TrimSpace(rawName))
-	input, _ := parseJSONMap(entry.ToolInput)
-	output, _ := parseJSONMap(entry.Content)
-	switch token {
-	case "read_file", "read":
-		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
-	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit":
-		return compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path"))
-	case "grep_search", "grep":
-		return shortenMiddle(firstToolHeaderString(input, output, "pattern", "query"), 48)
-	case "glob_search", "glob":
-		return shortenMiddle(firstToolHeaderString(input, output, "pattern", "path"), 48)
-	case "web_fetch", "fetch_url", "fetch":
-		return shortenMiddle(firstToolHeaderString(input, output, "url"), 56)
-	case "web_search", "tool_search", "search":
-		return shortenMiddle(firstToolHeaderString(input, output, "query", "pattern"), 56)
-	case "bash", "run_shell_command", "shell", "powershell":
-		if command := bashCommandForDisplay(output, entry.ToolInput); command != "" {
-			return "$ " + shortenMiddle(command, 56)
-		}
-	case "todo_write", "todowrite", "todo":
-		if count := toolHeaderTodoCount(input, output); count > 0 {
-			return fmt.Sprintf("%d tasks", count)
-		}
-	case "ask_user_question", "askuserquestion":
-		return shortenMiddle(firstToolHeaderString(input, output, "question"), 56)
-	case "team_create", "team_get", "team_status", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist":
-		return shortenMiddle(firstToolHeaderString(input, output, "teamName", "team_name", "name", "teamID", "team_id"), 48)
-	case "video":
-		return videoToolHeaderDetail(input, output, entry.Running)
-	case "agent", "task_create":
-		return shortenMiddle(firstToolHeaderString(input, output, "name", "task", "objective", "description"), 56)
-	}
-	return ""
-}
-
-func toolRunningStatusStyle(frame int) lipgloss.Style {
-	palette := runningRevealPalette()
-	return lipgloss.NewStyle().Foreground(palette[positiveMod(frame+3, len(palette))])
-}
-
-func firstToolHeaderString(input, output map[string]interface{}, keys ...string) string {
-	for _, source := range []map[string]interface{}{input, output} {
-		if source == nil {
-			continue
-		}
-		if value := firstStringField(source, keys...); strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
-		}
-	}
-	return ""
-}
-
-func compactToolHeaderPath(value string) string {
-	value = strings.Trim(strings.TrimSpace(value), `"'`)
-	if value == "" {
-		return ""
-	}
-	if idx := strings.LastIndexAny(value, `/\`); idx >= 0 && idx+1 < len(value) {
-		value = value[idx+1:]
-	}
-	return shortenMiddle(value, 48)
-}
-
-func toolHeaderTodoCount(input, output map[string]interface{}) int {
-	for _, source := range []map[string]interface{}{input, output} {
-		if source == nil {
-			continue
-		}
-		if todos := arrayField(source, "todos", "newTodos", "new_todos"); len(todos) > 0 {
-			return len(todos)
-		}
-	}
-	return 0
-}
-
-func changedFilesFromToolEntry(entry bubbleEntry) []string {
-	return changedFilePathsFromSummaries(changedFileSummariesFromToolEntry(entry))
-}
-
-func changedFileSummariesFromToolEntry(entry bubbleEntry) []changedFileSummary {
-	token := strings.ToLower(strings.TrimSpace(entry.ToolName))
-	input, _ := parseJSONMap(entry.ToolInput)
-	output, _ := parseJSONMap(entry.Content)
-	var stats []changedFileSummary
-	stats = appendChangedFileSummaryFields(stats, output, "changedFiles", "changed_files", "filesChanged", "files_changed", "fileChanges", "file_changes")
-	stats = appendChangedFileSummaryFields(stats, input, "changedFiles", "changed_files", "filesChanged", "files_changed", "fileChanges", "file_changes")
-	if isFileMutationToolName(token) {
-		stats = appendChangedFileSummaryFields(stats, output, "files", "file", "modifiedFiles", "modified_files", "createdFiles", "created_files", "updatedFiles", "updated_files", "writtenFiles", "written_files")
-		stats = appendChangedFileSummaryFields(stats, input, "files", "file", "modifiedFiles", "modified_files", "createdFiles", "created_files", "updatedFiles", "updated_files", "writtenFiles", "written_files")
-		if path := firstToolHeaderString(input, output, "path", "filePath", "file_path", "filename", "filepath"); path != "" {
-			added, removed := changedLineTotals(output)
-			if added == 0 && removed == 0 {
-				added, removed = changedLineTotals(input)
-			}
-			if !changedFileSummaryHasLineStats(stats, path) {
-				stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: path, Added: added, Removed: removed})
-			}
-		}
-	}
-	return normalizeChangedFileSummaries(stats, nil)
-}
-
-func appendChangedFileSummaryFields(stats []changedFileSummary, source map[string]interface{}, names ...string) []changedFileSummary {
-	if source == nil {
-		return stats
-	}
-	for _, name := range names {
-		raw, ok := source[name]
-		if !ok {
-			continue
-		}
-		stats = appendChangedFileSummaryValue(stats, raw)
-	}
-	if gitDiff, ok := source["gitDiff"].(map[string]interface{}); ok {
-		stats = appendChangedFileSummaryFields(stats, gitDiff, "changedFiles", "changed_files", "filesChanged", "files_changed", "files")
-	}
-	return stats
-}
-
-func appendChangedFileSummaryValue(stats []changedFileSummary, raw interface{}) []changedFileSummary {
-	switch typed := raw.(type) {
-	case []interface{}:
-		for _, item := range typed {
-			stats = appendChangedFileSummaryValue(stats, item)
-		}
-	case []string:
-		for _, item := range typed {
-			stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: item})
-		}
-	case string:
-		stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: typed})
-	case map[string]interface{}:
-		if path := changedFilePathFromMap(typed); path != "" {
-			added, removed := changedLineTotals(typed)
-			stats = mergeChangedFileSummaries(stats, changedFileSummary{Path: path, Added: added, Removed: removed})
-		}
-		stats = appendChangedFileSummaryFields(stats, typed, "changedFiles", "changed_files", "filesChanged", "files_changed", "fileChanges", "file_changes")
-	}
-	return stats
-}
-
-func changedFilePathFromMap(source map[string]interface{}) string {
-	if source == nil {
-		return ""
-	}
-	if path := firstStringField(source, "path", "filePath", "file_path", "filename", "filepath", "name"); path != "" {
-		return path
-	}
-	if nested, ok := source["file"].(map[string]interface{}); ok {
-		return firstStringField(nested, "path", "filePath", "file_path", "filename", "filepath", "name")
-	}
-	return ""
-}
-
-func changedFileSummaryHasLineStats(stats []changedFileSummary, path string) bool {
-	path = normalizeChangedFilePath(path)
-	if path == "" {
-		return false
-	}
-	for _, stat := range stats {
-		if normalizeChangedFilePath(stat.Path) == path && (stat.Added > 0 || stat.Removed > 0) {
-			return true
-		}
-	}
-	return false
-}
-
-func isFileMutationToolName(name string) bool {
-	token := strings.ToLower(strings.TrimSpace(name))
-	switch token {
-	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit", "apply_patch", "patch", "str_replace_editor", "str_replace_based_edit_tool":
-		return true
-	default:
-		return strings.Contains(token, "write") ||
-			strings.Contains(token, "edit") ||
-			strings.Contains(token, "patch")
-	}
-}
-
-func appendUniqueStrings(items []string, values ...string) []string {
-	for _, value := range normalizeChangedFileList(values) {
-		if !containsString(items, value) {
-			items = append(items, value)
-		}
-	}
-	return items
-}
-
-func mergeChangedFileSummaries(items []changedFileSummary, values ...changedFileSummary) []changedFileSummary {
-	merged := make(map[string]changedFileSummary, len(items)+len(values))
-	for _, item := range append(append([]changedFileSummary(nil), items...), values...) {
-		path := normalizeChangedFilePath(item.Path)
-		if path == "" {
-			continue
-		}
-		current := merged[path]
-		current.Path = path
-		current.Added += max(0, item.Added)
-		current.Removed += max(0, item.Removed)
-		merged[path] = current
-	}
-	out := make([]changedFileSummary, 0, len(merged))
-	for _, item := range merged {
-		out = append(out, item)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Path < out[j].Path
-	})
-	return out
-}
-
-func normalizeChangedFileSummaries(stats []changedFileSummary, fallbackFiles []string) []changedFileSummary {
-	var merged []changedFileSummary
-	merged = mergeChangedFileSummaries(merged, stats...)
-	for _, file := range normalizeChangedFileList(fallbackFiles) {
-		merged = mergeChangedFileSummaries(merged, changedFileSummary{Path: file})
-	}
-	return merged
-}
-
-func changedFilePathsFromSummaries(stats []changedFileSummary) []string {
-	paths := make([]string, 0, len(stats))
-	for _, stat := range normalizeChangedFileSummaries(stats, nil) {
-		paths = append(paths, stat.Path)
-	}
-	return paths
-}
-
-func changedLineTotals(source map[string]interface{}) (int, int) {
-	if source == nil {
-		return 0, 0
-	}
-	added := intField(source, "addedLines", "added_lines", "additions", "insertions")
-	removed := intField(source, "removedLines", "removed_lines", "deletions", "deletes")
-	if added == 0 && removed == 0 {
-		added, removed = structuredPatchLineTotals(source)
-	}
-	if added == 0 && removed == 0 {
-		if content := stringField(source, "content"); content != "" {
-			added = countContentLines(content)
-		}
-	}
-	return added, removed
-}
-
-func structuredPatchLineTotals(source map[string]interface{}) (int, int) {
-	patch := arrayField(source, "structuredPatch", "structured_patch")
-	if len(patch) == 0 {
-		return 0, 0
-	}
-	added := 0
-	removed := 0
-	for _, rawHunk := range patch {
-		hunk, _ := rawHunk.(map[string]interface{})
-		if hunk == nil {
-			continue
-		}
-		for _, line := range stringArrayField(hunk, "lines") {
-			switch {
-			case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
-				continue
-			case strings.HasPrefix(line, "+"):
-				added++
-			case strings.HasPrefix(line, "-"):
-				removed++
-			}
-		}
-	}
-	return added, removed
-}
-
-func countContentLines(content string) int {
-	content = strings.TrimRight(content, "\n")
-	if content == "" {
-		return 0
-	}
-	return len(strings.Split(content, "\n"))
-}
-
-func normalizeChangedFileList(files []string) []string {
-	out := make([]string, 0, len(files))
-	for _, file := range files {
-		file = normalizeChangedFilePath(file)
-		if file == "" || containsString(out, file) {
-			continue
-		}
-		out = append(out, file)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func normalizeChangedFilePath(file string) string {
-	file = strings.Trim(strings.TrimSpace(file), `"'`)
-	if file == "" || file == "." || file == "/" {
-		return ""
-	}
-	file = strings.ReplaceAll(file, "\\", "/")
-	return file
-}
-
-func toolParallelLabel(entry bubbleEntry) string {
-	if entry.ParallelIndex > 0 && entry.ParallelTotal > 1 {
-		return fmt.Sprintf("parallel %d/%d", entry.ParallelIndex, entry.ParallelTotal)
-	}
-	return "parallel"
-}
-
-func animatedPhaseLabel(phase string, frame int) string {
-	phase = strings.TrimSpace(phase)
-	if phase == "" {
-		phase = "Thinking"
-	}
-	return revealText(phase, frame, runningRevealPalette())
-}
-
-func toolPhaseLabel(name string) string {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
-		return "Exploring"
-	case "grep_search", "glob_search", "web_search", "tool_search", "grep", "glob":
-		return "Exploring"
-	case "write_file", "edit_file", "notebook_edit", "todo_write", "write", "edit":
-		return "Writing"
-	case "agent", "task_create", "team_create", "autonomous", "automation", "mcp", "lsp", "skill":
-		return "Exploring"
-	case "video":
-		return "Composing video"
-	case "web_fetch":
-		return "Fetching"
-	case "bash", "powershell", "repl":
-		return "Running"
-	case "ask_user_question":
-		return "Waiting"
-	default:
-		return "Working"
-	}
-}
-
-func isAskUserQuestionTool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "ask_user_question", "askuserquestion":
-		return true
-	default:
-		return false
-	}
-}
-
-func isFileChangeTool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "write_file", "write", "edit_file", "edit":
-		return true
-	default:
-		return false
-	}
-}
-
-func renderToolDiffLine(line string, compact bool, width int) string {
-	trimmed := strings.TrimSpace(line)
-	switch {
-	case strings.HasPrefix(trimmed, "+++") || strings.HasPrefix(trimmed, "---") || strings.HasPrefix(trimmed, "@@"):
-		if compact {
-			return compactDiffMetaStyle.Width(max(1, width)).Render(line)
-		}
-		return diffMetaStyle.Render(line)
-	case strings.HasPrefix(trimmed, "+"):
-		if compact {
-			return renderCompactDiffChangedLine(line, '+', max(1, width))
-		}
-		return diffAddStyle.Render(line)
-	case strings.HasPrefix(trimmed, "-"):
-		if compact {
-			return renderCompactDiffChangedLine(line, '-', max(1, width))
-		}
-		return diffRemoveStyle.Render(line)
-	default:
-		if compact {
-			return compactDiffContextStyle.Render(line)
-		}
-		return toolStyle.Render(line)
-	}
-}
-
-func renderCompactDiffChangedLine(line string, kind byte, width int) string {
-	gutterFg := lipgloss.Color("#18B35E")
-	if kind == '-' {
-		gutterFg = lipgloss.Color("#E04C4C")
-	}
-	prefix, code, ok := splitNumberedDiffCode(line)
-	if !ok {
-		return compactDiffRowStyle(gutterFg, true).Width(max(1, width)).Render(line)
-	}
-	padding := strings.Repeat(" ", max(0, width-lipgloss.Width(line)))
-	var out strings.Builder
-	out.WriteString(compactDiffRowStyle(gutterFg, true).Render(prefix))
-	out.WriteString(renderCompactCodeSyntax(code))
-	if padding != "" {
-		out.WriteString(compactDiffRowStyle(lipgloss.Color("#F3F4F8"), false).Render(padding))
-	}
-	return out.String()
-}
-
-func splitNumberedDiffCode(line string) (string, string, bool) {
-	pipe := strings.Index(line, "|")
-	if pipe < 0 {
-		return "", "", false
-	}
-	codeStart := pipe + 1
-	if codeStart < len(line) && line[codeStart] == ' ' {
-		codeStart++
-	}
-	return line[:codeStart], line[codeStart:], true
-}
-
-func compactDiffRowStyle(fg lipgloss.Color, bold bool) lipgloss.Style {
-	style := lipgloss.NewStyle().Foreground(fg)
-	if bold {
-		style = style.Bold(true)
-	}
-	return style
-}
-
-func renderCompactCodeSyntax(code string) string {
-	var out strings.Builder
-	runes := []rune(code)
-	for i := 0; i < len(runes); {
-		ch := runes[i]
-		if isCodeWhitespace(ch) {
-			start := i
-			for i < len(runes) && isCodeWhitespace(runes[i]) {
-				i++
-			}
-			out.WriteString(compactSyntaxStyle("#F3F4F8", false, false).Render(string(runes[start:i])))
-			continue
-		}
-		if ch == '/' && i+1 < len(runes) && runes[i+1] == '/' {
-			out.WriteString(compactSyntaxStyle("#9EA1A8", false, true).Render(string(runes[i:])))
-			break
-		}
-		if ch == '#' {
-			out.WriteString(compactSyntaxStyle("#9EA1A8", false, true).Render(string(runes[i:])))
-			break
-		}
-		if ch == '"' || ch == '\'' || ch == '`' {
-			start := i
-			quote := ch
-			i++
-			escaped := false
-			for i < len(runes) {
-				current := runes[i]
-				i++
-				if escaped {
-					escaped = false
-					continue
-				}
-				if current == '\\' && quote != '`' {
-					escaped = true
-					continue
-				}
-				if current == quote {
-					break
-				}
-			}
-			out.WriteString(compactSyntaxStyle("#65D98A", false, false).Render(string(runes[start:i])))
-			continue
-		}
-		if isCodeDigit(ch) {
-			start := i
-			for i < len(runes) && (isCodeDigit(runes[i]) || runes[i] == '.' || runes[i] == '_' || isCodeAlpha(runes[i])) {
-				i++
-			}
-			out.WriteString(compactSyntaxStyle("#7DD3FC", false, false).Render(string(runes[start:i])))
-			continue
-		}
-		if isCodeIdentStart(ch) {
-			start := i
-			for i < len(runes) && isCodeIdentPart(runes[i]) {
-				i++
-			}
-			token := string(runes[start:i])
-			fg := "#E2A45C"
-			bold := false
-			if isCompactCodeKeyword(token) {
-				fg = "#FF6B6B"
-			} else if nextNonSpaceRune(runes, i) == '(' {
-				fg = "#B778FF"
-				bold = true
-			}
-			out.WriteString(compactSyntaxStyle(fg, bold, false).Render(token))
-			continue
-		}
-		fg := "#C9CDD6"
-		if strings.ContainsRune("=:+-*/%!<>|&.", ch) {
-			fg = "#F59E0B"
-		}
-		out.WriteString(compactSyntaxStyle(fg, false, false).Render(string(ch)))
-		i++
-	}
-	return out.String()
-}
-
-func compactSyntaxStyle(fg string, bold bool, italic bool) lipgloss.Style {
-	style := lipgloss.NewStyle().Foreground(lipgloss.Color(fg))
-	if bold {
-		style = style.Bold(true)
-	}
-	if italic {
-		style = style.Italic(true)
-	}
-	return style
-}
-
-func isCompactCodeKeyword(token string) bool {
-	switch token {
-	case "break", "case", "catch", "class", "const", "continue", "default", "defer", "do", "else", "enum", "export", "extends", "fallthrough", "finally", "for", "func", "function", "go", "if", "import", "interface", "let", "map", "package", "range", "return", "select", "struct", "switch", "type", "var", "while":
-		return true
-	default:
-		return false
-	}
-}
-
-func nextNonSpaceRune(runes []rune, start int) rune {
-	for i := start; i < len(runes); i++ {
-		if !isCodeWhitespace(runes[i]) {
-			return runes[i]
-		}
-	}
-	return 0
-}
-
-func isCodeWhitespace(ch rune) bool {
-	return ch == ' ' || ch == '\t'
-}
-
-func isCodeDigit(ch rune) bool {
-	return ch >= '0' && ch <= '9'
-}
-
-func isCodeAlpha(ch rune) bool {
-	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
-}
-
-func isCodeIdentStart(ch rune) bool {
-	return isCodeAlpha(ch) || ch == '_'
-}
-
-func isCodeIdentPart(ch rune) bool {
-	return isCodeIdentStart(ch) || isCodeDigit(ch)
-}
-
-func askUserQuestionWaitLabel(frame int) string {
-	return "answer needed"
-}
-
-func askUserQuestionPromptCue(frame int) string {
-	return "answer needed - type a choice below"
-}
-
-func askUserQuestionHeaderStyle(frame int) lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
-}
-
-func askUserQuestionLineStyle(frame int) lipgloss.Style {
-	return lipgloss.NewStyle().Foreground(askUserQuestionGradientColor(frame))
-}
-
-func askUserQuestionGradientColor(frame int) lipgloss.Color {
-	palette := []lipgloss.Color{
-		"#FDE68A",
-		"#F3D96B",
-		"#E3C75F",
-		"#F8EFA6",
-	}
-	return palette[positiveMod(frame, len(palette))]
-}
-
-const toolOutputPreviewLineLimit = 8
-
-func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
-	if entry.Role != "tool" || entry.Running || entry.IsError {
-		return false
-	}
-	if strings.TrimSpace(entry.Content) == "" {
-		return false
-	}
-	if isFileChangeTool(displayToolName(entry.ToolName)) || isBashToolName(entry.ToolName) || isTodoToolName(entry.ToolName) || isAskUserQuestionTool(entry.ToolName) {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
-	case "video":
-		return false
-	}
-	return true
-}
-
-func preparedToolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int, width int) []string {
-	if !showOutput && toolDetailsHiddenInCollapsedRow(entry) {
-		return nil
-	}
-	raw := toolOutputDisplayLines(entry, showOutput, frame)
-	if len(raw) == 0 {
-		return nil
-	}
-	if width <= 0 {
-		width = 80
-	}
-	wrapped := make([]string, 0, len(raw))
-	for _, line := range raw {
-		if strings.TrimSpace(line) == "" {
-			wrapped = append(wrapped, "")
-			continue
-		}
-		wrapped = append(wrapped, wrapText(line, width)...)
-	}
-	if showOutput || len(wrapped) <= toolOutputPreviewLineLimit || entry.Running || entry.IsError || isFileChangeTool(displayToolName(entry.ToolName)) {
-		return wrapped
-	}
-	hidden := len(wrapped) - toolOutputPreviewLineLimit
-	result := append([]string{}, wrapped[:toolOutputPreviewLineLimit]...)
-	result = append(result, fmt.Sprintf("... %d lines hidden (ctrl+o for details)", hidden))
-	return result
-}
-
-func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []string {
-	content := strings.TrimSpace(entry.Content)
-	if !showOutput {
-		return hiddenToolDisplayLines(entry, content, frame)
-	}
-	if content == "" {
-		if entry.Running && entry.ToolInput != "" {
-			if isBashToolName(entry.ToolName) {
-				return formatBashRunningToolLines(entry.ToolInput)
-			}
-			return []string{"running with " + summarizeToolInput(entry.ToolInput)}
-		}
-		if entry.Running {
-			return []string{"running"}
-		}
-		return nil
-	}
-	if isBashToolName(entry.ToolName) && entry.Running {
-		return formatBashRunningToolLines(entry.ToolInput)
-	}
-	if entry.IsError {
-		if parsed, ok := parseJSONMap(content); ok {
-			if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
-				return lines
-			}
-			if lines := formatGenericToolOutput(parsed); len(lines) > 0 {
-				return lines
-			}
-		}
-		return strings.Split(content, "\n")
-	}
-
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		return strings.Split(content, "\n")
-	}
-
-	switch strings.ToLower(entry.ToolName) {
-	case "team_create", "team_get", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist", "autonomous", "automation", "agent":
-		if lines := formatWorkforceToolOutput(entry.ToolName, content); len(lines) > 0 {
-			return lines
-		}
-	case "todowrite", "todo_write", "todos":
-		if lines := formatTodoToolOutput(parsed); len(lines) > 0 {
-			return lines
-		}
-	case "ask_user_question", "askuserquestion":
-		if lines := formatAskUserQuestionResult(parsed, entry.ToolInput); len(lines) > 0 {
-			return lines
-		}
-	case "bash", "run_shell_command", "shell", "powershell":
-		if lines := formatBashToolOutput(parsed, entry.ToolInput, true); len(lines) > 0 {
-			return lines
-		}
-	case "video":
-		if lines := formatVideoToolOutput(parsed, true); len(lines) > 0 {
-			return lines
-		}
-	case "write_file", "write":
-		if lines := formatWriteToolOutput(parsed, showOutput); len(lines) > 0 {
-			return lines
-		}
-	case "edit_file", "edit":
-		if lines := formatEditToolOutput(parsed, showOutput); len(lines) > 0 {
-			return lines
-		}
-	case "read_file", "read":
-		if lines := formatReadToolOutput(parsed); len(lines) > 0 {
-			return lines
-		}
-	case "glob_search", "glob":
-		if lines := formatCountToolOutput(parsed, "numFiles", "files"); len(lines) > 0 {
-			return lines
-		}
-	case "grep_search", "grep":
-		matches := intField(parsed, "numMatches", "num_matches")
-		files := intField(parsed, "numFiles", "num_files")
-		if matches > 0 || files > 0 {
-			return []string{fmt.Sprintf("%d matches in %d files", matches, files)}
-		}
-	}
-
-	if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
-		return lines
-	}
-	if lines := formatGenericToolOutput(parsed); len(lines) > 0 {
-		return lines
-	}
-	return nil
-}
-
-func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
-	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
-	case "bash", "run_shell_command", "shell", "powershell":
-		if entry.Running {
-			return formatBashRunningToolLines(entry.ToolInput)
-		}
-		if parsed, ok := parseJSONMap(content); ok {
-			return formatBashToolOutput(parsed, entry.ToolInput, false)
-		}
-		return nil
-	case "write_file", "write":
-		if parsed, ok := parseJSONMap(content); ok {
-			return formatWriteToolOutput(parsed, false)
-		}
-		return nil
-	case "edit_file", "edit":
-		if parsed, ok := parseJSONMap(content); ok {
-			return formatEditToolOutput(parsed, false)
-		}
-		return nil
-	case "todowrite", "todo_write", "todos", "todo":
-		if entry.Running {
-			if parsed, ok := parseJSONMap(entry.ToolInput); ok {
-				return formatTodoToolOutput(parsed)
-			}
-			return nil
-		}
-		if parsed, ok := parseJSONMap(content); ok {
-			return formatTodoToolOutput(parsed)
-		}
-		return nil
-	case "video":
-		if entry.Running {
-			return formatVideoToolRunning(entry.ToolInput, frame)
-		}
-		if parsed, ok := parseJSONMap(content); ok {
-			return formatVideoToolOutput(parsed, false)
-		}
-		return nil
-	}
-	if isAskUserQuestionTool(entry.ToolName) && entry.Running {
-		lines := []string{askUserQuestionPromptCue(frame)}
-		lines = append(lines, formatAskUserQuestionPrompt(entry.ToolInput)...)
-		return lines
-	}
-	if parsed, ok := parseJSONMap(content); ok {
-		if lines := formatMarkdownToolOutput(parsed); len(lines) > 0 {
-			return lines
-		}
-		return formatGenericToolOutput(parsed)
-	}
-	if content != "" {
-		return strings.Split(content, "\n")
-	}
-	return nil
-}
-
-func parseJSONMap(content string) (map[string]interface{}, bool) {
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &parsed); err != nil {
-		return nil, false
-	}
-	return parsed, true
-}
-
-func askUserQuestionAnswer(content string) string {
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(stringField(parsed, "answer"))
-}
-
-func videoToolHeaderDetail(input, output map[string]interface{}, running bool) string {
-	action := firstToolHeaderString(output, input, "action")
-	if action == "" && running {
-		action = "processing"
-	}
-	if status := firstToolHeaderString(output, input, "status"); status != "" && status != "complete" && status != "ready" {
-		action = strings.TrimSpace(action + " " + status)
-	}
-	if outputPath := firstToolHeaderString(output, input, "output_path", "output"); outputPath != "" {
-		return strings.TrimSpace(defaultString(action, "output") + " " + compactToolHeaderPath(outputPath))
-	}
-	if session := firstToolHeaderString(output, input, "session"); session != "" {
-		return strings.TrimSpace(defaultString(action, "session") + " " + shortenMiddle(session, 36))
-	}
-	if objective := firstToolHeaderString(output, input, "objective", "prompt", "topic", "args"); objective != "" {
-		return strings.TrimSpace(defaultString(action, "plan") + " " + shortenMiddle(objective, 48))
-	}
-	return action
-}
-
-func formatVideoToolRunning(input string, frame int) []string {
-	parsed, _ := parseJSONMap(input)
-	action := firstStringField(parsed, "action", "mode")
-	if action == "" {
-		action = "video"
-	}
-	lines := []string{"preparing without interrupting the current turn"}
-	if target := firstStringField(parsed, "input_path", "url", "source_url", "video_url", "product_url", "objective", "prompt", "topic"); target != "" {
-		lines = append(lines, "target: "+shortenMiddle(target, 96))
-	}
-	lines = append(lines, "stage: "+strings.ReplaceAll(action, "_", " "))
-	return lines
-}
-
-func formatVideoToolOutput(parsed map[string]interface{}, showFull bool) []string {
-	if !boolField(parsed, "ok") && firstStringField(parsed, "error") != "" {
-		return []string{"error: " + firstStringField(parsed, "error")}
-	}
-	action := firstStringField(parsed, "action")
-	status := firstStringField(parsed, "status")
-	if action == "" && status == "" {
-		return nil
-	}
-	lines := []string{strings.TrimSpace("video " + defaultString(action, "result") + " " + status)}
-	if output := firstStringField(parsed, "output_path"); output != "" {
-		lines = append(lines, "output: "+output)
-	}
-	if report := firstStringField(parsed, "report"); report != "" {
-		lines = append(lines, "report: "+report)
-	}
-	if session := firstStringField(parsed, "session"); session != "" {
-		lines = append(lines, "session: "+session)
-	}
-	if objective := firstStringField(parsed, "objective"); objective != "" && (action == "plan" || action == "status") {
-		lines = append(lines, "objective: "+objective)
-	}
-	if width, height := intField(parsed, "target_width"), intField(parsed, "target_height"); width > 0 && height > 0 {
-		lines = append(lines, fmt.Sprintf("target: %dx%d", width, height))
-	}
-	if action == "demo" && showFull {
-		lines = append(lines, "demo assets:")
-		if subtitle := firstStringField(parsed, "subtitle_path"); subtitle != "" {
-			lines = append(lines, "  captions: "+subtitle)
-		}
-		if narration := firstStringField(parsed, "narration_path"); narration != "" {
-			lines = append(lines, "  narration: "+narration)
-		}
-		lines = append(lines, fmt.Sprintf("  subtitles: burned=%t muxed=%t", boolField(parsed, "subtitles_burned"), boolField(parsed, "subtitle_track_muxed")))
-		lines = append(lines, fmt.Sprintf("  audio: generated=%t muxed=%t", boolField(parsed, "audio_generated"), boolField(parsed, "audio_muxed")))
-	}
-	if method := firstStringField(parsed, "method"); method != "" {
-		lines = append(lines, "method: "+strings.ReplaceAll(method, "_", " "))
-	}
-	if frames := intField(parsed, "frames_processed"); frames > 0 {
-		detections := intField(parsed, "detections")
-		lines = append(lines, fmt.Sprintf("tracking: %d frames  ·  %d detections", frames, detections))
-	}
-	if action == "demo" && showFull {
-		focus := firstStringField(parsed, "focus_mode")
-		zoomMode := firstStringField(parsed, "zoom_mode")
-		fitMode := firstStringField(parsed, "fit_mode")
-		if focus != "" || zoomMode != "" || fitMode != "" {
-			lines = append(lines, "smooth reframe:")
-			if focus != "" {
-				lines = append(lines, "  focus: "+focus)
-			}
-			if zoomMode != "" || fitMode != "" {
-				lines = append(lines, "  framing: zoom="+defaultString(zoomMode, "auto")+" fit="+defaultString(fitMode, "auto"))
-			}
-		}
-		if tracking := mapField(parsed, "tracking"); len(tracking) > 0 {
-			parts := []string{}
-			for _, key := range []string{"subject_hits", "cursor_hits", "window_hits", "motion_hits"} {
-				if value, ok := tracking[key]; ok {
-					parts = append(parts, fmt.Sprintf("%s=%v", strings.TrimSuffix(key, "_hits"), value))
-				}
-			}
-			if len(parts) > 0 {
-				lines = append(lines, "  tracking: "+strings.Join(parts, "  ·  "))
-			}
-		}
-		if zoom := mapField(parsed, "zoom"); len(zoom) > 0 {
-			parts := []string{}
-			for _, key := range []string{"min_zoom", "max_zoom", "avg_zoom"} {
-				if value, ok := zoom[key]; ok {
-					parts = append(parts, fmt.Sprintf("%s=%v", strings.TrimSuffix(key, "_zoom"), value))
-				}
-			}
-			if len(parts) > 0 {
-				lines = append(lines, "  zoom: "+strings.Join(parts, "  ·  "))
-			}
-		}
-	}
-	if script := strings.TrimSpace(firstStringField(parsed, "script")); script != "" {
-		lines = append(lines, "script: "+shortenMiddle(script, 120))
-	}
-	warnings := stringArrayField(parsed, "warnings")
-	if len(warnings) > 0 {
-		lines = append(lines, fmt.Sprintf("warnings: %d", len(warnings)))
-		if showFull {
-			for _, warning := range warnings {
-				lines = append(lines, "- "+warning)
-			}
-		}
-	}
-	if !showFull {
-		if len(arrayField(parsed, "pipeline")) > 0 {
-			lines = append(lines, fmt.Sprintf("pipeline: %d steps", len(arrayField(parsed, "pipeline"))))
-		}
-		return lines
-	}
-	for _, key := range []string{"subtitle_path", "narration_path", "video_dir", "planning_dir"} {
-		if action == "demo" && (key == "subtitle_path" || key == "narration_path") {
-			continue
-		}
-		if value := firstStringField(parsed, key); value != "" {
-			lines = append(lines, strings.ReplaceAll(key, "_", " ")+": "+value)
-		}
-	}
-	return lines
-}
-
-func formatTodoToolOutput(parsed map[string]interface{}) []string {
-	todos := arrayField(parsed, "newTodos", "new_todos", "todos")
-	oldTodos := arrayField(parsed, "oldTodos", "old_todos")
-	if todos == nil {
-		return nil
-	}
-	done, inProgress, pending := 0, 0, 0
-	for _, todo := range todos {
-		item, _ := todo.(map[string]interface{})
-		switch stringField(item, "status") {
-		case "completed":
-			done++
-		case "in_progress":
-			inProgress++
-		default:
-			pending++
-		}
-	}
-	lines := []string{fmt.Sprintf("todos updated  %d tasks  ○ %d  ◆ %d  ✓ %d", len(todos), pending, inProgress, done)}
-	if len(oldTodos) > 0 {
-		lines = append(lines, fmt.Sprintf("previous saved state: %d tasks", len(oldTodos)))
-	}
-	for _, todo := range todos {
-		item, _ := todo.(map[string]interface{})
-		content := defaultString(stringField(item, "content"), "?")
-		icon := "○"
-		switch stringField(item, "status") {
-		case "completed":
-			icon = "✓"
-		case "in_progress":
-			icon = "◆"
-		}
-		if active := strings.TrimSpace(stringField(item, "activeForm")); active != "" && icon == "◆" {
-			lines = append(lines, icon+" "+content+"  ("+active+")")
-			continue
-		}
-		lines = append(lines, icon+" "+content)
-	}
-	if boolField(parsed, "verificationNudgeNeeded", "verification_nudge_needed") {
-		lines = append(lines, "tip: verification needed before final handoff")
-	}
-	return lines
-}
-
-func formatAskUserQuestionPrompt(input string) []string {
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(input)), &parsed); err != nil {
-		if strings.TrimSpace(input) == "" {
-			return nil
-		}
-		return []string{"? " + fitLine(strings.TrimSpace(input), 120)}
-	}
-	question := strings.TrimSpace(stringField(parsed, "question"))
-	if question == "" {
-		return nil
-	}
-	lines := []string{"? " + question}
-	for i, option := range arrayField(parsed, "options") {
-		label := strings.TrimSpace(fmt.Sprint(option))
-		if label == "" {
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("%d. %s", i+1, label))
-	}
-	return lines
-}
-
-func formatAskUserQuestionResult(parsed map[string]interface{}, input string) []string {
-	lines := formatAskUserQuestionPrompt(input)
-	answer := strings.TrimSpace(stringField(parsed, "answer"))
-	status := strings.TrimSpace(stringField(parsed, "status"))
-	if answer != "" {
-		lines = append(lines, "answer: "+answer)
-	} else if status != "" {
-		lines = append(lines, "status: "+status)
-	}
-	if len(lines) == 0 {
-		return nil
-	}
-	return lines
-}
-
-func formatBashRunningToolLines(input string) []string {
-	lines := make([]string, 0, 2)
-	if command := bashCommandForDisplay(nil, input); command != "" {
-		lines = append(lines, "$ "+command)
-	}
-	lines = append(lines, "running")
-	return lines
-}
-
-func formatBashToolOutput(parsed map[string]interface{}, input string, showFull bool) []string {
-	view := bashToolOutputView(parsed, input)
-	var lines []string
-	if view.Command != "" {
-		lines = append(lines, "$ "+view.Command)
-	}
-	if summary := bashSummaryLine(view); summary != "" {
-		lines = append(lines, summary)
-	}
-	if view.RawOutputPath != "" {
-		lines = append(lines, "output saved "+view.RawOutputPath)
-	}
-	if view.PersistedOutputPath != "" && view.PersistedOutputPath != view.RawOutputPath {
-		lines = append(lines, "output saved "+view.PersistedOutputPath)
-	}
-	return lines
-}
-
-type bashOutputView struct {
-	Command             string
-	Status              string
-	OK                  bool
-	Duration            string
-	StdoutLines         []string
-	StderrLines         []string
-	NoOutputExpected    bool
-	BackgroundTaskID    string
-	RawOutputPath       string
-	PersistedOutputPath string
-	SandboxDisabled     bool
-	AutoInstall         string
-}
-
-func bashToolOutputView(parsed map[string]interface{}, input string) bashOutputView {
-	status, ok := bashExitStatus(parsed)
-	return bashOutputView{
-		Command:             bashCommandForDisplay(parsed, input),
-		Status:              status,
-		OK:                  ok,
-		Duration:            bashDurationText(parsed),
-		StdoutLines:         bashOutputLines(stringField(parsed, "stdout")),
-		StderrLines:         bashOutputLines(stringField(parsed, "stderr")),
-		NoOutputExpected:    boolField(parsed, "noOutputExpected", "no_output_expected"),
-		BackgroundTaskID:    firstStringField(parsed, "backgroundTaskId", "background_task_id"),
-		RawOutputPath:       firstStringField(parsed, "rawOutputPath", "raw_output_path"),
-		PersistedOutputPath: firstStringField(parsed, "persistedOutputPath", "persisted_output_path"),
-		SandboxDisabled:     boolField(parsed, "dangerouslyDisableSandbox", "dangerously_disable_sandbox"),
-		AutoInstall:         bashAutoInstallSummary(parsed),
-	}
-}
-
-func bashSummaryLine(view bashOutputView) string {
-	var parts []string
-	if view.BackgroundTaskID != "" {
-		parts = append(parts, "background pid "+view.BackgroundTaskID)
-	} else if view.Status != "" {
-		parts = append(parts, view.Status)
-	}
-	if view.Duration != "" {
-		parts = append(parts, view.Duration)
-	}
-	if view.AutoInstall != "" {
-		parts = append(parts, view.AutoInstall)
-	}
-	if view.SandboxDisabled {
-		parts = append(parts, "sandbox disabled")
-	}
-	stdoutCount := len(view.StdoutLines)
-	stderrCount := len(view.StderrLines)
-	if stdoutCount > 0 {
-		parts = append(parts, pluralCount("stdout", stdoutCount, "line"))
-	}
-	if stderrCount > 0 {
-		parts = append(parts, pluralCount("stderr", stderrCount, "line"))
-	}
-	if stdoutCount == 0 && stderrCount == 0 && view.NoOutputExpected {
-		parts = append(parts, "no output")
-	}
-	return strings.Join(parts, " · ")
-}
-
-func bashAutoInstallSummary(parsed map[string]interface{}) string {
-	install := mapField(parsed, "autoInstall", "auto_install")
-	if len(install) == 0 {
-		return ""
-	}
-	missing := strings.TrimSpace(firstStringField(install, "missingCommand", "missing_command"))
-	pkg := strings.TrimSpace(stringField(install, "package"))
-	manager := strings.TrimSpace(stringField(install, "manager"))
-	target := missing
-	if target == "" {
-		target = pkg
-	}
-	if target == "" {
-		target = "tool"
-	}
-	if boolField(install, "succeeded") {
-		if manager != "" {
-			return "installed " + target + " with " + manager
-		}
-		return "installed " + target
-	}
-	if reason := strings.TrimSpace(firstStringField(install, "skippedReason", "skipped_reason")); reason != "" {
-		return "install skipped " + target + ": " + bashPreviewLine(reason, 80)
-	}
-	if err := strings.TrimSpace(stringField(install, "error")); err != "" {
-		return "install failed " + target + ": " + bashPreviewLine(err, 80)
-	}
-	if boolField(install, "attempted") {
-		return "install attempted " + target
-	}
-	return ""
-}
-
-func bashPreviewLine(value string, limit int) string {
-	text := strings.Join(strings.Fields(value), " ")
-	if limit <= 0 || len(text) <= limit {
-		return text
-	}
-	return strings.TrimSpace(text[:limit]) + "..."
-}
-
-func bashStatusMeta(parsed map[string]interface{}) string {
-	if bg := firstStringField(parsed, "backgroundTaskId", "background_task_id"); bg != "" {
-		return "background " + bg
-	}
-	status, _ := bashExitStatus(parsed)
-	return status
-}
-
-func bashExitStatus(parsed map[string]interface{}) (string, bool) {
-	if parsed == nil {
-		return "", true
-	}
-	if boolField(parsed, "interrupted") {
-		reason := strings.TrimSpace(firstStringField(parsed, "returnCodeInterpretation", "return_code_interpretation"))
-		switch reason {
-		case "idle_timeout":
-			return "idle timeout", false
-		case "timeout":
-			return "timeout", false
-		case "":
-			return "interrupted", false
-		default:
-			return "interrupted · " + strings.ReplaceAll(reason, "_", " "), false
-		}
-	}
-	if _, ok := parsed["exitCode"]; ok {
-		code := intField(parsed, "exitCode", "exit_code")
-		return fmt.Sprintf("exit %d", code), code == 0
-	}
-	if _, ok := parsed["exit_code"]; ok {
-		code := intField(parsed, "exitCode", "exit_code")
-		return fmt.Sprintf("exit %d", code), code == 0
-	}
-	reason := strings.TrimSpace(firstStringField(parsed, "returnCodeInterpretation", "return_code_interpretation"))
-	if strings.HasPrefix(reason, "exit_code:") {
-		code := strings.TrimSpace(strings.TrimPrefix(reason, "exit_code:"))
-		return "exit " + code, code == "0"
-	}
-	switch reason {
-	case "idle_timeout":
-		return "idle timeout", false
-	case "timeout":
-		return "timeout", false
-	case "":
-		return "exit 0", true
-	default:
-		return strings.ReplaceAll(reason, "_", " "), false
-	}
-}
-
-func bashDurationText(parsed map[string]interface{}) string {
-	durationMs := intField(parsed, "durationMs", "duration_ms")
-	if durationMs <= 0 {
-		return ""
-	}
-	if durationMs < 1000 {
-		return fmt.Sprintf("%dms", durationMs)
-	}
-	return fmt.Sprintf("%.1fs", float64(durationMs)/1000)
-}
-
-func bashOutputLines(output string) []string {
-	output = strings.TrimRight(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
-	if strings.TrimSpace(output) == "" {
-		return nil
-	}
-	return strings.Split(output, "\n")
-}
-
-func bashCompactOutputPreview(stdoutLines, stderrLines []string, limit int) ([]string, int) {
-	if limit <= 0 {
-		limit = 1
-	}
-	lines := make([]string, 0, limit+2)
-	hidden := 0
-	add := func(label string, source []string) {
-		if len(source) == 0 {
-			return
-		}
-		if len(lines) >= limit {
-			hidden += len(source)
-			return
-		}
-		lines = append(lines, label)
-		remaining := max(0, limit-len(lines))
-		if remaining == 0 {
-			hidden += len(source)
-			return
-		}
-		take := min(len(source), remaining)
-		lines = append(lines, source[:take]...)
-		hidden += len(source) - take
-	}
-	add("stdout", stdoutLines)
-	add("stderr", stderrLines)
-	return lines, hidden
-}
-
-func pluralCount(prefix string, count int, noun string) string {
-	if count == 1 {
-		return fmt.Sprintf("%s %d %s", prefix, count, noun)
-	}
-	return fmt.Sprintf("%s %d %ss", prefix, count, noun)
-}
-
-func bashCommandForDisplay(output map[string]interface{}, input string) string {
-	if output != nil {
-		for _, key := range []string{"command", "cmd"} {
-			if command := strings.TrimSpace(stringField(output, key)); command != "" {
-				return command
-			}
-		}
-	}
-	if strings.TrimSpace(input) == "" {
-		return ""
-	}
-	var parsedInput map[string]interface{}
-	if err := json.Unmarshal([]byte(input), &parsedInput); err != nil {
-		return ""
-	}
-	for _, key := range []string{"command", "cmd"} {
-		if command := strings.TrimSpace(stringField(parsedInput, key)); command != "" {
-			return command
-		}
-	}
-	return ""
-}
-
-func formatWriteToolOutput(parsed map[string]interface{}, showFull bool) []string {
-	path := firstStringField(parsed, "path", "filePath", "file_path")
-	if path == "" {
-		return nil
-	}
-	summary := path + "  written"
-	lineCount := 0
-	if content := stringField(parsed, "content"); content != "" {
-		lineCount = len(strings.Split(strings.TrimRight(content, "\n"), "\n"))
-	}
-	if lineCount > 0 {
-		summary = fmt.Sprintf("%s  wrote %d lines", path, lineCount)
-	}
-	return append([]string{summary}, formatStructuredPatchLines(parsed, showFull)...)
-}
-
-func formatEditToolOutput(parsed map[string]interface{}, showFull bool) []string {
-	path := firstStringField(parsed, "path", "filePath", "file_path")
-	if path == "" {
-		path = "file"
-	}
-	summary := path + "  updated"
-	if patch, ok := parsed["structuredPatch"].([]interface{}); ok && len(patch) > 0 {
-		summary = fmt.Sprintf("%s  updated with %d hunks", path, len(patch))
-	}
-	return append([]string{summary}, formatStructuredPatchLines(parsed, showFull)...)
-}
-
-func formatStructuredPatchLines(parsed map[string]interface{}, showFull bool) []string {
-	patch, ok := parsed["structuredPatch"].([]interface{})
-	if !ok || len(patch) == 0 {
-		return nil
-	}
-	const previewLimit = 18
-	limit := previewLimit
-	if showFull {
-		limit = int(^uint(0) >> 1)
-	}
-	var lines []string
-	hidden := 0
-	for _, rawHunk := range patch {
-		hunk, _ := rawHunk.(map[string]interface{})
-		if hunk == nil {
-			continue
-		}
-		hunkLines := stringArrayField(hunk, "lines")
-		if len(hunkLines) == 0 {
-			continue
-		}
-		oldStart := intField(hunk, "oldStart", "old_start")
-		newStart := intField(hunk, "newStart", "new_start")
-		meta := fmt.Sprintf("@@ -%d,%d +%d,%d @@",
-			oldStart,
-			intField(hunk, "oldLines", "old_lines"),
-			newStart,
-			intField(hunk, "newLines", "new_lines"),
-		)
-		if len(lines) < limit {
-			lines = append(lines, meta)
-		} else {
-			hidden++
-		}
-		numberedLines := numberStructuredPatchLines(hunkLines, oldStart, newStart)
-		numberedLines = trimStructuredPatchContext(numberedLines, 3)
-		for _, patchLine := range numberedLines {
-			if len(lines) < limit {
-				lines = append(lines, patchLine.display())
-			} else {
-				hidden++
-			}
-		}
-	}
-	if hidden > 0 {
-		lines = append(lines, fmt.Sprintf("... %d diff lines hidden (ctrl+o)", hidden))
-	}
-	return lines
-}
-
-type structuredPatchLine struct {
-	kind    byte
-	oldLine int
-	newLine int
-	content string
-	hidden  int
-}
-
-func numberStructuredPatchLines(lines []string, oldStart int, newStart int) []structuredPatchLine {
-	if oldStart <= 0 {
-		oldStart = 1
-	}
-	if newStart <= 0 {
-		newStart = 1
-	}
-	oldLine := oldStart
-	newLine := newStart
-	result := make([]structuredPatchLine, 0, len(lines))
-	for _, line := range lines {
-		kind := byte(' ')
-		content := line
-		if line != "" {
-			switch line[0] {
-			case '+', '-', ' ':
-				kind = line[0]
-				content = line[1:]
-			}
-		}
-		item := structuredPatchLine{kind: kind, content: content}
-		switch kind {
-		case '+':
-			item.newLine = newLine
-			newLine++
-		case '-':
-			item.oldLine = oldLine
-			oldLine++
-		default:
-			item.oldLine = oldLine
-			item.newLine = newLine
-			oldLine++
-			newLine++
-		}
-		result = append(result, item)
-	}
-	return result
-}
-
-func trimStructuredPatchContext(lines []structuredPatchLine, padding int) []structuredPatchLine {
-	if padding < 0 {
-		padding = 0
-	}
-	changed := make([]int, 0)
-	for idx, line := range lines {
-		if line.kind == '+' || line.kind == '-' {
-			changed = append(changed, idx)
-		}
-	}
-	if len(changed) == 0 {
-		return lines
-	}
-	keep := make([]bool, len(lines))
-	for _, idx := range changed {
-		start := idx - padding
-		if start < 0 {
-			start = 0
-		}
-		end := idx + padding
-		if end >= len(lines) {
-			end = len(lines) - 1
-		}
-		for i := start; i <= end; i++ {
-			keep[i] = true
-		}
-	}
-	result := make([]structuredPatchLine, 0, len(lines))
-	hidden := 0
-	for idx, line := range lines {
-		if keep[idx] {
-			if hidden > 0 {
-				result = append(result, structuredPatchLine{hidden: hidden})
-				hidden = 0
-			}
-			result = append(result, line)
-			continue
-		}
-		hidden++
-	}
-	if hidden > 0 {
-		result = append(result, structuredPatchLine{hidden: hidden})
-	}
-	return result
-}
-
-func (line structuredPatchLine) display() string {
-	if line.hidden > 0 {
-		return fmt.Sprintf("... %d unchanged lines hidden", line.hidden)
-	}
-	switch line.kind {
-	case '+':
-		return fmt.Sprintf("+ %4d | %s", line.newLine, line.content)
-	case '-':
-		return fmt.Sprintf("- %4d | %s", line.oldLine, line.content)
-	default:
-		number := line.newLine
-		if number == 0 {
-			number = line.oldLine
-		}
-		return fmt.Sprintf("  %4d | %s", number, line.content)
-	}
-}
-
-func formatReadToolOutput(parsed map[string]interface{}) []string {
-	path := firstStringField(parsed, "path", "filePath", "file_path")
-	if file, ok := parsed["file"].(map[string]interface{}); ok {
-		path = firstStringField(file, "path", "filePath", "file_path")
-	}
-	if path == "" {
-		return nil
-	}
-	start := intField(parsed, "startLine", "start_line")
-	count := intField(parsed, "numLines", "num_lines")
-	if file, ok := parsed["file"].(map[string]interface{}); ok {
-		start = intField(file, "startLine", "start_line")
-		count = intField(file, "numLines", "num_lines")
-	}
-	if count > 0 {
-		end := start + count - 1
-		if start <= 0 {
-			start = 1
-			end = count
-		}
-		return []string{fmt.Sprintf("%s  lines %d-%d", path, start, end)}
-	}
-	return []string{path}
-}
-
-func formatCountToolOutput(parsed map[string]interface{}, field string, label string) []string {
-	count := intField(parsed, field)
-	if count == 0 {
-		return nil
-	}
-	return []string{fmt.Sprintf("%d %s", count, label)}
-}
-
-func formatMarkdownToolOutput(parsed map[string]interface{}) []string {
-	markdown := markdownToolText(parsed)
-	if strings.TrimSpace(markdown) == "" {
-		return nil
-	}
-	return renderMarkdownToolLines(markdown)
-}
-
-func markdownToolText(parsed map[string]interface{}) string {
-	if len(parsed) == 0 {
-		return ""
-	}
-	for _, key := range []string{"markdown", "displayMarkdown", "display_markdown"} {
-		if value := strings.TrimSpace(stringField(parsed, key)); value != "" {
-			return value
-		}
-	}
-	contentType := strings.ToLower(strings.TrimSpace(firstStringField(parsed, "contentType", "content_type", "mimeType", "mime_type", "format")))
-	if contentType == "" {
-		return ""
-	}
-	if contentType != "markdown" && contentType != "md" && !strings.Contains(contentType, "markdown") {
-		return ""
-	}
-	for _, key := range []string{"content", "text", "body", "output", "result", "message"} {
-		if value := strings.TrimSpace(stringField(parsed, key)); value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func renderMarkdownToolLines(markdown string) []string {
-	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r\n"), "\r\n", "\n")
-	if strings.TrimSpace(markdown) == "" {
-		return nil
-	}
-	var lines []string
-	inFence := false
-	for _, raw := range strings.Split(markdown, "\n") {
-		line := strings.TrimRight(raw, "\r")
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-			lang := strings.TrimSpace(strings.TrimLeft(trimmed, "`~"))
-			if lang == "" || !inFence {
-				lines = append(lines, "┄")
-			} else {
-				lines = append(lines, "┄ "+lang)
-			}
-			continue
-		}
-		if inFence {
-			lines = append(lines, "  "+line)
-			continue
-		}
-		lines = append(lines, renderMarkdownToolLine(line))
-	}
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
-}
-
-func renderMarkdownToolLine(line string) string {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" {
-		return ""
-	}
-	if strings.HasPrefix(trimmed, "#") {
-		level := 0
-		for level < len(trimmed) && trimmed[level] == '#' {
-			level++
-		}
-		if level > 0 && level < len(trimmed) && trimmed[level] == ' ' {
-			return strings.TrimSpace(trimmed[level:])
-		}
-	}
-	if strings.HasPrefix(trimmed, ">") {
-		return "│ " + strings.TrimSpace(strings.TrimLeft(trimmed, ">"))
-	}
-	if isMarkdownHorizontalRule(trimmed) {
-		return "────────"
-	}
-	if bullet, rest, ok := splitMarkdownBullet(trimmed); ok {
-		return bullet + " " + rest
-	}
-	return strings.TrimSpace(line)
-}
-
-func isMarkdownHorizontalRule(trimmed string) bool {
-	if len(trimmed) < 3 {
-		return false
-	}
-	r := rune(trimmed[0])
-	if r != '-' && r != '*' && r != '_' {
-		return false
-	}
-	for _, ch := range trimmed {
-		if ch != r && ch != ' ' && ch != '\t' {
-			return false
-		}
-	}
-	return true
-}
-
-func splitMarkdownBullet(trimmed string) (string, string, bool) {
-	if len(trimmed) >= 2 {
-		marker := trimmed[0]
-		if (marker == '-' || marker == '*' || marker == '+') && trimmed[1] == ' ' {
-			return "•", strings.TrimSpace(trimmed[2:]), true
-		}
-	}
-	idx := 0
-	for idx < len(trimmed) && trimmed[idx] >= '0' && trimmed[idx] <= '9' {
-		idx++
-	}
-	if idx > 0 && idx+1 < len(trimmed) && trimmed[idx] == '.' && trimmed[idx+1] == ' ' {
-		return trimmed[:idx+1], strings.TrimSpace(trimmed[idx+2:]), true
-	}
-	return "", "", false
-}
-
-func formatGenericToolOutput(parsed map[string]interface{}) []string {
-	if len(parsed) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(parsed))
-	seen := map[string]bool{}
-	for _, key := range []string{
-		"message",
-		"status",
-		"summary",
-		"result",
-		"error",
-		"path",
-		"filePath",
-		"output_path",
-		"url",
-		"id",
-	} {
-		if _, ok := parsed[key]; ok {
-			keys = append(keys, key)
-			seen[key] = true
-		}
-	}
-	remaining := make([]string, 0, len(parsed))
-	for key := range parsed {
-		if !seen[key] {
-			remaining = append(remaining, key)
-		}
-	}
-	sort.Strings(remaining)
-	keys = append(keys, remaining...)
-
-	lines := make([]string, 0, min(5, len(keys)))
-	for _, key := range keys {
-		if len(lines) >= 5 {
-			break
-		}
-		value := summarizeGenericToolValue(parsed[key])
-		if value == "" {
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("%s %s", humanizeToolKey(key), value))
-	}
-	return lines
-}
-
-func summarizeGenericToolValue(value interface{}) string {
-	switch typed := value.(type) {
-	case nil:
-		return ""
-	case string:
-		trimmed := strings.TrimSpace(typed)
-		if trimmed == "" {
-			return ""
-		}
-		if strings.Contains(trimmed, "\n") {
-			return fmt.Sprintf("%d lines", len(strings.Split(strings.TrimRight(trimmed, "\n"), "\n")))
-		}
-		return shortenMiddle(trimmed, 72)
-	case float64:
-		if typed == float64(int64(typed)) {
-			return fmt.Sprintf("%d", int64(typed))
-		}
-		return fmt.Sprintf("%.3f", typed)
-	case int:
-		return fmt.Sprintf("%d", typed)
-	case bool:
-		return fmt.Sprintf("%t", typed)
-	case []interface{}:
-		return fmt.Sprintf("%d items", len(typed))
-	case map[string]interface{}:
-		return fmt.Sprintf("%d fields", len(typed))
-	default:
-		return shortenMiddle(fmt.Sprint(typed), 72)
-	}
-}
-
-func humanizeToolKey(key string) string {
-	key = strings.ReplaceAll(key, "_", " ")
-	var b strings.Builder
-	var previous rune
-	for i, r := range key {
-		if i > 0 && previous >= 'a' && previous <= 'z' && r >= 'A' && r <= 'Z' {
-			b.WriteRune(' ')
-		}
-		b.WriteRune(r)
-		previous = r
-	}
-	return strings.ToLower(b.String())
-}
-
-func arrayField(parsed map[string]interface{}, names ...string) []interface{} {
-	for _, name := range names {
-		if values, ok := parsed[name].([]interface{}); ok {
-			return values
-		}
-	}
-	return nil
-}
-
-func mapField(parsed map[string]interface{}, names ...string) map[string]interface{} {
-	for _, name := range names {
-		if values, ok := parsed[name].(map[string]interface{}); ok {
-			return values
-		}
-	}
-	return nil
-}
-
-func stringArrayField(parsed map[string]interface{}, names ...string) []string {
-	values := arrayField(parsed, names...)
-	if len(values) == 0 {
-		return nil
-	}
-	lines := make([]string, 0, len(values))
-	for _, value := range values {
-		line, ok := value.(string)
-		if !ok {
-			line = fmt.Sprint(value)
-		}
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-func firstStringField(parsed map[string]interface{}, names ...string) string {
-	for _, name := range names {
-		if value := stringField(parsed, name); value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-func stringField(parsed map[string]interface{}, name string) string {
-	if parsed == nil {
-		return ""
-	}
-	value, ok := parsed[name]
-	if !ok {
-		return ""
-	}
-	switch typed := value.(type) {
-	case string:
-		return typed
-	default:
-		return fmt.Sprint(typed)
-	}
-}
-
-func intField(parsed map[string]interface{}, names ...string) int {
-	for _, name := range names {
-		value, ok := parsed[name]
-		if !ok {
-			continue
-		}
-		switch typed := value.(type) {
-		case float64:
-			return int(typed)
-		case int:
-			return typed
-		case json.Number:
-			n, _ := typed.Int64()
-			return int(n)
-		}
-	}
-	return 0
-}
-
-func boolField(parsed map[string]interface{}, names ...string) bool {
-	for _, name := range names {
-		value, ok := parsed[name]
-		if !ok {
-			continue
-		}
-		if typed, ok := value.(bool); ok {
-			return typed
-		}
-	}
-	return false
-}
-
-func formatCookedDuration(d time.Duration) string {
-	if d <= 0 {
-		return "0ms"
-	}
-	if d < time.Second {
-		return fmt.Sprintf("%dms", d.Round(time.Millisecond).Milliseconds())
-	}
-	if d < 10*time.Second {
-		return fmt.Sprintf("%.1fs", float64(d.Round(100*time.Millisecond))/float64(time.Second))
-	}
-	return fmt.Sprintf("%ds", int(d.Round(time.Second).Seconds()))
-}
-
-func assistantSpeedSuffix(entry bubbleEntry) string {
-	metrics := formatLLMDecodeMetrics(entry.PromptTime, entry.TTFT, entry.DecodeTime, entry.TokenSpeed, entry.OutputTokens)
-	if metrics == "" {
-		return ""
-	}
-	return " · " + metrics
-}
-
-func formatLLMDecodeMetrics(promptTime, ttft, decodeTime time.Duration, tokensPerSecond float64, outputTokens uint32) string {
-	var parts []string
-	if promptTime > 0 {
-		parts = append(parts, "prompt "+formatCookedDuration(promptTime))
-	}
-	if ttft > 0 {
-		parts = append(parts, "ttft "+formatCookedDuration(ttft))
-	}
-	if decodeTime > 0 {
-		parts = append(parts, "decode "+formatCookedDuration(decodeTime))
-	}
-	if speed := formatTokenSpeed(tokensPerSecond); speed != "" {
-		if outputTokens > 0 {
-			parts = append(parts, fmt.Sprintf("%s (%d out)", speed, outputTokens))
-		} else {
-			parts = append(parts, speed)
-		}
-	}
-	return strings.Join(parts, " · ")
-}
-
-func formatTokenSpeed(tokensPerSecond float64) string {
-	if tokensPerSecond <= 0 {
-		return ""
-	}
-	switch {
-	case tokensPerSecond >= 100:
-		return fmt.Sprintf("%.0f tok/s", tokensPerSecond)
-	case tokensPerSecond >= 10:
-		return fmt.Sprintf("%.1f tok/s", tokensPerSecond)
-	default:
-		return fmt.Sprintf("%.2f tok/s", tokensPerSecond)
-	}
-}
-
-func formatCompactionNotice(event BubbleREPLCompactionEvent) string {
-	var parts []string
-	parts = append(parts, "context compacted")
-	if event.Reason != "" {
-		parts = append(parts, event.Reason)
-	}
-	if event.TaskKind != "" {
-		parts = append(parts, "task="+event.TaskKind)
-	}
-	if event.RemovedMessageCount > 0 {
-		parts = append(parts, fmt.Sprintf("removed=%d", event.RemovedMessageCount))
-	}
-	if saved := event.BeforeTokens - event.AfterTokens; saved > 0 {
-		parts = append(parts, fmt.Sprintf("saved=%d tokens", saved))
-	}
-	if event.BackupID != "" {
-		parts = append(parts, "backup="+event.BackupID)
-	}
-	if len(parts) == 1 {
-		return ""
-	}
-	return strings.Join(parts, " · ")
-}
-
-func formatCompactCount(value uint64) string {
-	switch {
-	case value >= 1_000_000:
-		return fmt.Sprintf("%dm", value/1_000_000)
-	case value >= 1_000:
-		return fmt.Sprintf("%dk", value/1_000)
-	default:
-		return fmt.Sprintf("%d", value)
-	}
-}
-
-func summarizeToolInput(input string) string {
-	trimmed := strings.TrimSpace(input)
-	if trimmed == "" {
-		return "{}"
-	}
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
-		return fitLine(trimmed, 120)
-	}
-	for _, key := range []string{"command", "path", "filePath", "file_path", "pattern", "query", "url"} {
-		if value := stringField(parsed, key); strings.TrimSpace(value) != "" {
-			return key + "=" + fitLine(value, 100)
-		}
-	}
-	if pretty, err := json.Marshal(parsed); err == nil {
-		return fitLine(string(pretty), 120)
-	}
-	return fitLine(trimmed, 120)
-}
-
-func statusMarker(frame int) string {
-	if positiveMod(frame, 2) == 0 {
-		return "*"
-	}
-	return "✱"
-}
-
-func positiveMod(value int, divisor int) int {
-	if divisor <= 0 {
-		return 0
-	}
-	result := value % divisor
-	if result < 0 {
-		result += divisor
-	}
-	return result
-}
-
-func permissionFooterText(mode string) string {
-	switch mode {
-	case "danger_full_access":
-		return "bypass permissions on"
-	case "workspace_write":
-		return "workspace write on"
-	case "readonly":
-		return "read only"
-	case "":
-		return "permissions active"
-	default:
-		return strings.ReplaceAll(mode, "_", " ")
-	}
-}
-
-func defaultString(value, fallback string) string {
-	if strings.TrimSpace(value) == "" {
-		return fallback
-	}
-	return value
-}
-
-func wrapText(text string, width int) []string {
-	if width <= 0 {
-		width = 80
-	}
-	var out []string
-	for _, paragraph := range strings.Split(text, "\n") {
-		runes := []rune(paragraph)
-		if len(runes) == 0 {
-			out = append(out, "")
-			continue
-		}
-		for len(runes) > width {
-			cut := width
-			for i := width; i > 0; i-- {
-				if runes[i-1] == ' ' || runes[i-1] == '\t' {
-					cut = i
-					break
-				}
-			}
-			out = append(out, strings.TrimSpace(string(runes[:cut])))
-			runes = []rune(strings.TrimLeft(string(runes[cut:]), " \t"))
-		}
-		out = append(out, string(runes))
-	}
-	return out
-}
-
-func fitLine(line string, width int) string {
-	if width <= 0 {
-		width = 80
-	}
-	if visibleRuneLen(line) <= width {
-		return line
-	}
-	if width <= 1 {
-		return truncateVisibleRunes(line, width)
-	}
-	return truncateVisibleRunes(line, width-1) + "~"
-}
-
-func visibleRuneLen(s string) int {
-	count := 0
-	inEscape := false
-	for _, r := range s {
-		if inEscape {
-			if isANSISequenceTerminator(r) {
-				inEscape = false
-			}
-			continue
-		}
-		if r == '\x1b' {
-			inEscape = true
-			continue
-		}
-		count++
-	}
-	return count
-}
-
-func truncateVisibleRunes(s string, width int) string {
-	if width <= 0 {
-		return ""
-	}
-	visible := 0
-	inEscape := false
-	var b strings.Builder
-	for _, r := range s {
-		if inEscape {
-			b.WriteRune(r)
-			if isANSISequenceTerminator(r) {
-				inEscape = false
-			}
-			continue
-		}
-		if r == '\x1b' {
-			inEscape = true
-			b.WriteRune(r)
-			continue
-		}
-		if visible >= width {
-			break
-		}
-		b.WriteRune(r)
-		visible++
-	}
-	return b.String()
-}
-
-func isANSISequenceTerminator(r rune) bool {
-	return r >= '@' && r <= '~'
-}
-
-func shortenMiddle(s string, width int) string {
-	runes := []rune(s)
-	if width <= 0 || len(runes) <= width {
-		return s
-	}
-	if width <= 3 {
-		return string(runes[:width])
-	}
-	left := (width - 1) / 2
-	right := width - 1 - left
-	return string(runes[:left]) + "~" + string(runes[len(runes)-right:])
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

@@ -314,10 +314,12 @@ func (p *FileContextProvider) GetWorkspaceInfo() (string, error) {
 	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
+// workspacePathGuidance implements the workspace path guidance operation.
 func workspacePathGuidance(root string) string {
 	return workspacePathGuidanceForRoots(root, "")
 }
 
+// workspacePathGuidanceForRoots implements the workspace path guidance for roots operation.
 func workspacePathGuidanceForRoots(root string, gitRoot string) string {
 	root = strings.TrimSpace(root)
 	if root == "" {
@@ -345,6 +347,8 @@ func workspacePathGuidanceForRoots(root string, gitRoot string) string {
 	return sb.String()
 }
 
+// FileContextProvider.runGitCached implements the run git cached operation for the
+// FileContextProvider receiver.
 func (p *FileContextProvider) runGitCached(key string, maxBytes int, args ...string) (string, error) {
 	now := time.Now()
 	p.mu.Lock()
@@ -362,6 +366,7 @@ func (p *FileContextProvider) runGitCached(key string, maxBytes int, args ...str
 	return value, err
 }
 
+// FileContextProvider.runGit implements the run git operation for the FileContextProvider receiver.
 func (p *FileContextProvider) runGit(maxBytes int, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), p.commandTimeout)
 	defer cancel()
@@ -382,6 +387,7 @@ func (p *FileContextProvider) runGit(maxBytes int, args ...string) (string, erro
 	return strings.TrimSpace(text), nil
 }
 
+// isNotGitRepositoryOutput implements the is not git repository output operation.
 func isNotGitRepositoryOutput(output string) bool {
 	lower := strings.ToLower(output)
 	return strings.Contains(lower, "not a git repository") ||
@@ -389,6 +395,7 @@ func isNotGitRepositoryOutput(output string) bool {
 		strings.Contains(lower, "no such path")
 }
 
+// shouldSkipContextDir implements the should skip context dir operation.
 func shouldSkipContextDir(name string) bool {
 	switch name {
 	case ".git", ".tastecode", ".cache", "node_modules", "vendor", "dist", "build", "target", ".next":
@@ -398,6 +405,7 @@ func shouldSkipContextDir(name string) bool {
 	}
 }
 
+// shouldSkipContextFile implements the should skip context file operation.
 func shouldSkipContextFile(name string) bool {
 	switch name {
 	case ".DS_Store":

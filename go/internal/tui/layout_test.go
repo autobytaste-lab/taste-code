@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestHeaderInfoDefaultHasExpectedFields verifies the behavior covered by header info default
+// has expected fields.
 func TestHeaderInfoDefaultHasExpectedFields(t *testing.T) {
 	info := DefaultHeaderInfo()
 	if info.PermissionMode != "danger-full-access" {
@@ -19,6 +21,8 @@ func TestHeaderInfoDefaultHasExpectedFields(t *testing.T) {
 	}
 }
 
+// TestFooterInfoComputesTotalTokens verifies the behavior covered by footer info computes
+// total tokens.
 func TestFooterInfoComputesTotalTokens(t *testing.T) {
 	info := FooterInfo{
 		InputTokens:  12_000,
@@ -29,6 +33,8 @@ func TestFooterInfoComputesTotalTokens(t *testing.T) {
 	}
 }
 
+// TestFooterInfoContextProgressClampsOverBudget verifies the behavior covered by footer info
+// context progress clamps over budget.
 func TestFooterInfoContextProgressClampsOverBudget(t *testing.T) {
 	budget := uint32(200_000)
 	info := FooterInfo{
@@ -44,6 +50,7 @@ func TestFooterInfoContextProgressClampsOverBudget(t *testing.T) {
 	}
 }
 
+// TestFormatNumberAddsCommas verifies the behavior covered by format number adds commas.
 func TestFormatNumberAddsCommas(t *testing.T) {
 	tests := []struct {
 		input    uint32
@@ -61,6 +68,7 @@ func TestFormatNumberAddsCommas(t *testing.T) {
 	}
 }
 
+// TestFormatBudgetShorthand verifies the behavior covered by format budget shorthand.
 func TestFormatBudgetShorthand(t *testing.T) {
 	tests := []struct {
 		input    uint32
@@ -78,6 +86,7 @@ func TestFormatBudgetShorthand(t *testing.T) {
 	}
 }
 
+// TestFormatUSDShortRounds verifies the behavior covered by format usd short rounds.
 func TestFormatUSDShortRounds(t *testing.T) {
 	tests := []struct {
 		input    float64
@@ -95,6 +104,8 @@ func TestFormatUSDShortRounds(t *testing.T) {
 	}
 }
 
+// TestFooterInfoTruncatesBranchOnNarrowWidth verifies the behavior covered by footer info
+// truncates branch on narrow width.
 func TestFooterInfoTruncatesBranchOnNarrowWidth(t *testing.T) {
 	branch := "very-long-branch-name-for-testing"
 	budget := uint32(200_000)
@@ -113,6 +124,7 @@ func TestFooterInfoTruncatesBranchOnNarrowWidth(t *testing.T) {
 	}
 }
 
+// TestBodyStatePushAndClear verifies the behavior covered by body state push and clear.
 func TestBodyStatePushAndClear(t *testing.T) {
 	state := NewBodyState()
 	state.PushLine("Hello")
@@ -126,6 +138,7 @@ func TestBodyStatePushAndClear(t *testing.T) {
 	}
 }
 
+// TestBodyStateScrolledUpFlag verifies the behavior covered by body state scrolled up flag.
 func TestBodyStateScrolledUpFlag(t *testing.T) {
 	state := NewBodyState()
 	if state.IsScrolledUp {
@@ -147,6 +160,8 @@ func TestBodyStateScrolledUpFlag(t *testing.T) {
 	}
 }
 
+// TestComponentRegistryTracksDirtyState verifies the behavior covered by component registry
+// tracks dirty state.
 func TestComponentRegistryTracksDirtyState(t *testing.T) {
 	registry := NewComponentRegistry()
 	bodyState := registry.Get("body")
@@ -163,6 +178,8 @@ func TestComponentRegistryTracksDirtyState(t *testing.T) {
 	}
 }
 
+// TestComponentRegistryMarksAllDirty verifies the behavior covered by component registry marks
+// all dirty.
 func TestComponentRegistryMarksAllDirty(t *testing.T) {
 	registry := NewComponentRegistry()
 	registry.Get("header")
@@ -184,6 +201,8 @@ func TestComponentRegistryMarksAllDirty(t *testing.T) {
 	}
 }
 
+// TestComponentRegistryCachesRenderSize verifies the behavior covered by component registry
+// caches render size.
 func TestComponentRegistryCachesRenderSize(t *testing.T) {
 	state := NewComponentStateImpl()
 	if _, _, ok := state.LastRenderSize(); ok {
@@ -199,6 +218,8 @@ func TestComponentRegistryCachesRenderSize(t *testing.T) {
 	}
 }
 
+// TestFooterInfoComputedHeightWithWarning verifies the behavior covered by footer info
+// computed height with warning.
 func TestFooterInfoComputedHeightWithWarning(t *testing.T) {
 	info := DefaultFooterInfo()
 	// No warning: base height is 4
@@ -216,6 +237,8 @@ func TestFooterInfoComputedHeightWithWarning(t *testing.T) {
 	}
 }
 
+// TestBodyStateOverflowIndicatorShowsCorrectCount verifies the behavior covered by body state
+// overflow indicator shows correct count.
 func TestBodyStateOverflowIndicatorShowsCorrectCount(t *testing.T) {
 	state := NewBodyState()
 	for i := range 20 {
@@ -228,6 +251,7 @@ func TestBodyStateOverflowIndicatorShowsCorrectCount(t *testing.T) {
 	}
 }
 
+// TestHeaderRenderProducesOutput verifies the behavior covered by header render produces output.
 func TestHeaderRenderProducesOutput(t *testing.T) {
 	info := DefaultHeaderInfo()
 	output := info.Render()
@@ -239,6 +263,7 @@ func TestHeaderRenderProducesOutput(t *testing.T) {
 	}
 }
 
+// TestFooterRenderProducesOutput verifies the behavior covered by footer render produces output.
 func TestFooterRenderProducesOutput(t *testing.T) {
 	budget := uint32(200_000)
 	info := FooterInfo{
@@ -254,6 +279,7 @@ func TestFooterRenderProducesOutput(t *testing.T) {
 	}
 }
 
+// TestBodyRenderProducesOutput verifies the behavior covered by body render produces output.
 func TestBodyRenderProducesOutput(t *testing.T) {
 	state := NewBodyState()
 	for i := range 5 {

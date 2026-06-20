@@ -13,6 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// LoadGraphDefault loads data for graph default.
 func LoadGraphDefault(root string) (*Graph, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -24,6 +25,7 @@ func LoadGraphDefault(root string) (*Graph, error) {
 	return LoadGraph(DefaultIndexPath(root))
 }
 
+// SaveGraphDB persists data for graph db.
 func SaveGraphDB(root string, graph *Graph) error {
 	if graph == nil {
 		return fmt.Errorf("graph is nil")
@@ -137,6 +139,7 @@ func SaveGraphDB(root string, graph *Graph) error {
 	return tx.Commit()
 }
 
+// LoadGraphDB loads data for graph db.
 func LoadGraphDB(root string) (*Graph, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -233,6 +236,7 @@ func LoadGraphDB(root string) (*Graph, error) {
 	return graph, edgeRows.Err()
 }
 
+// SearchDB searches for db.
 func SearchDB(root, query string, limit int) ([]SearchResult, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -265,6 +269,7 @@ func SearchDB(root, query string, limit int) ([]SearchResult, error) {
 	return searchGraphNodes(graph.Nodes, query, limit), nil
 }
 
+// searchDBFTS implements the search dbfts operation.
 func searchDBFTS(db *sql.DB, ftsQuery, loweredQuery string, limit int) ([]SearchResult, error) {
 	rows, err := db.Query(`SELECT
 		n.id, n.kind, n.name, n.qualified_name, n.file_path, n.line_start, n.line_end,
@@ -310,6 +315,7 @@ func searchDBFTS(db *sql.DB, ftsQuery, loweredQuery string, limit int) ([]Search
 	return results, rows.Err()
 }
 
+// searchGraphNodes implements the search graph nodes operation.
 func searchGraphNodes(nodes []Node, query string, limit int) []SearchResult {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if limit <= 0 {
@@ -330,6 +336,7 @@ func searchGraphNodes(nodes []Node, query string, limit int) []SearchResult {
 	return results
 }
 
+// buildFTSQuery implements the build fts query operation.
 func buildFTSQuery(query string) string {
 	terms := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
 		return !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_')
@@ -346,6 +353,7 @@ func buildFTSQuery(query string) string {
 	return strings.Join(unique, " OR ")
 }
 
+// openGraphDB implements the open graph db operation.
 func openGraphDB(root string) (*sql.DB, error) {
 	root, err := ResolveRoot(root)
 	if err != nil {
@@ -371,6 +379,7 @@ func openGraphDB(root string) (*sql.DB, error) {
 	return db, nil
 }
 
+// applySchema implements the apply schema operation.
 func applySchema(db *sql.DB) error {
 	statements := []string{
 		`CREATE TABLE IF NOT EXISTS nodes (
@@ -443,6 +452,7 @@ func applySchema(db *sql.DB) error {
 	return nil
 }
 
+// migrateNodeEmbeddingsCompositeKey implements the migrate node embeddings composite key operation.
 func migrateNodeEmbeddingsCompositeKey(db *sql.DB) error {
 	rows, err := db.Query(`PRAGMA table_info(node_embeddings)`)
 	if err != nil {
@@ -502,11 +512,13 @@ func migrateNodeEmbeddingsCompositeKey(db *sql.DB) error {
 	return tx.Commit()
 }
 
+// setMetadata implements the set metadata operation.
 func setMetadata(tx *sql.Tx, key, value string) error {
 	_, err := tx.Exec(`INSERT INTO metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }
 
+// setMetadataJSON implements the set metadata json operation.
 func setMetadataJSON(tx *sql.Tx, key string, value interface{}) error {
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -515,6 +527,7 @@ func setMetadataJSON(tx *sql.Tx, key string, value interface{}) error {
 	return setMetadata(tx, key, string(data))
 }
 
+// getMetadata implements the get metadata operation.
 func getMetadata(db *sql.DB, key string) (string, bool, error) {
 	var value string
 	err := db.QueryRow(`SELECT value FROM metadata WHERE key = ?`, key).Scan(&value)
@@ -527,6 +540,7 @@ func getMetadata(db *sql.DB, key string) (string, bool, error) {
 	return value, true, nil
 }
 
+// getMetadataJSON implements the get metadata json operation.
 func getMetadataJSON(db *sql.DB, key string, out interface{}) error {
 	value, ok, err := getMetadata(db, key)
 	if err != nil || !ok {
@@ -535,6 +549,7 @@ func getMetadataJSON(db *sql.DB, key string, out interface{}) error {
 	return json.Unmarshal([]byte(value), out)
 }
 
+// boolToInt implements the bool to int operation.
 func boolToInt(value bool) int {
 	if value {
 		return 1

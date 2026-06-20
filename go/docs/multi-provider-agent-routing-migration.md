@@ -24,6 +24,7 @@ Add local and cloud endpoints under `providers`. Mark local endpoints with `"loc
     "local-lmstudio": {
       "type": "openai-compatible",
       "baseURL": "http://127.0.0.1:1234/v1",
+      "api": "responses",
       "enabled": true,
       "priority": 80,
       "local": true
@@ -47,7 +48,7 @@ Add local and cloud endpoints under `providers`. Mark local endpoints with `"loc
 }
 ```
 
-For OpenAI/Codex/ChatGPT OAuth auth, login with Codex first so `~/.codex/auth.json` exists, then route models through a provider with `type: "chatgpt"` or `type: "codex"`. You can also set `oauthTokenEnv` or `oauthTokenPath` if your token is stored somewhere else. ChatGPT/Codex OAuth providers default to the Responses API; API-key and local OpenAI-compatible providers stay on chat completions unless you set `"api": "responses"`.
+For OpenAI/Codex/ChatGPT OAuth auth, login with Codex first so `~/.codex/auth.json` exists, then route models through a provider with `type: "chatgpt"` or `type: "codex"`. You can also set `oauthTokenEnv` or `oauthTokenPath` if your token is stored somewhere else. ChatGPT/Codex OAuth providers and local OpenAI-compatible base URLs default to the Responses API; set `"api": "chat_completions"` for endpoints that only support chat completions.
 
 TasteCode can create the Codex-compatible auth file directly:
 

@@ -75,6 +75,7 @@ func (gc *GitContext) Render() string {
 	return strings.Join(lines, "\n")
 }
 
+// readBranch implements the read branch operation.
 func readBranch(cwd string) *string {
 	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
 	cmd.Dir = cwd
@@ -89,6 +90,7 @@ func readBranch(cwd string) *string {
 	return &branch
 }
 
+// readUpstreamBranch implements the read upstream branch operation.
 func readUpstreamBranch(cwd string) *string {
 	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "@{upstream}")
 	cmd.Dir = cwd
@@ -103,6 +105,7 @@ func readUpstreamBranch(cwd string) *string {
 	return &branch
 }
 
+// readRecentCommits implements the read recent commits operation.
 func readRecentCommits(cwd string) []GitCommitEntry {
 	cmd := exec.Command("git", "--no-optional-locks", "log",
 		"--oneline", "-n", fmt.Sprint(maxRecentCommits), "--no-decorate")
@@ -129,6 +132,7 @@ func readRecentCommits(cwd string) []GitCommitEntry {
 	return entries
 }
 
+// readStagedFiles implements the read staged files operation.
 func readStagedFiles(cwd string) []string {
 	cmd := exec.Command("git", "--no-optional-locks", "diff", "--cached", "--name-only")
 	cmd.Dir = cwd

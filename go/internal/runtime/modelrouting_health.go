@@ -24,6 +24,7 @@ var modelProviderHealthCache = struct {
 	values: map[string]modelProviderHealthCacheEntry{},
 }
 
+// firstModelByProvider implements the first model by provider operation.
 func firstModelByProvider(models map[string]modelrouting.ModelEntry) map[string]string {
 	result := map[string]string{}
 	for _, model := range models {
@@ -37,6 +38,7 @@ func firstModelByProvider(models map[string]modelrouting.ModelEntry) map[string]
 	return result
 }
 
+// cachedModelProviderHealth implements the cached model provider health operation.
 func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.ProviderEndpoint, model string, timeoutMS int, ttlSeconds int) map[string]interface{} {
 	if ttlSeconds <= 0 {
 		ttlSeconds = 300
@@ -44,7 +46,7 @@ func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.
 	if timeoutMS <= 0 {
 		timeoutMS = 2000
 	}
-	cacheKey := strings.Join([]string{provider.ID, provider.Provider.String(), provider.BaseURL, provider.OpenAIAPI}, "\x00")
+	cacheKey := strings.Join([]string{provider.ID, provider.Type, provider.Provider.String(), provider.BaseURL, provider.OpenAIAPI}, "\x00")
 	now := time.Now()
 	modelProviderHealthCache.Lock()
 	if cached, ok := modelProviderHealthCache.values[cacheKey]; ok && now.Before(cached.expiresAt) {
@@ -65,6 +67,7 @@ func cachedModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.
 	return result
 }
 
+// checkModelProviderHealth implements the check model provider health operation.
 func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.ProviderEndpoint, model string, timeout time.Duration, ttlSeconds int) map[string]interface{} {
 	result := map[string]interface{}{
 		"status":      "unknown",
@@ -85,7 +88,10 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 	if strings.TrimSpace(model) == "" {
 		model = "health-check"
 	}
-	providerName := provider.Provider.String()
+	providerName := modelrouting.ProviderConfigName(provider)
+	if providerName == "" {
+		providerName = provider.Provider.String()
+	}
 	baseURL := strings.TrimSpace(provider.BaseURL)
 	if cfg == nil {
 		cfg = &config.RuntimeConfig{}
@@ -98,11 +104,26 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 		feature.BaseURL = &baseURL
 	}
 	feature.OpenAIAPI = strings.TrimSpace(provider.OpenAIAPI)
-	feature.APIKeyEnv = strings.TrimSpace(provider.APIKeyEnv)
 	feature.Auth = strings.TrimSpace(provider.Auth)
 	feature.OAuthProvider = strings.TrimSpace(provider.OAuthProvider)
 	feature.OAuthTokenEnv = strings.TrimSpace(provider.OAuthTokenEnv)
 	feature.OAuthTokenPath = strings.TrimSpace(provider.OAuthTokenPath)
+	if providerName != "" && providerName != provider.Provider.String() {
+		if feature.Providers == nil {
+			feature.Providers = map[string]config.ProviderEndpointConfig{}
+		}
+		if _, ok := feature.Providers[providerName]; !ok {
+			feature.Providers[providerName] = config.ProviderEndpointConfig{
+				Type:           strings.TrimSpace(provider.Type),
+				BaseURL:        baseURL,
+				OpenAIAPI:      strings.TrimSpace(provider.OpenAIAPI),
+				Auth:           strings.TrimSpace(provider.Auth),
+				OAuthProvider:  strings.TrimSpace(provider.OAuthProvider),
+				OAuthTokenEnv:  strings.TrimSpace(provider.OAuthTokenEnv),
+				OAuthTokenPath: strings.TrimSpace(provider.OAuthTokenPath),
+			}
+		}
+	}
 	if feature.HTTPClient.TimeoutMS <= 0 || timeout > 0 {
 		feature.HTTPClient.TimeoutMS = int(timeout / time.Millisecond)
 	}
@@ -124,6 +145,7 @@ func checkModelProviderHealth(cfg *config.RuntimeConfig, provider modelrouting.P
 	return result
 }
 
+// cloneHealthMap implements the clone health map operation.
 func cloneHealthMap(value map[string]interface{}) map[string]interface{} {
 	out := make(map[string]interface{}, len(value))
 	for key, item := range value {

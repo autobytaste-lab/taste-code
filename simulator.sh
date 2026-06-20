@@ -16,7 +16,10 @@ set -euo pipefail
 #   ./simulator.sh --dart-define=TASTECODE_API_BASE=http://127.0.0.1:8765
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$SCRIPT_DIR/clients/flutter/tastecode_ui"
+# shellcheck source=scripts/tastecode-env.sh
+source "$SCRIPT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$SCRIPT_DIR"
+APP_DIR="$TASTECODE_FLUTTER_APP_DIR"
 DEFAULT_SIMULATOR_NAME="TasteCode iPhone 16"
 SIMULATOR_NAME="${SIMULATOR_NAME:-$DEFAULT_SIMULATOR_NAME}"
 

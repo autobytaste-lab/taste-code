@@ -13,12 +13,12 @@ import (
 
 // RemoteProxy forwards API requests to a remote TasteCode server.
 type RemoteProxy struct {
-	baseURL    string
-	apiKey     string
-	client     *http.Client
-	mu         sync.RWMutex
-	lastError  error
-	status     ProxyStatus
+	baseURL   string
+	apiKey    string
+	client    *http.Client
+	mu        sync.RWMutex
+	lastError error
+	status    ProxyStatus
 }
 
 // ProxyStatus represents the current connection status of the proxy.
@@ -32,12 +32,12 @@ const (
 
 // RemoteRequest is a forwarded API request payload.
 type RemoteRequest struct {
-	Model    string                 `json:"model"`
-	Messages []Message              `json:"messages"`
-	Tools    []ToolDefinition       `json:"tools,omitempty"`
-	Stream   bool                   `json:"stream"`
-	MaxTokens int                  `json:"max_tokens,omitempty"`
-	Temperature *float64           `json:"temperature,omitempty"`
+	Model       string           `json:"model"`
+	Messages    []Message        `json:"messages"`
+	Tools       []ToolDefinition `json:"tools,omitempty"`
+	Stream      bool             `json:"stream"`
+	MaxTokens   int              `json:"max_tokens,omitempty"`
+	Temperature *float64         `json:"temperature,omitempty"`
 }
 
 // Message represents a single message in the conversation.
@@ -48,26 +48,26 @@ type Message struct {
 
 // ToolDefinition defines an available tool for the model.
 type ToolDefinition struct {
-	Type     string          `json:"type"`
-	Name     string          `json:"name"`
-	Schema   json.RawMessage `json:"input_schema,omitempty"`
+	Type   string          `json:"type"`
+	Name   string          `json:"name"`
+	Schema json.RawMessage `json:"input_schema,omitempty"`
 }
 
 // RemoteResponse is a forwarded API response payload.
 type RemoteResponse struct {
-	ID      string            `json:"id"`
-	Model   string            `json:"model"`
-	Choices []Choice          `json:"choices"`
-	Usage   *TokenUsage       `json:"usage,omitempty"`
-	Error   *APIError         `json:"error,omitempty"`
+	ID      string      `json:"id"`
+	Model   string      `json:"model"`
+	Choices []Choice    `json:"choices"`
+	Usage   *TokenUsage `json:"usage,omitempty"`
+	Error   *APIError   `json:"error,omitempty"`
 }
 
 // Choice represents a single response choice.
 type Choice struct {
-	Index        int            `json:"index"`
-	Message      Message        `json:"message"`
-	FinishReason string         `json:"finish_reason"`
-	Delta        *MessageDelta  `json:"delta,omitempty"`
+	Index        int           `json:"index"`
+	Message      Message       `json:"message"`
+	FinishReason string        `json:"finish_reason"`
+	Delta        *MessageDelta `json:"delta,omitempty"`
 }
 
 // MessageDelta is a streaming delta chunk.

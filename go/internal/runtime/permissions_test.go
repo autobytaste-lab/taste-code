@@ -32,6 +32,7 @@ func TestPermissionModeLevel(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_DenyRulesWin verifies the behavior covered by permission policy deny rules win.
 func TestPermissionPolicy_DenyRulesWin(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionAllow, nil, []string{"Bash(rm -rf*)"}, nil).(*permissionPolicy)
 
@@ -44,6 +45,8 @@ func TestPermissionPolicy_DenyRulesWin(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_AskRulesPrompt verifies the behavior covered by permission policy ask
+// rules prompt.
 func TestPermissionPolicy_AskRulesPrompt(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, []string{"Edit(*.go)"}).(*permissionPolicy)
 
@@ -53,6 +56,8 @@ func TestPermissionPolicy_AskRulesPrompt(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_AskRulesApproved verifies the behavior covered by permission policy ask
+// rules approved.
 func TestPermissionPolicy_AskRulesApproved(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, []string{"Edit(*.go)"}).(*permissionPolicy)
 
@@ -62,6 +67,8 @@ func TestPermissionPolicy_AskRulesApproved(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_AskRulesNoPrompter verifies the behavior covered by permission policy
+// ask rules no prompter.
 func TestPermissionPolicy_AskRulesNoPrompter(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, []string{"Edit(*.go)"}).(*permissionPolicy)
 
@@ -71,6 +78,7 @@ func TestPermissionPolicy_AskRulesNoPrompter(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_AllowRules verifies the behavior covered by permission policy allow rules.
 func TestPermissionPolicy_AllowRules(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, []string{"Bash(git:*)"}, nil, nil).(*permissionPolicy)
 
@@ -80,6 +88,8 @@ func TestPermissionPolicy_AllowRules(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_WorkspaceWriteAllowsFileWriteTools verifies the behavior covered by
+// permission policy workspace write allows file write tools.
 func TestPermissionPolicy_WorkspaceWriteAllowsFileWriteTools(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionWorkspaceWrite, nil, nil, nil).(*permissionPolicy)
 
@@ -93,6 +103,8 @@ func TestPermissionPolicy_WorkspaceWriteAllowsFileWriteTools(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_ReadOnlyDeniesFileWriteTools verifies the behavior covered by
+// permission policy read only denies file write tools.
 func TestPermissionPolicy_ReadOnlyDeniesFileWriteTools(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil).(*permissionPolicy)
 
@@ -106,6 +118,8 @@ func TestPermissionPolicy_ReadOnlyDeniesFileWriteTools(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_ModeEscalation verifies the behavior covered by permission policy mode
+// escalation.
 func TestPermissionPolicy_ModeEscalation(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionWorkspaceWrite, nil, nil, nil).(*permissionPolicy)
 
@@ -122,6 +136,8 @@ func TestPermissionPolicy_ModeEscalation(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_DangerFullAccess verifies the behavior covered by permission policy
+// danger full access.
 func TestPermissionPolicy_DangerFullAccess(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionDangerFull, nil, nil, nil).(*permissionPolicy)
 
@@ -131,6 +147,7 @@ func TestPermissionPolicy_DangerFullAccess(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_AllowMode verifies the behavior covered by permission policy allow mode.
 func TestPermissionPolicy_AllowMode(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionAllow, nil, nil, nil).(*permissionPolicy)
 
@@ -140,6 +157,7 @@ func TestPermissionPolicy_AllowMode(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_ParseExact verifies the behavior covered by permission rule parse exact.
 func TestPermissionRule_ParseExact(t *testing.T) {
 	rule := parsePermissionRule("read_file")
 	if rule.Tool() != "read_file" {
@@ -153,6 +171,7 @@ func TestPermissionRule_ParseExact(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_ParsePrefix verifies the behavior covered by permission rule parse prefix.
 func TestPermissionRule_ParsePrefix(t *testing.T) {
 	rule := parsePermissionRule("Bash(git:*)")
 	if rule.Tool() != "Bash" {
@@ -166,6 +185,7 @@ func TestPermissionRule_ParsePrefix(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_ParseAny verifies the behavior covered by permission rule parse any.
 func TestPermissionRule_ParseAny(t *testing.T) {
 	rule := parsePermissionRule("Bash(*)")
 	if !rule.Matches("Bash", "") {
@@ -176,6 +196,7 @@ func TestPermissionRule_ParseAny(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_ParseNoParens verifies the behavior covered by permission rule parse no parens.
 func TestPermissionRule_ParseNoParens(t *testing.T) {
 	rule := parsePermissionRule("write_file")
 	if !rule.Matches("write_file", "") {
@@ -199,6 +220,8 @@ func TestPermissionRule_EscapedParens(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_EscapedBackslash verifies the behavior covered by permission rule escaped
+// backslash.
 func TestPermissionRule_EscapedBackslash(t *testing.T) {
 	rule := parsePermissionRule(`Bash(\\*)`)
 	// Unescaped content is "\*" which is an exact matcher for literal "\*"
@@ -207,6 +230,8 @@ func TestPermissionRule_EscapedBackslash(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_EscapedCloseParen verifies the behavior covered by permission rule
+// escaped close paren.
 func TestPermissionRule_EscapedCloseParen(t *testing.T) {
 	rule := parsePermissionRule(`Bash(git:\))`)
 	// Unescaped content is "git:)" which is an exact matcher for literal "git:)"
@@ -215,6 +240,7 @@ func TestPermissionRule_EscapedCloseParen(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_MatcherPrefix verifies the behavior covered by permission rule matcher prefix.
 func TestPermissionRule_MatcherPrefix(t *testing.T) {
 	rule := parsePermissionRule("Edit(*.go)")
 	if !rule.Matches("Edit", "*.go content here") {
@@ -225,6 +251,7 @@ func TestPermissionRule_MatcherPrefix(t *testing.T) {
 	}
 }
 
+// TestPermissionRule_MatcherExact verifies the behavior covered by permission rule matcher exact.
 func TestPermissionRule_MatcherExact(t *testing.T) {
 	rule := parsePermissionRule("Bash(ls)")
 	if !rule.Matches("Bash", "ls") {
@@ -248,6 +275,8 @@ func TestPermissionPolicy_PriorityChain_DenyWins(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_PriorityChain_AskBeforeAllow verifies the behavior covered by
+// permission policy priority chain ask before allow.
 func TestPermissionPolicy_PriorityChain_AskBeforeAllow(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, []string{"Bash(*)"}, nil, []string{"Bash(git:*)"}).(*permissionPolicy)
 
@@ -264,6 +293,8 @@ func TestPermissionPolicy_PriorityChain_AskBeforeAllow(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_HookOverrideDeny verifies the behavior covered by permission policy
+// hook override deny.
 func TestPermissionPolicy_HookOverrideDeny(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionAllow, nil, nil, nil).(*permissionPolicy)
 
@@ -276,6 +307,8 @@ func TestPermissionPolicy_HookOverrideDeny(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_HookOverrideAsk verifies the behavior covered by permission policy hook
+// override ask.
 func TestPermissionPolicy_HookOverrideAsk(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, []string{"Bash(git:*)"}).(*permissionPolicy)
 
@@ -288,6 +321,8 @@ func TestPermissionPolicy_HookOverrideAsk(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_HookOverrideAllow verifies the behavior covered by permission policy
+// hook override allow.
 func TestPermissionPolicy_HookOverrideAllow(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, []string{"Bash(git:*)"}).(*permissionPolicy)
 
@@ -307,6 +342,8 @@ func TestPermissionPolicy_HookOverrideAllow(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_ToolRequirement verifies the behavior covered by permission policy tool
+// requirement.
 func TestPermissionPolicy_ToolRequirement(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil).(*permissionPolicy)
 	policy.WithToolRequirement("Bash", PermissionWorkspaceWrite)
@@ -326,6 +363,8 @@ func TestPermissionPolicy_ToolRequirement(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_DefaultDenied verifies the behavior covered by permission policy
+// default denied.
 func TestPermissionPolicy_DefaultDenied(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil).(*permissionPolicy)
 
@@ -338,6 +377,7 @@ func TestPermissionPolicy_DefaultDenied(t *testing.T) {
 	}
 }
 
+// TestPermissionPolicy_CheckLegacy verifies the behavior covered by permission policy check legacy.
 func TestPermissionPolicy_CheckLegacy(t *testing.T) {
 	policy := NewPermissionPolicy(PermissionAllow, nil, nil, nil).(*permissionPolicy)
 
@@ -406,6 +446,7 @@ func TestFindFirstUnescaped(t *testing.T) {
 	}
 }
 
+// TestFindLastUnescaped verifies the behavior covered by find last unescaped.
 func TestFindLastUnescaped(t *testing.T) {
 	if findLastUnescaped(`\(git:*\)`, ')') != -1 {
 		t.Error("should skip escaped close paren and return index of unescaped one")
@@ -433,6 +474,7 @@ func TestPermissionOutcome_Allowed(t *testing.T) {
 	}
 }
 
+// TestPermissionOutcome_Denied verifies the behavior covered by permission outcome denied.
 func TestPermissionOutcome_Denied(t *testing.T) {
 	outcome := DenyOutcome("test deny")
 	if outcome.Allowed {
@@ -566,30 +608,37 @@ type mockPrompter struct {
 	shouldAllow bool
 }
 
+// mockPrompter.FormatDenyReason formats deny reason for the mockPrompter receiver.
 func (m *mockPrompter) FormatDenyReason(toolName, rule string) string {
 	return "denied by rule: " + toolName + "(" + rule + ")"
 }
 
+// mockPrompter.FormatHookDenied formats hook denied for the mockPrompter receiver.
 func (m *mockPrompter) FormatHookDenied(toolName string) string {
 	return "hook denied: " + toolName
 }
 
+// mockPrompter.FormatHookAskReason formats hook ask reason for the mockPrompter receiver.
 func (m *mockPrompter) FormatHookAskReason(toolName string) string {
 	return "hook asks for: " + toolName
 }
 
+// mockPrompter.FormatAskReason formats ask reason for the mockPrompter receiver.
 func (m *mockPrompter) FormatAskReason(toolName, rule string) string {
 	return "ask required: " + toolName + "(" + rule + ")"
 }
 
+// mockPrompter.FormatEscalationReason formats escalation reason for the mockPrompter receiver.
 func (m *mockPrompter) FormatEscalationReason(toolName, currentMode, requiredMode string) string {
 	return "escalation needed: " + toolName + " (" + currentMode + " → " + requiredMode + ")"
 }
 
+// mockPrompter.FormatDefaultDenied formats default denied for the mockPrompter receiver.
 func (m *mockPrompter) FormatDefaultDenied(toolName, requiredMode, currentMode string) string {
 	return "denied: " + toolName + " requires " + requiredMode + ", current is " + currentMode
 }
 
+// mockPrompter.Decide implements the decide operation for the mockPrompter receiver.
 func (m *mockPrompter) Decide(req *PermissionRequest) PermissionPromptDecision {
 	if m.shouldAllow {
 		return PromptAllow
@@ -597,14 +646,36 @@ func (m *mockPrompter) Decide(req *PermissionRequest) PermissionPromptDecision {
 	return PromptDeny
 }
 
+// mockPrompter.GetDeniedReason returns denied reason for the mockPrompter receiver.
 func (m *mockPrompter) GetDeniedReason() string {
 	return "denied by mock prompter"
 }
 
+// mockPrompter.ShouldAsk reports whether ask for the mockPrompter receiver.
 func (m *mockPrompter) ShouldAsk() bool {
 	return true
 }
 
+// mockPrompter.Prompt implements the prompt operation for the mockPrompter receiver.
 func (m *mockPrompter) Prompt(message string) bool {
 	return m.shouldAllow
+}
+
+func TestWindowsTerminalInputDeniedInReadOnlyMode(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)
+	allowed, reason := policy.Check("windows_terminal.send_command")
+	if allowed {
+		t.Fatal("send_command should be denied in read-only mode")
+	}
+	if reason == "" {
+		t.Fatal("expected denial reason")
+	}
+}
+
+func TestWindowsTerminalSnapshotAllowedInReadOnlyMode(t *testing.T) {
+	policy := NewPermissionPolicy(PermissionReadOnly, nil, nil, nil)
+	allowed, reason := policy.Check("windows_terminal.snapshot")
+	if !allowed {
+		t.Fatalf("snapshot should be allowed in read-only mode: %s", reason)
+	}
 }

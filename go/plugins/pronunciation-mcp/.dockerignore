@@ -1,0 +1,12 @@
+config.json
+.env
+python/.venv
+python/**/__pycache__
+python/.pytest_cache
+ui/node_modules
+ui/.vite
+runtime
+.cache
+*.log
+.DS_Store
+bin/pronunciation-mcp

@@ -8,6 +8,7 @@ import (
 	browsertools "github.com/autobytaste-lab/tastecode-go/internal/tools/browser"
 )
 
+// toolExecutor.browser implements the browser operation for the toolExecutor receiver.
 func (t *toolExecutor) browser() *browsertools.Manager {
 	if t.browserManager == nil {
 		t.browserManager = browsertools.NewManager(t.baseDir)
@@ -15,6 +16,7 @@ func (t *toolExecutor) browser() *browsertools.Manager {
 	return t.browserManager
 }
 
+// toolExecutor.handleBrowser implements the handle browser operation for the toolExecutor receiver.
 func (t *toolExecutor) handleBrowser(ctx context.Context, toolName, input string) (string, error) {
 	mgr := t.browser()
 	switch toolName {

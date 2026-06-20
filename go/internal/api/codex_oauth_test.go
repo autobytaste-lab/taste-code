@@ -18,6 +18,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// TestReadCodexOAuthAccessTokenFileReturnsValidTokenWithoutRefresh verifies the behavior
+// covered by read codex o auth access token file returns valid token without refresh.
 func TestReadCodexOAuthAccessTokenFileReturnsValidTokenWithoutRefresh(t *testing.T) {
 	token := testCodexJWT(time.Now().Add(time.Hour), "acct_valid")
 	path := filepath.Join(t.TempDir(), "auth.json")
@@ -30,6 +32,8 @@ func TestReadCodexOAuthAccessTokenFileReturnsValidTokenWithoutRefresh(t *testing
 	}
 }
 
+// TestReadCodexOAuthAccessTokenFileRefreshesExpiredTokenAndPersists verifies the behavior
+// covered by read codex o auth access token file refreshes expired token and persists.
 func TestReadCodexOAuthAccessTokenFileRefreshesExpiredTokenAndPersists(t *testing.T) {
 	expired := testCodexJWT(time.Now().Add(-time.Hour), "acct_old")
 	refreshed := testCodexJWT(time.Now().Add(time.Hour), "acct_new")
@@ -89,6 +93,8 @@ func TestReadCodexOAuthAccessTokenFileRefreshesExpiredTokenAndPersists(t *testin
 	}
 }
 
+// TestReadCodexOAuthAccessTokenFileReturnsEmptyWhenExpiredWithoutRefresh verifies the behavior
+// covered by read codex o auth access token file returns empty when expired without refresh.
 func TestReadCodexOAuthAccessTokenFileReturnsEmptyWhenExpiredWithoutRefresh(t *testing.T) {
 	expired := testCodexJWT(time.Now().Add(-time.Hour), "acct_old")
 	path := filepath.Join(t.TempDir(), "auth.json")
@@ -101,6 +107,8 @@ func TestReadCodexOAuthAccessTokenFileReturnsEmptyWhenExpiredWithoutRefresh(t *t
 	}
 }
 
+// TestBuildCodexOAuthAuthorizeURLIncludesReferenceParams verifies the behavior covered by
+// build codex o auth authorize url includes reference params.
 func TestBuildCodexOAuthAuthorizeURLIncludesReferenceParams(t *testing.T) {
 	authURL := buildCodexOAuthAuthorizeURL("challenge", "state", "tastecode")
 	parsed, err := url.Parse(authURL)
@@ -127,6 +135,8 @@ func TestBuildCodexOAuthAuthorizeURLIncludesReferenceParams(t *testing.T) {
 	}
 }
 
+// TestLoginCodexOAuthManualFallbackSavesAuthFile verifies the behavior covered by login codex
+// o auth manual fallback saves auth file.
 func TestLoginCodexOAuthManualFallbackSavesAuthFile(t *testing.T) {
 	access := testCodexJWT(time.Now().Add(time.Hour), "acct_login")
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +177,8 @@ func TestLoginCodexOAuthManualFallbackSavesAuthFile(t *testing.T) {
 	}
 }
 
+// TestClientCheckHealthRefreshesCodexOAuthFromCodexHome verifies the behavior covered by
+// client check health refreshes codex o auth from codex home.
 func TestClientCheckHealthRefreshesCodexOAuthFromCodexHome(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_AUTH_TOKEN", "")
@@ -221,6 +233,7 @@ func TestClientCheckHealthRefreshesCodexOAuthFromCodexHome(t *testing.T) {
 	}
 }
 
+// withCodexOAuthTokenServer implements the with codex o auth token server operation.
 func withCodexOAuthTokenServer(t *testing.T, server *httptest.Server) {
 	t.Helper()
 	oldURL := openAICodexOAuthTokenURL
@@ -233,6 +246,7 @@ func withCodexOAuthTokenServer(t *testing.T, server *httptest.Server) {
 	})
 }
 
+// readRequestBody implements the read request body operation.
 func readRequestBody(t *testing.T, r *http.Request) []byte {
 	t.Helper()
 	body, err := io.ReadAll(r.Body)
@@ -242,6 +256,7 @@ func readRequestBody(t *testing.T, r *http.Request) []byte {
 	return body
 }
 
+// testCodexJWT implements the test codex jwt operation.
 func testCodexJWT(exp time.Time, accountID string) string {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
 	claims, _ := json.Marshal(map[string]interface{}{

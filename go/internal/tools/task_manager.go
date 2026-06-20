@@ -188,6 +188,7 @@ func (m *Manager) save() error {
 	return m.saveLocked()
 }
 
+// Manager.saveLocked implements the save locked operation for the Manager receiver.
 func (m *Manager) saveLocked() error {
 	if m.storePath == "" {
 		return nil
@@ -211,6 +212,7 @@ func (m *Manager) saveLocked() error {
 	return os.WriteFile(m.storePath, data, 0644)
 }
 
+// cloneTaskInfo implements the clone task info operation.
 func cloneTaskInfo(task *TaskInfo) *TaskInfo {
 	if task == nil {
 		return nil

@@ -47,24 +47,29 @@ type SessionPromptEntry struct {
 	Text        string `json:"text"`
 }
 
-// SuperpowerState stores runtime Superpower workflow gate state in session JSON without importing runtime.
-type SuperpowerState struct {
-	Active         bool            `json:"active"`
-	Skill          string          `json:"skill,omitempty"`
-	SourceType     string          `json:"source_type,omitempty"`
-	SourcePath     string          `json:"source_path,omitempty"`
-	Gate           string          `json:"gate,omitempty"`
-	Status         string          `json:"status"`
-	Blocked        bool            `json:"blocked"`
-	Milestones     map[string]bool `json:"milestones,omitempty"`
-	NextRequired   string          `json:"next_required,omitempty"`
-	SpecPath       string          `json:"spec_path,omitempty"`
-	SpecCommit     string          `json:"spec_commit,omitempty"`
-	Message        string          `json:"message,omitempty"`
-	ActivatedAtMS  uint64          `json:"activated_at_ms,omitempty"`
-	UpdatedAtMS    uint64          `json:"updated_at_ms,omitempty"`
-	Degraded       bool            `json:"degraded,omitempty"`
-	DegradedReason string          `json:"degraded_reason,omitempty"`
+// AutoByTastetate stores runtime AutoByTaste workflow gate state in session JSON without importing runtime.
+type AutoByTastetate struct {
+	Active            bool            `json:"active"`
+	Skill             string          `json:"skill,omitempty"`
+	SourceType        string          `json:"source_type,omitempty"`
+	SourcePath        string          `json:"source_path,omitempty"`
+	Gate              string          `json:"gate,omitempty"`
+	Mode              string          `json:"mode,omitempty"`
+	Requirement       string          `json:"requirement,omitempty"`
+	AutoClearSpecGate bool            `json:"auto_clear_spec_gate,omitempty"`
+	WorkflowStage     string          `json:"workflow_stage,omitempty"`
+	SelectedSkills    []string        `json:"selected_skills,omitempty"`
+	Status            string          `json:"status"`
+	Blocked           bool            `json:"blocked"`
+	Milestones        map[string]bool `json:"milestones,omitempty"`
+	NextRequired      string          `json:"next_required,omitempty"`
+	SpecPath          string          `json:"spec_path,omitempty"`
+	SpecCommit        string          `json:"spec_commit,omitempty"`
+	Message           string          `json:"message,omitempty"`
+	ActivatedAtMS     uint64          `json:"activated_at_ms,omitempty"`
+	UpdatedAtMS       uint64          `json:"updated_at_ms,omitempty"`
+	Degraded          bool            `json:"degraded,omitempty"`
+	DegradedReason    string          `json:"degraded_reason,omitempty"`
 }
 
 // SessionError represents errors during session loading, parsing, or saving.
@@ -84,6 +89,7 @@ const (
 	SessionErrorFormat
 )
 
+// SessionError.Error returns the error message for this error value.
 func (e *SessionError) Error() string {
 	if e.Wrap != nil {
 		return fmt.Sprintf("%s: %v", e.Msg, e.Wrap)
@@ -101,7 +107,7 @@ type Session struct {
 	Title       string                      `json:"title,omitempty"`
 	Compaction  *SessionCompaction          `json:"compaction,omitempty"`
 	ForkInfo    *SessionFork                `json:"fork,omitempty"`
-	Superpower  *SuperpowerState            `json:"superpower,omitempty"`
+	AutoByTaste  *AutoByTastetate            `json:"AutoByTaste,omitempty"`
 	//nolint:govet // Required for JSONL session persistence — we use custom serialization, not standard json.Marshal/Unmarshal
 	workspaceRoot   *string              `json:"-"`
 	PromptHistory   []SessionPromptEntry `json:"prompt_history,omitempty"`
@@ -122,12 +128,19 @@ func New() *Session {
 }
 
 // WithPersistencePath sets the file path for JSONL persistence.
+//
+// Deprecated: prefer carrying a persist.SessionHandle through repository-backed
+// runtime code. This path is retained for the JSONL adapter and legacy
+// import/debug/export flows.
 func (s *Session) WithPersistencePath(path string) *Session {
 	s.persistencePath = path
 	return s
 }
 
 // PersistencePath returns the configured persistence path.
+//
+// Deprecated: prefer repository handles and logical session IDs. This path is
+// retained for the JSONL adapter and legacy import/debug/export flows.
 func (s *Session) PersistencePath() string {
 	return s.persistencePath
 }
@@ -157,7 +170,11 @@ func (s *Session) Rename(title string) error {
 	return nil
 }
 
-// SaveToPath writes the session to a file using atomic write semantics.
+// SaveToPath writes the session to a JSONL file using atomic write semantics.
+//
+// Deprecated: use a persist.Repository for runtime persistence. Direct JSONL
+// writes are retained only for the JSONL adapter and explicit import/debug/export
+// compatibility flows.
 func (s *Session) SaveToPath(path string) error {
 	snapshot, err := s.renderJSONL()
 	if err != nil {
@@ -181,6 +198,10 @@ func (s *Session) SaveToPath(path string) error {
 }
 
 // LoadFromPath reads a session from a JSONL or legacy JSON file.
+//
+// Deprecated: use a persist.Repository for runtime persistence. Direct JSONL
+// reads are retained only for the JSONL adapter and explicit import/debug/export
+// compatibility flows.
 func LoadFromPath(path string) (*Session, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -202,19 +223,10 @@ func LoadFromPath(path string) (*Session, error) {
 	return sess, nil
 }
 
-// PushMessage appends a message to the session and persists it incrementally.
+// PushMessage appends a message to the in-memory session.
 func (s *Session) PushMessage(msg types.ConversationMessage) error {
 	touch(s)
 	s.Messages = append(s.Messages, msg)
-
-	if s.persistencePath != "" {
-		if err := s.appendPersistedMessage(&msg); err != nil {
-			// Rollback on persistence failure
-			s.Messages = s.Messages[:len(s.Messages)-1]
-			return &SessionError{Kind: SessionErrorIO, Msg: "persist message", Wrap: err}
-		}
-	}
-
 	return nil
 }
 
@@ -261,7 +273,7 @@ func (s *Session) Fork(branchName string) *Session {
 		workspaceRoot: s.workspaceRoot,
 		PromptHistory: copySlice(s.PromptHistory),
 		Model:         s.Model,
-		Superpower:    copySuperpowerState(s.Superpower),
+		AutoByTaste:    copyAutoByTastetate(s.AutoByTaste),
 	}
 }
 
@@ -272,14 +284,6 @@ func (s *Session) PushPromptEntry(text string) error {
 		Text:        text,
 	}
 	s.PromptHistory = append(s.PromptHistory, entry)
-
-	if s.persistencePath != "" {
-		if err := s.appendPersistedPrompt(&entry); err != nil {
-			s.PromptHistory = s.PromptHistory[:len(s.PromptHistory)-1]
-			return &SessionError{Kind: SessionErrorIO, Msg: "persist prompt entry", Wrap: err}
-		}
-	}
-
 	return nil
 }
 
@@ -303,6 +307,7 @@ type jsonlRecord struct {
 	Payload json.RawMessage `json:",inline"`
 }
 
+// Session.renderJSONL implements the render jsonl operation for the Session receiver.
 func (s *Session) renderJSONL() (string, error) {
 	var lines []string
 
@@ -326,8 +331,8 @@ func (s *Session) renderJSONL() (string, error) {
 	if s.Title != "" {
 		meta["title"] = s.Title
 	}
-	if s.Superpower != nil {
-		meta["superpower"] = s.Superpower
+	if s.AutoByTaste != nil {
+		meta["AutoByTaste"] = s.AutoByTaste
 	}
 	metaBytes, err := json.Marshal(meta)
 	if err != nil {
@@ -380,6 +385,7 @@ func (s *Session) renderJSONL() (string, error) {
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
+// parseJSONL implements the parse jsonl operation.
 func parseJSONL(content string) (*Session, error) {
 	var version uint32
 	var sessionID string
@@ -391,7 +397,7 @@ func parseJSONL(content string) (*Session, error) {
 	var model string
 	var title string
 	var promptHistory []SessionPromptEntry
-	var superpower *SuperpowerState
+	var AutoByTaste *AutoByTastetate
 
 	now := currentTimestampMS()
 
@@ -427,7 +433,7 @@ func parseJSONL(content string) (*Session, error) {
 				WorkspaceRoot *string          `json:"workspace_root,omitempty"`
 				Model         string           `json:"model,omitempty"`
 				Title         string           `json:"title,omitempty"`
-				Superpower    *SuperpowerState `json:"superpower,omitempty"`
+				AutoByTaste    *AutoByTastetate `json:"AutoByTaste,omitempty"`
 			}
 			if err := json.Unmarshal([]byte(line), &meta); err != nil {
 				return nil, &SessionError{Kind: SessionErrorFormat, Msg: fmt.Sprintf("invalid meta at line %d", lineNum+1)}
@@ -440,7 +446,7 @@ func parseJSONL(content string) (*Session, error) {
 			workspaceRoot = meta.WorkspaceRoot
 			model = meta.Model
 			title = meta.Title
-			superpower = meta.Superpower
+			AutoByTaste = meta.AutoByTaste
 
 		case jsonlTypeMessage:
 			msgRaw, ok := rawMap["message"]
@@ -494,10 +500,11 @@ func parseJSONL(content string) (*Session, error) {
 		workspaceRoot: workspaceRoot,
 		PromptHistory: promptHistory,
 		Model:         model,
-		Superpower:    superpower,
+		AutoByTaste:    AutoByTaste,
 	}, nil
 }
 
+// parseLegacyJSON implements the parse legacy json operation.
 func parseLegacyJSON(content string) (*Session, error) {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(content), &raw); err != nil {
@@ -541,6 +548,7 @@ func RepairMalformedMessages(messages []types.ConversationMessage) []types.Conve
 	return dropOrphanToolResults(repaired)
 }
 
+// normalizeToolResultMessageRole implements the normalize tool result message role operation.
 func normalizeToolResultMessageRole(msg types.ConversationMessage) types.ConversationMessage {
 	if msg.Role == types.MessageRoleTool || len(msg.Blocks) == 0 {
 		return msg
@@ -554,6 +562,7 @@ func normalizeToolResultMessageRole(msg types.ConversationMessage) types.Convers
 	return msg
 }
 
+// repairMalformedBlocks implements the repair malformed blocks operation.
 func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMessage {
 	blocks := make([]types.ContentBlock, 0, len(msg.Blocks))
 	switch msg.Role {
@@ -585,6 +594,7 @@ func repairMalformedBlocks(msg types.ConversationMessage) types.ConversationMess
 	return msg
 }
 
+// dropOrphanToolResults implements the drop orphan tool results operation.
 func dropOrphanToolResults(messages []types.ConversationMessage) []types.ConversationMessage {
 	result := make([]types.ConversationMessage, 0, len(messages))
 	for i, msg := range messages {
@@ -619,6 +629,7 @@ func dropOrphanToolResults(messages []types.ConversationMessage) []types.Convers
 	return result
 }
 
+// dropUnpairedToolUses implements the drop unpaired tool uses operation.
 func dropUnpairedToolUses(messages []types.ConversationMessage) []types.ConversationMessage {
 	result := make([]types.ConversationMessage, 0, len(messages))
 	for i, msg := range messages {
@@ -642,6 +653,7 @@ func dropUnpairedToolUses(messages []types.ConversationMessage) []types.Conversa
 	return result
 }
 
+// dropToolUseBlocks implements the drop tool use blocks operation.
 func dropToolUseBlocks(msg types.ConversationMessage, keepIDs map[string]bool) types.ConversationMessage {
 	cleaned := msg
 	cleaned.Blocks = make([]types.ContentBlock, 0, len(msg.Blocks))
@@ -657,6 +669,7 @@ func dropToolUseBlocks(msg types.ConversationMessage, keepIDs map[string]bool) t
 	return cleaned
 }
 
+// followingToolResultIDs implements the following tool result i ds operation.
 func followingToolResultIDs(messages []types.ConversationMessage, assistantIndex int) map[string]bool {
 	ids := make(map[string]bool)
 	for i := assistantIndex + 1; i < len(messages); i++ {
@@ -672,6 +685,7 @@ func followingToolResultIDs(messages []types.ConversationMessage, assistantIndex
 	return ids
 }
 
+// nearestPrecedingNonToolMessage implements the nearest preceding non tool message operation.
 func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index int) int {
 	for i := index - 1; i >= 0; i-- {
 		if messages[i].Role != types.MessageRoleTool {
@@ -681,70 +695,9 @@ func nearestPrecedingNonToolMessage(messages []types.ConversationMessage, index 
 	return -1
 }
 
-// --- Persistence helpers ---
-
-func (s *Session) appendPersistedMessage(msg *types.ConversationMessage) error {
-	if s.persistencePath == "" {
-		return nil
-	}
-
-	needsBootstrap := !fileExists(s.persistencePath) || fileSize(s.persistencePath) == 0
-	if needsBootstrap {
-		return s.SaveToPath(s.persistencePath)
-	}
-
-	f, err := os.OpenFile(s.persistencePath, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	rec := map[string]interface{}{
-		"type":    jsonlTypeMessage,
-		"message": msg,
-	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.WriteString(string(data) + "\n")
-	return err
-}
-
-func (s *Session) appendPersistedPrompt(entry *SessionPromptEntry) error {
-	if s.persistencePath == "" {
-		return nil
-	}
-
-	needsBootstrap := !fileExists(s.persistencePath) || fileSize(s.persistencePath) == 0
-	if needsBootstrap {
-		return s.SaveToPath(s.persistencePath)
-	}
-
-	f, err := os.OpenFile(s.persistencePath, os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	rec := map[string]interface{}{
-		"type":         jsonlTypePromptEntry,
-		"timestamp_ms": entry.TimestampMS,
-		"text":         entry.Text,
-	}
-	data, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-
-	_, err = f.WriteString(string(data) + "\n")
-	return err
-}
-
 // --- Timestamp & ID generation (monotonic, thread-safe) ---
 
-func copySuperpowerState(in *SuperpowerState) *SuperpowerState {
+func copyAutoByTastetate(in *AutoByTastetate) *AutoByTastetate {
 	if in == nil {
 		return nil
 	}
@@ -758,6 +711,7 @@ func copySuperpowerState(in *SuperpowerState) *SuperpowerState {
 	return &out
 }
 
+// currentTimestampMS implements the current timestamp ms operation.
 func currentTimestampMS() uint64 {
 	wall := uint64(time.Now().UnixMilli())
 	for {
@@ -771,6 +725,7 @@ func currentTimestampMS() uint64 {
 	}
 }
 
+// generateSessionID implements the generate session id operation.
 func generateSessionID() string {
 	ms := currentTimestampMS()
 	counter := sessionIDCounter.Add(1) - 1
@@ -793,6 +748,7 @@ func atomicWrite(path string, data []byte) error {
 	return os.Rename(tmpPath, path)
 }
 
+// rotateIfNeeded implements the rotate if needed operation.
 func rotateIfNeeded(path string) error {
 	info, err := os.Stat(path)
 	if err != nil || info.Size() < rotateAfterBytes {
@@ -803,12 +759,14 @@ func rotateIfNeeded(path string) error {
 	return os.Rename(path, rotated)
 }
 
+// rotatedPath implements the rotated path operation.
 func rotatedPath(path string) string {
 	ext := filepath.Ext(path)
 	base := path[:len(path)-len(ext)]
 	return fmt.Sprintf("%s.rot-%d.jsonl", base, currentTimestampMS())
 }
 
+// cleanupRotated implements the cleanup rotated operation.
 func cleanupRotated(path string) error {
 	dir := filepath.Dir(path)
 	stem := filepath.Base(path)
@@ -843,11 +801,13 @@ func cleanupRotated(path string) error {
 	return nil
 }
 
+// fileExists implements the file exists operation.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return !os.IsNotExist(err)
 }
 
+// fileSize implements the file size operation.
 func fileSize(path string) int64 {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -858,6 +818,8 @@ func fileSize(path string) int64 {
 
 // --- Utility functions (duplicated from types package to avoid import cycle) ---
 
+// copyMessages returns a shallow copy of conversation messages, preserving an
+// empty non-nil slice for nil inputs.
 func copyMessages(msgs []types.ConversationMessage) []types.ConversationMessage {
 	if msgs == nil {
 		return make([]types.ConversationMessage, 0)
@@ -867,6 +829,8 @@ func copyMessages(msgs []types.ConversationMessage) []types.ConversationMessage 
 	return out
 }
 
+// copySlice returns a shallow copy of a generic slice, preserving nil inputs as
+// nil.
 func copySlice[T any](src []T) []T {
 	if src == nil {
 		return nil
@@ -876,6 +840,7 @@ func copySlice[T any](src []T) []T {
 	return out
 }
 
+// touch implements the touch operation.
 func touch(s *Session) {
 	s.UpdatedAtMS = currentTimestampMS()
 }

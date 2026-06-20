@@ -1,12 +1,12 @@
-# TasteCode UI Superpower Mode Tutorial
+# TasteCode UI AutoByTaste Mode Tutorial
 
-This tutorial shows how to use Superpower mode in `tastecode_ui` to build software with guided workflows. It is written for end users of the app, not plugin authors.
+This tutorial shows how to use AutoByTaste mode in `tastecode_ui` to build software with guided workflows. It is written for end users of the app, not plugin authors.
 
-Superpower mode helps the assistant choose a disciplined software-development process before it starts changing code. You can use it for new features, bug fixes, planning, tests, code review, and finishing a development branch.
+AutoByTaste mode helps the assistant choose a disciplined software-development process before it starts changing code. You can use it for new features, bug fixes, planning, tests, code review, and finishing a development branch.
 
-## What Superpower Mode Does
+## What AutoByTaste Mode Does
 
-Superpower mode adds software-building workflows to normal TasteCode chat:
+AutoByTaste mode adds software-building workflows to normal TasteCode chat:
 
 - **Brainstorm**: clarify the idea before implementation.
 - **Plan**: turn an approved direction into implementation steps.
@@ -15,11 +15,11 @@ Superpower mode adds software-building workflows to normal TasteCode chat:
 - **Review**: inspect current work for risks, missing tests, and regressions.
 - **Finish**: verify the branch and prepare the work to merge, keep, or discard.
 
-You do not need to type slash commands. TasteCode loads the Superpower guidance automatically in the background.
+You do not need to type slash commands. TasteCode loads the AutoByTaste guidance automatically in the background.
 
 ## When To Use It
 
-Use Superpower mode when the work benefits from a careful engineering workflow:
+Use AutoByTaste mode when the work benefits from a careful engineering workflow:
 
 - Building a feature from an idea.
 - Fixing a bug you do not fully understand yet.
@@ -30,30 +30,30 @@ Use Superpower mode when the work benefits from a careful engineering workflow:
 
 Use Default mode for simple questions, explanations, or quick one-off prompts. Use GSD mode when you want the larger product-builder workflow with planning files and roadmap phases.
 
-## Start Superpower Mode
+## Start AutoByTaste Mode
 
 1. Open TasteCode UI.
 2. Open the project workspace you want to work on.
-3. In the chat header, click the mode button until it shows **Superpower**.
-4. Start a new chat or use the Superpower landing shown in the empty chat.
+3. In the chat header, click the mode button until it shows **AutoByTaste**.
+4. Start a new chat or use the AutoByTaste landing shown in the empty chat.
 
 The mode cycles:
 
 ```text
-Default -> GSD -> Superpower -> Default
+Default -> GSD -> AutoByTaste -> Default
 ```
 
-When Superpower mode is active, the first normal message in the chat automatically loads the `using-superpowers` guidance. The message shown in chat remains your normal task text.
+When AutoByTaste mode is active, the first normal message in the chat automatically loads the `using-AutoByTaste` guidance. The message shown in chat remains your normal task text.
 
 ## Fast Path: Type A Normal Task
 
-The simplest way to use Superpower mode is to type what you want:
+The simplest way to use AutoByTaste mode is to type what you want:
 
 ```text
 Add Google OAuth login to this app.
 ```
 
-TasteCode will automatically load the Superpower bootstrap for that chat. The assistant should then choose the right workflow, usually brainstorming or planning for a new feature.
+TasteCode will automatically load the AutoByTaste bootstrap for that chat. The assistant should then choose the right workflow, usually brainstorming or planning for a new feature.
 
 Good prompts are specific about the outcome:
 
@@ -71,7 +71,7 @@ Review the current changes before I commit. Focus on regressions, missing tests,
 
 ## Use Workflow Cards
 
-On the Superpower landing, use the workflow cards when you already know the kind of work you want.
+On the AutoByTaste landing, use the workflow cards when you already know the kind of work you want.
 
 ### Brainstorm
 
@@ -188,11 +188,11 @@ Improve the project settings page so users can rename a workspace, validate empt
 
 ## What You Should See
 
-In Superpower mode:
+In AutoByTaste mode:
 
-- The header mode badge shows Superpower.
-- The empty chat shows Superpower workflow cards.
-- Sending a normal task does not display a `/superpower` command.
+- The header mode badge shows AutoByTaste.
+- The empty chat shows AutoByTaste workflow cards.
+- Sending a normal task does not display a `/AutoByTaste` command.
 - Workflow card actions show friendly chat text such as `Debug: ...` or `Plan: ...`.
 - The assistant may ask focused questions before editing when the workflow requires it.
 
@@ -216,9 +216,9 @@ If the assistant skips tests for important behavior, say:
 Use the TDD workflow for this change.
 ```
 
-If you see a raw `/superpower ...` command in the chat UI during normal use, that is a UI bug. Superpower commands should be hidden from end users.
+If you see a raw `/AutoByTaste ...` command in the chat UI during normal use, that is a UI bug. AutoByTaste commands should be hidden from end users.
 
 ## Related Docs
 
-- `go/docs/tastecode-ui-superpower-skill-loading.md` explains the technical loading path for maintainers.
+- `go/docs/tastecode-ui-AutoByTaste-skill-loading.md` explains the technical loading path for maintainers.
 - `go/docs/gsd-tutorial.md` explains the separate GSD workflow for roadmap-driven project automation.

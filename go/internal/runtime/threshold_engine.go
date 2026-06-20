@@ -8,6 +8,7 @@ type ThresholdConfig struct {
 	MaxThreshold   uint32  `json:"max_threshold"`
 }
 
+// DefaultThresholdConfig implements the default threshold config operation.
 func DefaultThresholdConfig() ThresholdConfig {
 	return ThresholdConfig{
 		BaseMultiplier: 3.0,
@@ -34,10 +35,12 @@ type ThresholdEngine struct {
 	currentThreshold *DynamicThreshold
 }
 
+// DefaultThresholdEngine implements the default threshold engine operation.
 func DefaultThresholdEngine() *ThresholdEngine {
 	return NewThresholdEngine(DefaultThresholdConfig())
 }
 
+// NewThresholdEngine constructs and returns threshold engine.
 func NewThresholdEngine(cfg ThresholdConfig) *ThresholdEngine {
 	return &ThresholdEngine{config: cfg}
 }
@@ -58,6 +61,7 @@ func (e *ThresholdEngine) Calculate(sr ScanResult) *DynamicThreshold {
 	return e.calculate(sr)
 }
 
+// ThresholdEngine.calculate implements the calculate operation for the ThresholdEngine receiver.
 func (e *ThresholdEngine) calculate(sr ScanResult) *DynamicThreshold {
 	// Step 1: base = estimated_tokens * base_multiplier
 	base := uint32(float64(sr.EstimatedTokens) * e.config.BaseMultiplier)
@@ -88,6 +92,8 @@ func (e *ThresholdEngine) calculate(sr ScanResult) *DynamicThreshold {
 	}
 }
 
+// ThresholdEngine.scaleFactorForSize implements the scale factor for size operation for the
+// ThresholdEngine receiver.
 func (e *ThresholdEngine) scaleFactorForSize(tokens uint32) float64 {
 	switch {
 	case tokens < 10_000:
@@ -103,6 +109,8 @@ func (e *ThresholdEngine) scaleFactorForSize(tokens uint32) float64 {
 	}
 }
 
+// ThresholdEngine.complexityAdjustment implements the complexity adjustment operation for the
+// ThresholdEngine receiver.
 func (e *ThresholdEngine) complexityAdjustment(score float64) float64 {
 	adj := 1.0 + (score-1.0)*0.2
 	if adj < 0.8 {

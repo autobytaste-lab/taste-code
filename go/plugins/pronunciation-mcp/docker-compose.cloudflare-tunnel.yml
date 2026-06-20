@@ -1,0 +1,99 @@
+services:
+  pronunciation:
+    image: pronunciation-mcp:local
+    restart: unless-stopped
+    environment:
+      # ── AUTHENTICATION ─────────────────────────────────────────────────────
+      # Choose ONE mode:
+      #
+      # Mode 1: HTTP Basic Auth (default)
+      #   PRONUNCIATION_AUTH_MODE=basic
+      #   PRONUNCIATION_AUTH_USERNAME=teacher
+      #   PRONUNCIATION_AUTH_PASSWORD_SHA256=<sha256-of-password>
+      #
+      # Mode 2: Cloudflare Zero Trust (recommended)
+      #   PRONUNCIATION_AUTH_MODE=cloudflare
+      #   PRONUNCIATION_CF_ACCESS_AUTH_DOMAIN=pronunciation
+      #   PRONUNCIATION_CF_POLICY_AUDIENCE=<audience-tag-from-access>
+      #   PRONUNCIATION_CF_SERVICE_TOKEN_ID=<client-id>
+      #   PRONUNCIATION_CF_SERVICE_TOKEN_SECRET=<client-secret>
+      #   PRONUNCIATION_CF_TRUST_PROXY=1
+      #
+      # Mode 3: Hybrid — Accept both basic and Cloudflare Access
+      #   PRONUNCIATION_AUTH_MODE=hybrid
+      #   (set basic + cloudflare vars above)
+      #
+      # Basic Auth fallback (used in basic or hybrid mode):
+      PRONUNCIATION_AUTH_USERNAME: ${PRONUNCIATION_AUTH_USERNAME:-}
+      PRONUNCIATION_AUTH_PASSWORD_SHA256: ${PRONUNCIATION_AUTH_PASSWORD_SHA256:-}
+      PRONUNCIATION_AUTH_MODE: ${PRONUNCIATION_AUTH_MODE:-basic}
+
+      # Cloudflare Zero Trust (used in cloudflare or hybrid mode):
+      PRONUNCIATION_CF_ACCESS_AUTH_DOMAIN: ${PRONUNCIATION_CF_ACCESS_AUTH_DOMAIN:-}
+      PRONUNCIATION_CF_POLICY_AUDIENCE: ${PRONUNCIATION_CF_POLICY_AUDIENCE:-}
+      PRONUNCIATION_CF_SERVICE_TOKEN_ID: ${PRONUNCIATION_CF_SERVICE_TOKEN_ID:-}
+      PRONUNCIATION_CF_SERVICE_TOKEN_SECRET: ${PRONUNCIATION_CF_SERVICE_TOKEN_SECRET:-}
+      PRONUNCIATION_CF_TRUST_PROXY: ${PRONUNCIATION_CF_TRUST_PROXY:-0}
+
+      # ── CORS / HTTPS ───────────────────────────────────────────────────────
+      # Cloudflare terminates HTTPS before forwarding through the tunnel.
+      PRONUNCIATION_HTTP_REQUIRE_HTTPS: "1"
+      PRONUNCIATION_HTTP_ALLOWED_ORIGINS: ${PRONUNCIATION_HTTP_ALLOWED_ORIGINS:?set PRONUNCIATION_HTTP_ALLOWED_ORIGINS, for example https://pronunciation.example.com}
+
+      # ── RATE LIMITING ──────────────────────────────────────────────────────
+      # 10 req/s API, 2 req/s for audio check endpoints
+      PRONUNCIATION_HTTP_RATE_LIMIT_PER_SECOND: "10"
+      PRONUNCIATION_HTTP_RATE_LIMIT_BURST: "20"
+
+      # ── IP ALLOWLIST ───────────────────────────────────────────────────────
+      # Only Cloudflare tunnel IPs + private network
+      PRONUNCIATION_HTTP_ALLOWED_IPS: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
+      # ── NETWORK ────────────────────────────────────────────────────────────
+      # Listen only inside the Compose network. Do not publish this port to the host.
+      PRONUNCIATION_HTTP_HOST: 0.0.0.0
+      PRONUNCIATION_HTTP_PORT: 18766
+      PRONUNCIATION_API_HOST: 127.0.0.1
+      PRONUNCIATION_API_PORT: 18765
+      PRONUNCIATION_MODEL_URL: http://127.0.0.1:18765/transcribe
+    expose:
+      - "18766"
+    networks:
+      - pronunciation-private
+    # Security: prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+    # Security: limit system calls
+    cap_drop:
+      - ALL
+    # Security: read-only root filesystem where possible
+    # read_only: true  # uncomment if no model downloads at runtime
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - pronunciation
+    networks:
+      - pronunciation-private
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  pronunciation-private:
+    driver: bridge

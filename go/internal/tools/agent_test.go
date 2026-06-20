@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
 // --- Test: normalizeSubagentType ---
@@ -17,6 +19,7 @@ func strPtr(s string) *string {
 	return &s
 }
 
+// TestNormalizeSubagentType verifies the behavior covered by normalize subagent type.
 func TestNormalizeSubagentType(t *testing.T) {
 	cases := []struct {
 		in  *string
@@ -100,12 +103,12 @@ func TestAllowedToolsForSubagent(t *testing.T) {
 		expectedSize int
 		mustContain  string
 	}{
-		{"Explore", 6, "read_file"},
-		{"Plan", 8, "Skill"},
-		{"Verification", 10, "bash"},
-		{"claw-guide", 9, "SendUserMessage"},
+		{"Explore", 7, "CodebaseExplore"},
+		{"Plan", 9, "Skill"},
+		{"Verification", 11, "bash"},
+		{"claw-guide", 10, "SendUserMessage"},
 		{"statusline-setup", 7, "edit_file"},
-		{"general-purpose", 18, "REPL"},
+		{"general-purpose", 19, "REPL"},
 	}
 
 	for _, tc := range cases {
@@ -131,7 +134,7 @@ func TestAllowedToolsForSubagent(t *testing.T) {
 
 // --- Test: buildAgentSystemPrompt ---
 func TestBuildAgentSystemPrompt(t *testing.T) {
-	prompt, err := buildAgentSystemPrompt("Explore")
+	prompt, err := buildAgentSystemPrompt("", "Explore")
 	if err != nil {
 		t.Fatalf("buildAgentSystemPrompt error: %v", err)
 	}
@@ -146,6 +149,43 @@ func TestBuildAgentSystemPrompt(t *testing.T) {
 	}
 	if !strings.Contains(lastLine, "background sub-agent") {
 		t.Errorf("system prompt missing expected text, got: %s", lastLine)
+	}
+}
+
+func TestBuildAgentSystemPromptUsesWorkspaceInstructions(t *testing.T) {
+	parent := t.TempDir()
+	workspace := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(parent, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir parent instructions dir: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(workspace, ".tastecode"), 0755); err != nil {
+		t.Fatalf("mkdir workspace instructions dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(parent, ".tastecode", "instructions.md"), []byte("parent instructions"), 0644); err != nil {
+		t.Fatalf("write parent instructions: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".tastecode", "instructions.md"), []byte("workspace instructions"), 0644); err != nil {
+		t.Fatalf("write workspace instructions: %v", err)
+	}
+	oldwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(parent); err != nil {
+		t.Fatalf("chdir parent: %v", err)
+	}
+	defer os.Chdir(oldwd)
+
+	prompt, err := buildAgentSystemPrompt(workspace, "Explore")
+	if err != nil {
+		t.Fatalf("buildAgentSystemPrompt error: %v", err)
+	}
+	joined := strings.Join(prompt, "\n")
+	if !strings.Contains(joined, "workspace instructions") {
+		t.Fatalf("expected workspace instructions in prompt, got %q", joined)
+	}
+	if strings.Contains(joined, "parent instructions") {
+		t.Fatalf("prompt should not include parent cwd instructions, got %q", joined)
 	}
 }
 
@@ -257,6 +297,8 @@ func TestPersistAgentTerminalStatus_Error(t *testing.T) {
 	}
 }
 
+// TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent verifies the behavior covered by
+// persist agent terminal status already failed is idempotent.
 func TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent(t *testing.T) {
 	tmpDir := t.TempDir()
 	manifestFile := filepath.Join(tmpDir, "test.json")
@@ -290,6 +332,8 @@ func TestPersistAgentTerminalStatus_AlreadyFailedIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestClassifyLaneBlockerProviderFailures verifies the behavior covered by classify lane
+// blocker provider failures.
 func TestClassifyLaneBlockerProviderFailures(t *testing.T) {
 	cases := []struct {
 		name string
@@ -380,6 +424,12 @@ func TestExecuteAgent_Success(t *testing.T) {
 	if *output.SubagentType != "Explore" {
 		t.Errorf("subagent_type = %q, want Explore", *output.SubagentType)
 	}
+	if output.BadgerPath == "" {
+		t.Fatal("badger_path should be set on agent output")
+	}
+	if !strings.Contains(output.BadgerPath, filepath.Join(".tastecode", "agents")) || !strings.HasSuffix(output.BadgerPath, filepath.Join("badger-kv")) {
+		t.Fatalf("badger_path = %q, want per-agent path under .tastecode/agents", output.BadgerPath)
+	}
 
 	// Verify files were created.
 	if _, err := os.Stat(output.OutputFile); os.IsNotExist(err) {
@@ -395,6 +445,9 @@ func TestExecuteAgent_Success(t *testing.T) {
 	json.Unmarshal(data, &parsed)
 	if parsed.Status != "running" {
 		t.Errorf("persisted status = %q", parsed.Status)
+	}
+	if parsed.BadgerPath != output.BadgerPath {
+		t.Fatalf("persisted badger_path = %q, want %q", parsed.BadgerPath, output.BadgerPath)
 	}
 
 	// Verify in-memory store.
@@ -417,6 +470,325 @@ func TestExecuteAgent_Success(t *testing.T) {
 	}
 }
 
+// TestExecuteAgent_InitialManifestShowsQueuedActivity verifies the immediately
+// returned manifest is not an opaque "starting" state before the runner goroutine
+// has had a chance to record runner_started.
+func TestExecuteAgent_InitialManifestShowsQueuedActivity(t *testing.T) {
+	runnerEntered := make(chan struct{})
+	unblockRunner := make(chan struct{})
+	runnerDone := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		defer close(runnerDone)
+		close(runnerEntered)
+		<-unblockRunner
+		return nil
+	})
+	defer restore()
+
+	store := NewAgentStore(t.TempDir())
+	var output *AgentOutput
+	output, err := store.ExecuteAgent(AgentInput{Description: "queued diagnostics", Prompt: "wait until inspected"})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+	defer func() {
+		close(unblockRunner)
+		select {
+		case <-runnerDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("runner did not stop")
+		}
+		waitForAgentStoppedInTest(t, output)
+	}()
+
+	if output.CurrentActivity == "starting" || output.CurrentActivity == "" {
+		t.Fatalf("current_activity = %q, want queued diagnostic activity", output.CurrentActivity)
+	}
+	if output.CurrentActivity != "queued: runner goroutine scheduled" {
+		t.Fatalf("current_activity = %q, want queued: runner goroutine scheduled", output.CurrentActivity)
+	}
+	if len(output.LaneEvents) == 0 || output.LaneEvents[0].Name != "queued" {
+		t.Fatalf("initial lane event = %+v, want queued", output.LaneEvents)
+	}
+
+	data, err := os.ReadFile(output.ManifestFile)
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	var parsed AgentOutput
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	if parsed.CurrentActivity == "starting" || parsed.CurrentActivity == "" {
+		t.Fatalf("persisted current_activity = %q, want queued diagnostic activity", parsed.CurrentActivity)
+	}
+	if len(parsed.LaneEvents) == 0 || parsed.LaneEvents[0].Name != "queued" {
+		t.Fatalf("persisted initial lane event = %+v, want queued", parsed.LaneEvents)
+	}
+
+	select {
+	case <-runnerEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+}
+
+// TestExecuteAgent_RunnerStartUpdatesActivityLog verifies that a lane that has
+// successfully entered its runner does not remain visibly stuck at "starting".
+func TestExecuteAgent_RunnerStartUpdatesActivityLog(t *testing.T) {
+	runnerStarted := make(chan struct{})
+	unblockRunner := make(chan struct{})
+	runnerDone := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		defer close(runnerDone)
+		close(runnerStarted)
+		<-unblockRunner
+		return nil
+	})
+	defer restore()
+	var output *AgentOutput
+	defer func() {
+		close(unblockRunner)
+		select {
+		case <-runnerDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("runner did not stop")
+		}
+		waitForAgentStoppedInTest(t, output)
+	}()
+
+	store := NewAgentStore(t.TempDir())
+	output, err := store.ExecuteAgent(AgentInput{Description: "slow start diagnostics", Prompt: "wait until inspected"})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+
+	select {
+	case <-runnerStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+
+	var parsed AgentOutput
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		data, readErr := os.ReadFile(output.ManifestFile)
+		if readErr != nil {
+			t.Fatalf("read manifest: %v", readErr)
+		}
+		parsed = AgentOutput{}
+		if unmarshalErr := json.Unmarshal(data, &parsed); unmarshalErr != nil {
+			t.Fatalf("unmarshal manifest: %v", unmarshalErr)
+		}
+		if parsed.CurrentActivity == "running: runner started" {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if parsed.CurrentActivity == "starting" || parsed.CurrentActivity == "" {
+		t.Fatalf("current_activity = %q, want runner progress", parsed.CurrentActivity)
+	}
+	if parsed.CurrentActivity != "running: runner started" {
+		t.Fatalf("current_activity = %q, want running: runner started", parsed.CurrentActivity)
+	}
+	found := false
+	for _, event := range parsed.LaneEvents {
+		if event.Name == "runner_started" {
+			found = true
+			if event.Detail == nil || !strings.Contains(*event.Detail, "runner goroutine started") {
+				t.Fatalf("runner_started detail = %v, want full start detail", event.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("lane_events missing runner_started: %+v", parsed.LaneEvents)
+	}
+}
+
+func TestAgentLaneTraceWritesTeamIDToWorkLedger(t *testing.T) {
+	ledger := workledger.New(filepath.Join(t.TempDir(), "events.jsonl"))
+	restoreLedger := workledger.SetDefaultForTest(ledger)
+	defer restoreLedger()
+
+	manifestFile := filepath.Join(t.TempDir(), "agent-live.json")
+	manifest := &AgentOutput{
+		AgentID:           "agent-live",
+		TeamID:            "team-live",
+		Name:              "Builder",
+		Status:            "running",
+		WorkspaceDir:      "/workspace/app/.tastecode/worktrees/agent-live",
+		TeamWorkspaceRoot: "/workspace/app",
+		ManifestFile:      manifestFile,
+		CurrentActivity:   "queued: runner goroutine scheduled",
+	}
+	agentLaneTrace(manifest, "runner_started", nil, nil)
+
+	events, err := ledger.Replay(workledger.Filter{
+		WorkspaceRoot: "/workspace/app",
+		TeamID:        "team-live",
+		AgentID:       "agent-live",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("team-scoped ledger replay returned %d events, want 1: %#v", len(events), events)
+	}
+	if events[0].TeamID != "team-live" || events[0].AgentID != "agent-live" {
+		t.Fatalf("ledger target = team %q agent %q", events[0].TeamID, events[0].AgentID)
+	}
+	if events[0].WorkspaceRoot != "/workspace/app" {
+		t.Fatalf("workspace root = %q, want parent team workspace", events[0].WorkspaceRoot)
+	}
+}
+
+func TestPersistAgentTerminalStatusOverridesStaleRunnerFailure(t *testing.T) {
+	tmp := t.TempDir()
+	manifestFile := filepath.Join(tmp, "agent-race.json")
+	blocker := LaneEventBlocker{Class: "stale_runner", Message: "agent marked running but no active runner"}
+	errMsg := blocker.Message
+	staleFailed := &AgentOutput{
+		AgentID:         "agent-race",
+		TeamID:          "team-race",
+		Name:            "Builder",
+		Status:          "failed",
+		DerivedState:    "failed",
+		CurrentActivity: "failed: stale_runner",
+		CurrentBlocker:  &blocker,
+		Error:           &errMsg,
+		WorkspaceDir:    "/workspace/app/.tastecode/worktrees/agent-race",
+		ManifestFile:    manifestFile,
+		LaneEvents:      []LaneEvent{{Name: "failed", At: iso8601Now(), Detail: &errMsg}},
+	}
+	if err := writeAgentManifest(staleFailed); err != nil {
+		t.Fatal(err)
+	}
+
+	runningOutput := *staleFailed
+	runningOutput.Status = "running"
+	runningOutput.DerivedState = "working"
+	result := "finished successfully"
+	if err := persistAgentTerminalStatus(&runningOutput, "completed", &result, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadAgentManifestFile(manifestFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "completed" || got.CurrentActivity != "completed" || got.Error != nil || got.CurrentBlocker != nil {
+		t.Fatalf("terminal completion did not replace stale runner failure: %+v", got)
+	}
+}
+
+func TestMarkAgentStaleRunnerFailedDoesNotOverwriteTerminalManifest(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	completedAt := iso8601Now()
+	manifest := &AgentOutput{
+		AgentID:         "agent-done",
+		Name:            "Done",
+		Status:          "completed",
+		DerivedState:    "completed",
+		CurrentActivity: "completed",
+		CompletedAt:     &completedAt,
+		ManifestFile:    filepath.Join(os.Getenv("HOME"), ".tastecode", "agents", "agent-done.json"),
+	}
+	if err := writeAgentManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+	got, marked, err := MarkAgentStaleRunnerFailed("agent-done", "stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marked {
+		t.Fatalf("completed manifest was marked stale: %+v", got)
+	}
+	if got.Status != "completed" || got.Error != nil || got.CurrentBlocker != nil {
+		t.Fatalf("terminal manifest was overwritten: %+v", got)
+	}
+}
+
+func waitForAgentStoppedInTest(t *testing.T, output *AgentOutput) {
+	t.Helper()
+	if output == nil {
+		return
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !AgentRunning(output.AgentID) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("agent %s did not stop", output.AgentID)
+}
+
+// TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked verifies that
+// a provider/runner that does not return after the agent context expires is still
+// moved out of the visible "thinking" state and into a terminal failure.
+func TestExecuteAgent_ContextTimeoutMarksTerminalWhileRunnerStillBlocked(t *testing.T) {
+	t.Setenv(agentRunTimeoutEnvVar, "1")
+
+	runnerStarted := make(chan struct{})
+	unblockRunner := make(chan struct{})
+	restore := setAgentJobRunnerForTest(func(_ *AgentStore, _ *AgentJob) error {
+		close(runnerStarted)
+		<-unblockRunner
+		return nil
+	})
+	defer restore()
+
+	store := NewAgentStore(t.TempDir())
+	output, err := store.ExecuteAgent(AgentInput{Description: "stuck provider", Prompt: "wait forever"})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+
+	select {
+	case <-runnerStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not start")
+	}
+
+	var parsed AgentOutput
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		data, readErr := os.ReadFile(output.ManifestFile)
+		if readErr != nil {
+			t.Fatalf("read manifest: %v", readErr)
+		}
+		parsed = AgentOutput{}
+		if unmarshalErr := json.Unmarshal(data, &parsed); unmarshalErr != nil {
+			t.Fatalf("unmarshal manifest: %v", unmarshalErr)
+		}
+		if parsed.Status == "failed" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if parsed.Status != "failed" {
+		t.Fatalf("status = %q, want failed; activity=%q", parsed.Status, parsed.CurrentActivity)
+	}
+	if parsed.CurrentActivity == "thinking" || parsed.CurrentActivity == "" {
+		t.Fatalf("current_activity = %q, want terminal failure activity", parsed.CurrentActivity)
+	}
+	if parsed.CurrentBlocker == nil || parsed.CurrentBlocker.Class != "timeout" {
+		t.Fatalf("current_blocker = %+v, want timeout", parsed.CurrentBlocker)
+	}
+	if parsed.Error == nil || !strings.Contains(*parsed.Error, "timed out") {
+		t.Fatalf("error = %v, want timeout message", parsed.Error)
+	}
+	close(unblockRunner)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !AgentRunning(output.AgentID) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 // --- Test: ExecuteAgent with custom name and model ---
 func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	store := NewAgentStore("")
@@ -425,13 +797,19 @@ func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	model := "claude-opus-4"
 	provider := "openai"
 	baseURL := "http://localhost:11434/v1"
+	openAIAPI := "responses"
+	auth := "oauth"
+	oauthProvider := "codex"
 	input := AgentInput{
-		Description: "test agent",
-		Prompt:      "do something",
-		Name:        &name,
-		Model:       &model,
-		Provider:    &provider,
-		BaseURL:     &baseURL,
+		Description:   "test agent",
+		Prompt:        "do something",
+		Name:          &name,
+		Model:         &model,
+		Provider:      &provider,
+		BaseURL:       &baseURL,
+		OpenAIAPI:     &openAIAPI,
+		Auth:          &auth,
+		OAuthProvider: &oauthProvider,
 	}
 
 	output, err := store.ExecuteAgent(input)
@@ -450,6 +828,15 @@ func TestExecuteAgent_CustomNameAndModel(t *testing.T) {
 	}
 	if output.BaseURL == nil || *output.BaseURL != baseURL {
 		t.Errorf("base_url = %v, want %q", output.BaseURL, baseURL)
+	}
+	if output.OpenAIAPI == nil || *output.OpenAIAPI != openAIAPI {
+		t.Errorf("openAIAPI = %v, want %q", output.OpenAIAPI, openAIAPI)
+	}
+	if output.Auth == nil || *output.Auth != auth {
+		t.Errorf("auth = %v, want %q", output.Auth, auth)
+	}
+	if output.OAuthProvider == nil || *output.OAuthProvider != oauthProvider {
+		t.Errorf("oauthProvider = %v, want %q", output.OAuthProvider, oauthProvider)
 	}
 
 	time.Sleep(100 * time.Millisecond)
@@ -532,8 +919,11 @@ func TestAgentRegistry(t *testing.T) {
 // --- Test: laneEventStarted ---
 func TestLaneEventStarted(t *testing.T) {
 	ev := laneEventStarted()
-	if ev.Name != "started" {
-		t.Errorf("event name = %q, want started", ev.Name)
+	if ev.Name != "queued" {
+		t.Errorf("event name = %q, want queued", ev.Name)
+	}
+	if ev.Detail == nil || !strings.Contains(*ev.Detail, "runner goroutine scheduled") {
+		t.Fatalf("event detail = %v, want scheduled runner detail", ev.Detail)
 	}
 	if ev.At == "" {
 		t.Error("event time should be set")
@@ -630,6 +1020,8 @@ func TestMakeAgentIDUniqueness(t *testing.T) {
 	}
 }
 
+// TestExecuteAgentStartsJobsInParallel verifies the behavior covered by execute agent starts
+// jobs in parallel.
 func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
 	store := NewAgentStore(t.TempDir())
 	started := make(chan string, 2)
@@ -677,6 +1069,7 @@ func TestExecuteAgentStartsJobsInParallel(t *testing.T) {
 	waitForAgentTestStatus(t, second.ManifestFile, "completed")
 }
 
+// waitForAgentTestStatus implements the wait for agent test status operation.
 func waitForAgentTestStatus(t *testing.T, manifestFile string, want string) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
@@ -695,6 +1088,8 @@ func waitForAgentTestStatus(t *testing.T, manifestFile string, want string) {
 	}
 }
 
+// TestExecuteAgentCanCreateIsolatedGitWorktree verifies the behavior covered by execute agent
+// can create isolated git worktree.
 func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -754,6 +1149,8 @@ func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
 	}
 }
 
+// TestExecuteAgentIsolatesWhenWorkspaceDirProvided verifies the behavior covered by execute
+// agent isolates when workspace dir provided.
 func TestExecuteAgentIsolatesWhenWorkspaceDirProvided(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -834,4 +1231,97 @@ func TestRunAgentJob_PanicRecovery(t *testing.T) {
 	runAgentJob(store, job)
 
 	time.Sleep(100 * time.Millisecond)
+}
+
+// TestAgentRunTimeoutFailsManifest verifies a hung sub-agent runner is canceled and
+// persisted as failed instead of staying in running forever.
+func TestAgentRunTimeoutFailsManifest(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv(agentRunTimeoutEnvVar, "1")
+
+	started := make(chan struct{})
+	restore := InstallAgentJobRunner(func(_ *AgentStore, job *AgentJob) error {
+		close(started)
+		<-job.Context.Done()
+		return job.Context.Err()
+	})
+	defer restore()
+
+	store := NewAgentStore(tmpDir)
+	out, err := store.ExecuteAgent(AgentInput{
+		Description: "hang test",
+		Prompt:      "wait until timeout",
+	})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+	<-started
+
+	deadline := time.Now().Add(3 * time.Second)
+	var manifest *AgentOutput
+	for time.Now().Before(deadline) {
+		manifest, err = LoadAgentManifestFile(out.ManifestFile)
+		if err != nil {
+			t.Fatalf("load manifest: %v", err)
+		}
+		if manifest.Status == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if manifest == nil || manifest.Status != "failed" {
+		t.Fatalf("agent should fail after timeout, got %+v", manifest)
+	}
+	if manifest.Error == nil || !(strings.Contains(*manifest.Error, "context deadline exceeded") || strings.Contains(*manifest.Error, "timed out")) {
+		t.Fatalf("manifest error should explain timeout, got %+v", manifest.Error)
+	}
+	if manifest.CompletedAt == nil || *manifest.CompletedAt == "" {
+		t.Fatalf("failed manifest should include completedAt")
+	}
+	if manifest.CurrentBlocker == nil || manifest.CurrentBlocker.Class != "timeout" {
+		t.Fatalf("timeout should be classified, got %+v", manifest.CurrentBlocker)
+	}
+}
+
+// TestAgentRunTimeoutCanBeDisabled verifies the environment override used by tests
+// and local debugging can opt out of the wall-clock guard.
+func TestAgentRunTimeoutCanBeDisabled(t *testing.T) {
+	t.Setenv(agentRunTimeoutEnvVar, "0")
+	if got := agentRunTimeout(); got != 0 {
+		t.Fatalf("agentRunTimeout with disabled env = %s, want 0", got)
+	}
+}
+
+func TestAgentBadgerPathIsPerAgentAndUnderWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	got := agentBadgerPath(workspace, "Build Lane", "agent-1234567890abcdef")
+	wantPrefix := filepath.Join(workspace, ".tastecode", "agents", "build-lane-")
+	if !strings.HasPrefix(got, wantPrefix) {
+		t.Fatalf("badger path = %q, want prefix %q", got, wantPrefix)
+	}
+	if !strings.HasSuffix(got, filepath.Join("badger-kv")) {
+		t.Fatalf("badger path = %q, want badger-kv suffix", got)
+	}
+	other := agentBadgerPath(workspace, "Build Lane", "agent-fedcba0987654321")
+	if got == other {
+		t.Fatalf("same lane name with different ids should get distinct badger paths: %q", got)
+	}
+}
+
+func TestExecuteAgentHonorsInputBadgerPath(t *testing.T) {
+	tmpDir := t.TempDir()
+	custom := filepath.Join(tmpDir, "custom", "badger-kv")
+	store := NewAgentStore(tmpDir)
+	output, err := store.ExecuteAgent(AgentInput{
+		Description: "custom badger path",
+		Prompt:      "run quickly",
+		BadgerPath:  custom,
+	})
+	if err != nil {
+		t.Fatalf("ExecuteAgent error: %v", err)
+	}
+	if output.BadgerPath != custom {
+		t.Fatalf("badger_path = %q, want %q", output.BadgerPath, custom)
+	}
+	waitForAgentStoppedInTest(t, output)
 }

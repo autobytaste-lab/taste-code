@@ -101,6 +101,7 @@ func (p *SseParser) nextFrame() string {
 	return ""
 }
 
+// SseParser.extractFrame implements the extract frame operation for the SseParser receiver.
 func (p *SseParser) extractFrame(pos, sepLen int) string {
 	frameBytes := make([]byte, len(p.buffer[:pos]))
 	copy(frameBytes, p.buffer[:pos])
@@ -164,6 +165,7 @@ func parseFrameWithProvider(frame, provider, model string) (*types.StreamEvent, 
 	return event, nil
 }
 
+// parsePromptProcessingEvent implements the parse prompt processing event operation.
 func parsePromptProcessingEvent(eventNames, dataLines []string) *types.StreamEvent {
 	if len(eventNames) == 0 {
 		return nil
@@ -191,6 +193,7 @@ func parsePromptProcessingEvent(eventNames, dataLines []string) *types.StreamEve
 	}
 }
 
+// parsePromptProcessingProgress implements the parse prompt processing progress operation.
 func parsePromptProcessingProgress(dataLines []string) *float32 {
 	if len(dataLines) == 0 {
 		return nil

@@ -113,6 +113,7 @@ func ApplyPolicy(freshness BranchFreshnessInfo, policy StaleBranchPolicy) StaleB
 	}
 }
 
+// checkFreshnessIn implements the check freshness in operation.
 func checkFreshnessIn(branch, mainRef string, repoPath string) BranchFreshnessInfo {
 	behind := revListCount(mainRef, branch, repoPath)
 	ahead := revListCount(branch, mainRef, repoPath)
@@ -137,6 +138,7 @@ func checkFreshnessIn(branch, mainRef string, repoPath string) BranchFreshnessIn
 	}
 }
 
+// formatMissingFixes implements the format missing fixes operation.
 func formatMissingFixes(fixes []string) string {
 	if len(fixes) == 0 {
 		return "(none)"
@@ -144,6 +146,7 @@ func formatMissingFixes(fixes []string) string {
 	return strings.Join(fixes, "; ")
 }
 
+// revListCount implements the rev list count operation.
 func revListCount(a, b, repoPath string) uint32 {
 	cmd := exec.Command("git", "rev-list", "--count", fmt.Sprintf("%s..%s", b, a))
 	cmd.Dir = filepath.Clean(repoPath)
@@ -155,6 +158,7 @@ func revListCount(a, b, repoPath string) uint32 {
 	return uint32(n)
 }
 
+// missingFixSubjects implements the missing fix subjects operation.
 func missingFixSubjects(a, b, repoPath string) []string {
 	cmd := exec.Command("git", "log", "--format=%s", fmt.Sprintf("%s..%s", b, a))
 	cmd.Dir = filepath.Clean(repoPath)

@@ -25,6 +25,7 @@ type McpOAuthRequest struct {
 	Server      string `json:"server"`
 	Action      string `json:"action,omitempty"`
 	Code        string `json:"code,omitempty"`
+	State       string `json:"state,omitempty"`
 	RedirectURI string `json:"redirect_uri,omitempty"`
 }
 
@@ -33,6 +34,12 @@ type mcpOAuthMetadata struct {
 	TokenEndpoint         string   `json:"token_endpoint"`
 	RegistrationEndpoint  string   `json:"registration_endpoint,omitempty"`
 	ScopesSupported       []string `json:"scopes_supported,omitempty"`
+}
+
+type mcpOAuthProtectedResourceMetadata struct {
+	Resource             string   `json:"resource"`
+	AuthorizationServers []string `json:"authorization_servers"`
+	ScopesSupported      []string `json:"scopes_supported,omitempty"`
 }
 
 type mcpOAuthClientRegistration struct {
@@ -70,20 +77,37 @@ type mcpOAuthPendingAuth struct {
 	CreatedAt     string   `json:"created_at"`
 }
 
+// McpServerManager.Auth implements the auth operation for the McpServerManager receiver.
 func (sm *McpServerManager) Auth(ctx context.Context, req McpOAuthRequest) (map[string]interface{}, error) {
 	serverName := strings.TrimSpace(req.Server)
-	if resolved, ok := sm.ResolveServerName(serverName); ok {
-		serverName = resolved
-	}
-	if serverName == "" {
-		return nil, fmt.Errorf("mcp auth requires server")
-	}
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	if action == "" {
 		action = "status"
 	}
+	if resolved, ok := sm.ResolveServerName(serverName); ok {
+		serverName = resolved
+	}
+	if serverName == "" && action == "exchange" && strings.TrimSpace(req.State) != "" {
+		pending, err := loadMcpOAuthPendingByState(strings.TrimSpace(req.State))
+		if err != nil {
+			return nil, err
+		}
+		if pending == nil {
+			return nil, fmt.Errorf("no pending OAuth login found for callback state")
+		}
+		serverName = strings.TrimSpace(pending.Server)
+		if resolved, ok := sm.ResolveServerName(serverName); ok {
+			serverName = resolved
+		}
+	}
+	if serverName == "" {
+		return nil, fmt.Errorf("mcp auth requires server")
+	}
 	cfg, ok := sm.serverConfigForAuth(serverName)
 	if !ok {
+		if action == "exchange" {
+			return nil, fmt.Errorf("MCP server %q is not registered", serverName)
+		}
 		return map[string]interface{}{
 			"server":  serverName,
 			"status":  "disconnected",
@@ -104,7 +128,7 @@ func (sm *McpServerManager) Auth(ctx context.Context, req McpOAuthRequest) (map[
 	case "begin", "login":
 		return sm.beginMcpOAuth(ctx, serverName, cfg, strings.TrimSpace(req.RedirectURI))
 	case "exchange":
-		return sm.exchangeMcpOAuth(ctx, serverName, cfg, strings.TrimSpace(req.Code))
+		return sm.exchangeMcpOAuth(ctx, serverName, cfg, strings.TrimSpace(req.Code), strings.TrimSpace(req.State))
 	case "clear", "logout":
 		if err := deleteMcpOAuthFiles(serverName); err != nil {
 			return nil, err
@@ -115,6 +139,8 @@ func (sm *McpServerManager) Auth(ctx context.Context, req McpOAuthRequest) (map[
 	}
 }
 
+// McpServerManager.serverConfigForAuth implements the server config for auth operation for the
+// McpServerManager receiver.
 func (sm *McpServerManager) serverConfigForAuth(serverName string) (ServerConfig, bool) {
 	sm.mu.RLock()
 	if server, ok := sm.servers[serverName]; ok {
@@ -134,6 +160,8 @@ func (sm *McpServerManager) serverConfigForAuth(serverName string) (ServerConfig
 	return ServerConfig{}, false
 }
 
+// McpServerManager.mcpOAuthStatus implements the mcp o auth status operation for the
+// McpServerManager receiver.
 func (sm *McpServerManager) mcpOAuthStatus(serverName string, cfg ServerConfig) map[string]interface{} {
 	token, _ := loadMcpOAuthToken(serverName)
 	out := map[string]interface{}{
@@ -141,6 +169,7 @@ func (sm *McpServerManager) mcpOAuthStatus(serverName string, cfg ServerConfig) 
 		"transport":     nonEmpty(cfg.Transport, "http"),
 		"status":        "configured",
 		"auth_required": cfg.OAuth != nil,
+		"auth":          MCPAuthDiagnosticForServer(serverName, cfg),
 	}
 	if cfg.OAuth == nil {
 		out["message"] = "remote MCP server has no OAuth config"
@@ -159,6 +188,8 @@ func (sm *McpServerManager) mcpOAuthStatus(serverName string, cfg ServerConfig) 
 	return out
 }
 
+// McpServerManager.beginMcpOAuth implements the begin mcp o auth operation for the
+// McpServerManager receiver.
 func (sm *McpServerManager) beginMcpOAuth(ctx context.Context, serverName string, cfg ServerConfig, redirectURI string) (map[string]interface{}, error) {
 	if cfg.OAuth == nil {
 		return map[string]interface{}{"server": serverName, "status": "not_required"}, nil
@@ -171,6 +202,9 @@ func (sm *McpServerManager) beginMcpOAuth(ctx context.Context, serverName string
 		redirectURI = defaultMcpOAuthRedirectURI(cfg.OAuth)
 	}
 	clientID := optString(cfg.OAuth.ClientID)
+	if clientID == "" {
+		clientID = defaultMcpOAuthClientID(serverName, cfg)
+	}
 	if clientID == "" {
 		clientID, err = registerMcpOAuthClient(ctx, metadata, redirectURI)
 		if err != nil {
@@ -216,7 +250,9 @@ func (sm *McpServerManager) beginMcpOAuth(ctx context.Context, serverName string
 	}, nil
 }
 
-func (sm *McpServerManager) exchangeMcpOAuth(ctx context.Context, serverName string, cfg ServerConfig, code string) (map[string]interface{}, error) {
+// McpServerManager.exchangeMcpOAuth implements the exchange mcp o auth operation for the
+// McpServerManager receiver.
+func (sm *McpServerManager) exchangeMcpOAuth(ctx context.Context, serverName string, cfg ServerConfig, code string, state string) (map[string]interface{}, error) {
 	if code == "" {
 		return nil, fmt.Errorf("mcp_auth exchange requires code")
 	}
@@ -227,10 +263,16 @@ func (sm *McpServerManager) exchangeMcpOAuth(ctx context.Context, serverName str
 	if pending == nil {
 		return nil, fmt.Errorf("no pending OAuth login for MCP server %q; run action=begin first", serverName)
 	}
+	if state != "" && !constantTimeStringEqual(pending.State, state) {
+		return nil, fmt.Errorf("OAuth state mismatch for MCP server %q", serverName)
+	}
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
 	form.Set("client_id", pending.ClientID)
+	if clientSecret := mcpOAuthClientSecret(serverName, cfg); clientSecret != "" {
+		form.Set("client_secret", clientSecret)
+	}
 	form.Set("redirect_uri", pending.RedirectURI)
 	form.Set("code_verifier", pending.CodeVerifier)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, pending.TokenEndpoint, strings.NewReader(form.Encode()))
@@ -287,7 +329,17 @@ func (sm *McpServerManager) exchangeMcpOAuth(ctx context.Context, serverName str
 	}, nil
 }
 
+// discoverMcpOAuthMetadata implements the discover mcp o auth metadata operation.
 func discoverMcpOAuthMetadata(ctx context.Context, serverURL string, oauth *config.McpOAuthConfig) (*mcpOAuthMetadata, error) {
+	if oauth != nil && oauth.XAA != nil && *oauth.XAA {
+		metadata, err := discoverMcpXAAOAuthMetadata(ctx, serverURL)
+		if err == nil {
+			return metadata, nil
+		}
+		if strings.TrimSpace(optString(oauth.AuthServerMetadataURL)) == "" {
+			return nil, err
+		}
+	}
 	metadataURL := optString(oauth.AuthServerMetadataURL)
 	if metadataURL == "" {
 		metadataURL = defaultMcpOAuthMetadataURL(serverURL)
@@ -295,6 +347,11 @@ func discoverMcpOAuthMetadata(ctx context.Context, serverURL string, oauth *conf
 	if metadataURL == "" {
 		return nil, fmt.Errorf("MCP OAuth metadata URL is required")
 	}
+	return fetchMcpOAuthMetadata(ctx, metadataURL)
+}
+
+// fetchMcpOAuthMetadata implements the fetch mcp o auth metadata operation.
+func fetchMcpOAuthMetadata(ctx context.Context, metadataURL string) (*mcpOAuthMetadata, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
 	if err != nil {
 		return nil, err
@@ -319,6 +376,59 @@ func discoverMcpOAuthMetadata(ctx context.Context, serverURL string, oauth *conf
 	return &metadata, nil
 }
 
+// discoverMcpXAAOAuthMetadata implements the discover mcp xaao auth metadata operation.
+func discoverMcpXAAOAuthMetadata(ctx context.Context, serverURL string) (*mcpOAuthMetadata, error) {
+	metadataURL := defaultMcpOAuthProtectedResourceMetadataURL(serverURL)
+	if metadataURL == "" {
+		return nil, fmt.Errorf("MCP OAuth protected resource metadata URL is required")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, metadataURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch MCP OAuth protected resource metadata: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("fetch MCP OAuth protected resource metadata: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var protected mcpOAuthProtectedResourceMetadata
+	if err := json.Unmarshal(body, &protected); err != nil {
+		return nil, fmt.Errorf("parse MCP OAuth protected resource metadata: %w", err)
+	}
+	if len(protected.AuthorizationServers) == 0 {
+		return nil, fmt.Errorf("MCP OAuth protected resource metadata missing authorization_servers")
+	}
+	var lastErr error
+	for _, server := range protected.AuthorizationServers {
+		authServer := strings.TrimSpace(server)
+		if authServer == "" {
+			continue
+		}
+		if metadata := knownMcpOAuthAuthorizationServerMetadata(authServer, protected.ScopesSupported); metadata != nil {
+			return metadata, nil
+		}
+		metadataURL := strings.TrimRight(authServer, "/") + "/.well-known/oauth-authorization-server"
+		metadata, err := fetchMcpOAuthMetadata(ctx, metadataURL)
+		if err == nil {
+			if len(metadata.ScopesSupported) == 0 {
+				metadata.ScopesSupported = protected.ScopesSupported
+			}
+			return metadata, nil
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("MCP OAuth protected resource metadata did not include a usable authorization server")
+}
+
+// registerMcpOAuthClient implements the register mcp o auth client operation.
 func registerMcpOAuthClient(ctx context.Context, metadata *mcpOAuthMetadata, redirectURI string) (string, error) {
 	if strings.TrimSpace(metadata.RegistrationEndpoint) == "" {
 		return "", fmt.Errorf("MCP OAuth client_id missing and authorization server has no registration_endpoint")
@@ -357,6 +467,7 @@ func registerMcpOAuthClient(ctx context.Context, metadata *mcpOAuthMetadata, red
 	return registration.ClientID, nil
 }
 
+// OAuthHeadersForServer implements the o auth headers for server operation.
 func OAuthHeadersForServer(serverName string) map[string]string {
 	token, err := loadMcpOAuthToken(serverName)
 	if err != nil || token == nil || strings.TrimSpace(token.AccessToken) == "" {
@@ -368,6 +479,124 @@ func OAuthHeadersForServer(serverName string) map[string]string {
 	return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(token.AccessToken)}
 }
 
+type MCPAuthDiagnostic struct {
+	Configured bool   `json:"configured"`
+	Source     string `json:"source,omitempty"`
+	Header     string `json:"header,omitempty"`
+	Redacted   bool   `json:"redacted,omitempty"`
+	Required   bool   `json:"required,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+// MCPAuthDiagnosticForServer implements the mcp auth diagnostic for server operation.
+func MCPAuthDiagnosticForServer(serverName string, cfg ServerConfig) MCPAuthDiagnostic {
+	if hasMcpHeader(cfg.Headers, "Authorization") {
+		return MCPAuthDiagnostic{Configured: true, Source: "configured_header", Header: "Authorization", Redacted: true, Required: cfg.OAuth != nil}
+	}
+	if token, err := loadMcpOAuthToken(serverName); err == nil && token != nil && strings.TrimSpace(token.AccessToken) != "" {
+		if token.ExpiresAt == 0 || time.Now().Unix() < token.ExpiresAt {
+			return MCPAuthDiagnostic{Configured: true, Source: "stored_oauth", Header: "Authorization", Redacted: true, Required: cfg.OAuth != nil}
+		}
+		return MCPAuthDiagnostic{Configured: false, Source: "stored_oauth_expired", Header: "Authorization", Redacted: true, Required: true, Message: "stored OAuth token is expired"}
+	}
+	if envName := mcpAuthEnvNameWithToken(serverName); envName != "" {
+		return MCPAuthDiagnostic{Configured: true, Source: "env:" + envName, Header: "Authorization", Redacted: true, Required: cfg.OAuth != nil}
+	}
+	if cfg.OAuth != nil {
+		return MCPAuthDiagnostic{Configured: false, Source: "missing", Header: "Authorization", Required: true, Message: "OAuth required; run MCP OAuth setup or provide a token env var"}
+	}
+	return MCPAuthDiagnostic{Configured: false, Source: "none", Required: false}
+}
+
+// mcpAuthEnvNameWithToken implements the mcp auth env name with token operation.
+func mcpAuthEnvNameWithToken(serverName string) string {
+	for _, envName := range mcpAuthEnvNames(serverName) {
+		if strings.TrimSpace(os.Getenv(envName)) != "" {
+			return envName
+		}
+	}
+	return ""
+}
+
+// mcpEnvAuthHeaders implements the mcp env auth headers operation.
+func mcpEnvAuthHeaders(serverName string) map[string]string {
+	if envName := mcpAuthEnvNameWithToken(serverName); envName != "" {
+		return map[string]string{"Authorization": "Bearer " + strings.TrimSpace(os.Getenv(envName))}
+	}
+	return nil
+}
+
+// mcpAuthEnvNames implements the mcp auth env names operation.
+func mcpAuthEnvNames(serverName string) []string {
+	serverName = strings.TrimSpace(serverName)
+	envNames := []string{}
+	if strings.EqualFold(serverName, "github") {
+		envNames = append(envNames, "GITHUB_MCP_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_PAT_TOKEN", "GITHUB_TOKEN")
+	}
+	if normalized := normalizeMcpEnvServerName(serverName); normalized != "" {
+		envNames = append(envNames,
+			"MCP_"+normalized+"_TOKEN",
+			normalized+"_MCP_TOKEN",
+		)
+	}
+	return dedupeMcpEnvNames(envNames)
+}
+
+// normalizeMcpEnvServerName implements the normalize mcp env server name operation.
+func normalizeMcpEnvServerName(serverName string) string {
+	serverName = strings.TrimSpace(serverName)
+	if serverName == "" {
+		return ""
+	}
+	var builder strings.Builder
+	lastUnderscore := false
+	for _, r := range serverName {
+		switch {
+		case r >= 'a' && r <= 'z':
+			builder.WriteRune(r - 'a' + 'A')
+			lastUnderscore = false
+		case r >= 'A' && r <= 'Z':
+			builder.WriteRune(r)
+			lastUnderscore = false
+		case r >= '0' && r <= '9':
+			builder.WriteRune(r)
+			lastUnderscore = false
+		default:
+			if !lastUnderscore && builder.Len() > 0 {
+				builder.WriteByte('_')
+				lastUnderscore = true
+			}
+		}
+	}
+	return strings.Trim(builder.String(), "_")
+}
+
+// dedupeMcpEnvNames implements the dedupe mcp env names operation.
+func dedupeMcpEnvNames(envNames []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(envNames))
+	for _, envName := range envNames {
+		envName = strings.TrimSpace(envName)
+		if envName == "" || seen[envName] {
+			continue
+		}
+		seen[envName] = true
+		out = append(out, envName)
+	}
+	return out
+}
+
+// hasMcpHeader implements the has mcp header operation.
+func hasMcpHeader(headers map[string]string, name string) bool {
+	for key, value := range headers {
+		if strings.EqualFold(strings.TrimSpace(key), name) && strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// buildMcpOAuthAuthorizeURL implements the build mcp o auth authorize url operation.
 func buildMcpOAuthAuthorizeURL(endpoint, clientID, redirectURI, state, verifier string, scopes []string) (string, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil {
@@ -387,6 +616,7 @@ func buildMcpOAuthAuthorizeURL(endpoint, clientID, redirectURI, state, verifier 
 	return parsed.String(), nil
 }
 
+// defaultMcpOAuthRedirectURI implements the default mcp o auth redirect uri operation.
 func defaultMcpOAuthRedirectURI(oauth *config.McpOAuthConfig) string {
 	port := defaultMcpOAuthCallbackPort
 	if oauth != nil && oauth.CallbackPort != nil && *oauth.CallbackPort > 0 {
@@ -395,6 +625,7 @@ func defaultMcpOAuthRedirectURI(oauth *config.McpOAuthConfig) string {
 	return fmt.Sprintf("http://localhost:%d/callback", port)
 }
 
+// defaultMcpOAuthMetadataURL implements the default mcp o auth metadata url operation.
 func defaultMcpOAuthMetadataURL(serverURL string) string {
 	parsed, err := url.Parse(serverURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -403,6 +634,79 @@ func defaultMcpOAuthMetadataURL(serverURL string) string {
 	return parsed.Scheme + "://" + parsed.Host + "/.well-known/oauth-authorization-server"
 }
 
+// defaultMcpOAuthProtectedResourceMetadataURL implements the default mcp o auth protected
+// resource metadata url operation.
+func defaultMcpOAuthProtectedResourceMetadataURL(serverURL string) string {
+	parsed, err := url.Parse(serverURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	path := strings.TrimRight(parsed.EscapedPath(), "/")
+	if path == "" {
+		return parsed.Scheme + "://" + parsed.Host + "/.well-known/oauth-protected-resource"
+	}
+	return parsed.Scheme + "://" + parsed.Host + "/.well-known/oauth-protected-resource" + path
+}
+
+// knownMcpOAuthAuthorizationServerMetadata implements the known mcp o auth authorization
+// server metadata operation.
+func knownMcpOAuthAuthorizationServerMetadata(authServer string, scopes []string) *mcpOAuthMetadata {
+	parsed, err := url.Parse(authServer)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil
+	}
+	path := strings.TrimRight(parsed.Path, "/")
+	if strings.EqualFold(parsed.Host, "github.com") && path == "/login/oauth" {
+		base := parsed.Scheme + "://" + parsed.Host + "/login/oauth"
+		return &mcpOAuthMetadata{
+			AuthorizationEndpoint: base + "/authorize",
+			TokenEndpoint:         base + "/access_token",
+			ScopesSupported:       scopes,
+		}
+	}
+	return nil
+}
+
+// defaultMcpOAuthClientID implements the default mcp o auth client id operation.
+func defaultMcpOAuthClientID(serverName string, cfg ServerConfig) string {
+	if isGitHubMcpOAuthServer(serverName, cfg.URL) {
+		if clientID := strings.TrimSpace(os.Getenv("GITHUB_MCP_OAUTH_CLIENT_ID")); clientID != "" {
+			return clientID
+		}
+		return strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_ID"))
+	}
+	return ""
+}
+
+// mcpOAuthClientSecret implements the mcp o auth client secret operation.
+func mcpOAuthClientSecret(serverName string, cfg ServerConfig) string {
+	if cfg.OAuth != nil {
+		if clientSecret := optString(cfg.OAuth.ClientSecret); clientSecret != "" {
+			return clientSecret
+		}
+	}
+	if isGitHubMcpOAuthServer(serverName, cfg.URL) {
+		if clientSecret := strings.TrimSpace(os.Getenv("GITHUB_MCP_OAUTH_CLIENT_SECRET")); clientSecret != "" {
+			return clientSecret
+		}
+		return strings.TrimSpace(os.Getenv("GITHUB_OAUTH_CLIENT_SECRET"))
+	}
+	return ""
+}
+
+// isGitHubMcpOAuthServer implements the is git hub mcp o auth server operation.
+func isGitHubMcpOAuthServer(serverName string, serverURL string) bool {
+	if strings.EqualFold(strings.TrimSpace(serverName), "github") {
+		return true
+	}
+	parsed, err := url.Parse(serverURL)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, "api.githubcopilot.com")
+}
+
+// preferredMcpOAuthScopes implements the preferred mcp o auth scopes operation.
 func preferredMcpOAuthScopes(supported []string) []string {
 	if len(supported) == 0 {
 		return nil
@@ -420,6 +724,7 @@ func preferredMcpOAuthScopes(supported []string) []string {
 	return []string{supported[0]}
 }
 
+// mcpOAuthConfigSummary implements the mcp o auth config summary operation.
 func mcpOAuthConfigSummary(cfg ServerConfig) map[string]interface{} {
 	out := map[string]interface{}{}
 	if cfg.OAuth == nil {
@@ -434,13 +739,18 @@ func mcpOAuthConfigSummary(cfg ServerConfig) map[string]interface{} {
 	} else if inferred := defaultMcpOAuthMetadataURL(cfg.URL); inferred != "" {
 		out["auth_server_metadata_url"] = inferred
 	}
+	if cfg.OAuth.XAA != nil {
+		out["xaa"] = *cfg.OAuth.XAA
+	}
 	return out
 }
 
+// saveMcpOAuthToken implements the save mcp o auth token operation.
 func saveMcpOAuthToken(serverName string, token mcpOAuthStoredToken) error {
 	return writeMcpOAuthJSON(mcpOAuthTokenPath(serverName), token)
 }
 
+// loadMcpOAuthToken implements the load mcp o auth token operation.
 func loadMcpOAuthToken(serverName string) (*mcpOAuthStoredToken, error) {
 	var token mcpOAuthStoredToken
 	if ok, err := readMcpOAuthJSON(mcpOAuthTokenPath(serverName), &token); err != nil || !ok {
@@ -449,10 +759,12 @@ func loadMcpOAuthToken(serverName string) (*mcpOAuthStoredToken, error) {
 	return &token, nil
 }
 
+// saveMcpOAuthPending implements the save mcp o auth pending operation.
 func saveMcpOAuthPending(serverName string, pending mcpOAuthPendingAuth) error {
 	return writeMcpOAuthJSON(mcpOAuthPendingPath(serverName), pending)
 }
 
+// loadMcpOAuthPending implements the load mcp o auth pending operation.
 func loadMcpOAuthPending(serverName string) (*mcpOAuthPendingAuth, error) {
 	var pending mcpOAuthPendingAuth
 	if ok, err := readMcpOAuthJSON(mcpOAuthPendingPath(serverName), &pending); err != nil || !ok {
@@ -461,6 +773,39 @@ func loadMcpOAuthPending(serverName string) (*mcpOAuthPendingAuth, error) {
 	return &pending, nil
 }
 
+// loadMcpOAuthPendingByState implements the load mcp o auth pending by state operation.
+func loadMcpOAuthPendingByState(state string) (*mcpOAuthPendingAuth, error) {
+	state = strings.TrimSpace(state)
+	if state == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(mcpOAuthDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".pending.json") {
+			continue
+		}
+		var pending mcpOAuthPendingAuth
+		ok, err := readMcpOAuthJSON(filepath.Join(mcpOAuthDir(), entry.Name()), &pending)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		if constantTimeStringEqual(pending.State, state) {
+			return &pending, nil
+		}
+	}
+	return nil, nil
+}
+
+// deleteMcpOAuthFiles implements the delete mcp o auth files operation.
 func deleteMcpOAuthFiles(serverName string) error {
 	if err := deleteMcpOAuthPending(serverName); err != nil {
 		return err
@@ -471,6 +816,7 @@ func deleteMcpOAuthFiles(serverName string) error {
 	return nil
 }
 
+// deleteMcpOAuthPending implements the delete mcp o auth pending operation.
 func deleteMcpOAuthPending(serverName string) error {
 	if err := os.Remove(mcpOAuthPendingPath(serverName)); err != nil && !os.IsNotExist(err) {
 		return err
@@ -478,6 +824,7 @@ func deleteMcpOAuthPending(serverName string) error {
 	return nil
 }
 
+// readMcpOAuthJSON implements the read mcp o auth json operation.
 func readMcpOAuthJSON(path string, out interface{}) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -492,6 +839,7 @@ func readMcpOAuthJSON(path string, out interface{}) (bool, error) {
 	return true, nil
 }
 
+// writeMcpOAuthJSON implements the write mcp o auth json operation.
 func writeMcpOAuthJSON(path string, value interface{}) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -503,14 +851,17 @@ func writeMcpOAuthJSON(path string, value interface{}) error {
 	return os.WriteFile(path, data, 0600)
 }
 
+// mcpOAuthTokenPath implements the mcp o auth token path operation.
 func mcpOAuthTokenPath(serverName string) string {
 	return filepath.Join(mcpOAuthDir(), safeMcpOAuthName(serverName)+".json")
 }
 
+// mcpOAuthPendingPath implements the mcp o auth pending path operation.
 func mcpOAuthPendingPath(serverName string) string {
 	return filepath.Join(mcpOAuthDir(), safeMcpOAuthName(serverName)+".pending.json")
 }
 
+// mcpOAuthDir implements the mcp o auth dir operation.
 func mcpOAuthDir() string {
 	if home := strings.TrimSpace(os.Getenv("TASTECODE_HOME")); home != "" {
 		return filepath.Join(home, "mcp_oauth")
@@ -521,6 +872,7 @@ func mcpOAuthDir() string {
 	return filepath.Join(".tastecode", "mcp_oauth")
 }
 
+// safeMcpOAuthName implements the safe mcp o auth name operation.
 func safeMcpOAuthName(name string) string {
 	normalized := normalizeNameForMCP(name)
 	if normalized == "" {
@@ -529,11 +881,25 @@ func safeMcpOAuthName(name string) string {
 	return normalized
 }
 
+// constantTimeStringEqual implements the constant time string equal operation.
+func constantTimeStringEqual(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var diff byte
+	for i := 0; i < len(a); i++ {
+		diff |= a[i] ^ b[i]
+	}
+	return diff == 0
+}
+
+// mcpOAuthCodeChallenge implements the mcp o auth code challenge operation.
 func mcpOAuthCodeChallenge(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return strings.TrimRight(base64.URLEncoding.EncodeToString(sum[:]), "=")
 }
 
+// randomMcpOAuthToken implements the random mcp o auth token operation.
 func randomMcpOAuthToken(n int) (string, error) {
 	buf := make([]byte, n)
 	if _, err := rand.Read(buf); err != nil {
@@ -542,6 +908,7 @@ func randomMcpOAuthToken(n int) (string, error) {
 	return strings.TrimRight(base64.URLEncoding.EncodeToString(buf), "="), nil
 }
 
+// optString implements the opt string operation.
 func optString(value *string) string {
 	if value == nil {
 		return ""
@@ -549,6 +916,7 @@ func optString(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
+// firstNonEmptyString implements the first non empty string operation.
 func firstNonEmptyString(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {

@@ -224,6 +224,7 @@ func containsAny(s string, substrs ...string) bool {
 	return false
 }
 
+// findSubstring implements the find substring operation.
 func findSubstring(s, substr string) int {
 	for i := 0; i <= len(s)-len(substr); i++ {
 		if s[i:i+len(substr)] == substr {
@@ -233,6 +234,7 @@ func findSubstring(s, substr string) int {
 	return -1
 }
 
+// splitString implements the split string operation.
 func splitString(s string, sep byte) []string {
 	var result []string
 	start := 0
@@ -246,6 +248,7 @@ func splitString(s string, sep byte) []string {
 	return result
 }
 
+// splitN implements the split n operation.
 func splitN(s string, sep byte, n int) []string {
 	if n <= 0 {
 		return nil
@@ -262,6 +265,7 @@ func splitN(s string, sep byte, n int) []string {
 	return result
 }
 
+// percentDecode implements the percent decode operation.
 func percentDecode(s string) string {
 	var result []byte
 	i := 0

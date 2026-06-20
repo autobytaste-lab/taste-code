@@ -1,100 +1,72 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Start the TasteCode Flutter desktop client on macOS in release mode.
-# Usage:
-#   ./release.sh [extra flutter run args]
-# Examples:
-#   ./release.sh
-#   TASTECODE_WEB_PORT=8080 ./release.sh
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$SCRIPT_DIR/clients/flutter/tastecode_ui"
-RUNTIME_DIR="$SCRIPT_DIR/go"
-WEB_HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
-WEB_PORT="${TASTECODE_WEB_PORT:-8765}"
-API_BASE="${TASTECODE_API_BASE:-http://${WEB_HOST}:${WEB_PORT}}"
-SERVER_LOG="$SCRIPT_DIR/.tastecode/release-client.log"
-RUNTIME_BIN="$SCRIPT_DIR/.tastecode/tastecode-web"
-SERVER_PID=""
+usage() {
+  cat <<'EOF_USAGE'
+Usage:
+  ./release.sh <web|desktop|mobile> [target/options]
 
-if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "error: tastecode_ui macOS client must be started on macOS." >&2
-  exit 1
-fi
+Release families:
+  web                   Build Flutter web release
+  web-serve             Serve built Flutter web release locally with bundled runtime
+  desktop               Build installable desktop release for macOS, Windows, or Ubuntu
+  mobile                Build Android or iOS release
 
-if [[ ! -d "$APP_DIR" ]]; then
-  echo "error: Flutter app directory not found: $APP_DIR" >&2
-  exit 1
-fi
+Shortcuts:
+  ./release.sh macos    Same as: ./release.sh desktop macos
+  ./release.sh windows  Same as: ./release.sh desktop windows
+  ./release.sh ubuntu   Same as: ./release.sh desktop ubuntu
+  ./release.sh android  Same as: ./release.sh mobile android
+  ./release.sh ios      Same as: ./release.sh mobile ios
 
-if [[ ! -d "$RUNTIME_DIR" ]]; then
-  echo "error: Go runtime directory not found: $RUNTIME_DIR" >&2
-  exit 1
-fi
+Examples:
+  ./release.sh web --api-base https://tastecode.dev
+  ./release.sh desktop macos --arch arm64 --version 1.2.3
+  ./release.sh desktop ubuntu --output-dir dist/releases
+  ./release.sh mobile android --aab
 
-if ! command -v flutter >/dev/null 2>&1; then
-  echo "error: flutter is not installed or not on PATH." >&2
-  echo "Install Flutter, then run: flutter doctor" >&2
-  exit 1
-fi
-
-if ! command -v go >/dev/null 2>&1; then
-  echo "error: go is not installed or not on PATH." >&2
-  exit 1
-fi
-
-cleanup() {
-  if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" >/dev/null 2>&1; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" >/dev/null 2>&1 || true
-  fi
+For family-specific options:
+  ./release.sh web --help
+  ./release.sh desktop --help
+  ./release.sh mobile --help
+EOF_USAGE
 }
-trap cleanup EXIT INT TERM
 
-mkdir -p "$(dirname "$SERVER_LOG")"
-echo "Building TasteCode runtime"
-(
-  cd "$RUNTIME_DIR"
-  go build -o "$RUNTIME_BIN" ./cmd/tastecode
-)
-
-echo "Starting TasteCode runtime on ${WEB_HOST}:${WEB_PORT}"
-echo "Runtime log: $SERVER_LOG"
-(
-  cd "$SCRIPT_DIR"
-  exec "$RUNTIME_BIN" web --host "$WEB_HOST" --port "$WEB_PORT"
-) >"$SERVER_LOG" 2>&1 &
-SERVER_PID="$!"
-
-if command -v curl >/dev/null 2>&1; then
-  server_ready=0
-  for _ in {1..60}; do
-    if ! kill -0 "$SERVER_PID" >/dev/null 2>&1; then
-      echo "error: TasteCode runtime exited early. Log: $SERVER_LOG" >&2
-      tail -120 "$SERVER_LOG" >&2 || true
-      exit 1
-    fi
-    if curl -fsS "${API_BASE}/api/session" >/dev/null 2>&1; then
-      server_ready=1
-      break
-    fi
-    sleep 0.5
-  done
-  if [[ "$server_ready" != "1" ]]; then
-    echo "error: timed out waiting for TasteCode runtime at $API_BASE" >&2
-    tail -120 "$SERVER_LOG" >&2 || true
-    exit 1
-  fi
+if [[ $# -eq 0 ]]; then
+  usage
+  exit 0
 fi
 
-cd "$APP_DIR"
-
-# Make sure desktop support is enabled for this Flutter SDK. This is idempotent.
-flutter config --enable-macos-desktop >/dev/null
-
-# Resolve dependencies if needed or if pubspec changed.
-flutter pub get
-
-# Run the macOS desktop app in release mode. Any arguments passed to release.sh are forwarded.
-exec flutter run --release -d macos --dart-define=TASTECODE_API_BASE="$API_BASE" "$@"
+command="$1"
+shift
+case "$command" in
+  web)
+    exec "$ROOT/scripts/release/web.sh" "$@"
+    ;;
+  web-serve|serve-web)
+    exec "$ROOT/scripts/release/web-serve.sh" "$@"
+    ;;
+  desktop)
+    exec "$ROOT/scripts/release/desktop.sh" "$@"
+    ;;
+  mobile)
+    exec "$ROOT/scripts/release/mobile.sh" "$@"
+    ;;
+  macos|windows|ubuntu|linux|host)
+    exec "$ROOT/scripts/release/desktop.sh" "$command" "$@"
+    ;;
+  android|ios)
+    exec "$ROOT/scripts/release/mobile.sh" "$command" "$@"
+    ;;
+  -h|--help|help)
+    usage
+    ;;
+  *)
+    echo "error: unknown release family or target: $command" >&2
+    echo >&2
+    usage >&2
+    exit 1
+    ;;
+esac

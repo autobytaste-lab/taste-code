@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestBuildContextTaskSignalClassifiesAutomationAndMentions verifies the behavior covered by
+// build context task signal classifies automation and mentions.
 func TestBuildContextTaskSignalClassifiesAutomationAndMentions(t *testing.T) {
 	signal := BuildContextTaskSignal(`/gsd autonomous_start fully build internal/runtime/context_planner.go with RunTurn`)
 
@@ -36,6 +39,8 @@ func TestBuildContextTaskSignalClassifiesAutomationAndMentions(t *testing.T) {
 	}
 }
 
+// TestForecastContextBudgetReservesMoreForDebugThanSummary verifies the behavior covered by
+// forecast context budget reserves more for debug than summary.
 func TestForecastContextBudgetReservesMoreForDebugThanSummary(t *testing.T) {
 	debugSignal := BuildContextTaskSignal("debug root cause 404 in routes.ts and run tests")
 	summarySignal := BuildContextTaskSignal("summarize current handoff")
@@ -51,6 +56,17 @@ func TestForecastContextBudgetReservesMoreForDebugThanSummary(t *testing.T) {
 	}
 }
 
+func TestBuildContextTaskSignalClassifiesActionShortcutsAsImplement(t *testing.T) {
+	for _, prompt := range []string{"let do it", "let's do it", "go ahead", "apply the change"} {
+		signal := BuildContextTaskSignal(prompt)
+		if signal.TaskKind != ContextTaskImplement {
+			t.Fatalf("prompt %q TaskKind = %q, want %q", prompt, signal.TaskKind, ContextTaskImplement)
+		}
+	}
+}
+
+// TestDecideProactiveCompactionTriggersReserveBeforeThreshold verifies the behavior covered by
+// decide proactive compaction triggers reserve before threshold.
 func TestDecideProactiveCompactionTriggersReserveBeforeThreshold(t *testing.T) {
 	signal := BuildContextTaskSignal("build the next implementation step")
 	forecast := ForecastContextBudget(signal, 210_000, 256_000, 16_000)
@@ -65,6 +81,8 @@ func TestDecideProactiveCompactionTriggersReserveBeforeThreshold(t *testing.T) {
 	}
 }
 
+// TestDecideProactiveCompactionKeepsRelevantHistoryWithEnoughBudget verifies the behavior
+// covered by decide proactive compaction keeps relevant history with enough budget.
 func TestDecideProactiveCompactionKeepsRelevantHistoryWithEnoughBudget(t *testing.T) {
 	signal := BuildContextTaskSignal("continue TypeScript LSP diagnostics hover implementation")
 	forecast := ForecastContextBudget(signal, 80_000, 256_000, 16_000)
@@ -76,6 +94,8 @@ func TestDecideProactiveCompactionKeepsRelevantHistoryWithEnoughBudget(t *testin
 	}
 }
 
+// TestDecideProactiveCompactionTaskShift verifies the behavior covered by decide proactive
+// compaction task shift.
 func TestDecideProactiveCompactionTaskShift(t *testing.T) {
 	signal := BuildContextTaskSignal("new task: debug TypeScript LSP diagnostics")
 	forecast := ForecastContextBudget(signal, 120_000, 256_000, 16_000)
@@ -87,6 +107,8 @@ func TestDecideProactiveCompactionTaskShift(t *testing.T) {
 	}
 }
 
+// TestScoreContextRangesPreservesFileAndGraphMatches verifies the behavior covered by score
+// context ranges preserves file and graph matches.
 func TestScoreContextRangesPreservesFileAndGraphMatches(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("legacy checkout billing"),
@@ -113,6 +135,52 @@ func TestScoreContextRangesPreservesFileAndGraphMatches(t *testing.T) {
 	}
 }
 
+// TestContextLedgerSelectsAcrossImportantZones verifies the behavior covered by context ledger
+// selects across important zones.
+func TestContextLedgerSelectsAcrossImportantZones(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText(strings.Repeat("legacy checkout billing ", 200)),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock(strings.Repeat("legacy answer ", 200))}),
+		types.NewUserText("decision: must keep retry behavior and pending auth constraint"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("open question remains around auth fallback")}),
+		types.NewUserText("debug internal/runtime/context_planner.go Service.Run"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("planner file evidence")}),
+		types.NewToolResult("tool-1", "bash", "go test failed with panic stack trace", true),
+	}
+	signal := BuildContextTaskSignal("debug internal/runtime/context_planner.go Service.Run")
+	forecast := ForecastContextBudget(signal, 210_000, 256_000, 16_000)
+	scores := []ContextRangeScore{
+		{Start: 0, End: 2, Tokens: 6_000, LexicalScore: 0.2, TotalScore: 0.3, Preserve: true},
+		{Start: 2, End: 4, Tokens: 1_000, TotalScore: 0.05},
+		{Start: 4, End: 6, Tokens: 1_000, FileMentionScore: 1, TotalScore: 2, Preserve: true},
+		{Start: 6, End: 7, Tokens: 1_000, ToolEvidenceScore: 0.3, TotalScore: 0.3, Preserve: true},
+	}
+
+	ledger := BuildContextLedger(messages, scores, signal, 12_000, forecast)
+	preserved, ledger := SelectContextLedgerPreserveRanges(ledger)
+
+	if len(preserved) != 3 {
+		t.Fatalf("preserved ranges = %#v, want active code, evidence, and decision ranges", preserved)
+	}
+	if !ledgerRangeSelected(ledger, 2, 4) {
+		t.Fatalf("decision memory range was not selected: %#v", ledger)
+	}
+	if !ledgerRangeSelected(ledger, 4, 6) {
+		t.Fatalf("active code range was not selected: %#v", ledger)
+	}
+	if !ledgerRangeSelected(ledger, 6, 7) {
+		t.Fatalf("recent evidence range was not selected: %#v", ledger)
+	}
+	if ledgerRangeSelected(ledger, 0, 2) {
+		t.Fatalf("large background/task-state range should not consume the preserve budget: %#v", ledger)
+	}
+	if summary := ledger.Summary(); !strings.Contains(summary, "active_code=") || !strings.Contains(summary, "decision_memory=") || !strings.Contains(summary, "recent_evidence=") {
+		t.Fatalf("ledger summary missing selected zones: %q", summary)
+	}
+}
+
+// TestMaybeProactiveContextCompactionWritesBackup verifies the behavior covered by maybe
+// proactive context compaction writes backup.
 func TestMaybeProactiveContextCompactionWritesBackup(t *testing.T) {
 	baseDir := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(baseDir)
@@ -130,7 +198,7 @@ func TestMaybeProactiveContextCompactionWritesBackup(t *testing.T) {
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
 	before := sess.MessageCount()
 
-	if !rt.maybeProactiveContextCompaction("debug root cause why home page route returns 404") {
+	if !rt.maybeProactiveContextCompaction(context.Background(), "debug root cause why home page route returns 404") {
 		t.Fatal("expected proactive compaction")
 	}
 	if sess.MessageCount() >= before {
@@ -163,8 +231,88 @@ func TestMaybeProactiveContextCompactionWritesBackup(t *testing.T) {
 	if sess.Compaction == nil || !strings.Contains(sess.Compaction.Summary, "Context capsule:") || !strings.Contains(sess.Compaction.Summary, "home page route returns 404") {
 		t.Fatalf("compaction summary missing task-aware capsule: %#v", sess.Compaction)
 	}
+	if !strings.Contains(sess.Compaction.Summary, "Context ledger:") {
+		t.Fatalf("compaction summary missing context ledger: %#v", sess.Compaction)
+	}
 }
 
+// TestGenerateLLMContextCapsuleUsesNonStreamingNoToolRequest verifies the behavior covered by
+// generate llm context capsule uses non streaming no tool request.
+func TestGenerateLLMContextCapsuleUsesNonStreamingNoToolRequest(t *testing.T) {
+	t.Setenv(llmContextCapsulesEnvVar, "1")
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		var payload map[string]interface{}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			t.Fatalf("decode request: %v\n%s", err, string(body))
+		}
+		if stream, _ := payload["stream"].(bool); stream {
+			t.Fatalf("capsule request should be non-streaming: %s", string(body))
+		}
+		if _, ok := payload["tools"]; ok {
+			t.Fatalf("capsule request should not include tools: %s", string(body))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:\n- Active task: debug route failure.\n- User constraints: keep runtime fallback safe.\n- Decisions made: use optional LLM capsule.\n- Current implementation state: planner is compacting old ranges.\n- Files and symbols: internal/runtime/context_planner.go.\n- Tool evidence: go test failed earlier.\n- Failed attempts: none recorded.\n- Pending work: continue implementation.\n- Risks: avoid hallucinated facts."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL))
+	capsule := rt.generateLLMContextCapsule(context.Background(),
+		BuildContextTaskSignal("debug internal/runtime/context_planner.go route failure"),
+		ContextCompactionDecision{Reason: "test", TaskKind: ContextTaskDebug},
+		"budget=1000, preserved=200",
+		[]types.ConversationMessage{types.NewUserText("debug route failure evidence")},
+	)
+
+	if requests != 1 {
+		t.Fatalf("requests = %d, want 1", requests)
+	}
+	if !strings.Contains(capsule, "Context capsule:") || !strings.Contains(capsule, "optional LLM capsule") {
+		t.Fatalf("unexpected capsule: %q", capsule)
+	}
+}
+
+// TestMaybeProactiveContextCompactionUsesLLMCapsuleWhenEnabled verifies the behavior covered
+// by maybe proactive context compaction uses llm capsule when enabled.
+func TestMaybeProactiveContextCompactionUsesLLMCapsuleWhenEnabled(t *testing.T) {
+	t.Setenv(llmContextCapsulesEnvVar, "1")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:\n- Active task: debug home page route failure.\n- User constraints: preserve backup and fallback behavior.\n- Decisions made: LLM-CAPSULE-MARKER should be used.\n- Current implementation state: proactive compaction is active.\n- Files and symbols: route handler.\n- Tool evidence: old billing output is unrelated.\n- Failed attempts: none recorded.\n- Pending work: inspect router.\n- Risks: do not lose recent route context."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
+	}))
+	defer server.Close()
+
+	baseDir := t.TempDir()
+	sess := session.New().WithWorkspaceRoot(baseDir)
+	oldBody := strings.Repeat("stripe checkout payment webhook invoice subscription billing ", 180)
+	for i := 0; i < 10; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("payment task %d %s", i, oldBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("payment answer %d %s", i, oldBody))}))
+	}
+	recentBody := strings.Repeat("router route handler status page frontend ", 4)
+	for i := 0; i < proactivePreserveRecentMessages(ContextTaskSignal{TaskKind: ContextTaskDebug})/2; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("recent route %d %s", i, recentBody))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent route answer %d %s", i, recentBody))}))
+	}
+
+	rt := New(sess, newConversationTestClient(t, server.URL))
+	if !rt.maybeProactiveContextCompaction(context.Background(), "debug root cause why home page route returns 404") {
+		t.Fatal("expected proactive compaction")
+	}
+	if sess.Compaction == nil || !strings.Contains(sess.Compaction.Summary, "LLM-CAPSULE-MARKER") {
+		t.Fatalf("compaction summary did not use LLM capsule: %#v", sess.Compaction)
+	}
+}
+
+// TestMaybeProactiveContextCompactionPreservesScoredOldRange verifies the behavior covered by
+// maybe proactive context compaction preserves scored old range.
 func TestMaybeProactiveContextCompactionPreservesScoredOldRange(t *testing.T) {
 	baseDir := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(baseDir)
@@ -186,7 +334,7 @@ func TestMaybeProactiveContextCompactionPreservesScoredOldRange(t *testing.T) {
 	}
 
 	rt := New(sess, newContextPlannerTestClient(t, "local-small-context"), WithAutoCompactionThreshold(4_000))
-	if !rt.maybeProactiveContextCompaction("new task: debug internal/runtime/context_planner.go root cause route 404") {
+	if !rt.maybeProactiveContextCompaction(context.Background(), "new task: debug internal/runtime/context_planner.go root cause route 404") {
 		t.Fatal("expected proactive compaction")
 	}
 	text := messagesRelevanceText(sess.Messages[1:])
@@ -198,6 +346,9 @@ func TestMaybeProactiveContextCompactionPreservesScoredOldRange(t *testing.T) {
 	}
 }
 
+// TestMaybeProactiveContextCompactionStillUsesProviderWindowWhenThresholdUnlimited verifies
+// the behavior covered by maybe proactive context compaction still uses provider window when
+// threshold unlimited.
 func TestMaybeProactiveContextCompactionStillUsesProviderWindowWhenThresholdUnlimited(t *testing.T) {
 	baseDir := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(baseDir)
@@ -214,11 +365,13 @@ func TestMaybeProactiveContextCompactionStillUsesProviderWindowWhenThresholdUnli
 
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithAutoCompactionThreshold(UnlimitedAutoCompactionThreshold))
 
-	if !rt.maybeProactiveContextCompaction("debug root cause TypeScript LSP diagnostics failure") {
+	if !rt.maybeProactiveContextCompaction(context.Background(), "debug root cause TypeScript LSP diagnostics failure") {
 		t.Fatal("proactive compaction should still protect the provider context window when threshold is unlimited")
 	}
 }
 
+// TestMaybeProactiveContextCompactionUsesGraphTaskContext verifies the behavior covered by
+// maybe proactive context compaction uses graph task context.
 func TestMaybeProactiveContextCompactionUsesGraphTaskContext(t *testing.T) {
 	sess := session.New()
 	oldBody := strings.Repeat("service run main go handler orchestration graph symbol ", 18)
@@ -235,11 +388,44 @@ func TestMaybeProactiveContextCompactionUsesGraphTaskContext(t *testing.T) {
 		taskContext: "Knowledge graph task context\nMatched symbols:\n- Method Service.Run (main.go:5)\nGraph suggested reads:\n- main.go",
 	}))
 
-	if rt.maybeProactiveContextCompaction("update Run behavior") {
+	if rt.maybeProactiveContextCompaction(context.Background(), "update Run behavior") {
 		t.Fatal("graph task context should keep older related implementation context when reserve pressure is low")
 	}
 }
 
+// TestModelContextWindowForClientPrefersConfiguredEffectiveWindow verifies the behavior
+// covered by model context window for client prefers configured effective window.
+func TestModelContextWindowForClientPrefersConfiguredEffectiveWindow(t *testing.T) {
+	model := "claude-sonnet-4-20250514"
+	provider := config.ProviderAnthropic.String()
+	baseURL := "http://127.0.0.1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			BaseURL:         &baseURL,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					ContextWindow:        200_000,
+					CompactContextWindow: 64_000,
+				},
+			},
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+
+	if got := modelContextWindowForClient(client, UnlimitedAutoCompactionThreshold); got != 64_000 {
+		t.Fatalf("modelContextWindowForClient = %d, want configured compact window", got)
+	}
+}
+
+// TestRunTurnReturnsProactiveCompactionSummary verifies the behavior covered by run turn
+// returns proactive compaction summary.
 func TestRunTurnReturnsProactiveCompactionSummary(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeSSE(t, w,
@@ -279,6 +465,7 @@ func TestRunTurnReturnsProactiveCompactionSummary(t *testing.T) {
 	}
 }
 
+// stringSliceContains implements the string slice contains operation.
 func stringSliceContains(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {
@@ -288,6 +475,17 @@ func stringSliceContains(values []string, want string) bool {
 	return false
 }
 
+// ledgerRangeSelected implements the ledger range selected operation.
+func ledgerRangeSelected(ledger ContextLedger, start, end int) bool {
+	for _, entry := range ledger.Entries {
+		if entry.Start == start && entry.End == end {
+			return entry.Selected
+		}
+	}
+	return false
+}
+
+// newContextPlannerTestClient implements the new context planner test client operation.
 func newContextPlannerTestClient(t *testing.T, model string) *api.Client {
 	t.Helper()
 	provider := config.ProviderAnthropic.String()

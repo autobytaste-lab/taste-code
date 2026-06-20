@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package tastecode.ui.v1;
+
+option go_package = "github.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1;uiv1";
+
+message JSONValue {
+  string json = 1;
+}
+
+message SettingsSecretState {
+  bool configured = 1;
+  string source = 2;
+  string label = 3;
+}
+
+message ProviderChoice {
+  string id = 1;
+  string label = 2;
+  string model = 3;
+  string base_url = 4;
+  bool active = 5;
+  bool enabled = 6;
+  string type = 7;
+  string provider = 8;
+  string openai_api = 9;
+  string auth = 10;
+  bool local = 11;
+  bool available = 12;
+  string conversation_display = 13;
+  string detail = 14;
+}
+
+message BrainConfigView {
+  JSONValue settings = 1;
+  map<string, SettingsSecretState> secrets = 2;
+  int32 schema_version = 3;
+  repeated string warnings = 4;
+  repeated ProviderChoice providers = 5;
+  JSONValue runtime_settings = 6;
+}
+
+message GetBrainConfigResponse {
+  BrainConfigView config = 1;
+}
+
+message GetBrainConfigRequest {}
+
+message UpdateBrainConfigRequest {
+  JSONValue settings = 1;
+  string settings_scope = 2;
+}
+
+message UpdateBrainConfigResponse {
+  BrainConfigView config = 1;
+}
+
+message FetchProviderModelsRequest {
+  string provider_id = 1;
+  string type = 2;
+  string base_url = 3;
+  string auth = 4;
+  string api_key = 5;
+  string openai_api = 6;
+  string oauth_provider = 7;
+  string oauth_token_env = 8;
+  string oauth_token_path = 9;
+  string model = 10;
+}
+
+message FetchProviderModelsResponse {
+  repeated string models = 1;
+}
+
+message SwitchProviderRequest {
+  string id = 1;
+  string model = 2;
+  string base_url = 3;
+}
+
+message SwitchProviderResponse {
+  string id = 1;
+  string label = 2;
+  string provider = 3;
+  string model = 4;
+  string base_url = 5;
+  string auth = 6;
+  string settings_path = 7;
+  uint32 context_max = 8;
+}
+
+service BrainConfigService {
+  rpc GetBrainConfig(GetBrainConfigRequest) returns (GetBrainConfigResponse);
+  rpc UpdateBrainConfig(UpdateBrainConfigRequest) returns (UpdateBrainConfigResponse);
+  rpc FetchProviderModels(FetchProviderModelsRequest) returns (FetchProviderModelsResponse);
+  rpc SwitchProvider(SwitchProviderRequest) returns (SwitchProviderResponse);
+}

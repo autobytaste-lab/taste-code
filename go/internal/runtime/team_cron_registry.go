@@ -22,6 +22,7 @@ const (
 	TeamDeleted
 )
 
+// TeamStatus.String returns the string representation used for display and logging.
 func (s TeamStatus) String() string {
 	switch s {
 	case TeamCreated:
@@ -39,10 +40,12 @@ func (s TeamStatus) String() string {
 	}
 }
 
+// TeamStatus.MarshalJSON marshals json for the TeamStatus receiver.
 func (s TeamStatus) MarshalJSON() ([]byte, error) {
 	return json.Marshal(s.String())
 }
 
+// TeamStatus.UnmarshalJSON unmarshals json for the TeamStatus receiver.
 func (s *TeamStatus) UnmarshalJSON(data []byte) error {
 	var text string
 	if err := json.Unmarshal(data, &text); err == nil {
@@ -57,6 +60,7 @@ func (s *TeamStatus) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// parseTeamStatus implements the parse team status operation.
 func parseTeamStatus(status string) TeamStatus {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "created":
@@ -74,15 +78,116 @@ func parseTeamStatus(status string) TeamStatus {
 	}
 }
 
+type TeamOrchestrationStatus string
+
+const (
+	TeamOrchestrationPending      TeamOrchestrationStatus = "pending"
+	TeamOrchestrationWaiting      TeamOrchestrationStatus = "waiting"
+	TeamOrchestrationRecovering   TeamOrchestrationStatus = "recovering"
+	TeamOrchestrationMerging      TeamOrchestrationStatus = "merging"
+	TeamOrchestrationVerifying    TeamOrchestrationStatus = "verifying"
+	TeamOrchestrationSynthesizing TeamOrchestrationStatus = "synthesizing"
+	TeamOrchestrationCompleted    TeamOrchestrationStatus = "completed"
+	TeamOrchestrationSkipped      TeamOrchestrationStatus = "skipped"
+	TeamOrchestrationFailed       TeamOrchestrationStatus = "failed"
+)
+
+// TeamOrchestrationStatus.String returns the string representation used for display and logging.
+func (s TeamOrchestrationStatus) String() string {
+	if strings.TrimSpace(string(s)) == "" {
+		return string(TeamOrchestrationPending)
+	}
+	return string(s)
+}
+
+// TeamOrchestrationStatus.IsTerminal reports whether terminal for the TeamOrchestrationStatus
+// receiver.
+func (s TeamOrchestrationStatus) IsTerminal() bool {
+	switch s {
+	case TeamOrchestrationCompleted, TeamOrchestrationSkipped, TeamOrchestrationFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// TeamOrchestrationStatus.IsActive reports whether active for the TeamOrchestrationStatus receiver.
+func (s TeamOrchestrationStatus) IsActive() bool {
+	switch s {
+	case TeamOrchestrationWaiting, TeamOrchestrationRecovering, TeamOrchestrationMerging, TeamOrchestrationVerifying, TeamOrchestrationSynthesizing:
+		return true
+	default:
+		return false
+	}
+}
+
+type TeamVerificationResult struct {
+	Status     string `json:"status,omitempty"`
+	Command    string `json:"command,omitempty"`
+	Dir        string `json:"dir,omitempty"`
+	ExitCode   int    `json:"exit_code,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+	Stdout     string `json:"stdout,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type TeamOrchestration struct {
+	Status           TeamOrchestrationStatus  `json:"status,omitempty"`
+	StartedAt        string                   `json:"started_at,omitempty"`
+	CompletedAt      string                   `json:"completed_at,omitempty"`
+	WorkspaceDir     string                   `json:"workspace_dir,omitempty"`
+	CurrentActivity  string                   `json:"current_activity,omitempty"`
+	ResultFile       string                   `json:"result_file,omitempty"`
+	ResultSummary    string                   `json:"result_summary,omitempty"`
+	MergedBranches   []string                 `json:"merged_branches,omitempty"`
+	SkippedBranches  []string                 `json:"skipped_branches,omitempty"`
+	Verification     *TeamVerificationResult  `json:"verification,omitempty"`
+	Error            string                   `json:"error,omitempty"`
+	Warnings         []string                 `json:"warnings,omitempty"`
+	RecoveryAttempts []TeamRecoveryAttempt    `json:"recovery_attempts,omitempty"`
+	TaskCoverage     []TeamTaskCoverage       `json:"task_coverage,omitempty"`
+	Events           []TeamOrchestrationEvent `json:"events,omitempty"`
+}
+
+type TeamOrchestrationEvent struct {
+	Name   string         `json:"name"`
+	At     string         `json:"at"`
+	Detail string         `json:"detail,omitempty"`
+	Data   map[string]any `json:"data,omitempty"`
+}
+
+type TeamRecoveryAttempt struct {
+	OriginalAgentID string `json:"original_agent_id"`
+	BackupAgentID   string `json:"backup_agent_id,omitempty"`
+	TaskID          string `json:"task_id,omitempty"`
+	Attempt         int    `json:"attempt,omitempty"`
+	Strategy        string `json:"strategy,omitempty"`
+	Status          string `json:"status"`
+	StartedAt       string `json:"started_at,omitempty"`
+	CompletedAt     string `json:"completed_at,omitempty"`
+	Error           string `json:"error,omitempty"`
+}
+
+type TeamTaskCoverage struct {
+	TaskID           string `json:"task_id,omitempty"`
+	Status           string `json:"status"`
+	OriginalAgentID  string `json:"original_agent_id,omitempty"`
+	CoveredByAgentID string `json:"covered_by_agent_id,omitempty"`
+	RecoveryAgentID  string `json:"recovery_agent_id,omitempty"`
+	Verification     string `json:"verification,omitempty"`
+}
+
 // Team represents a group of parallel tasks.
 type Team struct {
-	TeamID    string     `json:"team_id"`
-	Name      string     `json:"name"`
-	TaskIDs   []string   `json:"task_ids"`
-	AgentIDs  []string   `json:"agent_ids"`
-	Status    TeamStatus `json:"status"`
-	CreatedAt uint64     `json:"created_at"`
-	UpdatedAt uint64     `json:"updated_at"`
+	TeamID        string             `json:"team_id"`
+	Name          string             `json:"name"`
+	TaskIDs       []string           `json:"task_ids"`
+	AgentIDs      []string           `json:"agent_ids"`
+	Status        TeamStatus         `json:"status"`
+	Orchestration *TeamOrchestration `json:"orchestration,omitempty"`
+	CreatedAt     uint64             `json:"created_at"`
+	UpdatedAt     uint64             `json:"updated_at"`
 }
 
 // TeamRegistry provides thread-safe in-memory team lifecycle management.
@@ -93,6 +198,7 @@ type TeamRegistry struct {
 	storeDir string
 }
 
+// NewTeamRegistry constructs and returns team registry.
 func NewTeamRegistry() *TeamRegistry {
 	r := &TeamRegistry{
 		teams:    make(map[string]Team),
@@ -127,7 +233,7 @@ func (r *TeamRegistry) Create(name string, taskIDs []string, agentIDs ...[]strin
 		CreatedAt: ts,
 		UpdatedAt: ts,
 	}
-	r.teams[teamID] = team
+	r.teams[teamID] = cloneTeam(team)
 	_ = r.persistTeamLocked(team)
 	return team
 }
@@ -137,7 +243,7 @@ func (r *TeamRegistry) Get(teamID string) (Team, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	team, ok := r.teams[teamID]
-	return team, ok
+	return cloneTeam(team), ok
 }
 
 // UpdateStatus updates a team status if the team exists.
@@ -150,9 +256,61 @@ func (r *TeamRegistry) UpdateStatus(teamID string, status TeamStatus) (Team, boo
 	}
 	team.Status = status
 	team.UpdatedAt = uint64(time.Now().Unix())
-	r.teams[teamID] = team
+	r.teams[teamID] = cloneTeam(team)
 	_ = r.persistTeamLocked(team)
 	return team, true
+}
+
+// TeamRegistry.UpdateOrchestration updates orchestration for the TeamRegistry receiver.
+func (r *TeamRegistry) UpdateOrchestration(teamID string, mutate func(*TeamOrchestration)) (Team, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	team, ok := r.teams[teamID]
+	if !ok {
+		return Team{}, false
+	}
+	if team.Orchestration == nil {
+		team.Orchestration = &TeamOrchestration{}
+	}
+	if mutate != nil {
+		mutate(team.Orchestration)
+	}
+	team.UpdatedAt = uint64(time.Now().Unix())
+	r.teams[teamID] = cloneTeam(team)
+	_ = r.persistTeamLocked(team)
+	return team, true
+}
+
+// TeamRegistry.AppendAgentIDs appends agent i ds for the TeamRegistry receiver.
+func (r *TeamRegistry) AppendAgentIDs(teamID string, agentIDs ...string) (Team, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	team, ok := r.teams[teamID]
+	if !ok {
+		return Team{}, false
+	}
+	seen := map[string]struct{}{}
+	for _, id := range team.AgentIDs {
+		seen[id] = struct{}{}
+	}
+	for _, id := range agentIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		team.AgentIDs = append(team.AgentIDs, id)
+		seen[id] = struct{}{}
+	}
+	if len(team.AgentIDs) > 0 && team.Status != TeamDeleted {
+		team.Status = TeamRunning
+	}
+	team.UpdatedAt = uint64(time.Now().Unix())
+	r.teams[teamID] = cloneTeam(team)
+	_ = r.persistTeamLocked(team)
+	return cloneTeam(team), true
 }
 
 // List returns all teams.
@@ -161,7 +319,7 @@ func (r *TeamRegistry) List() []Team {
 	defer r.mu.Unlock()
 	result := make([]Team, 0, len(r.teams))
 	for _, t := range r.teams {
-		result = append(result, t)
+		result = append(result, cloneTeam(t))
 	}
 	return result
 }
@@ -176,7 +334,7 @@ func (r *TeamRegistry) Delete(teamID string) (Team, error) {
 	}
 	delete(r.teams, teamID)
 	_ = r.removeTeamLocked(teamID)
-	return team, nil
+	return cloneTeam(team), nil
 }
 
 // Remove removes a team by ID without error if not found.
@@ -221,6 +379,7 @@ var (
 	defaultCronRegistry = NewCronScheduleRegistry()
 )
 
+// defaultTeamStoreDir implements the default team store dir operation.
 func defaultTeamStoreDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -229,6 +388,7 @@ func defaultTeamStoreDir() string {
 	return filepath.Join(home, ".tastecode", "teams")
 }
 
+// teamManifestPath implements the team manifest path operation.
 func teamManifestPath(storeDir, teamID string) string {
 	if storeDir == "" || teamID == "" {
 		return ""
@@ -236,6 +396,8 @@ func teamManifestPath(storeDir, teamID string) string {
 	return filepath.Join(storeDir, teamID+".json")
 }
 
+// TeamRegistry.loadPersistedTeams implements the load persisted teams operation for the
+// TeamRegistry receiver.
 func (r *TeamRegistry) loadPersistedTeams() {
 	if r.storeDir == "" {
 		return
@@ -261,15 +423,38 @@ func (r *TeamRegistry) loadPersistedTeams() {
 	}
 }
 
+// sanitizePersistedTeam implements the sanitize persisted team operation.
 func sanitizePersistedTeam(team Team) Team {
-	team.TaskIDs = append([]string(nil), team.TaskIDs...)
-	team.AgentIDs = append([]string(nil), team.AgentIDs...)
+	team = cloneTeam(team)
 	if team.Status == TeamDeleted {
 		team.Status = TeamDeleted
 	}
 	return team
 }
 
+// cloneTeam implements the clone team operation.
+func cloneTeam(team Team) Team {
+	team.TaskIDs = append([]string(nil), team.TaskIDs...)
+	team.AgentIDs = append([]string(nil), team.AgentIDs...)
+	if team.Orchestration != nil {
+		orch := *team.Orchestration
+		orch.MergedBranches = append([]string(nil), team.Orchestration.MergedBranches...)
+		orch.SkippedBranches = append([]string(nil), team.Orchestration.SkippedBranches...)
+		orch.Warnings = append([]string(nil), team.Orchestration.Warnings...)
+		orch.RecoveryAttempts = append([]TeamRecoveryAttempt(nil), team.Orchestration.RecoveryAttempts...)
+		orch.TaskCoverage = append([]TeamTaskCoverage(nil), team.Orchestration.TaskCoverage...)
+		orch.Events = append([]TeamOrchestrationEvent(nil), team.Orchestration.Events...)
+		if team.Orchestration.Verification != nil {
+			verification := *team.Orchestration.Verification
+			orch.Verification = &verification
+		}
+		team.Orchestration = &orch
+	}
+	return team
+}
+
+// TeamRegistry.persistTeamLocked implements the persist team locked operation for the
+// TeamRegistry receiver.
 func (r *TeamRegistry) persistTeamLocked(team Team) error {
 	path := teamManifestPath(r.storeDir, team.TeamID)
 	if path == "" {
@@ -302,6 +487,8 @@ func (r *TeamRegistry) persistTeamLocked(team Team) error {
 	return os.Rename(tmpName, path)
 }
 
+// TeamRegistry.removeTeamLocked implements the remove team locked operation for the
+// TeamRegistry receiver.
 func (r *TeamRegistry) removeTeamLocked(teamID string) error {
 	path := teamManifestPath(r.storeDir, teamID)
 	if path == "" {
@@ -320,6 +507,7 @@ type CronScheduleRegistry struct {
 	counter uint64
 }
 
+// NewCronScheduleRegistry constructs and returns cron schedule registry.
 func NewCronScheduleRegistry() *CronScheduleRegistry {
 	return &CronScheduleRegistry{
 		entries: make(map[string]CronScheduleEntry),

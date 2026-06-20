@@ -1,28 +1,88 @@
 {
-  "name": "superpower",
+  "manifestVersion": 2,
+  "name": "AutoByTaste",
+  "displayName": "AutoByTaste",
   "version": "5.1.0",
-  "description": "Superpowers software-development skills from obra/superpowers: brainstorming, planning, TDD, debugging, review, worktrees, and delivery workflows.",
-  "homepage": "https://github.com/obra/superpowers",
-  "repository": "https://github.com/obra/superpowers",
+  "description": "AutoByTaste software-development skills from obra/AutoByTaste: brainstorming, planning, TDD, debugging, review, worktrees, and delivery workflows.",
+  "homepage": "https://github.com/obra/AutoByTaste",
+  "repository": "https://github.com/obra/AutoByTaste",
   "upstreamCommit": "f2cbfbefebbfef77321e4c9abc9e949826bea9d7",
   "defaultEnabled": true,
-  "permissions": ["read", "write"],
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "AutoByTaste",
+        "title": "AutoByTaste",
+        "icon": "bolt",
+        "description": "Load AutoByTaste skills, start guided brainstorming, or run Transformer mode for a complete software-development flow.",
+        "renderer": "workflowPanel",
+        "tool": "AutoByTaste",
+        "inputLabel": "Requirement",
+        "inputHint": "Example: make sign-in easier for customers",
+        "defaultOpen": true,
+        "actions": [
+          {
+            "id": "transformer",
+            "label": "Transformer",
+            "action": "transformer",
+            "primary": true
+          },
+          {
+            "id": "bootstrap",
+            "label": "Bootstrap",
+            "action": "bootstrap"
+          },
+          {
+            "id": "guide",
+            "label": "Guide",
+            "action": "guide"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
   "tools": [
     {
-      "name": "superpower",
-      "description": "Load and run Superpowers software-development skills vendored from github.com/obra/superpowers.",
+      "name": "AutoByTaste",
+      "description": "Load and run AutoByTaste software-development skills vendored from github.com/obra/AutoByTaste.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["list", "load", "run", "search", "guide", "bootstrap"],
-            "description": "Skill operation. Use run to compose a ready-to-send skill prompt."
+            "enum": [
+              "list",
+              "load",
+              "run",
+              "search",
+              "guide",
+              "bootstrap",
+              "transformer",
+              "transform",
+              "auto",
+              "status",
+              "plugin_mcp_analyze_repo",
+              "plugin_mcp_generate_bundle",
+              "plugin_mcp_acceptance",
+              "plugin_mcp_build",
+              "plugin_mcp_status"
+            ],
+            "description": "Skill operation or guided workflow action. Use run to compose a skill prompt, transformer/transform/auto to start the full AutoByTaste Transformer workflow, status to inspect bundled skill availability, and plugin_mcp_* actions to run the Plugin MCP Builder workflow."
           },
           "name": {
             "type": "string",
-            "description": "Skill name such as using-superpowers, brainstorming, writing-plans, test-driven-development, systematic-debugging, subagent-driven-development, or finishing-a-development-branch."
+            "description": "Skill name such as using-AutoByTaste, brainstorming, writing-plans, test-driven-development, systematic-debugging, subagent-driven-development, or finishing-a-development-branch."
           },
           "query": {
             "type": "string",
@@ -30,17 +90,180 @@
           },
           "args": {
             "type": "string",
-            "description": "Optional task or arguments to include when composing a run prompt."
+            "description": "Optional task, requirement, or context to include when composing a prompt or Transformer workflow."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Alias for the Transformer workflow requirement."
+          },
+          "requirement": {
+            "type": "string",
+            "description": "Requirement for Transformer mode."
           },
           "max_results": {
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "repo_url": {
+            "type": "string",
+            "description": "Repository URL for Plugin MCP Builder actions. Supports GitHub HTTPS URLs in normal use and file:// fixture repositories in tests."
+          },
+          "output_dir": {
+            "type": "string",
+            "description": "Optional output directory for generated plugin bundles. Defaults under .tastecode/plugin-mcp-builder/generated in the workspace."
+          },
+          "run_id": {
+            "type": "string",
+            "description": "Optional existing Plugin MCP Builder run id for status or follow-up actions."
+          },
+          "analysis_path": {
+            "type": "string",
+            "description": "Optional path to an existing analysis.json artifact for generation."
+          },
+          "plugin_path": {
+            "type": "string",
+            "description": "Optional path to a generated or existing plugin bundle for acceptance checks."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "When true, allow live raw protocol checks that start local commands when dependencies and secrets are available. Defaults to false."
+          },
+          "bundle": {
+            "type": "boolean",
+            "description": "When true for plugin_mcp_build, also generate a TasteCode setup/status plugin bundle for a native MCP provider. Defaults to false."
           }
         }
       },
-      "command": "./tools/superpower.py",
+      "command": "./bin/${platform}/AutoByTaste-tool",
       "requiredPermission": "workspace-write"
     }
-  ]
+  ],
+  "mcpServers": {
+    "AutoByTaste-skills-mcp": {
+      "transport": "stdio",
+      "command": "./bin/${platform}/tastecode-AutoByTaste-skills-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "smokeTests": [
+        {
+          "name": "guide",
+          "tool": "AutoByTaste_guide",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "status",
+          "tool": "AutoByTaste_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "AutoByTaste_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "AutoByTaste_search",
+          "input": {
+            "query": "planning",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "load",
+          "tool": "AutoByTaste_load",
+          "input": {
+            "name": "using-AutoByTaste"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "run",
+          "tool": "AutoByTaste_run",
+          "input": {
+            "name": "using-AutoByTaste",
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "bootstrap",
+          "tool": "AutoByTaste_bootstrap",
+          "input": {
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "transformer",
+          "tool": "AutoByTaste_transformer",
+          "input": {
+            "requirement": "smoke test requirement"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "plugin-mcp-status",
+          "tool": "AutoByTaste_plugin_mcp_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "skills",
+        "workflow",
+        "plugin-mcp-builder"
+      ],
+      "toolsets": [
+        {
+          "name": "skills",
+          "description": "List, search, load, and run bundled AutoByTaste skills through the Go mcp-go stdio server.",
+          "default": true
+        },
+        {
+          "name": "workflow",
+          "description": "Guided AutoByTaste workflows including bootstrap and Transformer mode through the Go mcp-go stdio server.",
+          "default": true
+        },
+        {
+          "name": "plugin-mcp-builder",
+          "description": "Analyze repositories, generate Plugin MCP bundles, run acceptance, and inspect builder status through native Go MCP tools.",
+          "default": true
+        }
+      ]
+    }
+  }
 }

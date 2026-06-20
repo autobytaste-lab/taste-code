@@ -1,0 +1,180 @@
+{
+  "manifestVersion": 2,
+  "name": "officeskills",
+  "displayName": "Office Skills",
+  "version": "0.1.0",
+  "description": "Independent TasteCode plugin that exposes bundled Office skills through Go direct tools and a plugin-owned mcp-go stdio server.",
+  "defaultEnabled": true,
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "officeskills",
+        "title": "Office Skills",
+        "icon": "extension",
+        "description": "Connect the bundled Office skills MCP server, then list, search, load, and run skills independently of AutoByTaste.",
+        "renderer": "workflowPanel",
+        "tool": "office_skill_tool",
+        "inputLabel": "Skill or search query",
+        "inputHint": "Example: documents, spreadsheets, presentations, gmail, or docx",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "search",
+            "label": "Search",
+            "action": "search",
+            "primary": true
+          },
+          {
+            "id": "list",
+            "label": "List",
+            "action": "list"
+          },
+          {
+            "id": "guide",
+            "label": "Guide",
+            "action": "guide"
+          },
+          {
+            "id": "mcp-setup",
+            "label": "MCP Setup",
+            "action": "mcp_setup"
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status"
+          }
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "office_skill_tool",
+      "description": "Prepare and inspect the plugin-owned Office Skills MCP server, with helpers for loading vendored Office skills directly.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "guide",
+              "status",
+              "mcp_config",
+              "mcp_setup",
+              "list",
+              "search",
+              "load",
+              "run"
+            ],
+            "description": "Skill operation. Use mcp_setup for the plugin-owned MCP client path, list/search to discover bundled Office skills, load to read a skill, and run to compose a prompt using a skill."
+          },
+          "name": {
+            "type": "string",
+            "description": "Skill name such as documents, presentations, spreadsheets, gmail, or gmail-inbox-triage."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive search query over bundled Office skill names, descriptions, and contents."
+          },
+          "args": {
+            "type": "string",
+            "description": "Optional task or context to include when composing a prompt with action=run."
+          },
+          "objective": {
+            "type": "string",
+            "description": "Alias for args/query depending on action."
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "command": "./bin/office-skill-tool",
+      "requiredPermission": "read-only"
+    }
+  ],
+  "mcpServers": {
+    "office-skills-mcp": {
+      "transport": "stdio",
+      "command": "./bin/tastecode-office-skills-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "smokeTests": [
+        {
+          "name": "guide",
+          "tool": "office_skill_guide",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "status",
+          "tool": "office_skill_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "list",
+          "tool": "office_skill_list",
+          "input": {
+            "max_results": 3
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "search",
+          "tool": "office_skill_search",
+          "input": {
+            "query": "document",
+            "max_results": 2
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "load",
+          "tool": "office_skill_load",
+          "input": {
+            "name": "documents"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        },
+        {
+          "name": "run",
+          "tool": "office_skill_run",
+          "input": {
+            "name": "documents",
+            "args": "smoke test"
+          },
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ]
+    }
+  }
+}

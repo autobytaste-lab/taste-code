@@ -17,6 +17,7 @@ const (
 	DiagDeprecated
 )
 
+// DiagnosticKind.String returns the string representation used for display and logging.
 func (k DiagnosticKind) String() string {
 	switch k {
 	case DiagUnknownKey:
@@ -42,6 +43,7 @@ type ConfigDiagnostic struct {
 	Repl     string  // replacement for deprecated fields
 }
 
+// ConfigDiagnostic.String returns the string representation used for display and logging.
 func (d ConfigDiagnostic) String() string {
 	loc := ""
 	if d.Line > 0 {
@@ -68,10 +70,12 @@ type ValidationResult struct {
 	Warnings []ConfigDiagnostic
 }
 
+// ValidationResult.IsOK reports whether ok for the ValidationResult receiver.
 func (r *ValidationResult) IsOK() bool {
 	return len(r.Errors) == 0
 }
 
+// ValidationResult.merge implements the merge operation for the ValidationResult receiver.
 func (r *ValidationResult) merge(other ValidationResult) {
 	r.Errors = append(r.Errors, other.Errors...)
 	r.Warnings = append(r.Warnings, other.Warnings...)
@@ -86,10 +90,12 @@ const (
 	FieldTypeString FieldType = iota
 	FieldTypeBool
 	FieldTypeObject
+	FieldTypeStringOrObject
 	FieldTypeStringArray
 	FieldTypeNumber
 )
 
+// FieldType.label implements the label operation for the FieldType receiver.
 func (ft FieldType) label() string {
 	switch ft {
 	case FieldTypeString:
@@ -98,6 +104,8 @@ func (ft FieldType) label() string {
 		return "a boolean"
 	case FieldTypeObject:
 		return "an object"
+	case FieldTypeStringOrObject:
+		return "a string or an object"
 	case FieldTypeStringArray:
 		return "an array of strings"
 	case FieldTypeNumber:
@@ -116,6 +124,8 @@ func (ft FieldType) matches(jv *JsonValue) bool {
 		return jv.Type == JsonBool
 	case FieldTypeObject:
 		return jv.Type == JsonObject
+	case FieldTypeStringOrObject:
+		return jv.Type == JsonString || jv.Type == JsonObject
 	case FieldTypeStringArray:
 		if jv.Type != JsonArray {
 			return false
@@ -134,6 +144,7 @@ func (ft FieldType) matches(jv *JsonValue) bool {
 	}
 }
 
+// jsonTypeLabel implements the json type label operation.
 func jsonTypeLabel(jv *JsonValue) string {
 	switch jv.Type {
 	case JsonNull:
@@ -172,9 +183,11 @@ var topLevelFields = []fieldSpec{
 	{"openAIAPI", FieldTypeString},
 	{"openaiAPI", FieldTypeString},
 	{"openai_api", FieldTypeString},
-	{"apiKeyEnv", FieldTypeString},
-	{"api_key_env", FieldTypeString},
-	{"auth", FieldTypeString},
+	{"conversationDisplay", FieldTypeString},
+	{"conversation_display", FieldTypeString},
+	{"chatDisplay", FieldTypeString},
+	{"chat_display", FieldTypeString},
+	{"auth", FieldTypeStringOrObject},
 	{"authMode", FieldTypeString},
 	{"auth_mode", FieldTypeString},
 	{"oauthProvider", FieldTypeString},
@@ -192,6 +205,7 @@ var topLevelFields = []fieldSpec{
 	{"compaction", FieldTypeObject},
 	{"httpClient", FieldTypeObject},
 	{"performance", FieldTypeObject},
+	{"sessionPersistence", FieldTypeObject},
 	{"planMode", FieldTypeObject},
 	{"maxIterations", FieldTypeNumber},
 	{"hooks", FieldTypeObject},
@@ -208,6 +222,7 @@ var topLevelFields = []fieldSpec{
 	{"providerFallbacks", FieldTypeObject},
 	{"trustedRoots", FieldTypeStringArray},
 	{"knowledgeGraph", FieldTypeObject},
+	{"webUI", FieldTypeObject},
 }
 
 var hooksFields = []fieldSpec{
@@ -250,6 +265,33 @@ var performanceFields = []fieldSpec{
 	{"explorerParallelism", FieldTypeNumber},
 	{"agentLaneParallelism", FieldTypeNumber},
 	{"mcpParallelismPerServer", FieldTypeNumber},
+	{"turnEconomy", FieldTypeObject},
+}
+
+var turnEconomyFields = []fieldSpec{
+	{"mode", FieldTypeString},
+}
+
+var webUIFields = []fieldSpec{
+	{"host", FieldTypeString},
+	{"port", FieldTypeNumber},
+	{"readHeaderTimeoutMs", FieldTypeNumber},
+	{"read_header_timeout_ms", FieldTypeNumber},
+	{"fileTreeDefaultDepth", FieldTypeNumber},
+	{"fileTreeMaxDepth", FieldTypeNumber},
+	{"chatHistoryLimit", FieldTypeNumber},
+	{"autoStartFirecrawlLocal", FieldTypeBool},
+}
+
+var sessionPersistenceFields = []fieldSpec{
+	{"backend", FieldTypeString},
+	{"sqlitePath", FieldTypeString},
+	{"sqlite_path", FieldTypeString},
+	{"badgerPath", FieldTypeString},
+	{"badger_path", FieldTypeString},
+	{"postgresDsnEnv", FieldTypeString},
+	{"postgresDSNEnv", FieldTypeString},
+	{"postgres_dsn_env", FieldTypeString},
 }
 
 var knowledgeGraphFields = []fieldSpec{
@@ -272,6 +314,26 @@ var knowledgeGraphEmbeddingFields = []fieldSpec{
 	{"baseUrl", FieldTypeString},
 	{"baseURL", FieldTypeString},
 	{"dimensions", FieldTypeNumber},
+}
+
+var managedAuthFields = []fieldSpec{
+	{"required", FieldTypeBool},
+	{"providers", FieldTypeObject},
+}
+
+var managedAuthProviderFields = []fieldSpec{
+	{"enabled", FieldTypeBool},
+	{"issuer", FieldTypeString},
+	{"jwksURL", FieldTypeString},
+	{"jwksUrl", FieldTypeString},
+	{"jwks_url", FieldTypeString},
+	{"audience", FieldTypeString},
+	{"clientIDs", FieldTypeStringArray},
+	{"client_ids", FieldTypeStringArray},
+	{"keyCacheTTLSeconds", FieldTypeNumber},
+	{"key_cache_ttl_seconds", FieldTypeNumber},
+	{"allowedClockSkewSeconds", FieldTypeNumber},
+	{"allowed_clock_skew_seconds", FieldTypeNumber},
 }
 
 var agentModelRoutingFields = []fieldSpec{
@@ -410,6 +472,7 @@ func validateObjectKeys(obj map[string]JsonValue, knownFields []fieldSpec, prefi
 	return result
 }
 
+// suggestField implements the suggest field operation.
 func suggestField(input string, candidates []string) string {
 	inputLower := strings.ToLower(input)
 	best := ""
@@ -429,6 +492,7 @@ func suggestField(input string, candidates []string) string {
 	return ""
 }
 
+// simpleEditDistance implements the simple edit distance operation.
 func simpleEditDistance(left, right string) int {
 	if left == "" {
 		return len(right)
@@ -503,10 +567,31 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 		result.merge(validateObjectKeys(httpClientVal.AsObject(), httpClientFields, "httpClient", source, pathDisplay))
 	}
 	if performanceVal, ok := object["performance"]; ok && performanceVal.Type == JsonObject {
-		result.merge(validateObjectKeys(performanceVal.AsObject(), performanceFields, "performance", source, pathDisplay))
+		performanceObject := performanceVal.AsObject()
+		result.merge(validateObjectKeys(performanceObject, performanceFields, "performance", source, pathDisplay))
+		if turnEconomyVal, ok := performanceObject["turnEconomy"]; ok && turnEconomyVal.Type == JsonObject {
+			result.merge(validateObjectKeys(turnEconomyVal.AsObject(), turnEconomyFields, "performance.turnEconomy", source, pathDisplay))
+		}
+	}
+	if webUIVal, ok := object["webUI"]; ok && webUIVal.Type == JsonObject {
+		result.merge(validateObjectKeys(webUIVal.AsObject(), webUIFields, "webUI", source, pathDisplay))
+	}
+	if persistenceVal, ok := object["sessionPersistence"]; ok && persistenceVal.Type == JsonObject {
+		result.merge(validateObjectKeys(persistenceVal.AsObject(), sessionPersistenceFields, "sessionPersistence", source, pathDisplay))
 	}
 	if routingVal, ok := object["agentModelRouting"]; ok && routingVal.Type == JsonObject {
 		result.merge(validateObjectKeys(routingVal.AsObject(), agentModelRoutingFields, "agentModelRouting", source, pathDisplay))
+	}
+	if authVal, ok := object["auth"]; ok && authVal.Type == JsonObject {
+		authObject := authVal.AsObject()
+		result.merge(validateObjectKeys(authObject, managedAuthFields, "auth", source, pathDisplay))
+		if providersVal, ok := authObject["providers"]; ok && providersVal.Type == JsonObject {
+			for providerName, providerVal := range providersVal.AsObject() {
+				if providerVal.Type == JsonObject {
+					result.merge(validateObjectKeys(providerVal.AsObject(), managedAuthProviderFields, "auth.providers."+providerName, source, pathDisplay))
+				}
+			}
+		}
 	}
 	if kgVal, ok := object["knowledgeGraph"]; ok && kgVal.Type == JsonObject {
 		kgObject := kgVal.AsObject()
@@ -529,7 +614,7 @@ func ValidateConfigFile(object map[string]JsonValue, source, filePath string) Va
 func CheckUnsupportedFormat(filePath string) error {
 	ext := filepath.Ext(filePath)
 	if strings.EqualFold(ext, ".toml") {
-		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json) instead", filePath)
+		return fmt.Errorf("%s: TOML config files are not supported. Use JSON (settings.json or go/config.json) instead", filePath)
 	}
 	return nil
 }
@@ -592,4 +677,282 @@ func FormatErrors(results []ValidationResult) string {
 func IsLegacyConfig(path string) bool {
 	base := filepath.Base(path)
 	return base == ".tastecode.json" || base == ".claude.json"
+}
+
+// SettingsValidationError describes a user-facing semantic settings validation error.
+type SettingsValidationError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+// ValidateSettingsJSON validates a complete settings JSON document for values
+// that are syntactically valid JSON but unsafe or unsupported at runtime.
+func ValidateSettingsJSON(raw string) []SettingsValidationError {
+	var settings map[string]interface{}
+	if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+		return []SettingsValidationError{{Field: "$", Message: fmt.Sprintf("settings must be valid JSON: %v", err)}}
+	}
+	return ValidateSettingsMap(settings)
+}
+
+// ValidateSettingsMap validates semantic constraints for runtime settings.
+func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationError {
+	var errors []SettingsValidationError
+	add := func(field, message string) {
+		errors = append(errors, SettingsValidationError{Field: field, Message: message})
+	}
+	if settings == nil {
+		return errors
+	}
+
+	if raw, ok := settings["permissionMode"]; ok {
+		mode, ok := raw.(string)
+		if !ok {
+			add("permissionMode", "must be a string")
+		} else if _, err := ParsePermissionMode(mode); err != nil {
+			add("permissionMode", err.Error())
+		}
+	}
+	if raw, ok := settings["maxIterations"]; ok {
+		if n, ok := numberValue(raw); !ok {
+			add("maxIterations", "must be a number")
+		} else if n <= 0 {
+			add("maxIterations", "must be greater than 0")
+		}
+	}
+	if raw, ok := settings["webUI"]; ok {
+		web, ok := raw.(map[string]interface{})
+		if !ok {
+			add("webUI", "must be an object")
+		} else {
+			if host, ok := web["host"]; ok {
+				s, ok := host.(string)
+				if !ok {
+					add("webUI.host", "must be a string")
+				} else if strings.TrimSpace(s) == "" {
+					add("webUI.host", "must not be empty")
+				}
+			}
+			if n, ok := optionalNumber(web, "port", "webUI.port", add); ok && (n < 1 || n > 65535) {
+				add("webUI.port", "must be between 1 and 65535")
+			}
+			if n, ok := optionalNumber(web, "readHeaderTimeoutMs", "webUI.readHeaderTimeoutMs", add); ok && n < 1000 {
+				add("webUI.readHeaderTimeoutMs", "must be at least 1000")
+			}
+			defaultDepth := 0.0
+			if n, ok := optionalNumber(web, "fileTreeDefaultDepth", "webUI.fileTreeDefaultDepth", add); ok {
+				defaultDepth = n
+				if n < 0 {
+					add("webUI.fileTreeDefaultDepth", "must be greater than or equal to 0")
+				}
+			}
+			if n, ok := optionalNumber(web, "fileTreeMaxDepth", "webUI.fileTreeMaxDepth", add); ok {
+				if n < 0 {
+					add("webUI.fileTreeMaxDepth", "must be greater than or equal to 0")
+				}
+				if defaultDepth > 0 && n < defaultDepth {
+					add("webUI.fileTreeMaxDepth", "must be greater than or equal to webUI.fileTreeDefaultDepth")
+				}
+			}
+			if n, ok := optionalNumber(web, "chatHistoryLimit", "webUI.chatHistoryLimit", add); ok && (n < 1 || n > 1000) {
+				add("webUI.chatHistoryLimit", "must be between 1 and 1000")
+			}
+		}
+	}
+	if raw, ok := settings["httpClient"]; ok {
+		httpClient, ok := raw.(map[string]interface{})
+		if !ok {
+			add("httpClient", "must be an object")
+		} else if n, ok := optionalNumber(httpClient, "timeoutMs", "httpClient.timeoutMs", add); ok && n < 0 {
+			add("httpClient.timeoutMs", "must be greater than or equal to 0")
+		}
+	}
+	if raw, ok := settings["tailscale"]; ok {
+		tailscale, ok := raw.(map[string]interface{})
+		if !ok {
+			add("tailscale", "must be an object")
+		} else {
+			if hostname, ok := tailscale["hostname"]; ok {
+				s, ok := hostname.(string)
+				if !ok {
+					add("tailscale.hostname", "must be a string")
+				} else if strings.ContainsAny(strings.TrimSpace(s), " \t\r\n/") {
+					add("tailscale.hostname", "must be a hostname without whitespace or slashes")
+				}
+			}
+			if n, ok := optionalNumber(tailscale, "listenPort", "tailscale.listenPort", add); ok && (n < 1 || n > 65535) {
+				add("tailscale.listenPort", "must be between 1 and 65535")
+			}
+			if allowFunnel, ok := tailscale["allowFunnel"]; ok {
+				if _, ok := allowFunnel.(bool); !ok {
+					add("tailscale.allowFunnel", "must be a boolean")
+				}
+			}
+			if rawTags, ok := tailscale["tags"]; ok {
+				tags, ok := rawTags.([]interface{})
+				if !ok {
+					add("tailscale.tags", "must be an array of tag strings")
+				} else {
+					for i, tag := range tags {
+						s, ok := tag.(string)
+						if !ok || !validTailscaleTag(s) {
+							add(fmt.Sprintf("tailscale.tags.%d", i), "must be a Tailscale tag such as tag:tastecode-runtime")
+						}
+					}
+				}
+			}
+			if rawAdmin, ok := tailscale["adminAPI"]; ok {
+				admin, ok := rawAdmin.(map[string]interface{})
+				if !ok {
+					add("tailscale.adminAPI", "must be an object")
+				} else if rawScopes, ok := admin["scopes"]; ok {
+					scopes, ok := rawScopes.([]interface{})
+					if !ok {
+						add("tailscale.adminAPI.scopes", "must be an array of strings")
+					} else {
+						for i, scope := range scopes {
+							s, ok := scope.(string)
+							if !ok || strings.TrimSpace(s) == "" {
+								add(fmt.Sprintf("tailscale.adminAPI.scopes.%d", i), "must be a non-empty string")
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if raw, ok := settings["performance"]; ok {
+		perf, ok := raw.(map[string]interface{})
+		if !ok {
+			add("performance", "must be an object")
+		} else {
+			for _, key := range []string{"toolReadParallelism", "toolWriteParallelism", "searchParallelism", "explorerParallelism", "agentLaneParallelism", "mcpParallelismPerServer"} {
+				if n, ok := optionalNumber(perf, key, "performance."+key, add); ok && n < 0 {
+					add("performance."+key, "must be greater than or equal to 0")
+				}
+			}
+		}
+	}
+	if raw, ok := settings["sessionPersistence"]; ok {
+		persistence, ok := raw.(map[string]interface{})
+		if !ok {
+			add("sessionPersistence", "must be an object")
+		} else {
+			if backendRaw, ok := persistence["backend"]; ok {
+				backend, ok := backendRaw.(string)
+				if !ok {
+					add("sessionPersistence.backend", "must be a string")
+				} else {
+					switch strings.ToLower(strings.TrimSpace(backend)) {
+					case "", "jsonl", "sqlite", "postgres", "badger":
+					default:
+						add("sessionPersistence.backend", "must be one of jsonl, sqlite, postgres, or badger")
+					}
+				}
+			}
+			if sqlitePathRaw, ok := firstSettingsValue(persistence, "sqlitePath", "sqlite_path"); ok {
+				sqlitePath, ok := sqlitePathRaw.(string)
+				if !ok {
+					add("sessionPersistence.sqlitePath", "must be a string")
+				} else if strings.TrimSpace(sqlitePath) == "" {
+					add("sessionPersistence.sqlitePath", "must not be empty")
+				}
+			}
+			if badgerPathRaw, ok := firstSettingsValue(persistence, "badgerPath", "badger_path"); ok {
+				if _, ok := badgerPathRaw.(string); !ok {
+					add("sessionPersistence.badgerPath", "must be a string")
+				}
+			}
+			if dsnEnvRaw, ok := firstSettingsValue(persistence, "postgresDsnEnv", "postgresDSNEnv", "postgres_dsn_env"); ok {
+				dsnEnv, ok := dsnEnvRaw.(string)
+				if !ok {
+					add("sessionPersistence.postgresDsnEnv", "must be a string")
+				} else if strings.TrimSpace(dsnEnv) == "" || strings.ContainsAny(strings.TrimSpace(dsnEnv), " \t\r\n") {
+					add("sessionPersistence.postgresDsnEnv", "must be a non-empty environment variable name")
+				}
+			}
+		}
+	}
+	if raw, ok := settings["knowledgeGraph"]; ok {
+		kg, ok := raw.(map[string]interface{})
+		if !ok {
+			add("knowledgeGraph", "must be an object")
+		} else {
+			if n, ok := optionalNumber(kg, "maxImpactDepth", "knowledgeGraph.maxImpactDepth", add); ok && (n < 1 || n > 5) {
+				add("knowledgeGraph.maxImpactDepth", "must be between 1 and 5")
+			}
+			if n, ok := optionalNumber(kg, "maxContextFiles", "knowledgeGraph.maxContextFiles", add); ok && n < 1 {
+				add("knowledgeGraph.maxContextFiles", "must be greater than 0")
+			}
+			if n, ok := optionalNumber(kg, "maxContextTokens", "knowledgeGraph.maxContextTokens", add); ok && n < 1 {
+				add("knowledgeGraph.maxContextTokens", "must be greater than 0")
+			}
+			if rawEmb, ok := kg["embeddings"]; ok {
+				emb, ok := rawEmb.(map[string]interface{})
+				if !ok {
+					add("knowledgeGraph.embeddings", "must be an object")
+				} else if n, ok := optionalNumber(emb, "dimensions", "knowledgeGraph.embeddings.dimensions", add); ok && (n < 16 || n > 1024) {
+					add("knowledgeGraph.embeddings.dimensions", "must be between 16 and 1024")
+				}
+			}
+		}
+	}
+	return errors
+}
+
+// validTailscaleTag implements the valid tailscale tag operation.
+func validTailscaleTag(tag string) bool {
+	tag = strings.TrimSpace(tag)
+	if !strings.HasPrefix(tag, "tag:") || len(tag) <= len("tag:") || len(tag) > 80 {
+		return false
+	}
+	for _, r := range strings.TrimPrefix(tag, "tag:") {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= '0' && r <= '9':
+		case r == '-' || r == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// firstSettingsValue implements the first settings value operation.
+func firstSettingsValue(values map[string]interface{}, keys ...string) (interface{}, bool) {
+	for _, key := range keys {
+		if value, ok := values[key]; ok {
+			return value, true
+		}
+	}
+	return nil, false
+}
+
+// optionalNumber implements the optional number operation.
+func optionalNumber(values map[string]interface{}, key, field string, add func(string, string)) (float64, bool) {
+	raw, ok := values[key]
+	if !ok {
+		return 0, false
+	}
+	n, ok := numberValue(raw)
+	if !ok {
+		add(field, "must be a number")
+		return 0, false
+	}
+	return n, true
+}
+
+// numberValue implements the number value operation.
+func numberValue(raw interface{}) (float64, bool) {
+	switch v := raw.(type) {
+	case float64:
+		return v, true
+	case int:
+		return float64(v), true
+	case json.Number:
+		n, err := v.Float64()
+		return n, err == nil
+	default:
+		return 0, false
+	}
 }

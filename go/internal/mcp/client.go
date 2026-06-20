@@ -54,9 +54,9 @@ type ServerInfo struct {
 
 // ClientProtocol extends the basic MCP client with protocol-level operations.
 type ClientProtocol struct {
-	client *Client
+	client    *Client
 	lifecycle *McpLifecycle
-	tools   []ToolDefinition
+	tools     []ToolDefinition
 	resources []ResourceDefinition
 }
 

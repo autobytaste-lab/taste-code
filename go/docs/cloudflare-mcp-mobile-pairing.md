@@ -9,8 +9,8 @@ endpoints. Cloudflare recommends Streamable HTTP at `/mcp`; SSE exists for older
 clients, but the default TasteCode integration uses HTTP remote servers.
 
 MCP is for agent tools and resources. It is separate from mobile/runtime pairing:
-mobile clients should connect to TasteCode's Web UI/runtime API through
-Cloudflare Tunnel, not to Cloudflare MCP.
+mobile clients should connect to TasteCode's runtime API through Cloudflare
+Tunnel, not to Cloudflare MCP.
 
 ## Default Cloudflare MCP Servers
 

@@ -10,6 +10,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/knowledgegraph"
 )
 
+// TestExplorerContextProviderBuildsWorkspaceInfo verifies the behavior covered by explorer
+// context provider builds workspace info.
 func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test\n"), 0644); err != nil {
@@ -41,6 +43,8 @@ func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 	}
 }
 
+// TestExplorerContextProviderIncludesKnowledgeGraphTaskContext verifies the behavior covered
+// by explorer context provider includes knowledge graph task context.
 func TestExplorerContextProviderIncludesKnowledgeGraphTaskContext(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test\n"), 0o644); err != nil {
@@ -50,6 +54,7 @@ func TestExplorerContextProviderIncludesKnowledgeGraphTaskContext(t *testing.T) 
 
 type Service struct{}
 
+// Service.Run runs run for the Service receiver.
 func (s *Service) Run() {}
 `), 0o644); err != nil {
 		t.Fatal(err)
@@ -78,6 +83,7 @@ func (s *Service) Run() {}
 	}
 }
 
+// runGitMaybe implements the run git maybe operation.
 func runGitMaybe(t *testing.T, root string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)

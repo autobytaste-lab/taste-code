@@ -110,6 +110,7 @@ Add optional rich routing config:
     "local-lmstudio": {
       "type": "openai-compatible",
       "baseURL": "http://127.0.0.1:1234/v1",
+      "api": "responses",
       "apiKeyEnv": "",
       "enabled": true,
       "priority": 80,
@@ -210,7 +211,7 @@ Add optional rich routing config:
 | --- | --- |
 | `providers.<id>.type` | Maps to runtime provider behavior. Accept `anthropic`, `openai`, `openai-compatible`, `chatgpt`, `codex`, `xai`, `dashscope`. `openai-compatible`, `chatgpt`, and `codex` use the OpenAI request path. |
 | `providers.<id>.baseURL` | Optional for known cloud providers, required for local OpenAI-compatible endpoints. Env overrides still apply when provider type has existing env behavior. |
-| `providers.<id>.api` | Optional OpenAI request API. Use `responses` for OpenAI `/v1/responses` or `chat_completions` for `/v1/chat/completions`. ChatGPT/Codex OAuth providers default to `responses`; API-key and local/custom OpenAI-compatible providers default to `chat_completions` unless configured. |
+| `providers.<id>.api` | Optional OpenAI request API. Use `responses` for OpenAI `/v1/responses` or `chat_completions` for `/v1/chat/completions`. ChatGPT/Codex OAuth providers and local OpenAI-compatible base URLs default to `responses`; remote custom OpenAI-compatible providers default to `chat_completions` unless configured. |
 | `providers.<id>.apiKeyEnv` | Optional. Empty string is valid for local providers. |
 | `providers.<id>.auth` | Optional. `oauth` uses a bearer token from OAuth login; `api_key` uses API key env only; `none` sends no auth header. |
 | `providers.<id>.oauthProvider` | Optional OAuth source label. `codex` and `chatgpt` reuse a local Codex/ChatGPT login token. |

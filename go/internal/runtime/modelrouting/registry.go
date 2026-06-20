@@ -8,6 +8,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 )
 
+// LoadRegistry loads data for registry.
 func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 	reg := Registry{
 		Providers: map[string]ProviderEndpoint{},
@@ -33,7 +34,6 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 		Provider:       defaultProvider,
 		BaseURL:        defaultBaseURLString(cfg),
 		OpenAIAPI:      strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI),
-		APIKeyEnv:      strings.TrimSpace(cfg.FeatureConfig.APIKeyEnv),
 		Auth:           strings.TrimSpace(cfg.FeatureConfig.Auth),
 		OAuthProvider:  strings.TrimSpace(cfg.FeatureConfig.OAuthProvider),
 		OAuthTokenEnv:  strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv),
@@ -66,7 +66,6 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 			Provider:       provider,
 			BaseURL:        providerCfg.BaseURL,
 			OpenAIAPI:      providerCfg.OpenAIAPI,
-			APIKeyEnv:      providerCfg.APIKeyEnv,
 			Auth:           providerCfg.Auth,
 			OAuthProvider:  providerCfg.OAuthProvider,
 			OAuthTokenEnv:  providerCfg.OAuthTokenEnv,
@@ -102,12 +101,21 @@ func LoadRegistry(cfg *config.RuntimeConfig) (Registry, Diagnostics) {
 		reg.Models[id] = buildModelEntry(id, providerID, model, modelCfg, "config", cfg)
 	}
 
+	if defaultProfile := strings.TrimSpace(cfg.FeatureConfig.AgentModelRouting.DefaultProfile); defaultProfile != "" {
+		if _, ok := reg.Models[defaultProfile]; ok {
+			reg.DefaultID = defaultProfile
+		} else if _, ok := reg.Providers[defaultProfile]; !ok {
+			diagnostics = append(diagnostics, Diagnostic{Kind: "warning", Field: "agentModelRouting.defaultProfile", Message: "default profile references unknown model " + defaultProfile})
+		}
+	}
+
 	if len(reg.Models) == 0 {
 		diagnostics = append(diagnostics, Diagnostic{Kind: "warning", Field: "model", Message: "no model configured; routing has no candidates"})
 	}
 	return reg, diagnostics
 }
 
+// routingPolicyFromConfig implements the routing policy from config operation.
 func routingPolicyFromConfig(cfg config.AgentModelRoutingConfig) RoutingPolicy {
 	policy := RoutingPolicy{
 		Enabled:               cfg.Enabled,
@@ -142,14 +150,22 @@ func routingPolicyFromConfig(cfg config.AgentModelRoutingConfig) RoutingPolicy {
 	return policy
 }
 
+// buildModelEntry implements the build model entry operation.
 func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntryConfig, source string, runtimeCfg *config.RuntimeConfig) ModelEntry {
 	contextWindow, maxOutputTokens := modelLimitDefaults(model)
 	if cfg.ContextWindow > 0 {
 		contextWindow = cfg.ContextWindow
+	} else if contextWindow == 0 {
+		contextWindow = 262000
 	}
 	if cfg.MaxOutputTokens > 0 {
 		maxOutputTokens = cfg.MaxOutputTokens
 	}
+	compactContextWindow := cfg.CompactContextWindow
+	if compactContextWindow == 0 && contextWindow == 262000 {
+		compactContextWindow = 256000
+	}
+	effectiveContextWindow := EffectiveContextWindow(contextWindow, compactContextWindow)
 	enabled := true
 	if cfg.Enabled != nil {
 		enabled = *cfg.Enabled
@@ -165,21 +181,24 @@ func buildModelEntry(id, providerID, model string, cfg config.ModelRegistryEntry
 	sort.Slice(responsibilities, func(i, j int) bool { return responsibilities[i] < responsibilities[j] })
 	quality, speed, cost := defaultScoresForModel(model)
 	return ModelEntry{
-		ID:               id,
-		ProviderID:       providerID,
-		Model:            model,
-		Capabilities:     sortedModelCapabilities(capabilities),
-		Responsibilities: responsibilities,
-		Quality:          clampScore(cfg.Quality, quality),
-		Speed:            clampScore(cfg.Speed, speed),
-		Cost:             clampScore(cfg.Cost, cost),
-		ContextWindow:    contextWindow,
-		MaxOutputTokens:  maxOutputTokens,
-		Enabled:          enabled,
-		Source:           source,
+		ID:                     id,
+		ProviderID:             providerID,
+		Model:                  model,
+		Capabilities:           sortedModelCapabilities(capabilities),
+		Responsibilities:       responsibilities,
+		Quality:                clampScore(cfg.Quality, quality),
+		Speed:                  clampScore(cfg.Speed, speed),
+		Cost:                   clampScore(cfg.Cost, cost),
+		ContextWindow:          contextWindow,
+		CompactContextWindow:   compactContextWindow,
+		EffectiveContextWindow: effectiveContextWindow,
+		MaxOutputTokens:        maxOutputTokens,
+		Enabled:                enabled,
+		Source:                 source,
 	}
 }
 
+// inferredCapabilities implements the inferred capabilities operation.
 func inferredCapabilities(model string, cfg *config.RuntimeConfig) []api.ModelCapability {
 	caps := api.CapabilitiesForModel(model).Capabilities
 	if cfg == nil || len(cfg.FeatureConfig.ModelCapabilities) == 0 {
@@ -191,6 +210,7 @@ func inferredCapabilities(model string, cfg *config.RuntimeConfig) []api.ModelCa
 	return caps
 }
 
+// lookupCapabilityOverride implements the lookup capability override operation.
 func lookupCapabilityOverride(overrides map[string]config.ModelCapabilityOverride, model string) (config.ModelCapabilityOverride, bool) {
 	keys := []string{model, api.ResolveModelAlias(model), api.StripRoutingPrefix(api.ResolveModelAlias(model))}
 	for _, key := range keys {
@@ -203,6 +223,7 @@ func lookupCapabilityOverride(overrides map[string]config.ModelCapabilityOverrid
 	return config.ModelCapabilityOverride{}, false
 }
 
+// defaultScoresForModel implements the default scores for model operation.
 func defaultScoresForModel(model string) (quality, speed, cost int) {
 	lower := strings.ToLower(model)
 	switch {
@@ -212,7 +233,7 @@ func defaultScoresForModel(model string) (quality, speed, cost int) {
 		return 8, 6, 6
 	case strings.Contains(lower, "haiku"), strings.Contains(lower, "mini"):
 		return 6, 9, 3
-	case strings.Contains(lower, "qwopus"), strings.Contains(lower, "qwen"), strings.Contains(lower, "kimi"):
+	case strings.Contains(lower, "qwopus"), strings.Contains(lower, "qwen"), strings.Contains(lower, "kimi"), strings.Contains(lower, "deepseek"):
 		return 8, 6, 2
 	default:
 		return 6, 5, 5

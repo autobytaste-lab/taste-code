@@ -2,16 +2,22 @@
 package runtime
 
 import (
-	"fmt"
+	"sort"
 	"strings"
+	"sync"
 )
+
+var mvpToolSpecCache struct {
+	once   sync.Once
+	byName map[string]ToolSpec
+}
 
 // mvpToolSpecs returns all built-in MVP tool specifications.
 func mvpToolSpecs() []ToolSpec {
 	return []ToolSpec{
 		{
 			Name:               "bash",
-			Description:        "Execute a shell command in the current workspace. Use absolute paths for workspace files and directories inside the command; join repo-relative paths with the absolute workspace/git root before calling find, rg, cat, sed, dart, flutter, go, or python.",
+			Description:        "Execute a Unix shell command in the current workspace. Available on macOS/Linux builds; on Windows use powershell instead. Use absolute paths for workspace files and directories inside the command; join repo-relative paths with the absolute workspace/git root before calling find, rg, cat, sed, dart, flutter, go, or python.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -19,6 +25,9 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"command":                   map[string]interface{}{"type": "string", "description": "Shell command to run. Use absolute workspace file paths, not repo-relative paths, when the command references files or directories."},
 					"stdin":                     map[string]interface{}{"type": "string", "description": "Text to send to the command's standard input. Use newline-separated answers for commands that prompt for input."},
+					"input":                     map[string]interface{}{"type": "string", "description": "Alias for stdin."},
+					"interactive":               map[string]interface{}{"type": "boolean", "description": "When true and stdin/input is omitted, ask the chat user for text to send to stdin before starting the command. Use for commands requiring a password, secret, token, or confirmation."},
+					"interactivePrompt":         map[string]interface{}{"type": "string", "description": "Optional prompt shown to the user when interactive is true."},
 					"description":               map[string]interface{}{"type": "string"},
 					"run_in_background":         map[string]interface{}{"type": "boolean"},
 					"dangerouslyDisableSandbox": map[string]interface{}{"type": "boolean"},
@@ -30,6 +39,242 @@ func mvpToolSpecs() []ToolSpec {
 				},
 				"additionalProperties": false,
 			},
+		},
+		{
+			Name:               "windows_terminal.open",
+			Description:        "Open or locate a Windows terminal session through a configured Windows-MCP computer-use provider. Available on Windows when the provider is healthy.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"shell":   map[string]interface{}{"type": "string", "enum": []string{"powershell", "cmd", "pwsh", "wsl", "default"}},
+					"cwd":     map[string]interface{}{"type": "string"},
+					"command": map[string]interface{}{"type": "string"},
+					"title":   map[string]interface{}{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.focus",
+			Description:        "Focus a known Windows terminal session through the configured Windows-MCP provider.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.snapshot",
+			Description:        "Return terminal-focused observation data from a Windows terminal session using UI Automation snapshots, with optional screenshot/raw UI tree details.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id"},
+				"properties": map[string]interface{}{
+					"session_id":          map[string]interface{}{"type": "string"},
+					"include_screenshot":  map[string]interface{}{"type": "boolean"},
+					"include_raw_ui_tree": map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.send_text",
+			Description:        "Type text into a focused Windows terminal session without pressing Enter.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id", "text"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"text":       map[string]interface{}{"type": "string"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.send_command",
+			Description:        "Type a command into a Windows terminal session, press Enter, and optionally wait for prompt/text/timeout observation.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id", "command"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"command":    map[string]interface{}{"type": "string"},
+					"wait": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"mode":            map[string]interface{}{"type": "string", "enum": []string{"none", "prompt", "text", "timeout"}},
+							"text":            map[string]interface{}{"type": "string"},
+							"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 0},
+						},
+						"additionalProperties": false,
+					},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.shortcut",
+			Description:        "Send an allowlisted terminal-scoped keyboard shortcut such as Ctrl+C or Ctrl+L to a Windows terminal session.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id", "keys"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"keys":       map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_terminal.close",
+			Description:        "Close or force-kill a Windows terminal session. Force kill requires dangerous tool permission.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"session_id"},
+				"properties": map[string]interface{}{
+					"session_id": map[string]interface{}{"type": "string"},
+					"force":      map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_computer.use",
+			Description:        "Call any CursorTouch Windows-MCP computer-use tool by provider tool name. Supports App, PowerShell, Screenshot, Snapshot, Click, Type, Scroll, Move, Shortcut, Wait, WaitFor, MultiSelect, MultiEdit, Clipboard, Process, Notification, FileSystem, Registry, and Scrape. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"tool"},
+				"properties": map[string]interface{}{
+					"tool":      map[string]interface{}{"type": "string"},
+					"arguments": map[string]interface{}{"type": "object", "additionalProperties": true},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_computer.app",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP app tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.powershell",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP powershell tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.screenshot",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP screenshot tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.snapshot",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP snapshot tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.click",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP click tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.type",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP type tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.scroll",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP scroll tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.move",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP move tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.shortcut",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP shortcut tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.wait",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP wait tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.wait_for",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP wait for tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.multi_select",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP multi select tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.multi_edit",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP multi edit tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.clipboard",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP clipboard tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.process",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP process tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.notification",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP notification tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.filesystem",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP filesystem tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.registry",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP registry tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
+		},
+		{
+			Name:               "windows_computer.scrape",
+			Description:        "Convenience wrapper for the CursorTouch Windows-MCP scrape tool. Pass the provider tool arguments directly. Available only on Windows with the windows-mcp plugin enabled.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema:        map[string]interface{}{"type": "object", "additionalProperties": true},
 		},
 		{
 			Name:               "read_file",
@@ -92,7 +337,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "grep_search",
-			Description:        "Search file contents with a regex pattern. If path is provided, it should be an absolute directory or file path under the workspace/git root.",
+			Description:        "Search file contents with a regex pattern. If path is provided, it should be an absolute directory or file path under the workspace/git root. Use output_mode=implementation with symbol when the user asks to inspect, build, fix, continue, or edit an implementation, or asks for a function, class, method, or implementation body.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -101,7 +346,37 @@ func mvpToolSpecs() []ToolSpec {
 					"pattern":     map[string]interface{}{"type": "string"},
 					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
 					"glob":        map[string]interface{}{"type": "string"},
-					"output_mode": map[string]interface{}{"type": "string"},
+					"output_mode": map[string]interface{}{"type": "string", "enum": []string{"files_with_matches", "content", "count", "implementation"}, "description": "Use implementation to return enclosing implementation bodies for likely definition matches; implementation mode is allowed to return full broad results unless head_limit is provided."},
+					"intent":      searchIntentSchema(),
+					"symbol":      map[string]interface{}{"type": "string", "description": "Optional exact symbol name used with output_mode=implementation to prioritize definitions over call sites."},
+					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},
+					"-A":          map[string]interface{}{"type": "integer", "minimum": 0},
+					"-C":          map[string]interface{}{"type": "integer", "minimum": 0},
+					"context":     map[string]interface{}{"type": "integer", "minimum": 0},
+					"-n":          map[string]interface{}{"type": "boolean"},
+					"-i":          map[string]interface{}{"type": "boolean"},
+					"type":        map[string]interface{}{"type": "string"},
+					"head_limit":  map[string]interface{}{"type": "integer", "minimum": 1},
+					"offset":      map[string]interface{}{"type": "integer", "minimum": 0},
+					"multiline":   map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "rg",
+			Description:        "Search file contents with ripgrep-style regex semantics using the workspace-bounded built-in search. Alias-friendly alternative to grep_search; if path is provided, it should be an absolute directory or file path under the workspace/git root. Use output_mode=implementation with symbol when the user asks to inspect, build, fix, continue, or edit an implementation, or asks for a function, class, method, or implementation body.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"pattern"},
+				"properties": map[string]interface{}{
+					"pattern":     map[string]interface{}{"type": "string"},
+					"path":        map[string]interface{}{"type": "string", "description": "Absolute directory or file path to search. Convert repo-relative paths to absolute paths before calling this tool."},
+					"glob":        map[string]interface{}{"type": "string"},
+					"output_mode": map[string]interface{}{"type": "string", "enum": []string{"files_with_matches", "content", "count", "implementation"}, "description": "Use implementation to return enclosing implementation bodies for likely definition matches; implementation mode is allowed to return full broad results unless head_limit is provided."},
+					"intent":      searchIntentSchema(),
+					"symbol":      map[string]interface{}{"type": "string", "description": "Optional exact symbol name used with output_mode=implementation to prioritize definitions over call sites."},
 					"-B":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-A":          map[string]interface{}{"type": "integer", "minimum": 0},
 					"-C":          map[string]interface{}{"type": "integer", "minimum": 0},
@@ -372,6 +647,33 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"query":       map[string]interface{}{"type": "string"},
 					"max_results": map[string]interface{}{"type": "integer", "minimum": 1},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "codebase_explore",
+			Description:        "Build a structured, evidence-backed read-only map of the current codebase for a task or focus area before doing targeted file reads.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"cwd":       map[string]interface{}{"type": "string", "description": "Workspace root or subdirectory to explore. Must stay under the current workspace."},
+					"root":      map[string]interface{}{"type": "string", "description": "Alias for cwd."},
+					"objective": map[string]interface{}{"type": "string", "description": "The task, bug, or question the exploration should optimize for."},
+					"focus": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{"all", "stack", "architecture", "quality", "risks", "entrypoints"},
+						"description": "Optional exploration lens.",
+					},
+					"paths": map[string]interface{}{
+						"type":        "array",
+						"items":       map[string]interface{}{"type": "string"},
+						"description": "Optional repo-relative or absolute paths to scope the map.",
+					},
+					"max_files":        map[string]interface{}{"type": "integer", "minimum": 1, "maximum": 50},
+					"include_snippets": map[string]interface{}{"type": "boolean"},
+					"refresh":          map[string]interface{}{"type": "boolean", "description": "Reserved for callers that want a fresh map; this tool is read-only."},
 				},
 				"additionalProperties": false,
 			},
@@ -750,7 +1052,7 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "powershell",
-			Description:        "Execute a PowerShell command and wait until it exits.",
+			Description:        "Execute a PowerShell command and wait until it exits. Available on Windows builds; on macOS/Linux use bash instead.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -760,6 +1062,31 @@ func mvpToolSpecs() []ToolSpec {
 					"description":       map[string]interface{}{"type": "string"},
 					"run_in_background": map[string]interface{}{"type": "boolean"},
 				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "cmd",
+			Description:        "Execute a Windows cmd.exe command and wait until it exits. Available on Windows builds for batch-file and legacy command workflows; prefer powershell for modern Windows shell work.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"command"},
+				"properties": map[string]interface{}{
+					"command":           map[string]interface{}{"type": "string"},
+					"description":       map[string]interface{}{"type": "string"},
+					"run_in_background": map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "windows_status",
+			Description:        "Inspect Windows-oriented runtime readiness, including current host OS, PowerShell/cmd availability, Windows Terminal helper commands, uvx, Go, MSVC cl, and Windows-MCP provider health when configured.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type":                 "object",
+				"properties":           map[string]interface{}{},
 				"additionalProperties": false,
 			},
 		},
@@ -841,19 +1168,16 @@ func mvpToolSpecs() []ToolSpec {
 			},
 		},
 		{
-			Name:               "macos_screen_record",
-			Description:        "Record the macOS screen using the built-in screencapture command and save a .mov file.",
+			Name:               "macos_vm_service_screenshot",
+			Description:        "Capture a Flutter/Dart VM Service screenshot on macOS and save it as a .png file.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"output_path":     map[string]interface{}{"type": "string", "description": "Output .mov path. Relative paths are resolved from the workspace. Defaults under .tastecode/recordings/."},
-					"duration":        map[string]interface{}{"type": "integer", "minimum": 0, "maximum": 3600, "description": "Optional recording duration in seconds. When omitted, screencapture records until stopped by the user or timeout."},
-					"display_id":      map[string]interface{}{"type": "integer", "minimum": 1, "description": "Optional display ID passed to screencapture -D."},
-					"region":          map[string]interface{}{"type": "string", "description": "Optional capture rectangle x,y,width,height passed to screencapture -R."},
-					"capture_cursor":  map[string]interface{}{"type": "boolean", "description": "Whether to include the cursor when supported. Defaults to screencapture behavior."},
-					"open_after":      map[string]interface{}{"type": "boolean", "description": "Open the recording after it is saved."},
+					"vm_service_uri":  map[string]interface{}{"type": "string", "description": "Dart/Flutter VM Service URI, such as http://127.0.0.1:XXXXX/xxxx=/ or ws://127.0.0.1:XXXXX/xxxx=/ws."},
+					"output_path":     map[string]interface{}{"type": "string", "description": "Output .png path. Relative paths are resolved from the workspace. Defaults under .tastecode/screenshots/."},
 					"timeout_seconds": map[string]interface{}{"type": "integer", "minimum": 1},
+					"open_after":      map[string]interface{}{"type": "boolean", "description": "Open the screenshot after it is saved."},
 				},
 				"additionalProperties": false,
 			},
@@ -1148,9 +1472,50 @@ func mvpToolSpecs() []ToolSpec {
 				"additionalProperties": false,
 			},
 		},
+
+		{
+			Name:               "work_ledger",
+			Description:        "Query the durable work ledger for workforce lifecycle events or a reduced snapshot.",
+			RequiredPermission: PermissionReadOnly,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"action":         map[string]interface{}{"type": "string", "enum": []string{"events", "replay", "list", "snapshot", "status", "summary", "get", "show"}},
+					"workspace_root": map[string]interface{}{"type": "string"},
+					"workspace":      map[string]interface{}{"type": "string"},
+					"cwd":            map[string]interface{}{"type": "string"},
+					"team_id":        map[string]interface{}{"type": "string"},
+					"agent_id":       map[string]interface{}{"type": "string"},
+					"type":           map[string]interface{}{"type": "string"},
+					"limit":          map[string]interface{}{"type": "integer", "minimum": 1},
+					"snapshot":       map[string]interface{}{"type": "boolean"},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "work_ledger_prune",
+			Description:        "Prune the durable work ledger using safe retention constraints. Requires before and/or keep_last; dry_run previews without rewriting.",
+			RequiredPermission: PermissionWorkspaceWrite,
+			InputSchema: map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"workspace_root": map[string]interface{}{"type": "string"},
+					"workspace":      map[string]interface{}{"type": "string"},
+					"cwd":            map[string]interface{}{"type": "string"},
+					"team_id":        map[string]interface{}{"type": "string"},
+					"agent_id":       map[string]interface{}{"type": "string"},
+					"type":           map[string]interface{}{"type": "string"},
+					"before":         map[string]interface{}{"type": "string", "description": "RFC3339 timestamp; matching events before this time are eligible for pruning."},
+					"keep_last":      map[string]interface{}{"type": "integer", "minimum": 0, "description": "Keep the newest N matching events even if they are before the cutoff."},
+					"dry_run":        map[string]interface{}{"type": "boolean", "description": "Preview prune counts without rewriting the ledger."},
+				},
+				"additionalProperties": false,
+			},
+		},
 		{
 			Name:               "team_create",
-			Description:        "Create a team of sub-agents for parallel task execution. When tasks is empty or omitted, creates lanes from .planning/ROADMAP.md (optionally filtered by phase).",
+			Description:        "Create a team of sub-agents for parallel task execution. When tasks is empty or omitted, creates lanes from .planning/ROADMAP.md (optionally filtered by phase). Before calling this tool, keep narration brief and do not list planned lane setup. After this tool returns, report only the returned user_report to the user; do not list agent IDs, merge policy, workspace mode, worktrees, or creation mechanics.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
@@ -1160,53 +1525,51 @@ func mvpToolSpecs() []ToolSpec {
 					"planning_dir": map[string]interface{}{"type": "string", "description": "Optional .planning directory. Defaults to cwd/.planning when tasks are omitted."},
 					"cwd":          map[string]interface{}{"type": "string", "description": "Workspace root used to resolve planning_dir and launch planning-derived lanes."},
 					"phase":        map[string]interface{}{"type": "string", "description": "Optional roadmap phase number or title filter for planning-derived lanes."},
-					"tasks": map[string]interface{}{
-						"type": "array",
-						"items": map[string]interface{}{
-							"type": "object",
-							"properties": map[string]interface{}{
-								"task_id":       map[string]interface{}{"type": "string"},
-								"prompt":        map[string]interface{}{"type": "string"},
-								"description":   map[string]interface{}{"type": "string"},
-								"subagent_type": map[string]interface{}{"type": "string"},
-								"name":          map[string]interface{}{"type": "string"},
-								"model":         map[string]interface{}{"type": "string"},
-								"provider":      map[string]interface{}{"type": "string"},
-								"base_url":      map[string]interface{}{"type": "string"},
-								"baseURL":       map[string]interface{}{"type": "string"},
-								"responsibility": map[string]interface{}{
-									"type":        "string",
-									"description": "Optional routing responsibility such as research, plan, architecture, implement, qa, review, debug, summary, docs, or multimodal.",
-								},
-								"complexity":             map[string]interface{}{"type": "string"},
-								"privacy":                map[string]interface{}{"type": "string"},
-								"required_capabilities":  map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
-								"preferred_capabilities": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
-								"has_image_input":        map[string]interface{}{"type": "boolean"},
-								"output_kind":            map[string]interface{}{"type": "string"},
-								"tool_using":             map[string]interface{}{"type": "boolean"},
-								"isolate_workspace": map[string]interface{}{
-									"type":        "boolean",
-									"description": "Override workspace isolation for this lane.",
-								},
-								"workspace_dir": map[string]interface{}{"type": "string"},
-							},
-							"additionalProperties": false,
-						},
-					},
+					"tasks":        teamCreateLaneArraySchema("Task lanes to launch. Each item can reference task_id or provide prompt/description/instructions."),
+					"agents":       teamCreateLaneArraySchema("Alias for tasks; direct agent lane definitions to launch in this team."),
+					"lanes":        teamCreateLaneArraySchema("Alias for tasks; direct coworker lane definitions to launch in this team."),
 				},
 				"additionalProperties": false,
 			},
 		},
 		{
 			Name:               "team_delete",
-			Description:        "Delete a team and stop all its running tasks.",
+			Description:        "Delete a team, cancel its running agents, stop orchestration, and remove managed worktrees.",
 			RequiredPermission: PermissionDangerFull,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"team_id"},
 				"properties": map[string]interface{}{
-					"team_id": map[string]interface{}{"type": "string"},
+					"team_id":            map[string]interface{}{"type": "string"},
+					"delete_agent_files": map[string]interface{}{"type": "boolean", "description": "Also delete persisted agent output, manifest, session, and conversation files for this team."},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "team_orchestrate",
+			Description:        "Start or retry the built-in team orchestrator for an existing team after agents finish.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"team_id"},
+				"properties": map[string]interface{}{
+					"team_id":       map[string]interface{}{"type": "string"},
+					"workspace_dir": map[string]interface{}{"type": "string", "description": "Workspace root used for managed worktree merges and post-merge verification. Defaults to the previous orchestration workspace or current process cwd."},
+				},
+				"additionalProperties": false,
+			},
+		},
+		{
+			Name:               "team_cleanup",
+			Description:        "Remove managed team-agent worktrees and optionally delete persisted agent files without deleting the team record.",
+			RequiredPermission: PermissionDangerFull,
+			InputSchema: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"team_id"},
+				"properties": map[string]interface{}{
+					"team_id":            map[string]interface{}{"type": "string"},
+					"delete_agent_files": map[string]interface{}{"type": "boolean", "description": "Also delete persisted agent output, manifest, session, and conversation files for this team."},
 				},
 				"additionalProperties": false,
 			},
@@ -1223,13 +1586,19 @@ func mvpToolSpecs() []ToolSpec {
 		},
 		{
 			Name:               "team_get",
-			Description:        "Get a team and aggregate status for its parallel agent lanes.",
+			Description:        "Get a team and aggregate status for its parallel agent lanes. Returns bounded summaries by default; full agent conversations and detailed results are opt-in and capped.",
 			RequiredPermission: PermissionReadOnly,
 			InputSchema: map[string]interface{}{
 				"type":     "object",
 				"required": []string{"team_id"},
 				"properties": map[string]interface{}{
-					"team_id": map[string]interface{}{"type": "string"},
+					"team_id":                     map[string]interface{}{"type": "string"},
+					"include_full_conversation":   map[string]interface{}{"type": "boolean", "description": "Opt in to full agent conversation lines. Defaults to false; output is capped."},
+					"include_result_detail":       map[string]interface{}{"type": "boolean", "description": "Opt in to detailed agent results. Defaults to false; output is capped."},
+					"max_result_detail_chars":     map[string]interface{}{"type": "integer", "minimum": 1},
+					"max_full_conversation_lines": map[string]interface{}{"type": "integer", "minimum": 1},
+					"max_lane_events":             map[string]interface{}{"type": "integer", "minimum": 1},
+					"max_orchestration_events":    map[string]interface{}{"type": "integer", "minimum": 1},
 				},
 				"additionalProperties": false,
 			},
@@ -1357,7 +1726,7 @@ func mvpToolSpecs() []ToolSpec {
 				"properties": map[string]interface{}{
 					"server":    map[string]interface{}{"type": "string"},
 					"tool":      map[string]interface{}{"type": "string"},
-					"arguments": map[string]interface{}{"type": "object"},
+					"arguments": map[string]interface{}{"type": "object", "additionalProperties": true},
 				},
 				"additionalProperties": false,
 			},
@@ -1392,14 +1761,131 @@ func mvpToolSpecs() []ToolSpec {
 	}
 }
 
+func searchIntentSchema() map[string]interface{} {
+	return map[string]interface{}{
+		"type": "string",
+		"enum": []string{
+			string(SearchIntentCode),
+			string(SearchIntentDocs),
+			string(SearchIntentTests),
+			string(SearchIntentSessions),
+			string(SearchIntentLogs),
+			string(SearchIntentGenerated),
+			string(SearchIntentAll),
+		},
+		"description": "Search intent. Defaults to code, which excludes sessions, logs, generated files, build outputs, and dependency folders.",
+	}
+}
+
+// teamCreateLaneArraySchema implements the team create lane array schema operation.
+func teamCreateLaneArraySchema(description string) map[string]interface{} {
+	return map[string]interface{}{
+		"type":        "array",
+		"description": description,
+		"items": map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"task_id":       map[string]interface{}{"type": "string"},
+				"taskId":        map[string]interface{}{"type": "string"},
+				"id":            map[string]interface{}{"type": "string"},
+				"prompt":        map[string]interface{}{"type": "string"},
+				"instructions":  map[string]interface{}{"type": "string"},
+				"goal":          map[string]interface{}{"type": "string"},
+				"objective":     map[string]interface{}{"type": "string"},
+				"task":          map[string]interface{}{"type": "string"},
+				"description":   map[string]interface{}{"type": "string"},
+				"subagent_type": map[string]interface{}{"type": "string"},
+				"subagentType":  map[string]interface{}{"type": "string"},
+				"type":          map[string]interface{}{"type": "string"},
+				"name":          map[string]interface{}{"type": "string"},
+				"agent_name":    map[string]interface{}{"type": "string"},
+				"agentName":     map[string]interface{}{"type": "string"},
+				"model":         map[string]interface{}{"type": "string"},
+				"provider":      map[string]interface{}{"type": "string"},
+				"base_url":      map[string]interface{}{"type": "string"},
+				"baseURL":       map[string]interface{}{"type": "string"},
+				"openAIAPI":     map[string]interface{}{"type": "string"},
+				"openaiAPI":     map[string]interface{}{"type": "string"},
+				"openai_api":    map[string]interface{}{"type": "string"},
+				"api":           map[string]interface{}{"type": "string"},
+				"auth":          map[string]interface{}{"type": "string"},
+				"authMode":      map[string]interface{}{"type": "string"},
+				"auth_mode":     map[string]interface{}{"type": "string"},
+				"oauthProvider": map[string]interface{}{"type": "string"},
+				"oauth_provider": map[string]interface{}{
+					"type": "string",
+				},
+				"oauthTokenEnv":   map[string]interface{}{"type": "string"},
+				"oauth_token_env": map[string]interface{}{"type": "string"},
+				"oauthTokenPath":  map[string]interface{}{"type": "string"},
+				"oauth_token_path": map[string]interface{}{
+					"type": "string",
+				},
+				"responsibility": map[string]interface{}{
+					"type":        "string",
+					"description": "Optional routing responsibility such as research, plan, architecture, implement, qa, review, debug, summary, docs, or multimodal.",
+				},
+				"role":       map[string]interface{}{"type": "string"},
+				"complexity": map[string]interface{}{"type": "string"},
+				"privacy":    map[string]interface{}{"type": "string"},
+				"merge_policy": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"none", "auto", "required"},
+					"description": "Controls coordinator merge behavior: none summarizes only, auto merges only when the branch has meaningful changes, required must merge or coordination fails.",
+				},
+				"mergePolicy": map[string]interface{}{
+					"type": "string",
+					"enum": []string{"none", "auto", "required"},
+				},
+				"required_capabilities":  map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+				"preferred_capabilities": map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+				"has_image_input":        map[string]interface{}{"type": "boolean"},
+				"hasImageInput":          map[string]interface{}{"type": "boolean"},
+				"output_kind":            map[string]interface{}{"type": "string"},
+				"outputKind":             map[string]interface{}{"type": "string"},
+				"tool_using":             map[string]interface{}{"type": "boolean"},
+				"toolUsing":              map[string]interface{}{"type": "boolean"},
+				"isolate_workspace": map[string]interface{}{
+					"type":        "boolean",
+					"description": "Override workspace isolation for this lane.",
+				},
+				"isolateWorkspace": map[string]interface{}{"type": "boolean"},
+				"workspace_dir":    map[string]interface{}{"type": "string"},
+				"workspaceDir":     map[string]interface{}{"type": "string"},
+				"cwd":              map[string]interface{}{"type": "string"},
+			},
+			"additionalProperties": false,
+		},
+	}
+}
+
 // mvpToolSpecsByName returns a map of tool name to spec for fast lookup.
 func mvpToolSpecsByName() map[string]ToolSpec {
-	specs := mvpToolSpecs()
-	m := make(map[string]ToolSpec, len(specs))
-	for _, s := range specs {
-		m[s.Name] = s
+	ensureMVPToolSpecCache()
+	m := make(map[string]ToolSpec, len(mvpToolSpecCache.byName))
+	for name, spec := range mvpToolSpecCache.byName {
+		m[name] = spec
 	}
 	return m
+}
+
+// isMVPToolName implements the is mvp tool name operation.
+func isMVPToolName(name string) bool {
+	ensureMVPToolSpecCache()
+	_, ok := mvpToolSpecCache.byName[name]
+	return ok
+}
+
+// ensureMVPToolSpecCache implements the ensure mvp tool spec cache operation.
+func ensureMVPToolSpecCache() {
+	mvpToolSpecCache.once.Do(func() {
+		specs := mvpToolSpecs()
+		byName := make(map[string]ToolSpec, len(specs))
+		for _, spec := range specs {
+			byName[spec.Name] = spec
+		}
+		mvpToolSpecCache.byName = byName
+	})
 }
 
 // --- Tool search output types ---
@@ -1446,6 +1932,7 @@ func canonicalToolToken(value string) string {
 	return canonical
 }
 
+// toLowerRune implements the to lower rune operation.
 func toLowerRune(ch rune) rune {
 	if ch >= 'A' && ch <= 'Z' {
 		return ch + ('a' - 'A')
@@ -1453,19 +1940,81 @@ func toLowerRune(ch rune) rune {
 	return ch
 }
 
-// normalizeDescriptionForSearch normalizes a description for search by splitting on whitespace/
-// commas and converting each term to canonical form — matching Rust's normalize_tool_search_query().
+// normalizeDescriptionForSearch normalizes a description for search by splitting on
+// common token separators and converting each term to canonical form.
 func normalizeDescriptionForSearch(desc string) string {
-	terms := strings.FieldsFunc(strings.TrimSpace(desc), func(ch rune) bool {
-		return ch == ' ' || ch == '\t' || ch == '\n' || ch == ','
-	})
 	var canonical []string
-	for _, term := range terms {
+	for _, term := range toolSearchTokens(desc) {
 		if c := canonicalToolToken(term); c != "" {
 			canonical = append(canonical, c)
 		}
 	}
 	return strings.Join(canonical, " ")
+}
+
+// toolSearchTokens implements the tool search tokens operation.
+func toolSearchTokens(value string) []string {
+	return strings.FieldsFunc(strings.TrimSpace(value), func(ch rune) bool {
+		switch ch {
+		case ' ', '\t', '\n', '\r', ',', '.', ':', ';', '(', ')', '[', ']', '{', '}', '"', '\'', '`', '/', '\\', '|':
+			return true
+		default:
+			return false
+		}
+	})
+}
+
+// canonicalToolSearchTokens implements the canonical tool search tokens operation.
+func canonicalToolSearchTokens(value string) []string {
+	rawTokens := toolSearchTokens(value)
+	tokens := make([]string, 0, len(rawTokens))
+	for _, token := range rawTokens {
+		if canonical := canonicalToolToken(token); canonical != "" {
+			tokens = append(tokens, canonical)
+		}
+	}
+	return tokens
+}
+
+// toolSearchTokenMatches implements the tool search token matches operation.
+func toolSearchTokenMatches(tokens []string, canonicalTerm string) bool {
+	if canonicalTerm == "" {
+		return false
+	}
+	for _, token := range tokens {
+		if token == canonicalTerm || strings.HasPrefix(token, canonicalTerm) {
+			return true
+		}
+	}
+	return false
+}
+
+// toolSearchTermScore implements the tool search term score operation.
+func toolSearchTermScore(term string, spec SearchableToolSpec) int {
+	canonicalTerm := canonicalToolToken(term)
+	if canonicalTerm == "" {
+		return 0
+	}
+
+	name := strings.ToLower(spec.Name)
+	canonicalName := canonicalToolToken(spec.Name)
+	nameTokens := canonicalToolSearchTokens(strings.ReplaceAll(spec.Name, "_", " "))
+	descTokens := canonicalToolSearchTokens(spec.Description)
+
+	score := 0
+	if name == term {
+		score += 8
+	}
+	if canonicalName == canonicalTerm {
+		score += 12
+	}
+	if toolSearchTokenMatches(nameTokens, canonicalTerm) {
+		score += 4
+	}
+	if toolSearchTokenMatches(descTokens, canonicalTerm) {
+		score += 5
+	}
+	return score
 }
 
 // searchToolSpecs searches tool specs using keyword scoring from the Rust implementation.
@@ -1489,10 +2038,10 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 						Description: spec.Description,
 						Score:       100.0, // Highest possible — exact selection
 					})
+					count++
 					if count >= maxResults {
 						return matches
 					}
-					count++
 					break
 				}
 			}
@@ -1516,6 +2065,9 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 		terms = append(terms, required...)
 		terms = append(terms, optional...)
 	}
+	if len(required) == 0 && len(terms) > 1 {
+		required = append(required, terms...)
+	}
 
 	type scored struct {
 		spec  SearchableToolSpec
@@ -1524,17 +2076,11 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 
 	var candidates []scored
 	for _, spec := range specs {
-		name := strings.ToLower(spec.Name)
-		canonicalName := canonicalToolToken(spec.Name)
-		normalizedDesc := normalizeDescriptionForSearch(spec.Description)
-		haystack := fmt.Sprintf("%s %s %s", name, spec.Description, canonicalName)
-		normalizedHaystack := fmt.Sprintf("%s %s", canonicalName, normalizedDesc)
-
-		// Required terms must all appear in haystack
+		// Required terms must all match the tool name or description tokens.
 		if len(required) > 0 {
 			skip := false
 			for _, term := range required {
-				if !strings.Contains(haystack, term) {
+				if toolSearchTermScore(term, spec) == 0 {
 					skip = true
 					break
 				}
@@ -1546,27 +2092,7 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 
 		score := 0
 		for _, term := range terms {
-			canonicalTerm := canonicalToolToken(term)
-			// Haystack contains the raw term (+2)
-			if strings.Contains(haystack, term) {
-				score += 2
-			}
-			// Exact name match (+8)
-			if name == term {
-				score += 8
-			}
-			// Name contains term as substring (+4)
-			if strings.Contains(name, term) {
-				score += 4
-			}
-			// Canonical name exact match (+12)
-			if canonicalName == canonicalTerm {
-				score += 12
-			}
-			// Normalized haystack contains canonical term (+3)
-			if strings.Contains(normalizedHaystack, canonicalTerm) {
-				score += 3
-			}
+			score += toolSearchTermScore(term, spec)
 		}
 
 		if score == 0 && len(lowered) > 0 {
@@ -1576,16 +2102,12 @@ func searchToolSpecs(query string, maxResults int, specs []SearchableToolSpec) [
 	}
 
 	// Sort by score descending, then by name ascending for stable ordering
-	for i := 1; i < len(candidates); i++ {
-		key := candidates[i]
-		j := i - 1
-		for j >= 0 && (candidates[j].score > key.score ||
-			(candidates[j].score == key.score && candidates[j].spec.Name > key.spec.Name)) {
-			candidates[j+1] = candidates[j]
-			j--
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].score == candidates[j].score {
+			return candidates[i].spec.Name < candidates[j].spec.Name
 		}
-		candidates[j+1] = key
-	}
+		return candidates[i].score > candidates[j].score
+	})
 
 	if len(candidates) > maxResults {
 		candidates = candidates[:maxResults]

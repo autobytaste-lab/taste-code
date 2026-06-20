@@ -1,31 +1,34 @@
-# TasteCode UI Superpower Skill Loading
+# TasteCode UI AutoByTaste Skill Loading
 
-This document explains how `tastecode_ui` loads and runs bundled Superpowers skills while keeping slash-command details hidden from non-technical users.
+This document explains how `tastecode_ui` loads and runs bundled AutoByTaste skills while keeping slash-command details hidden from non-technical users.
 
-For the end-user workflow guide, see `go/docs/tastecode-ui-superpower-tutorial.md`.
+For the end-user workflow guide, see `go/docs/tastecode-ui-AutoByTaste-tutorial.md`.
 
 ## Purpose
 
-Superpower mode turns the upstream `obra/superpowers` skill library into guided software-development workflows in the Flutter UI. Users should be able to type a normal request such as `Fix checkout login` or press a workflow card such as `Debug`, without seeing or understanding `/superpower ...` slash commands.
+AutoByTaste mode turns the upstream `obra/AutoByTaste` skill library into guided software-development workflows in the Flutter UI. Users should be able to type a normal request such as `Fix checkout login` or press a workflow card such as `Debug`, without seeing or understanding `/AutoByTaste ...` slash commands.
 
-The slash command still exists internally because the TasteCode runtime uses it to route work through the bundled `superpower` plugin.
+The slash command still exists internally because the TasteCode runtime uses it to route work through the bundled `AutoByTaste` plugin.
 
 ## Asset Layout
 
-The Superpowers plugin is bundled under:
+The AutoByTaste plugin is bundled under:
 
-- `go/plugins/superpower/plugin.json`
-- `go/plugins/superpower/tools/superpower.py`
-- `go/plugins/superpower/assets/skills/*/SKILL.md`
-- `go/plugins/superpower/assets/docs/...`
+- `go/plugins/AutoByTaste/plugin.json`
+- `go/plugins/AutoByTaste/bin/AutoByTaste-tool`
+- `go/plugins/AutoByTaste/bin/tastecode-AutoByTaste-skills-mcp`
+- `go/plugins/AutoByTaste/AutoByTastetool`
+- `go/plugins/mcpservers/AutoByTaste`
+- `go/plugins/AutoByTaste/assets/skills/*/SKILL.md`
+- `go/plugins/AutoByTaste/assets/docs/...`
 
-`plugin.json` registers the plugin tool named `superpower`. The Python tool loads skill files from `assets/skills`, parses each skill's frontmatter, and can list, search, load, bootstrap, or compose a run prompt for a skill.
+`plugin.json` registers the direct plugin tool named `AutoByTaste` and the plugin-owned `AutoByTaste-skills-mcp` stdio server. Both entrypoints are native Go; the MCP server is built with `github.com/mark3labs/mcp-go`. The Go implementation loads skill files from `assets/skills`, parses each skill's frontmatter, and can list, search, load, bootstrap, or compose a run prompt for a skill.
 
 The important skill entrypoint is:
 
-- `go/plugins/superpower/assets/skills/using-superpowers/SKILL.md`
+- `go/plugins/AutoByTaste/assets/skills/using-AutoByTaste/SKILL.md`
 
-That bootstrap skill teaches the assistant how to select and apply the rest of the Superpowers workflow skills.
+That bootstrap skill teaches the assistant how to select and apply the rest of the AutoByTaste workflow skills.
 
 ## UI Mode Flow
 
@@ -33,11 +36,11 @@ That bootstrap skill teaches the assistant how to select and apply the rest of t
 
 - `Default`
 - `GSD`
-- `Superpower`
+- `AutoByTaste`
 
 The mode is represented by `TasteCodeUIMode` in `clients/flutter/tastecode_ui/lib/main.dart`.
 
-When the user switches to Superpower mode, the new-chat landing changes to `_SuperpowerWorkflowLanding` in `clients/flutter/tastecode_ui/lib/src/components/composer.dart`. That landing gives friendly workflow cards:
+When the user switches to AutoByTaste mode, the new-chat landing changes to `_AutoByTasteWorkflowLanding` in `clients/flutter/tastecode_ui/lib/src/components/composer.dart`. That landing gives friendly workflow cards:
 
 - Brainstorm
 - Plan
@@ -50,23 +53,23 @@ Each card has a `Start` action. The UI does not insert a slash command into the 
 
 ## Hidden Prompt Injection
 
-Superpower mode uses two prompt layers:
+AutoByTaste mode uses two prompt layers:
 
 - **Visible prompt**: what the user typed or the friendly workflow label shown in chat.
 - **Executable prompt**: the internal slash command sent to the runtime.
 
-For a normal typed prompt, `_sendCurrentInput()` checks `shouldInjectSuperpowerBootstrap(...)`. If Superpower mode is active and the chat has not already bootstrapped, the executable prompt becomes:
+For a normal typed prompt, `_sendCurrentInput()` checks `shouldInjectAutoByTasteBootstrap(...)`. If AutoByTaste mode is active and the chat has not already bootstrapped, the executable prompt becomes:
 
 ```text
-/superpower bootstrap "<user task>"
+/AutoByTaste bootstrap "<user task>"
 ```
 
-The visible chat message remains the original user task. This keeps the UI understandable while still loading the `using-superpowers` skill.
+The visible chat message remains the original user task. This keeps the UI understandable while still loading the `using-AutoByTaste` skill.
 
-For workflow cards, `_SuperpowerWorkflowLanding` calls `superpowerRunPrompt(skill, context)` internally. For example, the Debug card sends:
+For workflow cards, `_AutoByTasteWorkflowLanding` calls `AutoByTasteRunPrompt(skill, context)` internally. For example, the Debug card sends:
 
 ```text
-/superpower run systematic-debugging "<task context>"
+/AutoByTaste run systematic-debugging "<task context>"
 ```
 
 The visible chat message is friendly text such as:
@@ -85,17 +88,17 @@ The separation is carried by `QueuedChatInput`:
 
 The Flutter UI sends the executable prompt to the TasteCode backend through the normal streaming turn path.
 
-The Go runtime recognizes Superpower slash commands with `isSuperpowerSlashCommand(...)` in `go/cmd/tastecode/main.go`. Commands beginning with `/superpower` or `/superpowers` are routed through the plugin system.
+The Go runtime recognizes AutoByTaste slash commands with `isAutoByTastelashCommand(...)` in `go/cmd/tastecode/main.go`. Commands beginning with `/AutoByTaste` or `/AutoByTaste` are routed through the plugin system.
 
-For live skill execution, `shouldRunSuperpowerLive(...)` allows these forms to become active assistant guidance:
+For live skill execution, `shouldRunAutoByTasteLive(...)` allows these forms to become active assistant guidance:
 
-- `/superpower bootstrap`
-- `/superpower run <skill>`
-- `/superpower use <skill>`
-- `/superpower skill <skill>`
-- `/superpowers <skill>`
+- `/AutoByTaste bootstrap`
+- `/AutoByTaste run <skill>`
+- `/AutoByTaste use <skill>`
+- `/AutoByTaste skill <skill>`
+- `/AutoByTaste <skill>`
 
-The plugin returns JSON containing a composed `skill.prompt`. The runtime extracts that prompt and wraps it with TasteCode-specific adaptation rules in `buildSuperpowerLivePrompt(...)`.
+The plugin returns JSON containing a composed `skill.prompt`. The runtime extracts that prompt and wraps it with TasteCode-specific adaptation rules in `buildAutoByTasteLivePrompt(...)`.
 
 Those adaptation rules tell the assistant to:
 
@@ -107,16 +110,16 @@ Those adaptation rules tell the assistant to:
 
 ## Plugin Skill Loading
 
-`go/plugins/superpower/tools/superpower.py` is intentionally read-mostly. It does not install user-level skills. It reads the vendored skill library from:
+The Go AutoByTaste implementation is intentionally read-mostly. It does not install user-level skills. It reads the vendored skill library from:
 
 ```text
-go/plugins/superpower/assets/skills
+go/plugins/AutoByTaste/assets/skills
 ```
 
 Key actions:
 
-- `guide`: returns the suggested Superpower flow and the `using-superpowers` bootstrap skill.
-- `bootstrap`: composes a prompt from `using-superpowers`.
+- `guide`: returns the suggested AutoByTaste flow and the `using-AutoByTaste` bootstrap skill.
+- `bootstrap`: composes a prompt from `using-AutoByTaste`.
 - `list`: lists bundled skills.
 - `search`: searches skill names, descriptions, and content.
 - `load`: returns one raw `SKILL.md`.
@@ -125,7 +128,7 @@ Key actions:
 For `run`, the plugin reads the selected skill and returns a prompt shaped like:
 
 ```text
-Use the Superpowers skill `<skill-name>` for this work.
+Use the AutoByTaste skill `<skill-name>` for this work.
 
 Skill source: `assets/skills/<skill-name>/SKILL.md`
 
@@ -144,40 +147,40 @@ sequenceDiagram
     participant User
     participant UI as tastecode_ui
     participant Runtime as Go runtime
-    participant Plugin as superpower.py
+    participant Plugin as Go AutoByTaste plugin
     participant Skill as bundled SKILL.md
     participant Assistant
 
     User->>UI: Type task or press workflow Start
-    UI->>UI: Build hidden /superpower command
+    UI->>UI: Build hidden /AutoByTaste command
     UI->>Runtime: Stream executable prompt
-    Runtime->>Plugin: Run superpower plugin action
+    Runtime->>Plugin: Run AutoByTaste plugin action
     Plugin->>Skill: Read assets/skills/<name>/SKILL.md
     Skill-->>Plugin: Skill content
     Plugin-->>Runtime: JSON with composed skill.prompt
-    Runtime->>Assistant: Inject live Superpower guidance
+    Runtime->>Assistant: Inject live AutoByTaste guidance
     UI->>User: Show friendly task text, not slash command
 ```
 
 ## UX Rules
 
-Superpower mode should stay non-technical:
+AutoByTaste mode should stay non-technical:
 
-- Do not show `/superpower bootstrap` or `/superpower run ...` in composer quick actions.
+- Do not show `/AutoByTaste bootstrap` or `/AutoByTaste run ...` in composer quick actions.
 - Do not require users to manually load the bootstrap skill.
-- Do not offer "insert command" controls for Superpower workflows.
+- Do not offer "insert command" controls for AutoByTaste workflows.
 - Show workflow verbs such as `Brainstorm`, `Plan`, `Debug`, and `Review`.
 - Keep the user-facing chat message as the task or workflow label.
 - Keep slash commands as internal transport only.
 
 ## Developer Checklist
 
-When changing Superpower UI behavior, verify:
+When changing AutoByTaste UI behavior, verify:
 
-- Superpower mode still cycles from `Default -> GSD -> Superpower -> Default`.
-- First normal prompt in Superpower mode auto-injects bootstrap.
-- The visible user message does not contain `/superpower`.
-- Workflow cards send `/superpower run <skill>` internally.
-- `ChatConversation.superpowerBootstrapped` prevents repeated bootstrap injection in the same chat.
+- AutoByTaste mode still cycles from `Default -> GSD -> AutoByTaste -> Default`.
+- First normal prompt in AutoByTaste mode auto-injects bootstrap.
+- The visible user message does not contain `/AutoByTaste`.
+- Workflow cards send `/AutoByTaste run <skill>` internally.
+- `ChatConversation.AutoByTasteBootstrapped` prevents repeated bootstrap injection in the same chat.
 - `flutter analyze` passes.
 - `flutter test test/runtime_models_test.dart` passes.

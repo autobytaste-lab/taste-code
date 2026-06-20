@@ -2,6 +2,7 @@
 package runtime
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -402,10 +403,20 @@ func (s *MemoryTelemetrySink) Clear() {
 
 // JsonlTelemetrySink writes telemetry events as JSON lines to a file.
 type JsonlTelemetrySink struct {
-	mu   sync.Mutex
-	path string
-	file *os.File
+	mu           sync.Mutex
+	path         string
+	file         *os.File
+	writer       *bufio.Writer
+	pending      int
+	lastSync     time.Time
+	syncEvery    int
+	syncInterval time.Duration
 }
+
+const (
+	jsonlTelemetrySyncEvery    = 1000
+	jsonlTelemetrySyncInterval = 5 * time.Second
+)
 
 // NewJsonlTelemetrySink creates a new JSONL sink at the given path, creating parent directories if needed.
 func NewJsonlTelemetrySink(path string) (*JsonlTelemetrySink, error) {
@@ -420,8 +431,12 @@ func NewJsonlTelemetrySink(path string) (*JsonlTelemetrySink, error) {
 	}
 
 	return &JsonlTelemetrySink{
-		path: path,
-		file: f,
+		path:         path,
+		file:         f,
+		writer:       bufio.NewWriterSize(f, 64*1024),
+		lastSync:     time.Now(),
+		syncEvery:    jsonlTelemetrySyncEvery,
+		syncInterval: jsonlTelemetrySyncInterval,
 	}, nil
 }
 
@@ -440,15 +455,28 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, err := s.file.Write(append(line, '\n')); err != nil {
+	if s.writer == nil {
+		return fmt.Errorf("jsonl sink: writer is closed")
+	}
+	if _, err := s.writer.Write(append(line, '\n')); err != nil {
 		return fmt.Errorf("jsonl sink: write line: %w", err)
 	}
+	s.pending++
 
-	if err := s.file.Sync(); err != nil {
-		return fmt.Errorf("jsonl sink: sync file: %w", err)
+	if s.pending >= s.syncEvery || time.Since(s.lastSync) >= s.syncInterval {
+		if err := s.flushLocked(true); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// JsonlTelemetrySink.Flush implements the flush operation for the JsonlTelemetrySink receiver.
+func (s *JsonlTelemetrySink) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.flushLocked(true)
 }
 
 // Close flushes and closes the underlying file.
@@ -457,8 +485,32 @@ func (s *JsonlTelemetrySink) Close() error {
 	defer s.mu.Unlock()
 
 	if s.file != nil {
-		return s.file.Close()
+		if err := s.flushLocked(true); err != nil {
+			return err
+		}
+		err := s.file.Close()
+		s.file = nil
+		s.writer = nil
+		return err
 	}
+	return nil
+}
+
+// JsonlTelemetrySink.flushLocked implements the flush locked operation for the
+// JsonlTelemetrySink receiver.
+func (s *JsonlTelemetrySink) flushLocked(syncFile bool) error {
+	if s.writer != nil {
+		if err := s.writer.Flush(); err != nil {
+			return fmt.Errorf("jsonl sink: flush: %w", err)
+		}
+	}
+	if syncFile && s.file != nil {
+		if err := s.file.Sync(); err != nil {
+			return fmt.Errorf("jsonl sink: sync file: %w", err)
+		}
+	}
+	s.pending = 0
+	s.lastSync = time.Now()
 	return nil
 }
 

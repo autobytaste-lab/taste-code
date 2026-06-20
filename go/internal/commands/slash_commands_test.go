@@ -11,11 +11,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/lsp"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	"github.com/autobytaste-lab/tastecode-go/internal/mcpconnect"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -23,6 +27,8 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestCommandRegistryStatusUsesActiveSession verifies the behavior covered by command registry
+// status uses active session.
 func TestCommandRegistryStatusUsesActiveSession(t *testing.T) {
 	sess := session.New()
 	if err := sess.PushUserText("hello"); err != nil {
@@ -51,6 +57,102 @@ func TestCommandRegistryStatusUsesActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryEconomySetsTurnEconomyMode verifies /economy updates live config.
+func TestCommandRegistryEconomySetsTurnEconomyMode(t *testing.T) {
+	cfg := &config.RuntimeFeatureConfig{}
+	var setMode string
+	reg := NewCommandRegistry(&CommandContext{
+		Config: cfg,
+		SetTurnEconomyMode: func(mode string) error {
+			setMode = mode
+			return nil
+		},
+	})
+	out, err := reg.Execute("/economy status")
+	if err != nil {
+		t.Fatalf("/economy status: %v", err)
+	}
+	if !strings.Contains(out, "Turn economy mode: off") {
+		t.Fatalf("default economy status = %q, want off", out)
+	}
+
+	out, err = reg.Execute("/economy aggressive")
+	if err != nil {
+		t.Fatalf("/economy aggressive: %v", err)
+	}
+	if !strings.Contains(out, "Turn economy mode set to: aggressive") {
+		t.Fatalf("unexpected /economy output: %s", out)
+	}
+	if cfg.Performance.TurnEconomy.Mode != "aggressive" || setMode != "aggressive" {
+		t.Fatalf("mode not updated: cfg=%q setter=%q", cfg.Performance.TurnEconomy.Mode, setMode)
+	}
+
+	out, err = reg.Execute("/turn-economy nope")
+	if err != nil {
+		t.Fatalf("/turn-economy invalid: %v", err)
+	}
+	if !strings.Contains(out, "Invalid turn economy mode") {
+		t.Fatalf("invalid mode output = %q", out)
+	}
+}
+
+// TestCommandRegistryContextUsesProviderProjectedTokens verifies /context reports the
+// provider-facing projected estimate, not the full stored transcript.
+func TestCommandRegistryContextUsesProviderProjectedTokens(t *testing.T) {
+	model := "custom-openai-model"
+	provider := config.ProviderOpenAI.String()
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					Provider:             provider,
+					ContextWindow:        20_000,
+					CompactContextWindow: 10_000,
+				},
+			},
+		},
+	}
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	sess := session.New()
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("inspect the diff"),
+		types.NewToolResult("toolu_big", "bash", strings.Repeat("diff line\n", 20_000), false),
+	}
+	rt := runtime.New(sess, client)
+	full := rt.EstimatedTokens()
+	projected := rt.ProviderContextEstimatedTokens()
+	if projected >= full {
+		t.Fatalf("projected tokens = %d, want below full %d", projected, full)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{
+		Config:              &cfg.FeatureConfig,
+		ContextWindowTokens: client.EffectiveContextWindow(),
+		ActiveRuntime: func() *runtime.ConversationRuntime {
+			return rt
+		},
+	})
+	out, err := reg.Execute("/context")
+	if err != nil {
+		t.Fatalf("execute /context: %v", err)
+	}
+	if !strings.Contains(out, fmt.Sprintf("Used: %d / 10000", projected)) {
+		t.Fatalf("/context output should use projected tokens %d:\n%s", projected, out)
+	}
+	if strings.Contains(out, fmt.Sprintf("Used: %d /", full)) {
+		t.Fatalf("/context output leaked full transcript estimate %d:\n%s", full, out)
+	}
+}
+
+// TestCommandRegistryTeamHelpIsRegistered verifies the behavior covered by command registry
+// team help is registered.
 func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
 	reg := NewCommandRegistry(&CommandContext{})
 	out, err := reg.Execute("/team help")
@@ -62,10 +164,11 @@ func TestCommandRegistryTeamHelpIsRegistered(t *testing.T) {
 	}
 }
 
-func TestSuperpowerPayloadFromText(t *testing.T) {
-	payload, err := superpowerPayloadFromText(`run systematic-debugging "login fails"`)
+// TestAutoByTastePayloadFromText verifies the behavior covered by AutoByTaste payload from text.
+func TestAutoByTastePayloadFromText(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText(`run systematic-debugging "login fails"`)
 	if err != nil {
-		t.Fatalf("superpowerPayloadFromText returned error: %v", err)
+		t.Fatalf("AutoByTastePayloadFromText returned error: %v", err)
 	}
 	var decoded map[string]interface{}
 	if err := json.Unmarshal([]byte(payload), &decoded); err != nil {
@@ -76,6 +179,8 @@ func TestSuperpowerPayloadFromText(t *testing.T) {
 	}
 }
 
+// TestCommandRegistrySkillsManageProjectSkills verifies the behavior covered by command
+// registry skills manage project skills.
 func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 	workspace := t.TempDir()
 	t.Setenv("HOME", filepath.Join(workspace, "home"))
@@ -119,28 +224,29 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryModelsStatusAndRoute verifies the behavior covered by command registry
+// models status and route.
 func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	workspace := t.TempDir()
-	settingsDir := filepath.Join(workspace, ".tastecode")
-	if err := os.MkdirAll(settingsDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settings := `{
-		"defaultProvider": "openai",
-		"model": "gpt-4o",
-		"baseURL": "https://api.openai.com/v1",
-		"providers": {
-			"local-lmstudio": {"type":"openai-compatible","baseURL":"http://127.0.0.1:1234/v1","enabled":true,"local":true}
+	defaultProvider := "openai"
+	defaultModel := "gpt-4o"
+	defaultBaseURL := "https://api.openai.com/v1"
+	enabled := true
+	reg := NewCommandRegistry(&CommandContext{
+		CWD: workspace,
+		Config: &config.RuntimeFeatureConfig{
+			DefaultProvider: &defaultProvider,
+			Model:           &defaultModel,
+			BaseURL:         &defaultBaseURL,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"local-lmstudio": {Type: "openai-compatible", BaseURL: "http://127.0.0.1:1234/v1", OpenAIAPI: "responses", Enabled: &enabled, Local: true},
+			},
+			Models: map[string]config.ModelRegistryEntryConfig{
+				"local-qwopus": {Provider: "local-lmstudio", Model: "qwopus3.6-27b-v1-preview", Capabilities: []string{"tool_call", "reasoning"}, Responsibilities: []string{"implement"}, Enabled: &enabled},
+			},
+			AgentModelRouting: config.AgentModelRoutingConfig{Enabled: true, Responsibilities: map[string][]string{"implement": {"local-qwopus"}}},
 		},
-		"models": {
-			"local-qwopus": {"provider":"local-lmstudio","model":"qwopus3.6-27b-v1-preview","capabilities":["tool_call","reasoning"],"responsibilities":["implement"],"enabled":true}
-		},
-		"agentModelRouting": {"enabled": true, "responsibilities": {"implement":["local-qwopus"]}}
-	}`
-	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	})
 	status, err := reg.Execute("/models")
 	if err != nil {
 		t.Fatalf("execute /models: %v", err)
@@ -170,6 +276,8 @@ func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryProviderListAndSwitch verifies the behavior covered by command registry
+// provider list and switch.
 func TestCommandRegistryProviderListAndSwitch(t *testing.T) {
 	cfg := &config.RuntimeFeatureConfig{}
 	var captured ProviderSwitchRequest
@@ -224,6 +332,7 @@ func TestCommandRegistryProviderListAndSwitch(t *testing.T) {
 	}
 }
 
+// TestRenderTeamListAndDetail verifies the behavior covered by render team list and detail.
 func TestRenderTeamListAndDetail(t *testing.T) {
 	list := renderTeamList(`{"count":1,"teams":[{"team_id":"team_1","name":"ship","status":"running","task_count":2,"agent_count":2}]}`)
 	for _, want := range []string{"Teams (1):", "team_1", "running", "tasks:2", "agents:2", "ship"} {
@@ -266,6 +375,8 @@ func TestRenderTeamListAndDetail(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryClearRewindAndSaveActiveSession verifies the behavior covered by command
+// registry clear rewind and save active session.
 func TestCommandRegistryClearRewindAndSaveActiveSession(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -315,6 +426,8 @@ func TestCommandRegistryClearRewindAndSaveActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryRewindRelativeForms verifies the behavior covered by command registry
+// rewind relative forms.
 func TestCommandRegistryRewindRelativeForms(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -363,6 +476,8 @@ func TestCommandRegistryRewindRelativeForms(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryUndoAndRetryTrimAssistantResponse verifies the behavior covered by
+// command registry undo and retry trim assistant response.
 func TestCommandRegistryUndoAndRetryTrimAssistantResponse(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -414,6 +529,8 @@ func TestCommandRegistryUndoAndRetryTrimAssistantResponse(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryCompactRendersSummaryAndPersists verifies the behavior covered by command
+// registry compact renders summary and persists.
 func TestCommandRegistryCompactRendersSummaryAndPersists(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -465,6 +582,8 @@ func TestCommandRegistryCompactRendersSummaryAndPersists(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryCompactBackupsStatusAndRestore verifies the behavior covered by command
+// registry compact backups status and restore.
 func TestCommandRegistryCompactBackupsStatusAndRestore(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -544,6 +663,8 @@ func TestCommandRegistryCompactBackupsStatusAndRestore(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryRenameUpdatesAndPersistsActiveSession verifies the behavior covered by
+// command registry rename updates and persists active session.
 func TestCommandRegistryRenameUpdatesAndPersistsActiveSession(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, "session.jsonl")
@@ -589,6 +710,8 @@ func TestCommandRegistryRenameUpdatesAndPersistsActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryExportActiveSession verifies the behavior covered by command registry
+// export active session.
 func TestCommandRegistryExportActiveSession(t *testing.T) {
 	tmp := t.TempDir()
 	outPath := filepath.Join(tmp, "export.md")
@@ -623,6 +746,8 @@ func TestCommandRegistryExportActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryExportActiveSessionFormats verifies the behavior covered by command
+// registry export active session formats.
 func TestCommandRegistryExportActiveSessionFormats(t *testing.T) {
 	tmp := t.TempDir()
 	sess := session.New().WithWorkspaceRoot(tmp)
@@ -666,6 +791,8 @@ func TestCommandRegistryExportActiveSessionFormats(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryCopyWritesRequestedFile verifies the behavior covered by command registry
+// copy writes requested file.
 func TestCommandRegistryCopyWritesRequestedFile(t *testing.T) {
 	tmp := t.TempDir()
 	sess := session.New()
@@ -698,6 +825,8 @@ func TestCommandRegistryCopyWritesRequestedFile(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryFeedbackPersistsJSONL verifies the behavior covered by command registry
+// feedback persists jsonl.
 func TestCommandRegistryFeedbackPersistsJSONL(t *testing.T) {
 	tmp := t.TempDir()
 	sess := session.New()
@@ -746,6 +875,8 @@ func TestCommandRegistryFeedbackPersistsJSONL(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryShareCreatesLocalMarkdownSnapshot verifies the behavior covered by
+// command registry share creates local markdown snapshot.
 func TestCommandRegistryShareCreatesLocalMarkdownSnapshot(t *testing.T) {
 	tmp := t.TempDir()
 	sess := session.New()
@@ -780,6 +911,8 @@ func TestCommandRegistryShareCreatesLocalMarkdownSnapshot(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryShareRequiresActiveSession verifies the behavior covered by command
+// registry share requires active session.
 func TestCommandRegistryShareRequiresActiveSession(t *testing.T) {
 	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
 	out, err := reg.Execute("/share")
@@ -791,6 +924,8 @@ func TestCommandRegistryShareRequiresActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryMCPListUsesActiveManager verifies the behavior covered by command
+// registry mcp list uses active manager.
 func TestCommandRegistryMCPListUsesActiveManager(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:    "github",
@@ -810,6 +945,8 @@ func TestCommandRegistryMCPListUsesActiveManager(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryMCPStatusIncludesUnsupportedTransport verifies the behavior covered by
+// command registry mcp status includes unsupported transport.
 func TestCommandRegistryMCPStatusIncludesUnsupportedTransport(t *testing.T) {
 	manager := mcppkg.NewMcpServerManagerWithUnsupported(
 		[]mcppkg.ServerConfig{{
@@ -848,6 +985,8 @@ func TestCommandRegistryMCPStatusIncludesUnsupportedTransport(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryMCPShowResolvesAliasAndSurfacesDegradedFailure verifies the behavior
+// covered by command registry mcp show resolves alias and surfaces degraded failure.
 func TestCommandRegistryMCPShowResolvesAliasAndSurfacesDegradedFailure(t *testing.T) {
 	manager := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
 		Name:    "github",
@@ -866,6 +1005,8 @@ func TestCommandRegistryMCPShowResolvesAliasAndSurfacesDegradedFailure(t *testin
 	}
 }
 
+// TestCommandRegistryMCPToolsAndResources verifies the behavior covered by command registry
+// mcp tools and resources.
 func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -896,6 +1037,8 @@ func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryMCPRestartReconnectsServer verifies the behavior covered by command
+// registry mcp restart reconnects server.
 func TestCommandRegistryMCPRestartReconnectsServer(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -925,6 +1068,8 @@ func TestCommandRegistryMCPRestartReconnectsServer(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryMCPStatusShowsPersistedPreviousHealth verifies the behavior covered by
+// command registry mcp status shows persisted previous health.
 func TestCommandRegistryMCPStatusShowsPersistedPreviousHealth(t *testing.T) {
 	statusPath := filepath.Join(t.TempDir(), "mcp-status.json")
 	active := mcppkg.NewMcpServerManager([]mcppkg.ServerConfig{{
@@ -955,6 +1100,8 @@ func TestCommandRegistryMCPStatusShowsPersistedPreviousHealth(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryPluginListEnableDisable verifies the behavior covered by command registry
+// plugin list enable disable.
 func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 	tmp := t.TempDir()
 	externalDir := filepath.Join(tmp, "external")
@@ -1021,6 +1168,8 @@ func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace verifies the behavior covered
+// by command registry plugin run executes enabled tool with workspace.
 func TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace(t *testing.T) {
 	tmp := t.TempDir()
 	manager := pluginManagerWithEchoTool(t, tmp, "demo", "demo_tool")
@@ -1035,6 +1184,69 @@ func TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace(t *testing.T) 
 	}
 }
 
+func TestCommandRegistryPluginRunBundledAutoByTasteUsesManagedBinRoot(t *testing.T) {
+	tmp := t.TempDir()
+	bundledRoot := filepath.Join(tmp, "bundled")
+	pluginRoot := filepath.Join(bundledRoot, "AutoByTaste")
+	binDir := filepath.Join(pluginRoot, "bin", pluginpkg.PluginCommandPlatform())
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh\nprintf 'source-tree binary should not run'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+		"name":"AutoByTaste",
+		"version":"1.0.0",
+		"description":"demo",
+		"defaultEnabled":true,
+		"permissions":["read","write","execute"],
+		"tools":[{"name":"AutoByTaste","description":"tool","inputSchema":{"type":"object"},"command":"./bin/${platform}/AutoByTaste-tool","requiredPermission":"workspace-write"}]
+	}`
+	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	configHome := filepath.Join(tmp, ".tastecode")
+	managedBinRoot := filepath.Join(configHome, "bin")
+	managedToolPath := filepath.Join(managedBinRoot, "AutoByTaste-tool")
+	if err := os.MkdirAll(filepath.Dir(managedToolPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(managedToolPath, []byte("#!/bin/sh\nprintf '{\"ok\":true,\"command\":\"%s\",\"input\":' \"$0\"\ncat\nprintf '}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager := pluginpkg.NewPluginManagerWithConfig(&pluginpkg.ManagerConfig{
+		ConfigHome:     configHome,
+		BundledRoot:    bundledRoot,
+		BinRoot:        managedBinRoot,
+		EnabledPlugins: map[string]bool{},
+	})
+	discovered, failures := manager.DiscoverConfigured()
+	if len(failures) != 0 {
+		t.Fatalf("unexpected plugin discovery failures: %+v", failures)
+	}
+	if len(discovered) != 1 {
+		t.Fatalf("discovered plugins = %d, want 1", len(discovered))
+	}
+	reg := NewCommandRegistry(&CommandContext{CWD: tmp, PluginManager: manager})
+	out, err := reg.Execute(`/plugin run AutoByTaste {"action":"status"}`)
+	if err != nil {
+		t.Fatalf("execute /plugin run AutoByTaste: %v", err)
+	}
+	if !strings.Contains(out, "Plugin tool: AutoByTaste") || !strings.Contains(out, "Status          ok") {
+		t.Fatalf("unexpected plugin run output:\n%s", out)
+	}
+	if !strings.Contains(out, managedToolPath) {
+		t.Fatalf("bundled AutoByTaste should execute managed binary %q, output:\n%s", managedToolPath, out)
+	}
+	if strings.Contains(out, pluginRoot+string(os.PathSeparator)+"bin") {
+		t.Fatalf("bundled AutoByTaste should not execute source-tree bin dir %q, output:\n%s", filepath.Join(pluginRoot, "bin"), out)
+	}
+}
+
+// TestCommandRegistryGSDShortcutExecutesGSDPluginTool verifies the behavior covered by command
+// registry gsd shortcut executes gsd plugin tool.
 func TestCommandRegistryGSDShortcutExecutesGSDPluginTool(t *testing.T) {
 	tmp := t.TempDir()
 	manager := pluginManagerWithEchoTool(t, tmp, "gsd", "gsd")
@@ -1049,6 +1261,8 @@ func TestCommandRegistryGSDShortcutExecutesGSDPluginTool(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryGSDShortcutAcceptsActionKeyValue verifies the behavior covered by command
+// registry gsd shortcut accepts action key value.
 func TestCommandRegistryGSDShortcutAcceptsActionKeyValue(t *testing.T) {
 	tmp := t.TempDir()
 	manager := pluginManagerWithEchoTool(t, tmp, "gsd", "gsd")
@@ -1063,6 +1277,8 @@ func TestCommandRegistryGSDShortcutAcceptsActionKeyValue(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryGSDShortcutFriendlyAliases verifies the behavior covered by command
+// registry gsd shortcut friendly aliases.
 func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
 		`/gsd complete 2`:                       {`"action": "complete_phase"`, `"phase": "2"`},
@@ -1074,6 +1290,7 @@ func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 		`/gsd workstreams github auth`:                                    {`"action": "run"`, `"name": "workstreams"`, `"args": "github auth"`},
 		`/gsd roadmap`:                                                    {`"action": "roadmap_analyze"`},
 		`/gsd workflow autonomous`:                                        {`"action": "run"`, `"name": "autonomous"`},
+		`/gsd mode`:                                                       {`"action": "autonomous_start"`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -1093,6 +1310,8 @@ func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryVideoShortcutExecutesVideoPluginTool verifies the behavior covered by
+// command registry video shortcut executes video plugin tool.
 func TestCommandRegistryVideoShortcutExecutesVideoPluginTool(t *testing.T) {
 	tmp := t.TempDir()
 	manager := pluginManagerWithEchoTool(t, tmp, "video", "video")
@@ -1109,15 +1328,21 @@ func TestCommandRegistryVideoShortcutExecutesVideoPluginTool(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryVideoShortcutFriendlyAliases verifies the behavior covered by command
+// registry video shortcut friendly aliases.
 func TestCommandRegistryVideoShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
-		`/video new "launch clip"`:                {`"action": "plan"`, `"objective": "launch clip"`},
-		`/video clip https://youtu.be/demo wow`:   {`"action": "clip"`, `"url": "https://youtu.be/demo"`, `"args": "wow"`},
-		`/video youtube "release demo"`:           {`"action": "youtube"`, `"topic": "release demo"`},
-		`/video render-plan`:                      {`"action": "render_plan"`},
-		`/video reframe input.mp4 output.mp4`:     {`"action": "reframe"`, `"input_path": "input.mp4"`, `"output_path": "output.mp4"`},
-		`/video demo desktop.mov app walkthrough`: {`"action": "demo"`, `"input_path": "desktop.mov"`, `"objective": "app walkthrough"`},
-		`/video workflow ai-shorts`:               {`"action": "run"`, `"name": "ai-shorts"`},
+		`/video new "launch clip"`:                  {`"action": "plan"`, `"objective": "launch clip"`},
+		`/video clip https://youtu.be/demo wow`:     {`"action": "clip"`, `"url": "https://youtu.be/demo"`, `"args": "wow"`},
+		`/video youtube "release demo"`:             {`"action": "youtube"`, `"topic": "release demo"`},
+		`/video render-plan`:                        {`"action": "render_plan"`},
+		`/video reframe input.mp4 output.mp4`:       {`"action": "reframe"`, `"input_path": "input.mp4"`, `"output_path": "output.mp4"`},
+		`/video demo desktop.mov app walkthrough`:   {`"action": "demo"`, `"input_path": "desktop.mov"`, `"objective": "app walkthrough"`},
+		`/video workflow ai-shorts`:                 {`"action": "run"`, `"name": "ai-shorts"`},
+		`/video pixelle topic="hello"`:              {`"action": "pixelle"`, `"topic": "hello"`},
+		`/video pixelle_plan topic="hello"`:         {`"action": "pixelle_plan"`, `"topic": "hello"`},
+		`/video pixelle_run topic="hello"`:          {`"action": "pixelle_run"`, `"topic": "hello"`},
+		`/video pixelle topic="hello" dry_run=true`: {`"action": "pixelle"`, `"topic": "hello"`, `"dry_run": true`},
 	}
 	for input, wants := range tests {
 		t.Run(input, func(t *testing.T) {
@@ -1137,6 +1362,8 @@ func TestCommandRegistryVideoShortcutFriendlyAliases(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd verifies the behavior covered by
+// command registry video shortcut uses bundled plugin end to end.
 func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
@@ -1154,6 +1381,35 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(list, "Video assets") || !strings.Contains(list, "Workflows") {
 		t.Fatalf("unexpected bundled video list output:\n%s", list)
+	}
+	pixelleOutputDir := filepath.Join(workspace, "tmp")
+	pixelle, err := reg.Execute(`/video pixelle topic="hello" pixelle_output_dir="` + pixelleOutputDir + `"`)
+	if err != nil {
+		t.Fatalf("execute /video pixelle: %v", err)
+	}
+	for _, want := range []string{"Video Pixelle", "Action          pixelle", "Status", "Session dir", "Job", "Next"} {
+		if !strings.Contains(pixelle, want) {
+			t.Fatalf("unexpected bundled pixelle output missing %q:\n%s", want, pixelle)
+		}
+	}
+	pixelleMatches, err := filepath.Glob(filepath.Join(pixelleOutputDir, "video", "pixelle", "hello-*", "job.json"))
+	if err != nil || len(pixelleMatches) != 1 {
+		t.Fatalf("expected one pixelle job.json, matches=%v err=%v", pixelleMatches, err)
+	}
+	if strings.Contains(pixelle, "Dry run         true") || strings.Contains(pixelle, "Live requested  false") {
+		t.Fatalf("plain /video pixelle should not default to a dry-run plan:\n%s", pixelle)
+	}
+	if strings.Contains(pixelle, "Plugin tool: video") || strings.Contains(pixelle, `"ok": true`) {
+		t.Fatalf("pixelle slash output should be formatted, not raw plugin JSON:\n%s", pixelle)
+	}
+	pixellePlan, err := reg.Execute(`/video pixelle_plan topic="hello"`)
+	if err != nil {
+		t.Fatalf("execute /video pixelle_plan: %v", err)
+	}
+	for _, want := range []string{"Video Pixelle", "Action          pixelle_plan", "Status          planned", "Dry run         true"} {
+		if !strings.Contains(pixellePlan, want) {
+			t.Fatalf("unexpected pixelle_plan output missing %q:\n%s", want, pixellePlan)
+		}
 	}
 	plan, err := reg.Execute(`/video ugc product_url=https://example.com objective="30 second product launch ad"`)
 	if err != nil {
@@ -1182,7 +1438,9 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 }
 
-func TestCommandRegistrySuperpowerShortcutUsesBundledPluginEndToEnd(t *testing.T) {
+// TestCommandRegistryAutoByTastehortcutUsesBundledPluginEndToEnd verifies the behavior covered
+// by command registry AutoByTaste shortcut uses bundled plugin end to end.
+func TestCommandRegistryAutoByTastehortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = repoPluginsRoot(t)
@@ -1193,27 +1451,29 @@ func TestCommandRegistrySuperpowerShortcutUsesBundledPluginEndToEnd(t *testing.T
 	}
 	reg := NewCommandRegistry(&CommandContext{CWD: workspace, PluginManager: manager})
 
-	bootstrap, err := reg.Execute(`/superpower bootstrap "Build a todo app"`)
+	bootstrap, err := reg.Execute(`/AutoByTaste bootstrap "Build a todo app"`)
 	if err != nil {
-		t.Fatalf("execute /superpower bootstrap: %v", err)
+		t.Fatalf("execute /AutoByTaste bootstrap: %v", err)
 	}
-	for _, want := range []string{`"ok": true`, `"name": "using-superpowers"`, `"prompt":`, "Build a todo app"} {
+	for _, want := range []string{`"ok": true`, `"name": "using-AutoByTaste"`, `"prompt":`, "Build a todo app"} {
 		if !strings.Contains(bootstrap, want) {
-			t.Fatalf("unexpected bundled superpower bootstrap output missing %q:\n%s", want, bootstrap)
+			t.Fatalf("unexpected bundled AutoByTaste bootstrap output missing %q:\n%s", want, bootstrap)
 		}
 	}
 
-	debug, err := reg.Execute(`/superpower run systematic-debugging "login fails"`)
+	debug, err := reg.Execute(`/AutoByTaste run systematic-debugging "login fails"`)
 	if err != nil {
-		t.Fatalf("execute /superpower run: %v", err)
+		t.Fatalf("execute /AutoByTaste run: %v", err)
 	}
 	for _, want := range []string{`"ok": true`, `"name": "systematic-debugging"`, `"prompt":`, "login fails"} {
 		if !strings.Contains(debug, want) {
-			t.Fatalf("unexpected bundled superpower debug output missing %q:\n%s", want, debug)
+			t.Fatalf("unexpected bundled AutoByTaste debug output missing %q:\n%s", want, debug)
 		}
 	}
 }
 
+// TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd verifies the behavior covered by
+// command registry gsd shortcut uses bundled plugin end to end.
 func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
@@ -1364,6 +1624,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryGSDStartHandlesTerminalPlanningStates verifies the behavior covered by
+// command registry gsd start handles terminal planning states.
 func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -1420,6 +1682,8 @@ func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryGSDDebugWorksWhenRoadmapComplete verifies the behavior covered by command
+// registry gsd debug works when roadmap complete.
 func TestCommandRegistryGSDDebugWorksWhenRoadmapComplete(t *testing.T) {
 	workspace := t.TempDir()
 	planning := filepath.Join(workspace, ".planning")
@@ -1457,6 +1721,9 @@ func TestCommandRegistryGSDDebugWorksWhenRoadmapComplete(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists verifies the
+// behavior covered by command registry gsd discovery can create new planning dir when planning
+// exists.
 func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
@@ -1531,6 +1798,8 @@ func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t 
 	}
 }
 
+// TestCommandRegistryGSDNormalizesPlanningDirCWD verifies the behavior covered by command
+// registry gsd normalizes planning dir cwd.
 func TestCommandRegistryGSDNormalizesPlanningDirCWD(t *testing.T) {
 	workspace := t.TempDir()
 	planning := filepath.Join(workspace, ".planning")
@@ -1569,6 +1838,8 @@ func TestCommandRegistryGSDNormalizesPlanningDirCWD(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning verifies the behavior covered
+// by command registry gsd explore initializes cloned codebase planning.
 func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T) {
 	workspace := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(workspace, "src", "app", "api", "notes"), 0o755); err != nil {
@@ -1639,6 +1910,8 @@ func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T
 	}
 }
 
+// TestRenderGSDPluginOutputCompactsStatus verifies the behavior covered by render gsd plugin
+// output compacts status.
 func TestRenderGSDPluginOutputCompactsStatus(t *testing.T) {
 	raw := `{
   "ok": true,
@@ -1662,6 +1935,8 @@ func TestRenderGSDPluginOutputCompactsStatus(t *testing.T) {
 	}
 }
 
+// TestRenderVideoPluginOutputCompactsReframe verifies the behavior covered by render video
+// plugin output compacts reframe.
 func TestRenderVideoPluginOutputCompactsReframe(t *testing.T) {
 	raw := `{
   "ok": true,
@@ -1691,6 +1966,8 @@ func TestRenderVideoPluginOutputCompactsReframe(t *testing.T) {
 	}
 }
 
+// TestRenderVideoPluginOutputCompactsDemo verifies the behavior covered by render video plugin
+// output compacts demo.
 func TestRenderVideoPluginOutputCompactsDemo(t *testing.T) {
 	raw := `{
   "ok": true,
@@ -1721,6 +1998,7 @@ func TestRenderVideoPluginOutputCompactsDemo(t *testing.T) {
 	}
 }
 
+// repoPluginsRoot implements the repo plugins root operation.
 func repoPluginsRoot(t *testing.T) string {
 	t.Helper()
 	cwd, err := os.Getwd()
@@ -1737,6 +2015,7 @@ func repoPluginsRoot(t *testing.T) string {
 	return root
 }
 
+// pluginManagerWithEchoTool implements the plugin manager with echo tool operation.
 func pluginManagerWithEchoTool(t *testing.T, workspace string, pluginName string, toolName string) *pluginpkg.PluginManager {
 	t.Helper()
 	root := t.TempDir()
@@ -1773,6 +2052,8 @@ func pluginManagerWithEchoTool(t *testing.T, workspace string, pluginName string
 	return manager
 }
 
+// TestCommandRegistryPluginInstallUninstall verifies the behavior covered by command registry
+// plugin install uninstall.
 func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
 	tmp := t.TempDir()
 	sourceRoot := filepath.Join(tmp, "source", "demo")
@@ -1828,6 +2109,7 @@ func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryPluginUpdate verifies the behavior covered by command registry plugin update.
 func TestCommandRegistryPluginUpdate(t *testing.T) {
 	tmp := t.TempDir()
 	v1Root := filepath.Join(tmp, "source", "v1", "demo")
@@ -1880,6 +2162,8 @@ func TestCommandRegistryPluginUpdate(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryTasksUsesRuntimeTaskTools verifies the behavior covered by command
+// registry tasks uses runtime task tools.
 func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
 	prompt := "write migration test " + strconv.FormatInt(int64(os.Getpid()), 10)
@@ -1918,6 +2202,8 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryAutonomousStartsCoworkTeam verifies the behavior covered by command
+// registry autonomous starts cowork team.
 func TestCommandRegistryAutonomousStartsCoworkTeam(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -1940,6 +2226,8 @@ func TestCommandRegistryAutonomousStartsCoworkTeam(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryAutomationStartsRoadmapRun verifies the behavior covered by command
+// registry automation starts roadmap run.
 func TestCommandRegistryAutomationStartsRoadmapRun(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -1973,6 +2261,8 @@ func TestCommandRegistryAutomationStartsRoadmapRun(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryAutomationHelpIsSimple verifies the behavior covered by command registry
+// automation help is simple.
 func TestCommandRegistryAutomationHelpIsSimple(t *testing.T) {
 	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
 	out, err := reg.Execute("/automation help")
@@ -1984,6 +2274,8 @@ func TestCommandRegistryAutomationHelpIsSimple(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryAgentsListsTaskBackedWork verifies the behavior covered by command
+// registry agents lists task backed work.
 func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
 	reg := NewCommandRegistry(&CommandContext{CWD: t.TempDir()})
 	prompt := "agent slash test " + strconv.FormatInt(int64(os.Getpid()), 10)
@@ -2010,6 +2302,8 @@ func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryPlanCreatesTaskBackedPrompt verifies the behavior covered by command
+// registry plan creates task backed prompt.
 func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
 	tmp := t.TempDir()
 	reg := NewCommandRegistry(&CommandContext{CWD: tmp})
@@ -2041,6 +2335,8 @@ func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryPlanOnOffStatus verifies the behavior covered by command registry plan on
+// off status.
 func TestCommandRegistryPlanOnOffStatus(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := &config.RuntimeFeatureConfig{}
@@ -2085,6 +2381,8 @@ func TestCommandRegistryPlanOnOffStatus(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryReviewCreatesTaskFromGitDiff verifies the behavior covered by command
+// registry review creates task from git diff.
 func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -2115,6 +2413,8 @@ func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryResumeUsesActiveSessionLoader verifies the behavior covered by command
+// registry resume uses active session loader.
 func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
 	loaded := session.New()
 	loaded.SessionID = "session-loaded"
@@ -2168,6 +2468,8 @@ func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryResumeUsesLegacySessionControl verifies the behavior covered by command
+// registry resume uses legacy session control.
 func TestCommandRegistryResumeUsesLegacySessionControl(t *testing.T) {
 	legacy := &runtime.SessionData{
 		ID:    "legacy-session",
@@ -2210,6 +2512,8 @@ func TestCommandRegistryResumeUsesLegacySessionControl(t *testing.T) {
 	}
 }
 
+// TestCommandRegistrySessionListAndForkUseManagedCallbacks verifies the behavior covered by
+// command registry session list and fork use managed callbacks.
 func TestCommandRegistrySessionListAndForkUseManagedCallbacks(t *testing.T) {
 	branch := "feature/session-fork"
 	parent := "session-parent"
@@ -2274,6 +2578,8 @@ func TestCommandRegistrySessionListAndForkUseManagedCallbacks(t *testing.T) {
 	}
 }
 
+// TestCommandRegistrySummaryUsesActiveSession verifies the behavior covered by command
+// registry summary uses active session.
 func TestCommandRegistrySummaryUsesActiveSession(t *testing.T) {
 	sess := session.New()
 	sess.Title = "Summary Test"
@@ -2301,6 +2607,8 @@ func TestCommandRegistrySummaryUsesActiveSession(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryHooksShowsConfiguredHooks verifies the behavior covered by command
+// registry hooks shows configured hooks.
 func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
 	cfg := &config.RuntimeFeatureConfig{
 		Hooks: config.RuntimeHookConfig{
@@ -2330,6 +2638,8 @@ func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryLSPListDiagnosticsAndRestart verifies the behavior covered by command
+// registry lsp list diagnostics and restart.
 func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
 	registry := runtime.GetLspRegistry()
 	registry.Disconnect("go")
@@ -2386,6 +2696,7 @@ func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
 	}
 }
 
+// extractTaskIDFromCommandOutput implements the extract task id from command output operation.
 func extractTaskIDFromCommandOutput(t *testing.T, output string) string {
 	t.Helper()
 	for _, line := range strings.Split(output, "\n") {
@@ -2401,6 +2712,7 @@ func extractTaskIDFromCommandOutput(t *testing.T, output string) string {
 	return ""
 }
 
+// runGit implements the run git operation.
 func runGit(t *testing.T, cwd string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -2411,6 +2723,7 @@ func runGit(t *testing.T, cwd string, args ...string) {
 	}
 }
 
+// TestMCPCommandHelperProcess verifies the behavior covered by mcp command helper process.
 func TestMCPCommandHelperProcess(t *testing.T) {
 	if os.Getenv("TASTECODE_COMMANDS_MCP_HELPER") != "1" {
 		return
@@ -2422,6 +2735,7 @@ func TestMCPCommandHelperProcess(t *testing.T) {
 	os.Exit(0)
 }
 
+// runMCPCommandHelper implements the run mcp command helper operation.
 func runMCPCommandHelper(in io.Reader, out io.Writer) error {
 	reader := bufio.NewReader(in)
 	for {
@@ -2483,6 +2797,7 @@ func runMCPCommandHelper(in io.Reader, out io.Writer) error {
 	}
 }
 
+// readMCPCommandHelperPayload implements the read mcp command helper payload operation.
 func readMCPCommandHelperPayload(reader *bufio.Reader) ([]byte, error) {
 	length := 0
 	for {
@@ -2514,6 +2829,7 @@ func readMCPCommandHelperPayload(reader *bufio.Reader) ([]byte, error) {
 	return payload, nil
 }
 
+// writeMCPCommandHelperPayload implements the write mcp command helper payload operation.
 func writeMCPCommandHelperPayload(out io.Writer, value interface{}) error {
 	payload, err := json.Marshal(value)
 	if err != nil {
@@ -2523,12 +2839,16 @@ func writeMCPCommandHelperPayload(out io.Writer, value interface{}) error {
 	return err
 }
 
+// TestGenerateCommitMessageFromGitDiffForCommitCommand verifies the behavior covered by
+// generate commit message from git diff for commit command.
 func TestGenerateCommitMessageFromGitDiffForCommitCommand(t *testing.T) {
 	diff := `diff --git a/internal/commands/slash_commands.go b/internal/commands/slash_commands.go
 index 1111111..2222222 100644
 --- a/internal/commands/slash_commands.go
 +++ b/internal/commands/slash_commands.go
 @@ -1,2 +1,3 @@
+ // CommandRegistry.handleCommit implements the handle commit operation for the CommandRegistry
+ // receiver.
  func (r *CommandRegistry) handleCommit(args string, ctx *CommandContext) (string, error) {
 +	commitMsg = generateCommitMessageFromGitDiff(diff, nameStatus)
  }
@@ -2540,6 +2860,8 @@ index 1111111..2222222 100644
 	}
 }
 
+// TestCommandRegistryCommitAutoGeneratesMessageFromDiff verifies the behavior covered by
+// command registry commit auto generates message from diff.
 func TestCommandRegistryCommitAutoGeneratesMessageFromDiff(t *testing.T) {
 	workspace := t.TempDir()
 	runGit(t, workspace, "init")
@@ -2578,6 +2900,8 @@ func TestCommandRegistryCommitAutoGeneratesMessageFromDiff(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryVoiceShortcutExecutesVoicePluginTool verifies the behavior covered by
+// command registry voice shortcut executes voice plugin tool.
 func TestCommandRegistryVoiceShortcutExecutesVoicePluginTool(t *testing.T) {
 	tmp := t.TempDir()
 	manager := pluginManagerWithEchoTool(t, tmp, "voice", "voice")
@@ -2594,6 +2918,8 @@ func TestCommandRegistryVoiceShortcutExecutesVoicePluginTool(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryVoiceShortcutFriendlyAliases verifies the behavior covered by command
+// registry voice shortcut friendly aliases.
 func TestCommandRegistryVoiceShortcutFriendlyAliases(t *testing.T) {
 	tests := map[string][]string{
 		`/voice plan "dub the launch video"`:      {`"action": "plan"`, `"objective": "dub the launch video"`},
@@ -2622,6 +2948,8 @@ func TestCommandRegistryVoiceShortcutFriendlyAliases(t *testing.T) {
 	}
 }
 
+// TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd verifies the behavior covered by
+// command registry voice shortcut uses bundled plugin end to end.
 func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
@@ -2651,8 +2979,9 @@ func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 }
 
-func TestSuperpowerPayloadStatus(t *testing.T) {
-	payload, err := superpowerPayloadFromText("status")
+// TestAutoByTastePayloadStatus verifies the behavior covered by AutoByTaste payload status.
+func TestAutoByTastePayloadStatus(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText("status")
 	if err != nil {
 		t.Fatalf("payload: %v", err)
 	}
@@ -2661,7 +2990,9 @@ func TestSuperpowerPayloadStatus(t *testing.T) {
 	}
 }
 
-func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
+// TestAutoByTasteRunBrainstormingActivatesRuntimeGate verifies the behavior covered by
+// AutoByTaste run brainstorming activates runtime gate.
+func TestAutoByTasteRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 	workspace := t.TempDir()
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
 	cfg.BundledRoot = repoPluginsRoot(t)
@@ -2678,20 +3009,22 @@ func TestSuperpowerRunBrainstormingActivatesRuntimeGate(t *testing.T) {
 		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
 	}
 	reg := NewCommandRegistry(ctx)
-	_, err := reg.handleSuperpower("run brainstorming", ctx)
+	_, err := reg.handleAutoByTaste("run brainstorming", ctx)
 	if err != nil {
 		t.Fatalf("handle: %v", err)
 	}
-	state := rt.SuperpowerState()
+	state := rt.AutoByTastetate()
 	if state.Skill != "brainstorming" || !state.Blocked {
 		t.Fatalf("state not active: %+v", state)
 	}
 }
 
-func TestSuperpowerGateBlocksImplementationSlashCommand(t *testing.T) {
+// TestAutoByTasteGateBlocksImplementationSlashCommand verifies the behavior covered by
+// AutoByTaste gate blocks implementation slash command.
+func TestAutoByTasteGateBlocksImplementationSlashCommand(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	reg := NewCommandRegistry(&CommandContext{
 		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
 	})
@@ -2699,18 +3032,20 @@ func TestSuperpowerGateBlocksImplementationSlashCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute /team: %v", err)
 	}
-	if !strings.Contains(out, "Superpower gate blocked /team") || !strings.Contains(out, "context_explored") {
+	if !strings.Contains(out, "AutoByTaste gate blocked /team") || !strings.Contains(out, "context_explored") {
 		t.Fatalf("unexpected block output: %s", out)
 	}
 }
 
-func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
+// TestAutoByTastetatusRendersActiveGate verifies the behavior covered by AutoByTaste status
+// renders active gate.
+func TestAutoByTastetatusRendersActiveGate(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
-	out, err := reg.handleSuperpower("status", ctx)
+	out, err := reg.handleAutoByTaste("status", ctx)
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
@@ -2719,17 +3054,664 @@ func TestSuperpowerStatusRendersActiveGate(t *testing.T) {
 	}
 }
 
-func TestStatusIncludesSuperpowerGate(t *testing.T) {
+// TestStatusIncludesAutoByTasteGate verifies the behavior covered by status includes AutoByTaste gate.
+func TestStatusIncludesAutoByTasteGate(t *testing.T) {
 	sess := session.New()
 	rt := runtime.New(sess, nil)
-	rt.SetSuperpowerState(runtime.NewBundledBrainstormingSuperpowerState())
+	rt.SetAutoByTastetate(runtime.NewBundledBrainstormingAutoByTastetate())
 	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
 	reg := NewCommandRegistry(ctx)
 	out, err := reg.Execute("/status")
 	if err != nil {
 		t.Fatalf("status: %v", err)
 	}
-	if !strings.Contains(out, "Superpower: brainstorming") || !strings.Contains(out, "Blocked: true") {
+	if !strings.Contains(out, "AutoByTaste: brainstorming") || !strings.Contains(out, "Blocked: true") {
 		t.Fatalf("unexpected output: %s", out)
+	}
+}
+
+// TestAutoByTastePayloadFromTextTransformer verifies the behavior covered by AutoByTaste payload
+// from text transformer.
+func TestAutoByTastePayloadFromTextTransformer(t *testing.T) {
+	payload, err := AutoByTastePayloadFromText(`transformer "build pairing recovery"`)
+	if err != nil {
+		t.Fatalf("AutoByTastePayloadFromText: %v", err)
+	}
+	if !strings.Contains(payload, `"action":"transformer"`) {
+		t.Fatalf("payload missing action: %s", payload)
+	}
+	if !strings.Contains(payload, `"args":"build pairing recovery"`) {
+		t.Fatalf("payload missing args: %s", payload)
+	}
+}
+
+// TestAutoByTasteTransformerAliases verifies the behavior covered by AutoByTaste transformer aliases.
+func TestAutoByTasteTransformerAliases(t *testing.T) {
+	for _, action := range []string{"transform", "auto"} {
+		payload, err := AutoByTastePayloadFromText(action + ` "build pairing recovery"`)
+		if err != nil {
+			t.Fatalf("%s payload: %v", action, err)
+		}
+		if !strings.Contains(payload, `"action":"`+action+`"`) {
+			t.Fatalf("payload missing action %s: %s", action, payload)
+		}
+	}
+}
+
+// TestAutoByTasteTransformerActivatesRuntimeGate verifies the behavior covered by AutoByTaste
+// transformer activates runtime gate.
+func TestAutoByTasteTransformerActivatesRuntimeGate(t *testing.T) {
+	workspace := t.TempDir()
+	cfg := pluginpkg.NewManagerConfig(t.TempDir())
+	cfg.BundledRoot = repoPluginsRoot(t)
+	manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+	_, failures := manager.DiscoverConfigured()
+	if len(failures) > 0 {
+		t.Fatalf("discover bundled plugins failures: %+v", failures)
+	}
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	ctx := &CommandContext{
+		CWD:           workspace,
+		PluginManager: manager,
+		ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
+	}
+	reg := NewCommandRegistry(ctx)
+
+	out, err := reg.handleAutoByTaste(`transformer "build pairing recovery"`, ctx)
+	if err != nil {
+		t.Fatalf("handle transformer: %v", err)
+	}
+	if !strings.Contains(out, `"type": "AutoByTaste_transformer"`) {
+		t.Fatalf("output missing transformer workflow: %s", out)
+	}
+	if !strings.Contains(out, "Do not use GSD") {
+		t.Fatalf("output missing no-GSD policy: %s", out)
+	}
+
+	state := rt.AutoByTastetate()
+	if state.Skill != "brainstorming" || state.Mode != runtime.AutoByTasteModeTransformer {
+		t.Fatalf("unexpected transformer state: %+v", state)
+	}
+	if state.Requirement != "build pairing recovery" {
+		t.Fatalf("requirement = %q", state.Requirement)
+	}
+	if !state.AutoClearSpecGate || state.WorkflowStage != runtime.AutoByTastetageSpec {
+		t.Fatalf("transformer metadata missing: %+v", state)
+	}
+	if !state.Blocked || state.NextRequired != string(runtime.MilestoneContextExplored) {
+		t.Fatalf("gate should start blocked at context exploration: %+v", state)
+	}
+}
+
+// TestAutoByTasteTransformerAliasActivation verifies the behavior covered by AutoByTaste
+// transformer alias activation.
+func TestAutoByTasteTransformerAliasActivation(t *testing.T) {
+	for _, action := range []string{"transform", "auto"} {
+		t.Run(action, func(t *testing.T) {
+			workspace := t.TempDir()
+			cfg := pluginpkg.NewManagerConfig(t.TempDir())
+			cfg.BundledRoot = repoPluginsRoot(t)
+			manager := pluginpkg.NewPluginManagerWithConfig(cfg)
+			_, failures := manager.DiscoverConfigured()
+			if len(failures) > 0 {
+				t.Fatalf("discover bundled plugins failures: %+v", failures)
+			}
+			sess := session.New()
+			rt := runtime.New(sess, nil)
+			ctx := &CommandContext{
+				CWD:           workspace,
+				PluginManager: manager,
+				ActiveRuntime: func() *runtime.ConversationRuntime { return rt },
+			}
+			reg := NewCommandRegistry(ctx)
+
+			_, err := reg.handleAutoByTaste(action+` "build pairing recovery"`, ctx)
+			if err != nil {
+				t.Fatalf("handle %s: %v", action, err)
+			}
+			state := rt.AutoByTastetate()
+			if state.Mode != runtime.AutoByTasteModeTransformer || state.Requirement != "build pairing recovery" {
+				t.Fatalf("unexpected state for %s: %+v", action, state)
+			}
+		})
+	}
+}
+
+// TestAutoByTastetatusRendersTransformerMetadata verifies the behavior covered by AutoByTaste
+// status renders transformer metadata.
+func TestAutoByTastetatusRendersTransformerMetadata(t *testing.T) {
+	sess := session.New()
+	rt := runtime.New(sess, nil)
+	rt.SetAutoByTastetate(runtime.NewTransformerAutoByTastetate("build pairing recovery"))
+	ctx := &CommandContext{ActiveRuntime: func() *runtime.ConversationRuntime { return rt }}
+	reg := NewCommandRegistry(ctx)
+
+	out, err := reg.handleAutoByTaste("status", ctx)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	for _, want := range []string{
+		"AutoByTaste: brainstorming · gate active",
+		"Mode: transformer",
+		"Stage: spec",
+		"Requirement: build pairing recovery",
+		"Next required: context_explored",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("status missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestCommandRegistryDoctorIsRegistered verifies the behavior covered by command registry
+// doctor is registered.
+func TestCommandRegistryDoctorIsRegistered(t *testing.T) {
+	workspace := t.TempDir()
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+
+	out, err := reg.Execute("/doctor")
+	if err != nil {
+		t.Fatalf("execute /doctor: %v", err)
+	}
+	for _, want := range []string{"Doctor", "Summary", "Checks", "cwd", "config", "sessions"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(strings.ToLower(out), "unknown command") {
+		t.Fatalf("/doctor was not registered:\n%s", out)
+	}
+}
+
+// TestCommandRegistryDoctorChecksAllStoredSessionStatuses verifies the behavior covered by
+// command registry doctor checks all stored session statuses.
+func TestCommandRegistryDoctorChecksAllStoredSessionStatuses(t *testing.T) {
+	workspace := t.TempDir()
+	home := filepath.Join(workspace, "home")
+	t.Setenv("HOME", home)
+
+	sess := session.New()
+	sess.SessionID = "session-doctor-test"
+	sess.WithWorkspaceRoot(workspace)
+	writeSlashDoctorIssuesForTest := func(sessionID string, totalEvents, issueCount int, issues []map[string]any) {
+		t.Helper()
+		issuesDir := filepath.Join(home, ".tastecode", "doctor", sessionID)
+		if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(map[string]any{
+			"session_id":     sessionID,
+			"workspace_root": workspace,
+			"updated_at":     "2026-05-09T00:00:00Z",
+			"total_events":   totalEvents,
+			"issue_count":    issueCount,
+			"issues":         issues,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSlashDoctorIssuesForTest("session-doctor-test", 4, 1, []map[string]any{{
+		"fingerprint":         "bash:exit-status-1",
+		"tool_name":           "bash",
+		"canonical_tool_name": "bash",
+		"normalized_error":    "exit status 1",
+		"count":               4,
+		"latest_error":        "exit status 1",
+	}})
+	writeSlashDoctorIssuesForTest("other-session", 0, 0, nil)
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor")
+	if err != nil {
+		t.Fatalf("execute /doctor: %v", err)
+	}
+	for _, want := range []string{
+		"Session diagnostics",
+		"Sessions         2",
+		"Status by session",
+		"warning  session-doctor-test",
+		"1 grouped issues from 4 events",
+		"ok       other-session",
+		"no grouped tool-error issues",
+		"Detail           run /doctor <session-id>",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+		}
+	}
+	for _, notWant := range []string{"Top issues", "Fix plan", "bash:exit-status-1", "Issues file"} {
+		if strings.Contains(out, notWant) {
+			t.Fatalf("/doctor should report list status, not active-session details %q:\n%s", notWant, out)
+		}
+	}
+
+	reg = NewCommandRegistry(&CommandContext{
+		CWD: workspace,
+		ActiveSession: func() *session.Session {
+			return sess
+		},
+	})
+	out, err = reg.Execute("/doctor")
+	if err != nil {
+		t.Fatalf("execute active /doctor: %v", err)
+	}
+	for _, want := range []string{
+		"Session          session-doctor-test",
+		"Status           warning",
+		"Issues file",
+		"Raw events",
+		"Result           1 grouped tool-error issues from 4 events",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("active /doctor output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestCommandRegistryDoctorReadsWorkspaceFlutterDiagnostics verifies the behavior covered by
+// command registry doctor reads workspace flutter diagnostics.
+func TestCommandRegistryDoctorReadsWorkspaceFlutterDiagnostics(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	issuesDir := filepath.Join(workspace, ".tastecode", "diagnostics", "session-ui")
+	if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"session_id":     "session-ui",
+		"workspace_root": workspace,
+		"updated_at":     "2026-05-09T00:00:00Z",
+		"total_events":   1,
+		"issue_count":    1,
+		"issues": []map[string]any{{
+			"fingerprint":         "tastecode_ui:RenderFlex overflowed",
+			"tool_name":           "tastecode_ui",
+			"canonical_tool_name": "tastecode_ui",
+			"normalized_error":    "RenderFlex overflowed",
+			"count":               1,
+			"latest_error":        "RenderFlex overflowed by 42 pixels",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor session-ui")
+	if err != nil {
+		t.Fatalf("execute /doctor session-ui: %v", err)
+	}
+	for _, want := range []string{"Session          session-ui", "tastecode_ui", "Bug report", "BUG_REPORT.md"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(issuesDir, "BUG_REPORT.md")); err != nil {
+		t.Fatalf("expected BUG_REPORT.md: %v", err)
+	}
+}
+
+// TestSlashDoctorRequestedSessionIDSkipsModeFlags verifies the behavior covered by slash
+// doctor requested session id skips mode flags.
+func TestSlashDoctorRequestedSessionIDSkipsModeFlags(t *testing.T) {
+	cases := []struct {
+		args string
+		want string
+	}{
+		{args: "--agent auto", want: ""},
+		{args: "--agent=auto", want: ""},
+		{args: "--format text", want: ""},
+		{args: "--format=json", want: ""},
+		{args: "--json", want: ""},
+		{args: "auto", want: ""},
+		{args: "current", want: ""},
+		{args: "check", want: ""},
+		{args: "--session session-1", want: "session-1"},
+		{args: "--session=session-2", want: "session-2"},
+		{args: "session session-3", want: "session-3"},
+		{args: "session-4 --agent auto", want: "session-4"},
+	}
+	for _, tc := range cases {
+		if got := slashDoctorRequestedSessionID(tc.args); got != tc.want {
+			t.Fatalf("slashDoctorRequestedSessionID(%q) = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+// TestCommandRegistryDoctorAgentAutoDoesNotTreatAutoAsSession verifies the behavior covered by
+// command registry doctor agent auto does not treat auto as session.
+func TestCommandRegistryDoctorAgentAutoDoesNotTreatAutoAsSession(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+
+	out, err := reg.Execute("/doctor --agent auto")
+	if err != nil {
+		t.Fatalf("execute /doctor --agent auto: %v", err)
+	}
+	if strings.Contains(out, "Session          auto") || strings.Contains(out, "/auto/issues.json") {
+		t.Fatalf("/doctor --agent auto should not treat auto as a session id:\n%s", out)
+	}
+	if !strings.Contains(out, "Session diagnostics") {
+		t.Fatalf("/doctor --agent auto should still show diagnostics status:\n%s", out)
+	}
+}
+
+// TestCommandRegistryDoctorAgentAutoSelectsWorkspaceIssueSession verifies the behavior covered
+// by command registry doctor agent auto selects workspace issue session.
+func TestCommandRegistryDoctorAgentAutoSelectsWorkspaceIssueSession(t *testing.T) {
+	workspace := t.TempDir()
+	t.Setenv("HOME", filepath.Join(workspace, "home"))
+	homeIssueDir := filepath.Join(filepath.Join(workspace, "home"), ".tastecode", "doctor", "home-issue")
+	if err := os.MkdirAll(homeIssueDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	homePayload, err := json.Marshal(map[string]any{
+		"session_id":     "home-issue",
+		"workspace_root": workspace,
+		"total_events":   1,
+		"issue_count":    1,
+		"issues":         []map[string]any{{"fingerprint": "bash:home", "tool_name": "bash", "count": 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(homeIssueDir, "issues.json"), homePayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	workspaceIssueDir := filepath.Join(workspace, ".tastecode", "diagnostics", "workspace-issue")
+	if err := os.MkdirAll(workspaceIssueDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	workspacePayload, err := json.Marshal(map[string]any{
+		"session_id":     "workspace-issue",
+		"workspace_root": workspace,
+		"total_events":   1,
+		"issue_count":    1,
+		"issues":         []map[string]any{{"fingerprint": "tastecode_ui:workspace", "tool_name": "tastecode_ui", "count": 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workspaceIssueDir, "issues.json"), workspacePayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor --agent auto")
+	if err != nil {
+		t.Fatalf("execute /doctor --agent auto: %v", err)
+	}
+	for _, want := range []string{"Session          workspace-issue", "Top issue        tastecode_ui:workspace"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor --agent auto output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Session          auto") || strings.Contains(out, "home-issue") {
+		t.Fatalf("/doctor --agent auto selected the wrong session:\n%s", out)
+	}
+}
+
+// TestCommandRegistryDoctorFixStartsAgentAndWritesStatus verifies the behavior covered by
+// command registry doctor fix starts agent and writes status.
+func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
+	workspace := t.TempDir()
+	home := filepath.Join(workspace, "home")
+	t.Setenv("HOME", home)
+
+	restore := toolspkg.InstallAgentJobRunner(func(store *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		if !strings.Contains(job.Prompt, "Auto-fix TasteCode tool error diagnostics") {
+			t.Fatalf("fix prompt missing objective:\n%s", job.Prompt)
+		}
+		if !strings.Contains(job.Prompt, "bash:exit-status-1") {
+			t.Fatalf("fix prompt missing issue fingerprint:\n%s", job.Prompt)
+		}
+		return nil
+	})
+	defer restore()
+
+	issuesDir := filepath.Join(slashDoctorDiagnosticsRoot(&CommandContext{CWD: workspace}), "session-fix-test")
+	if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"session_id":     "session-fix-test",
+		"workspace_root": workspace,
+		"updated_at":     "2026-05-09T00:00:00Z",
+		"total_events":   3,
+		"issue_count":    1,
+		"issues": []map[string]any{{
+			"fingerprint":         "bash:exit-status-1",
+			"tool_name":           "bash",
+			"canonical_tool_name": "bash",
+			"normalized_error":    "exit status 1",
+			"count":               3,
+			"latest_error":        "exit status 1",
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor --fix session-fix-test")
+	if err != nil {
+		t.Fatalf("execute /doctor --fix: %v", err)
+	}
+	for _, want := range []string{
+		"Doctor auto-fix",
+		"Session          session-fix-test",
+		"Status           fix_started",
+		"Fixed issue      bash: bash:exit-status-1 (exit status 1)",
+		"Status file",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor --fix output missing %q:\n%s", want, out)
+		}
+	}
+	statusData, err := os.ReadFile(filepath.Join(issuesDir, "fix_status.json"))
+	if err != nil {
+		t.Fatalf("expected fix_status.json: %v", err)
+	}
+	if !strings.Contains(string(statusData), `"status": "fix_started"`) {
+		t.Fatalf("unexpected fix status file:\n%s", string(statusData))
+	}
+}
+
+// TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions verifies the behavior covered by
+// command registry doctor fix all starts agents for issue sessions.
+func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
+	workspace := t.TempDir()
+	home := filepath.Join(workspace, "home")
+	t.Setenv("HOME", home)
+	root := slashDoctorDiagnosticsRoot(&CommandContext{CWD: workspace})
+
+	writeIssues := func(sessionID string, issueCount int, issues []map[string]any) {
+		t.Helper()
+		issuesDir := filepath.Join(root, sessionID)
+		if err := os.MkdirAll(issuesDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := json.Marshal(map[string]any{
+			"session_id":     sessionID,
+			"workspace_root": workspace,
+			"updated_at":     "2026-05-09T00:00:00Z",
+			"total_events":   issueCount,
+			"issue_count":    issueCount,
+			"issues":         issues,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(issuesDir, "issues.json"), payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeIssues("needs-fix-a", 1, []map[string]any{{"fingerprint": "bash:a", "tool_name": "bash", "count": 1, "latest_error": "exit status 1"}})
+	writeIssues("clean-session", 0, nil)
+	writeIssues("needs-fix-b", 1, []map[string]any{{"fingerprint": "browser:b", "tool_name": "browser", "count": 1, "latest_error": "timeout"}})
+
+	var promptsMu sync.Mutex
+	var prompts []string
+	restore := toolspkg.InstallAgentJobRunner(func(store *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
+		promptsMu.Lock()
+		defer promptsMu.Unlock()
+		prompts = append(prompts, job.Prompt)
+		return nil
+	})
+	defer restore()
+
+	reg := NewCommandRegistry(&CommandContext{CWD: workspace})
+	out, err := reg.Execute("/doctor --fix all")
+	if err != nil {
+		t.Fatalf("execute /doctor --fix all: %v", err)
+	}
+	for _, want := range []string{
+		"Doctor auto-fix all",
+		"Sessions         3 total, 2 started, 1 skipped, 0 failed",
+		"Approval         explicit /doctor --fix all",
+		"Verification     each fix agent must re-check",
+		"started  needs-fix-a",
+		"skipped  clean-session",
+		"started  needs-fix-b",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("/doctor --fix all output missing %q:\n%s", want, out)
+		}
+	}
+	promptCount := func() int {
+		promptsMu.Lock()
+		defer promptsMu.Unlock()
+		return len(prompts)
+	}
+	promptSnapshot := func() []string {
+		promptsMu.Lock()
+		defer promptsMu.Unlock()
+		return append([]string(nil), prompts...)
+	}
+	if promptCount() != 2 {
+		deadline := time.Now().Add(2 * time.Second)
+		for promptCount() != 2 && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if got := promptCount(); got != 2 {
+		t.Fatalf("expected 2 fix agents, got %d", got)
+	}
+	for _, prompt := range promptSnapshot() {
+		if !strings.Contains(prompt, "Research the diagnostics files") || !strings.Contains(prompt, "Check whether the issue is fixed") {
+			t.Fatalf("fix prompt missing research/verification instructions:\n%s", prompt)
+		}
+	}
+	for _, sessionID := range []string{"needs-fix-a", "needs-fix-b"} {
+		if _, err := os.Stat(filepath.Join(root, sessionID, "fix_status.json")); err != nil {
+			t.Fatalf("expected fix_status for %s: %v", sessionID, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "clean-session", "fix_status.json")); !os.IsNotExist(err) {
+		t.Fatalf("clean session should not get fix_status.json, err=%v", err)
+	}
+}
+
+// TestCommandRegistryMCPConnectRendersConfirmationProposal verifies the behavior covered by
+// command registry mcp connect renders confirmation proposal.
+func TestCommandRegistryMCPConnectRendersConfirmationProposal(t *testing.T) {
+	dir := t.TempDir()
+	service := mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		RegistryPath: filepath.Join(dir, "clients.json"),
+	})
+	registry := NewCommandRegistry(&CommandContext{MCPConnectService: service})
+	out, err := registry.Execute("/mcp connect \"https://github.com/example/repo\"")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	for _, want := range []string{
+		"MCP Connect proposal",
+		"GitHub: example/repo",
+		"global TasteCode settings: mcpServers.github",
+		"Add MCP Client",
+		"/mcp confirm",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "ghp_") {
+		t.Fatalf("output leaked token-like secret:\n%s", out)
+	}
+}
+
+type fakeMCPConnectTester struct{ result mcpconnect.ConnectionResult }
+
+// fakeMCPConnectTester.Test verifies the behavior covered by test for the fakeMCPConnectTester
+// receiver.
+func (f fakeMCPConnectTester) Test(serverKey string) mcpconnect.ConnectionResult { return f.result }
+
+// TestCommandRegistryMCPConfirmAndConnectTest verifies the behavior covered by command
+// registry mcp confirm and connect test.
+func TestCommandRegistryMCPConfirmAndConnectTest(t *testing.T) {
+	dir := t.TempDir()
+	service := mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		RegistryPath: filepath.Join(dir, "clients.json"),
+		Tester: fakeMCPConnectTester{result: mcpconnect.ConnectionResult{
+			Status:        mcpconnect.StatusConnected,
+			Message:       "connected",
+			ToolCount:     3,
+			ResourceCount: 2,
+		}},
+	})
+	registry := NewCommandRegistry(&CommandContext{MCPConnectService: service})
+	proposalOut, err := registry.Execute("/mcp connect https://github.com/example/repo")
+	if err != nil {
+		t.Fatalf("proposal Execute: %v", err)
+	}
+	token := proposalOut[strings.LastIndex(proposalOut, "/mcp confirm ")+len("/mcp confirm "):]
+	confirmOut, err := registry.Execute("/mcp confirm " + strings.TrimSpace(token))
+	if err != nil {
+		t.Fatalf("confirm Execute: %v", err)
+	}
+	if !strings.Contains(confirmOut, "Status           Not connected") {
+		t.Fatalf("confirm output:\n%s", confirmOut)
+	}
+	testOut, err := registry.Execute("/mcp connect-test mcp-client-github-example-repo")
+	if err != nil {
+		t.Fatalf("connect-test Execute: %v", err)
+	}
+	if !strings.Contains(testOut, "Status           Connected") || !strings.Contains(testOut, "Tools            3") {
+		t.Fatalf("connect-test output:\n%s", testOut)
+	}
+}
+
+// TestCommandRegistryMCPConnectUnsupportedDocsDoesNotWrite verifies the behavior covered by
+// command registry mcp connect unsupported docs does not write.
+func TestCommandRegistryMCPConnectUnsupportedDocsDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	service := mcpconnect.NewService(mcpconnect.ServiceConfig{
+		SettingsPath: filepath.Join(dir, "settings.json"),
+		RegistryPath: filepath.Join(dir, "clients.json"),
+	})
+	reg := NewCommandRegistry(&CommandContext{MCPConnectService: service})
+	out, err := reg.Execute("/mcp connect https://docs.example.com/local-only")
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out, "Unsupported") {
+		t.Fatalf("output should explain unsupported URL:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "clients.json")); !os.IsNotExist(err) {
+		t.Fatalf("registry should not be created for unsupported docs, stat err=%v", err)
 	}
 }

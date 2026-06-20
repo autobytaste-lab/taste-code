@@ -22,6 +22,7 @@ type IncrementalSseParser struct {
 	retry     *uint64
 }
 
+// NewIncrementalSseParser constructs and returns incremental sse parser.
 func NewIncrementalSseParser() *IncrementalSseParser {
 	return &IncrementalSseParser{}
 }
@@ -58,6 +59,8 @@ func (p *IncrementalSseParser) Finish() []SseEvent {
 	return events
 }
 
+// IncrementalSseParser.processLine implements the process line operation for the
+// IncrementalSseParser receiver.
 func (p *IncrementalSseParser) processLine(line string, events *[]SseEvent) {
 	// Empty line → emit current event and reset
 	if line == "" {
@@ -89,6 +92,8 @@ func (p *IncrementalSseParser) processLine(line string, events *[]SseEvent) {
 	}
 }
 
+// IncrementalSseParser.takeEvent implements the take event operation for the
+// IncrementalSseParser receiver.
 func (p *IncrementalSseParser) takeEvent() *SseEvent {
 	if len(p.dataLines) == 0 && p.eventName == nil && p.id == nil && p.retry == nil {
 		return nil

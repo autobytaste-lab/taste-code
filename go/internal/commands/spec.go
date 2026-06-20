@@ -15,6 +15,7 @@ const (
 	CommandSourceFeatureGated               // requires feature flag
 )
 
+// CommandSource.String returns the string representation used for display and logging.
 func (s CommandSource) String() string {
 	switch s {
 	case CommandSourceBuiltin:
@@ -57,6 +58,7 @@ const (
 	SkillDispatchInvoke                           // invokes an external skill
 )
 
+// strPtr implements the str ptr operation.
 func strPtr(s string) *string { return &s }
 
 // slashCommandSpecs returns all slash command static specs.
@@ -69,6 +71,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "models", Summary: "Inspect model routing and preview model assignment", ArgumentHint: strPtr("[status|health|route <responsibility> [task]]"), ResumeSupported: true},
 	{Name: "provider", Aliases: []string{"providers"}, Summary: "List or switch the active provider", ArgumentHint: strPtr("[list|use <codex|local|openai|configured-id>] [model]")},
 	{Name: "permissions", Summary: "Show or switch the active permission mode", ArgumentHint: strPtr("[read-only|workspace-write|danger-full-access]")},
+	{Name: "economy", Aliases: []string{"turn-economy", "turneconomy"}, Summary: "Show or switch turn economy mode", ArgumentHint: strPtr("[off|conservative|balanced|aggressive]"), ResumeSupported: true},
 	{Name: "clear", Summary: "Start a fresh local session", ArgumentHint: strPtr("[--confirm]"), ResumeSupported: true},
 	{Name: "cost", Summary: "Show cumulative token usage for this session", ResumeSupported: true},
 	{Name: "resume", Summary: "Load a saved session into the REPL", ArgumentHint: strPtr("<session-path>")},
@@ -89,7 +92,7 @@ var slashCommandSpecs = []SlashCommandSpec{
 	{Name: "session", Summary: "List, switch, fork, or delete managed local sessions", ArgumentHint: strPtr("[list|switch <session-id>|fork [branch-name]|delete <session-id> [--force]]")},
 	{Name: "plugin", Aliases: []string{"plugins", "marketplace"}, Summary: "Manage TasteCode plugins", ArgumentHint: strPtr("[list|status|tools|run <tool> [json|action args]|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]")},
 	{Name: "gsd", Summary: "Interact with the bundled GSD workflow plugin", ArgumentHint: strPtr("<action> [args]"), ResumeSupported: true},
-	{Name: "superpower", Aliases: []string{"superpowers"}, Summary: "Use bundled Superpowers software-development skills", ArgumentHint: strPtr("<guide|list|search|load|run> [skill] [args]"), ResumeSupported: true},
+	{Name: "AutoByTaste", Aliases: []string{"AutoByTaste"}, Summary: "Use bundled AutoByTaste software-development skills", ArgumentHint: strPtr("<guide|list|search|load|run> [skill] [args]"), ResumeSupported: true},
 	{Name: "video", Summary: "Plan or build short-form video workflows", ArgumentHint: strPtr("<new|ugc|clip|reframe|demo|youtube|storyboard|render-plan|status> [args]"), ResumeSupported: true},
 	{Name: "voice", Summary: "Plan or execute speech, TTS, dubbing, and audio workflows", ArgumentHint: strPtr("<plan|build|status|tts|stt|translate|dub|isolate|youtube> [args]"), ResumeSupported: true},
 	{Name: "agents", Summary: "List configured agents", ArgumentHint: strPtr("[list|help]"), ResumeSupported: true},
@@ -274,7 +277,7 @@ func slashCommandCategory(name string) string {
 		"tag", "thinkback", "copy", "share", "feedback", "rewind", "pin", "unpin",
 		"bookmarks", "context", "files", "focus", "unfocus", "retry", "stop", "undo":
 		return "Session"
-	case "model", "models", "permissions", "config", "memory", "theme", "vim", "voice", "color",
+	case "model", "models", "permissions", "economy", "turn-economy", "turneconomy", "config", "memory", "theme", "vim", "voice", "color",
 		"effort", "fast", "brief", "output-style", "keybindings", "privacy-settings",
 		"stickers", "language", "profile", "max-tokens", "temperature", "system-prompt",
 		"api-key", "terminal-setup", "notifications", "telemetry", "providers", "env",
@@ -408,7 +411,7 @@ func RenderSlashCommandHelp() string {
 	return strings.Join(lines, "\n")
 }
 
-var defaultSlashCommandGuide = []string{"help", "status", "gsd", "superpower", "video", "voice", "provider", "models"}
+var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "economy", "AutoByTaste", "voice", "provider", "models"}
 
 // DefaultSlashCommandSuggestions returns the curated command guide shown for an
 // empty slash prompt in the TUI.
@@ -468,6 +471,7 @@ func LevenshteinDistance(left, right string) int {
 	return prev[len(rightRunes)]
 }
 
+// min3 implements the min 3 operation.
 func min3(a, b, c int) int {
 	if a < b {
 		if a < c {
@@ -541,6 +545,7 @@ func SuggestSlashCommands(input string, limit int) []string {
 	return result
 }
 
+// SuggestSlashCommandArguments implements the suggest slash command arguments operation.
 func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumentSuggestion {
 	if limit <= 0 {
 		return nil
@@ -555,8 +560,8 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 	switch command {
 	case "gsd":
 		return suggestGSDArguments(remainder, limit)
-	case "superpower", "superpowers":
-		return suggestSuperpowerArguments(remainder, limit)
+	case "AutoByTaste", "autobytaste":
+		return suggestAutoByTasteArguments(remainder, limit)
 	case "video":
 		return suggestVideoArguments(remainder, limit)
 	case "voice":
@@ -565,29 +570,58 @@ func SuggestSlashCommandArguments(input string, limit int) []SlashCommandArgumen
 		return suggestModelsArguments(remainder, limit)
 	case "provider", "providers":
 		return suggestProviderArguments(remainder, limit)
+	case "economy", "turn-economy", "turneconomy":
+		return suggestEconomyArguments(remainder, limit)
 	default:
 		return nil
 	}
 }
 
-func suggestSuperpowerArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+// suggestEconomyArguments implements argument suggestions for /economy mode selection.
+func suggestEconomyArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
-		{Command: "/superpower guide", Summary: "Show the full Superpowers software-development flow"},
-		{Command: "/superpower run", Hint: "using-superpowers", Summary: "Bootstrap Superpowers skill-selection rules"},
-		{Command: "/superpower run", Hint: "brainstorming \"<idea>\"", Summary: "Refine a rough feature idea into an approved design"},
-		{Command: "/superpower run", Hint: "writing-plans <spec>", Summary: "Create an implementation plan from a spec or requirements"},
-		{Command: "/superpower run", Hint: "test-driven-development \"<task>\"", Summary: "Use red-green-refactor for a feature or bugfix"},
-		{Command: "/superpower run", Hint: "systematic-debugging \"<issue>\"", Summary: "Investigate an issue through root-cause debugging"},
-		{Command: "/superpower run", Hint: "subagent-driven-development <plan>", Summary: "Execute an implementation plan with subagent review loops"},
-		{Command: "/superpower run", Hint: "finishing-a-development-branch", Summary: "Verify, integrate, and clean up completed work"},
-		{Command: "/superpower search", Hint: "<query>", Summary: "Search bundled Superpowers skills"},
-		{Command: "/superpower load", Hint: "<skill>", Summary: "Load a bundled Superpowers skill"},
-		{Command: "/superpower list", Summary: "List bundled Superpowers skills"},
+		{Command: "/economy off", Summary: "Disable turn-economy guidance and nudges"},
+		{Command: "/economy conservative", Summary: "Prefer quality while lightly reducing extra model turns"},
+		{Command: "/economy balanced", Summary: "Batch safe evidence and nudge after useful read rounds"},
+		{Command: "/economy aggressive", Summary: "Strongly minimize extra read/model turns when evidence is sufficient"},
+		{Command: "/economy status", Summary: "Show the active turn economy mode"},
+	}
+	query := strings.ToLower(strings.TrimSpace(remainder))
+	if strings.Contains(query, " ") {
+		return nil
+	}
+	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
+	for _, item := range items {
+		name := strings.TrimPrefix(item.Command, "/economy ")
+		if query == "" || strings.HasPrefix(name, query) || strings.Contains(name, query) {
+			result = append(result, item)
+			if len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result
+}
+
+// suggestAutoByTasteArguments implements the suggest AutoByTaste arguments operation.
+func suggestAutoByTasteArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
+	items := []SlashCommandArgumentSuggestion{
+		{Command: "/AutoByTaste guide", Summary: "Show the full AutoByTaste software-development flow"},
+		{Command: "/AutoByTaste run", Hint: "using-AutoByTaste", Summary: "Bootstrap AutoByTaste skill-selection rules"},
+		{Command: "/AutoByTaste run", Hint: "brainstorming \"<idea>\"", Summary: "Refine a rough feature idea into an approved design"},
+		{Command: "/AutoByTaste run", Hint: "writing-plans <spec>", Summary: "Create an implementation plan from a spec or requirements"},
+		{Command: "/AutoByTaste run", Hint: "test-driven-development \"<task>\"", Summary: "Use red-green-refactor for a feature or bugfix"},
+		{Command: "/AutoByTaste run", Hint: "systematic-debugging \"<issue>\"", Summary: "Investigate an issue through root-cause debugging"},
+		{Command: "/AutoByTaste run", Hint: "subagent-driven-development <plan>", Summary: "Execute an implementation plan with subagent review loops"},
+		{Command: "/AutoByTaste run", Hint: "finishing-a-development-branch", Summary: "Verify, integrate, and clean up completed work"},
+		{Command: "/AutoByTaste search", Hint: "<query>", Summary: "Search bundled AutoByTaste skills"},
+		{Command: "/AutoByTaste load", Hint: "<skill>", Summary: "Load a bundled AutoByTaste skill"},
+		{Command: "/AutoByTaste list", Summary: "List bundled AutoByTaste skills"},
 	}
 	remainder = strings.ToLower(strings.TrimSpace(remainder))
 	result := make([]SlashCommandArgumentSuggestion, 0, min(limit, len(items)))
 	for _, item := range items {
-		candidate := strings.TrimPrefix(item.Command, "/superpower ")
+		candidate := strings.TrimPrefix(item.Command, "/AutoByTaste ")
 		text := strings.ToLower(strings.TrimSpace(candidate + " " + item.Hint + " " + item.Summary))
 		if remainder == "" || strings.Contains(text, remainder) || strings.HasPrefix(candidate, remainder) {
 			result = append(result, item)
@@ -599,6 +633,7 @@ func suggestSuperpowerArguments(remainder string, limit int) []SlashCommandArgum
 	return result
 }
 
+// suggestVideoArguments implements the suggest video arguments operation.
 func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/video new", Hint: "\"<objective>\"", Summary: "Create a short-form video production session"},
@@ -631,6 +666,7 @@ func suggestVideoArguments(remainder string, limit int) []SlashCommandArgumentSu
 	return result
 }
 
+// suggestVoiceArguments implements the suggest voice arguments operation.
 func suggestVoiceArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/voice plan", Hint: "\"<objective>\"", Summary: "Create a voice/audio planning session"},
@@ -663,6 +699,7 @@ func suggestVoiceArguments(remainder string, limit int) []SlashCommandArgumentSu
 	return result
 }
 
+// suggestProviderArguments implements the suggest provider arguments operation.
 func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/provider list", Summary: "Show selectable provider profiles"},
@@ -684,6 +721,7 @@ func suggestProviderArguments(remainder string, limit int) []SlashCommandArgumen
 	return result
 }
 
+// suggestModelsArguments implements the suggest models arguments operation.
 func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/models status", Summary: "List configured providers, models, policy, and diagnostics"},
@@ -707,6 +745,7 @@ func suggestModelsArguments(remainder string, limit int) []SlashCommandArgumentS
 	return result
 }
 
+// suggestGSDArguments implements the suggest gsd arguments operation.
 func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSuggestion {
 	items := []SlashCommandArgumentSuggestion{
 		{Command: "/gsd new", Hint: "\"<objective>\"", Summary: "Start interactive project discovery before creating .planning files"},
@@ -747,6 +786,7 @@ func suggestGSDArguments(remainder string, limit int) []SlashCommandArgumentSugg
 	return result
 }
 
+// compareCandidates implements the compare candidates operation.
 func compareCandidates(a, b struct {
 	prefixRank int
 	distance   int
@@ -769,6 +809,7 @@ type SlashCommandParseError struct {
 	Message string
 }
 
+// SlashCommandParseError.Error returns the error message for this error value.
 func (e *SlashCommandParseError) Error() string { return e.Message }
 
 // ValidateSlashCommandInput validates that a slash command input is well-formed.
@@ -878,6 +919,7 @@ type SlashCommandResult struct {
 // PluginsCommandResult carries the parsed outcome of a /plugin invocation.
 type PluginsCommandResult = SlashCommandResult
 
+// optStr implements the opt str operation.
 func optStr(s string) *string {
 	if s == "" {
 		return nil

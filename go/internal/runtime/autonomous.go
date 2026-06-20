@@ -59,10 +59,12 @@ type autonomousLaunchResult struct {
 	TimeoutSeconds int                      `json:"timeout_seconds,omitempty"`
 }
 
+// handleAutonomousBuiltin implements the handle autonomous builtin operation.
 func handleAutonomousBuiltin(input string) (string, error) {
 	return handleAutonomousBuiltinWithContext(context.Background(), input)
 }
 
+// handleAutonomousBuiltinWithContext implements the handle autonomous builtin with context operation.
 func handleAutonomousBuiltinWithContext(ctx context.Context, input string) (string, error) {
 	var params autonomousInput
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
@@ -82,6 +84,7 @@ func handleAutonomousBuiltinWithContext(ctx context.Context, input string) (stri
 	}
 }
 
+// startAutonomousTeam implements the start autonomous team operation.
 func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, error) {
 	objective := strings.TrimSpace(params.Objective)
 	if objective == "" {
@@ -97,6 +100,7 @@ func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, e
 			"subagent_type":     lane.SubagentType,
 			"responsibility":    autonomousLaneResponsibility(lane),
 			"isolate_workspace": true,
+			"workflow_phase":    0,
 		}
 		if strings.TrimSpace(lane.Complexity) != "" {
 			task["complexity"] = strings.TrimSpace(lane.Complexity)
@@ -202,7 +206,10 @@ func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, e
 		if timeout > 0 {
 			result.TimeoutSeconds = timeout
 		}
-		status, _ := waitAutonomousTeam(ctx, result.TeamID, time.Duration(timeout)*time.Second)
+		status, waitErr := waitAutonomousTeam(ctx, result.TeamID, time.Duration(timeout)*time.Second)
+		if waitErr != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("wait failed: %v", waitErr))
+		}
 		if status != nil {
 			result.Waited = true
 			result.Team = status
@@ -212,6 +219,7 @@ func startAutonomousTeam(ctx context.Context, params autonomousInput) (string, e
 	return toJSON(result)
 }
 
+// autonomousTeamStatus implements the autonomous team status operation.
 func autonomousTeamStatus(teamID string) (string, error) {
 	teamID = strings.TrimSpace(teamID)
 	if teamID == "" {
@@ -234,6 +242,7 @@ func autonomousTeamStatus(teamID string) (string, error) {
 	})
 }
 
+// waitAutonomousTeam implements the wait autonomous team operation.
 func waitAutonomousTeam(parent context.Context, teamID string, timeout time.Duration) (map[string]interface{}, error) {
 	if teamID == "" {
 		return nil, nil
@@ -255,6 +264,9 @@ func waitAutonomousTeam(parent context.Context, teamID string, timeout time.Dura
 			var team map[string]interface{}
 			if json.Unmarshal([]byte(raw), &team) == nil {
 				status := stringValue(team["status"])
+				if teamOrchestrationActive(team) {
+					status = TeamRunning.String()
+				}
 				if status == TeamCompleted.String() || status == TeamFailed.String() || status == TeamDeleted.String() {
 					return team, nil
 				}
@@ -268,6 +280,24 @@ func waitAutonomousTeam(parent context.Context, teamID string, timeout time.Dura
 	}
 }
 
+// teamOrchestrationActive implements the team orchestration active operation.
+func teamOrchestrationActive(team map[string]interface{}) bool {
+	if team == nil {
+		return false
+	}
+	orchestration, _ := team["orchestration"].(map[string]interface{})
+	if orchestration == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(stringValue(orchestration["status"]))) {
+	case "waiting", "merging", "verifying", "synthesizing":
+		return true
+	default:
+		return false
+	}
+}
+
+// buildAutonomousLanes implements the build autonomous lanes operation.
 func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 	if len(params.Lanes) > 0 {
 		lanes := make([]autonomousLaneIn, 0, len(params.Lanes))
@@ -334,6 +364,7 @@ func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 	return lanes
 }
 
+// autonomousLaneResponsibility implements the autonomous lane responsibility operation.
 func autonomousLaneResponsibility(lane autonomousLaneIn) string {
 	if normalized := modelrouting.NormalizeResponsibility(lane.Responsibility); normalized != "" {
 		return string(normalized)
@@ -347,6 +378,7 @@ func autonomousLaneResponsibility(lane autonomousLaneIn) string {
 	}))
 }
 
+// autonomousLanePrompt implements the autonomous lane prompt operation.
 func autonomousLanePrompt(objective, name, description, subagentType string) string {
 	return fmt.Sprintf(`Autonomous cowork lane: %s
 
@@ -370,6 +402,7 @@ Coordination contract:
 Subagent type: %s`, strings.TrimSpace(name), strings.TrimSpace(objective), strings.TrimSpace(description), strings.TrimSpace(subagentType))
 }
 
+// autonomousTeamName implements the autonomous team name operation.
 func autonomousTeamName(objective string) string {
 	name := slugForAutonomousLane(objective)
 	if name == "" {
@@ -381,6 +414,7 @@ func autonomousTeamName(objective string) string {
 	return "autonomous-" + name
 }
 
+// slugForAutonomousLane implements the slug for autonomous lane operation.
 func slugForAutonomousLane(value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	var b strings.Builder
@@ -400,6 +434,7 @@ func slugForAutonomousLane(value string) string {
 	return strings.Trim(b.String(), "-")
 }
 
+// stringValue implements the string value operation.
 func stringValue(value interface{}) string {
 	if value == nil {
 		return ""
@@ -407,6 +442,7 @@ func stringValue(value interface{}) string {
 	return strings.TrimSpace(fmt.Sprint(value))
 }
 
+// mustJSON implements the must json operation.
 func mustJSON(value interface{}) string {
 	data, _ := json.Marshal(value)
 	return string(data)

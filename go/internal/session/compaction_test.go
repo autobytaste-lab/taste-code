@@ -7,6 +7,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// TestShouldCompact verifies the behavior covered by should compact.
 func TestShouldCompact(t *testing.T) {
 	cfg := DefaultCompactionConfig()
 
@@ -37,6 +38,7 @@ func TestShouldCompact(t *testing.T) {
 	}
 }
 
+// TestEstimateTokens verifies the behavior covered by estimate tokens.
 func TestEstimateTokens(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("Hello world"),
@@ -70,6 +72,7 @@ func TestEstimateTokens(t *testing.T) {
 	}
 }
 
+// TestCompactSession verifies the behavior covered by compact session.
 func TestCompactSession(t *testing.T) {
 	cfg := CompactionConfig{
 		PreserveRecentMessages: 1,
@@ -107,6 +110,7 @@ func TestCompactSession(t *testing.T) {
 	}
 }
 
+// TestCompactSessionTooFewMessages verifies the behavior covered by compact session too few messages.
 func TestCompactSessionTooFewMessages(t *testing.T) {
 	cfg := DefaultCompactionConfig()
 	sess := New()
@@ -121,6 +125,7 @@ func TestCompactSessionTooFewMessages(t *testing.T) {
 	}
 }
 
+// TestCompactSessionBelowThreshold verifies the behavior covered by compact session below threshold.
 func TestCompactSessionBelowThreshold(t *testing.T) {
 	cfg := CompactionConfig{PreserveRecentMessages: 8, MaxEstimatedTokens: 100_000} // very high threshold
 	sess := New()
@@ -137,6 +142,8 @@ func TestCompactSessionBelowThreshold(t *testing.T) {
 	}
 }
 
+// TestCompactSessionPreservesSystemPrompt verifies the behavior covered by compact session
+// preserves system prompt.
 func TestCompactSessionPreservesSystemPrompt(t *testing.T) {
 	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess := New()
@@ -159,6 +166,7 @@ func TestCompactSessionPreservesSystemPrompt(t *testing.T) {
 	}
 }
 
+// TestGenerateRichSummary verifies the behavior covered by generate rich summary.
 func TestGenerateRichSummary(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewUserText("What is Go?"),
@@ -182,6 +190,7 @@ func TestGenerateRichSummary(t *testing.T) {
 	}
 }
 
+// TestTruncateSummary verifies the behavior covered by truncate summary.
 func TestTruncateSummary(t *testing.T) {
 	short := truncateSummary("hello", 10)
 	if short != "hello" {
@@ -203,6 +212,7 @@ func TestTruncateSummary(t *testing.T) {
 	}
 }
 
+// TestDefaultCompactionConfig verifies the behavior covered by default compaction config.
 func TestDefaultCompactionConfig(t *testing.T) {
 	cfg := DefaultCompactionConfig()
 	if cfg.PreserveRecentMessages != 8 {
@@ -213,6 +223,7 @@ func TestDefaultCompactionConfig(t *testing.T) {
 	}
 }
 
+// TestCompactSessionMultipleTimes verifies the behavior covered by compact session multiple times.
 func TestCompactSessionMultipleTimes(t *testing.T) {
 	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
 	sess := New()
@@ -257,6 +268,38 @@ func TestCompactSessionMultipleTimes(t *testing.T) {
 	}
 }
 
+func TestMergeCompactSummariesCapsAndFlattensNestedHistory(t *testing.T) {
+	existing := "<summary>\nConversation summary:\n- Previously compacted context:\n  - Scope: 100 earlier messages compacted.\n  - Key files referenced: /tmp/a.go, /tmp/b.go.\n- Newly compacted context:\n  - Current work: continue fixing token growth.\n  - Pending work:\n    - reduce summaries.\n- Key timeline:\n  - user: old request\n</summary>"
+	var newBuilder strings.Builder
+	newBuilder.WriteString("<summary>\nConversation summary:\n")
+	for i := 0; i < 40; i++ {
+		newBuilder.WriteString("- Key files referenced: /very/long/path/file")
+		newBuilder.WriteString(string(rune('a' + rune(i%26))))
+		newBuilder.WriteString(".go, /another/long/path/file.go.\n")
+	}
+	newBuilder.WriteString("- Key timeline:\n")
+	for i := 0; i < 20; i++ {
+		newBuilder.WriteString("  - assistant: repeated implementation detail that should not all survive.\n")
+	}
+	newBuilder.WriteString("</summary>")
+
+	merged := mergeCompactSummaries(existing, newBuilder.String())
+	if len([]rune(merged)) > maxCompactSummaryChars+len("<summary>\n\n</summary>") {
+		t.Fatalf("merged summary too large: %d chars\n%s", len([]rune(merged)), merged)
+	}
+	if strings.Count(merged, "Previously compacted context") > 1 || strings.Count(merged, "Newly compacted context") > 1 {
+		t.Fatalf("merged summary should not nest previous/new sections:\n%s", merged)
+	}
+	if strings.Contains(merged, "  - - Previously compacted context") || strings.Contains(merged, "  - - Newly compacted context") {
+		t.Fatalf("merged summary contains nested section bullets:\n%s", merged)
+	}
+	if !strings.Contains(merged, "additional summary line(s) omitted") {
+		t.Fatalf("merged summary should report omitted summary lines:\n%s", merged)
+	}
+}
+
+// TestCompactSessionWithPlanPreservesSelectedRanges verifies the behavior covered by compact
+// session with plan preserves selected ranges.
 func TestCompactSessionWithPlanPreservesSelectedRanges(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("old billing checkout context"))
@@ -300,6 +343,8 @@ func TestCompactSessionWithPlanPreservesSelectedRanges(t *testing.T) {
 	}
 }
 
+// TestCompactSessionWithPlanDoesNotSplitToolPairs verifies the behavior covered by compact
+// session with plan does not split tool pairs.
 func TestCompactSessionWithPlanDoesNotSplitToolPairs(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("old context"))
@@ -328,6 +373,7 @@ func TestCompactSessionWithPlanDoesNotSplitToolPairs(t *testing.T) {
 	}
 }
 
+// messagesText implements the messages text operation.
 func messagesText(messages []types.ConversationMessage) string {
 	var b strings.Builder
 	for _, msg := range messages {
@@ -337,6 +383,7 @@ func messagesText(messages []types.ConversationMessage) string {
 	return b.String()
 }
 
+// sessionHasToolUse implements the session has tool use operation.
 func sessionHasToolUse(sess *Session, id string) bool {
 	for _, msg := range sess.Messages {
 		for _, block := range msg.Blocks {
@@ -348,6 +395,7 @@ func sessionHasToolUse(sess *Session, id string) bool {
 	return false
 }
 
+// sessionHasToolResult implements the session has tool result operation.
 func sessionHasToolResult(sess *Session, id string) bool {
 	for _, msg := range sess.Messages {
 		for _, block := range msg.Blocks {
@@ -357,4 +405,72 @@ func sessionHasToolResult(sess *Session, id string) bool {
 		}
 	}
 	return false
+}
+
+func TestCompactSessionPreservesImportantContextLedger(t *testing.T) {
+	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("IMPORTANT: must not remove OAuth token support and do not edit generated files."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "Acknowledged the constraint."}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("TODO next: update go/internal/session/compaction.go and run go test ./internal/session."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "tool_use", ToolName: "bash", ToolInput: "go test ./internal/session"}}))
+	sess.Messages = append(sess.Messages, types.NewToolResult("tool-1", "bash", "--- FAIL: TestCompactSessionPreservesConstraints\nerror: expected constraint in summary\nexit code 1", true))
+	sess.Messages = append(sess.Messages, types.NewUserText("continue"))
+
+	result, err := CompactSession(sess, cfg)
+	if err != nil {
+		t.Fatalf("CompactSession error: %v", err)
+	}
+	if result.RemovedMessageCount == 0 {
+		t.Fatal("expected compaction to remove messages")
+	}
+	if len(sess.Messages) == 0 || len(sess.Messages[0].Blocks) == 0 {
+		t.Fatal("expected compacted summary message")
+	}
+	summary := sess.Messages[0].Blocks[0].Text
+	for _, want := range []string{
+		"- Context ledger:",
+		"must not remove OAuth token support",
+		"do not edit generated files",
+		"TODO next: update go/internal/session/compaction.go",
+		"go/internal/session/compaction.go",
+		"go test ./internal/session",
+		"TestCompactSessionPreservesConstraints",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("compacted summary missing %q\nsummary:\n%s", want, summary)
+		}
+	}
+}
+
+func TestCompactSessionMergesContextLedgerAcrossCompactions(t *testing.T) {
+	cfg := CompactionConfig{PreserveRecentMessages: 1, MaxEstimatedTokens: 10}
+	sess := New()
+	sess.Messages = append(sess.Messages, types.NewUserText("IMPORTANT: never change the public API contract."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "I will preserve the public API contract."}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("first compact trigger"))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "first response"}}))
+
+	if _, err := CompactSession(sess, cfg); err != nil {
+		t.Fatalf("first CompactSession error: %v", err)
+	}
+
+	sess.Messages = append(sess.Messages, types.NewUserText("TODO next: inspect go/internal/runtime/conversation.go before final."))
+	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "second response"}}))
+	sess.Messages = append(sess.Messages, types.NewUserText("second compact trigger"))
+
+	if _, err := CompactSession(sess, cfg); err != nil {
+		t.Fatalf("second CompactSession error: %v", err)
+	}
+
+	summary := sess.Messages[0].Blocks[0].Text
+	for _, want := range []string{
+		"never change the public API contract",
+		"TODO next: inspect go/internal/runtime/conversation.go before final",
+		"go/internal/runtime/conversation.go",
+	} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("merged compacted summary missing %q\nsummary:\n%s", want, summary)
+		}
+	}
 }

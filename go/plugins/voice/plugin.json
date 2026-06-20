@@ -1,12 +1,15 @@
 {
+  "manifestVersion": 2,
   "name": "voice",
+  "displayName": "Voice",
   "version": "0.1.0",
-  "description": "Speech recognition, translation, TTS, voice cloning, dubbing, and audio workflow planning inspired by Voice-Pro.",
+  "description": "Speech recognition, translation, TTS, voice cloning, dubbing, and audio workflow planning through Go direct tools and a plugin-owned mcp-go stdio server.",
   "defaultEnabled": true,
   "permissions": [
     "read",
     "write"
   ],
+
   "tools": [
     {
       "name": "voice",
@@ -185,6 +188,10 @@
             "type": "boolean",
             "description": "When true, validate and plan commands without running heavy external tools."
           },
+          "validate": {
+            "type": "boolean",
+            "description": "Alias for planning-only validation; checks inputs, formats, and dependencies without heavy model execution."
+          },
           "workspace": {
             "type": "string",
             "description": "Optional project workspace override. Defaults to active TasteCode workspace."
@@ -223,7 +230,7 @@
           },
           "install": {
             "type": "boolean",
-            "description": "For action=build, create the local voice Python virtualenv and install runtime dependencies."
+            "description": "For action=build, scaffold a local optional audio runtime environment."
           },
           "download_heavy_models": {
             "type": "boolean",
@@ -239,7 +246,7 @@
           }
         }
       },
-      "command": "./tools/voice.py",
+      "command": "./bin/voice-tool",
       "requiredPermission": "workspace-write"
     }
   ]

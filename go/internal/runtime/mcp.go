@@ -118,6 +118,7 @@ func ScopedMcpConfigHash(config *ScopedMcpServerConfig) string {
 	return stableHexHash(rendered)
 }
 
+// renderCommandSignature implements the render command signature operation.
 func renderCommandSignature(command []string) string {
 	escaped := make([]string, len(command))
 	for i, part := range command {
@@ -126,6 +127,7 @@ func renderCommandSignature(command []string) string {
 	return fmt.Sprintf("[%s]", strings.Join(escaped, "|"))
 }
 
+// renderEnvSignature implements the render env signature operation.
 func renderEnvSignature(m map[string]string) string {
 	var pairs []string
 	for k, v := range m {
@@ -134,6 +136,7 @@ func renderEnvSignature(m map[string]string) string {
 	return strings.Join(pairs, ";")
 }
 
+// renderOAuthSignature implements the render o auth signature operation.
 func renderOAuthSignature(oauth interface{}) string {
 	// OAuth config rendering for hash computation
 	if oauth == nil {
@@ -143,6 +146,7 @@ func renderOAuthSignature(oauth interface{}) string {
 	return fmt.Sprintf("%v", oauth)
 }
 
+// formatTimeout implements the format timeout operation.
 func formatTimeout(ms uint64) string {
 	if ms == 0 {
 		return ""
@@ -150,6 +154,7 @@ func formatTimeout(ms uint64) string {
 	return fmt.Sprint(ms)
 }
 
+// stableHexHash implements the stable hex hash operation.
 func stableHexHash(value string) string {
 	hash := uint64(0xcbf29ce484222325)
 	for i := range value {
@@ -159,6 +164,7 @@ func stableHexHash(value string) string {
 	return fmt.Sprintf("%016x", hash)
 }
 
+// collapseUnderscores implements the collapse underscores operation.
 func collapseUnderscores(s string) string {
 	var b strings.Builder
 	lastWasUnderscore := false
@@ -176,10 +182,12 @@ func collapseUnderscores(s string) string {
 	return b.String()
 }
 
+// trimUnderscores implements the trim underscores operation.
 func trimUnderscores(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool { return r == '_' })
 }
 
+// mcpPercentDecode implements the mcp percent decode operation.
 func mcpPercentDecode(s string) string {
 	b := make([]byte, 0, len(s))
 	i := 0
