@@ -37,7 +37,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
         borderRadius: BorderRadius.circular(6),
         onTap: () => widget.onTap(item),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
+          padding: const EdgeInsets.fromLTRB(6, 3, 4, 3),
           child: Row(
             children: [
               Expanded(
@@ -55,7 +55,7 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                       ),
                     ),
                     if (item.preview.trim().isNotEmpty) ...[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 1),
                       Text(
                         item.preview,
                         maxLines: 1,
@@ -90,11 +90,14 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                   message: item.running ? 'Chat is running' : 'Archive chat',
                   child: IconButton(
                     visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 28, height: 28),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
                     padding: EdgeInsets.zero,
-                    onPressed:
-                        item.running ? null : () => widget.onArchive(item),
+                    onPressed: item.running
+                        ? null
+                        : () => widget.onArchive(item),
                     icon: Icon(
                       Icons.archive_outlined,
                       size: 15,

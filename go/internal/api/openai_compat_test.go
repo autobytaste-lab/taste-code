@@ -1320,3 +1320,57 @@ func TestOpenAiCompatSendMessageRetryCounts(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAICompatibleToolArgumentsSanitizesConcatenatedJSON(t *testing.T) {
+	if got := openAICompatibleToolArguments(""); got != "{}" {
+		t.Fatalf("empty arguments = %q, want {}", got)
+	}
+	if got := openAICompatibleToolArguments(`{"path":"README.md"}`); got != `{"path":"README.md"}` {
+		t.Fatalf("valid arguments = %q", got)
+	}
+	if got := openAICompatibleToolArguments(`{"path":"README.md"}{"extra":true}`); got != "{}" {
+		t.Fatalf("concatenated JSON arguments = %q, want {}", got)
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestSanitizesMalformedToolArguments(t *testing.T) {
+	client := NewOpenAiCompatClient("", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      "http://localhost:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	})
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{{
+				Type:      "tool_use",
+				ToolUseID: "call_1",
+				ToolName:  "read_file",
+				ToolInput: `{"path":"README.md"}{"extra":true}`,
+			}},
+		},
+	}, SendOptions{Model: "local", MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req struct {
+		Messages []struct {
+			ToolCalls []struct {
+				Function struct {
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v; body=%s", err, body)
+	}
+	if len(req.Messages) != 1 || len(req.Messages[0].ToolCalls) != 1 {
+		t.Fatalf("unexpected messages/tool_calls: %+v; body=%s", req, body)
+	}
+	if got := req.Messages[0].ToolCalls[0].Function.Arguments; got != "{}" {
+		t.Fatalf("tool arguments = %q, want {}", got)
+	}
+}
