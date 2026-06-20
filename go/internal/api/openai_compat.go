@@ -705,6 +705,48 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			events <- types.NewTextDeltaEvent(delta.Content)
 		}
 
+		// Handle legacy streaming function_call deltas.
+		if delta.FunctionCall != nil {
+			state, ok := p.state.toolCalls[0]
+			if !ok {
+				state.index = 0
+				state.id = "function_call_0"
+				p.state.toolCalls[0] = state
+			}
+			if delta.FunctionCall.Name != "" {
+				state.name = delta.FunctionCall.Name
+			}
+			if delta.FunctionCall.Arguments != "" {
+				state.arguments.WriteString(delta.FunctionCall.Arguments)
+			}
+			if !state.started && state.id != "" && state.name != "" {
+				state.started = true
+				events <- types.AssistantEvent{
+					Type:      "tool_use",
+					ToolUseID: state.id,
+					ToolName:  state.name,
+					ToolInput: "",
+				}
+			}
+			if state.started && !state.stopped {
+				argsStr := state.arguments.String()
+				if len(argsStr) > state.emittedLen {
+					events <- types.AssistantEvent{
+						Type:      "tool_use",
+						ToolUseID: state.id,
+						ToolName:  state.name,
+						ToolInput: argsStr[state.emittedLen:],
+					}
+					state.emittedLen = len(argsStr)
+				}
+			}
+			if choice.FinishReason == "function_call" && !state.stopped {
+				state.stopped = true
+				events <- types.AssistantEvent{Type: "tool_use_stop", ToolUseID: state.id}
+			}
+			p.state.toolCalls[0] = state
+		}
+
 		// Handle tool calls
 		for _, tc := range delta.ToolCalls {
 			state, ok := p.state.toolCalls[tc.Index]
@@ -762,7 +804,7 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			reason := normalizeFinishReason(choice.FinishReason)
 			p.state.stopReason = &reason
 
-			if choice.FinishReason == "tool_calls" {
+			if choice.FinishReason == "tool_calls" || choice.FinishReason == "function_call" {
 				for _, state := range p.state.toolCalls {
 					if state.started && !state.stopped {
 						state.stopped = true
@@ -834,21 +876,13 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 
 	// Build content blocks
 	for _, tc := range choice.Message.ToolCalls {
-		input := parseToolArguments(tc.Function.Arguments)
-		var inputStr string
-		if s, ok := input.(string); ok {
-			inputStr = s
-		} else if b, err := json.Marshal(input); err == nil {
-			inputStr = string(b)
-		} else {
-			inputStr = tc.Function.Arguments
-		}
-		events = append(events, types.AssistantEvent{
-			Type:      "tool_use",
-			ToolUseID: tc.ID,
-			ToolName:  tc.Function.Name,
-			ToolInput: inputStr,
-		})
+		events = append(events, toolUseEventFromResponseToolCall(tc))
+	}
+	if choice.Message.FunctionCall != nil && strings.TrimSpace(choice.Message.FunctionCall.Name) != "" {
+		events = append(events, toolUseEventFromResponseToolCall(responseToolCall{
+			ID:       "function_call_0",
+			Function: *choice.Message.FunctionCall,
+		}))
 	}
 
 	if content := textFromOpenAIContent(choice.Message.Content); content != "" {
@@ -879,6 +913,24 @@ func parseToolArguments(arguments string) interface{} {
 		return map[string]interface{}{"raw": arguments}
 	}
 	return parsed
+}
+
+func toolUseEventFromResponseToolCall(tc responseToolCall) types.AssistantEvent {
+	input := parseToolArguments(tc.Function.Arguments)
+	var inputStr string
+	if s, ok := input.(string); ok {
+		inputStr = s
+	} else if b, err := json.Marshal(input); err == nil {
+		inputStr = string(b)
+	} else {
+		inputStr = tc.Function.Arguments
+	}
+	return types.AssistantEvent{
+		Type:      "tool_use",
+		ToolUseID: tc.ID,
+		ToolName:  tc.Function.Name,
+		ToolInput: inputStr,
+	}
 }
 
 // --- SSE frame parsing (lower-level, for raw chunk processing) ---
@@ -961,7 +1013,7 @@ func normalizeFinishReason(reason string) string {
 	switch reason {
 	case "stop":
 		return "end_turn"
-	case "tool_calls":
+	case "tool_calls", "function_call":
 		return "tool_use"
 	default:
 		return reason
@@ -983,10 +1035,11 @@ type chatChoice struct {
 }
 
 type chatMessage struct {
-	Role             string             `json:"role"`
-	Content          json.RawMessage    `json:"content,omitempty"`
-	ReasoningContent string             `json:"reasoning_content,omitempty"`
-	ToolCalls        []responseToolCall `json:"tool_calls,omitempty"`
+	Role             string                `json:"role"`
+	Content          json.RawMessage       `json:"content,omitempty"`
+	ReasoningContent string                `json:"reasoning_content,omitempty"`
+	ToolCalls        []responseToolCall    `json:"tool_calls,omitempty"`
+	FunctionCall     *responseToolFunction `json:"function_call,omitempty"`
 }
 
 type responseToolCall struct {
@@ -1018,9 +1071,10 @@ type chunkChoice struct {
 }
 
 type chunkDelta struct {
-	Role      string          `json:"role,omitempty"`
-	Content   string          `json:"content,omitempty"`
-	ToolCalls []deltaToolCall `json:"tool_calls"`
+	Role         string          `json:"role,omitempty"`
+	Content      string          `json:"content,omitempty"`
+	ToolCalls    []deltaToolCall `json:"tool_calls"`
+	FunctionCall *deltaFunction  `json:"function_call,omitempty"`
 }
 
 type deltaToolCall struct {

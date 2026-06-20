@@ -257,6 +257,50 @@ func TestClientVLLMProviderAliases(t *testing.T) {
 	}
 }
 
+func TestClientVLLMExactEndpointConfiguration(t *testing.T) {
+	providerName := "local-vllm"
+	model := "Qwen/Qwen2.5-Coder-7B-Instruct"
+	baseURL := "http://192.168.100.214:8000"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:    "vllm",
+					BaseURL: baseURL,
+					Auth:    "none",
+					Enabled: boolPtr(true),
+				},
+			},
+		},
+	}
+
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderOpenAI {
+		t.Fatalf("provider = %s, want openai", client.Provider())
+	}
+	if client.BaseURL() != baseURL {
+		t.Fatalf("baseURL = %q, want %q", client.BaseURL(), baseURL)
+	}
+	if client.authMode != "none" {
+		t.Fatalf("authMode = %q, want none", client.authMode)
+	}
+	if client.openAIAPI != "chat_completions" {
+		t.Fatalf("openAIAPI = %q, want chat_completions", client.openAIAPI)
+	}
+	if got, want := openAICompatibleModelsEndpoint(client.BaseURL()), "http://192.168.100.214:8000/v1/models"; got != want {
+		t.Fatalf("models endpoint = %q, want %q", got, want)
+	}
+	if got, want := chatCompletionsEndpoint(client.BaseURL()), "http://192.168.100.214:8000/v1/chat/completions"; got != want {
+		t.Fatalf("chat completions endpoint = %q, want %q", got, want)
+	}
+}
+
 func TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_AUTH_TOKEN", "")

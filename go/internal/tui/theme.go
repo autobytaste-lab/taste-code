@@ -116,7 +116,7 @@ func themeLight() ColorTheme {
 		Strong:          RgbColor{245, 124, 0},
 		InlineCode:      RgbColor{27, 94, 32},
 		Link:            RgbColor{13, 71, 161},
-		Quote:           RgbColor{158, 158, 158},
+		Quote:           RgbColor{82, 82, 82},
 		TableBorder:     RgbColor{0, 105, 92},
 		CodeBlockBorder: RgbColor{189, 189, 189},
 		SpinnerActive:   RgbColor{13, 71, 161},
@@ -126,8 +126,8 @@ func themeLight() ColorTheme {
 		Success:         RgbColor{27, 94, 32},
 		Warning:         RgbColor{230, 124, 13},
 		Info:            RgbColor{13, 71, 161},
-		TextPrimary:     RgbColor{33, 33, 33},
-		TextSecondary:   RgbColor{97, 97, 97},
+		TextPrimary:     RgbColor{18, 18, 18},
+		TextSecondary:   RgbColor{55, 55, 55},
 		Border:          RgbColor{189, 189, 189},
 	}
 }

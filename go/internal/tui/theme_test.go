@@ -60,6 +60,20 @@ func TestRegistryListsAllThemes(t *testing.T) {
 	}
 }
 
+func TestLightThemeUsesDarkReadableText(t *testing.T) {
+	theme := ForTheme("light")
+	checks := map[string]RgbColor{
+		"primary text":   theme.TextPrimary,
+		"secondary text": theme.TextSecondary,
+		"quote text":     theme.Quote,
+	}
+	for label, color := range checks {
+		if color.R > 90 || color.G > 90 || color.B > 90 {
+			t.Errorf("light theme %s should be dark for clear text display, got (%d,%d,%d)", label, color.R, color.G, color.B)
+		}
+	}
+}
+
 // ── Registry is_builtin ──────────────────────────────────────────────────────
 
 func TestRegistryIsBuiltin(t *testing.T) {

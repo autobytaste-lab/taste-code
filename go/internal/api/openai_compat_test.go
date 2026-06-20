@@ -946,3 +946,141 @@ func TestDeltaToolCallJSON(t *testing.T) {
 		t.Errorf("unexpected tool call: %+v", tc)
 	}
 }
+
+func TestParseChatCompletionResponseToolCallsAndFunctionCall(t *testing.T) {
+	t.Run("modern tool_calls", func(t *testing.T) {
+		body := `{
+			"choices": [{
+				"message": {
+					"role": "assistant",
+					"tool_calls": [{
+						"id": "call_abc",
+						"type": "function",
+						"function": {"name": "lookup", "arguments": "{\"query\":\"tastecode\"}"}
+					}]
+				},
+				"finish_reason": "tool_calls"
+			}],
+			"usage": {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
+		}`
+		events, err := parseChatCompletionResponse(body, 0)
+		if err != nil {
+			t.Fatalf("parseChatCompletionResponse error: %v", err)
+		}
+		tool := firstEventOfType(t, events, "tool_use")
+		if tool.ToolUseID != "call_abc" || tool.ToolName != "lookup" || tool.ToolInput != `{"query":"tastecode"}` {
+			t.Fatalf("tool event = %+v", tool)
+		}
+		delta := firstEventOfType(t, events, "message_delta")
+		if delta.StopReason != "tool_use" {
+			t.Fatalf("stop reason = %q, want tool_use", delta.StopReason)
+		}
+	})
+
+	t.Run("legacy function_call", func(t *testing.T) {
+		body := `{
+			"choices": [{
+				"message": {
+					"role": "assistant",
+					"function_call": {"name": "lookup", "arguments": "{\"query\":\"tastecode\"}"}
+				},
+				"finish_reason": "function_call"
+			}]
+		}`
+		events, err := parseChatCompletionResponse(body, 0)
+		if err != nil {
+			t.Fatalf("parseChatCompletionResponse error: %v", err)
+		}
+		tool := firstEventOfType(t, events, "tool_use")
+		if tool.ToolUseID != "function_call_0" || tool.ToolName != "lookup" || tool.ToolInput != `{"query":"tastecode"}` {
+			t.Fatalf("legacy function_call event = %+v", tool)
+		}
+		delta := firstEventOfType(t, events, "message_delta")
+		if delta.StopReason != "tool_use" {
+			t.Fatalf("stop reason = %q, want tool_use", delta.StopReason)
+		}
+	})
+}
+
+func TestOpenAISSEMParserStreamsToolCallsAndFunctionCall(t *testing.T) {
+	t.Run("modern streaming tool_calls", func(t *testing.T) {
+		stream := strings.Join([]string{
+			`data: {"choices":[{"delta":{"role":"assistant"}}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_abc","type":"function","function":{"name":"lookup","arguments":"{\"query\":"}}]}}]}`,
+			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"tastecode\"}"}}]},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+			``,
+		}, "\n\n")
+		events := parseOpenAISSEForTest(t, stream)
+		assertToolStream(t, events, "call_abc", "lookup", []string{"", `{"query":`, `"tastecode"}`}, "tool_use")
+	})
+
+	t.Run("legacy streaming function_call", func(t *testing.T) {
+		stream := strings.Join([]string{
+			`data: {"choices":[{"delta":{"role":"assistant"}}]}`,
+			`data: {"choices":[{"delta":{"function_call":{"name":"lookup","arguments":"{\"query\":"}}}]}`,
+			`data: {"choices":[{"delta":{"function_call":{"arguments":"\"tastecode\"}"}},"finish_reason":"function_call"}]}`,
+			`data: [DONE]`,
+			``,
+		}, "\n\n")
+		events := parseOpenAISSEForTest(t, stream)
+		assertToolStream(t, events, "function_call_0", "lookup", []string{"", `{"query":`, `"tastecode"}`}, "tool_use")
+	})
+}
+
+func parseOpenAISSEForTest(t *testing.T, stream string) []types.AssistantEvent {
+	t.Helper()
+	parser := newOpenAISSEMParser("vLLM", "http://192.168.100.214:8000", "")
+	ch := make(chan types.AssistantEvent, 32)
+	if err := parser.parseStream(io.NopCloser(strings.NewReader(stream)), ch); err != nil {
+		t.Fatalf("parseStream error: %v", err)
+	}
+	close(ch)
+	var events []types.AssistantEvent
+	for event := range ch {
+		events = append(events, event)
+	}
+	return events
+}
+
+func firstEventOfType(t *testing.T, events []types.AssistantEvent, eventType types.EventType) types.AssistantEvent {
+	t.Helper()
+	for _, event := range events {
+		if event.Type == eventType {
+			return event
+		}
+	}
+	t.Fatalf("missing event type %q in %+v", eventType, events)
+	return types.AssistantEvent{}
+}
+
+func assertToolStream(t *testing.T, events []types.AssistantEvent, id, name string, inputs []string, stopReason string) {
+	t.Helper()
+	var gotInputs []string
+	var sawStop bool
+	var gotStopReason string
+	for _, event := range events {
+		switch event.Type {
+		case "tool_use":
+			if event.ToolUseID != id || event.ToolName != name {
+				t.Fatalf("tool event = %+v, want id=%s name=%s", event, id, name)
+			}
+			gotInputs = append(gotInputs, event.ToolInput)
+		case "tool_use_stop":
+			if event.ToolUseID == id {
+				sawStop = true
+			}
+		case "message_delta":
+			gotStopReason = event.StopReason
+		}
+	}
+	if strings.Join(gotInputs, "|") != strings.Join(inputs, "|") {
+		t.Fatalf("tool input deltas = %#v, want %#v; events=%+v", gotInputs, inputs, events)
+	}
+	if !sawStop {
+		t.Fatalf("missing tool_use_stop for %s in %+v", id, events)
+	}
+	if gotStopReason != stopReason {
+		t.Fatalf("stop reason = %q, want %q; events=%+v", gotStopReason, stopReason, events)
+	}
+}
