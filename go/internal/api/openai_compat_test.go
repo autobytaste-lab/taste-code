@@ -179,6 +179,8 @@ func TestChatCompletionsEndpoint(t *testing.T) {
 		{"https://api.openai.com/v1", "https://api.openai.com/v1/chat/completions"},
 		{"https://api.openai.com/v1/", "https://api.openai.com/v1/chat/completions"},
 		{"https://api.openai.com/v1/chat/completions", "https://api.openai.com/v1/chat/completions"},
+		{"http://192.168.100.214:8000", "http://192.168.100.214:8000/v1/chat/completions"},
+		{"http://192.168.100.214:8000/v1", "http://192.168.100.214:8000/v1/chat/completions"},
 	}
 
 	for _, tt := range tests {
@@ -199,6 +201,7 @@ func TestOpenAIResponsesEndpoint(t *testing.T) {
 		{"https://api.openai.com/v1", "https://api.openai.com/v1/responses"},
 		{"https://api.openai.com/v1/", "https://api.openai.com/v1/responses"},
 		{"https://api.openai.com/v1/responses", "https://api.openai.com/v1/responses"},
+		{"http://192.168.100.214:8000", "http://192.168.100.214:8000/v1/responses"},
 	}
 
 	for _, tt := range tests {
@@ -208,6 +211,24 @@ func TestOpenAIResponsesEndpoint(t *testing.T) {
 				t.Errorf("openAIResponsesEndpoint(%q) = %q, want %q", tt.input, got, tt.output)
 			}
 		})
+	}
+}
+
+func TestOpenAICompatibleModelsEndpointAddsV1ForVLLM(t *testing.T) {
+	got := openAICompatibleModelsEndpoint("http://192.168.100.214:8000")
+	want := "http://192.168.100.214:8000/v1/models"
+	if got != want {
+		t.Fatalf("openAICompatibleModelsEndpoint = %q, want %q", got, want)
+	}
+}
+
+func TestProviderFromEndpointTypeAcceptsVLLM(t *testing.T) {
+	provider, ok := providerFromEndpointType("vllm")
+	if !ok {
+		t.Fatal("providerFromEndpointType(vllm) did not report an explicit match")
+	}
+	if provider.String() != "openai" {
+		t.Fatalf("providerFromEndpointType(vllm) = %s, want openai", provider.String())
 	}
 }
 

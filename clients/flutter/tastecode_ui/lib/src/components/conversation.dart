@@ -2660,18 +2660,8 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
   Widget build(BuildContext context) {
     final tools = widget.tools;
     final running = tools.where((tool) => tool.running).length;
-    final failed = tools.where(toolLineFailed).length;
-    final success = tools.isNotEmpty && running == 0 && failed == 0;
-    final statusColor = failed > 0
-        ? _red
-        : running > 0
-            ? _toolRunningText
-            : _green;
-    final titleColor = failed > 0
-        ? _red
-        : running > 0
-            ? _text
-            : _toolDoneText;
+    final statusColor = running > 0 ? _toolRunningText : _toolDoneText;
+    final titleColor = running > 0 ? _text : _toolDoneText;
     final labels = tools.map(activityToolLabel).where((label) {
       return label.trim().isNotEmpty;
     }).toList();
@@ -2689,13 +2679,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
     if (labels.length > 3) {
       metaParts.add('+${labels.length - 3}');
     }
-    final statusText = failed > 0
-        ? 'failed'
-        : running > 0
-            ? 'running'
-            : success
-                ? 'success'
-                : '';
+    final statusText = running > 0 ? 'running' : '';
     return InkWell(
       onTap: () {
         if (!overflows) {
@@ -2711,11 +2695,8 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: running > 0
-              ? const Color(0x08f0d35a)
-              : failed > 0
-                  ? const Color(0x0fff6b8a)
-                  : Colors.transparent,
+          color:
+              running > 0 ? const Color(0x08f0d35a) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
@@ -2772,7 +2753,7 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
                   const SizedBox(width: 8),
                   _ToolStatusIndicator(
                     text: statusText,
-                    success: success,
+                    success: false,
                     color: statusColor,
                   ),
                 ],
@@ -2839,6 +2820,26 @@ class _ToolActivityBlockState extends State<_ToolActivityBlock> {
   }
 }
 
+String _compactToolCallLabel(RuntimeTool tool) {
+  var label = activityToolLabel(tool).trim();
+  if (label.isEmpty) {
+    return label;
+  }
+  final status = toolLineStatusText(tool).trim();
+  if (status.isNotEmpty) {
+    label = label.replaceFirst(RegExp('^${RegExp.escape(status)}\\s*[·:-]?\\s*'), '');
+    label = label.replaceFirst(
+      RegExp('\\s*[·:-]\\s*${RegExp.escape(status)}' r'$'),
+      '',
+    );
+  }
+  return label
+      .replaceAll(RegExp(r'\b(success|failed|failure)\b', caseSensitive: false), '')
+      .replaceAll(RegExp(r'\s*·\s*·\s*'), ' · ')
+      .replaceAll(RegExp(r'^\s*[·:-]\s*|\s*[·:-]\s*$'), '')
+      .trim();
+}
+
 class _ActivityToolLine extends StatelessWidget {
   const _ActivityToolLine({
     required this.tool,
@@ -2855,20 +2856,12 @@ class _ActivityToolLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final failed = toolLineFailed(tool);
-    final statusColor = failed
-        ? _red
-        : tool.running
-            ? _toolRunningText
-            : _green;
-    final statusText = toolLineStatusText(tool);
-    final success = toolLineSucceeded(tool);
-    final titleColor = failed
-        ? _red
-        : tool.running
-            ? _muted
-            : _toolDoneText;
+    final statusColor = tool.running ? _toolRunningText : _toolDoneText;
+    final statusText = tool.running ? 'running' : '';
+    const success = false;
+    final titleColor = tool.running ? _muted : _toolDoneText;
     final summary = buildToolLineSummary(tool);
+    final label = _compactToolCallLabel(tool);
     final artifactLink = summary.filePath.trim().isEmpty
         ? null
         : ArtifactFileLink.fromPath(summary.filePath, workspacePath);
@@ -2891,7 +2884,7 @@ class _ActivityToolLine extends StatelessWidget {
                 )
               : tool.running
                   ? _RunningToolRevealText(
-                      activityToolLabel(tool),
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -2901,7 +2894,7 @@ class _ActivityToolLine extends StatelessWidget {
                       ),
                     )
                   : Text(
-                      activityToolLabel(tool),
+                      label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -3027,25 +3020,16 @@ class _ToolRowState extends State<_ToolRow> {
   Widget build(BuildContext context) {
     final tool = widget.tool;
     final summary = buildToolLineSummary(tool);
-    final statusText = toolLineStatusText(tool);
+    final statusText = tool.running ? 'running' : '';
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
     final changeArtifactLink = summary.filePath.trim().isEmpty ||
             tool.running ||
             !isFileChangeTool(tool)
         ? null
         : ArtifactFileLink.fromPath(summary.filePath, widget.workspacePath);
-    final failed = toolLineFailed(tool);
-    final statusColor = failed
-        ? _red
-        : tool.running
-            ? _toolRunningText
-            : _green;
-    final titleColor = failed
-        ? _red
-        : tool.running
-            ? _toolRunningText
-            : _toolDoneText;
-    final success = toolLineSucceeded(tool);
+    final statusColor = tool.running ? _toolRunningText : _toolDoneText;
+    final titleColor = tool.running ? _toolRunningText : _toolDoneText;
+    const success = false;
     final hasDetails =
         tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
     return InkWell(
@@ -3062,11 +3046,8 @@ class _ToolRowState extends State<_ToolRow> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: tool.running
-              ? const Color(0x0cf0d35a)
-              : failed
-                  ? const Color(0x10ff6b8a)
-                  : Colors.transparent,
+          color:
+              tool.running ? const Color(0x0cf0d35a) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
@@ -3349,9 +3330,6 @@ class _RunToolShellDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final command = _toolCommand(tool.input).trim();
     final output = _runToolDisplayOutput(tool).trimRight();
-    final exitText = toolLineStatusText(tool);
-    final failed = toolLineFailed(tool);
-    final title = command.isNotEmpty ? command : toolTitle(tool);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -3359,82 +3337,24 @@ class _RunToolShellDetail extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            color: _terminalPaneBackground.withValues(alpha: 0.7),
-            child: Row(
-              children: [
-                const _ShellWindowDot(color: Color(0xffff6b8a)),
-                const SizedBox(width: 5),
-                const _ShellWindowDot(color: Color(0xfff0d35a)),
-                const SizedBox(width: 5),
-                const _ShellWindowDot(color: Color(0xff83d982)),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: _terminalText.withValues(alpha: 0.82),
-                      fontSize: _responsiveToolCallFontSize(context),
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ),
-                if (exitText.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    exitText,
-                    style: TextStyle(
-                      color: failed ? _red : _green,
-                      fontSize: _responsiveToolCallFontSize(context) - 1,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SelectableText(
-                  _runToolShellText(command: command, output: output),
-                  style: TextStyle(
-                    color: _terminalText,
-                    fontSize: _responsiveToolCallDetailFontSize(context),
-                    height: 1.32,
-                    fontFamily: 'monospace',
-                  ),
-                ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 280),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SelectableText(
+              _runToolShellText(command: command, output: output),
+              style: TextStyle(
+                color: _terminalText,
+                fontSize: _responsiveToolCallDetailFontSize(context),
+                height: 1.32,
+                fontFamily: 'monospace',
               ),
             ),
           ),
-        ],
+        ),
       ),
-    );
-  }
-}
-
-class _ShellWindowDot extends StatelessWidget {
-  const _ShellWindowDot({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
 }

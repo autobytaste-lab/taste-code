@@ -342,19 +342,50 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 }
 
 func chatCompletionsEndpoint(baseURL string) string {
-	trimmed := strings.TrimRight(baseURL, "/")
-	if strings.HasSuffix(trimmed, "/chat/completions") {
-		return trimmed
-	}
-	return trimmed + "/chat/completions"
+	return openAICompatibleEndpoint(baseURL, "chat/completions")
 }
 
 func openAIResponsesEndpoint(baseURL string) string {
-	trimmed := strings.TrimRight(baseURL, "/")
-	if strings.HasSuffix(trimmed, "/responses") {
+	return openAICompatibleEndpoint(baseURL, "responses")
+}
+
+func openAICompatibleModelsEndpoint(baseURL string) string {
+	return openAICompatibleEndpoint(baseURL, "models")
+}
+
+func openAICompatibleEndpoint(baseURL string, endpoint string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	endpoint = strings.Trim(endpoint, "/")
+	if trimmed == "" {
+		return "/" + endpoint
+	}
+	if strings.HasSuffix(trimmed, "/"+endpoint) {
 		return trimmed
 	}
-	return trimmed + "/responses"
+	if openAICompatibleBaseURLNeedsV1(trimmed) {
+		return trimmed + "/v1/" + endpoint
+	}
+	return trimmed + "/" + endpoint
+}
+
+func openAICompatibleBaseURLNeedsV1(baseURL string) bool {
+	trimmed := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
+	if trimmed == "" {
+		return false
+	}
+	if strings.HasSuffix(trimmed, "/v1") || strings.Contains(trimmed, "/v1/") {
+		return false
+	}
+	host := normalizedURLHost(trimmed)
+	if strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") {
+		return true
+	}
+	for i := 16; i <= 31; i++ {
+		if strings.HasPrefix(host, fmt.Sprintf("172.%d.", i)) {
+			return true
+		}
+	}
+	return false
 }
 
 // --- Message translation ---

@@ -140,7 +140,7 @@ func ParseProvider(s string) (Provider, error) {
 	switch strings.ToLower(s) {
 	case "anthropic":
 		return ProviderAnthropic, nil
-	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
+	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex", "vllm":
 		return ProviderOpenAI, nil
 	case "xai", "xAI":
 		return ProviderXAI, nil

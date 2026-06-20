@@ -37,6 +37,8 @@ func TestParseProvider(t *testing.T) {
 		{"openai-compatible", ProviderOpenAI},
 		{"chatgpt", ProviderOpenAI},
 		{"codex", ProviderOpenAI},
+		{"vllm", ProviderOpenAI},
+		{"VLLM", ProviderOpenAI},
 		{"xai", ProviderXAI},
 		{"xAI", ProviderXAI},
 		{"dashscope", ProviderDashScope},

@@ -136,6 +136,127 @@ func TestClientCheckHealthUsesProviderModelsEndpoint(t *testing.T) {
 	}
 }
 
+func TestClientVLLMSupportUsesOpenAICompatibleChatCompletions(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	providerName := "local-vllm"
+	model := "Qwen/Qwen2.5-Coder-7B-Instruct"
+	var healthAuth string
+	var chatAuth string
+	var chatRequest map[string]interface{}
+	var paths []string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		switch r.URL.Path {
+		case "/v1/models":
+			healthAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"object":"list","data":[{"id":"Qwen/Qwen2.5-Coder-7B-Instruct","object":"model"}]}`))
+		case "/v1/chat/completions":
+			chatAuth = r.Header.Get("Authorization")
+			if err := json.NewDecoder(r.Body).Decode(&chatRequest); err != nil {
+				t.Fatalf("decode chat request: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"vllm ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2}}`))
+		default:
+			t.Fatalf("unexpected request path: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	baseURL := server.URL + "/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:    "vllm",
+					BaseURL: baseURL,
+					Auth:    "none",
+					Enabled: boolPtr(true),
+				},
+			},
+		},
+	}
+
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderOpenAI {
+		t.Fatalf("vLLM client provider = %s, want openai-compatible provider", client.Provider())
+	}
+	if client.BaseURL() != baseURL {
+		t.Fatalf("vLLM client baseURL = %q, want %q", client.BaseURL(), baseURL)
+	}
+	if client.openAIAPI != "chat_completions" {
+		t.Fatalf("vLLM openAIAPI = %q, want chat_completions", client.openAIAPI)
+	}
+	if client.authMode != "none" {
+		t.Fatalf("vLLM auth mode = %q, want none", client.authMode)
+	}
+
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatalf("CheckHealth error: %v", err)
+	}
+	text, err := client.GenerateText(context.Background(), []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "hello vllm"}}},
+	}, SendOptions{MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("GenerateText error: %v", err)
+	}
+	if text != "vllm ok" {
+		t.Fatalf("GenerateText = %q, want vllm ok", text)
+	}
+	if strings.Join(paths, ",") != "/v1/models,/v1/chat/completions" {
+		t.Fatalf("request paths = %v, want [/v1/models /v1/chat/completions]", paths)
+	}
+	if healthAuth != "" || chatAuth != "" {
+		t.Fatalf("vLLM auth headers = health %q chat %q, want no Authorization for auth none", healthAuth, chatAuth)
+	}
+	if chatRequest["model"] != model {
+		t.Fatalf("chat request model = %v, want %s; request=%v", chatRequest["model"], model, chatRequest)
+	}
+	if chatRequest["stream"] != false {
+		t.Fatalf("chat request stream = %v, want false; request=%v", chatRequest["stream"], chatRequest)
+	}
+	if chatRequest["max_tokens"] != float64(32) {
+		t.Fatalf("chat request max_tokens = %v, want 32; request=%v", chatRequest["max_tokens"], chatRequest)
+	}
+	messages, ok := chatRequest["messages"].([]interface{})
+	if !ok || len(messages) != 1 {
+		t.Fatalf("chat request messages = %#v, want one user message", chatRequest["messages"])
+	}
+	userMsg, ok := messages[0].(map[string]interface{})
+	if !ok || userMsg["role"] != "user" || userMsg["content"] != "hello vllm" {
+		t.Fatalf("chat request first message = %#v, want user hello vllm", messages[0])
+	}
+}
+
+func TestClientVLLMProviderAliases(t *testing.T) {
+	provider, named := resolveConfiguredProvider(&config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{DefaultProvider: ptrString("vllm")}})
+	if provider != config.ProviderOpenAI || named != nil {
+		t.Fatalf("resolveConfiguredProvider(default vllm) = %s, %v; want openai nil", provider, named)
+	}
+	provider, ok := providerFromEndpointType("vllm")
+	if !ok || provider != config.ProviderOpenAI {
+		t.Fatalf("providerFromEndpointType(vllm) = %s, %v; want openai true", provider, ok)
+	}
+	if got := providerKindFromString("vllm"); got != ProviderOpenAI {
+		t.Fatalf("providerKindFromString(vllm) = %v, want ProviderOpenAI", got)
+	}
+	if got := resolveOpenAIAPI(config.ProviderOpenAI, "http://192.168.100.214:8000", clientAuthSettings{}); got != "chat_completions" {
+		t.Fatalf("resolveOpenAIAPI(vllm-like baseURL) = %q, want chat_completions", got)
+	}
+}
+
 func TestClientCheckHealthUsesCodexChatGPTOAuthTokenWhenOpenAIKeyMissing(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("OPENAI_AUTH_TOKEN", "")

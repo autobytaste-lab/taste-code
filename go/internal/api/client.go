@@ -162,7 +162,7 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex":
+	case "openai", "openai-compatible", "openai_compatible", "chatgpt", "codex", "vllm":
 		return config.ProviderOpenAI, true
 	case "xai", "grok":
 		return config.ProviderXAI, true
@@ -392,7 +392,7 @@ func providerKindFromString(provider string) ProviderKind {
 		return ProviderAnthropic
 	case "xai", "grok":
 		return ProviderXAI
-	case "openai", "dashscope", "openai-compatible", "openai_compatible":
+	case "openai", "dashscope", "openai-compatible", "openai_compatible", "vllm":
 		return ProviderOpenAI
 	default:
 		return ProviderUnknown
@@ -429,7 +429,11 @@ func (c *Client) CheckHealth(ctx context.Context) error {
 		return nil
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.baseURL, "/")+"/models", nil)
+	modelsURL := strings.TrimRight(c.baseURL, "/") + "/models"
+	if c.provider != config.ProviderAnthropic {
+		modelsURL = openAICompatibleModelsEndpoint(c.baseURL)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", modelsURL, nil)
 	if err != nil {
 		return err
 	}
