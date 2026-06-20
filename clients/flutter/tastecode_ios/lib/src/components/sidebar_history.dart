@@ -37,11 +37,12 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
         borderRadius: BorderRadius.circular(6),
         onTap: () => widget.onTap(item),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 3, 4, 3),
+          padding: const EdgeInsets.fromLTRB(4, 1, 2, 1),
           child: Row(
             children: [
               Expanded(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -50,7 +51,8 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: _text,
-                        fontSize: 13,
+                        fontSize: 12,
+                        height: 1.0,
                         fontWeight: _appFontWeight,
                       ),
                     ),
@@ -60,7 +62,11 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                         item.preview,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: _muted, fontSize: 12),
+                        style: const TextStyle(
+                          color: _muted,
+                          fontSize: 11,
+                          height: 1.0,
+                        ),
                       ),
                     ],
                   ],
@@ -91,8 +97,8 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
                   child: IconButton(
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
+                      width: 20,
+                      height: 20,
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: item.running
