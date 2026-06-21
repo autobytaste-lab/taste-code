@@ -614,11 +614,89 @@ func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
 	if _, ok := req["tool_call_parser"]; ok {
 		t.Fatalf("tool_call_parser is a vLLM server flag, not a chat request field: %v", req)
 	}
-	if tools, ok := req["tools"].([]interface{}); !ok || len(tools) != 1 {
-		t.Fatalf("tools = %#v, want one OpenAI-compatible tool", req["tools"])
+	if _, ok := req["tools"]; ok {
+		t.Fatalf("vLLM request must omit OpenAI tools to avoid provider-side tool parser Extra data errors: %v", req)
+	}
+	messages, ok := req["messages"].([]interface{})
+	if !ok || len(messages) == 0 {
+		t.Fatalf("messages = %#v, want at least system and user messages", req["messages"])
+	}
+	systemMsg, ok := messages[0].(map[string]interface{})
+	if !ok || systemMsg["role"] != "system" {
+		t.Fatalf("first message = %#v, want system message with tool instructions", messages[0])
+	}
+	systemContent, _ := systemMsg["content"].(string)
+	if !strings.Contains(systemContent, "<tool_call><function=TOOL_NAME>") || !strings.Contains(systemContent, "read_file") {
+		t.Fatalf("system tool instructions missing qwen XML format or tool schema: %q", systemContent)
 	}
 }
 
+func TestClientLocalOpenAICompatibleWithToolParserUsesPromptTools(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	providerName := "rack-vllm"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	baseURL := "http://192.168.100.242:8000"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:           "openai-compatible",
+					BaseURL:        baseURL,
+					Auth:           "none",
+					ToolCallParser: "qwen3_xml",
+					Enabled:        boolPtr(true),
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.toolCallParser != ToolCallParserQwen3XML {
+		t.Fatalf("toolCallParser = %q, want qwen3 XML", client.toolCallParser)
+	}
+	if !client.UsesLocalOpenAICompatibleAPI() {
+		t.Fatalf("client should detect RFC1918 vLLM endpoint as local OpenAI-compatible")
+	}
+
+	desc := "Read a file"
+	body, err := client.buildRequest([]types.ConversationMessage{types.NewUserText("read README.md")}, SendOptions{
+		Tools: []ToolDef{{
+			Name:        "read_file",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
+		}},
+		ToolChoice: &ToolChoice{Type: "auto"},
+		MaxTokens:  64,
+	})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if _, ok := req["tools"]; ok {
+		t.Fatalf("local vLLM-compatible request with text parser must omit OpenAI tools to avoid server parser Extra data errors: %v", req)
+	}
+	if _, ok := req["tool_choice"]; ok {
+		t.Fatalf("local vLLM-compatible request must omit tool_choice: %v", req)
+	}
+	messages, ok := req["messages"].([]interface{})
+	if !ok || len(messages) < 2 {
+		t.Fatalf("messages = %#v, want system tool instructions plus user message", req["messages"])
+	}
+	systemContent, _ := messages[0].(map[string]interface{})["content"].(string)
+	if !strings.Contains(systemContent, "<tool_call><function=TOOL_NAME>") || !strings.Contains(systemContent, "read_file") {
+		t.Fatalf("system prompt missing XML tool instructions/schema: %q", systemContent)
+	}
+}
 func TestClientVLLMProviderAliases(t *testing.T) {
 	provider, named := resolveConfiguredProvider(&config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{DefaultProvider: ptrString("vllm")}})
 	if provider != config.ProviderOpenAI || named != nil {

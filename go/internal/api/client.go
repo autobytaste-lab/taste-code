@@ -1511,17 +1511,18 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		reqBody["model"] = wireModel
 		reqBody[maxTokensKey] = maxTokens
 		var msgArray []map[string]interface{}
-		if opts.SystemPrompt != "" {
+		systemPrompt := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, c.shouldUsePromptBasedOpenAICompatibleTools())
+		if systemPrompt != "" {
 			msgArray = append(msgArray, map[string]interface{}{
 				"role":    "system",
-				"content": opts.SystemPrompt,
+				"content": systemPrompt,
 			})
 		}
 		for _, msg := range messages {
 			msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
 		}
 		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)
-		if len(opts.Tools) > 0 {
+		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools() {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
 		}
 		if opts.ToolChoice != nil && shouldSendOpenAICompatibleToolChoice(c) {
@@ -1551,6 +1552,59 @@ func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
 	// preserves the default "auto" behavior for these servers while keeping the
 	// stricter field for hosted OpenAI-compatible providers.
 	return !c.UsesLocalOpenAICompatibleAPI()
+}
+
+func (c *Client) shouldUsePromptBasedOpenAICompatibleTools() bool {
+	if c == nil || len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
+		return false
+	}
+	// vLLM and other local OpenAI-compatible chat-completions servers commonly
+	// enable provider-side automatic tool parsing when the OpenAI `tools` field is
+	// present. For models that emit text-embedded tool calls (notably Qwen
+	// XML-style outputs), vLLM may fail the request with Python JSON parser errors
+	// such as "Extra data: line 1 column ..." before the client can recover.
+	// Prompting the model with tool schemas and parsing the embedded call locally
+	// avoids that brittle server-side parser while preserving agent tool use. Keep
+	// hosted OpenAI-compatible providers on structured tool calling.
+	return c.usesOpenAIChatCompletionsAPI() && c.UsesLocalOpenAICompatibleAPI()
+}
+
+func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBasedTools bool) string {
+	if !promptBasedTools || len(tools) == 0 {
+		return systemPrompt
+	}
+	toolPrompt := promptBasedToolInstructions(tools)
+	if strings.TrimSpace(systemPrompt) == "" {
+		return toolPrompt
+	}
+	return strings.TrimRight(systemPrompt, "\n") + "\n\n" + toolPrompt
+}
+
+func promptBasedToolInstructions(tools []ToolDef) string {
+	type promptTool struct {
+		Name        string          `json:"name"`
+		Description string          `json:"description,omitempty"`
+		InputSchema json.RawMessage `json:"input_schema"`
+	}
+	promptTools := make([]promptTool, 0, len(tools))
+	for _, tool := range tools {
+		desc := ""
+		if tool.Description != nil {
+			desc = *tool.Description
+		}
+		promptTools = append(promptTools, promptTool{Name: tool.Name, Description: desc, InputSchema: tool.InputSchema})
+	}
+	data, err := json.MarshalIndent(promptTools, "", "  ")
+	if err != nil {
+		data = []byte("[]")
+	}
+	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using this format:\n" +
+		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter=ARG_NAME></function=TOOL_NAME></tool_call>\n" +
+		"Use only tool names and argument names from the schemas. Tool schemas:\n" + string(data)
+}
+
+func (c *Client) usesOpenAIChatCompletionsAPI() bool {
+	return c != nil && c.provider == config.ProviderOpenAI && normalizeOpenAIAPI(c.openAIAPI) == "chat_completions"
 }
 
 // Client.usesOpenAIResponsesAPI implements the uses open ai responses api operation for the
