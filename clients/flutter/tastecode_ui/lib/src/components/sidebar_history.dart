@@ -16,7 +16,6 @@ class _StandaloneChatRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = item.active;
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: () => onTap(item),
@@ -24,32 +23,18 @@ class _StandaloneChatRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(6, 7, 4, 7),
         child: Row(
           children: [
-            Icon(
-              pinned
-                  ? Icons.push_pin_rounded
-                  : active
-                      ? Icons.chat_bubble
-                      : Icons.chat_bubble_outline,
-              size: 16,
-              color: active ? context.tcPalette.text : context.tcPalette.muted,
-            ),
+            _InlineChatStatusIndicator(item: item),
             const SizedBox(width: 8),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.promptSummary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.tcPalette.text,
-                      fontSize: 13,
-                      fontWeight: tcAppFontWeight,
-                    ),
-                  ),
-                  _ConversationStatusLine(item: item),
-                ],
+              child: Text(
+                item.promptSummary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.tcPalette.text,
+                  fontSize: 13,
+                  fontWeight: tcAppFontWeight,
+                ),
               ),
             ),
             _SidebarChatOverflowMenu(
@@ -64,93 +49,34 @@ class _StandaloneChatRow extends StatelessWidget {
   }
 }
 
-class _ConversationStatusLine extends StatelessWidget {
-  const _ConversationStatusLine({required this.item});
+class _InlineChatStatusIndicator extends StatelessWidget {
+  const _InlineChatStatusIndicator({required this.item});
 
   final ProjectChatHistoryItem item;
 
   @override
   Widget build(BuildContext context) {
-    final label = _sidebarConversationStatusLabel(item);
-    if (label.isEmpty) {
-      return const SizedBox.shrink();
+    if (item.running) {
+      return SizedBox(
+        width: 12,
+        height: 12,
+        child: CircularProgressIndicator(
+          strokeWidth: 1.5,
+          color: context.tcPalette.text,
+          backgroundColor: const Color(0x223b4352),
+        ),
+      );
     }
-    final color = _sidebarConversationStatusColor(item);
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        key: ValueKey('sidebar-conversation-status-${item.chatId}'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (item.running) ...[
-            SizedBox(
-              width: 11,
-              height: 11,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.8,
-                color: context.tcPalette.text,
-                backgroundColor: const Color(0x223b4352),
-              ),
-            ),
-            const SizedBox(width: 6),
-          ] else ...[
-            Icon(
-              _sidebarConversationStatusIcon(item),
-              size: 12,
-              color: color,
-            ),
-            const SizedBox(width: 5),
-          ],
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: color,
-                fontSize: 11.5,
-                fontWeight: tcAppFontWeight,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String _sidebarConversationStatusLabel(ProjectChatHistoryItem item) {
-  final status = item.status.trim();
-  final normalized = status.toLowerCase().replaceAll('_', ' ');
-  if (item.running) {
-    if (normalized.isEmpty || normalized == 'active') {
-      return 'Running';
+    final status = item.status.trim().toLowerCase();
+    if (status.contains('error') || status.contains('failed')) {
+      return const Icon(
+        Icons.error_outline,
+        size: 14,
+        color: Color(0xffd32f2f),
+      );
     }
-    return status;
+    return const SizedBox.shrink();
   }
-  if (normalized.isEmpty || normalized == 'ready' || normalized == 'saved') {
-    return '';
-  }
-  return status;
-}
-
-Color _sidebarConversationStatusColor(ProjectChatHistoryItem item) {
-  final status = item.status.trim().toLowerCase();
-  if (item.running || status == 'waiting' || status.contains('queued')) {
-    return const Color(0xff111111);
-  }
-  if (status.contains('error') || status.contains('failed')) {
-    return tcRed;
-  }
-  return tcMuted;
-}
-
-IconData _sidebarConversationStatusIcon(ProjectChatHistoryItem item) {
-  final status = item.status.trim().toLowerCase();
-  if (status.contains('error') || status.contains('failed')) {
-    return Icons.error_outline;
-  }
-  return Icons.info_outline;
 }
 
 class _SidebarChatOverflowMenu extends StatelessWidget {
@@ -528,22 +454,18 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
           padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
           child: Row(
             children: [
+              _InlineChatStatusIndicator(item: item),
+              const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.promptSummary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.tcPalette.text,
-                        fontSize: 13,
-                        fontWeight: tcAppFontWeight,
-                      ),
-                    ),
-                    _ConversationStatusLine(item: item),
-                  ],
+                child: Text(
+                  item.promptSummary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
