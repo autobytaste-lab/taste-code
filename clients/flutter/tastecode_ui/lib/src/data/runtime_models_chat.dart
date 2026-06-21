@@ -895,6 +895,8 @@ class ChatMessage {
   String turnChangeActionError = '';
   String finishReason;
   String activity = '';
+  int ttftMs = 0;
+  double tokensPerSecond = 0.0;
 
   String get text => _textCache ??= _textBuffer.toString();
 
@@ -1017,7 +1019,10 @@ class ChatMessage {
         : List<ConversationElement>.unmodifiable([
             if (reasoningText.trim().isNotEmpty)
               ConversationElement.reasoning(reasoningText),
-            if (text.trim().isNotEmpty) ConversationElement.text(text),
+            if (text.trim().isNotEmpty)
+              ConversationElement.text(
+                _normaliseAssistantTextForDisplay(text),
+              ),
             for (final tool in tools.values) ConversationElement.tool(tool),
             for (final ask in asks) ConversationElement.ask(ask),
           ]);
@@ -2226,4 +2231,23 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
         ].map((value) => value.trim().toLowerCase()).contains(normalized),
       ),
   ];
+}
+
+/// Normalises assistant text for display in the conversation UI.
+///
+/// Removes trailing newlines and whitespace that would create unwanted empty
+/// visual gaps between the assistant's text and subsequent elements like tool
+/// calls, especially when streamed from local/vLLM providers.
+String _normaliseAssistantTextForDisplay(String text) {
+  var result = text;
+
+  // Strip trailing whitespace/newlines that always create visual gaps.
+  // The markdown/text renderers treat trailing \n\n as extra blank lines,
+  // which appear between the assistant text block and the next tool call
+  // or activity summary.
+  while (result.endsWith('\n') || result.endsWith(' ')) {
+    result = result.substring(0, result.length - 1);
+  }
+
+  return result;
 }

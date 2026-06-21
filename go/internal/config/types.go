@@ -24,6 +24,7 @@ const DefaultSettingsJSON = `{
       "baseURL": "http://localhost:8000/v1",
       "auth": "none",
       "openAIAPI": "chat_completions",
+      "toolCallParser": "qwen3_xml",
       "enabled": true,
       "local": true
     },
@@ -61,6 +62,13 @@ const DefaultSettingsJSON = `{
     "defaultBaseURL": "",
     "defaultResponsibility": "",
     "defaultComplexity": "",
+    "responsibilities": [
+      {"name": "explore", "description": "Map the codebase and identify files, risks, and implementation entry points.", "subagentType": "Explore", "responsibility": "research"},
+      {"name": "implement", "description": "Implement the requested change in the relevant files and keep edits scoped.", "subagentType": "general-purpose", "responsibility": "implement"},
+      {"name": "verify", "description": "Run focused validation, inspect failures, and report remaining risks.", "subagentType": "verification", "responsibility": "qa"},
+      {"name": "docs", "description": "Update documentation, usage notes, and migration status when behavior changes.", "subagentType": "general-purpose", "responsibility": "docs"},
+      {"name": "review", "description": "Review final changes for regressions, missing tests, and integration issues.", "subagentType": "verification", "responsibility": "review"}
+    ],
     "postMergeCommands": []
   },
   "compaction": {
@@ -876,6 +884,9 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	if endpoint.OpenAIAPI != "" {
 		out["openAIAPI"] = endpoint.OpenAIAPI
 	}
+	if endpoint.ToolCallParser != "" {
+		out["toolCallParser"] = endpoint.ToolCallParser
+	}
 	if endpoint.ConversationDisplay != "" {
 		out["conversationDisplay"] = endpoint.ConversationDisplay
 	}
@@ -1444,6 +1455,7 @@ type ProviderEndpointConfig struct {
 	Type                string
 	BaseURL             string
 	OpenAIAPI           string
+	ToolCallParser      string
 	APIKey              string
 	ConversationDisplay string
 	Auth                string
@@ -2484,6 +2496,7 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 			cfg.BaseURL = strings.TrimSpace(baseURL)
 		}
 		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
+		cfg.ToolCallParser = firstStringValue(obj, "toolCallParser", "tool_call_parser")
 		cfg.APIKey = firstStringValue(obj, "apiKey", "api_key")
 		cfg.ConversationDisplay = firstStringValue(obj, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 		if auth, ok := obj["auth"].(string); ok {

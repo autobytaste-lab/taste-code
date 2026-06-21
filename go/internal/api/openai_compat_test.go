@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -1285,6 +1286,69 @@ func TestOpenAiCompatStreamMessageAttachesRequestID(t *testing.T) {
 	}
 }
 
+func TestOpenAiCompatStreamMessageEmitsReasoningAlias(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Think.\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	ch, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "local", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+	var reasoning, text strings.Builder
+	for event := range ch {
+		if event.Type == types.EventReasoningDelta {
+			reasoning.WriteString(event.TextDelta)
+		}
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+	}
+	if reasoning.String() != "Think." {
+		t.Fatalf("reasoning = %q, want Think.", reasoning.String())
+	}
+	if text.String() != "Done." {
+		t.Fatalf("text = %q, want Done.", text.String())
+	}
+}
+
+func TestParseChatCompletionResponseEmitsReasoningAlias(t *testing.T) {
+	events, err := parseChatCompletionResponse(`{"choices":[{"message":{"role":"assistant","reasoning":"Think.","content":"Done."},"finish_reason":"stop"}]}`, 0)
+	if err != nil {
+		t.Fatalf("parseChatCompletionResponse error: %v", err)
+	}
+	var reasoning, text strings.Builder
+	for _, event := range events {
+		if event.Type == types.EventReasoningDelta {
+			reasoning.WriteString(event.TextDelta)
+		}
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if reasoning.String() != "Think." {
+		t.Fatalf("reasoning = %q, want Think.", reasoning.String())
+	}
+	if text.String() != "Done." {
+		t.Fatalf("text = %q, want Done.", text.String())
+	}
+}
+
 func TestOpenAiCompatSendMessageRetryCounts(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -1372,5 +1436,155 @@ func TestOpenAiCompatBuildChatCompletionRequestSanitizesMalformedToolArguments(t
 	}
 	if got := req.Messages[0].ToolCalls[0].Function.Arguments; got != "{}" {
 		t.Fatalf("tool arguments = %q, want {}", got)
+	}
+}
+
+func TestResolveOpenAIAPILocalOpenAICompatibleDefaultsToChatCompletions(t *testing.T) {
+	got := resolveOpenAIAPI(config.ProviderOpenAI, "http://localhost:8000/v1", clientAuthSettings{localOpenAICompatible: true})
+	if got != "chat_completions" {
+		t.Fatalf("resolveOpenAIAPI local vLLM = %q, want chat_completions", got)
+	}
+}
+
+func TestBuildRequestLocalOpenAICompatibleOmitsOpenAIOnlyFields(t *testing.T) {
+	client := &Client{
+		provider:              config.ProviderOpenAI,
+		baseURL:               "http://localhost:8000/v1",
+		openAIAPI:             "chat_completions",
+		localOpenAICompatible: true,
+		model:                 "local",
+	}
+
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v; body=%s", err, body)
+	}
+	for _, key := range []string{"input", "store", "max_output_tokens", "prompt_cache_key", "stream_options"} {
+		if _, ok := req[key]; ok {
+			t.Fatalf("local OpenAI-compatible chat request should not include %q; body=%s", key, body)
+		}
+	}
+	if req["model"] != "local" || req["stream"] != true || req["max_tokens"] != float64(16) {
+		t.Fatalf("unexpected vLLM chat-completions body: %s", body)
+	}
+	if _, ok := req["messages"].([]interface{}); !ok {
+		t.Fatalf("expected chat-completions messages array; body=%s", body)
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestOmitsStreamOptionsForLocalVLLM(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      "http://localhost:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("", config)
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "local", MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if _, ok := req["stream_options"]; ok {
+		t.Fatalf("stream_options should be omitted for local/vLLM endpoints; body=%s", body)
+	}
+	if req["stream"] != true {
+		t.Fatalf("stream = %v, want true; body=%s", req["stream"], body)
+	}
+}
+
+func TestOpenAiCompatBuildChatCompletionRequestKeepsStreamOptionsForOfficialOpenAI(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:        "OpenAI",
+		DefaultBaseURL:      DefaultOpenAIBaseURL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config)
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "gpt-4o", MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	streamOptions, ok := req["stream_options"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("stream_options missing for official OpenAI; body=%s", body)
+	}
+	if streamOptions["include_usage"] != true {
+		t.Fatalf("include_usage = %v, want true; body=%s", streamOptions["include_usage"], body)
+	}
+}
+
+func TestOpenAiCompatStreamMessageExtractsFunctionGemmaToolCall(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"get_weather\\\",\\\"parameters\\\":{\\\"city\\\":\\\"Paris\\\"}}</tool_call>\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	ch, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "weather"}}},
+	}, SendOptions{Model: "function-gemma", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+	var toolName, toolInput, stopReason string
+	var stops int
+	for event := range ch {
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+		if event.Type == "tool_use" {
+			toolName = event.ToolName
+			toolInput += event.ToolInput
+		}
+		if event.Type == "tool_use_stop" {
+			stops++
+		}
+		if event.Type == "message_delta" {
+			stopReason = event.StopReason
+		}
+	}
+	if toolName != "get_weather" {
+		t.Fatalf("toolName = %q", toolName)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(toolInput), &args); err != nil {
+		t.Fatalf("toolInput is not JSON object: %q: %v", toolInput, err)
+	}
+	if args["city"] != "Paris" {
+		t.Fatalf("args = %#v", args)
+	}
+	if stops != 1 {
+		t.Fatalf("tool stops = %d, want 1", stops)
+	}
+	if stopReason != "tool_use" {
+		t.Fatalf("stopReason = %q, want tool_use", stopReason)
 	}
 }

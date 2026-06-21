@@ -2729,3 +2729,53 @@ func TestUpsertGlobalMCPServerPreservesUnrelatedSettings(t *testing.T) {
 		t.Fatalf("remote url = %#v", remote["url"])
 	}
 }
+
+func TestConfigLoaderLoadsProviderScopedToolCallParserFromUserSettings(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "project")
+	configHome := filepath.Join(root, ".tastecode")
+	if err := os.MkdirAll(cwd, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+  "defaultProvider": "vllm",
+  "model": "local",
+  "providers": {
+    "vllm": {
+      "type": "vllm",
+      "baseURL": "http://localhost:8000/v1",
+      "openAIAPI": "chat_completions",
+      "toolCallParser": "function-gemma"
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := NewConfigLoader(cwd, configHome).Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	provider := cfg.FeatureConfig.Providers["vllm"]
+	if got := provider.ToolCallParser; got != "function-gemma" {
+		t.Fatalf("provider toolCallParser = %q, want function-gemma", got)
+	}
+	if len(cfg.LoadedEntries) != 1 || cfg.LoadedEntries[0].Path != filepath.Join(configHome, "settings.json") {
+		t.Fatalf("loaded entries = %#v, want user settings.json", cfg.LoadedEntries)
+	}
+}
+
+func TestProviderEndpointSettingsMapPersistsToolCallParser(t *testing.T) {
+	settings := providerEndpointSettingsMap(ProviderEndpointConfig{
+		Type:           "vllm",
+		OpenAIAPI:      "chat_completions",
+		ToolCallParser: "function-gemma",
+	})
+	if got := settings["toolCallParser"]; got != "function-gemma" {
+		t.Fatalf("toolCallParser = %#v, want function-gemma in %#v", got, settings)
+	}
+}

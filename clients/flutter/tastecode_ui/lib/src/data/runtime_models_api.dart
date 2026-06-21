@@ -1946,6 +1946,7 @@ class TasteCodeApi implements RuntimeApiClient {
     List<ChatAttachment> attachments = const [],
     String turnEconomyMode = '',
     String turnMode = '',
+    ChatThinkingMode thinkingMode = ChatThinkingMode.general,
     bool resume = false,
     int afterSeq = 0,
   }) async* {
@@ -1969,6 +1970,8 @@ class TasteCodeApi implements RuntimeApiClient {
     if (normalizedTurnMode.isNotEmpty) {
       body['turnMode'] = normalizedTurnMode;
     }
+    body['thinkingMode'] = thinkingMode.wireValue;
+    body['inferenceParameters'] = thinkingMode.preset;
     if (resume) {
       body['resume'] = true;
     }

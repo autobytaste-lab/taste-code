@@ -334,6 +334,16 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         summary = withStatus('waiting', running: true, waiting: true);
         break;
       case 'token_speed':
+        final speed = event.tokenSpeed;
+        if (speed != null) {
+          final assistant = _ensureAssistantForChat(chat);
+          if (speed.timeToFirstTokenMs > 0) {
+            assistant.ttftMs = speed.timeToFirstTokenMs;
+          }
+          if (speed.tokensPerSecond > 0) {
+            assistant.tokensPerSecond = speed.tokensPerSecond;
+          }
+        }
         summary = withStatus(
           chat.hasLiveWork ? 'running' : chat.status,
           running: chat.hasLiveWork,
@@ -551,6 +561,16 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (speed == null) {
           return false;
         }
+        // Store performance metrics on the active assistant message for hover display.
+        final assistant = _activeChat?.activeAssistant;
+        if (assistant != null && assistant.role == MessageRole.assistant) {
+          if (speed.timeToFirstTokenMs > 0) {
+            assistant.ttftMs = speed.timeToFirstTokenMs;
+          }
+          if (speed.tokensPerSecond > 0) {
+            assistant.tokensPerSecond = speed.tokensPerSecond;
+          }
+        }
         final parts = <String>[];
         if (speed.promptProcessingMs > 0) {
           parts.add('prompt ${speed.promptProcessingMs}ms');
@@ -765,6 +785,16 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'token_speed':
           final speed = event.tokenSpeed;
           if (speed != null) {
+            // Store performance metrics on the active assistant message for hover display.
+            final assistant = chat.activeAssistant;
+            if (assistant != null && assistant.role == MessageRole.assistant) {
+              if (speed.timeToFirstTokenMs > 0) {
+                assistant.ttftMs = speed.timeToFirstTokenMs;
+              }
+              if (speed.tokensPerSecond > 0) {
+                assistant.tokensPerSecond = speed.tokensPerSecond;
+              }
+            }
             final parts = <String>[];
             if (speed.promptProcessingMs > 0) {
               parts.add('prompt ${speed.promptProcessingMs}ms');

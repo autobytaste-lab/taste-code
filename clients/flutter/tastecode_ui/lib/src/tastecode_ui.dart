@@ -103,6 +103,7 @@ part 'app/taste_code_home_turn_text.dart';
 part 'app/taste_code_home_workspace.dart';
 part 'features/server/pair_runtime_dialog.dart';
 part 'domain/chat_update_classification.dart';
+part 'domain/chat_thinking_mode_visibility.dart';
 part 'components/conversation_activity.dart';
 part 'components/conversation_artifacts.dart';
 part 'components/conversation_ask.dart';

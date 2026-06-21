@@ -169,6 +169,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   String _selectedBrowserTabId = '';
   String _selectedPluginTabId = '';
   String _turnEconomyMode = tcTurnEconomyModeOff;
+  ChatThinkingMode _chatThinkingMode = ChatThinkingMode.general;
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;

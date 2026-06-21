@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -68,6 +69,7 @@ type Client struct {
 	oauthTokenPath         string
 	localOpenAICompatible  bool
 	vmlxAPI                bool
+	toolCallParser         ToolCallParserKind
 	model                  string
 	effectiveContextWindow uint32
 	capabilities           map[string]ModelCapabilityRegistration
@@ -136,6 +138,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		oauthTokenPath:         authSettings.oauthTokenPath,
 		localOpenAICompatible:  authSettings.localOpenAICompatible,
 		vmlxAPI:                preferVMLX || authSettings.vmlxAPI,
+		toolCallParser:         resolveToolCallParserKind(authSettings.toolCallParser, namedProvider, provider, baseURL),
 		model:                  model,
 		effectiveContextWindow: effectiveContextWindow,
 		capabilities:           modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
@@ -291,6 +294,7 @@ type clientAuthSettings struct {
 	oauthTokenPath        string
 	localOpenAICompatible bool
 	vmlxAPI               bool
+	toolCallParser        ToolCallParserKind
 }
 
 // resolveConfiguredProvider implements the resolve configured provider operation.
@@ -370,11 +374,20 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		settings.oauthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
 		settings.oauthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
 		if cfg.FeatureConfig.DefaultProvider != nil {
-			settings.inferOAuthFromAlias(*cfg.FeatureConfig.DefaultProvider)
-			settings.inferLMStudioFromAlias(*cfg.FeatureConfig.DefaultProvider)
-			settings.inferVMLXFromAlias(*cfg.FeatureConfig.DefaultProvider)
-			if valueLooksLocalOpenAICompatible(*cfg.FeatureConfig.DefaultProvider) {
-				settings.localOpenAICompatible = true
+			defaultProviderName := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
+			if endpoint, ok := cfg.FeatureConfig.Providers[defaultProviderName]; ok {
+				endpointType := strings.ToLower(strings.TrimSpace(endpoint.Type))
+				if valueLooksLMStudioNative(defaultProviderName) && (endpointType == "openai-compatible" || endpointType == "openai_compatible") && strings.TrimSpace(endpoint.OpenAIAPI) == "" {
+					settings.localOpenAICompatible = true
+					settings.openAIAPI = "responses"
+				}
+			} else {
+				settings.inferOAuthFromAlias(defaultProviderName)
+				settings.inferLMStudioFromAlias(defaultProviderName)
+				settings.inferVMLXFromAlias(defaultProviderName)
+				if valueLooksLocalOpenAICompatible(defaultProviderName) {
+					settings.localOpenAICompatible = true
+				}
 			}
 		}
 		if strings.TrimSpace(settings.openAIAPI) == "" && isLocalOpenAICompatibleBaseURL(baseURL) {
@@ -409,8 +422,10 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		}
 		settings.mergeProvider(endpoint)
 		settings.inferOAuthFromAlias(endpoint.Type)
+		settings.inferOAuthFromAlias(id)
 		settings.inferLMStudioFromAlias(endpoint.Type)
 		settings.inferVMLXFromAlias(endpoint.Type)
+		settings.inferVMLXFromAlias(id)
 		break
 	}
 	settings.finalizeProviderDefaults()
@@ -440,6 +455,9 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		if strings.TrimSpace(endpoint.Auth) == "" && strings.TrimSpace(s.authMode) == "" {
 			s.authMode = "none"
 		}
+	}
+	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
+		s.toolCallParser = parser
 	}
 	if strings.TrimSpace(endpoint.APIKey) != "" {
 		s.apiKey = strings.TrimSpace(endpoint.APIKey)
@@ -566,9 +584,6 @@ func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientA
 	if isOfficialOpenAIBaseURL(baseURL) {
 		return "responses"
 	}
-	if settings.localOpenAICompatible && isLocalOpenAICompatibleBaseURL(baseURL) {
-		return "responses"
-	}
 	return "chat_completions"
 }
 
@@ -631,7 +646,7 @@ func valueLooksCodexOAuth(value string) bool {
 // valueLooksLocalOpenAICompatible implements the value looks local open ai compatible operation.
 func valueLooksLocalOpenAICompatible(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "openai-compatible", "openai_compatible":
+	case "local", "lmstudio", "lm-studio", "lm_studio", "vllm", "vllm-local", "vllm_local", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "openai-compatible", "openai_compatible":
 		return true
 	default:
 		return false
@@ -1509,21 +1524,33 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if len(opts.Tools) > 0 {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
 		}
-		if opts.ToolChoice != nil {
+		if opts.ToolChoice != nil && shouldSendOpenAICompatibleToolChoice(c) {
 			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 		}
 		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
 			reqBody["reasoning_effort"] = effort
 		}
-		if stream && c.provider == config.ProviderOpenAI {
+		if stream && c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
-		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() {
+		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["prompt_cache_key"] = openAIPromptCacheKey("chat_completions", wireModel, opts.SystemPrompt, opts.Tools)
 		}
 	}
 
 	return json.Marshal(reqBody)
+}
+
+func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
+	if c == nil {
+		return true
+	}
+	// vLLM and other local OpenAI-compatible chat endpoints can reject otherwise
+	// valid streaming tool requests with provider-side template errors such as
+	// "list index out of range" when tool_choice is present. Omitting the field
+	// preserves the default "auto" behavior for these servers while keeping the
+	// stricter field for hosted OpenAI-compatible providers.
+	return !c.UsesLocalOpenAICompatibleAPI()
 }
 
 // Client.usesOpenAIResponsesAPI implements the uses open ai responses api operation for the
@@ -2485,7 +2512,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		// stopReasonEmitted is true. Some local providers embed tool
 		// call markers (e.g. <tool_call>) in content/reasoning text
 		// instead of using structured delta.tool_calls.
-		extracted := maybeExtractToolCallsFromText(events, currentText.String(), toolCalls, emittedToolCalls)
+		extracted := maybeExtractToolCallsFromText(events, currentText.String(), c.toolCallParser, toolCalls, emittedToolCalls)
 		if !extracted && !stopReasonEmitted {
 			events <- types.NewMessageDeltaEvent(
 				"end_turn",
@@ -2524,11 +2551,11 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 
 	for _, choice := range event.Choices {
 		// Handle reasoning content (provider thinking/reasoning)
-		if choice.Delta.ReasoningContent != "" {
-			events <- types.NewReasoningDeltaEvent(choice.Delta.ReasoningContent)
+		if reasoningContent := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); reasoningContent != "" {
+			events <- types.NewReasoningDeltaEvent(reasoningContent)
 			// Also write to currentText so maybeExtractToolCallsFromText can find
 			// tool call markers (e.g. ``) embedded inside reasoning/thinking blocks.
-			currentText.WriteString(choice.Delta.ReasoningContent)
+			currentText.WriteString(reasoningContent)
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
@@ -3146,7 +3173,9 @@ type openAICompatibleStreamChunk struct {
 			Role             string          `json:"role,omitempty"`
 			Content          json.RawMessage `json:"content,omitempty"`
 			ReasoningContent string          `json:"reasoning_content,omitempty"`
-			ToolCalls []struct {
+			Reasoning        string          `json:"reasoning,omitempty"`
+			ReasoningText    string          `json:"reasoning_text,omitempty"`
+			ToolCalls        []struct {
 				Index    uint32 `json:"index,omitempty"`
 				ID       string `json:"id,omitempty"`
 				Type     string `json:"type,omitempty"`
@@ -3199,92 +3228,12 @@ type extractedToolCall struct {
 // maybeExtractToolCallsFromText checks if the accumulated text contains embedded
 // tool call JSON (common with local providers that don't use structured tool_calls
 // streaming) and extracts them as proper tool_use events.
-func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text string, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
+func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text string, parserKind ToolCallParserKind, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
 	if strings.TrimSpace(text) == "" {
 		return false
 	}
 
-	var extracted []extractedToolCall
-
-	// Try to find tool_calls JSON array embedded in the text.
-	// Pattern: {"tool_calls": [{"id": "...", "type": "function", "function": {...}}]}
-	if idx := strings.Index(text, `"tool_calls"`); idx >= 0 {
-		// Extract from the opening brace before "tool_calls"
-		start := strings.LastIndex(text[:idx], "{")
-		if start >= 0 {
-			// Find the matching closing brace
-			depth := 0
-			end := -1
-			for i := start; i < len(text); i++ {
-				switch text[i] {
-				case '{':
-					depth++
-				case '}':
-					depth--
-					if depth == 0 {
-						end = i + 1
-						break
-					}
-				}
-			}
-			if end > start {
-				candidate := strings.TrimSpace(text[start:end])
-				var wrapper struct {
-					ToolCalls []struct {
-						ID       string `json:"id"`
-						Type     string `json:"type"`
-						Function struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						} `json:"function"`
-					} `json:"tool_calls"`
-				}
-				if err := json.Unmarshal([]byte(candidate), &wrapper); err == nil && len(wrapper.ToolCalls) > 0 {
-					for _, tc := range wrapper.ToolCalls {
-						id := tc.ID
-						if id == "" {
-							id = fmt.Sprintf("extracted_%d", len(extracted))
-						}
-						args := tc.Function.Arguments
-						if strings.TrimSpace(args) == "" {
-							args = "{}"
-						}
-						extracted = append(extracted, extractedToolCall{id: id, name: tc.Function.Name, args: args})
-					}
-				}
-			}
-		}
-	}
-
-	// If no tool_calls wrapper found, try to find direct function call JSON patterns
-	// Pattern: {"name": "...", "arguments": {...}} or <tool_call>{"name": "...", "arguments": {...}}</tool_call>
-	if len(extracted) == 0 {
-		candidates := findToolCallJSONCandidates(text)
-		for _, candidate := range candidates {
-			var fn struct {
-				Name      string          `json:"name"`
-				Arguments json.RawMessage `json:"arguments"`
-			}
-			if err := json.Unmarshal([]byte(candidate), &fn); err == nil && fn.Name != "" {
-				args := string(fn.Arguments)
-				if strings.TrimSpace(args) == "" {
-					args = "{}"
-				}
-				extracted = append(extracted, extractedToolCall{
-					id:   fmt.Sprintf("extracted_%d", len(extracted)),
-					name: fn.Name,
-					args: args,
-				})
-			}
-		}
-	}
-
-	// If still nothing found, try XML attribute format used by some local providers:
-	// <tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
-	if len(extracted) == 0 {
-		extracted = extractXMLAttributeToolCalls(text)
-	}
-
+	extracted := parseTextToolCalls(text, parserKind)
 	if len(extracted) == 0 {
 		return false
 	}
@@ -3304,6 +3253,823 @@ func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text stri
 	return true
 }
 
+// ToolCallParserKind selects how text-embedded tool calls are recovered from
+// providers that do not stream OpenAI structured delta.tool_calls.
+type ToolCallParserKind string
+
+const (
+	ToolCallParserUnspecified   ToolCallParserKind = ""
+	ToolCallParserDisabled      ToolCallParserKind = "disabled"
+	ToolCallParserAuto          ToolCallParserKind = "auto"
+	ToolCallParserOpenAI        ToolCallParserKind = "openai"
+	ToolCallParserFunctionGemma ToolCallParserKind = "functiongemma"
+	ToolCallParserJSON          ToolCallParserKind = "json"
+	ToolCallParserXML           ToolCallParserKind = "xml"
+	ToolCallParserPythonic      ToolCallParserKind = "pythonic"
+	ToolCallParserXMLAttributes ToolCallParserKind = "xml-attributes"
+
+	ToolCallParserApertus      ToolCallParserKind = "apertus"
+	ToolCallParserDeepSeekV3   ToolCallParserKind = "deepseek-v3"
+	ToolCallParserDeepSeekV31  ToolCallParserKind = "deepseek-v31"
+	ToolCallParserGigaChat3    ToolCallParserKind = "gigachat3"
+	ToolCallParserGranite      ToolCallParserKind = "granite"
+	ToolCallParserGranite20BFC ToolCallParserKind = "granite-20b-fc"
+	ToolCallParserGranite4     ToolCallParserKind = "granite4"
+	ToolCallParserHermes       ToolCallParserKind = "hermes"
+	ToolCallParserInternLM     ToolCallParserKind = "internlm"
+	ToolCallParserJamba        ToolCallParserKind = "jamba"
+	ToolCallParserKimiK2       ToolCallParserKind = "kimi-k2"
+	ToolCallParserLlama3JSON   ToolCallParserKind = "llama3-json"
+	ToolCallParserLongCat      ToolCallParserKind = "longcat"
+	ToolCallParserMiniMax      ToolCallParserKind = "minimax"
+	ToolCallParserMistral      ToolCallParserKind = "mistral"
+	ToolCallParserOlmo3        ToolCallParserKind = "olmo3"
+	ToolCallParserQwen3XML     ToolCallParserKind = "qwen3-xml"
+	ToolCallParserXLAM         ToolCallParserKind = "xlam"
+)
+
+func ParseToolCallParserKind(value string) ToolCallParserKind {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	normalized = strings.ReplaceAll(normalized, "_", "-")
+	switch normalized {
+	case "", "default":
+		return ToolCallParserUnspecified
+	case "none", "off", "false", "disabled", "disable":
+		return ToolCallParserDisabled
+	case "auto", "all", "embedded":
+		return ToolCallParserAuto
+	case "openai", "openai-tools", "tool-calls":
+		return ToolCallParserOpenAI
+	case "function-gemma", "functiongemma", "gemma", "vllm-function-gemma":
+		return ToolCallParserFunctionGemma
+	case "apertus":
+		return ToolCallParserApertus
+	case "deepseek-v3":
+		return ToolCallParserDeepSeekV3
+	case "deepseek-v31":
+		return ToolCallParserDeepSeekV31
+	case "gigachat3":
+		return ToolCallParserGigaChat3
+	case "granite":
+		return ToolCallParserGranite
+	case "granite-20b-fc":
+		return ToolCallParserGranite20BFC
+	case "granite4":
+		return ToolCallParserGranite4
+	case "hermes", "cohere-command3", "glm45", "glm47", "hunyuan-a13b":
+		return ToolCallParserHermes
+	case "internlm":
+		return ToolCallParserInternLM
+	case "jamba":
+		return ToolCallParserJamba
+	case "kimi-k2":
+		return ToolCallParserKimiK2
+	case "llama3-json":
+		return ToolCallParserLlama3JSON
+	case "longcat":
+		return ToolCallParserLongCat
+	case "minimax":
+		return ToolCallParserMiniMax
+	case "mistral":
+		return ToolCallParserMistral
+	case "olmo3":
+		return ToolCallParserOlmo3
+	case "xlam":
+		return ToolCallParserXLAM
+	case "json":
+		return ToolCallParserJSON
+
+	// vLLM XML/structural-tag parsers.
+	case "qwen3-xml", "vllm":
+		return ToolCallParserQwen3XML
+	case "xml":
+		return ToolCallParserXML
+
+	// vLLM pythonic parsers.
+	case "pythonic", "llama4-pythonic":
+		return ToolCallParserPythonic
+
+	case "xml-attributes", "local-xml":
+		return ToolCallParserXMLAttributes
+	default:
+		return ToolCallParserUnspecified
+	}
+}
+
+func resolveToolCallParserKind(configured ToolCallParserKind, endpoint *config.ProviderEndpointConfig, provider config.Provider, baseURL string) ToolCallParserKind {
+	if configured != ToolCallParserUnspecified {
+		return configured
+	}
+	if endpoint != nil {
+		if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
+			return parser
+		}
+		if strings.EqualFold(strings.TrimSpace(endpoint.Type), "vllm") {
+			return ToolCallParserQwen3XML
+		}
+	}
+	if provider == config.ProviderOpenAI && isLocalOpenAICompatibleBaseURL(baseURL) {
+		return ToolCallParserAuto
+	}
+	return ToolCallParserDisabled
+}
+
+func parseTextToolCalls(text string, parserKind ToolCallParserKind) []extractedToolCall {
+	switch parserKind {
+	case ToolCallParserDisabled:
+		return nil
+	case ToolCallParserOpenAI:
+		return extractOpenAIWrapperToolCalls(text)
+	case ToolCallParserFunctionGemma:
+		return extractFunctionGemmaToolCalls(text)
+	case ToolCallParserApertus:
+		return extractApertusToolCalls(text)
+	case ToolCallParserDeepSeekV3:
+		return extractDeepSeekV3ToolCalls(text)
+	case ToolCallParserDeepSeekV31:
+		return extractDeepSeekV31ToolCalls(text)
+	case ToolCallParserGigaChat3:
+		return extractGigaChat3ToolCalls(text)
+	case ToolCallParserGranite:
+		return extractGraniteToolCalls(text)
+	case ToolCallParserGranite20BFC:
+		return extractGranite20BToolCalls(text)
+	case ToolCallParserGranite4:
+		return extractGranite4ToolCalls(text)
+	case ToolCallParserHermes:
+		return extractHermesToolCalls(text)
+	case ToolCallParserInternLM:
+		return extractInternLMToolCalls(text)
+	case ToolCallParserJamba:
+		return extractJambaToolCalls(text)
+	case ToolCallParserKimiK2:
+		return extractKimiK2ToolCalls(text)
+	case ToolCallParserLlama3JSON:
+		return extractLlamaJSONToolCalls(text)
+	case ToolCallParserLongCat:
+		return extractLongCatToolCalls(text)
+	case ToolCallParserMiniMax:
+		return extractMiniMaxToolCalls(text)
+	case ToolCallParserMistral:
+		return extractMistralToolCalls(text)
+	case ToolCallParserOlmo3:
+		return extractOlmo3ToolCalls(text)
+	case ToolCallParserQwen3XML:
+		return extractQwen3XMLToolCalls(text)
+	case ToolCallParserXLAM:
+		return extractXLAMToolCalls(text)
+	case ToolCallParserJSON:
+		return extractJSONToolCalls(text)
+	case ToolCallParserXML:
+		return extractXMLToolCalls(text)
+	case ToolCallParserPythonic:
+		return extractPythonicToolCalls(text)
+	case ToolCallParserXMLAttributes:
+		return extractXMLAttributeToolCalls(text)
+	case ToolCallParserAuto, ToolCallParserUnspecified:
+		return extractAutoToolCalls(text)
+	default:
+		return extractAutoToolCalls(text)
+	}
+}
+
+func extractEmbeddedToolCalls(text string) []extractedToolCall {
+	return parseTextToolCalls(text, ToolCallParserAuto)
+}
+
+func extractOpenAIWrapperToolCalls(text string) []extractedToolCall {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var extracted []extractedToolCall
+	if idx := strings.Index(text, `"tool_calls"`); idx >= 0 {
+		start := strings.LastIndex(text[:idx], "{")
+		if start >= 0 {
+			if candidate := extractJSONObjectAt(text, start); candidate != "" {
+				var wrapper struct {
+					ToolCalls []struct {
+						ID       string `json:"id"`
+						Type     string `json:"type"`
+						Function struct {
+							Name       string          `json:"name"`
+							Arguments  json.RawMessage `json:"arguments"`
+							Parameters json.RawMessage `json:"parameters"`
+						} `json:"function"`
+						Name       string          `json:"name"`
+						Arguments  json.RawMessage `json:"arguments"`
+						Parameters json.RawMessage `json:"parameters"`
+					} `json:"tool_calls"`
+				}
+				if err := json.Unmarshal([]byte(candidate), &wrapper); err == nil && len(wrapper.ToolCalls) > 0 {
+					for _, tc := range wrapper.ToolCalls {
+						name := firstNonEmptyToolCallField(tc.Function.Name, tc.Name)
+						if name == "" {
+							continue
+						}
+						id := tc.ID
+						if id == "" {
+							id = fmt.Sprintf("extracted_%d", len(extracted))
+						}
+						args := rawToolArgumentsToJSONString(tc.Function.Arguments, tc.Function.Parameters, tc.Arguments, tc.Parameters)
+						extracted = append(extracted, extractedToolCall{id: id, name: name, args: args})
+					}
+				}
+			}
+		}
+	}
+	return extracted
+}
+
+func extractFunctionGemmaToolCalls(text string) []extractedToolCall {
+	if tagged := extractFunctionGemmaTaggedToolCalls(text); len(tagged) > 0 {
+		return tagged
+	}
+	return extractDirectJSONFunctionToolCalls(text)
+}
+
+func extractJSONToolCalls(text string) []extractedToolCall {
+	if extracted := extractOpenAIWrapperToolCalls(text); len(extracted) > 0 {
+		return extracted
+	}
+	if extracted := extractDirectJSONFunctionToolCalls(text); len(extracted) > 0 {
+		return extracted
+	}
+	return extractJSONFunctionArrayToolCalls(text)
+}
+
+func extractDirectJSONFunctionToolCalls(text string) []extractedToolCall {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var extracted []extractedToolCall
+	candidates := findToolCallJSONCandidates(text)
+	for _, candidate := range candidates {
+		extracted = append(extracted, parseJSONFunctionObject(candidate, len(extracted))...)
+	}
+	return extracted
+}
+
+func extractJSONFunctionArrayToolCalls(text string) []extractedToolCall {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var extracted []extractedToolCall
+	for _, candidate := range findJSONArrayCandidates(text) {
+		var rawItems []json.RawMessage
+		if err := json.Unmarshal([]byte(candidate), &rawItems); err != nil {
+			continue
+		}
+		for _, item := range rawItems {
+			extracted = append(extracted, parseJSONFunctionObject(string(item), len(extracted))...)
+		}
+	}
+	return extracted
+}
+
+func parseJSONFunctionObject(candidate string, idOffset int) []extractedToolCall {
+	var fn struct {
+		ID         string          `json:"id"`
+		Type       string          `json:"type"`
+		Name       string          `json:"name"`
+		Arguments  json.RawMessage `json:"arguments"`
+		Parameters json.RawMessage `json:"parameters"`
+		Function   struct {
+			Name       string          `json:"name"`
+			Arguments  json.RawMessage `json:"arguments"`
+			Parameters json.RawMessage `json:"parameters"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal([]byte(candidate), &fn); err != nil {
+		return nil
+	}
+	name := firstNonEmptyToolCallField(fn.Function.Name, fn.Name, fn.Type)
+	if name == "" {
+		return nil
+	}
+	id := fn.ID
+	if id == "" {
+		id = fmt.Sprintf("extracted_%d", idOffset)
+	}
+	return []extractedToolCall{{
+		id:   id,
+		name: name,
+		args: rawToolArgumentsToJSONString(fn.Function.Arguments, fn.Function.Parameters, fn.Arguments, fn.Parameters),
+	}}
+}
+
+func extractApertusToolCalls(text string) []extractedToolCall {
+	return extractMapArrayBetweenTags(text, "<|tools_prefix|>", "<|tools_suffix|>")
+}
+
+func extractHermesToolCalls(text string) []extractedToolCall {
+	return extractJSONObjectsBetweenTags(text, "<tool_call>", "</tool_call>")
+}
+
+func extractJambaToolCalls(text string) []extractedToolCall {
+	return extractJSONArrayBetweenTags(text, "<tool_calls>", "</tool_calls>")
+}
+
+func extractMiniMaxToolCalls(text string) []extractedToolCall {
+	text = regexp.MustCompile(`(?s)<think>.*?</think>`).ReplaceAllString(text, "")
+	return extractLineJSONObjectsBetweenTags(text, "<tool_calls>", "</tool_calls>")
+}
+
+func extractInternLMToolCalls(text string) []extractedToolCall {
+	return extractJSONObjectsBetweenTags(text, "<|action_start|><|plugin|>", "<|action_end|>")
+}
+
+func extractMistralToolCalls(text string) []extractedToolCall {
+	const token = "[TOOL_CALLS]"
+	if !strings.Contains(text, token) {
+		return nil
+	}
+	parts := strings.Split(text, token)
+	if len(parts) < 2 {
+		return nil
+	}
+	var out []extractedToolCall
+	if len(parts) == 2 {
+		payload := strings.TrimSpace(parts[1])
+		if strings.HasPrefix(payload, "[") {
+			return extractJSONFunctionArrayToolCalls(payload)
+		}
+	}
+	for _, raw := range parts[1:] {
+		raw = strings.TrimSpace(raw)
+		brace := strings.Index(raw, "{")
+		if brace <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(strings.ReplaceAll(raw[:brace], "[ARGS]", ""))
+		args := extractJSONObjectAt(raw, brace)
+		if name != "" && args != "" {
+			out = append(out, extractedToolCall{id: fmt.Sprintf("extracted_%d", len(out)), name: name, args: args})
+		}
+	}
+	return out
+}
+
+func extractDeepSeekV3ToolCalls(text string) []extractedToolCall {
+	if !strings.Contains(text, "<｜tool▁calls▁begin｜>") {
+		return nil
+	}
+	re := regexp.MustCompile("(?s)<｜tool▁call▁begin｜>.*?<｜tool▁sep｜>(.*?)\\n```json\\n(.*?)\\n```<｜tool▁call▁end｜>")
+	matches := re.FindAllStringSubmatch(text, -1)
+	out := make([]extractedToolCall, 0, len(matches))
+	for _, m := range matches {
+		name := strings.TrimSpace(m[1])
+		args := strings.TrimSpace(m[2])
+		if name != "" {
+			out = append(out, extractedToolCall{id: fmt.Sprintf("extracted_%d", len(out)), name: name, args: normalizeToolArgsJSON(args)})
+		}
+	}
+	return out
+}
+
+func extractDeepSeekV31ToolCalls(text string) []extractedToolCall {
+	if !strings.Contains(text, "<｜tool▁calls▁begin｜>") {
+		return nil
+	}
+	re := regexp.MustCompile(`(?s)<｜tool▁call▁begin｜>(.*?)<｜tool▁sep｜>(.*?)<｜tool▁call▁end｜>`)
+	matches := re.FindAllStringSubmatch(text, -1)
+	out := make([]extractedToolCall, 0, len(matches))
+	for _, m := range matches {
+		name := strings.TrimSpace(m[1])
+		args := strings.TrimSpace(m[2])
+		if name != "" {
+			out = append(out, extractedToolCall{id: fmt.Sprintf("extracted_%d", len(out)), name: name, args: normalizeToolArgsJSON(args)})
+		}
+	}
+	return out
+}
+
+func extractKimiK2ToolCalls(text string) []extractedToolCall {
+	if !strings.Contains(text, "<|tool_calls_section_begin|>") {
+		return nil
+	}
+	re := regexp.MustCompile(`(?s)<\|tool_call_begin\|>\s*([^<]+?:\d+)\s*<\|tool_call_argument_begin\|>\s*(.*?)\s*<\|tool_call_end\|>`)
+	matches := re.FindAllStringSubmatch(text, -1)
+	out := make([]extractedToolCall, 0, len(matches))
+	for _, m := range matches {
+		name := strings.TrimSpace(strings.Split(strings.Split(m[1], ":")[0], ".")[len(strings.Split(strings.Split(m[1], ":")[0], "."))-1])
+		if name != "" {
+			out = append(out, extractedToolCall{id: fmt.Sprintf("extracted_%d", len(out)), name: name, args: normalizeToolArgsJSON(m[2])})
+		}
+	}
+	return out
+}
+
+func extractFunctionGemmaTaggedToolCalls(text string) []extractedToolCall {
+	re := regexp.MustCompile(`(?s)<start_function_call>call:(\w+)\{(.*?)\}<end_function_call>|<start_function_call>call:(\w+)\{(.*)`)
+	matches := re.FindAllStringSubmatch(text, -1)
+	out := make([]extractedToolCall, 0, len(matches))
+	for _, m := range matches {
+		name, body := m[1], m[2]
+		if name == "" {
+			name, body = m[3], m[4]
+		}
+		if name == "" {
+			continue
+		}
+		out = append(out, extractedToolCall{id: fmt.Sprintf("extracted_%d", len(out)), name: name, args: functionGemmaArgsToJSON(body)})
+	}
+	return out
+}
+
+func extractGigaChat3ToolCalls(text string) []extractedToolCall {
+	text = strings.TrimSuffix(strings.TrimSpace(text), "</s>")
+	re := regexp.MustCompile(`(?s)(?:function call<\|role_sep\|>\n|<\|function_call\|>)(.*)`)
+	m := re.FindStringSubmatch(text)
+	if len(m) < 2 {
+		return nil
+	}
+	return parseJSONFunctionObject(strings.TrimSpace(m[1]), 0)
+}
+
+func extractLlamaJSONToolCalls(text string) []extractedToolCall {
+	text = strings.TrimPrefix(strings.TrimSpace(text), "<|python_tag|>")
+	return extractDirectJSONFunctionToolCalls(text)
+}
+
+func extractOlmo3ToolCalls(text string) []extractedToolCall {
+	m := regexp.MustCompile(`(?s)<function_calls>(.*?)</function_calls>`).FindStringSubmatch(text)
+	if len(m) < 2 {
+		return nil
+	}
+	return extractPythonicToolCalls("[" + strings.Join(nonEmptyLines(m[1]), ", ") + "]")
+}
+
+func extractQwen3XMLToolCalls(text string) []extractedToolCall { return extractXMLToolCalls(text) }
+func extractGraniteToolCalls(text string) []extractedToolCall  { return extractHermesToolCalls(text) }
+func extractGranite4ToolCalls(text string) []extractedToolCall { return extractHermesToolCalls(text) }
+func extractGranite20BToolCalls(text string) []extractedToolCall {
+	return extractJSONAfterRepeatedToken(text, "<function_call>")
+}
+func extractLongCatToolCalls(text string) []extractedToolCall {
+	return extractJSONObjectsBetweenTags(text, "<longcat_tool_call>", "</longcat_tool_call>")
+}
+func extractXLAMToolCalls(text string) []extractedToolCall {
+	if out := extractJSONFunctionArrayToolCalls(text); len(out) > 0 {
+		return out
+	}
+	if out := extractJSONArrayBetweenTags(text, "[TOOL_CALLS]", ""); len(out) > 0 {
+		return out
+	}
+	if out := extractJSONObjectsBetweenTags(text, "<tool_call>", "</tool_call>"); len(out) > 0 {
+		return out
+	}
+	return extractJSONToolCalls(text)
+}
+
+func extractTaggedContent(text, startTag, endTag string) []string {
+	var out []string
+	search := 0
+	for search < len(text) {
+		start := strings.Index(text[search:], startTag)
+		if start < 0 {
+			break
+		}
+		start += search + len(startTag)
+		end := len(text)
+		if endTag != "" {
+			if idx := strings.Index(text[start:], endTag); idx >= 0 {
+				end = start + idx
+			} else {
+				break
+			}
+		}
+		out = append(out, text[start:end])
+		if endTag == "" {
+			break
+		}
+		search = end + len(endTag)
+	}
+	return out
+}
+
+func extractJSONObjectsBetweenTags(text, startTag, endTag string) []extractedToolCall {
+	var out []extractedToolCall
+	for _, content := range extractTaggedContent(text, startTag, endTag) {
+		content = strings.TrimSpace(content)
+		if strings.HasPrefix(content, "{") {
+			out = append(out, parseJSONFunctionObject(content, len(out))...)
+			continue
+		}
+		out = append(out, extractDirectJSONFunctionToolCalls(content)...)
+	}
+	return renumberExtractedToolCalls(out)
+}
+
+func extractJSONArrayBetweenTags(text, startTag, endTag string) []extractedToolCall {
+	var out []extractedToolCall
+	for _, content := range extractTaggedContent(text, startTag, endTag) {
+		out = append(out, extractJSONFunctionArrayToolCalls(content)...)
+	}
+	return renumberExtractedToolCalls(out)
+}
+
+func extractLineJSONObjectsBetweenTags(text, startTag, endTag string) []extractedToolCall {
+	var out []extractedToolCall
+	for _, content := range extractTaggedContent(text, startTag, endTag) {
+		for _, line := range strings.Split(content, "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "{") && strings.HasSuffix(line, "}") {
+				out = append(out, parseJSONFunctionObject(line, len(out))...)
+			}
+		}
+	}
+	return renumberExtractedToolCalls(out)
+}
+
+func extractMapArrayBetweenTags(text, startTag, endTag string) []extractedToolCall {
+	var out []extractedToolCall
+	for _, content := range extractTaggedContent(text, startTag, endTag) {
+		for _, arr := range findJSONArrayCandidates(content) {
+			var items []map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(arr), &items); err != nil {
+				continue
+			}
+			for _, item := range items {
+				for name, raw := range item {
+					out = append(out, extractedToolCall{id: fmt.Sprintf("extracted_%d", len(out)), name: name, args: normalizeToolArgsJSON(string(raw))})
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+func extractJSONAfterRepeatedToken(text, token string) []extractedToolCall {
+	parts := strings.Split(text, token)
+	var out []extractedToolCall
+	for _, part := range parts[1:] {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if strings.HasPrefix(part, "[") {
+			out = append(out, extractJSONFunctionArrayToolCalls(part)...)
+			continue
+		}
+		if idx := strings.Index(part, "{"); idx >= 0 {
+			if obj := extractJSONObjectAt(part, idx); obj != "" {
+				out = append(out, parseJSONFunctionObject(obj, len(out))...)
+			}
+		}
+	}
+	return renumberExtractedToolCalls(out)
+}
+
+func normalizeToolArgsJSON(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "{}"
+	}
+	if json.Valid([]byte(value)) {
+		return value
+	}
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
+}
+
+func functionGemmaArgsToJSON(body string) string {
+	args := map[string]string{}
+	re := regexp.MustCompile(`(\w+):<escape>(.*?)<escape>`)
+	for _, m := range re.FindAllStringSubmatch(body, -1) {
+		args[m[1]] = m[2]
+	}
+	if len(args) == 0 {
+		return "{}"
+	}
+	encoded, _ := json.Marshal(args)
+	return string(encoded)
+}
+
+func nonEmptyLines(text string) []string {
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			lines = append(lines, t)
+		}
+	}
+	return lines
+}
+
+func renumberExtractedToolCalls(in []extractedToolCall) []extractedToolCall {
+	for i := range in {
+		if in[i].id == "" || strings.HasPrefix(in[i].id, "extracted_") {
+			in[i].id = fmt.Sprintf("extracted_%d", i)
+		}
+	}
+	return in
+}
+
+func extractAutoToolCalls(text string) []extractedToolCall {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+
+	var extracted []extractedToolCall
+
+	// Try to find tool_calls JSON array embedded in the text.
+	// Pattern: {"tool_calls": [{"id": "...", "type": "function", "function": {...}}]}
+	if idx := strings.Index(text, `"tool_calls"`); idx >= 0 {
+		// Extract from the opening brace before "tool_calls"
+		start := strings.LastIndex(text[:idx], "{")
+		if start >= 0 {
+			if candidate := extractJSONObjectAt(text, start); candidate != "" {
+				var wrapper struct {
+					ToolCalls []struct {
+						ID       string `json:"id"`
+						Type     string `json:"type"`
+						Function struct {
+							Name       string          `json:"name"`
+							Arguments  json.RawMessage `json:"arguments"`
+							Parameters json.RawMessage `json:"parameters"`
+						} `json:"function"`
+						Name       string          `json:"name"`
+						Arguments  json.RawMessage `json:"arguments"`
+						Parameters json.RawMessage `json:"parameters"`
+					} `json:"tool_calls"`
+				}
+				if err := json.Unmarshal([]byte(candidate), &wrapper); err == nil && len(wrapper.ToolCalls) > 0 {
+					for _, tc := range wrapper.ToolCalls {
+						name := firstNonEmptyToolCallField(tc.Function.Name, tc.Name)
+						if name == "" {
+							continue
+						}
+						id := tc.ID
+						if id == "" {
+							id = fmt.Sprintf("extracted_%d", len(extracted))
+						}
+						args := rawToolArgumentsToJSONString(tc.Function.Arguments, tc.Function.Parameters, tc.Arguments, tc.Parameters)
+						extracted = append(extracted, extractedToolCall{id: id, name: name, args: args})
+					}
+				}
+			}
+		}
+	}
+
+	// If no tool_calls wrapper found, try to find direct function call JSON patterns.
+	// vLLM's FunctionGemma parser documents tool calls as JSON in <tool_call> tags;
+	// tolerate both {"name":"...","arguments":{...}} and {"name":"...","parameters":{...}}.
+	if len(extracted) == 0 {
+		extracted = extractDirectJSONFunctionToolCalls(text)
+	}
+
+	if len(extracted) == 0 {
+		extracted = extractJSONFunctionArrayToolCalls(text)
+	}
+
+	if len(extracted) == 0 {
+		extracted = extractXMLToolCalls(text)
+	}
+
+	if len(extracted) == 0 {
+		extracted = extractPythonicToolCalls(text)
+	}
+
+	// If still nothing found, try XML attribute format used by some local providers:
+	// <tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
+	if len(extracted) == 0 {
+		extracted = extractXMLAttributeToolCalls(text)
+	}
+
+	return extracted
+}
+
+func extractJSONArrayAt(text string, start int) string {
+	if start < 0 || start >= len(text) || text[start] != '[' {
+		return ""
+	}
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(text); i++ {
+		ch := text[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return strings.TrimSpace(text[start : i+1])
+			}
+		}
+	}
+	return ""
+}
+
+func extractJSONObjectAt(text string, start int) string {
+	if start < 0 || start >= len(text) || text[start] != '{' {
+		return ""
+	}
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(text); i++ {
+		ch := text[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return strings.TrimSpace(text[start : i+1])
+			}
+		}
+	}
+	return ""
+}
+
+func findJSONArrayCandidates(text string) []string {
+	var candidates []string
+	searchStart := 0
+	for searchStart < len(text) {
+		idx := strings.Index(text[searchStart:], "[")
+		if idx < 0 {
+			break
+		}
+		idx += searchStart
+		candidate := extractJSONArrayAt(text, idx)
+		if candidate == "" {
+			searchStart = idx + 1
+			continue
+		}
+		if json.Valid([]byte(candidate)) {
+			candidates = append(candidates, candidate)
+		}
+		searchStart = idx + len(candidate)
+	}
+	return candidates
+}
+
+func rawToolArgumentsToJSONString(values ...json.RawMessage) string {
+	for _, value := range values {
+		trimmed := strings.TrimSpace(string(value))
+		if trimmed == "" || trimmed == "null" {
+			continue
+		}
+		var asString string
+		if err := json.Unmarshal([]byte(trimmed), &asString); err == nil {
+			if strings.TrimSpace(asString) == "" {
+				continue
+			}
+			if json.Valid([]byte(asString)) {
+				return asString
+			}
+			encoded, _ := json.Marshal(asString)
+			return string(encoded)
+		}
+		if json.Valid([]byte(trimmed)) {
+			return trimmed
+		}
+	}
+	return "{}"
+}
+
+func firstNonEmptyToolCallField(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 // findToolCallJSONCandidates finds JSON objects that look like tool/function calls
 // embedded within text content. Handles formats like:
 // - {"name":"...","arguments":{...}}
@@ -3311,57 +4077,211 @@ func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text stri
 func findToolCallJSONCandidates(text string) []string {
 	var candidates []string
 
-	// Look for JSON objects containing "name" and "arguments" keys
+	// Look for JSON objects containing "name" and either "arguments" or
+	// "parameters" keys. FunctionGemma/vLLM emits tagged JSON whose argument
+	// object may be under "parameters" instead of OpenAI's string-valued
+	// "arguments" field.
 	searchStart := 0
-	for {
+	for searchStart < len(text) {
 		idx := strings.Index(text[searchStart:], `"name"`)
 		if idx < 0 {
 			break
 		}
 		idx += searchStart
 
-		// Find the opening brace before this "name"
 		start := strings.LastIndex(text[:idx], "{")
 		if start < 0 {
 			searchStart = idx + len(`"name"`)
 			continue
 		}
-
-		// Check if there's an "arguments" key within the same object
-		argsIdx := strings.Index(text[idx:], `"arguments"`)
-		if argsIdx < 0 || argsIdx > 2000 {
+		candidate := extractJSONObjectAt(text, start)
+		if candidate == "" {
 			searchStart = idx + len(`"name"`)
 			continue
 		}
-
-		// Try to extract the full JSON object
-		depth := 0
-		end := -1
-		for i := start; i < len(text); i++ {
-			switch text[i] {
-			case '{':
-				depth++
-			case '}':
-				depth--
-				if depth == 0 {
-					end = i + 1
-					break
-				}
-			}
-		}
-		if end > start && end < len(text) {
-			candidate := strings.TrimSpace(text[start:end])
+		if strings.Contains(candidate, `"arguments"`) || strings.Contains(candidate, `"parameters"`) {
 			if json.Valid([]byte(candidate)) {
 				candidates = append(candidates, candidate)
 			}
 		}
-		searchStart = end
-		if searchStart < 0 {
-			searchStart = idx + len(`"name"`)
-		}
+		searchStart = start + len(candidate)
 	}
 
 	return candidates
+}
+
+func extractXMLToolCalls(text string) []extractedToolCall {
+	if extracted := extractXMLAttributeToolCalls(text); len(extracted) > 0 {
+		return extracted
+	}
+	return extractDirectJSONFunctionToolCalls(text)
+}
+
+func extractPythonicToolCalls(text string) []extractedToolCall {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var extracted []extractedToolCall
+	for _, call := range findPythonicCallCandidates(text) {
+		name, args := parsePythonicCall(call)
+		if name == "" {
+			continue
+		}
+		extracted = append(extracted, extractedToolCall{
+			id:   fmt.Sprintf("extracted_%d", len(extracted)),
+			name: name,
+			args: args,
+		})
+	}
+	return extracted
+}
+
+func findPythonicCallCandidates(text string) []string {
+	var candidates []string
+	for i := 0; i < len(text); i++ {
+		ch := text[i]
+		if !(ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z') {
+			continue
+		}
+		start := i
+		i++
+		for i < len(text) && (text[i] == '_' || text[i] >= 'A' && text[i] <= 'Z' || text[i] >= 'a' && text[i] <= 'z' || text[i] >= '0' && text[i] <= '9') {
+			i++
+		}
+		j := i
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '\n' || text[j] == '\r') {
+			j++
+		}
+		if j >= len(text) || text[j] != '(' {
+			continue
+		}
+		if candidate := extractParenthesizedCallAt(text, start, j); candidate != "" {
+			candidates = append(candidates, candidate)
+			i = start + len(candidate) - 1
+		}
+	}
+	return candidates
+}
+
+func extractParenthesizedCallAt(text string, nameStart, parenStart int) string {
+	depth := 0
+	inString := byte(0)
+	escaped := false
+	for i := parenStart; i < len(text); i++ {
+		ch := text[i]
+		if inString != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == inString {
+				inString = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			inString = ch
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+			if depth == 0 {
+				return strings.TrimSpace(text[nameStart : i+1])
+			}
+		}
+	}
+	return ""
+}
+
+func parsePythonicCall(call string) (string, string) {
+	open := strings.Index(call, "(")
+	if open <= 0 || !strings.HasSuffix(strings.TrimSpace(call), ")") {
+		return "", ""
+	}
+	name := strings.TrimSpace(call[:open])
+	if name == "" {
+		return "", ""
+	}
+	body := strings.TrimSpace(strings.TrimSuffix(call[open+1:], ")"))
+	args := map[string]interface{}{}
+	if body == "" {
+		encoded, _ := json.Marshal(args)
+		return name, string(encoded)
+	}
+	for _, part := range splitPythonicArgs(body) {
+		key, value, ok := strings.Cut(part, "=")
+		if !ok {
+			continue
+		}
+		args[strings.TrimSpace(key)] = parsePythonicLiteral(strings.TrimSpace(value))
+	}
+	if len(args) == 0 {
+		return "", ""
+	}
+	encoded, _ := json.Marshal(args)
+	return name, string(encoded)
+}
+
+func splitPythonicArgs(body string) []string {
+	var parts []string
+	start := 0
+	depth := 0
+	inString := byte(0)
+	escaped := false
+	for i := 0; i < len(body); i++ {
+		ch := body[i]
+		if inString != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == inString {
+				inString = 0
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			inString = ch
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, strings.TrimSpace(body[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	if tail := strings.TrimSpace(body[start:]); tail != "" {
+		parts = append(parts, tail)
+	}
+	return parts
+}
+
+func parsePythonicLiteral(value string) interface{} {
+	if value == "" {
+		return ""
+	}
+	jsonish := strings.ReplaceAll(value, "'", "\"")
+	jsonish = strings.ReplaceAll(jsonish, "True", "true")
+	jsonish = strings.ReplaceAll(jsonish, "False", "false")
+	jsonish = strings.ReplaceAll(jsonish, "None", "null")
+	var parsed interface{}
+	if err := json.Unmarshal([]byte(jsonish), &parsed); err == nil {
+		return parsed
+	}
+	return strings.Trim(value, "'\"")
 }
 
 // extractXMLAttributeToolCalls extracts tool calls from the XML attribute format

@@ -569,6 +569,104 @@ class _TurnEconomyModeMenu extends StatelessWidget {
   }
 }
 
+
+class _ChatThinkingModeMenu extends StatelessWidget {
+  const _ChatThinkingModeMenu({
+    required this.value,
+    required this.onSelected,
+  });
+
+  final ChatThinkingMode value;
+  final ValueChanged<ChatThinkingMode> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final controlColor = context.tcPalette.text;
+    return PopupMenuButton<ChatThinkingMode>(
+      tooltip: 'Chat thinking mode',
+      color: context.tcPalette.surface,
+      onSelected: onSelected,
+      itemBuilder: (context) => ChatThinkingMode.values.map((mode) {
+        final selected = mode == value;
+        return PopupMenuItem<ChatThinkingMode>(
+          value: mode,
+          child: Row(
+            children: [
+              Icon(_chatThinkingModeIcon(mode),
+                  color: context.tcPalette.text, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      mode.label,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 13,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                    Text(
+                      _chatThinkingModeDescription(mode),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected) Icon(Icons.check, color: context.tcPalette.text, size: 16),
+            ],
+          ),
+        );
+      }).toList(),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_chatThinkingModeIcon(value), color: controlColor, size: 14),
+          const SizedBox(width: 3),
+          Text(
+            value.label,
+            style: TextStyle(
+              color: controlColor,
+              fontWeight: tcAppFontWeight,
+              fontSize: 11,
+            ),
+          ),
+          Icon(Icons.expand_more, color: controlColor, size: 13),
+        ],
+      ),
+    );
+  }
+}
+
+IconData _chatThinkingModeIcon(ChatThinkingMode mode) {
+  switch (mode) {
+    case ChatThinkingMode.general:
+      return Icons.tune;
+    case ChatThinkingMode.coding:
+      return Icons.code;
+    case ChatThinkingMode.precise:
+      return Icons.center_focus_strong;
+  }
+}
+
+String _chatThinkingModeDescription(ChatThinkingMode mode) {
+  switch (mode) {
+    case ChatThinkingMode.general:
+      return 'Balanced local chat sampling';
+    case ChatThinkingMode.coding:
+      return 'Lower temperature for code and edits';
+    case ChatThinkingMode.precise:
+      return 'Deterministic, focused responses';
+  }
+}
+
 class _ComposerGitBranch extends StatelessWidget {
   const _ComposerGitBranch({
     required this.status,

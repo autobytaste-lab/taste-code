@@ -686,16 +686,16 @@ func TestClientStreamsLMStudioResponsesFiltersReasoningFromCompletedMessage(t *t
 	}
 }
 
-// TestClientDefaultsLocalOpenAIBaseURLToResponses verifies the behavior covered by client
-// defaults local open ai base url to responses.
-func TestClientDefaultsLocalOpenAIBaseURLToResponses(t *testing.T) {
+// TestClientDefaultsLocalOpenAIBaseURLToChatCompletions verifies the behavior covered by client
+// defaults local open ai base url to chat completions.
+func TestClientDefaultsLocalOpenAIBaseURLToChatCompletions(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/responses" {
-			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()

@@ -881,10 +881,18 @@ String _titleCase(String value) {
 
 String toolLineStatusText(RuntimeTool tool) {
   var meta = toolStatusMeta(tool).trim();
-  if (meta == 'success') {
+  final isTerminalStatus = meta == 'success' ||
+      meta == 'failed' ||
+      meta == 'fail' ||
+      meta == 'failure';
+  if (isTerminalStatus) {
     meta = '';
-  } else if (meta.startsWith('success · ')) {
-    meta = meta.substring('success · '.length).trim();
+  } else if (meta.startsWith('success · ') ||
+      meta.startsWith('failed · ') ||
+      meta.startsWith('fail · ') ||
+      meta.startsWith('failure · ')) {
+    final separatorIndex = meta.indexOf(' · ');
+    meta = separatorIndex >= 0 ? meta.substring(separatorIndex + 3).trim() : '';
   }
   if (meta.isNotEmpty) {
     return meta;

@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
 )
 
 type autonomousInput struct {
@@ -347,19 +351,54 @@ func buildAutonomousLanes(params autonomousInput) []autonomousLaneIn {
 	if count > maxLanes {
 		count = maxLanes
 	}
-	defaults := []autonomousLaneIn{
-		{Name: "explore", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore", Responsibility: "research"},
-		{Name: "implement", Description: "Implement the requested change in the relevant files and keep edits scoped.", SubagentType: "general-purpose", Responsibility: "implement"},
-		{Name: "verify", Description: "Run focused validation, inspect failures, and report remaining risks.", SubagentType: "verification", Responsibility: "qa"},
-		{Name: "docs", Description: "Update documentation, usage notes, and migration status when behavior changes.", SubagentType: "general-purpose", Responsibility: "docs"},
-		{Name: "review", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "verification", Responsibility: "review"},
-	}
+	defaults := autonomousDefaultLanesFromSettings(params)
 	lanes := make([]autonomousLaneIn, 0, count)
 	for i := 0; i < count && i < len(defaults); i++ {
 		lane := defaults[i]
 		lane.Privacy = strings.TrimSpace(params.Privacy)
 		lane.Prompt = autonomousLanePrompt(params.Objective, lane.Name, lane.Description, lane.SubagentType)
 		lanes = append(lanes, lane)
+	}
+	return lanes
+}
+
+// autonomousDefaultLanesFromSettings loads default coworker lane responsibilities from
+// .tastecode/settings.json (teamAgent.responsibilities). Defaults are still supplied by
+// config.DefaultTeamAgentSettings for new/missing settings files, but the active
+// responsibility list now lives in settings rather than autonomous lane code.
+func autonomousDefaultLanesFromSettings(params autonomousInput) []autonomousLaneIn {
+	workspace := strings.TrimSpace(params.CWD)
+	if workspace == "" {
+		if cwd, err := os.Getwd(); err == nil {
+			workspace = cwd
+		}
+	}
+	if abs, err := filepath.Abs(workspace); err == nil {
+		workspace = abs
+	}
+	settings := config.DefaultTeamAgentSettings()
+	if workspace != "" {
+		if view, err := config.LoadWorkspaceSettingsView(workspace); err == nil && view != nil {
+			settings = view.Settings.TeamAgent
+		}
+	}
+	lanes := make([]autonomousLaneIn, 0, len(settings.Responsibilities))
+	for _, item := range settings.Responsibilities {
+		lane := autonomousLaneIn{
+			Name:           strings.TrimSpace(item.Name),
+			Description:    strings.TrimSpace(item.Description),
+			SubagentType:   strings.TrimSpace(item.SubagentType),
+			Responsibility: strings.TrimSpace(item.Responsibility),
+		}
+		if lane.Name == "" && lane.Description == "" && lane.SubagentType == "" && lane.Responsibility == "" {
+			continue
+		}
+		lanes = append(lanes, lane)
+	}
+	if len(lanes) == 0 {
+		for _, item := range config.DefaultTeamAgentSettings().Responsibilities {
+			lanes = append(lanes, autonomousLaneIn{Name: item.Name, Description: item.Description, SubagentType: item.SubagentType, Responsibility: item.Responsibility})
+		}
 	}
 	return lanes
 }

@@ -41,11 +41,12 @@ func shouldPreferLMStudioNativeAPI(cfg *config.RuntimeConfig, named *config.Prov
 
 // valueLooksLMStudioNative implements the value looks lm studio native operation.
 func valueLooksLMStudioNative(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	switch normalized {
 	case "lmstudio", "lm-studio", "lm_studio":
 		return true
 	default:
-		return false
+		return strings.Contains(normalized, "lmstudio") || strings.Contains(normalized, "lm-studio") || strings.Contains(normalized, "lm_studio")
 	}
 }
 
@@ -489,7 +490,7 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 		if reasoning := currentReasoning.String(); reasoning != "" {
 			combinedText = combinedText + reasoning
 		}
-		extracted := maybeExtractToolCallsFromText(events, combinedText, toolCalls, emittedToolCalls)
+		extracted := maybeExtractToolCallsFromText(events, combinedText, ToolCallParserAuto, toolCalls, emittedToolCalls)
 		// Always flush remaining tool calls and emit end_turn when the
 		// stream ends naturally.  When tool calls are extracted from text
 		// (common with local providers) the extraction helper already

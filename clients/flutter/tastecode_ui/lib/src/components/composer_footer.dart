@@ -6,6 +6,8 @@ class _ComposerFooter extends StatelessWidget {
     required this.attachments,
     required this.permissionMode,
     required this.turnEconomyMode,
+    required this.chatThinkingMode,
+    required this.showChatThinkingMode,
     required this.uiMode,
     required this.contextWindow,
     required this.skills,
@@ -20,6 +22,7 @@ class _ComposerFooter extends StatelessWidget {
     required this.voiceTranscribing,
     required this.onSelectPermissionMode,
     required this.onSelectTurnEconomyMode,
+    required this.onSelectChatThinkingMode,
     required this.onSelectUIMode,
     required this.onStopTurn,
     required this.onSubmit,
@@ -29,6 +32,8 @@ class _ComposerFooter extends StatelessWidget {
   final List<ChatAttachment> attachments;
   final String permissionMode;
   final String turnEconomyMode;
+  final ChatThinkingMode chatThinkingMode;
+  final bool showChatThinkingMode;
   final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
   final List<SkillCatalogEntry> skills;
@@ -43,6 +48,7 @@ class _ComposerFooter extends StatelessWidget {
   final bool voiceTranscribing;
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<String> onSelectTurnEconomyMode;
+  final ValueChanged<ChatThinkingMode> onSelectChatThinkingMode;
   final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
@@ -76,6 +82,11 @@ class _ComposerFooter extends StatelessWidget {
           value: turnEconomyMode,
           onSelected: onSelectTurnEconomyMode,
         ),
+        if (showChatThinkingMode)
+          _ChatThinkingModeMenu(
+            value: chatThinkingMode,
+            onSelected: onSelectChatThinkingMode,
+          ),
       ],
     );
     final rightGroup = _ComposerFooterGroup(
@@ -255,6 +266,7 @@ class _ComposerMetaLine extends StatelessWidget {
     required this.onSelectProvider,
     required this.onSelectModel,
     required this.onCheckoutBranch,
+    required this.isNewChat,
   });
 
   final RuntimeSession? session;
@@ -271,6 +283,7 @@ class _ComposerMetaLine extends StatelessWidget {
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
   final ValueChanged<String> onCheckoutBranch;
+  final bool isNewChat;
 
   @override
   Widget build(BuildContext context) {
@@ -286,7 +299,7 @@ class _ComposerMetaLine extends StatelessWidget {
                 status: gitStatus,
                 onSelected: onCheckoutBranch,
               ),
-              if (showProviderAndModel) ...[
+              if (showProviderAndModel && !isNewChat) ...[
                 const SizedBox(width: 6),
                 _ComposerProviderMenu(
                   session: session,

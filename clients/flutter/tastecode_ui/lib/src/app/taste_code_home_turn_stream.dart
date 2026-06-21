@@ -320,6 +320,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       attachments: attachments,
       turnEconomyMode: _turnEconomyMode,
       turnMode: _uiMode.name,
+      thinkingMode: _chatThinkingMode,
       modelRoute: chat.modelRoute,
     );
     _inputController.clear();
@@ -354,6 +355,11 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     final user = ChatMessage.user(
       visibleQueuedInputText(queued),
       attachments: queued.attachments,
+      thinkingMode: queued.thinkingMode,
+      hasExplicitThinkingMode: shouldShowChatThinkingModeMenu(
+        queued.modelRoute.isNotEmpty ? queued.modelRoute : chat.modelRoute,
+        _uiMode,
+      ),
     );
     final assistant = ChatMessage.assistant(
       '',
@@ -524,6 +530,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           attachments: queued.attachments,
           turnEconomyMode: queued.turnEconomyMode,
           turnMode: queued.turnMode,
+          thinkingMode: queued.thinkingMode,
           resume: resume,
           afterSeq: lastSeq,
         )) {

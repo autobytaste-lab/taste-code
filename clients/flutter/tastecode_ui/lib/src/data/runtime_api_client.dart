@@ -164,6 +164,7 @@ abstract interface class RuntimeTurnApiClient {
     List<ChatAttachment> attachments = const [],
     String turnEconomyMode = '',
     String turnMode = '',
+    ChatThinkingMode thinkingMode = ChatThinkingMode.general,
     bool resume = false,
     int afterSeq = 0,
   });
@@ -399,6 +400,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
     List<ChatAttachment> attachments = const [],
     String turnEconomyMode = '',
     String turnMode = '',
+    ChatThinkingMode thinkingMode = ChatThinkingMode.general,
     bool resume = false,
     int afterSeq = 0,
   }) async* {

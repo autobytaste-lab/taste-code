@@ -419,6 +419,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
     bool mobileLayout = false,
   }) {
+    final isNewChat = _activeChatId.isEmpty;
     return _Composer(
       controller: _inputController,
       focusNode: _focusNode,
@@ -428,6 +429,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       gitStatus: _gitStatus,
       permissionMode: _activePermissionMode,
       turnEconomyMode: _turnEconomyMode,
+      chatThinkingMode: _chatThinkingMode,
       contextWindow: _context,
       status: _status,
       providerChoices: _providerChoices,
@@ -437,6 +439,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       providerError: _providerError,
       modelError: _modelError,
       showProviderAndModel: _showProviderAndModel,
+      isNewChat: isNewChat,
       todos: _activeTodoPopupTodos,
       attachments: _pendingAttachments,
       queuedInputs: _queuedInputs,
@@ -465,6 +468,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onDropActiveChanged: _setAttachmentDropActive,
       onSelectPermissionMode: _setPermissionMode,
       onSelectTurnEconomyMode: _setTurnEconomyMode,
+      onSelectChatThinkingMode: _setChatThinkingMode,
       onSelectProvider: _switchProvider,
       onSelectModel: _switchModel,
       onCheckoutBranch: _checkoutGitBranch,

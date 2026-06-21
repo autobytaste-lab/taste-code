@@ -46,6 +46,7 @@ type OpenAiCompatConfig struct {
 	BaseURLEnv          string
 	DefaultBaseURL      string
 	MaxRequestBodyBytes int
+	ToolCallParser      ToolCallParserKind
 }
 
 // OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
@@ -114,9 +115,24 @@ type OpenAiCompatClient struct {
 	maxBackoff     time.Duration
 }
 
+func normalizeOpenAICompatToolCallParser(config OpenAiCompatConfig) ToolCallParserKind {
+	if config.ToolCallParser != ToolCallParserUnspecified {
+		return config.ToolCallParser
+	}
+	name := strings.ToLower(strings.TrimSpace(config.ProviderName))
+	baseURL := config.DefaultBaseURL
+	if envURL := sanitizeBaseURL(os.Getenv(config.BaseURLEnv)); envURL != "" {
+		baseURL = envURL
+	}
+	if strings.Contains(name, "vllm") || isLocalOpenAICompatibleBaseURL(baseURL) {
+		return ToolCallParserAuto
+	}
+	return ToolCallParserDisabled
+}
+
 // NewOpenAiCompatClient creates a new OpenAI-compatible client.
 func NewOpenAiCompatClient(apiKey string, config OpenAiCompatConfig) *OpenAiCompatClient {
-	return &OpenAiCompatClient{
+	client := &OpenAiCompatClient{
 		httpClient:     newSharedHTTPClient(),
 		apiKey:         apiKey,
 		config:         config,
@@ -125,6 +141,8 @@ func NewOpenAiCompatClient(apiKey string, config OpenAiCompatConfig) *OpenAiComp
 		initialBackoff: DefaultInitialBackoff,
 		maxBackoff:     DefaultMaxBackoff,
 	}
+	client.config.ToolCallParser = normalizeOpenAICompatToolCallParser(config)
+	return client
 }
 
 // NewOpenAiCompatClientFromEnv creates a client reading credentials from environment.
@@ -260,7 +278,7 @@ func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage,
 	go func() {
 		defer close(events)
 		defer resp.Body.Close()
-		streamer := newOpenAISSEMParser(c.config.ProviderName, c.baseURL, requestID)
+		streamer := newOpenAISSEMParser(c.config.ProviderName, c.baseURL, requestID, c.config.ToolCallParser)
 		err := streamer.parseStream(resp.Body, events)
 		if err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
@@ -374,8 +392,7 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		}
 	}
 
-	// OpenAI-specific: include stream usage opt-in
-	if stream && c.config.ProviderName == "OpenAI" {
+	if stream && c.config.ProviderName == "OpenAI" && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 		payload["stream_options"] = map[string]interface{}{"include_usage": true}
 	}
 
@@ -636,10 +653,11 @@ func readBaseURLOrDefault(config OpenAiCompatConfig) string {
 // --- SSE Streaming Parser ---
 
 type openAISSEMParser struct {
-	provider  string
-	model     string
-	requestID string
-	state     streamState
+	provider       string
+	model          string
+	requestID      string
+	toolCallParser ToolCallParserKind
+	state          streamState
 }
 
 type streamState struct {
@@ -650,6 +668,7 @@ type streamState struct {
 	stopReason     *string
 	usage          *types.TokenUsage
 	toolCalls      map[uint32]toolCallState
+	embeddedText   strings.Builder
 }
 
 type toolCallState struct {
@@ -663,11 +682,16 @@ type toolCallState struct {
 }
 
 // newOpenAISSEMParser implements the new open aissem parser operation.
-func newOpenAISSEMParser(provider, model, requestID string) *openAISSEMParser {
+func newOpenAISSEMParser(provider, model, requestID string, parserKinds ...ToolCallParserKind) *openAISSEMParser {
+	parserKind := ToolCallParserAuto
+	if len(parserKinds) > 0 {
+		parserKind = parserKinds[0]
+	}
 	return &openAISSEMParser{
-		provider:  provider,
-		model:     model,
-		requestID: requestID,
+		provider:       provider,
+		model:          model,
+		requestID:      requestID,
+		toolCallParser: parserKind,
 		state: streamState{
 			toolCalls: make(map[uint32]toolCallState),
 		},
@@ -772,8 +796,9 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		delta := choice.Delta
 
 		// Handle reasoning content (provider thinking/reasoning)
-		if delta.ReasoningContent != "" {
-			events <- types.NewReasoningDeltaEvent(delta.ReasoningContent)
+		if reasoningContent := openAIReasoningText(delta.ReasoningContent, delta.Reasoning, delta.ReasoningText); reasoningContent != "" {
+			events <- types.NewReasoningDeltaEvent(reasoningContent)
+			p.state.embeddedText.WriteString(reasoningContent)
 		}
 
 		// Handle text content
@@ -782,6 +807,7 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 				p.state.textStarted = true
 			}
 			events <- types.NewTextDeltaEvent(delta.Content)
+			p.state.embeddedText.WriteString(delta.Content)
 		}
 
 		// Handle tool calls
@@ -871,6 +897,10 @@ func (p *openAISSEMParser) finalize(events chan<- types.AssistantEvent) {
 		events <- types.NewContentBlockStopEvent(0)
 	}
 
+	if len(p.state.toolCalls) == 0 {
+		p.emitEmbeddedToolCalls(events)
+	}
+
 	// Close any remaining tool calls
 	for _, state := range p.state.toolCalls {
 		if !state.started {
@@ -895,6 +925,29 @@ func (p *openAISSEMParser) finalize(events chan<- types.AssistantEvent) {
 
 	events <- types.NewMessageDeltaEvent(stopReason, usage)
 	events <- types.NewMessageStopEvent()
+}
+
+func (p *openAISSEMParser) emitEmbeddedToolCalls(events chan<- types.AssistantEvent) {
+	extracted := parseTextToolCalls(p.state.embeddedText.String(), p.toolCallParser)
+	for _, tc := range extracted {
+		index := uint32(len(p.state.toolCalls))
+		state := toolCallState{
+			index:   index,
+			id:      tc.id,
+			name:    tc.name,
+			started: true,
+		}
+		state.arguments.WriteString(tc.args)
+		p.state.toolCalls[index] = state
+		events <- types.AssistantEvent{
+			Type:      "tool_use",
+			ToolUseID: state.id,
+			ToolName:  state.name,
+			ToolInput: tc.args,
+		}
+		reason := "tool_use"
+		p.state.stopReason = &reason
+	}
 }
 
 // --- Response parsing (non-streaming) ---
@@ -931,9 +984,14 @@ func parseChatCompletionResponse(body string, maxTokens int) ([]types.AssistantE
 		})
 	}
 
+	reasoningContent := openAIReasoningText(choice.Message.ReasoningContent, choice.Message.Reasoning, choice.Message.ReasoningText)
+	if reasoningContent != "" {
+		events = append(events, types.NewReasoningDeltaEvent(reasoningContent))
+	}
+
 	if content := textFromOpenAIContent(choice.Message.Content); content != "" {
 		events = append(events, types.AssistantEvent{Type: "text_delta", TextDelta: content})
-	} else if content := questionFromReasoningContent(choice.Message.ReasoningContent); content != "" {
+	} else if content := questionFromReasoningContent(reasoningContent); content != "" {
 		events = append(events, types.AssistantEvent{Type: "text_delta", TextDelta: content})
 	}
 
@@ -1066,6 +1124,8 @@ type chatMessage struct {
 	Role             string             `json:"role"`
 	Content          json.RawMessage    `json:"content,omitempty"`
 	ReasoningContent string             `json:"reasoning_content,omitempty"`
+	Reasoning        string             `json:"reasoning,omitempty"`
+	ReasoningText    string             `json:"reasoning_text,omitempty"`
 	ToolCalls        []responseToolCall `json:"tool_calls,omitempty"`
 }
 
@@ -1106,6 +1166,8 @@ type chunkDelta struct {
 	Role             string          `json:"role,omitempty"`
 	Content          string          `json:"content,omitempty"`
 	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	Reasoning        string          `json:"reasoning,omitempty"`
+	ReasoningText    string          `json:"reasoning_text,omitempty"`
 	ToolCalls        []deltaToolCall `json:"tool_calls"`
 }
 
@@ -1118,6 +1180,15 @@ type deltaToolCall struct {
 type deltaFunction struct {
 	Name      string `json:"name,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
+}
+
+func openAIReasoningText(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 // openAIUsageToTokenUsage implements the open ai usage to token usage operation.

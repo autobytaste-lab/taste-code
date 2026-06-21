@@ -142,14 +142,16 @@ func TestNewClientSanitizesConfiguredBaseURL(t *testing.T) {
 }
 
 func TestNewClientSanitizesEnvBaseURL(t *testing.T) {
-	t.Setenv("OPENAI_BASE_URL", "\x00http://192.168.100.214:1234/v1\r\n")
+	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "openai"
 	model := "qwen3.6-35b-a3b-uncensored-hauhaucs-aggressive"
+	baseURL := "\x00http://192.168.100.214:1234/v1\r\n"
 	cfg := &config.RuntimeConfig{
 		Merged: map[string]interface{}{},
 		FeatureConfig: config.RuntimeFeatureConfig{
 			DefaultProvider: &provider,
 			Model:           &model,
+			BaseURL:         &baseURL,
 		},
 	}
 	client, err := NewClient(cfg)
@@ -498,6 +500,122 @@ func TestClientVLLMSupportUsesOpenAICompatibleChatCompletions(t *testing.T) {
 	}
 	if chatRequest["model"] != model {
 		t.Fatalf("chat request model = %v, want %s; request=%v", chatRequest["model"], model, chatRequest)
+	}
+	if _, ok := chatRequest["stream_options"]; ok {
+		t.Fatalf("vLLM chat request must not include OpenAI stream_options: %v", chatRequest)
+	}
+	if _, ok := chatRequest["prompt_cache_key"]; ok {
+		t.Fatalf("vLLM chat request must not include OpenAI prompt_cache_key: %v", chatRequest)
+	}
+}
+
+func TestClientVLLMQwen3Defaults(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	providerName := "local-vllm"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	baseURL := "http://localhost:8000/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:    "vllm",
+					BaseURL: baseURL,
+					Auth:    "none",
+					Enabled: boolPtr(true),
+				},
+			},
+		},
+	}
+
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.openAIAPI != "chat_completions" {
+		t.Fatalf("vLLM openAIAPI = %q, want chat_completions", client.openAIAPI)
+	}
+	if client.authMode != "none" {
+		t.Fatalf("vLLM auth mode = %q, want none", client.authMode)
+	}
+	if client.toolCallParser != ToolCallParserQwen3XML {
+		t.Fatalf("vLLM toolCallParser = %q, want qwen3 XML", client.toolCallParser)
+	}
+	if got := ParseToolCallParserKind("qwen3_xml"); got != ToolCallParserQwen3XML {
+		t.Fatalf("ParseToolCallParserKind(qwen3_xml) = %q, want qwen3 XML", got)
+	}
+	if got := ParseToolCallParserKind("vllm"); got != ToolCallParserQwen3XML {
+		t.Fatalf("ParseToolCallParserKind(vllm) = %q, want qwen3 XML", got)
+	}
+}
+
+func TestClientVLLMQwen3ChatCompletionsToolRequest(t *testing.T) {
+	providerName := "local-vllm"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	baseURL := "http://localhost:8000/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:    "vllm",
+					BaseURL: baseURL,
+					Auth:    "none",
+					Enabled: boolPtr(true),
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+
+	desc := "Read a file"
+	body, err := client.buildRequest([]types.ConversationMessage{
+		types.NewUserText("read README"),
+	}, SendOptions{
+		Tools: []ToolDef{{
+			Name:        "read_file",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`),
+		}},
+		ToolChoice: &ToolChoice{Type: "auto"},
+		MaxTokens:  64,
+	})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if req["model"] != model {
+		t.Fatalf("model = %v, want %s; request=%v", req["model"], model, req)
+	}
+	if _, ok := req["stream_options"]; ok {
+		t.Fatalf("vLLM request must not include stream_options: %v", req)
+	}
+	if _, ok := req["prompt_cache_key"]; ok {
+		t.Fatalf("vLLM request must not include prompt_cache_key: %v", req)
+	}
+	if _, ok := req["tool_choice"]; ok {
+		t.Fatalf("vLLM request must omit tool_choice to avoid provider-side stream template errors: %v", req)
+	}
+	if _, ok := req["reasoning_parser"]; ok {
+		t.Fatalf("reasoning_parser is a vLLM server flag, not a chat request field: %v", req)
+	}
+	if _, ok := req["tool_call_parser"]; ok {
+		t.Fatalf("tool_call_parser is a vLLM server flag, not a chat request field: %v", req)
+	}
+	if tools, ok := req["tools"].([]interface{}); !ok || len(tools) != 1 {
+		t.Fatalf("tools = %#v, want one OpenAI-compatible tool", req["tools"])
 	}
 }
 
@@ -3669,5 +3787,200 @@ func TestOpenAIResponsesToolsKeepStrictForClosedSchemas(t *testing.T) {
 	params := tool["parameters"].(map[string]interface{})
 	if params["additionalProperties"] != false {
 		t.Fatalf("parameters.additionalProperties = %#v, want false", params["additionalProperties"])
+	}
+}
+
+func TestExtractEmbeddedToolCallsFunctionGemmaParameters(t *testing.T) {
+	text := `<tool_call>{"name":"get_current_weather","parameters":{"city":"San Francisco","unit":"celsius"}}</tool_call>`
+	calls := extractEmbeddedToolCalls(text)
+	if len(calls) != 1 {
+		t.Fatalf("len(calls) = %d, want 1: %#v", len(calls), calls)
+	}
+	if calls[0].name != "get_current_weather" {
+		t.Fatalf("name = %q", calls[0].name)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(calls[0].args), &args); err != nil {
+		t.Fatalf("args is not JSON object: %q: %v", calls[0].args, err)
+	}
+	if args["city"] != "San Francisco" || args["unit"] != "celsius" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestExtractEmbeddedToolCallsOpenAIWrapperObjectArguments(t *testing.T) {
+	text := `prefix {"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":{"query":"pizza"}}}]} suffix`
+	calls := extractEmbeddedToolCalls(text)
+	if len(calls) != 1 {
+		t.Fatalf("len(calls) = %d, want 1: %#v", len(calls), calls)
+	}
+	if calls[0].id != "call_1" || calls[0].name != "lookup" {
+		t.Fatalf("call = %#v", calls[0])
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(calls[0].args), &args); err != nil {
+		t.Fatalf("args is not JSON object: %q: %v", calls[0].args, err)
+	}
+	if args["query"] != "pizza" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestParseTextToolCallsHonorsParserKind(t *testing.T) {
+	text := `<tool_call>{"name":"get_weather","parameters":{"city":"Paris"}}</tool_call>`
+	if got := parseTextToolCalls(text, ToolCallParserDisabled); len(got) != 0 {
+		t.Fatalf("disabled parser extracted calls: %+v", got)
+	}
+	got := parseTextToolCalls(text, ToolCallParserFunctionGemma)
+	if len(got) != 1 || got[0].name != "get_weather" || got[0].args != `{"city":"Paris"}` {
+		t.Fatalf("function-gemma parser = %+v", got)
+	}
+	if got := parseTextToolCalls(text, ToolCallParserOpenAI); len(got) != 0 {
+		t.Fatalf("openai wrapper parser should ignore function-gemma payload: %+v", got)
+	}
+}
+
+func TestNewClientUsesProviderToolCallParserConfig(t *testing.T) {
+	providerID := "local-vllm"
+	model := "local"
+	cfg := &config.RuntimeConfig{
+		Merged: make(map[string]interface{}),
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &providerID,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerID: {
+					Type:           "vllm",
+					BaseURL:        "http://localhost:8000/v1",
+					OpenAIAPI:      "chat_completions",
+					Auth:           "none",
+					ToolCallParser: "disabled",
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if client.toolCallParser != ToolCallParserDisabled {
+		t.Fatalf("toolCallParser = %q, want disabled", client.toolCallParser)
+	}
+}
+
+func TestParseToolCallParserKindSupportsVLLMDocumentedNames(t *testing.T) {
+	cases := map[string]ToolCallParserKind{
+		"apertus":         ToolCallParserApertus,
+		"cohere_command3": ToolCallParserHermes,
+		"deepseek_v3":     ToolCallParserDeepSeekV3,
+		"deepseek_v31":    ToolCallParserDeepSeekV31,
+		"functiongemma":   ToolCallParserFunctionGemma,
+		"gigachat3":       ToolCallParserGigaChat3,
+		"glm45":           ToolCallParserHermes,
+		"glm47":           ToolCallParserHermes,
+		"granite":         ToolCallParserGranite,
+		"granite-20b-fc":  ToolCallParserGranite20BFC,
+		"granite4":        ToolCallParserGranite4,
+		"hermes":          ToolCallParserHermes,
+		"hunyuan_a13b":    ToolCallParserHermes,
+		"internlm":        ToolCallParserInternLM,
+		"jamba":           ToolCallParserJamba,
+		"kimi_k2":         ToolCallParserKimiK2,
+		"llama3_json":     ToolCallParserLlama3JSON,
+		"llama4_pythonic": ToolCallParserPythonic,
+		"longcat":         ToolCallParserLongCat,
+		"minimax":         ToolCallParserMiniMax,
+		"mistral":         ToolCallParserMistral,
+		"olmo3":           ToolCallParserOlmo3,
+		"openai":          ToolCallParserOpenAI,
+		"pythonic":        ToolCallParserPythonic,
+		"qwen3_xml":       ToolCallParserQwen3XML,
+		"xlam":            ToolCallParserXLAM,
+	}
+	for name, want := range cases {
+		if got := ParseToolCallParserKind(name); got != want {
+			t.Fatalf("ParseToolCallParserKind(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestParseTextToolCallsVLLMJSONParserSupportsArrays(t *testing.T) {
+	text := `noise [{"name":"first","arguments":{"a":1}},{"name":"second","parameters":{"b":"two"}}] done`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("xlam"))
+	if len(got) != 2 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "first" || got[0].args != `{"a":1}` {
+		t.Fatalf("first call = %+v", got[0])
+	}
+	if got[1].name != "second" || got[1].args != `{"b":"two"}` {
+		t.Fatalf("second call = %+v", got[1])
+	}
+}
+
+func TestParseTextToolCallsVLLMXMLParserSupportsQwen3XML(t *testing.T) {
+	text := `<tool_call><function=search><parameter=query>weather</parameter=query><parameter=limit>3</parameter=limit></function=search></tool_call>`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3_xml"))
+	if len(got) != 1 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "search" {
+		t.Fatalf("name = %q", got[0].name)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(got[0].args), &args); err != nil {
+		t.Fatalf("args not JSON: %q: %v", got[0].args, err)
+	}
+	if args["query"] != "weather" || args["limit"] != "3" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestParseTextToolCallsVLLMPythonicParser(t *testing.T) {
+	text := `assistant to=lookup_weather(city='Paris', units="metric", days=3, include_alerts=True)`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("llama4_pythonic"))
+	if len(got) != 1 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "lookup_weather" {
+		t.Fatalf("name = %q", got[0].name)
+	}
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(got[0].args), &args); err != nil {
+		t.Fatalf("args not JSON: %q: %v", got[0].args, err)
+	}
+	if args["city"] != "Paris" || args["units"] != "metric" || args["days"] != float64(3) || args["include_alerts"] != true {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestParseTextToolCallsVLLMTaggedParserFormats(t *testing.T) {
+	cases := []struct {
+		name     string
+		parser   string
+		text     string
+		wantName string
+		wantArgs string
+	}{
+		{"hermes", "hermes", `<tool_call>{"name":"weather","arguments":{"city":"Paris"}}</tool_call>`, "weather", `{"city":"Paris"}`},
+		{"apertus", "apertus", `<|tools_prefix|>[{"weather":{"city":"Paris"}}]<|tools_suffix|>`, "weather", `{"city":"Paris"}`},
+		{"mistral-v11", "mistral", `[TOOL_CALLS]weather{"city":"Paris"}`, "weather", `{"city":"Paris"}`},
+		{"internlm", "internlm", `<|action_start|><|plugin|>{"name":"weather","parameters":{"city":"Paris"}}<|action_end|>`, "weather", `{"city":"Paris"}`},
+		{"jamba", "jamba", `<tool_calls>[{"name":"weather","arguments":{"city":"Paris"}}]</tool_calls>`, "weather", `{"city":"Paris"}`},
+		{"minimax", "minimax", `<tool_calls>{"name":"weather","arguments":{"city":"Paris"}}</tool_calls>`, "weather", `{"city":"Paris"}`},
+		{"deepseek-v31", "deepseek_v31", `<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>weather<｜tool▁sep｜>{"city":"Paris"}<｜tool▁call▁end｜><｜tool▁calls▁end｜>`, "weather", `{"city":"Paris"}`},
+		{"kimi", "kimi_k2", `<|tool_calls_section_begin|><|tool_call_begin|>functions.weather:0<|tool_call_argument_begin|>{"city":"Paris"}<|tool_call_end|>`, "weather", `{"city":"Paris"}`},
+		{"functiongemma", "functiongemma", `<start_function_call>call:weather{city:<escape>Paris<escape>}<end_function_call>`, "weather", `{"city":"Paris"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := parseTextToolCalls(tc.text, ParseToolCallParserKind(tc.parser))
+			if len(got) != 1 {
+				t.Fatalf("got %d calls: %+v", len(got), got)
+			}
+			if got[0].name != tc.wantName || got[0].args != tc.wantArgs {
+				t.Fatalf("call = %+v, want %s %s", got[0], tc.wantName, tc.wantArgs)
+			}
+		})
 	}
 }

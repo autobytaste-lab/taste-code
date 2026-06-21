@@ -30,6 +30,7 @@ type WorkspaceSettingsBody struct {
 	Monitor           MonitorSettingsView        `json:"monitor"`
 	Tailscale         TailscaleSettingsView      `json:"tailscale"`
 	AudioInference    AudioInferenceSettingsView `json:"audioInference"`
+	ChatDisplay       ChatDisplaySettingsView    `json:"chatDisplay,omitempty"`
 	ActiveRuntime     ActiveRuntimeSettingsView  `json:"activeRuntime,omitempty"`
 	Providers         map[string]any             `json:"providers"`
 	Models            map[string]any             `json:"models"`
@@ -49,17 +50,25 @@ type ActiveRuntimeSettingsView struct {
 	Warnings            []string `json:"warnings,omitempty"`
 }
 
+type TeamAgentResponsibilitySettings struct {
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	SubagentType   string `json:"subagentType"`
+	Responsibility string `json:"responsibility"`
+}
+
 type TeamAgentSettings struct {
-	LaneCount             int      `json:"laneCount"`
-	IsolateWorkspace      bool     `json:"isolateWorkspace"`
-	Privacy               string   `json:"privacy"`
-	TimeoutSeconds        int      `json:"timeoutSeconds"`
-	DefaultProvider       string   `json:"defaultProvider"`
-	DefaultModel          string   `json:"defaultModel"`
-	DefaultBaseURL        string   `json:"defaultBaseURL"`
-	DefaultResponsibility string   `json:"defaultResponsibility"`
-	DefaultComplexity     string   `json:"defaultComplexity"`
-	PostMergeCommands     []string `json:"postMergeCommands,omitempty"`
+	LaneCount             int                               `json:"laneCount"`
+	IsolateWorkspace      bool                              `json:"isolateWorkspace"`
+	Privacy               string                            `json:"privacy"`
+	TimeoutSeconds        int                               `json:"timeoutSeconds"`
+	DefaultProvider       string                            `json:"defaultProvider"`
+	DefaultModel          string                            `json:"defaultModel"`
+	DefaultBaseURL        string                            `json:"defaultBaseURL"`
+	DefaultResponsibility string                            `json:"defaultResponsibility"`
+	DefaultComplexity     string                            `json:"defaultComplexity"`
+	Responsibilities      []TeamAgentResponsibilitySettings `json:"responsibilities,omitempty"`
+	PostMergeCommands     []string                          `json:"postMergeCommands,omitempty"`
 }
 
 type MonitorSettingsView struct {
@@ -101,6 +110,15 @@ type AudioInferenceSettingsView struct {
 	SpeakAloudVoice               string `json:"speakAloudVoice,omitempty"`
 }
 
+// ChatDisplaySettingsView controls optional chat display behaviors.
+type ChatDisplaySettingsView struct {
+	ShowPerformanceMetrics bool `json:"showPerformanceMetrics"`
+}
+
+func DefaultChatDisplaySettingsView() ChatDisplaySettingsView {
+	return ChatDisplaySettingsView{ShowPerformanceMetrics: true}
+}
+
 type SecretState struct {
 	Configured bool   `json:"configured"`
 	Source     string `json:"source"`
@@ -113,6 +131,13 @@ func DefaultTeamAgentSettings() TeamAgentSettings {
 		IsolateWorkspace: true,
 		Privacy:          "allow_cloud",
 		TimeoutSeconds:   600,
+		Responsibilities: []TeamAgentResponsibilitySettings{
+			{Name: "explore", Description: "Map the codebase and identify files, risks, and implementation entry points.", SubagentType: "Explore", Responsibility: "research"},
+			{Name: "implement", Description: "Implement the requested change in the relevant files and keep edits scoped.", SubagentType: "general-purpose", Responsibility: "implement"},
+			{Name: "verify", Description: "Run focused validation, inspect failures, and report remaining risks.", SubagentType: "verification", Responsibility: "qa"},
+			{Name: "docs", Description: "Update documentation, usage notes, and migration status when behavior changes.", SubagentType: "general-purpose", Responsibility: "docs"},
+			{Name: "review", Description: "Review final changes for regressions, missing tests, and integration issues.", SubagentType: "verification", Responsibility: "review"},
+		},
 	}
 }
 
@@ -184,6 +209,7 @@ func defaultWorkspaceSettingsView(workspace, settingsPath, raw string) *Workspac
 			Monitor:           MonitorSettingsView{Labels: map[string]string{}, SnapshotIntervalMS: 5000, QueueSize: 128},
 			Tailscale:         DefaultTailscaleSettingsView(),
 			AudioInference:    DefaultAudioInferenceSettingsView(),
+			ChatDisplay:       DefaultChatDisplaySettingsView(),
 			Providers:         DefaultWorkspaceProviders(),
 			Models:            DefaultWorkspaceModels(),
 			Performance:       map[string]any{},
@@ -217,6 +243,9 @@ func workspaceSettingsViewFromDocument(workspace, settingsPath string, doc map[s
 	}
 	if audioInference, ok := doc["audioInference"].(map[string]any); ok {
 		view.Settings.AudioInference = parseAudioInferenceSettingsView(audioInference)
+	}
+	if chatDisplay, ok := doc["chatDisplay"].(map[string]any); ok {
+		view.Settings.ChatDisplay = parseChatDisplaySettingsView(chatDisplay)
 	}
 	if providers, ok := doc["providers"].(map[string]any); ok {
 		recordProviderSecrets(view.Secrets, providers)
@@ -311,6 +340,25 @@ func parseTeamAgentSettings(raw map[string]any) TeamAgentSettings {
 	if s, ok := raw["defaultComplexity"].(string); ok {
 		cfg.DefaultComplexity = s
 	}
+	if values, ok := raw["responsibilities"].([]any); ok {
+		cfg.Responsibilities = nil
+		for _, value := range values {
+			entry, ok := value.(map[string]any)
+			if !ok {
+				continue
+			}
+			item := TeamAgentResponsibilitySettings{
+				Name:           strings.TrimSpace(firstWorkspaceStringValue(entry, "name")),
+				Description:    strings.TrimSpace(firstWorkspaceStringValue(entry, "description")),
+				SubagentType:   strings.TrimSpace(firstWorkspaceStringValue(entry, "subagentType", "subagent_type", "type")),
+				Responsibility: strings.TrimSpace(firstWorkspaceStringValue(entry, "responsibility", "role")),
+			}
+			if item.Name == "" && item.Description == "" && item.SubagentType == "" && item.Responsibility == "" {
+				continue
+			}
+			cfg.Responsibilities = append(cfg.Responsibilities, item)
+		}
+	}
 	if values, ok := raw["postMergeCommands"].([]any); ok {
 		cfg.PostMergeCommands = nil
 		for _, value := range values {
@@ -369,6 +417,15 @@ func parseAudioInferenceSettingsView(raw map[string]any) AudioInferenceSettingsV
 	}
 	if s, ok := raw["speakAloudVoice"].(string); ok {
 		cfg.SpeakAloudVoice = strings.TrimSpace(s)
+	}
+	return cfg
+}
+
+// parseChatDisplaySettingsView implements the parse chat display settings view operation.
+func parseChatDisplaySettingsView(raw map[string]any) ChatDisplaySettingsView {
+	cfg := DefaultChatDisplaySettingsView()
+	if b, ok := raw["showPerformanceMetrics"].(bool); ok {
+		cfg.ShowPerformanceMetrics = b
 	}
 	return cfg
 }

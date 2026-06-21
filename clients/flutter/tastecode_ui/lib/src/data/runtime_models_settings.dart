@@ -43,6 +43,7 @@ class WorkspaceSettingsBody {
     required this.monitor,
     TailscaleSettingsView? tailscale,
     AudioInferenceSettings? audioInference,
+    ChatDisplaySettings? chatDisplay,
     ActiveRuntimeSettings? activeRuntime,
     required this.agentModelRouting,
     required this.providers,
@@ -50,6 +51,7 @@ class WorkspaceSettingsBody {
     required this.performance,
   })  : tailscale = tailscale ?? TailscaleSettingsView.defaults(),
         audioInference = audioInference ?? AudioInferenceSettings.defaults(),
+        chatDisplay = chatDisplay ?? ChatDisplaySettings.defaults(),
         activeRuntime = activeRuntime ?? ActiveRuntimeSettings.defaults();
 
   factory WorkspaceSettingsBody.defaults() => WorkspaceSettingsBody(
@@ -57,6 +59,7 @@ class WorkspaceSettingsBody {
         monitor: MonitorSettingsView.defaults(),
         tailscale: TailscaleSettingsView.defaults(),
         audioInference: AudioInferenceSettings.defaults(),
+        chatDisplay: ChatDisplaySettings.defaults(),
         activeRuntime: ActiveRuntimeSettings.defaults(),
         agentModelRouting: const {'enabled': false},
         providers: const {},
@@ -71,6 +74,9 @@ class WorkspaceSettingsBody {
       tailscale: TailscaleSettingsView.fromJson(_jsonMap(json['tailscale'])),
       audioInference:
           AudioInferenceSettings.fromJson(_jsonMap(json['audioInference'])),
+      chatDisplay: ChatDisplaySettings.fromJson(
+        _jsonMap(json['chatDisplay']),
+      ),
       activeRuntime:
           ActiveRuntimeSettings.fromJson(_jsonMap(json['activeRuntime'])),
       agentModelRouting:
@@ -85,6 +91,7 @@ class WorkspaceSettingsBody {
   final MonitorSettingsView monitor;
   final TailscaleSettingsView tailscale;
   final AudioInferenceSettings audioInference;
+  final ChatDisplaySettings chatDisplay;
   final ActiveRuntimeSettings activeRuntime;
   final Map<String, dynamic> agentModelRouting;
   final Map<String, dynamic> providers;
@@ -96,11 +103,46 @@ class WorkspaceSettingsBody {
         'monitor': monitor.toJson(),
         'tailscale': tailscale.toJson(),
         'audioInference': audioInference.toJson(),
+        'chatDisplay': chatDisplay.toJson(),
         'activeRuntime': activeRuntime.toJson(),
         'agentModelRouting': agentModelRouting,
         'providers': providers,
         'models': models,
         'performance': performance,
+      };
+}
+
+class ChatDisplaySettings {
+  const ChatDisplaySettings({
+    this.showPerformanceMetrics = true,
+  });
+
+  factory ChatDisplaySettings.defaults() =>
+      const ChatDisplaySettings(showPerformanceMetrics: true);
+
+  factory ChatDisplaySettings.fromJson(Map<String, dynamic> json) {
+    final defaults = ChatDisplaySettings.defaults();
+    return ChatDisplaySettings(
+      showPerformanceMetrics: _bool(
+        json['showPerformanceMetrics'],
+        fallback: defaults.showPerformanceMetrics,
+      ),
+    );
+  }
+
+  final bool showPerformanceMetrics;
+
+  ChatDisplaySettings copyWith({
+    bool? showPerformanceMetrics,
+  }) {
+    return ChatDisplaySettings(
+      showPerformanceMetrics:
+          showPerformanceMetrics ?? this.showPerformanceMetrics,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'showPerformanceMetrics': showPerformanceMetrics,
       };
 }
 

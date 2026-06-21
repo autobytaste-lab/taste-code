@@ -84,6 +84,7 @@ class _Composer extends StatelessWidget {
     required this.gitStatus,
     required this.permissionMode,
     required this.turnEconomyMode,
+    required this.chatThinkingMode,
     required this.contextWindow,
     required this.status,
     required this.providerChoices,
@@ -121,11 +122,13 @@ class _Composer extends StatelessWidget {
     required this.onDropActiveChanged,
     required this.onSelectPermissionMode,
     required this.onSelectTurnEconomyMode,
+    required this.onSelectChatThinkingMode,
     required this.onSelectProvider,
     required this.onSelectModel,
     required this.onCheckoutBranch,
     required this.onStopTurn,
     required this.onSubmit,
+    required this.isNewChat,
   });
 
   final TextEditingController controller;
@@ -136,6 +139,7 @@ class _Composer extends StatelessWidget {
   final RuntimeGitStatus? gitStatus;
   final String permissionMode;
   final String turnEconomyMode;
+  final ChatThinkingMode chatThinkingMode;
   final RuntimeContext? contextWindow;
   final String status;
   final List<RuntimeProviderChoice> providerChoices;
@@ -145,6 +149,7 @@ class _Composer extends StatelessWidget {
   final String providerError;
   final String modelError;
   final bool showProviderAndModel;
+  final bool isNewChat;
   final List<TodoListItem> todos;
   final List<ChatAttachment> attachments;
   final List<QueuedChatInput> queuedInputs;
@@ -173,6 +178,7 @@ class _Composer extends StatelessWidget {
   final ValueChanged<bool> onDropActiveChanged;
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<String> onSelectTurnEconomyMode;
+  final ValueChanged<ChatThinkingMode> onSelectChatThinkingMode;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
   final ValueChanged<String> onCheckoutBranch;
@@ -317,6 +323,8 @@ class _Composer extends StatelessWidget {
                             attachments: attachments,
                             permissionMode: permissionMode,
                             turnEconomyMode: turnEconomyMode,
+                            chatThinkingMode: chatThinkingMode,
+                            showChatThinkingMode: shouldShowChatThinkingModeMenu(activeModelRoute, uiMode),
                             uiMode: uiMode,
                             contextWindow: contextWindow,
                             skills: skills,
@@ -331,6 +339,7 @@ class _Composer extends StatelessWidget {
                             voiceTranscribing: voiceTranscribing,
                             onSelectPermissionMode: onSelectPermissionMode,
                             onSelectTurnEconomyMode: onSelectTurnEconomyMode,
+                            onSelectChatThinkingMode: onSelectChatThinkingMode,
                             onSelectUIMode: onSelectUIMode,
                             onStopTurn: onStopTurn,
                             onSubmit: onSubmit,
@@ -357,6 +366,7 @@ class _Composer extends StatelessWidget {
                 onSelectProvider: onSelectProvider,
                 onSelectModel: onSelectModel,
                 onCheckoutBranch: onCheckoutBranch,
+                isNewChat: isNewChat,
               ),
             ],
           ),
@@ -637,6 +647,7 @@ class _Composer extends StatelessWidget {
               onSelectProvider: onSelectProvider,
               onSelectModel: onSelectModel,
               onCheckoutBranch: onCheckoutBranch,
+              isNewChat: isNewChat,
             ),
           ],
         ],

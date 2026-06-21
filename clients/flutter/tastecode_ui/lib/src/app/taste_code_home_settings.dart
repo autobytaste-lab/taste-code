@@ -493,6 +493,13 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     return normalizeTurnEconomyMode(turnEconomy['mode']?.toString() ?? '');
   }
 
+
+  void _setChatThinkingMode(ChatThinkingMode mode) {
+    _setHomeState(() {
+      _chatThinkingMode = mode;
+    });
+  }
+
   void _setTurnEconomyMode(String mode) {
     _setHomeState(() {
       _turnEconomyMode = normalizeTurnEconomyMode(mode);
