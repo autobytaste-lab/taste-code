@@ -276,7 +276,7 @@ func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
 }
 
 // TestClientVLLMDefaultsToResponsesAPI verifies vLLM OpenAI-compatible providers use the
-// Responses API by default instead of chat completions.
+// Responses API by default while avoiding provider-side structured tool parsing.
 func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "vllm"
@@ -304,6 +304,44 @@ func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
 	}
 	if !client.UsesLocalOpenAIResponsesAPI() {
 		t.Fatalf("client should report local OpenAI Responses API for vLLM")
+	}
+}
+
+func TestBuildOpenAIResponsesRequestVLLMUsesPromptBasedTools(t *testing.T) {
+	client := &Client{
+		provider:              config.ProviderOpenAI,
+		baseURL:               "http://localhost:8000/v1",
+		openAIAPI:             "responses",
+		localOpenAICompatible: true,
+		toolCallParser:        ToolCallParserQwen3XML,
+	}
+	desc := "search docs"
+	tool := ToolDef{
+		Name:        "search",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildOpenAIResponsesRequest(nil, SendOptions{
+		SystemPrompt: "You are helpful.",
+		Tools:        []ToolDef{tool},
+		ToolChoice:   &ToolChoice{Type: "auto"},
+	}, "qwen3-coder", 1024, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("vLLM Responses request should not send structured tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("vLLM Responses request should not send tool_choice: %s", string(body))
+	}
+	instructions, _ := payload["instructions"].(string)
+	if !strings.Contains(instructions, "qwen3xml") || !strings.Contains(instructions, "search") {
+		t.Fatalf("instructions missing prompt-based tool schema: %q", instructions)
 	}
 }
 
@@ -3980,32 +4018,36 @@ func TestNewClientUsesProviderToolCallParserConfig(t *testing.T) {
 
 func TestParseToolCallParserKindSupportsVLLMDocumentedNames(t *testing.T) {
 	cases := map[string]ToolCallParserKind{
-		"apertus":         ToolCallParserApertus,
-		"cohere_command3": ToolCallParserHermes,
-		"deepseek_v3":     ToolCallParserDeepSeekV3,
-		"deepseek_v31":    ToolCallParserDeepSeekV31,
-		"functiongemma":   ToolCallParserFunctionGemma,
-		"gigachat3":       ToolCallParserGigaChat3,
-		"glm45":           ToolCallParserHermes,
-		"glm47":           ToolCallParserHermes,
-		"granite":         ToolCallParserGranite,
-		"granite-20b-fc":  ToolCallParserGranite20BFC,
-		"granite4":        ToolCallParserGranite4,
-		"hermes":          ToolCallParserHermes,
-		"hunyuan_a13b":    ToolCallParserHermes,
-		"internlm":        ToolCallParserInternLM,
-		"jamba":           ToolCallParserJamba,
-		"kimi_k2":         ToolCallParserKimiK2,
-		"llama3_json":     ToolCallParserLlama3JSON,
-		"llama4_pythonic": ToolCallParserPythonic,
-		"longcat":         ToolCallParserLongCat,
-		"minimax":         ToolCallParserMiniMax,
-		"mistral":         ToolCallParserMistral,
-		"olmo3":           ToolCallParserOlmo3,
-		"openai":          ToolCallParserOpenAI,
-		"pythonic":        ToolCallParserPythonic,
-		"qwen3_xml":       ToolCallParserQwen3XML,
-		"xlam":            ToolCallParserXLAM,
+		"apertus":              ToolCallParserApertus,
+		"cohere_command3":      ToolCallParserHermes,
+		"deepseek_v3":          ToolCallParserDeepSeekV3,
+		"deepseek_v31":         ToolCallParserDeepSeekV31,
+		"functiongemma":        ToolCallParserFunctionGemma,
+		"gigachat3":            ToolCallParserGigaChat3,
+		"glm45":                ToolCallParserHermes,
+		"glm47":                ToolCallParserHermes,
+		"granite":              ToolCallParserGranite,
+		"granite-20b-fc":       ToolCallParserGranite20BFC,
+		"granite4":             ToolCallParserGranite4,
+		"hermes":               ToolCallParserHermes,
+		"hunyuan_a13b":         ToolCallParserHermes,
+		"internlm":             ToolCallParserInternLM,
+		"jamba":                ToolCallParserJamba,
+		"kimi_k2":              ToolCallParserKimiK2,
+		"llama3_json":          ToolCallParserLlama3JSON,
+		"llama4_pythonic":      ToolCallParserPythonic,
+		"longcat":              ToolCallParserLongCat,
+		"minimax":              ToolCallParserMiniMax,
+		"mistral":              ToolCallParserMistral,
+		"olmo3":                ToolCallParserOlmo3,
+		"openai":               ToolCallParserOpenAI,
+		"pythonic":             ToolCallParserPythonic,
+		"qwen3_xml":            ToolCallParserQwen3XML,
+		"qwen3xml":             ToolCallParserQwen3XML,
+		"qwen3xml_tool_parser": ToolCallParserQwen3XML,
+		"qwen3xml-tool-parser": ToolCallParserQwen3XML,
+		"qwen3xml_parser":      ToolCallParserQwen3XML,
+		"xlam":                 ToolCallParserXLAM,
 	}
 	for name, want := range cases {
 		if got := ParseToolCallParserKind(name); got != want {
@@ -4029,6 +4071,24 @@ func TestParseTextToolCallsVLLMJSONParserSupportsArrays(t *testing.T) {
 }
 
 func TestParseTextToolCallsVLLMXMLParserSupportsQwen3XML(t *testing.T) {
+	text := `<tool_call><function=search><parameter=query>weather</parameter><parameter=limit>3</parameter></function></tool_call>`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3xml_tool_parser"))
+	if len(got) != 1 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "search" {
+		t.Fatalf("name = %q", got[0].name)
+	}
+	var args map[string]string
+	if err := json.Unmarshal([]byte(got[0].args), &args); err != nil {
+		t.Fatalf("args not JSON: %q: %v", got[0].args, err)
+	}
+	if args["query"] != "weather" || args["limit"] != "3" {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestParseTextToolCallsVLLMXMLParserSupportsLegacyNamedClosers(t *testing.T) {
 	text := `<tool_call><function=search><parameter=query>weather</parameter=query><parameter=limit>3</parameter=limit></function=search></tool_call>`
 	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3_xml"))
 	if len(got) != 1 {

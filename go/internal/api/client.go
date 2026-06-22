@@ -1605,6 +1605,19 @@ func (c *Client) shouldUsePromptBasedOpenAICompatibleTools() bool {
 	return c.usesOpenAIChatCompletionsAPI() && c.UsesLocalOpenAICompatibleAPI()
 }
 
+func (c *Client) shouldUsePromptBasedOpenAIResponsesTools() bool {
+	if c == nil || len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
+		return false
+	}
+	// vLLM's /responses compatibility can route supplied `tools` through the
+	// same server-side tool parser used by chat-completions. For qwen3xml and
+	// similar text-embedded tool-call formats, provider-side JSON parsing can fail
+	// with "Extra data" before streaming starts. Keep the Responses transport, but
+	// prompt the tool schema in instructions and let the client parse embedded
+	// tool calls locally.
+	return c.usesOpenAIResponsesAPI() && c.UsesLocalOpenAICompatibleAPI()
+}
+
 func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBasedTools bool) string {
 	if !promptBasedTools || len(tools) == 0 {
 		return systemPrompt
@@ -1634,8 +1647,8 @@ func promptBasedToolInstructions(tools []ToolDef) string {
 	if err != nil {
 		data = []byte("[]")
 	}
-	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using this format:\n" +
-		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter=ARG_NAME></function=TOOL_NAME></tool_call>\n" +
+	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using vLLM's qwen3xml format:\n" +
+		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter></function></tool_call>\n" +
 		"Use only tool names and argument names from the schemas. Tool schemas:\n" + string(data)
 }
 
@@ -1667,8 +1680,10 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	if !c.usesOpenAICodexBackend() {
 		payload["max_output_tokens"] = maxTokens
 	}
-	if strings.TrimSpace(opts.SystemPrompt) != "" {
-		payload["instructions"] = opts.SystemPrompt
+	promptBasedTools := c.shouldUsePromptBasedOpenAIResponsesTools()
+	instructions := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, promptBasedTools)
+	if strings.TrimSpace(instructions) != "" {
+		payload["instructions"] = instructions
 	}
 	if !c.usesOpenAICodexBackend() {
 		payload["prompt_cache_key"] = openAIPromptCacheKey("responses", wireModel, opts.SystemPrompt, opts.Tools)
@@ -1679,10 +1694,10 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
 		payload["reasoning"] = map[string]interface{}{"effort": effort}
 	}
-	if len(opts.Tools) > 0 {
+	if len(opts.Tools) > 0 && !promptBasedTools {
 		payload["tools"] = c.openAIResponsesTools(opts.Tools)
 	}
-	if opts.ToolChoice != nil {
+	if opts.ToolChoice != nil && !promptBasedTools {
 		payload["tool_choice"] = openAIResponsesToolChoice(opts.ToolChoice)
 	}
 	return json.Marshal(payload)
@@ -3429,8 +3444,10 @@ func ParseToolCallParserKind(value string) ToolCallParserKind {
 	case "json":
 		return ToolCallParserJSON
 
-	// vLLM XML/structural-tag parsers.
-	case "qwen3-xml", "vllm":
+	// vLLM XML/structural-tag parsers. vLLM names this parser
+	// "qwen3xml" / "qwen3xml_tool_parser" in its CLI/docs, while older
+	// TasteCode configs used "qwen3_xml".
+	case "qwen3-xml", "qwen3xml", "qwen3xml-tool-parser", "qwen3xml-parser", "vllm":
 		return ToolCallParserQwen3XML
 	case "xml":
 		return ToolCallParserXML
@@ -4377,7 +4394,11 @@ func parsePythonicLiteral(value string) interface{} {
 // extractXMLAttributeToolCalls extracts tool calls from the XML attribute format
 // used by some local providers:
 //
-//	<tool_call><function=NAME><parameter=KEY>VALUE</parameter=KEY>...</function=NAME></tool_call>
+//	<tool_call><function=NAME><parameter=KEY>VALUE</parameter>...</function></tool_call>
+//
+// The vLLM qwen3xml_tool_parser documentation uses unnamed closing tags
+// (</parameter>, </function>); tolerate the older named form
+// (</parameter=KEY>, </function=NAME>) as well.
 //
 // Each <parameter=KEY>VALUE</parameter=KEY> pair becomes a key-value entry
 // in the JSON-encoded arguments object.
