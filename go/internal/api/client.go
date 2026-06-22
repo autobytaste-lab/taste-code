@@ -381,10 +381,15 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 					settings.localOpenAICompatible = true
 					settings.openAIAPI = "responses"
 				}
+				if valueLooksVLLM(defaultProviderName) && (endpointType == "openai-compatible" || endpointType == "openai_compatible") && strings.TrimSpace(endpoint.OpenAIAPI) == "" {
+					settings.localOpenAICompatible = true
+					settings.openAIAPI = "responses"
+				}
 			} else {
 				settings.inferOAuthFromAlias(defaultProviderName)
 				settings.inferLMStudioFromAlias(defaultProviderName)
 				settings.inferVMLXFromAlias(defaultProviderName)
+				settings.inferVLLMFromAlias(defaultProviderName)
 				if valueLooksLocalOpenAICompatible(defaultProviderName) {
 					settings.localOpenAICompatible = true
 				}
@@ -399,6 +404,7 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		settings.inferOAuthFromAlias(named.Type)
 		settings.inferLMStudioFromAlias(named.Type)
 		settings.inferVMLXFromAlias(named.Type)
+		settings.inferVLLMFromAlias(named.Type)
 		settings.finalizeProviderDefaults()
 		settings.normalizeForProvider(provider)
 		return settings
@@ -426,6 +432,8 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		settings.inferLMStudioFromAlias(endpoint.Type)
 		settings.inferVMLXFromAlias(endpoint.Type)
 		settings.inferVMLXFromAlias(id)
+		settings.inferVLLMFromAlias(endpoint.Type)
+		settings.inferVLLMFromAlias(id)
 		break
 	}
 	settings.finalizeProviderDefaults()
@@ -454,6 +462,12 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		}
 		if strings.TrimSpace(endpoint.Auth) == "" && strings.TrimSpace(s.authMode) == "" {
 			s.authMode = "none"
+		}
+	}
+	if valueLooksVLLM(endpointType) {
+		s.localOpenAICompatible = true
+		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
+			s.openAIAPI = "responses"
 		}
 	}
 	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
@@ -504,6 +518,18 @@ func (s *clientAuthSettings) inferVMLXFromAlias(value string) {
 	}
 	if strings.TrimSpace(s.authMode) == "" {
 		s.authMode = "none"
+	}
+}
+
+// clientAuthSettings.inferVLLMFromAlias implements the infer vllm from alias operation for the
+// clientAuthSettings receiver.
+func (s *clientAuthSettings) inferVLLMFromAlias(value string) {
+	if !valueLooksVLLM(value) {
+		return
+	}
+	s.localOpenAICompatible = true
+	if strings.TrimSpace(s.openAIAPI) == "" {
+		s.openAIAPI = "responses"
 	}
 }
 
@@ -647,6 +673,16 @@ func valueLooksCodexOAuth(value string) bool {
 func valueLooksLocalOpenAICompatible(value string) bool {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "local", "lmstudio", "lm-studio", "lm_studio", "vllm", "vllm-local", "vllm_local", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "openai-compatible", "openai_compatible":
+		return true
+	default:
+		return false
+	}
+}
+
+// valueLooksVLLM implements the value looks vllm operation.
+func valueLooksVLLM(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "vllm", "vllm-local", "vllm_local":
 		return true
 	default:
 		return false

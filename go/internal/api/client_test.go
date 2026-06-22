@@ -275,6 +275,38 @@ func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
 	}
 }
 
+// TestClientVLLMDefaultsToResponsesAPI verifies vLLM OpenAI-compatible providers use the
+// Responses API by default instead of chat completions.
+func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	provider := "vllm"
+	model := "qwen3-coder"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &provider,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:    "openai-compatible",
+					BaseURL: "http://localhost:8000/v1",
+					Auth:    "none",
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if got, want := client.OpenAIAPI(), "responses"; got != want {
+		t.Fatalf("OpenAI API mode = %q, want %q", got, want)
+	}
+	if !client.UsesLocalOpenAIResponsesAPI() {
+		t.Fatalf("client should report local OpenAI Responses API for vLLM")
+	}
+}
+
 // TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault verifies the behavior
 // covered by client explicit open ai chat completions overrides responses default.
 func TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault(t *testing.T) {
