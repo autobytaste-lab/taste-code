@@ -4317,3 +4317,26 @@ func TestQwenReasoningTaggedContentLeavesOtherParsersUntouched(t *testing.T) {
 		t.Fatalf("reasoning = %q, want empty", got)
 	}
 }
+
+func TestOpenAIResponsesInputHoistsSystemMessages(t *testing.T) {
+	messages := []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "first"}}},
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "done"}}},
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "late system"}}},
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "next"}}},
+	}
+	input := openAIResponsesInput(messages)
+	if len(input) != 4 {
+		t.Fatalf("len(input) = %d, want 4: %#v", len(input), input)
+	}
+	for i, item := range input {
+		role, _ := item["role"].(string)
+		if i == 0 {
+			if role != "system" || item["content"] != "late system" {
+				t.Fatalf("first input item = %#v, want late system first", item)
+			}
+		} else if role == "system" {
+			t.Fatalf("system message at index %d after normalization: %#v", i, item)
+		}
+	}
+}

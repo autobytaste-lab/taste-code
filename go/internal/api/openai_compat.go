@@ -362,6 +362,13 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
 	}
 
+	// Some persisted/runtime histories can contain system messages after user or
+	// assistant turns (for example when a new prompt is sent after a completed
+	// local-provider turn). vLLM rejects that with "System message must be at
+	// the beginning." Keep provider-facing history valid by hoisting and
+	// consolidating all system messages before the rest of the transcript.
+	msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
+
 	// Sanitize: drop orphaned tool messages
 	msgArray = sanitizeToolMessagePairing(msgArray)
 
@@ -532,6 +539,58 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 			"role":    string(msg.Role),
 			"content": openAIChatContentFromBlocks(msg.Blocks),
 		}}
+	}
+}
+
+func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{}) []map[string]interface{} {
+	if len(messages) == 0 {
+		return messages
+	}
+	var systemParts []string
+	rest := make([]map[string]interface{}, 0, len(messages))
+	for _, msg := range messages {
+		role, _ := msg["role"].(string)
+		if role != "system" {
+			rest = append(rest, msg)
+			continue
+		}
+		if text := openAIMessageContentText(msg["content"]); strings.TrimSpace(text) != "" {
+			systemParts = append(systemParts, text)
+		}
+	}
+	if len(systemParts) == 0 {
+		return rest
+	}
+	normalized := make([]map[string]interface{}, 0, len(rest)+1)
+	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
+	normalized = append(normalized, rest...)
+	return normalized
+}
+
+func openAIMessageContentText(content interface{}) string {
+	switch v := content.(type) {
+	case string:
+		return v
+	case []map[string]interface{}:
+		parts := make([]string, 0, len(v))
+		for _, item := range v {
+			if text, ok := item["text"].(string); ok && strings.TrimSpace(text) != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	case []interface{}:
+		parts := make([]string, 0, len(v))
+		for _, raw := range v {
+			if item, ok := raw.(map[string]interface{}); ok {
+				if text, ok := item["text"].(string); ok && strings.TrimSpace(text) != "" {
+					parts = append(parts, text)
+				}
+			}
+		}
+		return strings.Join(parts, "\n")
+	default:
+		return ""
 	}
 }
 

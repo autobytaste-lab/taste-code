@@ -1604,6 +1604,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     );
   }
 
+  ButtonStyle _miniButtonStyle() {
+    return FilledButton.styleFrom(
+      minimumSize: const Size(0, 24),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: const TextStyle(fontSize: 11),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
   ButtonStyle _compactButtonStyle() {
     return FilledButton.styleFrom(
       minimumSize: const Size(0, 30),
@@ -2454,14 +2463,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   Widget _buildStructuredSaveButton() {
     return Align(
-      alignment: Alignment.centerLeft,
-      child: FilledButton.icon(
+      alignment: Alignment.centerRight,
+      child: FilledButton(
         onPressed: _saving || _structuredSettingsDisabled
             ? null
             : _saveStructuredSettings,
-        style: _compactButtonStyle(),
-        icon: const Icon(Icons.save_outlined, size: 14),
-        label: Text(_saving ? 'Saving…' : 'Save'),
+        style: _miniButtonStyle(),
+        child: Text(_saving ? 'Saving…' : 'Save'),
       ),
     );
   }

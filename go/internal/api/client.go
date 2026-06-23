@@ -1790,10 +1790,36 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 			}
 		}
 	}
+	input = normalizeOpenAIResponsesSystemMessageOrdering(input)
 	if len(input) == 0 {
 		return []map[string]interface{}{{"role": "user", "content": ""}}
 	}
 	return input
+}
+
+func normalizeOpenAIResponsesSystemMessageOrdering(input []map[string]interface{}) []map[string]interface{} {
+	if len(input) == 0 {
+		return input
+	}
+	var systemParts []string
+	rest := make([]map[string]interface{}, 0, len(input))
+	for _, item := range input {
+		role, _ := item["role"].(string)
+		if role != "system" {
+			rest = append(rest, item)
+			continue
+		}
+		if text := openAIMessageContentText(item["content"]); strings.TrimSpace(text) != "" {
+			systemParts = append(systemParts, text)
+		}
+	}
+	if len(systemParts) == 0 {
+		return rest
+	}
+	normalized := make([]map[string]interface{}, 0, len(rest)+1)
+	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
+	normalized = append(normalized, rest...)
+	return normalized
 }
 
 // openAIResponsesPairedToolCallIDs implements the open ai responses paired tool call i ds operation.

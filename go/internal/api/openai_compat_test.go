@@ -1588,3 +1588,36 @@ func TestOpenAiCompatStreamMessageExtractsFunctionGemmaToolCall(t *testing.T) {
 		t.Fatalf("stopReason = %q, want tool_use", stopReason)
 	}
 }
+
+func TestOpenAICompatChatHoistsSystemMessages(t *testing.T) {
+	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{ProviderName: "OpenAI", DefaultBaseURL: "http://127.0.0.1:8000/v1", MaxRequestBodyBytes: 1 << 20})
+	messages := []types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "first"}}},
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "done"}}},
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "late system"}}},
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "next"}}},
+	}
+	body, err := client.buildChatCompletionRequest(messages, SendOptions{Model: "qwen"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	wireMessages, ok := payload["messages"].([]interface{})
+	if !ok || len(wireMessages) != 4 {
+		t.Fatalf("messages = %#v", payload["messages"])
+	}
+	for i, raw := range wireMessages {
+		msg := raw.(map[string]interface{})
+		role := msg["role"]
+		if i == 0 {
+			if role != "system" || msg["content"] != "late system" {
+				t.Fatalf("first message = %#v, want late system first", msg)
+			}
+		} else if role == "system" {
+			t.Fatalf("system message at index %d after normalization: %#v", i, msg)
+		}
+	}
+}
