@@ -606,8 +606,19 @@ func openAICompatibleToolArguments(value string) string {
 	if trimmed == "" {
 		return "{}"
 	}
+	// Verify the entire input is a single valid JSON value. Go's json.Unmarshal
+	// into json.RawMessage silently accepts extra data after the first JSON
+	// value (e.g. {"a":1}{"b":2}), but Python's json.loads (used by vLLM)
+	// rejects it with "Extra data".  Use the streaming decoder to check there
+	// is no trailing content after the first JSON value.
+	dec := json.NewDecoder(strings.NewReader(trimmed))
 	var raw json.RawMessage
-	if err := json.Unmarshal([]byte(trimmed), &raw); err != nil {
+	if err := dec.Decode(&raw); err != nil {
+		return "{}"
+	}
+	// If more data follows the first value, reject the input so the provider
+	// does not receive malformed JSON.
+	if dec.More() {
 		return "{}"
 	}
 	return string(raw)
