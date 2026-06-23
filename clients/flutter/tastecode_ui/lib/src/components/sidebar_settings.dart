@@ -1511,6 +1511,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
+                style: _miniTextButtonStyle(),
                 child: const Text('Cancel'),
               ),
               FilledButton(
@@ -1540,6 +1541,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   Navigator.of(context)
                       .pop(_SettingsAddedValue(key: key, value: value));
                 },
+                style: _miniButtonStyle(),
                 child: const Text('Add'),
               ),
             ],
@@ -1606,6 +1608,24 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   ButtonStyle _miniButtonStyle() {
     return FilledButton.styleFrom(
+      minimumSize: const Size(0, 24),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: const TextStyle(fontSize: 11),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
+  ButtonStyle _miniTextButtonStyle() {
+    return TextButton.styleFrom(
+      minimumSize: const Size(0, 24),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: const TextStyle(fontSize: 11),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
+  ButtonStyle _miniOutlinedButtonStyle() {
+    return OutlinedButton.styleFrom(
       minimumSize: const Size(0, 24),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       textStyle: const TextStyle(fontSize: 11),
@@ -2416,16 +2436,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     onPressed: _saving ? null : _saveSettingsForm,
                     icon: Icon(
                         _saving ? Icons.hourglass_empty : Icons.save_outlined,
-                        size: 16),
+                        size: 14),
                     label: Text(_saving ? 'Saving…' : 'Validate & save'),
+                    style: _miniButtonStyle(),
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('advanced-settings-validate-raw-json'),
                     onPressed: _saving
                         ? null
                         : () => _validateRawSettingsJSON(showSuccess: true),
-                    icon: const Icon(Icons.fact_check_outlined, size: 16),
+                    icon: const Icon(Icons.fact_check_outlined, size: 14),
                     label: const Text('Validate'),
+                    style: _miniOutlinedButtonStyle(),
                   ),
                   TextButton.icon(
                     onPressed: _saving
@@ -2438,8 +2460,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               _error = null;
                             });
                           },
-                    icon: const Icon(Icons.restore_page_outlined, size: 16),
+                    icon: const Icon(Icons.restore_page_outlined, size: 14),
                     label: const Text('Reset editor'),
+                    style: _miniTextButtonStyle(),
                   ),
                 ],
               ),
@@ -2700,20 +2723,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           const Spacer(),
           TextButton.icon(
             onPressed: _saving ? null : _reloadSettings,
-            icon: const Icon(Icons.refresh, size: 16),
+            icon: const Icon(Icons.refresh, size: 14),
             label: const Text('Reload'),
-            style: TextButton.styleFrom(
-              foregroundColor: palette.muted,
-              textStyle: const TextStyle(fontSize: 12),
+            style: _miniTextButtonStyle().copyWith(
+              foregroundColor: WidgetStatePropertyAll(palette.muted),
             ),
           ),
           const SizedBox(width: 8),
           OutlinedButton(
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: palette.text,
-              side: BorderSide(color: palette.line.withValues(alpha: 0.8)),
-              textStyle: const TextStyle(fontSize: 12),
+            style: _miniOutlinedButtonStyle().copyWith(
+              foregroundColor: WidgetStatePropertyAll(palette.text),
+              side: WidgetStatePropertyAll(
+                BorderSide(color: palette.line.withValues(alpha: 0.8)),
+              ),
             ),
             child: const Text('Cancel'),
           ),
@@ -2722,18 +2745,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             onPressed: _saving ? null : _saveSettingsForm,
             icon: _saving
                 ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 1.5),
                   )
-                : const Icon(Icons.check, size: 16),
+                : const Icon(Icons.check, size: 14),
             label: Text(_saving ? 'Saving…' : 'Save changes'),
-            style: FilledButton.styleFrom(
-              backgroundColor: palette.blue,
-              foregroundColor: Colors.white,
-              textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
+            style: _miniButtonStyle().copyWith(
+              backgroundColor: WidgetStatePropertyAll(palette.blue),
+              foregroundColor: WidgetStatePropertyAll(Colors.white),
+              textStyle: WidgetStatePropertyAll(
+                const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -2844,9 +2866,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   _sessionPersistenceLoading
                       ? Icons.hourglass_empty
                       : Icons.refresh,
-                  size: 15,
+                  size: 14,
                 ),
                 label: const Text('Refresh'),
+                style: _miniOutlinedButtonStyle(),
               ),
               FilledButton.icon(
                 onPressed: busy
@@ -2854,8 +2877,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     : () => _runSessionPersistenceAction(
                           sessionPersistenceActionMigrateJSONLToSQLite,
                         ),
-                icon: const Icon(Icons.move_to_inbox_outlined, size: 15),
+                icon: const Icon(Icons.move_to_inbox_outlined, size: 14),
                 label: const Text('Migrate to SQLite'),
+                style: _miniButtonStyle(),
               ),
               OutlinedButton.icon(
                 onPressed: busy
@@ -2863,8 +2887,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     : () => _runSessionPersistenceAction(
                           sessionPersistenceActionRestoreSQLiteToJSONL,
                         ),
-                icon: const Icon(Icons.restore_page_outlined, size: 15),
+                icon: const Icon(Icons.restore_page_outlined, size: 14),
                 label: const Text('Restore JSONL'),
+                style: _miniOutlinedButtonStyle(),
               ),
             ],
           ),
@@ -2985,9 +3010,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     : _refreshTailnetStatus,
                 icon: Icon(
                   _tailnetStatusLoading ? Icons.hourglass_empty : Icons.refresh,
-                  size: 15,
+                  size: 14,
                 ),
                 label: const Text('Refresh Status'),
+                style: _miniOutlinedButtonStyle(),
               ),
               OutlinedButton.icon(
                 onPressed: structuredDisabled ||
@@ -2999,9 +3025,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   _tailnetInventoryLoading
                       ? Icons.hourglass_empty
                       : Icons.devices_other_outlined,
-                  size: 15,
+                  size: 14,
                 ),
                 label: const Text('Inventory'),
+                style: _miniOutlinedButtonStyle(),
               ),
               OutlinedButton.icon(
                 onPressed: structuredDisabled ||
@@ -3013,9 +3040,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   _tailnetPolicyLoading
                       ? Icons.hourglass_empty
                       : Icons.policy_outlined,
-                  size: 15,
+                  size: 14,
                 ),
                 label: const Text('Policy'),
+                style: _miniOutlinedButtonStyle(),
               ),
             ],
           ),
@@ -3761,8 +3789,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               child: TextButton.icon(
                 onPressed:
                     _saving ? null : () => _showAddObjectFieldDialog(path),
-                icon: const Icon(Icons.add, size: 15),
+                icon: const Icon(Icons.add, size: 14),
                 label: const Text('Add field'),
+                style: _miniTextButtonStyle(),
               ),
             ),
           ],
@@ -3855,8 +3884,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             ),
           TextButton.icon(
             onPressed: _saving ? null : () => _addListItem(path),
-            icon: const Icon(Icons.add, size: 15),
+            icon: const Icon(Icons.add, size: 14),
             label: const Text('Add item'),
+            style: _miniTextButtonStyle(),
           ),
         ],
       ),
