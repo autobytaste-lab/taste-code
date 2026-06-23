@@ -1606,6 +1606,10 @@ func (c *Client) shouldUsePromptBasedOpenAICompatibleTools() bool {
 	return c.usesOpenAIChatCompletionsAPI() && c.UsesLocalOpenAICompatibleAPI()
 }
 
+func (c *Client) usesLocalOpenAIResponsesPayloadCompatibilityMode() bool {
+	return c != nil && c.usesOpenAIResponsesAPI() && c.localOpenAICompatible && !c.usesOpenAICodexBackend() && strings.TrimSpace(c.oauthProvider) == "" && strings.ToLower(strings.TrimSpace(c.authMode)) != "oauth"
+}
+
 func (c *Client) shouldUsePromptBasedOpenAIResponsesTools() bool {
 	if c == nil || len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
 		return false
@@ -1676,9 +1680,11 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 		"model":  wireModel,
 		"input":  openAIResponsesInput(messages),
 		"stream": stream,
-		"store":  !c.usesOpenAICodexBackend(),
 	}
-	if !c.usesOpenAICodexBackend() {
+	if c.usesOpenAICodexBackend() {
+		payload["store"] = false
+	} else if !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
+		payload["store"] = true
 		payload["max_output_tokens"] = maxTokens
 	}
 	promptBasedTools := c.shouldUsePromptBasedOpenAIResponsesTools()
@@ -1686,13 +1692,13 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	if strings.TrimSpace(instructions) != "" {
 		payload["instructions"] = instructions
 	}
-	if !c.usesOpenAICodexBackend() {
+	if !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
 		payload["prompt_cache_key"] = openAIPromptCacheKey("responses", wireModel, opts.SystemPrompt, opts.Tools)
 	}
-	if opts.Temperature != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
+	if opts.Temperature != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
 		payload["temperature"] = *opts.Temperature
 	}
-	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() {
+	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
 		payload["reasoning"] = map[string]interface{}{"effort": effort}
 	}
 	if len(opts.Tools) > 0 && !promptBasedTools {

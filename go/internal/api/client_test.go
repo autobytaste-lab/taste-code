@@ -275,8 +275,9 @@ func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
 	}
 }
 
-// TestClientVLLMDefaultsToResponsesAPI verifies vLLM OpenAI-compatible providers use the
-// Responses API by default while avoiding provider-side structured tool parsing.
+// TestClientVLLMDefaultsToResponsesAPI verifies vLLM OpenAI-compatible providers keep
+// Responses API mode by default, while using a local-compatible request body that avoids
+// OpenAI-only Responses parameters unsupported by many local servers.
 func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "vllm"
@@ -304,6 +305,29 @@ func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
 	}
 	if !client.UsesLocalOpenAIResponsesAPI() {
 		t.Fatalf("client should report local OpenAI Responses API for vLLM")
+	}
+	if !client.UsesLocalOpenAICompatibleAPI() {
+		t.Fatalf("client should report local OpenAI-compatible API for vLLM")
+	}
+
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{MaxTokens: 256}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["input"]; !ok {
+		t.Fatalf("vLLM default request should use Responses API input shape: %s", string(body))
+	}
+	if _, ok := payload["messages"]; ok {
+		t.Fatalf("vLLM default request should not use chat-completions messages shape: %s", string(body))
+	}
+	for _, key := range []string{"store", "max_output_tokens", "prompt_cache_key", "temperature", "reasoning"} {
+		if _, ok := payload[key]; ok {
+			t.Fatalf("vLLM local Responses request should omit %s: %s", key, string(body))
+		}
 	}
 }
 

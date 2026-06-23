@@ -251,6 +251,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       _activeChatId = chat.id;
       _conversationStore.activateHydrated(chat);
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _status = _busy ? 'running' : 'ready';
     });
     _focusNode.requestFocus();

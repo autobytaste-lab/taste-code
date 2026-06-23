@@ -5,6 +5,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   void _startNewLocalChat() {
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _selectedSkill = null;
       _createFreshLocalChat(activate: true);
       _workspaceTodos = const [];
@@ -16,6 +17,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   void _startNewStandaloneChat() {
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _createFreshStandaloneChat(activate: true);
       _workspaceTodos = const [];
     });
@@ -52,10 +54,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   void _insertPrompt(String prompt) {
-    if (_pluginsPageVisible) {
+    if (_pluginsPageVisible || _providerManagerPageVisible) {
       _setHomeState(() {
         _pluginsPageVisible = false;
-        });
+        _providerManagerPageVisible = false;
+      });
     }
     _inputController.text = prompt;
     _inputController.selection = TextSelection.collapsed(
@@ -69,10 +72,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (trimmed.isEmpty) {
       return;
     }
-    if (_pluginsPageVisible) {
+    if (_pluginsPageVisible || _providerManagerPageVisible) {
       _setHomeState(() {
         _pluginsPageVisible = false;
-        });
+        _providerManagerPageVisible = false;
+      });
     }
     final display = displayText?.trim();
     if (display != null) {
@@ -166,7 +170,8 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       if (cached != null) {
         _setHomeState(() {
           _pluginsPageVisible = false;
-              final existingIndex = _chats.indexWhere(
+          _providerManagerPageVisible = false;
+          final existingIndex = _chats.indexWhere(
             (chat) => canonicalChatHistoryId(chat.id) == chatId,
           );
           if (existingIndex >= 0) {
@@ -218,6 +223,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       final existingIndex = _chats.indexWhere(
         (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
       );
@@ -278,6 +284,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     final hydrationStartedAt = DateTime.now();
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _ensureHistoryPlaceholder(item);
       _hydratingChatIds.add(chatId);
       _hydrationBufferedEvents.remove(chatId);

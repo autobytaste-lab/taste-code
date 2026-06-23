@@ -54,11 +54,11 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: context.tcPalette.elevatedPanel,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: context.tcPalette.line.withValues(alpha: 0.58),
           ),
@@ -70,11 +70,11 @@ class _SettingsSection extends StatelessWidget {
               title,
               style: TextStyle(
                 color: context.tcPalette.text,
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: tcAppFontWeight,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             child,
           ],
         ),
@@ -290,8 +290,8 @@ class _SettingsSummaryGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return Wrap(
       key: const ValueKey('settings-summary-grid'),
-      spacing: 8,
-      runSpacing: 8,
+      spacing: 6,
+      runSpacing: 6,
       children: children,
     );
   }
@@ -311,19 +311,19 @@ class _SettingsSummaryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(minWidth: 118, maxWidth: 190),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      constraints: const BoxConstraints(minWidth: 100, maxWidth: 170),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
         color: context.tcPalette.subtleFill,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border:
             Border.all(color: context.tcPalette.line.withValues(alpha: 0.5)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: context.tcPalette.blue),
-          const SizedBox(width: 7),
+          Icon(icon, size: 13, color: context.tcPalette.blue),
+          const SizedBox(width: 6),
           Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -334,7 +334,7 @@ class _SettingsSummaryTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style:
-                      TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
+                      TextStyle(color: context.tcPalette.muted, fontSize: 9),
                 ),
                 const SizedBox(height: 1),
                 Text(
@@ -343,8 +343,8 @@ class _SettingsSummaryTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.tcPalette.text,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
@@ -372,18 +372,18 @@ class _SettingsControlCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      margin: const EdgeInsets.only(bottom: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: context.tcPalette.elevatedPanel,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(8),
         border:
             Border.all(color: context.tcPalette.line.withValues(alpha: 0.48)),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 14, color: context.tcPalette.muted),
-          const SizedBox(width: 7),
+          Icon(icon, size: 13, color: context.tcPalette.muted),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,24 +394,24 @@ class _SettingsControlCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.tcPalette.text,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (subtitle.trim().isNotEmpty) ...[
                   const SizedBox(height: 1),
                   Text(
                     subtitle,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style:
-                        TextStyle(color: context.tcPalette.muted, fontSize: 10),
+                        TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           trailing,
         ],
       ),
@@ -440,7 +440,7 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
         key: ValueKey('settings-advanced-$title'),
         decoration: BoxDecoration(
           color: context.tcPalette.elevatedPanel,
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(9),
           border: Border.all(
             color: (hasError ? context.tcPalette.red : context.tcPalette.line)
                 .withValues(alpha: hasError ? 0.74 : 0.62),
@@ -448,28 +448,28 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
         ),
         child: ExpansionTile(
           initiallyExpanded: false,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 10),
-          childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
           iconColor: context.tcPalette.muted,
           collapsedIconColor: context.tcPalette.muted,
           leading: Icon(
             hasError ? Icons.error_outline : Icons.tune_outlined,
             color: hasError ? context.tcPalette.red : context.tcPalette.blue,
-            size: 16,
+            size: 14,
           ),
           title: Text(
             title,
             style: TextStyle(
               color: context.tcPalette.text,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
             ),
           ),
           subtitle: Text(
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+            style: TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
           ),
           children: children,
         ),
@@ -1635,13 +1635,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Dialog(
       elevation: 0,
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(
-          maxWidth: 980,
-          maxHeight: 720,
-          minWidth: 760,
-          minHeight: 560,
+          maxWidth: 780,
+          maxHeight: 600,
+          minWidth: 580,
+          minHeight: 420,
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(18),
@@ -1719,7 +1719,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 220, child: nav),
+              SizedBox(width: 190, child: nav),
               VerticalDivider(
                 width: 1,
                 thickness: 1,
@@ -1728,7 +1728,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               Expanded(
                 child: Container(
                   color: palette.surface,
-                  padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
                   child: content,
                 ),
               ),
@@ -1786,7 +1786,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 22, 18, 18),
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1796,19 +1796,19 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       : 'Settings',
                   style: TextStyle(
                     color: palette.text,
-                    fontSize: 20,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: -0.35,
+                    letterSpacing: -0.3,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
                   widget.initialSection == _SettingsDialogSection.tailscale
                       ? 'Configure secure network access.'
                       : 'Manage your TasteCode preferences.',
                   style: TextStyle(
                     color: palette.muted,
-                    fontSize: 12,
+                    fontSize: 11,
                     height: 1.3,
                   ),
                 ),

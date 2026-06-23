@@ -86,6 +86,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
           );
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _extraProjects = mergedSavedProjects;
       _activeWorkspacePath = selectedProject.path;
       _expandedProjectPaths
@@ -127,7 +128,8 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _chatHistoryLoadingWorkspaces.remove(path);
       if (closingActive) {
         _pluginsPageVisible = false;
-          _activeWorkspacePath = '';
+        _providerManagerPageVisible = false;
+        _activeWorkspacePath = '';
         _workspaceTodos = const [];
         _resetRightPanelTabsForWorkspace();
         _diff = null;
@@ -184,6 +186,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
       _activeWorkspacePath = path;
       _expandedProjectPaths
         ..clear()
@@ -262,10 +265,10 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
   Future<void> _openPluginsPage() async {
     _setHomeState(() {
       _pluginsPageVisible = true;
+      _providerManagerPageVisible = false;
       _status = 'plugins';
     });
   }
-
 
   Future<void> _pickAttachments() async {
     if (!mounted) {
