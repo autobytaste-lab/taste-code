@@ -1203,7 +1203,7 @@ func forEachStreamLine(r io.Reader, handle func(string) (bool, error)) error {
 			}
 		}
 		if err != nil {
-			if err == io.EOF {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				return nil
 			}
 			return err
