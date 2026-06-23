@@ -1621,3 +1621,65 @@ func TestOpenAICompatChatHoistsSystemMessages(t *testing.T) {
 		}
 	}
 }
+
+type wrappedUnexpectedEOFReader struct {
+	data []byte
+	done bool
+}
+
+func (r *wrappedUnexpectedEOFReader) Read(p []byte) (int, error) {
+	if len(r.data) > 0 {
+		n := copy(p, r.data)
+		r.data = r.data[n:]
+		return n, nil
+	}
+	if r.done {
+		return 0, io.EOF
+	}
+	r.done = true
+	return 0, fmt.Errorf("stream error: %w", io.ErrUnexpectedEOF)
+}
+
+func (r *wrappedUnexpectedEOFReader) Close() error { return nil }
+
+func TestForEachStreamLineTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
+	reader := &wrappedUnexpectedEOFReader{data: []byte("data: first\n")}
+	var lines []string
+	if err := forEachStreamLine(reader, func(line string) (bool, error) {
+		lines = append(lines, line)
+		return true, nil
+	}); err != nil {
+		t.Fatalf("forEachStreamLine returned error: %v", err)
+	}
+	if len(lines) != 1 || lines[0] != "data: first" {
+		t.Fatalf("lines = %#v", lines)
+	}
+}
+
+func TestOpenAISSEMParserTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
+	payload := strings.Join([]string{
+		`data: {"choices":[{"delta":{"content":"hello"}}]}`,
+		`data: {"choices":[{"finish_reason":"stop"}]}`,
+		"",
+	}, "\n")
+	reader := &wrappedUnexpectedEOFReader{data: []byte(payload)}
+	events := make(chan types.AssistantEvent, 16)
+	parser := newOpenAISSEMParser("vLLM", "http://127.0.0.1:8000/v1", "")
+	if err := parser.parseStream(reader, events); err != nil {
+		t.Fatalf("parseStream returned error: %v", err)
+	}
+	close(events)
+
+	var text string
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+		if event.Type == "content_block_delta" || event.Type == "text_delta" {
+			text += event.TextDelta
+		}
+	}
+	if text != "hello" {
+		t.Fatalf("text = %q, want hello", text)
+	}
+}

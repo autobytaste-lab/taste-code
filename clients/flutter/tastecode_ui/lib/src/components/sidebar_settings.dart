@@ -3762,6 +3762,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   onPressed: () => _removeValue(path),
                   icon: Icon(Icons.close,
                       size: 15, color: context.tcPalette.muted),
+                  style: _compactIconButtonStyle(),
                 ),
             ],
           ),
