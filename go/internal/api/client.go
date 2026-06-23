@@ -983,6 +983,11 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 				inputMessages := make([]InputMessage, 0, len(messages)+1)
 				inputMessages = append(inputMessages, sysMsg)
 				for _, msg := range messages {
+					// Skip system-role messages from the conversation history
+					// to avoid multiple system messages that vLLM rejects.
+					if msg.Role == types.MessageRoleSystem {
+						continue
+					}
 					inputMessages = append(inputMessages, conversationToInputMessage(msg))
 				}
 				preflightReq.Messages = inputMessages
@@ -1120,6 +1125,11 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 			inputMessages := make([]InputMessage, 0, len(messages)+1)
 			inputMessages = append(inputMessages, sysMsg)
 			for _, msg := range messages {
+				// Skip system-role messages from the conversation history
+				// to avoid multiple system messages that vLLM rejects.
+				if msg.Role == types.MessageRoleSystem {
+					continue
+				}
 				inputMessages = append(inputMessages, conversationToInputMessage(msg))
 			}
 			preflightReq.Messages = inputMessages
@@ -1204,12 +1214,23 @@ func forEachStreamLine(r io.Reader, handle func(string) (bool, error)) error {
 			}
 		}
 		if err != nil {
-			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			if isCleanStreamEOF(err) {
 				return nil
 			}
 			return err
 		}
 	}
+}
+
+func isCleanStreamEOF(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	msg := strings.TrimSpace(err.Error())
+	return msg == "unexpected EOF" || strings.HasSuffix(msg, ": unexpected EOF")
 }
 
 // textFromStreamingPayload implements the text from streaming payload operation.
@@ -1557,6 +1578,14 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 			})
 		}
 		for _, msg := range messages {
+			// Skip system-role messages from the conversation history.
+			// The effective system prompt (opts.SystemPrompt) is already
+			// prepended above, and vLLM and other OpenAI-compatible servers
+			// reject requests that contain more than one system message or a
+			// system message that does not appear at index 0.
+			if msg.Role == types.MessageRoleSystem {
+				continue
+			}
 			msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
 		}
 		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)

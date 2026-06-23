@@ -606,19 +606,22 @@ func openAICompatibleToolArguments(value string) string {
 	if trimmed == "" {
 		return "{}"
 	}
-	// Verify the entire input is a single valid JSON value. Go's json.Unmarshal
-	// into json.RawMessage silently accepts extra data after the first JSON
-	// value (e.g. {"a":1}{"b":2}), but Python's json.loads (used by vLLM)
-	// rejects it with "Extra data".  Use the streaming decoder to check there
-	// is no trailing content after the first JSON value.
+	// Function-call arguments are a JSON-encoded object string. Verify the
+	// entire input is exactly one JSON object before forwarding it to
+	// OpenAI-compatible servers. Go's json.Unmarshal into json.RawMessage can
+	// silently accept extra data after the first value in some call patterns,
+	// but Python's json.loads (used by vLLM) rejects malformed or empty
+	// arguments with errors such as "Expecting value" or "Extra data".
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	var raw json.RawMessage
 	if err := dec.Decode(&raw); err != nil {
 		return "{}"
 	}
-	// If more data follows the first value, reject the input so the provider
-	// does not receive malformed JSON.
-	if dec.More() {
+	if len(raw) == 0 || raw[0] != '{' {
+		return "{}"
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
 		return "{}"
 	}
 	return string(raw)

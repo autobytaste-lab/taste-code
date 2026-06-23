@@ -1385,15 +1385,30 @@ func TestOpenAiCompatSendMessageRetryCounts(t *testing.T) {
 	}
 }
 
-func TestOpenAICompatibleToolArgumentsSanitizesConcatenatedJSON(t *testing.T) {
-	if got := openAICompatibleToolArguments(""); got != "{}" {
-		t.Fatalf("empty arguments = %q, want {}", got)
+func TestOpenAICompatibleToolArgumentsSanitizesForVLLM(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "empty", input: "", want: "{}"},
+		{name: "whitespace", input: "  \n\t  ", want: "{}"},
+		{name: "valid object", input: `{"path":"README.md"}`, want: `{"path":"README.md"}`},
+		{name: "valid object with surrounding whitespace", input: "  {\"path\":\"README.md\"}  ", want: `{"path":"README.md"}`},
+		{name: "concatenated objects", input: `{"path":"README.md"}{"extra":true}`, want: "{}"},
+		{name: "trailing non json", input: `{"path":"README.md"} garbage`, want: "{}"},
+		{name: "malformed object", input: `{"path":`, want: "{}"},
+		{name: "json string", input: `"not an object"`, want: "{}"},
+		{name: "json array", input: `[{"path":"README.md"}]`, want: "{}"},
+		{name: "json null", input: `null`, want: "{}"},
+		{name: "json number", input: `42`, want: "{}"},
 	}
-	if got := openAICompatibleToolArguments(`{"path":"README.md"}`); got != `{"path":"README.md"}` {
-		t.Fatalf("valid arguments = %q", got)
-	}
-	if got := openAICompatibleToolArguments(`{"path":"README.md"}{"extra":true}`); got != "{}" {
-		t.Fatalf("concatenated JSON arguments = %q, want {}", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := openAICompatibleToolArguments(tt.input); got != tt.want {
+				t.Fatalf("openAICompatibleToolArguments(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
 	}
 }
 
@@ -1436,6 +1451,88 @@ func TestOpenAiCompatBuildChatCompletionRequestSanitizesMalformedToolArguments(t
 	}
 	if got := req.Messages[0].ToolCalls[0].Function.Arguments; got != "{}" {
 		t.Fatalf("tool arguments = %q, want {}", got)
+	}
+}
+
+func TestOpenAiCompatStreamMessageSanitizesMalformedToolArgumentsForVLLM(t *testing.T) {
+	var captured struct {
+		Messages []struct {
+			ToolCalls []struct {
+				Function struct {
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	ch, err := client.StreamMessage([]types.ConversationMessage{{
+		Role: types.MessageRoleAssistant,
+		Blocks: []types.ContentBlock{{
+			Type:      "tool_use",
+			ToolUseID: "call_1",
+			ToolName:  "read_file",
+			ToolInput: `{"path":"README.md"}{"extra":true}`,
+		}},
+	}}, SendOptions{Model: "local", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+	for event := range ch {
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+	}
+	if len(captured.Messages) != 1 || len(captured.Messages[0].ToolCalls) != 1 {
+		t.Fatalf("unexpected captured request: %+v", captured)
+	}
+	if got := captured.Messages[0].ToolCalls[0].Function.Arguments; got != "{}" {
+		t.Fatalf("streamed vLLM tool arguments = %q, want {}", got)
+	}
+}
+
+func TestOpenAiCompatStreamMessageSurfacesVLLMBadRequestExpectingValue(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"message":"Expecting value: line 1 column 11 (char 10)","type":"BadRequestError","param":null,"code":400}}`)
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-api-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL).WithRetryPolicy(0, 0, 0)
+
+	ch, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{Model: "local", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+	var got string
+	for event := range ch {
+		if event.Type == "error" {
+			got = event.TextDelta
+		}
+	}
+	if !strings.Contains(got, "400") || !strings.Contains(got, "Expecting value: line 1 column 11") || !strings.Contains(got, "BadRequestError") {
+		t.Fatalf("error event = %q, want vLLM 400 BadRequestError with Expecting value message", got)
 	}
 }
 
@@ -1653,6 +1750,68 @@ func TestForEachStreamLineTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
 	}
 	if len(lines) != 1 || lines[0] != "data: first" {
 		t.Fatalf("lines = %#v", lines)
+	}
+}
+
+type stringUnexpectedEOFReader struct {
+	data []byte
+	done bool
+}
+
+func (r *stringUnexpectedEOFReader) Read(p []byte) (int, error) {
+	if len(r.data) > 0 {
+		n := copy(p, r.data)
+		r.data = r.data[n:]
+		return n, nil
+	}
+	if r.done {
+		return 0, io.EOF
+	}
+	r.done = true
+	return 0, fmt.Errorf("stream error: unexpected EOF")
+}
+
+func (r *stringUnexpectedEOFReader) Close() error { return nil }
+
+func TestForEachStreamLineTreatsStringUnexpectedEOFAsCleanEnd(t *testing.T) {
+	reader := &stringUnexpectedEOFReader{data: []byte("data: first\n")}
+	var lines []string
+	if err := forEachStreamLine(reader, func(line string) (bool, error) {
+		lines = append(lines, line)
+		return true, nil
+	}); err != nil {
+		t.Fatalf("forEachStreamLine returned error: %v", err)
+	}
+	if len(lines) != 1 || lines[0] != "data: first" {
+		t.Fatalf("lines = %#v", lines)
+	}
+}
+
+func TestOpenAISSEMParserTreatsStringUnexpectedEOFAsCleanEnd(t *testing.T) {
+	payload := strings.Join([]string{
+		`data: {"choices":[{"delta":{"content":"hello"}}]}`,
+		`data: {"choices":[{"finish_reason":"stop"}]}`,
+		"",
+	}, "\n")
+	reader := &stringUnexpectedEOFReader{data: []byte(payload)}
+	events := make(chan types.AssistantEvent, 16)
+	parser := newOpenAISSEMParser("vLLM", "http://127.0.0.1:8000/v1", "")
+	if err := parser.parseStream(reader, events); err != nil {
+		t.Fatalf("parseStream returned error: %v", err)
+	}
+	close(events)
+
+	var text string
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+		if event.Type == "content_block_delta" || event.Type == "text_delta" {
+			text += event.TextDelta
+		}
+	}
+	if text != "hello" {
+		t.Fatalf("text = %q, want hello", text)
 	}
 }
 
