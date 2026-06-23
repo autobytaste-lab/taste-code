@@ -51,6 +51,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     );
   }
 
+
   Widget _buildProviderManagerPage() {
     return _ProviderManagerPage(
       settings:
@@ -203,6 +204,10 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
       AutoByTasteTabOpen: _AutoByTasteTabOpen,
       onModeChanged: (mode) {
+        if (mode == ReviewPanelMode.settings) {
+          _openSettingsTab();
+          return;
+        }
         _setHomeState(() {
           _reviewMode = mode;
           if (mode == ReviewPanelMode.todos) {
@@ -213,8 +218,6 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _filesTabOpen = true;
           } else if (mode == ReviewPanelMode.workforce) {
             _workforceTabOpen = true;
-          } else if (mode == ReviewPanelMode.settings) {
-            _settingsTabOpen = true;
           } else if (mode == ReviewPanelMode.tailscale) {
             _tailscaleTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {

@@ -4106,6 +4106,64 @@ func TestParseTextToolCallsVLLMXMLParserSupportsLegacyNamedClosers(t *testing.T)
 	}
 }
 
+func TestParseTextToolCallsVLLMXMLParserSupportsLooseQwen3XML(t *testing.T) {
+	text := `<TOOL_CALL>
+  <function="search">
+    <parameter="query">weather &amp; forecast</parameter>
+    <parameter='limit'>3</parameter=LIMIT>
+    <parameter=filters>{"unit":"celsius","days":2}</parameter>
+  </FUNCTION=SEARCH>
+</tool_call>`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3xml"))
+	if len(got) != 1 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "search" {
+		t.Fatalf("name = %q", got[0].name)
+	}
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(got[0].args), &args); err != nil {
+		t.Fatalf("args not JSON: %q: %v", got[0].args, err)
+	}
+	if args["query"] != "weather & forecast" || args["limit"] != "3" {
+		t.Fatalf("scalar args = %#v", args)
+	}
+	filters, ok := args["filters"].(map[string]interface{})
+	if !ok || filters["unit"] != "celsius" || filters["days"] != float64(2) {
+		t.Fatalf("filters arg = %#v", args["filters"])
+	}
+}
+
+func TestParseTextToolCallsVLLMXMLParserSupportsMaskedProtocolFallback(t *testing.T) {
+	text := `<|mask_start|>commentary<|mask_end|>
+I will run the command.
+<|mask_start|>bash<|mask_end|>
+<|mask_start|>thinking<|mask_end|>
+{"command":"cd /tmp && npm run web","description":"Launch web version","run_in_background":true}`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3xml"))
+	if len(got) != 1 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "bash" {
+		t.Fatalf("name = %q", got[0].name)
+	}
+	var args map[string]interface{}
+	if err := json.Unmarshal([]byte(got[0].args), &args); err != nil {
+		t.Fatalf("args not JSON: %q: %v", got[0].args, err)
+	}
+	if args["command"] != "cd /tmp && npm run web" || args["description"] != "Launch web version" || args["run_in_background"] != true {
+		t.Fatalf("args = %#v", args)
+	}
+}
+
+func TestParseTextToolCallsAutoSupportsMaskedProtocolFallback(t *testing.T) {
+	text := `<|mask_start|>bash<|mask_end|>{"command":"pwd"}`
+	got := parseTextToolCalls(text, ToolCallParserAuto)
+	if len(got) != 1 || got[0].name != "bash" || got[0].args != `{"command":"pwd"}` {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestParseTextToolCallsVLLMPythonicParser(t *testing.T) {
 	text := `assistant to=lookup_weather(city='Paris', units="metric", days=3, include_alerts=True)`
 	got := parseTextToolCalls(text, ParseToolCallParserKind("llama4_pythonic"))
@@ -4152,5 +4210,86 @@ func TestParseTextToolCallsVLLMTaggedParserFormats(t *testing.T) {
 				t.Fatalf("call = %+v, want %s %s", got[0], tc.wantName, tc.wantArgs)
 			}
 		})
+	}
+}
+
+func TestQwenReasoningTaggedContentSplitsAcrossStreamingChunks(t *testing.T) {
+	client := &Client{toolCallParser: ToolCallParserQwen3XML}
+	events := make(chan types.AssistantEvent, 32)
+	var currentText strings.Builder
+	var promptTokens int
+	var completionTokens int
+	var stopReasonEmitted bool
+	var qwenState qwenReasoningTagStreamState
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+
+	chunks := []string{
+		`{"choices":[{"delta":{"content":"<thi"}}]}`,
+		`{"choices":[{"delta":{"content":"nk>plan"}}]}`,
+		`{"choices":[{"delta":{"content":"ning</thi"}}]}`,
+		`{"choices":[{"delta":{"content":"nk>answer"},"finish_reason":"stop"}]}`,
+	}
+	for _, chunk := range chunks {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted); err != nil {
+			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
+		}
+	}
+	flushQwenReasoningTaggedContent(events, &currentText, &qwenState)
+	close(events)
+
+	var reasoning strings.Builder
+	var text strings.Builder
+	for event := range events {
+		switch event.Type {
+		case types.EventReasoningDelta:
+			reasoning.WriteString(event.TextDelta)
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got := reasoning.String(); got != "planning" {
+		t.Fatalf("reasoning = %q, want planning", got)
+	}
+	if got := text.String(); got != "answer" {
+		t.Fatalf("text = %q, want answer", got)
+	}
+	if got := currentText.String(); got != "planninganswer" {
+		t.Fatalf("currentText = %q, want planninganswer", got)
+	}
+}
+
+func TestQwenReasoningTaggedContentLeavesOtherParsersUntouched(t *testing.T) {
+	client := &Client{toolCallParser: ToolCallParserAuto}
+	events := make(chan types.AssistantEvent, 8)
+	var currentText strings.Builder
+	var promptTokens int
+	var completionTokens int
+	var stopReasonEmitted bool
+	var qwenState qwenReasoningTagStreamState
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+
+	chunk := `{"choices":[{"delta":{"content":"<think>planning</think>answer"},"finish_reason":"stop"}]}`
+	if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted); err != nil {
+		t.Fatalf("processOpenAICompatibleChunk: %v", err)
+	}
+	close(events)
+
+	var text strings.Builder
+	var reasoning strings.Builder
+	for event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		case types.EventReasoningDelta:
+			reasoning.WriteString(event.TextDelta)
+		}
+	}
+	if got := text.String(); got != "<think>planning</think>answer" {
+		t.Fatalf("text = %q, want raw tagged content", got)
+	}
+	if got := reasoning.String(); got != "" {
+		t.Fatalf("reasoning = %q, want empty", got)
 	}
 }

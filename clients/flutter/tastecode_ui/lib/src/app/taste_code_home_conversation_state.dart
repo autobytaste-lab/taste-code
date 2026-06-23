@@ -9,6 +9,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     for (final chat in _chats) {
       if (chat.id == _activeChatId &&
           (normalizeWorkspacePath(chat.workspacePath).isEmpty ||
+              _isStandaloneChatWorkspacePath(chat.workspacePath) ||
               _chatBelongsToActiveWorkspace(chat))) {
         return chat;
       }
@@ -109,7 +110,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
   ChatConversation _createFreshStandaloneChat({required bool activate}) {
     final chat = createFreshLocalChat(
       chats: _chats,
-      workspacePath: '',
+      workspacePath: _standaloneChatWorkspacePath(),
       nextId: () => newLocalChatId(_nextChatId++),
       context: freshChatRuntimeContext(_session),
       modelRoute: _currentGlobalModelRoute(),

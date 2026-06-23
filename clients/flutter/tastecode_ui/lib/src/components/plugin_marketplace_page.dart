@@ -149,9 +149,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   late List<PluginSummaryItem> _plugins;
   List<McpProviderItem> _mcpProviders = const [];
   McpDoctorResponse? _mcpDoctor;
-  List<McpMarketplaceTemplate> _mcpCatalogTemplates = const [];
   bool _mcpProvidersLoaded = false;
-  bool _mcpCatalogLoaded = false;
   _PluginMarketplaceTab _tab = _PluginMarketplaceTab.plugins;
   _PluginAvailabilityFilter _availability = _PluginAvailabilityFilter.all;
   _PluginBuilderFilter _builder = _PluginBuilderFilter.tasteCode;
@@ -225,24 +223,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       if (!_mcpProvidersLoaded) {
         unawaited(_refreshMcpProviders());
       }
-      if (!_mcpCatalogLoaded) {
-        unawaited(_loadMcpMarketplaceCatalogForView());
-      }
     } else if (tab == _PluginMarketplaceTab.skills) {
       if (!widget.skillsLoading && widget.skills.isEmpty) {
         unawaited(widget.onRefreshSkills());
       }
-    }
-  }
-
-  Future<void> _loadMcpMarketplaceCatalogForView() async {
-    try {
-      await _loadMcpMarketplaceCatalog();
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _error = error.toString());
     }
   }
 
@@ -321,7 +305,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     setState(() {
       _busyId = '__mcp_deeplink__';
       _error = null;
-      _tab = _PluginMarketplaceTab.mcpProviders;
+      _tab = _PluginMarketplaceTab.plugins;
       _selectedPluginId = '';
       _selectedMcpProviderId = '';
     });
@@ -419,72 +403,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     }
   }
 
-  Future<List<McpMarketplaceTemplate>> _loadMcpMarketplaceCatalog() async {
-    if (_mcpCatalogLoaded) {
-      return _mcpCatalogTemplates;
-    }
-    setState(() {
-      _busyId = '__mcp_catalog__';
-      _error = null;
-    });
-    try {
-      final catalog = await widget.onFetchMcpProviderCatalog();
-      if (!mounted) {
-        return const [];
-      }
-      setState(() {
-        _mcpCatalogTemplates = catalog.templates;
-        _mcpCatalogLoaded = true;
-      });
-      return catalog.templates;
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busyId = null;
-        });
-      }
-    }
-  }
-
-  Future<void> _openMcpRawMarketplaceDialog() async {
-    await _openMcpMarketplaceCatalogDialog(beginnerConnect: false);
-  }
-
-  Future<void> _openMcpMarketplaceCatalogDialog({
-    required bool beginnerConnect,
-  }) async {
-    if (_busyId != null) {
-      return;
-    }
-    List<McpMarketplaceTemplate> templates;
-    try {
-      templates = await _loadMcpMarketplaceCatalog();
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _error = error.toString());
-      return;
-    }
-    if (!mounted) {
-      return;
-    }
-    final template = await showDialog<McpMarketplaceTemplate>(
-      context: context,
-      builder: (context) => _McpMarketplaceCatalogDialog(
-        templates: templates,
-      ),
-    );
-    if (template == null || !mounted) {
-      return;
-    }
-    if (beginnerConnect) {
-      await _openBeginnerMcpConnectDialog(template);
-    } else {
-      await _openMcpMarketplaceInstallDialog(template);
-    }
-  }
-
   Future<void> _openMcpMarketplaceInstallDialog(
     McpMarketplaceTemplate template,
   ) async {
@@ -507,8 +425,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       setState(() {
         _mcpProviders = result.providers.providers;
         _mcpProvidersLoaded = true;
-        _selectedMcpProviderId = result.providerId;
-        _tab = _PluginMarketplaceTab.mcpProviders;
+        _selectedMcpProviderId = '';
+        _tab = _PluginMarketplaceTab.plugins;
         _clearMissingSelectedMcpProvider();
       });
       showTasteCodeToast(
@@ -529,127 +447,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
         });
       }
     }
-  }
-
-  Future<void> _openBeginnerMcpConnectDialog(
-    McpMarketplaceTemplate template,
-  ) async {
-    if (_busyId != null) {
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (context) => McpMarketplaceConnectDialog(
-        template: template,
-        onConnect: _connectBeginnerMcpProvider,
-      ),
-    );
-  }
-
-  Future<String?> _connectBeginnerMcpProvider(
-    BeginnerMcpConnectInput input,
-  ) async {
-    if (_busyId != null) {
-      return 'TasteCode is already connecting another provider. Please try again.';
-    }
-    final template = input.template;
-    setState(() {
-      _busyId = 'mcp-marketplace-connect:${template.key}';
-      _error = null;
-    });
-    try {
-      final request = McpProviderInstallTemplateRequest(
-        template: template,
-        secretEnv: _secretEnvForBeginnerConnect(input),
-        enabled: true,
-      );
-      final result = await widget.onInstallMcpProviderTemplate(request);
-      final doctor = await _loadMcpDoctorQuietly();
-      if (!mounted) {
-        return null;
-      }
-      setState(() {
-        _mcpProviders = result.providers.providers;
-        if (doctor != null) {
-          _mcpDoctor = doctor;
-        }
-        _mcpProvidersLoaded = true;
-        _selectedMcpProviderId = '';
-        _tab = _PluginMarketplaceTab.mcpProviders;
-        _clearMissingSelectedMcpProvider();
-      });
-      return null;
-    } catch (error) {
-      return beginnerMcpPlainError(error);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busyId = null;
-        });
-      }
-    }
-  }
-
-  Map<String, String> _secretEnvForBeginnerConnect(
-    BeginnerMcpConnectInput input,
-  ) {
-    final secret = input.secretValue.trim();
-    if (secret.isEmpty) {
-      return const {};
-    }
-    final secretKey = input.template.env.keys.firstWhere(
-      beginnerMcpLooksLikeSecretKey,
-      orElse: () => '',
-    );
-    if (secretKey.trim().isEmpty) {
-      return const {};
-    }
-    return {secretKey: secret};
-  }
-
-  void _openMcpAdvancedMenu() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: context.tcPalette.surface,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.storefront_outlined,
-                  color: context.tcPalette.text),
-              title: Text(
-                'Browse raw marketplace',
-                style: TextStyle(color: context.tcPalette.text),
-              ),
-              subtitle: Text(
-                'Open the existing template installer.',
-                style: TextStyle(color: context.tcPalette.muted),
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(_openMcpRawMarketplaceDialog());
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.link, color: context.tcPalette.text),
-              title: Text(
-                'Add custom MCP provider',
-                style: TextStyle(color: context.tcPalette.text),
-              ),
-              subtitle: Text(
-                'Use a URL, server key, headers, or advanced settings.',
-                style: TextStyle(color: context.tcPalette.muted),
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(_openMcpCustomRemoteDialog());
-              },
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _openMcpCustomRemoteDialog() async {
@@ -675,8 +472,8 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
       setState(() {
         _mcpProviders = result.providers.providers;
         _mcpProvidersLoaded = true;
-        _selectedMcpProviderId = result.providerId;
-        _tab = _PluginMarketplaceTab.mcpProviders;
+        _selectedMcpProviderId = '';
+        _tab = _PluginMarketplaceTab.plugins;
         _clearMissingSelectedMcpProvider();
       });
       showTasteCodeToast(
@@ -1301,20 +1098,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     PluginSummaryItem plugin,
     PluginMcpServerStatus server,
   ) {
-    final declaredName = server.declaredName.trim();
-    if (declaredName.isEmpty) {
-      return;
-    }
-    setState(() {
-      _tab = _PluginMarketplaceTab.mcpProviders;
-      _selectedPluginId = '';
-      _selectedMcpProviderId = '${plugin.id}:$declaredName';
-    });
-    if (!_mcpProvidersLoaded ||
-        !_mcpProviders
-            .any((provider) => provider.id == _selectedMcpProviderId)) {
-      unawaited(_refreshMcpProviders());
-    }
+    showTasteCodeToast(context, 'MCP Providers page has been removed');
   }
 
   Future<bool> _openExternalOAuthUrl(String url) async {
@@ -1400,12 +1184,20 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     return '';
   }
 
+  bool _isVisibleMcpProvider(McpProviderItem provider) {
+    return provider.id.trim().isNotEmpty;
+  }
+
+  List<McpProviderItem> _visibleMcpProviders() {
+    return _mcpProviders.where(_isVisibleMcpProvider).toList(growable: false);
+  }
+
   McpProviderItem? _selectedMcpProvider() {
     final id = _selectedMcpProviderId.trim();
     if (id.isEmpty) {
       return null;
     }
-    for (final provider in _mcpProviders) {
+    for (final provider in _visibleMcpProviders()) {
       if (provider.id == id) {
         return provider;
       }
@@ -1417,7 +1209,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     if (_selectedMcpProviderId.trim().isEmpty) {
       return;
     }
-    if (_mcpProviders
+    if (_visibleMcpProviders()
         .any((provider) => provider.id == _selectedMcpProviderId)) {
       return;
     }
@@ -1607,12 +1399,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
             label: 'Plugins',
             selected: _tab == _PluginMarketplaceTab.plugins,
             onTap: () => _selectTab(_PluginMarketplaceTab.plugins),
-          ),
-          const SizedBox(width: 4),
-          _PluginTabButton(
-            label: 'MCP Providers',
-            selected: _tab == _PluginMarketplaceTab.mcpProviders,
-            onTap: () => _selectTab(_PluginMarketplaceTab.mcpProviders),
           ),
           const SizedBox(width: 4),
           _PluginTabButton(
@@ -2113,7 +1899,6 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
   }
 
   Widget _buildMcpProvidersContent({required bool compact}) {
-    final catalogLoading = _busyId == '__mcp_catalog__';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2121,40 +1906,25 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
           _McpProviderReadinessBanner(doctor: _mcpDoctor!),
           SizedBox(height: compact ? 12 : 16),
         ],
-        McpMarketplaceBeginnerView(
-          compact: compact,
-          templates: _mcpCatalogTemplates,
-          providers: _mcpProviders,
-          busyId: _busyId,
-          loading: catalogLoading,
-          error: _error ?? '',
-          onConnect: (template) => unawaited(
-            _openBeginnerMcpConnectDialog(template),
-          ),
-          onAdvanced: _openMcpAdvancedMenu,
-          onLoadMarketplace: () =>
-              unawaited(_loadMcpMarketplaceCatalogForView()),
-        ),
-        SizedBox(height: compact ? 18 : 24),
         _buildAdvancedMcpProviderList(compact: compact),
       ],
     );
   }
 
   Widget _buildAdvancedMcpProviderList({required bool compact}) {
+    final visibleProviders = _visibleMcpProviders();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            const Expanded(
-                child: _PluginSectionHeader(label: 'MCP Marketplace')),
+            const Expanded(child: _PluginSectionHeader(label: 'MCP Providers')),
             TextButton.icon(
               onPressed: _busyId == null
-                  ? () => unawaited(_openMcpRawMarketplaceDialog())
+                  ? () => unawaited(_openMcpCustomRemoteDialog())
                   : null,
-              icon: const Icon(Icons.storefront_outlined, size: 16),
-              label: const Text('Marketplace'),
+              icon: const Icon(Icons.add_link, size: 16),
+              label: const Text('Add custom'),
             ),
           ],
         ),
@@ -2167,10 +1937,10 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
           )
-        else if (_mcpProviders.isEmpty)
-          const _PluginEmptyState(label: 'No MCP providers configured.')
+        else if (visibleProviders.isEmpty)
+          const _PluginEmptyState(label: 'No MCP providers found.')
         else
-          for (final provider in _mcpProviders) ...[
+          for (final provider in visibleProviders) ...[
             _buildAdvancedMcpProviderCard(provider),
             SizedBox(height: compact ? 10 : 12),
           ],

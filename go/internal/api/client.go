@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -2539,6 +2540,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var currentEvent string
 	var promptProcessingEndEmitted bool
 	var stopReasonEmitted bool
+	var qwenReasoningState qwenReasoningTagStreamState
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
 
@@ -2582,7 +2584,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 			return false, nil
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, toolCalls, emittedToolCalls); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
 		}
@@ -2613,6 +2615,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		return
 	}
 	if sawDataFrame {
+		flushQwenReasoningTaggedContent(events, &currentText, &qwenReasoningState)
 		// Always check for text-embedded tool calls, even when
 		// stopReasonEmitted is true. Some local providers embed tool
 		// call markers (e.g. <tool_call>) in content/reasoning text
@@ -2633,7 +2636,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 
 // Client.processOpenAICompatibleChunk implements the process open ai compatible chunk
 // operation for the Client receiver.
-func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
+func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
@@ -2664,8 +2667,12 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
-			events <- types.NewTextDeltaEvent(content)
-			currentText.WriteString(content)
+			if c.toolCallParser == ToolCallParserQwen3XML {
+				emitQwenReasoningTaggedContent(events, currentText, qwenReasoningState, content)
+			} else {
+				events <- types.NewTextDeltaEvent(content)
+				currentText.WriteString(content)
+			}
 		}
 
 		// Handle tool calls (OpenAI function calling format)
@@ -3323,6 +3330,76 @@ func textFromOpenAIContent(raw json.RawMessage) string {
 	return ""
 }
 
+type qwenReasoningTagStreamState struct {
+	inReasoning bool
+	pending     string
+}
+
+func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
+	if content == "" {
+		return
+	}
+	if state == nil {
+		events <- types.NewTextDeltaEvent(content)
+		currentText.WriteString(content)
+		return
+	}
+	text := state.pending + content
+	state.pending = ""
+	for text != "" {
+		marker := "<think>"
+		if state.inReasoning {
+			marker = "</think>"
+		}
+		idx := strings.Index(text, marker)
+		if idx < 0 {
+			if keep := qwenReasoningPendingTagPrefix(text, marker); keep > 0 {
+				emitQwenReasoningSegment(events, currentText, state.inReasoning, text[:len(text)-keep])
+				state.pending = text[len(text)-keep:]
+				return
+			}
+			emitQwenReasoningSegment(events, currentText, state.inReasoning, text)
+			return
+		}
+		emitQwenReasoningSegment(events, currentText, state.inReasoning, text[:idx])
+		text = text[idx+len(marker):]
+		state.inReasoning = !state.inReasoning
+	}
+}
+
+func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *strings.Builder, reasoning bool, segment string) {
+	if segment == "" {
+		return
+	}
+	if reasoning {
+		events <- types.NewReasoningDeltaEvent(segment)
+	} else {
+		events <- types.NewTextDeltaEvent(segment)
+	}
+	currentText.WriteString(segment)
+}
+
+func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState) {
+	if state == nil || state.pending == "" {
+		return
+	}
+	emitQwenReasoningSegment(events, currentText, state.inReasoning, state.pending)
+	state.pending = ""
+}
+
+func qwenReasoningPendingTagPrefix(text, marker string) int {
+	max := len(marker) - 1
+	if len(text) < max {
+		max = len(text)
+	}
+	for n := max; n > 0; n-- {
+		if strings.HasPrefix(marker, text[len(text)-n:]) {
+			return n
+		}
+	}
+	return 0
+}
+
 // extractedToolCall represents a tool call parsed from text content.
 type extractedToolCall struct {
 	id   string
@@ -3806,7 +3883,12 @@ func extractOlmo3ToolCalls(text string) []extractedToolCall {
 	return extractPythonicToolCalls("[" + strings.Join(nonEmptyLines(m[1]), ", ") + "]")
 }
 
-func extractQwen3XMLToolCalls(text string) []extractedToolCall { return extractXMLToolCalls(text) }
+func extractQwen3XMLToolCalls(text string) []extractedToolCall {
+	if extracted := extractXMLToolCalls(text); len(extracted) > 0 {
+		return extracted
+	}
+	return extractMaskedProtocolToolCalls(text)
+}
 func extractGraniteToolCalls(text string) []extractedToolCall  { return extractHermesToolCalls(text) }
 func extractGranite4ToolCalls(text string) []extractedToolCall { return extractHermesToolCalls(text) }
 func extractGranite20BToolCalls(text string) []extractedToolCall {
@@ -4034,6 +4116,10 @@ func extractAutoToolCalls(text string) []extractedToolCall {
 	}
 
 	if len(extracted) == 0 {
+		extracted = extractMaskedProtocolToolCalls(text)
+	}
+
+	if len(extracted) == 0 {
 		extracted = extractPythonicToolCalls(text)
 	}
 
@@ -4224,6 +4310,122 @@ func extractXMLToolCalls(text string) []extractedToolCall {
 	return extractDirectJSONFunctionToolCalls(text)
 }
 
+func extractMaskedProtocolToolCalls(text string) []extractedToolCall {
+	const openMarker = "<|mask_start|>"
+	const closeMarker = "<|mask_end|>"
+	if !strings.Contains(text, openMarker) || !strings.Contains(text, closeMarker) {
+		return nil
+	}
+
+	var results []extractedToolCall
+	searchStart := 0
+	for searchStart < len(text) {
+		markerStart := strings.Index(text[searchStart:], openMarker)
+		if markerStart < 0 {
+			break
+		}
+		markerStart += searchStart
+		nameStart := markerStart + len(openMarker)
+		nameEndRel := strings.Index(text[nameStart:], closeMarker)
+		if nameEndRel < 0 {
+			break
+		}
+		nameEnd := nameStart + nameEndRel
+		toolName := strings.TrimSpace(text[nameStart:nameEnd])
+		afterMarker := nameEnd + len(closeMarker)
+		searchStart = afterMarker
+		if !looksLikeToolName(toolName) || isMaskedProtocolChannel(toolName) {
+			continue
+		}
+
+		argsSearch := afterMarker
+		for {
+			argsSearch = skipSpaceAndMaskedProtocolChannels(text, argsSearch)
+			if argsSearch >= len(text) || !strings.HasPrefix(text[argsSearch:], openMarker) {
+				break
+			}
+			nextNameStart := argsSearch + len(openMarker)
+			nextNameEndRel := strings.Index(text[nextNameStart:], closeMarker)
+			if nextNameEndRel < 0 {
+				break
+			}
+			nextNameEnd := nextNameStart + nextNameEndRel
+			nextName := strings.TrimSpace(text[nextNameStart:nextNameEnd])
+			if !isMaskedProtocolChannel(nextName) {
+				break
+			}
+			argsSearch = nextNameEnd + len(closeMarker)
+		}
+		argsSearch = skipSpaceAndMaskedProtocolChannels(text, argsSearch)
+		if argsSearch >= len(text) || text[argsSearch] != '{' {
+			continue
+		}
+		args := extractJSONObjectAt(text, argsSearch)
+		if args == "" || !json.Valid([]byte(args)) {
+			continue
+		}
+		results = append(results, extractedToolCall{
+			id:   fmt.Sprintf("extracted_masked_%d", len(results)),
+			name: toolName,
+			args: args,
+		})
+		searchStart = argsSearch + len(args)
+	}
+	return results
+}
+
+func skipSpaceAndMaskedProtocolChannels(text string, start int) int {
+	for start < len(text) {
+		for start < len(text) {
+			switch text[start] {
+			case ' ', '\t', '\n', '\r':
+				start++
+			default:
+				goto spacesDone
+			}
+		}
+	spacesDone:
+		const openMarker = "<|mask_start|>"
+		const closeMarker = "<|mask_end|>"
+		if !strings.HasPrefix(text[start:], openMarker) {
+			return start
+		}
+		nameStart := start + len(openMarker)
+		nameEndRel := strings.Index(text[nameStart:], closeMarker)
+		if nameEndRel < 0 {
+			return start
+		}
+		nameEnd := nameStart + nameEndRel
+		if !isMaskedProtocolChannel(strings.TrimSpace(text[nameStart:nameEnd])) {
+			return start
+		}
+		start = nameEnd + len(closeMarker)
+	}
+	return start
+}
+
+func isMaskedProtocolChannel(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "analysis", "commentary", "final", "thinking", "thought", "tool", "tools":
+		return true
+	default:
+		return false
+	}
+}
+
+func looksLikeToolName(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r == '_' || r == '-' || r == '.' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func extractPythonicToolCalls(text string) []extractedToolCall {
 	if strings.TrimSpace(text) == "" {
 		return nil
@@ -4407,107 +4609,200 @@ func extractXMLAttributeToolCalls(text string) []extractedToolCall {
 	searchStart := 0
 
 	for {
-		openTag := "<tool_call>"
-		idx := strings.Index(text[searchStart:], openTag)
-		if idx < 0 {
+		openStart, openEnd, ok := findCaseInsensitiveTag(text, "tool_call", searchStart)
+		if !ok {
 			break
 		}
-		idx += searchStart
-
-		closeTag := "</tool_call>"
-		end := strings.Index(text[idx+len(openTag):], closeTag)
-		if end < 0 {
+		closeStart, closeEnd, ok := findCaseInsensitiveClosingTag(text, "tool_call", openEnd)
+		if !ok {
 			break
 		}
-		end += idx + len(openTag)
 
-		content := text[idx+len(openTag) : end]
-
-		// Find function tag: <function=NAME>...</function=NAME>
-		fnPrefix := "<function="
-		fnStart := strings.Index(content, fnPrefix)
-		if fnStart < 0 {
-			searchStart = end + len(closeTag)
-			continue
-		}
-		fnStart += len(fnPrefix)
-
-		// Find end of function tag name (closing >)
-		fnTagEnd := strings.Index(content[fnStart:], ">")
-		if fnTagEnd < 0 {
-			searchStart = end + len(closeTag)
-			continue
-		}
-		toolName := content[fnStart : fnStart+fnTagEnd]
-
-		// Find the matching close tag: </function=NAME> or </function>
-		fnCloseExact := "</function=" + toolName + ">"
-		fnBodyStart := fnStart + fnTagEnd + 1
-		fnBodyEnd := strings.Index(content[fnBodyStart:], fnCloseExact)
-		if fnBodyEnd < 0 {
-			fnBodyEnd = strings.Index(content[fnBodyStart:], "</function>")
+		content := text[openEnd:closeStart]
+		if call, ok := parseXMLAttributeToolCallContent(content, len(results)); ok {
+			results = append(results, call)
 		}
 
-		var fnContent string
-		if fnBodyEnd >= 0 {
-			fnContent = content[fnBodyStart : fnBodyStart+fnBodyEnd]
-		} else {
-			fnContent = content[fnBodyStart:]
+		searchStart = closeEnd
+		if searchStart <= openStart {
+			searchStart = openStart + 1
 		}
-
-		// Parse parameters: <parameter=KEY>VALUE</parameter=KEY>
-		params := make(map[string]string)
-		paramSearch := 0
-		for {
-			paramPrefix := "<parameter="
-			pIdx := strings.Index(fnContent[paramSearch:], paramPrefix)
-			if pIdx < 0 {
-				break
-			}
-			pIdx += paramSearch + len(paramPrefix)
-
-			// Find closing > of the opening tag
-			pTagEnd := strings.Index(fnContent[pIdx:], ">")
-			if pTagEnd < 0 {
-				break
-			}
-			key := fnContent[pIdx : pIdx+pTagEnd]
-
-			// Value starts after the opening tag's >
-			valStart := pIdx + pTagEnd + 1
-
-			// Find close tag: </parameter=KEY> or </parameter>
-			pCloseExact := "</parameter=" + key + ">"
-			pCloseIdx := strings.Index(fnContent[valStart:], pCloseExact)
-			if pCloseIdx >= 0 {
-				params[key] = strings.TrimSpace(fnContent[valStart : valStart+pCloseIdx])
-				paramSearch = valStart + pCloseIdx + len(pCloseExact)
-			} else {
-				pCloseIdx = strings.Index(fnContent[valStart:], "</parameter>")
-				if pCloseIdx >= 0 {
-					params[key] = strings.TrimSpace(fnContent[valStart : valStart+pCloseIdx])
-					paramSearch = valStart + pCloseIdx + len("</parameter>")
-				} else {
-					// No close tag found; take rest as value
-					params[key] = strings.TrimSpace(fnContent[valStart:])
-					break
-				}
-			}
-		}
-
-		if toolName != "" {
-			argsJSON, _ := json.Marshal(params)
-			results = append(results, extractedToolCall{
-				id:   fmt.Sprintf("extracted_xml_%d", len(results)),
-				name: toolName,
-				args: string(argsJSON),
-			})
-		}
-
-		searchStart = end + len(closeTag)
 	}
 
 	return results
+}
+
+func parseXMLAttributeToolCallContent(content string, index int) (extractedToolCall, bool) {
+	fnStart, fnOpenEnd, fnName, ok := findCaseInsensitiveTagWithValue(content, "function", 0)
+	if !ok {
+		return extractedToolCall{}, false
+	}
+	toolName := strings.TrimSpace(fnName)
+	if toolName == "" {
+		return extractedToolCall{}, false
+	}
+
+	fnBodyEnd := len(content)
+	if closeStart, _, ok := findCaseInsensitiveClosingTagWithOptionalValue(content, "function", toolName, fnOpenEnd); ok {
+		fnBodyEnd = closeStart
+	}
+	if fnBodyEnd < fnOpenEnd || fnStart < 0 {
+		return extractedToolCall{}, false
+	}
+	fnContent := content[fnOpenEnd:fnBodyEnd]
+
+	params := make(map[string]interface{})
+	paramSearch := 0
+	for {
+		_, pOpenEnd, key, ok := findCaseInsensitiveTagWithValue(fnContent, "parameter", paramSearch)
+		if !ok {
+			break
+		}
+		key = strings.TrimSpace(key)
+		if key == "" {
+			paramSearch = pOpenEnd
+			continue
+		}
+
+		valueEnd := len(fnContent)
+		nextSearch := pOpenEnd
+		if closeStart, closeEnd, ok := findCaseInsensitiveClosingTagWithOptionalValue(fnContent, "parameter", key, pOpenEnd); ok {
+			valueEnd = closeStart
+			nextSearch = closeEnd
+		}
+		params[key] = parseXMLParameterValue(fnContent[pOpenEnd:valueEnd])
+		if nextSearch <= paramSearch {
+			break
+		}
+		paramSearch = nextSearch
+	}
+
+	argsJSON, _ := json.Marshal(params)
+	return extractedToolCall{
+		id:   fmt.Sprintf("extracted_xml_%d", index),
+		name: toolName,
+		args: string(argsJSON),
+	}, true
+}
+
+func parseXMLParameterValue(value string) interface{} {
+	value = html.UnescapeString(strings.TrimSpace(value))
+	if value == "" {
+		return ""
+	}
+	// Preserve the historical qwen3xml behavior for scalar parameters: values
+	// like <parameter=limit>3</parameter> remain the string "3". Decode only
+	// object/array payloads so nested JSON arguments can be passed through.
+	if strings.HasPrefix(value, "{") || strings.HasPrefix(value, "[") {
+		var decoded interface{}
+		if err := json.Unmarshal([]byte(value), &decoded); err == nil {
+			return decoded
+		}
+	}
+	return value
+}
+
+func findCaseInsensitiveTag(text, tag string, start int) (int, int, bool) {
+	pattern := "<" + strings.ToLower(tag)
+	lower := strings.ToLower(text)
+	search := start
+	for search < len(text) {
+		idx := strings.Index(lower[search:], pattern)
+		if idx < 0 {
+			return 0, 0, false
+		}
+		idx += search
+		end := strings.Index(text[idx:], ">")
+		if end < 0 {
+			return 0, 0, false
+		}
+		end += idx + 1
+		nameEnd := idx + 1 + len(tag)
+		if nameEnd <= len(text) {
+			if rest := strings.TrimSpace(text[nameEnd : end-1]); rest == "" {
+				return idx, end, true
+			}
+		}
+		search = idx + 1
+	}
+	return 0, 0, false
+}
+
+func findCaseInsensitiveClosingTag(text, tag string, start int) (int, int, bool) {
+	lower := strings.ToLower(text)
+	pattern := "</" + strings.ToLower(tag)
+	search := start
+	for search < len(text) {
+		idx := strings.Index(lower[search:], pattern)
+		if idx < 0 {
+			return 0, 0, false
+		}
+		idx += search
+		end := strings.Index(text[idx:], ">")
+		if end < 0 {
+			return 0, 0, false
+		}
+		return idx, idx + end + 1, true
+	}
+	return 0, 0, false
+}
+
+func findCaseInsensitiveTagWithValue(text, tag string, start int) (int, int, string, bool) {
+	lower := strings.ToLower(text)
+	pattern := "<" + strings.ToLower(tag)
+	search := start
+	for search < len(text) {
+		idx := strings.Index(lower[search:], pattern)
+		if idx < 0 {
+			return 0, 0, "", false
+		}
+		idx += search
+		endRel := strings.Index(text[idx:], ">")
+		if endRel < 0 {
+			return 0, 0, "", false
+		}
+		end := idx + endRel + 1
+		inside := strings.TrimSpace(text[idx+1 : end-1])
+		if len(inside) >= len(tag) && strings.EqualFold(inside[:len(tag)], tag) {
+			rest := strings.TrimSpace(inside[len(tag):])
+			if strings.HasPrefix(rest, "=") {
+				value := strings.TrimSpace(strings.Trim(rest[1:], `"'`))
+				return idx, end, value, true
+			}
+		}
+		search = idx + 1
+	}
+	return 0, 0, "", false
+}
+
+func findCaseInsensitiveClosingTagWithOptionalValue(text, tag, value string, start int) (int, int, bool) {
+	lower := strings.ToLower(text)
+	pattern := "</" + strings.ToLower(tag)
+	search := start
+	for search < len(text) {
+		idx := strings.Index(lower[search:], pattern)
+		if idx < 0 {
+			return 0, 0, false
+		}
+		idx += search
+		endRel := strings.Index(text[idx:], ">")
+		if endRel < 0 {
+			return 0, 0, false
+		}
+		end := idx + endRel + 1
+		inside := strings.TrimSpace(text[idx+2 : end-1])
+		if len(inside) >= len(tag) && strings.EqualFold(inside[:len(tag)], tag) {
+			rest := strings.TrimSpace(inside[len(tag):])
+			if rest == "" {
+				return idx, end, true
+			}
+			if strings.HasPrefix(rest, "=") && strings.EqualFold(strings.TrimSpace(strings.Trim(rest[1:], `"'`)), value) {
+				return idx, end, true
+			}
+		}
+		search = idx + 1
+	}
+	return 0, 0, false
 }
 
 // --- HTTP request helpers ---

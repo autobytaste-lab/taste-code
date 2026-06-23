@@ -963,6 +963,24 @@ String toolLineSecondaryMeta(RuntimeTool tool, ToolLineSummary summary) {
   if (meta.isEmpty) {
     return '';
   }
+  final normalizedMeta = meta.toLowerCase();
+  const terminalStatusLabels = {
+    'success',
+    'succeeded',
+    'successful',
+    'fail',
+    'failed',
+    'failure',
+  };
+  if (terminalStatusLabels.contains(normalizedMeta)) {
+    return '';
+  }
+  for (final label in terminalStatusLabels) {
+    final prefix = '$label · ';
+    if (normalizedMeta.startsWith(prefix)) {
+      return meta.substring(prefix.length).trim();
+    }
+  }
   final status = toolLineStatusText(tool);
   if (status.isEmpty) {
     return meta;

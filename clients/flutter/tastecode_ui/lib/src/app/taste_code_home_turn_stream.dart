@@ -326,7 +326,6 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     _inputController.clear();
     _setHomeState(() {
       _pluginsPageVisible = false;
-      _providerManagerPageVisible = false;
       _pendingAttachments = const [];
       _attachmentDropActive = false;
       if (chat.busy) {

@@ -25,6 +25,52 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _showSettingsDialog({
+    _SettingsDialogSection initialSection = _SettingsDialogSection.all,
+  }) async {
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.46),
+      builder: (context) => _SettingsDialog(
+        settings: _settings,
+        onboardingStatus: _onboardingStatus,
+        onboardingLoading: _onboardingLoading,
+        onboardingError: _onboardingError,
+        permissionMode: _activePermissionMode,
+        showProviderAndModel: _showProviderAndModel,
+        onReload: _fetchAndApplySettings,
+        onRefreshOnboarding: _refreshOnboardingStatus,
+        onOpenProviderSetup: _openProviderManagerPage,
+        onFetchTailnetStatus: _fetchTailnetStatus,
+        onFetchTailnetDevices: _fetchTailnetDevices,
+        onFetchTailnetUsers: _fetchTailnetUsers,
+        onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
+        onFetchSessionPersistence: _fetchSessionPersistenceStatus,
+        onRunSessionPersistenceAction: _runSessionPersistenceAction,
+        onValidateRawSettings: _validateRawSettingsJSON,
+        onSaveRawSettings: _saveRawSettingsJSON,
+        onSaveWorkspaceSettings: _saveWorkspaceSettings,
+        onFetchProviderModelsForConfig:
+            _brainConfigApi.fetchProviderModelsForConfig,
+        onShowProviderAndModelChanged: _setShowProviderAndModel,
+        initialSection: initialSection,
+        onSignOut: widget.onSignOut,
+      ),
+    );
+  }
+
+
+  void _openProviderManagerPage() {
+    _setHomeState(() {
+      _providerManagerPageVisible = true;
+      _pluginsPageVisible = false;
+      _status = 'brain settings';
+    });
+  }
+
   Future<TailnetRuntimeStatus> _fetchTailnetStatus() {
     return _api.fetchTailnetStatus();
   }
@@ -85,12 +131,31 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      final runtimeProjects = sidebarProjectsFromRuntimeWorkspaces(
-        workspaceList.workspaces,
-      );
+      // Filter out the default session.cwd workspace from both the server list
+      // and any locally persisted sidebar projects. This prevents the default
+      // project from re-appearing after the user closes it.
+      final defaultPath = _activeWorkspacePath.trim();
+      final filteredRuntimeWorkspaces = workspaceList.workspaces.where((entry) {
+        final entryPath = normalizeWorkspacePath(entry.path);
+        if (defaultPath.isEmpty) {
+          return true;
+        }
+        return !sameWorkspacePath(entryPath, defaultPath);
+      }).toList();
+      // Also exclude the default path from persisted sidebar projects.
+      final filteredPersistedProjects = defaultPath.isEmpty
+          ? _extraProjects
+          : _extraProjects.where((project) {
+              return !sameWorkspacePath(
+                normalizeWorkspacePath(project.path),
+                defaultPath,
+              );
+            });
+      final runtimeProjects =
+          sidebarProjectsFromRuntimeWorkspaces(filteredRuntimeWorkspaces);
       final mergedProjects = _mergeSidebarProjectLists(
         runtimeProjects,
-        _extraProjects,
+        filteredPersistedProjects,
       );
       _setHomeState(() {
         _extraProjects = mergedProjects;
@@ -326,6 +391,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+
   Future<void> _saveProviderManagerSettings(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
@@ -492,7 +558,6 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         : const <String, dynamic>{};
     return normalizeTurnEconomyMode(turnEconomy['mode']?.toString() ?? '');
   }
-
 
   void _setChatThinkingMode(ChatThinkingMode mode) {
     _setHomeState(() {

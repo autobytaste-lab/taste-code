@@ -33,22 +33,21 @@ class _ToolRowState extends State<_ToolRow> {
     final tool = widget.tool;
     final summary = buildToolLineSummary(tool);
     final statusText = toolLineStatusText(tool);
+    final compactStatusText = _compactToolStatusText(statusText);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
-    final changeArtifactLink = summary.filePath.trim().isEmpty ||
-            tool.running ||
-            !isFileChangeTool(tool)
-        ? null
-        : ArtifactFileLink.fromPath(summary.filePath, widget.workspacePath);
+    final changeFilePath = summary.filePath.trim();
+    final showChangeFileTitle =
+        changeFilePath.isNotEmpty && isFileChangeTool(tool);
+    final changeArtifactLink = showChangeFileTitle && !tool.running
+        ? ArtifactFileLink.fromPath(changeFilePath, widget.workspacePath)
+        : null;
     final palette = context.tcPalette;
     final neutralToolDisplay = palette.brightness == Brightness.light;
-    final failed = toolLineFailed(tool);
     final statusColor = neutralToolDisplay
         ? palette.toolDoneText
-        : failed
-            ? tcRed
-            : tool.running
-                ? tcToolRunningText
-                : tcGreen;
+        : tool.running
+            ? tcToolRunningText
+            : tcGreen;
     final changeTitleColor = neutralToolDisplay
         ? palette.yellow
         : summary.color == tcMuted
@@ -62,11 +61,9 @@ class _ToolRowState extends State<_ToolRow> {
                 : palette.toolDoneText)
         : tool.running
             ? tcToolRunningText
-            : failed
-                ? tcRed
-                : isFileChangeTool(tool)
-                    ? changeTitleColor
-                    : tcToolDoneText;
+            : isFileChangeTool(tool)
+                ? changeTitleColor
+                : tcToolDoneText;
     final success = toolLineSucceeded(tool);
     final hasDetails =
         tool.input.trim().isNotEmpty || tool.output.trim().isNotEmpty;
@@ -98,28 +95,28 @@ class _ToolRowState extends State<_ToolRow> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: tool.running
-                      ? _RunningToolRevealText(
-                          summary.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: responsiveToolCallFontSize(context),
-                            fontWeight: tcAppFontWeight,
-                            letterSpacing: 0,
-                          ),
+                  child: showChangeFileTitle
+                      ? _ToolChangeTitle(
+                          title: summary.title,
+                          link: changeArtifactLink,
+                          filePath: changeFilePath,
+                          titleColor: titleColor,
+                          fileColor: changeTitleColor,
+                          fontSize: responsiveToolCallFontSize(context),
+                          onShowArtifactInReview: widget.onShowArtifactInReview,
+                          onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                          onOpenArtifact: widget.onOpenArtifact,
                         )
-                      : changeArtifactLink != null
-                          ? _ToolChangeTitle(
-                              title: summary.title,
-                              link: changeArtifactLink,
-                              titleColor: titleColor,
-                              fileColor: changeTitleColor,
-                              fontSize: responsiveToolCallFontSize(context),
-                              onShowArtifactInReview:
-                                  widget.onShowArtifactInReview,
-                              onOpenBrowserTarget: widget.onOpenBrowserTarget,
-                              onOpenArtifact: widget.onOpenArtifact,
+                      : tool.running
+                          ? _RunningToolRevealText(
+                              summary.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: responsiveToolCallFontSize(context),
+                                fontWeight: tcAppFontWeight,
+                                letterSpacing: 0,
+                              ),
                             )
                           : Text(
                               summary.title,
@@ -173,14 +170,14 @@ class _ToolRowState extends State<_ToolRow> {
                     color: context.tcPalette.muted,
                   ),
                 ],
-                if ((statusText.isNotEmpty || success) &&
+                if ((compactStatusText.isNotEmpty || success) &&
                     !neutralToolDisplay) ...[
                   const SizedBox(width: 8),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 160),
                     child: _ToolStatusIndicator(
-                      key: ValueKey('$success:$statusText'),
-                      text: statusText,
+                      key: ValueKey('$success:$compactStatusText'),
+                      text: compactStatusText,
                       success: success,
                       color: statusColor,
                     ),
@@ -218,6 +215,7 @@ class _ToolChangeTitle extends StatelessWidget {
   const _ToolChangeTitle({
     required this.title,
     required this.link,
+    required this.filePath,
     required this.titleColor,
     required this.fileColor,
     required this.fontSize,
@@ -227,7 +225,8 @@ class _ToolChangeTitle extends StatelessWidget {
   });
 
   final String title;
-  final ArtifactFileLink link;
+  final ArtifactFileLink? link;
+  final String filePath;
   final Color titleColor;
   final Color fileColor;
   final double fontSize;
@@ -238,22 +237,39 @@ class _ToolChangeTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final displayName = basenamePath(link.displayPath);
+    final displayName = basenamePath(link?.displayPath ?? filePath);
     final trimmedTitle = title.trim();
-    final splitIndex = trimmedTitle.endsWith(displayName)
-        ? trimmedTitle.length - displayName.length
-        : -1;
+    final splitIndex =
+        displayName.isNotEmpty && trimmedTitle.endsWith(displayName)
+            ? trimmedTitle.length - displayName.length
+            : -1;
     final prefix = splitIndex <= 0 ? '' : trimmedTitle.substring(0, splitIndex);
+    final fileTitle = displayName.isEmpty ? trimmedTitle : displayName;
+    final fileLink = link;
+    final fileWidget = fileLink == null
+        ? Text(
+            fileTitle,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: fileColor,
+              fontSize: fontSize,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+            ),
+          )
+        : _InlineArtifactFileLink(
+            link: fileLink,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            color: fileColor,
+            fontSize: fontSize,
+          );
 
     if (prefix.isEmpty) {
-      return _InlineArtifactFileLink(
-        link: link,
-        onShowArtifactInReview: onShowArtifactInReview,
-        onOpenBrowserTarget: onOpenBrowserTarget,
-        onOpenArtifact: onOpenArtifact,
-        color: fileColor,
-        fontSize: fontSize,
-      );
+      return fileWidget;
     }
 
     return Row(
@@ -275,14 +291,7 @@ class _ToolChangeTitle extends StatelessWidget {
           ),
         ),
         Flexible(
-          child: _InlineArtifactFileLink(
-            link: link,
-            onShowArtifactInReview: onShowArtifactInReview,
-            onOpenBrowserTarget: onOpenBrowserTarget,
-            onOpenArtifact: onOpenArtifact,
-            color: fileColor,
-            fontSize: fontSize,
-          ),
+          child: fileWidget,
         ),
       ],
     );
@@ -337,6 +346,20 @@ class _ToolStopButton extends StatelessWidget {
       ),
     );
   }
+}
+
+String _compactToolStatusText(String statusText) {
+  final trimmed = statusText.trim();
+  final normalized = trimmed.toLowerCase();
+  if (normalized == 'success' ||
+      normalized == 'succeeded' ||
+      normalized == 'successful' ||
+      normalized == 'fail' ||
+      normalized == 'failed' ||
+      normalized == 'failure') {
+    return '';
+  }
+  return trimmed;
 }
 
 class _ToolStatusIndicator extends StatelessWidget {

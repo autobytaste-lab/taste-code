@@ -77,11 +77,7 @@ class _GSDProductBuilderLandingState extends State<_GSDProductBuilderLanding> {
       padding: EdgeInsets.all(compact ? 14 : 24),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(compact ? 18 : 24),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0x222f3548), Color(0x16151923)],
-        ),
+        color: context.tcPalette.subtleFill,
         border:
             Border.all(color: context.tcPalette.line.withValues(alpha: 0.75)),
       ),
@@ -324,9 +320,9 @@ class _GSDProductBuilderHeader extends StatelessWidget {
           width: 38,
           height: 38,
           decoration: BoxDecoration(
-            color: const Color(0x1ff0d35a),
+            color: context.tcPalette.selectedFill,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0x44f0d35a)),
+            border: Border.all(color: context.tcPalette.selectedBorder),
           ),
           child: Icon(Icons.route_outlined, color: context.tcPalette.text),
         ),
@@ -424,10 +420,12 @@ class _GSDModeTab extends StatelessWidget {
           vertical: compact ? 7 : 8,
         ),
         decoration: BoxDecoration(
-          color: selected ? const Color(0x1ff0d35a) : Colors.transparent,
+          color: selected ? context.tcPalette.selectedFill : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: selected ? const Color(0x55f0d35a) : const Color(0x223b4352),
+            color: selected
+                ? context.tcPalette.selectedBorder
+                : context.tcPalette.line.withValues(alpha: 0.55),
           ),
         ),
         child: Row(
@@ -442,7 +440,8 @@ class _GSDModeTab extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: selected ? tcText : tcMuted,
+                color:
+                    selected ? context.tcPalette.text : context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -629,7 +628,9 @@ class _GSDRoadmapPreviewRow extends StatelessWidget {
             height: 24,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: ready ? const Color(0x1ff0d35a) : const Color(0x143b4352),
+              color: ready
+                  ? context.tcPalette.selectedFill
+                  : context.tcPalette.subtleFill,
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
@@ -711,7 +712,8 @@ class _GSDPlanningStatusStrip extends StatelessWidget {
               found > 0
                   ? Icons.folder_copy_outlined
                   : Icons.create_new_folder_outlined,
-              color: found > 0 ? tcGreen : tcMuted,
+              color:
+                  found > 0 ? context.tcPalette.green : context.tcPalette.muted,
               size: 16,
             ),
             const SizedBox(width: 10),
@@ -999,10 +1001,14 @@ class _GSDChoiceChip extends StatelessWidget {
         duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? const Color(0x1ff0d35a) : const Color(0x0f0b0e14),
+          color: selected
+              ? context.tcPalette.selectedFill
+              : context.tcPalette.subtleFill,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
-            color: selected ? const Color(0x55f0d35a) : const Color(0x263b4352),
+            color: selected
+                ? context.tcPalette.selectedBorder
+                : context.tcPalette.line.withValues(alpha: 0.55),
           ),
         ),
         child: Row(
@@ -1017,7 +1023,8 @@ class _GSDChoiceChip extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: selected ? tcText : tcMuted,
+                color:
+                    selected ? context.tcPalette.text : context.tcPalette.muted,
                 fontSize: 12,
                 fontWeight: tcAppFontWeight,
               ),
@@ -1058,20 +1065,23 @@ class _GSDTextField extends StatelessWidget {
         labelText: label,
         labelStyle: TextStyle(color: context.tcPalette.muted, fontSize: 12),
         hintText: hint,
-        hintStyle: const TextStyle(color: Color(0xff6f7787), fontSize: 12),
+        hintStyle:
+            TextStyle(color: context.tcPalette.toolRunningText, fontSize: 12),
         filled: true,
-        fillColor: const Color(0x140b0e14),
+        fillColor: context.tcPalette.subtleFill,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0x263b4352)),
+          borderSide:
+              BorderSide(color: context.tcPalette.line.withValues(alpha: 0.55)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0x263b4352)),
+          borderSide:
+              BorderSide(color: context.tcPalette.line.withValues(alpha: 0.55)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0x66f0d35a)),
+          borderSide: BorderSide(color: context.tcPalette.selectedBorder),
         ),
       ),
       onChanged: onChanged,
@@ -1100,10 +1110,14 @@ class _GSDDepthCard extends StatelessWidget {
         width: 250,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: selected ? const Color(0x1af0d35a) : const Color(0x0f0b0e14),
+          color: selected
+              ? context.tcPalette.selectedFill
+              : context.tcPalette.subtleFill,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? const Color(0x66f0d35a) : const Color(0x263b4352),
+            color: selected
+                ? context.tcPalette.selectedBorder
+                : context.tcPalette.line.withValues(alpha: 0.55),
           ),
         ),
         child: Column(
@@ -1547,8 +1561,8 @@ class _GSDPresetBriefChip extends StatelessWidget {
         depth: GsdBuildDepth.mvp,
         workspacePath: workspacePath,
       ),
-      backgroundColor: const Color(0x11242b3a),
-      side: const BorderSide(color: Color(0x263b4352)),
+      backgroundColor: context.tcPalette.subtleFill,
+      side: BorderSide(color: context.tcPalette.line.withValues(alpha: 0.55)),
       labelStyle:
           TextStyle(color: context.tcPalette.text, fontSize: 11, height: 1.25),
       onPressed: onTap,
@@ -1582,9 +1596,11 @@ class _GSDActionCard extends StatelessWidget {
         width: width,
         padding: EdgeInsets.all(dense ? 13 : 16),
         decoration: BoxDecoration(
-          color: const Color(0x11242b3a),
+          color: context.tcPalette.subtleFill,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0x263b4352)),
+          border: Border.all(
+            color: context.tcPalette.line.withValues(alpha: 0.55),
+          ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1638,8 +1654,8 @@ class _GSDCommandChip extends StatelessWidget {
       avatar: Icon(Icons.terminal, size: 15, color: context.tcPalette.text),
       label: Text(label),
       tooltip: 'Run $command',
-      backgroundColor: const Color(0x11242b3a),
-      side: const BorderSide(color: Color(0x263b4352)),
+      backgroundColor: context.tcPalette.subtleFill,
+      side: BorderSide(color: context.tcPalette.line.withValues(alpha: 0.55)),
       labelStyle: TextStyle(color: context.tcPalette.text, fontSize: 12),
       onPressed: () => onRunPrompt(command),
     );

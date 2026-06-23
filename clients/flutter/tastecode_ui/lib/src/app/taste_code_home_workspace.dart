@@ -4,6 +4,18 @@ part of '../tastecode_ui.dart';
 extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   Future<void> _loadWorkspacePanels() async {
     final workspacePath = _workspacePath;
+    if (workspacePath.trim().isEmpty) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _projectRoot = null;
+        _workspaceTodos = const [];
+        _diff = null;
+        _gitStatus = null;
+      });
+      return;
+    }
     try {
       final activeChatId = _activeChat.id;
       final files = await _api.fetchFiles(cwd: workspacePath);
@@ -620,10 +632,12 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     return _embeddedTerminals.isEmpty ? null : _embeddedTerminals.first;
   }
 
+  static const _standaloneChatWorkspaceMarker = '/.tastecode/standalone-chat/';
+
   String get _runtimeWorkspacePath {
     final sessionCWD = _session?.cwd.trim();
     if (sessionCWD != null && sessionCWD.isNotEmpty) {
-      return normalizeWorkspacePath(sessionCWD);
+      return _defaultRuntimeWorkspacePath(sessionCWD);
     }
     final rootPath = _projectRoot?.path.trim();
     if (rootPath != null && rootPath.isNotEmpty) {
@@ -632,7 +646,57 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     if (kIsWeb) {
       return '';
     }
-    return normalizeWorkspacePath(io.Directory.current.path);
+    return _defaultRuntimeWorkspacePath(io.Directory.current.path);
+  }
+
+  String _defaultRuntimeWorkspacePath(String path) {
+    final normalized = normalizeWorkspacePath(path);
+    if (normalized.isEmpty || _isPackagedAppRuntimePath(normalized)) {
+      return '';
+    }
+    return normalized;
+  }
+
+  bool _isPackagedAppRuntimePath(String path) {
+    if (kIsWeb) {
+      return false;
+    }
+    final normalized = normalizeWorkspacePath(path).replaceAll('\\', '/');
+    if (normalized.isEmpty) {
+      return false;
+    }
+    final lower = normalized.toLowerCase();
+    return lower.contains('.app/contents') ||
+        lower.endsWith('.app') ||
+        lower.contains('/build/macos/') ||
+        lower.contains('/build/windows/') ||
+        lower.contains('/build/linux/') ||
+        lower.contains('/flutter/ephemeral/') ||
+        lower.contains('/runner.app/') ||
+        lower.contains('/release/');
+  }
+
+  bool _isStandaloneChatWorkspacePath(String path) {
+    final normalized = normalizeWorkspacePath(path).replaceAll('\\', '/');
+    return normalized.contains(_standaloneChatWorkspaceMarker);
+  }
+
+  String _standaloneChatWorkspacePath() {
+    if (kIsWeb) {
+      return '';
+    }
+    final home = io.Platform.environment['HOME']?.trim();
+    final base =
+        (home == null || home.isEmpty) ? io.Directory.systemTemp.path : home;
+    final timestamp = DateTime.now().toUtc().microsecondsSinceEpoch;
+    final path = [
+      base,
+      '.tastecode',
+      'standalone-chat',
+      'chat-$timestamp-${_nextChatId.toString()}',
+    ].join(io.Platform.pathSeparator);
+    io.Directory(path).createSync(recursive: true);
+    return normalizeWorkspacePath(path);
   }
 
   String get _workspacePath {

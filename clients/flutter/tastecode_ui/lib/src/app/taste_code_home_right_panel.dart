@@ -127,12 +127,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   }
 
   void _openSettingsTab() {
-    _setHomeState(() {
-      _settingsTabOpen = true;
-      _reviewMode = ReviewPanelMode.settings;
-      _rightPanelVisible = true;
-    });
-    _openMobileRightPanelIfNeeded();
+    unawaited(_showSettingsDialog());
   }
 
   void _openMobileRightPanelIfNeeded() {
@@ -226,10 +221,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           openedTabId: tabId,
         );
       case RightPanelCommandType.showSettingsSection:
-        _openRightPanelCapability('settings');
+        unawaited(_showSettingsDialog());
         return RightPanelCommandResult.ok(
           commandId: commandId,
-          message: 'Opened settings',
+          message: 'Opened settings dialog',
           selectedCapabilityId: 'settings',
         );
       case RightPanelCommandType.refreshPanel:
@@ -371,6 +366,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   }
 
   void _restoreRightPanelMode(ReviewPanelMode mode) {
+    if (mode == ReviewPanelMode.settings) {
+      _openSettingsTab();
+      return;
+    }
     _setHomeState(() {
       switch (mode) {
         case ReviewPanelMode.todos:
@@ -416,6 +415,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     if (id.isEmpty) {
       return false;
     }
+    if (id == 'settings') {
+      unawaited(_showSettingsDialog());
+      return true;
+    }
     _setHomeState(() {
       switch (id) {
         case 'todos':
@@ -433,10 +436,6 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case 'workforce':
           _workforceTabOpen = true;
           _reviewMode = ReviewPanelMode.workforce;
-          break;
-        case 'settings':
-          _settingsTabOpen = true;
-          _reviewMode = ReviewPanelMode.settings;
           break;
         case 'tailscale':
           _tailscaleTabOpen = true;
@@ -487,7 +486,6 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'review' ||
         id == 'files' ||
         id == 'workforce' ||
-        id == 'settings' ||
         id == 'tailscale' ||
         id == 'gsd' ||
         id == 'AutoByTaste' ||

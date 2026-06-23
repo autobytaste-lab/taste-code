@@ -99,49 +99,52 @@ class _SettingsCategoryButton extends StatelessWidget {
     final palette = context.tcPalette;
     final background = selected
         ? palette.selectedFill
-            .withValues(alpha: palette.darkPanels ? 0.72 : 0.95)
+            .withValues(alpha: palette.darkPanels ? 0.78 : 0.92)
         : Colors.transparent;
-    final hoverColor = palette.softGrey.withValues(alpha: 0.18);
+    final hoverColor = palette.softGrey.withValues(alpha: 0.16);
     final borderColor = selected
-        ? palette.selectedBorder.withValues(alpha: 0.62)
+        ? palette.selectedBorder.withValues(alpha: 0.52)
         : Colors.transparent;
     final foreground = selected ? palette.text : palette.muted;
     final iconColor = selected ? palette.blue : palette.muted;
+    final radius = BorderRadius.circular(compact ? 999 : 10);
     return Padding(
-      padding: EdgeInsets.only(right: compact ? 6 : 0, bottom: compact ? 0 : 3),
+      padding: EdgeInsets.only(right: compact ? 6 : 0, bottom: compact ? 0 : 5),
       child: Material(
         color: background,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: radius,
         child: InkWell(
           key: ValueKey('settings-nav-${category.label}'),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: radius,
           hoverColor: hoverColor,
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 9 : 9,
-              vertical: compact ? 5 : 6,
+              horizontal: compact ? 10 : 12,
+              vertical: compact ? 6 : 10,
             ),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: radius,
               border: Border.all(color: borderColor),
             ),
             child: Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
-                Icon(category.icon, size: 14, color: iconColor),
-                const SizedBox(width: 6),
-                Text(
-                  category.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: foreground,
-                    fontSize: compact ? 11 : 11.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    letterSpacing: selected ? 0 : -0.05,
+                Icon(category.icon, size: compact ? 14 : 16, color: iconColor),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    category.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: compact ? 11 : 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      letterSpacing: selected ? 0 : -0.05,
+                    ),
                   ),
                 ),
               ],
@@ -154,6 +157,53 @@ class _SettingsCategoryButton extends StatelessWidget {
 }
 
 enum _SettingsInlineSaveState { idle, saving, saved, error }
+
+class _SettingsInlineSaveBadge extends StatelessWidget {
+  const _SettingsInlineSaveBadge({required this.label, required this.state});
+
+  final String label;
+  final _SettingsInlineSaveState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final color = switch (state) {
+      _SettingsInlineSaveState.saving => palette.blue,
+      _SettingsInlineSaveState.saved => tcGreen,
+      _SettingsInlineSaveState.error => tcRed,
+      _SettingsInlineSaveState.idle => palette.muted,
+    };
+    final icon = switch (state) {
+      _SettingsInlineSaveState.saving => Icons.sync,
+      _SettingsInlineSaveState.saved => Icons.check_circle_outline,
+      _SettingsInlineSaveState.error => Icons.error_outline,
+      _SettingsInlineSaveState.idle => Icons.info_outline,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.24)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _SettingsCategoryHero extends StatelessWidget {
   const _SettingsCategoryHero({
@@ -1574,145 +1624,65 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     if (widget.embedded) {
-      return Container(
-        color: context.tcPalette.sidebarBackground,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
-              child: Row(
-                children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: context.tcPalette.selectedFill,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      widget.initialSection == _SettingsDialogSection.tailscale
-                          ? Icons.vpn_lock_outlined
-                          : Icons.tune_outlined,
-                      size: 15,
-                      color: context.tcPalette.text,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.initialSection ==
-                                  _SettingsDialogSection.tailscale
-                              ? 'Tailscale remote access'
-                              : 'TasteCode settings',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.tcPalette.text,
-                            fontSize: 13,
-                            fontWeight: tcAppFontWeight,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.initialSection ==
-                                  _SettingsDialogSection.tailscale
-                              ? 'Configure tailnet access, inventory, and policy preview.'
-                              : 'Small, safe project preferences.',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: context.tcPalette.muted, fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _SettingsMiniButton(
-                    tooltip: 'Reload settings',
-                    icon: Icons.refresh,
-                    onPressed: _saving ? null : _reloadSettings,
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: context.tcPalette.line),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                child: _buildSettingsContent(),
-              ),
-            ),
-          ],
-        ),
+      return DecoratedBox(
+        decoration: BoxDecoration(color: palette.appBackground),
+        child: _buildSettingsContent(),
       );
     }
-    final palette = context.tcPalette;
-    return AlertDialog(
-      backgroundColor: palette.surface,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-      titlePadding: const EdgeInsets.fromLTRB(18, 15, 16, 8),
-      contentPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-      actionsPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: palette.line.withValues(alpha: 0.56)),
-      ),
-      title: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
+
+    return Dialog(
+      elevation: 0,
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: 980,
+          maxHeight: 720,
+          minWidth: 760,
+          minHeight: 560,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: DecoratedBox(
             decoration: BoxDecoration(
-              color: palette.selectedFill,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(Icons.settings_outlined, size: 16, color: palette.text),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Settings',
-                  style: TextStyle(
-                    color: palette.text,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: palette.line.withValues(alpha: 0.58)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: palette.darkPanels ? 0.34 : 0.12,
                   ),
+                  blurRadius: 30,
+                  offset: const Offset(0, 18),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  'Manage TasteCode preferences and runtime configuration.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: palette.muted, fontSize: 12),
+              ],
+            ),
+            child: Stack(
+              children: [
+                Column(
+                  children: [
+                    Expanded(child: _buildSettingsContent()),
+                    _buildSettingsFooter(standalone: true),
+                  ],
+                ),
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: _SettingsMiniButton(
+                    tooltip: 'Close settings',
+                    icon: Icons.close,
+                    onPressed:
+                        _saving ? null : () => Navigator.of(context).pop(),
+                  ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
-      content: SizedBox(
-        width: 780,
-        height: 580,
-        child: _buildSettingsContent(),
-      ),
-      actions: [
-        TextButton(
-            onPressed: _saving ? null : _reloadSettings,
-            child: const Text('Reload')),
-        TextButton(
-            onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed: _saving ? null : _saveSettingsForm,
-            child: Text(_saving ? 'Saving…' : 'Save settings')),
-      ],
     );
   }
 
@@ -1721,6 +1691,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (!categories.contains(_selectedCategory)) {
       _selectedCategory = categories.first;
     }
+    final palette = context.tcPalette;
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 620;
@@ -1730,37 +1701,34 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           child: _buildSelectedSettingsCategory(),
         );
         if (compact) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              nav,
-              const SizedBox(height: 8),
-              Expanded(child: content),
-            ],
+          return Container(
+            color: palette.surface,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                nav,
+                const SizedBox(height: 12),
+                Expanded(child: content),
+              ],
+            ),
           );
         }
-        return Container(
-          decoration: BoxDecoration(
-            color: context.tcPalette.sidebarBackground.withValues(alpha: 0.62),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: context.tcPalette.line.withValues(alpha: 0.45),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
+        return DecoratedBox(
+          decoration: BoxDecoration(color: palette.surface),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 154, child: nav),
+              SizedBox(width: 220, child: nav),
               VerticalDivider(
                 width: 1,
                 thickness: 1,
-                color: context.tcPalette.line.withValues(alpha: 0.5),
+                color: palette.line.withValues(alpha: 0.62),
               ),
               Expanded(
                 child: Container(
-                  color: context.tcPalette.surface,
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+                  color: palette.surface,
+                  padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
                   child: content,
                 ),
               ),
@@ -1810,20 +1778,58 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ),
       );
     }
+    final palette = context.tcPalette;
     return Container(
       key: const ValueKey('settings-category-nav'),
-      padding: const EdgeInsets.fromLTRB(6, 8, 6, 6),
-      color: context.tcPalette.sidebarBackground,
-      child: ListView(
-        primary: false,
+      color: palette.sidebarBackground,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final category in categories)
-            _SettingsCategoryButton(
-              category: category,
-              selected: category == _selectedCategory,
-              compact: false,
-              onTap: () => setState(() => _selectedCategory = category),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 18, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.initialSection == _SettingsDialogSection.tailscale
+                      ? 'Remote access'
+                      : 'Settings',
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.35,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  widget.initialSection == _SettingsDialogSection.tailscale
+                      ? 'Configure secure network access.'
+                      : 'Manage your TasteCode preferences.',
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+              ],
             ),
+          ),
+          Expanded(
+            child: ListView(
+              primary: false,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              children: [
+                for (final category in categories)
+                  _SettingsCategoryButton(
+                    category: category,
+                    selected: category == _selectedCategory,
+                    compact: false,
+                    onTap: () => setState(() => _selectedCategory = category),
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -2664,6 +2670,68 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   Widget _buildSettingsContent() {
     return _buildSettingsWorkspace();
+  }
+
+  Widget _buildSettingsFooter({required bool standalone}) {
+    final palette = context.tcPalette;
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border(
+          top: BorderSide(color: palette.line.withValues(alpha: 0.62)),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+      child: Row(
+        children: [
+          _SettingsInlineSaveBadge(
+            label: _inlineSaveLabel,
+            state: _inlineSaveState,
+          ),
+          const SizedBox(width: 10),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: _saving ? null : _reloadSettings,
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('Reload'),
+            style: TextButton.styleFrom(
+              foregroundColor: palette.muted,
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: palette.text,
+              side: BorderSide(color: palette.line.withValues(alpha: 0.8)),
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+            child: const Text('Cancel'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: _saving ? null : _saveSettingsForm,
+            icon: _saving
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check, size: 16),
+            label: Text(_saving ? 'Saving…' : 'Save changes'),
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.blue,
+              foregroundColor: Colors.white,
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSessionPersistenceSettingsSection() {

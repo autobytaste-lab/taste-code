@@ -15,7 +15,10 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       _setHomeState(() {
         _session = session;
         if (_activeWorkspacePath.trim().isEmpty) {
-          _activeWorkspacePath = normalizeWorkspacePath(session.cwd);
+          final runtimeWorkspace = _defaultRuntimeWorkspacePath(session.cwd);
+          if (runtimeWorkspace.isNotEmpty) {
+            _activeWorkspacePath = runtimeWorkspace;
+          }
         }
         _expandedProjectPaths
           ..clear()
