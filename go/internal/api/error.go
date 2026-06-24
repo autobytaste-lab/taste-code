@@ -215,9 +215,26 @@ func (e *ApiError) IsRetryable() bool {
 	}
 	switch e.Kind {
 	case KindHttp:
-		return strings.Contains(e.HttpError, "connect") ||
-			strings.Contains(e.HttpError, "timeout") ||
-			strings.Contains(e.HttpError, "request")
+		msg := strings.ToLower(e.HttpError)
+		return strings.Contains(msg, "connect") ||
+			strings.Contains(msg, "timeout") ||
+			strings.Contains(msg, "request") ||
+			strings.Contains(msg, "eof") ||
+			strings.Contains(msg, "connection reset") ||
+			strings.Contains(msg, "broken pipe") ||
+			strings.Contains(msg, "network is unreachable") ||
+			strings.Contains(msg, "no such host") ||
+			strings.Contains(msg, "temporary failure in name resolution")
+	case KindIo:
+		msg := strings.ToLower(e.IoError)
+		return strings.Contains(msg, "connect") ||
+			strings.Contains(msg, "timeout") ||
+			strings.Contains(msg, "eof") ||
+			strings.Contains(msg, "connection reset") ||
+			strings.Contains(msg, "broken pipe") ||
+			strings.Contains(msg, "network is unreachable") ||
+			strings.Contains(msg, "no such host") ||
+			strings.Contains(msg, "temporary failure in name resolution")
 	case KindApi:
 		return e.ApiRetryable
 	case KindRetriesExhausted:

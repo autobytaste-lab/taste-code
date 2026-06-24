@@ -90,6 +90,7 @@ type ToolDef struct {
 	Name        string          `json:"name"`
 	Description *string         `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema"`
+	Strict      *bool           `json:"strict,omitempty"`
 }
 
 // ToolChoice represents the tool choice strategy — equivalent to Rust's ToolChoice enum.

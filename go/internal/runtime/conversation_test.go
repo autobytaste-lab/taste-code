@@ -48,6 +48,80 @@ func TestBuildAssistantMessagePersistsReasoningBlock(t *testing.T) {
 	}
 }
 
+func TestBuildAssistantMessageTreatsTerminalUnexpectedEOFErrorAsCleanEndAfterContent(t *testing.T) {
+	events := make(chan types.AssistantEvent, 4)
+	events <- types.NewMessageStartEvent()
+	events <- types.NewTextDeltaEvent("hello from vllm")
+	events <- types.AssistantEvent{Type: "error", TextDelta: "stream error: unexpected EOF"}
+	close(events)
+
+	runtime := &ConversationRuntime{}
+	message, _, _, err := runtime.buildAssistantMessage(events, nil)
+	if err != nil {
+		t.Fatalf("build assistant message: %v", err)
+	}
+	if got := message.TextContent(); got != "hello from vllm" {
+		t.Fatalf("text = %q, want streamed content", got)
+	}
+}
+
+func TestBuildAssistantMessageTreatsTerminalEOFVariantsAsCleanEndAfterContent(t *testing.T) {
+	for _, eofText := range []string{
+		"stream error: EOF",
+		"stream error: unexpected EOF while reading response body",
+	} {
+		t.Run(eofText, func(t *testing.T) {
+			events := make(chan types.AssistantEvent, 4)
+			events <- types.NewMessageStartEvent()
+			events <- types.NewTextDeltaEvent("partial vllm content")
+			events <- types.AssistantEvent{Type: "error", TextDelta: eofText}
+			close(events)
+
+			runtime := &ConversationRuntime{}
+			message, _, _, err := runtime.buildAssistantMessage(events, nil)
+			if err != nil {
+				t.Fatalf("build assistant message: %v", err)
+			}
+			if got := message.TextContent(); got != "partial vllm content" {
+				t.Fatalf("text = %q, want streamed content", got)
+			}
+		})
+	}
+}
+
+func TestBuildAssistantMessageKeepsUnexpectedEOFFatalWithoutContent(t *testing.T) {
+	events := make(chan types.AssistantEvent, 2)
+	events <- types.NewMessageStartEvent()
+	events <- types.AssistantEvent{Type: "error", TextDelta: "stream error: unexpected EOF"}
+	close(events)
+
+	runtime := &ConversationRuntime{}
+	_, _, _, err := runtime.buildAssistantMessage(events, nil)
+	if err == nil {
+		t.Fatal("buildAssistantMessage returned nil error, want EOF fatal without content")
+	}
+	if !strings.Contains(err.Error(), "unexpected EOF") {
+		t.Fatalf("error = %v, want unexpected EOF", err)
+	}
+}
+
+func TestBuildAssistantMessageKeepsNonEOFStreamErrorFatalAfterContent(t *testing.T) {
+	events := make(chan types.AssistantEvent, 4)
+	events <- types.NewMessageStartEvent()
+	events <- types.NewTextDeltaEvent("partial")
+	events <- types.AssistantEvent{Type: "error", TextDelta: "provider stream error: rate limited"}
+	close(events)
+
+	runtime := &ConversationRuntime{}
+	_, _, _, err := runtime.buildAssistantMessage(events, nil)
+	if err == nil {
+		t.Fatal("buildAssistantMessage returned nil error, want non-EOF stream error")
+	}
+	if !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("error = %v, want rate limited", err)
+	}
+}
+
 func TestExecuteToolUsesEmitsToolUseBeforeToolResult(t *testing.T) {
 	tmp := t.TempDir()
 	if err := os.WriteFile(filepath.Join(tmp, "example.txt"), []byte("evidence"), 0644); err != nil {
@@ -641,8 +715,11 @@ func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *
 		}
 		if idx == 1 {
 			encoded, _ := json.Marshal(body["messages"])
-			if !strings.Contains(string(encoded), "This session is being continued from a previous conversation that ran out of context") {
-				t.Fatalf("first request did not use compacted session context; messages=%s", string(encoded))
+			encodedText := string(encoded)
+			if !strings.Contains(encodedText, "This session is being continued from a previous conversation that ran out of context") &&
+				!strings.Contains(encodedText, "This provider request is using a bounded summary for older conversation messages") &&
+				!strings.Contains(encodedText, "[message text compacted for provider context]") {
+				t.Fatalf("first request did not use compacted session/provider context; messages=%s", encodedText)
 			}
 			writeSSE(t, w,
 				`{"choices":[{"delta":{"content":"I'll inspect the code and run tests now."},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":9,"total_tokens":129}}`,
@@ -1331,8 +1408,8 @@ func TestRunTurnAutoContinuesLocalProgressOnlyAssistant(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
 				t.Fatalf("decode second request: %v", err)
 			}
-			if secondRequest["tool_choice"] != "required" {
-				t.Fatalf("second request tool_choice = %#v, want required", secondRequest["tool_choice"])
+			if choice, ok := secondRequest["tool_choice"]; ok && choice != "required" {
+				t.Fatalf("second request tool_choice = %#v, want required or omitted for prompt-based tools", choice)
 			}
 			input := secondRequest["input"].([]interface{})
 			last := input[len(input)-1].(map[string]interface{})
@@ -1467,8 +1544,8 @@ func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t 
 			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
 				t.Fatalf("decode second request: %v", err)
 			}
-			if secondRequest["tool_choice"] != "required" {
-				t.Fatalf("second request tool_choice = %#v, want required", secondRequest["tool_choice"])
+			if choice, ok := secondRequest["tool_choice"]; ok && choice != "required" {
+				t.Fatalf("second request tool_choice = %#v, want required or omitted for prompt-based tools", choice)
 			}
 			messages := secondRequest["messages"].([]interface{})
 			last := messages[len(messages)-1].(map[string]interface{})
@@ -1669,8 +1746,8 @@ func TestRunTurnAllowsModelToContinueWithAlternateSearchAfterZeroMatches(t *test
 			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
 				t.Fatalf("decode second request: %v", err)
 			}
-			if secondRequest["tool_choice"] != "auto" {
-				t.Fatalf("second request tool_choice = %#v, want auto", secondRequest["tool_choice"])
+			if choice, ok := secondRequest["tool_choice"]; ok && choice != "auto" {
+				t.Fatalf("second request tool_choice = %#v, want auto or omitted for prompt-based tools", choice)
 			}
 			messages := secondRequest["messages"].([]interface{})
 			if wireText := providerRequestMessagesText(messages); strings.Contains(wireText, "different search strategy") {

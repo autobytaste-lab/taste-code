@@ -47,6 +47,20 @@ type OpenAiCompatConfig struct {
 	DefaultBaseURL      string
 	MaxRequestBodyBytes int
 	ToolCallParser      ToolCallParserKind
+
+	// TransformRequestBody is an optional function that transforms the request body
+	// before sending it to the API. This is useful for proxy providers or vLLM
+	// instances that require a different request format than the official OpenAI API.
+	TransformRequestBody func(args map[string]interface{}) map[string]interface{}
+
+	// IncludeUsageInStreaming enables usage information in streaming responses
+	// (equivalent to stream_options: { include_usage: true } for all providers, not just OpenAI).
+	IncludeUsageInStreaming bool
+
+	// SupportsStructuredOutputs indicates whether the provider supports structured outputs
+	// with json_schema response format. When enabled and a JSON schema is provided,
+	// the request uses type: "json_schema" instead of type: "json_object".
+	SupportsStructuredOutputs bool
 }
 
 // OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
@@ -124,7 +138,10 @@ func normalizeOpenAICompatToolCallParser(config OpenAiCompatConfig) ToolCallPars
 	if envURL := sanitizeBaseURL(os.Getenv(config.BaseURLEnv)); envURL != "" {
 		baseURL = envURL
 	}
-	if strings.Contains(name, "vllm") || isLocalOpenAICompatibleBaseURL(baseURL) {
+	if strings.Contains(name, "vllm") {
+		return ToolCallParserQwen3XML
+	}
+	if isLocalOpenAICompatibleBaseURL(baseURL) {
 		return ToolCallParserAuto
 	}
 	return ToolCallParserDisabled
@@ -229,19 +246,18 @@ func (c *OpenAiCompatClient) SendMessage(messages []types.ConversationMessage, o
 			return events, nil
 		}
 
-		apiErr := HttpError(err.Error())
-		if apiErr.IsRetryable() && attempt < c.maxRetries {
+		if apiErr, ok := err.(*ApiError); ok && apiErr.IsRetryable() && attempt < c.maxRetries {
 			lastErr = apiErr
 			time.Sleep(c.jitteredBackoff(attempt + 1))
 			continue
 		}
-		return nil, apiErr
+		return nil, err
 	}
 
 	return nil, RetriesExhausted(c.maxRetries+1, lastErr)
 }
 
-// StreamMessage streams a chat completion request. It does not retry after opening a stream.
+// StreamMessage streams a chat completion request with retry logic for connection failures.
 func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
 	body, err := c.buildChatCompletionRequest(messages, opts, true)
 	if err != nil {
@@ -251,40 +267,61 @@ func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage,
 		return events, nil
 	}
 
-	resp, err := c.doRawRequest(body)
-	if err != nil {
-		events := make(chan types.AssistantEvent, 1)
-		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("request failed: %v", err)}
-		close(events)
-		return events, nil
-	}
-
-	if resp.StatusCode >= 400 {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		apiErr := parseErrorResponse(resp.StatusCode, string(bodyBytes), c.config.ProviderName)
-		events := make(chan types.AssistantEvent, 1)
-		events <- types.AssistantEvent{Type: "error", TextDelta: apiErr.Error()}
-		close(events)
-		return events, nil
-	}
-
-	requestID := resp.Header.Get(requestIDHeader)
-	if requestID == "" {
-		requestID = resp.Header.Get(altRequestIDHeader)
-	}
-
-	events := make(chan types.AssistantEvent, 64)
-	go func() {
-		defer close(events)
-		defer resp.Body.Close()
-		streamer := newOpenAISSEMParser(c.config.ProviderName, c.baseURL, requestID, c.config.ToolCallParser)
-		err := streamer.parseStream(resp.Body, events)
-		if err != nil {
-			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+	var lastErr error
+	for attempt := uint32(0); attempt <= c.maxRetries; attempt++ {
+		if attempt > 0 {
+			time.Sleep(c.jitteredBackoff(attempt))
 		}
-	}()
 
+		resp, err := c.doRawRequest(body)
+		if err != nil {
+			if apiErr, ok := err.(*ApiError); ok && apiErr.IsRetryable() && attempt < c.maxRetries {
+				lastErr = apiErr
+				continue
+			}
+			events := make(chan types.AssistantEvent, 1)
+			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("request failed: %v", err)}
+			close(events)
+			return events, nil
+		}
+
+		if resp.StatusCode >= 400 {
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			apiErr := parseErrorResponse(resp.StatusCode, string(bodyBytes), c.config.ProviderName)
+			events := make(chan types.AssistantEvent, 1)
+			events <- types.AssistantEvent{Type: "error", TextDelta: apiErr.Error()}
+			close(events)
+			return events, nil
+		}
+
+		requestID := resp.Header.Get(requestIDHeader)
+		if requestID == "" {
+			requestID = resp.Header.Get(altRequestIDHeader)
+		}
+
+		events := make(chan types.AssistantEvent, 64)
+		go func() {
+			defer close(events)
+			defer resp.Body.Close()
+			streamer := newOpenAISSEMParser(c.config.ProviderName, c.baseURL, requestID, c.config.ToolCallParser)
+			err := streamer.parseStream(resp.Body, events)
+			if err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("stream error: %v", err)}
+			}
+		}()
+
+		return events, nil
+	}
+
+	// All retries exhausted - return a channel with the last error
+	events := make(chan types.AssistantEvent, 1)
+	if lastErr != nil {
+		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("request failed after %d attempts: %v", c.maxRetries+1, lastErr)}
+	} else {
+		events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("request failed after %d attempts", c.maxRetries+1)}
+	}
+	close(events)
 	return events, nil
 }
 
@@ -349,12 +386,14 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 
 	// Build messages array
 	var msgArray []map[string]interface{}
+	promptBasedTools := c.shouldUsePromptBasedOpenAICompatTools()
+	systemPrompt := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, promptBasedTools)
 
 	// System prompt
-	if opts.SystemPrompt != "" {
+	if systemPrompt != "" {
 		msgArray = append(msgArray, map[string]interface{}{
 			"role":    "system",
-			"content": opts.SystemPrompt,
+			"content": systemPrompt,
 		})
 	}
 
@@ -385,10 +424,10 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		"messages":   msgArray,
 		"stream":     stream,
 	}
-	if len(opts.Tools) > 0 {
+	if len(opts.Tools) > 0 && !promptBasedTools {
 		payload["tools"] = openAICompatibleTools(opts.Tools)
 	}
-	if opts.ToolChoice != nil {
+	if opts.ToolChoice != nil && !promptBasedTools {
 		payload["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 	}
 
@@ -399,11 +438,63 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		}
 	}
 
-	if stream && c.config.ProviderName == "OpenAI" && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
-		payload["stream_options"] = map[string]interface{}{"include_usage": true}
+	// Add reasoning_effort for reasoning models (matching @ai-sdk/openai-compatible behavior)
+	if isReasoningModel(wireModel) && opts.ReasoningEffort != "" {
+		payload["reasoning_effort"] = opts.ReasoningEffort
+	}
+
+	// Add stream_options: include_usage for all providers when enabled, or for OpenAI by default
+	if stream {
+		includeUsage := c.config.IncludeUsageInStreaming ||
+			(c.config.ProviderName == "OpenAI" && !isLocalOpenAICompatibleBaseURL(c.baseURL))
+		if includeUsage {
+			payload["stream_options"] = map[string]interface{}{"include_usage": true}
+		}
+	}
+
+	// Add response_format for structured outputs (matching @ai-sdk/openai-compatible behavior)
+	if opts.ResponseFormat != "" {
+		if c.config.SupportsStructuredOutputs && strings.TrimSpace(opts.ResponseFormat) == "json_schema" {
+			payload["response_format"] = map[string]interface{}{
+				"type": "json_schema",
+				"json_schema": map[string]interface{}{
+					"name":        "response",
+					"description": "A JSON response",
+					"schema":      nil, // Will be set by caller if needed
+					"strict":      true,
+				},
+			}
+		} else {
+			payload["response_format"] = map[string]interface{}{"type": opts.ResponseFormat}
+		}
+	}
+
+	// Apply provider-specific request body transformation (matching @ai-sdk/openai-compatible transformRequestBody hook)
+	if c.config.TransformRequestBody != nil {
+		payload = c.config.TransformRequestBody(payload)
 	}
 
 	return json.Marshal(payload)
+}
+
+func (c *OpenAiCompatClient) shouldUsePromptBasedOpenAICompatTools() bool {
+	if c == nil {
+		return false
+	}
+	parser := c.config.ToolCallParser
+	if parser == ToolCallParserUnspecified {
+		parser = normalizeOpenAICompatToolCallParser(c.config)
+	}
+	if parser == ToolCallParserDisabled || parser == ToolCallParserAuto || parser == ToolCallParserUnspecified {
+		return false
+	}
+	// vLLM's server-side tool parsers can reject Qwen XML-style text tool calls
+	// with JSON errors such as "Extra data" before the client sees a stream.
+	// For explicit embedded-call parsers, describe tools in the system prompt and
+	// recover the model's text tool call locally instead of sending OpenAI `tools`.
+	return strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") ||
+		isLocalOpenAICompatibleBaseURL(c.baseURL) ||
+		isEmbeddedOpenAICompatibleToolParser(parser)
 }
 
 // chatCompletionsEndpoint implements the chat completions endpoint operation.
@@ -464,11 +555,14 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 	case types.MessageRoleAssistant:
 		var text strings.Builder
 		var toolCalls []map[string]interface{}
+		var reasoningContent strings.Builder
 
 		for _, block := range msg.Blocks {
 			switch block.Type {
 			case "text":
 				text.WriteString(block.Text)
+			case "reasoning":
+				reasoningContent.WriteString(block.Text)
 			case "tool_use":
 				if block.ToolUseID == "" || block.ToolName == "" {
 					continue
@@ -487,7 +581,7 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 			}
 		}
 
-		if text.Len() == 0 && len(toolCalls) == 0 {
+		if text.Len() == 0 && len(toolCalls) == 0 && reasoningContent.Len() == 0 {
 			return nil
 		}
 
@@ -501,6 +595,9 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 				tcArr[i] = tc
 			}
 			result["tool_calls"] = tcArr
+		}
+		if reasoningContent.Len() > 0 {
+			result["reasoning_content"] = reasoningContent.String()
 		}
 		return []map[string]interface{}{result}
 
@@ -741,7 +838,18 @@ type streamState struct {
 	stopReason     *string
 	usage          *types.TokenUsage
 	toolCalls      map[uint32]toolCallState
-	embeddedText   strings.Builder
+	// pendingToolCalls buffers tool call deltas when function.name is missing from the first chunk.
+	// This matches @ai-sdk/openai-compatible behavior for providers (including vLLM) that send
+	// the first delta without function.name, which would otherwise cause parsing errors.
+	pendingToolCalls map[uint32]pendingToolCall
+	forwardedIndices map[uint32]bool
+	embeddedText     strings.Builder
+}
+
+type pendingToolCall struct {
+	id                string
+	bufferedArguments string
+	extraContent      json.RawMessage
 }
 
 type toolCallState struct {
@@ -766,7 +874,9 @@ func newOpenAISSEMParser(provider, model, requestID string, parserKinds ...ToolC
 		requestID:      requestID,
 		toolCallParser: parserKind,
 		state: streamState{
-			toolCalls: make(map[uint32]toolCallState),
+			toolCalls:        make(map[uint32]toolCallState),
+			pendingToolCalls: make(map[uint32]pendingToolCall),
+			forwardedIndices: make(map[uint32]bool),
 		},
 	}
 }
@@ -883,27 +993,63 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			p.state.embeddedText.WriteString(delta.Content)
 		}
 
-		// Handle tool calls
+		// Handle tool calls - buffer deltas when function.name is missing from first chunk
+		// (matching @ai-sdk/openai-compatible behavior for vLLM and similar providers)
 		for _, tc := range delta.ToolCalls {
-			state, ok := p.state.toolCalls[tc.Index]
+			index := tc.Index
+
+			// Skip if already forwarded to avoid duplicate events
+			if p.state.forwardedIndices[index] {
+				continue
+			}
+
+			// Check if this is a pending call waiting for function.name
+			pending, hasPending := p.state.pendingToolCalls[index]
+			if hasPending && tc.Function.Name == "" {
+				// Still buffering - accumulate arguments and update id if available
+				if tc.ID != "" {
+					pending.id = tc.ID
+				}
+				if tc.Function.Arguments != "" {
+					pending.bufferedArguments += tc.Function.Arguments
+				}
+				p.state.pendingToolCalls[index] = pending
+				continue
+			}
+
+			// Remove from pending if we have function.name now
+			if hasPending && tc.Function.Name != "" {
+				delete(p.state.pendingToolCalls, index)
+			}
+
+			state, ok := p.state.toolCalls[index]
 			if !ok {
-				state.index = tc.Index
-				p.state.toolCalls[tc.Index] = state
+				state.index = index
+				p.state.toolCalls[index] = state
 			}
 
-			if tc.ID != "" {
-				state.id = tc.ID
-			}
-			if tc.Function.Name != "" {
+			// If this was a pending call, use the buffered data
+			if hasPending && tc.Function.Name != "" {
+				state.id = pending.id
+				state.arguments.WriteString(pending.bufferedArguments)
 				state.name = tc.Function.Name
-			}
-			if tc.Function.Arguments != "" {
-				state.arguments.WriteString(tc.Function.Arguments)
+			} else {
+				// Normal case: update from current delta
+				if tc.ID != "" {
+					state.id = tc.ID
+				}
+				if tc.Function.Name != "" {
+					state.name = tc.Function.Name
+				}
+				if tc.Function.Arguments != "" {
+					state.arguments.WriteString(tc.Function.Arguments)
+				}
 			}
 
-			// Emit start event if not started
+			// Emit start event if not started and we have both id and name
 			if !state.started && state.id != "" && state.name != "" {
 				state.started = true
+				p.state.forwardedIndices[index] = true
 				events <- types.AssistantEvent{
 					Type:      "tool_use",
 					ToolUseID: state.id,
@@ -932,7 +1078,7 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 				events <- types.AssistantEvent{Type: "tool_use_stop", ToolUseID: state.id}
 			}
 
-			p.state.toolCalls[tc.Index] = state
+			p.state.toolCalls[index] = state
 		}
 
 		// Handle finish reason
@@ -1168,14 +1314,36 @@ func suggestedActionForStatus(status int) *string {
 }
 
 // normalizeFinishReason implements the normalize finish reason operation.
+// Matches @ai-sdk/openai-compatible behavior for comprehensive finish reason handling.
 func normalizeFinishReason(reason string) string {
 	switch reason {
 	case "stop":
 		return "end_turn"
-	case "tool_calls":
+	case "tool_calls", "function_call":
 		return "tool_use"
+	case "length":
+		return "length"
+	case "content_filter":
+		return "content-filter"
 	default:
 		return reason
+	}
+}
+
+// mapFinishReason maps OpenAI-compatible finish reasons to unified format.
+// Matches @ai-sdk/openai-compatible/map-openai-compatible-finish-reason.ts behavior.
+func mapFinishReason(finishReason string) string {
+	switch finishReason {
+	case "stop":
+		return "stop"
+	case "length":
+		return "length"
+	case "content_filter":
+		return "content-filter"
+	case "function_call", "tool_calls":
+		return "tool-calls"
+	default:
+		return "other"
 	}
 }
 
@@ -1217,10 +1385,19 @@ type openAiUsage struct {
 	CompletionTokens    int                    `json:"completion_tokens"`
 	TotalTokens         int                    `json:"total_tokens"`
 	PromptTokensDetails openAiPromptTokenStats `json:"prompt_tokens_details,omitempty"`
+	// CompletionTokensDetails tracks reasoning tokens separately (matching @ai-sdk/openai-compatible behavior).
+	// Some providers like OpenAI send this field for models that support reasoning.
+	CompletionTokensDetails *openAiCompletionTokenStats `json:"completion_tokens_details,omitempty"`
 }
 
 type openAiPromptTokenStats struct {
 	CachedTokens int `json:"cached_tokens,omitempty"`
+}
+
+type openAiCompletionTokenStats struct {
+	ReasoningTokens          int `json:"reasoning_tokens,omitempty"`
+	AcceptedPredictionTokens int `json:"accepted_prediction_tokens,omitempty"`
+	RejectedPredictionTokens int `json:"rejected_prediction_tokens,omitempty"`
 }
 
 type chatCompletionChunk struct {

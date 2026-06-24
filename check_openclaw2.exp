@@ -1,0 +1,12 @@
+#!/usr/bin/expect -f
+set timeout 30
+set password "451998"
+
+spawn ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null dev@192.168.100.212
+expect "password:"
+send "$password\r"
+expect "$ "
+send "sudo systemctl status openclaw 2>&1; echo '\\n---PS---\\n'; ps aux | grep -i openclaw | grep -v grep; echo '\\n---JOURNAL---\\n'; journalctl -u openclaw --no-pager -n 50 2>&1; echo '\\n---SERVICES---\\n'; systemctl list-units --type=service 2>&1 | grep -i claw; echo '\\n---WHICH---\\n'; which openclaw 2>&1; echo '\\n---DOCKER---\\n'; docker ps -a 2>&1 | grep -i claw; echo '\\n---PORTS---\\n'; ss -tlnp 2>&1 | head -40; echo '\\n---FILES---\\n'; find / -name '*openclaw*' 2>/dev/null | head -30; echo '\\n---ENV---\\n'; env | grep -i claw; echo '\\n---DONE---\\n'\r"
+expect "$ "
+send "exit\r"
+expect eof

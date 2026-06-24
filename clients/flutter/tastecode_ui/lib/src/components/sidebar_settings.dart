@@ -333,8 +333,7 @@ class _SettingsSummaryTile extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(color: context.tcPalette.muted, fontSize: 9),
+                  style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
                 ),
                 const SizedBox(height: 1),
                 Text(
@@ -404,8 +403,8 @@ class _SettingsControlCard extends StatelessWidget {
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style:
-                        TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
+                    style: TextStyle(
+                        color: context.tcPalette.muted, fontSize: 9.5),
                   ),
                 ],
               ],
@@ -1607,48 +1606,28 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   ButtonStyle _miniButtonStyle() {
-    return FilledButton.styleFrom(
-      minimumSize: const Size(0, 24),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      textStyle: const TextStyle(fontSize: 11),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    return _settingsMiniFilledButtonStyle(context);
   }
 
   ButtonStyle _miniTextButtonStyle() {
-    return TextButton.styleFrom(
-      minimumSize: const Size(0, 24),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      textStyle: const TextStyle(fontSize: 11),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    return _settingsMiniTextButtonStyle(context);
   }
 
   ButtonStyle _miniOutlinedButtonStyle() {
-    return OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 24),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      textStyle: const TextStyle(fontSize: 11),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    return _settingsMiniOutlinedButtonStyle(context);
   }
 
   ButtonStyle _compactButtonStyle() {
-    return FilledButton.styleFrom(
-      minimumSize: const Size(0, 30),
+    return _settingsMiniFilledButtonStyle(
+      context,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      textStyle: const TextStyle(fontSize: 12),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: const Size(0, 30),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
     );
   }
 
   ButtonStyle _compactIconButtonStyle() {
-    return IconButton.styleFrom(
-      minimumSize: const Size.square(28),
-      fixedSize: const Size.square(28),
-      padding: EdgeInsets.zero,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    return _settingsMiniIconButtonStyle(context);
   }
 
   @override
@@ -2725,19 +2704,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
             onPressed: _saving ? null : _reloadSettings,
             icon: const Icon(Icons.refresh, size: 14),
             label: const Text('Reload'),
-            style: _miniTextButtonStyle().copyWith(
-              foregroundColor: WidgetStatePropertyAll(palette.muted),
-            ),
+            style: _miniTextButtonStyle(),
           ),
           const SizedBox(width: 8),
           OutlinedButton(
             onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            style: _miniOutlinedButtonStyle().copyWith(
-              foregroundColor: WidgetStatePropertyAll(palette.text),
-              side: WidgetStatePropertyAll(
-                BorderSide(color: palette.line.withValues(alpha: 0.8)),
-              ),
-            ),
+            style: _miniOutlinedButtonStyle(),
             child: const Text('Cancel'),
           ),
           const SizedBox(width: 8),
@@ -2750,14 +2722,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     child: CircularProgressIndicator(strokeWidth: 1.5),
                   )
                 : const Icon(Icons.check, size: 14),
-            label: Text(_saving ? 'Saving…' : 'Save changes'),
-            style: _miniButtonStyle().copyWith(
-              backgroundColor: WidgetStatePropertyAll(palette.blue),
-              foregroundColor: WidgetStatePropertyAll(Colors.white),
-              textStyle: WidgetStatePropertyAll(
-                const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-              ),
-            ),
+            label: Text(_saving ? 'Saving…' : 'Save'),
+            style: _miniButtonStyle(),
           ),
         ],
       ),
@@ -4085,6 +4051,106 @@ class _SettingsFormTextField extends StatelessWidget {
   }
 }
 
+ButtonStyle _settingsMiniButtonBaseStyle({
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
+  Size minimumSize = const Size(0, 24),
+  TextStyle textStyle = const TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  ),
+}) {
+  return ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(minimumSize),
+    padding: WidgetStatePropertyAll(padding),
+    textStyle: WidgetStatePropertyAll(textStyle),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.compact,
+    shape: WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+    ),
+  );
+}
+
+ButtonStyle _settingsMiniFilledButtonStyle(
+  BuildContext context, {
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
+  Size minimumSize = const Size(0, 24),
+  TextStyle textStyle = const TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  ),
+}) {
+  final palette = context.tcPalette;
+  return _settingsMiniButtonBaseStyle(
+    padding: padding,
+    minimumSize: minimumSize,
+    textStyle: textStyle,
+  ).copyWith(
+    backgroundColor: WidgetStatePropertyAll(palette.blue),
+    foregroundColor: const WidgetStatePropertyAll(Colors.white),
+  );
+}
+
+ButtonStyle _settingsMiniTextButtonStyle(
+  BuildContext context, {
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
+  Size minimumSize = const Size(0, 24),
+  TextStyle textStyle = const TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  ),
+}) {
+  return _settingsMiniButtonBaseStyle(
+    padding: padding,
+    minimumSize: minimumSize,
+    textStyle: textStyle,
+  ).copyWith(
+    foregroundColor: WidgetStatePropertyAll(context.tcPalette.muted),
+    overlayColor: WidgetStatePropertyAll(
+      context.tcPalette.softGrey.withValues(alpha: 0.16),
+    ),
+  );
+}
+
+ButtonStyle _settingsMiniOutlinedButtonStyle(
+  BuildContext context, {
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
+  Size minimumSize = const Size(0, 24),
+  TextStyle textStyle = const TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w600,
+  ),
+}) {
+  final palette = context.tcPalette;
+  return _settingsMiniButtonBaseStyle(
+    padding: padding,
+    minimumSize: minimumSize,
+    textStyle: textStyle,
+  ).copyWith(
+    foregroundColor: WidgetStatePropertyAll(palette.text),
+    side: WidgetStatePropertyAll(
+      BorderSide(color: palette.line.withValues(alpha: 0.78)),
+    ),
+    overlayColor: WidgetStatePropertyAll(
+      palette.softGrey.withValues(alpha: 0.16),
+    ),
+  );
+}
+
+ButtonStyle _settingsMiniIconButtonStyle(BuildContext context) {
+  return IconButton.styleFrom(
+    foregroundColor: context.tcPalette.muted,
+    disabledForegroundColor: context.tcPalette.line,
+    backgroundColor: Colors.transparent,
+    hoverColor: context.tcPalette.softGrey.withValues(alpha: 0.16),
+    minimumSize: const Size.square(28),
+    fixedSize: const Size.square(28),
+    padding: EdgeInsets.zero,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    visualDensity: VisualDensity.compact,
+  );
+}
+
 class _SettingsMiniButton extends StatelessWidget {
   const _SettingsMiniButton({
     required this.tooltip,
@@ -4098,20 +4164,11 @@ class _SettingsMiniButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(9),
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: Icon(icon,
-                size: 16, color: onPressed == null ? tcLine : tcMuted),
-          ),
-        ),
-      ),
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 15),
+      style: _settingsMiniIconButtonStyle(context),
     );
   }
 }

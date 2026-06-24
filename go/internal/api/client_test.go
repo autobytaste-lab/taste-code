@@ -369,6 +369,201 @@ func TestBuildOpenAIResponsesRequestVLLMUsesPromptBasedTools(t *testing.T) {
 	}
 }
 
+func TestBuildOpenAIChatCompletionsRequestRemoteEmbeddedParserUsesPromptBasedTools(t *testing.T) {
+	client := &Client{
+		provider:       config.ProviderOpenAI,
+		baseURL:        "https://vllm.example.test/v1",
+		openAIAPI:      "chat_completions",
+		toolCallParser: ToolCallParserQwen3XML,
+	}
+	desc := "search docs"
+	tool := ToolDef{
+		Name:        "search",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{
+		SystemPrompt: "You are helpful.",
+		Tools:        []ToolDef{tool},
+		ToolChoice:   &ToolChoice{Type: "auto"},
+		MaxTokens:    1024,
+	}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("remote embedded-parser chat request should not send structured tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("remote embedded-parser chat request should not send tool_choice: %s", string(body))
+	}
+	messages, _ := payload["messages"].([]interface{})
+	if len(messages) == 0 {
+		t.Fatalf("chat request missing messages: %s", string(body))
+	}
+	system, _ := messages[0].(map[string]interface{})
+	if system["role"] != "system" {
+		t.Fatalf("first chat message role = %v, want system; body=%s", system["role"], string(body))
+	}
+	content, _ := system["content"].(string)
+	if !strings.Contains(content, "qwen3xml") || !strings.Contains(content, "search") {
+		t.Fatalf("system prompt missing prompt-based tool schema: %q", content)
+	}
+}
+
+func TestBuildOpenAIChatCompletionsRequestLocalAutoParserUsesPromptBasedTools(t *testing.T) {
+	client := &Client{
+		provider:              config.ProviderOpenAI,
+		baseURL:               "http://localhost:8000/v1",
+		openAIAPI:             "chat_completions",
+		localOpenAICompatible: true,
+		toolCallParser:        ToolCallParserAuto,
+	}
+	desc := "search docs"
+	tool := ToolDef{
+		Name:        "search",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{
+		SystemPrompt: "You are helpful.",
+		Tools:        []ToolDef{tool},
+		ToolChoice:   &ToolChoice{Type: "auto"},
+		MaxTokens:    1024,
+	}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("local auto-parser chat request should not send structured tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("local auto-parser chat request should not send tool_choice: %s", string(body))
+	}
+	messages, _ := payload["messages"].([]interface{})
+	if len(messages) == 0 {
+		t.Fatalf("chat request missing messages: %s", string(body))
+	}
+	system, _ := messages[0].(map[string]interface{})
+	if system["role"] != "system" {
+		t.Fatalf("first chat message role = %v, want system; body=%s", system["role"], string(body))
+	}
+	content, _ := system["content"].(string)
+	if !strings.Contains(content, "qwen3xml") || !strings.Contains(content, "search") {
+		t.Fatalf("system prompt missing prompt-based tool schema: %q", content)
+	}
+}
+
+func TestBuildOpenAIResponsesRequestRemoteEmbeddedParserUsesPromptBasedTools(t *testing.T) {
+	client := &Client{
+		provider:       config.ProviderOpenAI,
+		baseURL:        "https://vllm.example.test/v1",
+		openAIAPI:      "responses",
+		toolCallParser: ToolCallParserQwen3XML,
+	}
+	desc := "search docs"
+	tool := ToolDef{
+		Name:        "search",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildOpenAIResponsesRequest(nil, SendOptions{
+		SystemPrompt: "You are helpful.",
+		Tools:        []ToolDef{tool},
+		ToolChoice:   &ToolChoice{Type: "auto"},
+	}, "qwen3-coder", 1024, true)
+	if err != nil {
+		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("remote embedded-parser Responses request should not send structured tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("remote embedded-parser Responses request should not send tool_choice: %s", string(body))
+	}
+	instructions, _ := payload["instructions"].(string)
+	if !strings.Contains(instructions, "qwen3xml") || !strings.Contains(instructions, "search") {
+		t.Fatalf("instructions missing prompt-based tool schema: %q", instructions)
+	}
+}
+
+func TestDefaultJSONStringRejectsConcatenatedAndNonObjectArgumentsForVLLM(t *testing.T) {
+	cases := map[string]string{
+		`{"path":"README.md"}`:            `{"path":"README.md"}`,
+		" {\"path\":\"README.md\"} \n\t ": `{"path":"README.md"}`,
+		`{"a":1}{"b":2}`:                  `{}`,
+		`[]`:                              `{}`,
+		`"not-object"`:                    `{}`,
+		`{bad json`:                       `{}`,
+		``:                                `{}`,
+	}
+	for input, want := range cases {
+		if got := defaultJSONString(input); got != want {
+			t.Fatalf("defaultJSONString(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestOpenAIResponsesInputSanitizesReplayedToolArgumentsForVLLM(t *testing.T) {
+	messages := []types.ConversationMessage{
+		{
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{{
+				Type:      "tool_use",
+				ToolUseID: "call_bad",
+				ToolName:  "read_file",
+				ToolInput: `{"path":"README.md"}{"extra":true}`,
+			}},
+		},
+		{
+			Role: types.MessageRoleTool,
+			Blocks: []types.ContentBlock{{
+				Type:      "tool_result",
+				ToolUseID: "call_bad",
+				Output:    "ok",
+			}},
+		},
+	}
+	input := openAIResponsesInput(messages)
+	if len(input) == 0 {
+		t.Fatal("openAIResponsesInput returned no input")
+	}
+	call, ok := input[0]["arguments"].(string)
+	if !ok {
+		t.Fatalf("first input item = %#v, want function_call arguments", input[0])
+	}
+	if call != `{}` {
+		t.Fatalf("function_call arguments = %q, want sanitized {}", call)
+	}
+}
+
+func TestPromptBasedToolInstructionsSurviveMalformedToolSchema(t *testing.T) {
+	desc := "broken schema should not erase all vLLM prompt tools"
+	instructions := promptBasedToolInstructions([]ToolDef{{
+		Name:        "broken_tool",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object"}{"extra":true}`),
+	}})
+	if strings.Contains(instructions, "Tool schemas:\n[]") {
+		t.Fatalf("prompt-based tool instructions degraded to empty schema list: %q", instructions)
+	}
+	if !strings.Contains(instructions, "broken_tool") || !strings.Contains(instructions, `"type": "object"`) {
+		t.Fatalf("prompt-based tool instructions missing normalized fallback schema: %q", instructions)
+	}
+}
+
 // TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault verifies the behavior
 // covered by client explicit open ai chat completions overrides responses default.
 func TestClientExplicitOpenAIChatCompletionsOverridesResponsesDefault(t *testing.T) {

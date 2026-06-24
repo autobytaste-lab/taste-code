@@ -1229,8 +1229,20 @@ func isCleanStreamEOF(err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
-	msg := strings.TrimSpace(err.Error())
-	return msg == "unexpected EOF" || strings.HasSuffix(msg, ": unexpected EOF")
+	return isCleanStreamEOFText(err.Error())
+}
+
+func isCleanStreamEOFText(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	return lower == "eof" ||
+		lower == "unexpected eof" ||
+		strings.HasSuffix(lower, ": eof") ||
+		strings.HasSuffix(lower, ": unexpected eof") ||
+		strings.Contains(lower, "unexpected eof while")
 }
 
 // textFromStreamingPayload implements the text from streaming payload operation.
@@ -1592,7 +1604,7 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools() {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
 		}
-		if opts.ToolChoice != nil && shouldSendOpenAICompatibleToolChoice(c) {
+		if opts.ToolChoice != nil && !c.shouldUsePromptBasedOpenAICompatibleTools() && shouldSendOpenAICompatibleToolChoice(c) {
 			reqBody["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 		}
 		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
@@ -1622,18 +1634,35 @@ func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
 }
 
 func (c *Client) shouldUsePromptBasedOpenAICompatibleTools() bool {
-	if c == nil || len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
+	if c == nil {
 		return false
 	}
 	// vLLM and other local OpenAI-compatible chat-completions servers commonly
 	// enable provider-side automatic tool parsing when the OpenAI `tools` field is
-	// present. For models that emit text-embedded tool calls (notably Qwen
-	// XML-style outputs), vLLM may fail the request with Python JSON parser errors
-	// such as "Extra data: line 1 column ..." before the client can recover.
-	// Prompting the model with tool schemas and parsing the embedded call locally
-	// avoids that brittle server-side parser while preserving agent tool use. Keep
-	// hosted OpenAI-compatible providers on structured tool calling.
-	return c.usesOpenAIChatCompletionsAPI() && c.UsesLocalOpenAICompatibleAPI()
+	// present. Even when the client parser is configured as `auto`, local/proxied
+	// vLLM can fail the request before streaming starts with Python JSON parser
+	// errors such as "Extra data: line 1 column ...". Prefer prompt-described
+	// tool schemas for local OpenAI-compatible chat endpoints so the server never
+	// receives structured `tools`/`tool_choice` fields.
+	if c.usesOpenAIChatCompletionsAPI() && c.localOpenAICompatible {
+		return true
+	}
+	if len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
+		return false
+	}
+	// For explicitly configured embedded-call parsers, also avoid server-side
+	// tool parsing for remote/proxied OpenAI-compatible endpoints. URL locality is
+	// not a reliable signal because users often reach vLLM through a proxy.
+	return c.usesOpenAIChatCompletionsAPI() && isEmbeddedOpenAICompatibleToolParser(c.toolCallParser)
+}
+
+func isEmbeddedOpenAICompatibleToolParser(parser ToolCallParserKind) bool {
+	switch parser {
+	case ToolCallParserDisabled, ToolCallParserAuto, ToolCallParserUnspecified, ToolCallParserOpenAI:
+		return false
+	default:
+		return parser != ""
+	}
 }
 
 func (c *Client) usesLocalOpenAIResponsesPayloadCompatibilityMode() bool {
@@ -1650,7 +1679,7 @@ func (c *Client) shouldUsePromptBasedOpenAIResponsesTools() bool {
 	// with "Extra data" before streaming starts. Keep the Responses transport, but
 	// prompt the tool schema in instructions and let the client parse embedded
 	// tool calls locally.
-	return c.usesOpenAIResponsesAPI() && c.UsesLocalOpenAICompatibleAPI()
+	return c.usesOpenAIResponsesAPI() && (c.UsesLocalOpenAICompatibleAPI() || isEmbeddedOpenAICompatibleToolParser(c.toolCallParser))
 }
 
 func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBasedTools bool) string {
@@ -1666,9 +1695,9 @@ func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBa
 
 func promptBasedToolInstructions(tools []ToolDef) string {
 	type promptTool struct {
-		Name        string          `json:"name"`
-		Description string          `json:"description,omitempty"`
-		InputSchema json.RawMessage `json:"input_schema"`
+		Name        string                 `json:"name"`
+		Description string                 `json:"description,omitempty"`
+		InputSchema map[string]interface{} `json:"input_schema"`
 	}
 	promptTools := make([]promptTool, 0, len(tools))
 	for _, tool := range tools {
@@ -1676,7 +1705,13 @@ func promptBasedToolInstructions(tools []ToolDef) string {
 		if tool.Description != nil {
 			desc = *tool.Description
 		}
-		promptTools = append(promptTools, promptTool{Name: tool.Name, Description: desc, InputSchema: tool.InputSchema})
+		// Do not embed ToolDef.InputSchema as json.RawMessage here. If a custom or
+		// MCP-provided tool schema is malformed, json.Marshal on RawMessage fails and
+		// the entire tool instruction block becomes [], which makes prompt-based
+		// vLLM tool calling unreliable. normalizeOpenAIParameters already degrades
+		// malformed schemas to a valid object schema, matching the wire `tools`
+		// conversion path.
+		promptTools = append(promptTools, promptTool{Name: tool.Name, Description: desc, InputSchema: normalizeOpenAIParameters(tool.InputSchema)})
 	}
 	data, err := json.MarshalIndent(promptTools, "", "  ")
 	if err != nil {
@@ -1975,12 +2010,14 @@ func openAIResponsesToolChoice(choice *ToolChoice) interface{} {
 	}
 }
 
-// defaultJSONString implements the default json string operation.
+// defaultJSONString returns a single JSON object string suitable for replaying
+// function/tool call arguments to OpenAI-compatible providers. Local providers
+// such as vLLM parse this field with Python json.loads; malformed values or
+// concatenated JSON values like {"a":1}{"b":2} fail with "Extra data" before a
+// stream can start. Degrade bad persisted history to {} instead of poisoning the
+// next request.
 func defaultJSONString(value string) string {
-	if strings.TrimSpace(value) == "" {
-		return "{}"
-	}
-	return value
+	return openAICompatibleToolArguments(value)
 }
 
 // openAICompatibleTools implements the open ai compatible tools operation.
@@ -1993,6 +2030,9 @@ func openAICompatibleTools(tools []ToolDef) []map[string]interface{} {
 		}
 		if tool.Description != nil {
 			function["description"] = *tool.Description
+		}
+		if tool.Strict != nil {
+			function["strict"] = *tool.Strict
 		}
 		result = append(result, map[string]interface{}{
 			"type":     "function",

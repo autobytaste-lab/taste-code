@@ -1639,6 +1639,10 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 		case types.EventMessageStop:
 			hasStop = true
 		case "error":
+			if isCleanTerminalStreamEOFErrorText(event.TextDelta) && (textBuilder.Len() > 0 || reasoningBuilder.Len() > 0 || len(blocks) > 0) {
+				hasStop = true
+				continue
+			}
 			return types.ConversationMessage{}, nil, nil, fmt.Errorf("stream error: %s", event.TextDelta)
 		}
 	}
@@ -1662,6 +1666,19 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	}
 
 	return types.ConversationMessage{Blocks: blocks, Usage: usage}, usage, promptCacheEvents, nil
+}
+
+func isCleanTerminalStreamEOFErrorText(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	return lower == "eof" ||
+		lower == "unexpected eof" ||
+		strings.HasSuffix(lower, ": eof") ||
+		strings.HasSuffix(lower, ": unexpected eof") ||
+		strings.Contains(lower, "unexpected eof while")
 }
 
 // collectToolUses extracts tool use events from an assistant message.

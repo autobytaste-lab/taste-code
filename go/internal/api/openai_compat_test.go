@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,153 @@ import (
 )
 
 // TestOpenAiCompatConfig verifies the behavior covered by open ai compat config.
+
+func TestOpenAICompatStreamFinalizesWhenVLLMClosesWithoutDone(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"hello from vllm"}}]}`+"\n\n")
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		// vLLM/OpenAI-compatible local servers may close the HTTP stream without a
+		// terminal [DONE] frame. Treat that as a clean end if valid content arrived.
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{{
+		Role:   types.MessageRoleUser,
+		Blocks: []types.ContentBlock{{Type: "text", Text: "hi"}},
+	}}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var text strings.Builder
+	var sawStop bool
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+		if event.Type == types.EventMessageStop {
+			sawStop = true
+		}
+	}
+	if got := text.String(); got != "hello from vllm" {
+		t.Fatalf("text = %q, want vLLM content", got)
+	}
+	if !sawStop {
+		t.Fatal("missing message_stop after clean stream close")
+	}
+}
+
+func TestOpenAICompatStreamSanitizesVLLMExtraDataToolArguments(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+
+		messages, ok := payload["messages"].([]interface{})
+		if !ok {
+			t.Fatalf("messages missing or invalid: %#v", payload["messages"])
+		}
+		var sawSanitizedArgs bool
+		for _, msg := range messages {
+			msgMap, _ := msg.(map[string]interface{})
+			toolCalls, _ := msgMap["tool_calls"].([]interface{})
+			for _, tc := range toolCalls {
+				tcMap, _ := tc.(map[string]interface{})
+				fn, _ := tcMap["function"].(map[string]interface{})
+				args, _ := fn["arguments"].(string)
+
+				// vLLM uses Python json.loads on this string. That rejects inputs like
+				// {"query":"weather"}{"extra":true} with: Extra data: line 1...
+				dec := json.NewDecoder(strings.NewReader(args))
+				var decoded map[string]interface{}
+				if err := dec.Decode(&decoded); err != nil {
+					http.Error(w, fmt.Sprintf(`{"error":{"message":"%s","type":"BadRequestError","code":400}}`, err.Error()), http.StatusBadRequest)
+					return
+				}
+				var extra interface{}
+				if err := dec.Decode(&extra); err != io.EOF {
+					http.Error(w, `{"error":{"message":"Extra data: line 1 column 196 (char 195)","type":"BadRequestError","code":400}}`, http.StatusBadRequest)
+					return
+				}
+				if args != "{}" {
+					t.Fatalf("tool arguments = %q, want sanitized empty object", args)
+				}
+				sawSanitizedArgs = true
+			}
+		}
+		if !sawSanitizedArgs {
+			t.Fatal("request did not include sanitized tool arguments")
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+	client.WithRetryPolicy(0, time.Millisecond, time.Millisecond)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{
+			Role:   types.MessageRoleUser,
+			Blocks: []types.ContentBlock{{Type: "text", Text: "What is the weather?"}},
+		},
+		{
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{{
+				Type:      "tool_use",
+				ToolUseID: "call_1",
+				ToolName:  "lookup",
+				ToolInput: `{"query":"weather"}{"extra":true}`,
+			}},
+		},
+	}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+	}
+}
+
+func TestIsCleanStreamEOFTextMatchesProviderVariants(t *testing.T) {
+	for _, text := range []string{
+		"EOF",
+		"stream error: EOF",
+		"unexpected EOF",
+		"stream error: unexpected EOF",
+		"stream error: unexpected EOF while reading response body",
+	} {
+		if !isCleanStreamEOFText(text) {
+			t.Fatalf("isCleanStreamEOFText(%q) = false, want true", text)
+		}
+	}
+	if isCleanStreamEOFText("connection reset by peer") {
+		t.Fatal("connection reset by peer should not be treated as clean EOF")
+	}
+}
+
 func TestOpenAiCompatConfig(t *testing.T) {
 	var cfg OpenAiCompatConfig
 	tests := []struct {
@@ -570,7 +718,7 @@ func TestReadBaseURLOrDefault(t *testing.T) {
 }
 
 // TestNormalizeFinishReason verifies the behavior covered by normalize finish reason.
-func TestNormalizeFinishReason(t *testing.T) {
+func TestNormalizeFinishReasonExtended(t *testing.T) {
 	tests := []struct {
 		input  string
 		output string
@@ -591,6 +739,29 @@ func TestNormalizeFinishReason(t *testing.T) {
 }
 
 // TestParseToolArguments verifies the behavior covered by parse tool arguments.
+
+func TestOpenAICompatibleToolArgumentsRejectsExtraData(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "valid object", input: `{"command":"ls"}`, want: `{"command":"ls"}`},
+		{name: "concatenated objects", input: `{"command":"ls"}{"extra":true}`, want: `{}`},
+		{name: "object followed by text", input: `{"command":"ls"} trailing`, want: `{}`},
+		{name: "array rejected", input: `[{"command":"ls"}]`, want: `{}`},
+		{name: "invalid json", input: `{bad`, want: `{}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := openAICompatibleToolArguments(tt.input); got != tt.want {
+				t.Fatalf("openAICompatibleToolArguments(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseToolArguments(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -1686,6 +1857,64 @@ func TestOpenAiCompatStreamMessageExtractsFunctionGemmaToolCall(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatVLLMDefaultsToQwen3XMLParser(t *testing.T) {
+	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	})
+	if client.config.ToolCallParser != ToolCallParserQwen3XML {
+		t.Fatalf("ToolCallParser = %q, want %q", client.config.ToolCallParser, ToolCallParserQwen3XML)
+	}
+}
+
+func TestOpenAICompatVLLMQwenChatUsesPromptBasedTools(t *testing.T) {
+	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	})
+	desc := "search docs"
+	tool := ToolDef{
+		Name:        "search",
+		Description: &desc,
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+	}
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "find docs"}}},
+	}, SendOptions{
+		Model:        "qwen3-coder",
+		SystemPrompt: "You are helpful.",
+		Tools:        []ToolDef{tool},
+		ToolChoice:   &ToolChoice{Type: "auto"},
+	}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("vLLM chat request should not send structured tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("vLLM chat request should not send tool_choice: %s", string(body))
+	}
+	messages, ok := payload["messages"].([]interface{})
+	if !ok || len(messages) == 0 {
+		t.Fatalf("messages missing from payload: %s", string(body))
+	}
+	first, ok := messages[0].(map[string]interface{})
+	if !ok || first["role"] != "system" {
+		t.Fatalf("first message = %#v, want system tool instructions", messages[0])
+	}
+	content, _ := first["content"].(string)
+	if !strings.Contains(content, "qwen3xml") || !strings.Contains(content, "search") {
+		t.Fatalf("system prompt missing prompt-based tool schema: %q", content)
+	}
+}
+
 func TestOpenAICompatChatHoistsSystemMessages(t *testing.T) {
 	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{ProviderName: "OpenAI", DefaultBaseURL: "http://127.0.0.1:8000/v1", MaxRequestBodyBytes: 1 << 20})
 	messages := []types.ConversationMessage{
@@ -1842,3 +2071,937 @@ func TestOpenAISSEMParserTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
 		t.Fatalf("text = %q, want hello", text)
 	}
 }
+
+// TestOpenAiCompatClientStreamMessageRetriesOnConnectionFailure verifies that StreamMessage
+// retries on connection errors and eventually returns a channel with the error message.
+func TestOpenAiCompatClientStreamMessageRetriesOnConnectionFailure(t *testing.T) {
+	callCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		if callCount < 3 {
+			// Close the connection immediately to simulate a network error on next attempt
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				http.Error(w, "hijack failed", http.StatusInternalServerError)
+				return
+			}
+			conn.Close()
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello after retry"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "test-provider",
+		DefaultBaseURL:      server.URL,
+		BaseURLEnv:          "TEST_BASE_URL",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config).WithRetryPolicy(3, 1*time.Millisecond, 50*time.Millisecond)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			got.WriteString(event.TextDelta)
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error after retries: %s", event.TextDelta)
+		}
+	}
+
+	if got.String() != "Hello after retry" {
+		t.Fatalf("streamed text = %q, want 'Hello after retry'", got.String())
+	}
+
+	if callCount != 3 {
+		t.Errorf("expected 3 calls (2 failures + 1 success), got %d", callCount)
+	}
+}
+
+// TestOpenAiCompatClientStreamMessageRetriesExhausted verifies that StreamMessage returns an
+// error channel when all retries are exhausted.
+func TestOpenAiCompatClientStreamMessageRetriesExhausted(t *testing.T) {
+	callCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			http.Error(w, "hijack failed", http.StatusInternalServerError)
+			return
+		}
+		conn.Close()
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "test-provider",
+		DefaultBaseURL:      server.URL,
+		BaseURLEnv:          "TEST_BASE_URL",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config).WithRetryPolicy(2, 1*time.Millisecond, 50*time.Millisecond)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var text string
+	for event := range events {
+		text = event.TextDelta
+	}
+
+	if text == "" {
+		t.Fatal("expected error message in channel, got empty")
+	}
+
+	if callCount != 3 {
+		t.Errorf("expected 3 calls (1 initial + 2 retries), got %d", callCount)
+	}
+}
+
+// TestOpenAiCompatClientStreamMessageSucceedsOnFirstAttempt verifies that StreamMessage returns
+// immediately on success without unnecessary retries.
+func TestOpenAiCompatClientStreamMessageSucceedsOnFirstAttempt(t *testing.T) {
+	callCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"First try"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "test-provider",
+		DefaultBaseURL:      server.URL,
+		BaseURLEnv:          "TEST_BASE_URL",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}
+	client := NewOpenAiCompatClient("test-api-key", config).WithRetryPolicy(3, 1*time.Millisecond, 50*time.Millisecond)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var got strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			got.WriteString(event.TextDelta)
+		}
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error: %s", event.TextDelta)
+		}
+	}
+
+	if got.String() != "First try" {
+		t.Fatalf("streamed text = %q, want 'First try'", got.String())
+	}
+
+	if callCount != 1 {
+		t.Errorf("expected 1 call (success on first attempt), got %d", callCount)
+	}
+}
+
+// --- Tests for @ai-sdk/openai-compatible v2.x inspired features ---
+
+func TestOpenAiCompatTransformRequestBody(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName: "vLLM",
+		DefaultBaseURL: "http://localhost:8000/v1",
+	}
+	transformCalled := false
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL("http://localhost:8000")
+	client.config.TransformRequestBody = func(args map[string]interface{}) map[string]interface{} {
+		transformCalled = true
+		// Add a custom header-like field to the request body
+		args["custom_field"] = "transformed"
+		return args
+	}
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "test-model", MaxTokens: 16}, false)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	if !transformCalled {
+		t.Error("TransformRequestBody was not called")
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+
+	if _, ok := payload["custom_field"]; !ok {
+		t.Error("expected custom_field in transformed request body")
+	}
+}
+
+func TestOpenAiCompatIncludeUsageInStreaming(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:            "vLLM",
+		DefaultBaseURL:          "http://localhost:8000/v1",
+		IncludeUsageInStreaming: true,
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL("http://localhost:8000")
+
+	// Build request and verify stream_options is included for non-OpenAI provider
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "test-model", MaxTokens: 16}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+
+	streamOptions, ok := payload["stream_options"].(map[string]interface{})
+	if !ok {
+		t.Fatal("expected stream_options in request body")
+	}
+
+	includeUsage, ok := streamOptions["include_usage"]
+	if !ok || includeUsage != true {
+		t.Errorf("expected stream_options.include_usage = true, got %v", includeUsage)
+	}
+}
+
+func TestOpenAiCompatStructuredOutputs(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:            "vLLM",
+		DefaultBaseURL:          "http://localhost:8000/v1",
+		SupportsStructuredOutputs: true,
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL("http://localhost:8000")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "test-model", MaxTokens: 16, ResponseFormat: "json_schema"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+
+	responseFormat, ok := payload["response_format"].(map[string]interface{})
+	if !ok {
+		t.Fatal("expected response_format in request body")
+	}
+
+	if responseFormat["type"] != "json_schema" {
+		t.Errorf("expected response_format.type = json_schema, got %v", responseFormat["type"])
+	}
+
+	jsonSchema, ok := responseFormat["json_schema"].(map[string]interface{})
+	if !ok {
+		t.Fatal("expected json_schema in response_format")
+	}
+
+	if jsonSchema["strict"] != true {
+		t.Errorf("expected json_schema.strict = true, got %v", jsonSchema["strict"])
+	}
+}
+
+func TestOpenAiCompatStructuredOutputsFallback(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName:            "vLLM",
+		DefaultBaseURL:          "http://localhost:8000/v1",
+		SupportsStructuredOutputs: false, // Not supported
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL("http://localhost:8000")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "test-model", MaxTokens: 16, ResponseFormat: "json_object"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+
+	responseFormat, ok := payload["response_format"].(map[string]interface{})
+	if !ok {
+		t.Fatal("expected response_format in request body")
+	}
+
+	if responseFormat["type"] != "json_object" {
+		t.Errorf("expected response_format.type = json_object (fallback), got %v", responseFormat["type"])
+	}
+}
+
+func TestOpenAiCompatReasoningEffort(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName: "vLLM",
+		DefaultBaseURL: "http://localhost:8000/v1",
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL("http://localhost:8000")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "o3-mini", MaxTokens: 16, ReasoningEffort: "high"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+
+	reasoningEffort, ok := payload["reasoning_effort"]
+	if !ok {
+		t.Fatal("expected reasoning_effort in request body for reasoning model")
+	}
+
+	if reasoningEffort != "high" {
+		t.Errorf("expected reasoning_effort = 'high', got %v", reasoningEffort)
+	}
+}
+
+func TestOpenAiCompatReasoningEffortNotForNonReasoningModels(t *testing.T) {
+	config := OpenAiCompatConfig{
+		ProviderName: "vLLM",
+		DefaultBaseURL: "http://localhost:8000/v1",
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL("http://localhost:8000")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "gpt-4o", MaxTokens: 16, ReasoningEffort: "high"}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("failed to unmarshal request body: %v", err)
+	}
+
+	if _, ok := payload["reasoning_effort"]; ok {
+		t.Error("expected reasoning_effort NOT in request body for non-reasoning model")
+	}
+}
+
+func TestNormalizeFinishReason(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected string
+	}{
+		{"stop", "end_turn"},
+		{"tool_calls", "tool_use"},
+		{"function_call", "tool_use"},
+		{"length", "length"},
+		{"content_filter", "content-filter"},
+		{"unknown_reason", "unknown_reason"},
+	}
+
+	for _, tt := range tests {
+		result := normalizeFinishReason(tt.input)
+		if result != tt.expected {
+			t.Errorf("normalizeFinishReason(%q) = %q, want %q", tt.input, result, tt.expected)
+		}
+	}
+}
+
+func TestMapFinishReason(t *testing.T) {
+	tests := []struct {
+		input    string
+		expected string
+	}{
+		{"stop", "stop"},
+		{"tool_calls", "tool-calls"},
+		{"function_call", "tool-calls"},
+		{"length", "length"},
+		{"content_filter", "content-filter"},
+		{"unknown_reason", "other"},
+	}
+
+	for _, tt := range tests {
+		result := mapFinishReason(tt.input)
+		if result != tt.expected {
+			t.Errorf("mapFinishReason(%q) = %q, want %q", tt.input, result, tt.expected)
+		}
+	}
+}
+
+func TestOpenAiCompatStreamMessageBuffersToolCallWithoutName(t *testing.T) {
+	// Simulates vLLM behavior where first tool call delta has no function.name
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(200)
+
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("expected http.Flusher")
+		}
+
+		sseLines := []string{
+			"event: prompt_processing.start",
+			"data: {}",
+			"",
+			"event: prompt_processing.progress",
+			"data: {}",
+			"",
+			"event: prompt_processing.end",
+			"data: {}",
+			"",
+			// First delta - tool call WITHOUT function.name (vLLM quirk)
+			`data: {"id":"test","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_123","function":{"arguments":"{\"query\":\"hello\"}"}}]}}]}`,
+			"",
+			// Second delta - function.name arrives here
+			`data: {"id":"test","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"search_web"}}]}}]}`,
+			"",
+			// Third delta - more arguments
+			`data: {"id":"test","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":" world"}}]}}]}`,
+			"",
+			// Finish
+			`data: {"id":"test","choices":[{"finish_reason":"tool_calls"}]}`,
+			"",
+			"data: [DONE]",
+			"",
+		}
+
+		for _, line := range sseLines {
+			fmt.Fprintln(w, line)
+			flusher.Flush()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL + "/v1",
+		MaxRequestBodyBytes: 1 << 20, // 1 MB - must be set for pre-flight check
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "test-model", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var toolCalls []types.AssistantEvent
+	for event := range events {
+		if event.Type == "tool_use" && event.ToolName != "" {
+			toolCalls = append(toolCalls, event)
+		}
+	}
+
+	if len(toolCalls) < 2 {
+		t.Fatalf("expected at least 2 tool_use events (start + args), got %d", len(toolCalls))
+	}
+
+	// First event should be the start with both id and name
+	startEvent := toolCalls[0]
+	if startEvent.ToolName != "search_web" {
+		t.Errorf("first tool_use event: expected ToolName='search_web', got '%s'", startEvent.ToolName)
+	}
+	if startEvent.ToolUseID != "call_123" {
+		t.Errorf("first tool_use event: expected ToolUseID='call_123', got '%s'", startEvent.ToolUseID)
+	}
+
+	// Second event should be the argument delta (not duplicated)
+	argEvent := toolCalls[1]
+	if argEvent.Type != "tool_use" {
+		t.Errorf("second tool_use event: expected type 'tool_use', got '%s'", argEvent.Type)
+	}
+}
+
+func TestOpenAiCompatStreamMessageBuffersMultipleToolCallsWithoutNames(t *testing.T) {
+	// Simulates multiple tool calls where none have function.name in first chunk
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("expected http.Flusher")
+		}
+
+		sseLines := []string{
+			// First delta - multiple tool calls WITHOUT function.name
+			`data: {"id":"test","choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"arguments":"{\"a\":1}"}},{"index":1,"id":"call_2","function":{"arguments":"{\"b\":2}"}}]}}]}`,
+			"",
+			// Second delta - function.names arrive for both
+			`data: {"id":"test","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"func_a"}},{"index":1,"function":{"name":"func_b"}}]}}]}`,
+			"",
+			// Finish
+			`data: {"id":"test","choices":[{"finish_reason":"tool_calls"}]}`,
+			"",
+			"data: [DONE]",
+			"",
+		}
+
+		for _, line := range sseLines {
+			fmt.Fprintln(w, line)
+			flusher.Flush()
+			time.Sleep(10 * time.Millisecond)
+		}
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL + "/v1",
+		MaxRequestBodyBytes: 1 << 20, // 1 MB - must be set for pre-flight check
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "test-model", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var toolCalls []types.AssistantEvent
+	for event := range events {
+		if event.Type == "tool_use" && event.ToolName != "" {
+			toolCalls = append(toolCalls, event)
+		}
+	}
+
+	if len(toolCalls) < 2 {
+		t.Fatalf("expected at least 2 tool_use start events (one per call), got %d", len(toolCalls))
+	}
+
+	// Verify both tool calls are properly reconstructed
+	foundA := false
+	foundB := false
+	for _, tc := range toolCalls {
+		if tc.ToolName == "func_a" && tc.ToolUseID == "call_1" {
+			foundA = true
+		}
+		if tc.ToolName == "func_b" && tc.ToolUseID == "call_2" {
+			foundB = true
+		}
+	}
+
+	if !foundA {
+		t.Error("expected to find tool call func_a with id call_1")
+	}
+	if !foundB {
+		t.Error("expected to find tool call func_b with id call_2")
+	}
+}
+
+func TestOpenAiCompatUsageWithReasoningTokens(t *testing.T) {
+	// Verify that the openAiUsage struct properly parses reasoning_tokens
+	usageJSON := `{
+		"prompt_tokens": 100,
+		"completion_tokens": 50,
+		"total_tokens": 150,
+		"prompt_tokens_details": {"cached_tokens": 20},
+		"completion_tokens_details": {
+			"reasoning_tokens": 30,
+			"accepted_prediction_tokens": 0,
+			"rejected_prediction_tokens": 0
+		}
+	}`
+
+	var usage openAiUsage
+	if err := json.Unmarshal([]byte(usageJSON), &usage); err != nil {
+		t.Fatalf("failed to unmarshal usage: %v", err)
+	}
+
+	if usage.CompletionTokensDetails == nil {
+		t.Fatal("expected CompletionTokensDetails to be parsed")
+	}
+
+	if usage.CompletionTokensDetails.ReasoningTokens != 30 {
+		t.Errorf("expected ReasoningTokens = 30, got %d", usage.CompletionTokensDetails.ReasoningTokens)
+	}
+
+	if usage.PromptTokensDetails.CachedTokens != 20 {
+		t.Errorf("expected CachedTokens = 20, got %d", usage.PromptTokensDetails.CachedTokens)
+	}
+}
+
+func TestOpenAiCompatStreamMessageExtractsReasoningTokensFromUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+
+		sseLines := []string{
+			`data: {"id":"test","choices":[{"delta":{"content":"Hello"}}]}`,
+			"",
+			// Usage chunk with reasoning_tokens (OpenAI-style)
+			`data: {"id":"test","usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"completion_tokens_details":{"reasoning_tokens":3}}}`,
+			"",
+			"data: [DONE]",
+			"",
+		}
+
+		for _, line := range sseLines {
+			fmt.Fprintln(w, line)
+		}
+	}))
+	defer server.Close()
+
+	config := OpenAiCompatConfig{
+		ProviderName:            "OpenAI",
+		DefaultBaseURL:          server.URL + "/v1",
+		MaxRequestBodyBytes:     OpenAIMaxRequestBodyBytes,
+		IncludeUsageInStreaming: true,
+	}
+
+	client := NewOpenAiCompatClient("test-key", config).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "test"}}},
+	}, SendOptions{Model: "o3-mini", MaxTokens: 16})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	var usageEvent *types.AssistantEvent
+	for event := range events {
+		if event.Type == types.EventUsage {
+			usageEvent = &event
+			break
+		}
+	}
+
+	if usageEvent == nil {
+		t.Fatal("expected a usage event in the stream")
+	}
+
+	// The TokenUsage should have output tokens tracked
+	if usageEvent.Usage == nil {
+		t.Error("expected non-nil Usage pointer on usage event")
+	} else if usageEvent.Usage.OutputTokens == 0 {
+		t.Error("expected OutputTokens > 0 from usage chunk")
+	}
+}
+
+// TestOpenAiCompatToolsIncludesStrictFlag verifies that openAICompatibleTools passes the
+// strict flag through to vLLM tool definitions when Strict is set, matching
+// @ai-sdk/openai-compatible prepareTools behavior.
+func TestOpenAiCompatToolsIncludesStrictFlag(t *testing.T) {
+	tools := []ToolDef{
+		{
+			Name:        "get_weather",
+			Description: strPtr("Get weather for a location"),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"location":{"type":"string"}},"required":["location"]}`),
+			Strict:      boolPtr(true),
+		},
+		{
+			Name:        "search_web",
+			Description: strPtr("Search the web"),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`),
+		},
+	}
+
+	result := openAICompatibleTools(tools)
+	if len(result) != 2 {
+		t.Fatalf("expected 2 tool definitions, got %d", len(result))
+	}
+
+	// First tool should have strict=true
+	fn1 := result[0]["function"].(map[string]interface{})
+	if fn1["strict"] != true {
+		t.Fatalf("expected strict=true for strict-enabled tool, got %v", fn1["strict"])
+	}
+
+	// Second tool should NOT have strict flag
+	fn2 := result[1]["function"].(map[string]interface{})
+	if _, exists := fn2["strict"]; exists {
+		t.Fatalf("expected no strict flag for non-strict tool, got %v", fn2["strict"])
+	}
+}
+
+// TestOpenAiCompatToolsWithStrictFalse verifies that strict=false is passed through explicitly.
+func TestOpenAiCompatToolsWithStrictFalse(t *testing.T) {
+	tools := []ToolDef{
+		{
+			Name:        "get_weather",
+			Description: strPtr("Get weather"),
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+			Strict:      boolPtr(false),
+		},
+	}
+
+	result := openAICompatibleTools(tools)
+	if len(result) != 1 {
+		t.Fatalf("expected 1 tool definition, got %d", len(result))
+	}
+
+	fn := result[0]["function"].(map[string]interface{})
+	if fn["strict"] != false {
+		t.Fatalf("expected strict=false, got %v", fn["strict"])
+	}
+}
+
+// TestTranslateMessageIncludesReasoningContent verifies that translateMessage propagates
+// reasoning_content in outgoing assistant messages, matching
+// @ai-sdk/openai-compatible convertToOpenAICompatibleChatMessages.
+func TestTranslateMessageIncludesReasoningContent(t *testing.T) {
+	msg := types.ConversationMessage{
+		Role: types.MessageRoleAssistant,
+		Blocks: []types.ContentBlock{
+			{Type: "reasoning", Text: "I need to think about this carefully."},
+			{Type: "text", Text: "Here is the answer."},
+		},
+	}
+
+	result := translateMessage(&msg, "gpt-4o")
+	r := result[0]
+	if r["reasoning_content"] != "I need to think about this carefully." {
+		t.Fatalf("reasoning_content = %v, want %q", r["reasoning_content"], "I need to think about this carefully.")
+	}
+	if r["content"] != "Here is the answer." {
+		t.Fatalf("content = %v, want %q", r["content"], "Here is the answer.")
+	}
+}
+
+// TestTranslateMessageReasoningWithoutText verifies that reasoning-only assistant messages
+// still propagate reasoning_content properly.
+func TestTranslateMessageReasoningWithoutText(t *testing.T) {
+	msg := types.ConversationMessage{
+		Role: types.MessageRoleAssistant,
+		Blocks: []types.ContentBlock{
+			{Type: "reasoning", Text: "Just thinking..."},
+		},
+	}
+
+	result := translateMessage(&msg, "gpt-4o")
+	r := result[0]
+	if r["reasoning_content"] != "Just thinking..." {
+		t.Fatalf("reasoning_content = %v, want %q", r["reasoning_content"], "Just thinking...")
+	}
+	if r["content"] != "" {
+		t.Fatalf("content = %v, want empty string", r["content"])
+	}
+}
+
+// TestOpenAICompatIntegrationWithEndpoint is a real-endpoint integration test for the
+// OpenAI-compatible client. It requires the TEST_OPENAI_ENDPOINT environment variable to be set.
+// Usage:
+//
+//	TEST_OPENAI_ENDPOINT=http://192.168.100.242:8000/v1 go test ./internal/api/ -run TestOpenAICompatIntegrationWithEndpoint -v
+//
+// Optionally, TEST_OPENAI_MODEL can be set to specify the model name; otherwise the test
+// fetches the first available model from the endpoint's /models listing.
+func TestOpenAICompatIntegrationWithEndpoint(t *testing.T) {
+	endpoint := os.Getenv("TEST_OPENAI_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("skipping integration test: set TEST_OPENAI_ENDPOINT (e.g. http://192.168.100.242:8000/v1)")
+	}
+
+	// Allow overriding the model name, otherwise auto-detect from /models
+	modelOverride := os.Getenv("TEST_OPENAI_MODEL")
+	apiKey := os.Getenv("TEST_OPENAI_API_KEY")
+
+	config := OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      endpoint,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		ToolCallParser:      ToolCallParserAuto,
+	}
+	client := NewOpenAiCompatClient(apiKey, config).WithBaseURL(endpoint)
+	// Disable retries for faster feedback
+	client.WithRetryPolicy(0, 0, 0)
+
+	ctx := context.Background()
+
+	// Step 1: List models from the endpoint
+	modelName := modelOverride
+	if modelName == "" {
+		models, err := fetchEndpointModels(ctx, endpoint)
+		if err != nil {
+			t.Fatalf("failed to list models from %s: %v", endpoint, err)
+		}
+		if len(models) == 0 {
+			t.Fatalf("endpoint returned no models")
+		}
+		t.Logf("available models (%d): %s", len(models), strings.Join(models, ", "))
+		modelName = models[0]
+	}
+
+	t.Logf("using model: %s", modelName)
+
+	// Step 2: Streaming text completion
+	t.Run("streaming_text_completion", func(t *testing.T) {
+		events, err := client.StreamMessage([]types.ConversationMessage{
+			{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Say hello in one word."}}},
+		}, SendOptions{Model: modelName, MaxTokens: 64})
+		if err != nil {
+			t.Fatalf("StreamMessage failed: %v", err)
+		}
+
+		var text strings.Builder
+		var gotError string
+		for evt := range events {
+			switch evt.Type {
+			case types.EventTextDelta:
+				text.WriteString(evt.TextDelta)
+			case "error":
+				gotError = evt.TextDelta
+			}
+		}
+
+		if gotError != "" {
+			t.Fatalf("stream error: %s", gotError)
+		}
+		output := strings.TrimSpace(text.String())
+		if output == "" {
+			t.Fatal("stream returned empty text")
+		}
+		t.Logf("streaming output: %q", output)
+	})
+
+	// Step 3: Non-streaming text generation
+	t.Run("non_streaming_generation", func(t *testing.T) {
+		events, err := client.SendMessage([]types.ConversationMessage{
+			{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Reply with only the word: ok"}}},
+		}, SendOptions{Model: modelName, MaxTokens: 16})
+		if err != nil {
+			t.Fatalf("SendMessage failed: %v", err)
+		}
+
+		var fullText strings.Builder
+		for _, evt := range events {
+			if evt.Type == types.EventTextDelta {
+				fullText.WriteString(evt.TextDelta)
+			}
+		}
+		output := strings.TrimSpace(fullText.String())
+		if output == "" {
+			t.Fatal("non-streaming response is empty")
+		}
+		t.Logf("non-streaming output: %q", output)
+	})
+
+	// Step 4: Streaming with a tool definition (structured output)
+	t.Run("streaming_with_tools", func(t *testing.T) {
+		desc := "Get the current weather for a city"
+		tool := ToolDef{
+			Name:        "get_weather",
+			Description: &desc,
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"city":{"type":"string","description":"City name"}},"required":["city"]}`),
+		}
+		events, err := client.StreamMessage([]types.ConversationMessage{
+			{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "What's the weather in Paris? Use the get_weather tool."}}},
+		}, SendOptions{
+			Model:    modelName,
+			MaxTokens: 128,
+			Tools:    []ToolDef{tool},
+		})
+		if err != nil {
+			// Tools may not be supported; this is not a failure per se
+			t.Skipf("StreamMessage with tools failed (may be unsupported): %v", err)
+		}
+
+		var sawToolUse bool
+		var textParts []string
+		for evt := range events {
+			switch evt.Type {
+			case types.EventTextDelta:
+				textParts = append(textParts, evt.TextDelta)
+			case "tool_use":
+				sawToolUse = true
+				t.Logf("tool use: name=%s, id=%s, args=%s", evt.ToolName, evt.ToolUseID, evt.ToolInput)
+			}
+		}
+		t.Logf("tool text parts: %q", textParts)
+		if sawToolUse {
+			t.Log("tool call was generated successfully")
+		} else {
+			t.Log("no tool call generated (model may not support tools)")
+		}
+	})
+}
+
+// fetchEndpointModels fetches the model list from an OpenAI-compatible /models endpoint.
+func fetchEndpointModels(ctx context.Context, baseURL string) ([]string, error) {
+	modelsURL := openAICompatibleModelsEndpoint(baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create request: %w", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", modelsURL, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read body: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s returned %d: %s", modelsURL, resp.StatusCode, string(body))
+	}
+
+	var result struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("parse response: %w", err)
+	}
+	models := make([]string, 0, len(result.Data))
+	for _, m := range result.Data {
+		if m.ID != "" {
+			models = append(models, m.ID)
+		}
+	}
+	return models, nil
+}
+
+// are concatenated in the outgoing message, matching npm package behavior.
+func TestTranslateMessageMultipleReasoningBlocks(t *testing.T) {
+	msg := types.ConversationMessage{
+		Role: types.MessageRoleAssistant,
+		Blocks: []types.ContentBlock{
+			{Type: "reasoning", Text: "Step 1: Think..."},
+			{Type: "reasoning", Text: "Step 2: Consider..."},
+			{Type: "text", Text: "Final answer."},
+		},
+	}
+
+	result := translateMessage(&msg, "gpt-4o")
+	r := result[0]
+	expected := "Step 1: Think...Step 2: Consider..."
+	if r["reasoning_content"] != expected {
+		t.Fatalf("reasoning_content = %v, want %q", r["reasoning_content"], expected)
+	}
+}
+
