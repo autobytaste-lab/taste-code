@@ -3440,8 +3440,10 @@ func textFromOpenAIContent(raw json.RawMessage) string {
 }
 
 type qwenReasoningTagStreamState struct {
-	inReasoning bool
-	pending     string
+	inReasoning   bool
+	pending       string
+	inToolCall    bool
+	toolCallPending string
 }
 
 func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
@@ -3463,37 +3465,95 @@ func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentT
 		idx := strings.Index(text, marker)
 		if idx < 0 {
 			if keep := qwenReasoningPendingTagPrefix(text, marker); keep > 0 {
-				emitQwenReasoningSegment(events, currentText, state.inReasoning, text[:len(text)-keep])
+				emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text[:len(text)-keep])
 				state.pending = text[len(text)-keep:]
 				return
 			}
-			emitQwenReasoningSegment(events, currentText, state.inReasoning, text)
+			emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text)
 			return
 		}
-		emitQwenReasoningSegment(events, currentText, state.inReasoning, text[:idx])
+		emitQwenReasoningSegment(events, currentText, state, state.inReasoning, text[:idx])
 		text = text[idx+len(marker):]
 		state.inReasoning = !state.inReasoning
 	}
 }
 
-func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *strings.Builder, reasoning bool, segment string) {
+func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, reasoning bool, segment string) {
 	if segment == "" {
 		return
 	}
 	if reasoning {
 		events <- types.NewReasoningDeltaEvent(segment)
+		currentText.WriteString(segment)
 	} else {
-		events <- types.NewTextDeltaEvent(segment)
+		// Filter out <tool_call> blocks from non-reasoning text so the
+		// raw XML markup does not appear in the chat conversation display.
+		filterQwenToolCallBlocks(events, currentText, state, segment)
 	}
-	currentText.WriteString(segment)
+}
+
+// filterQwenToolCallBlocks strips <tool_call>...</tool_call> blocks from
+// visible text output while still accumulating the full content (including
+// tool call XML) in currentText so that maybeExtractToolCallsFromText can
+// later recover the embedded tool calls.
+func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
+	if content == "" {
+		return
+	}
+	text := state.toolCallPending + content
+	state.toolCallPending = ""
+	for text != "" {
+		marker := "<tool_call>"
+		if state.inToolCall {
+			marker = "</tool_call>"
+		}
+		idx := strings.Index(text, marker)
+		if idx < 0 {
+			if keep := qwenReasoningPendingTagPrefix(text, marker); keep > 0 {
+				// Partial tag at end of chunk: emit non-pending prefix, save pending suffix.
+				prefix := text[:len(text)-keep]
+				if !state.inToolCall && prefix != "" {
+					events <- types.NewTextDeltaEvent(prefix)
+				}
+				currentText.WriteString(prefix)
+				state.toolCallPending = text[len(text)-keep:]
+				return
+			}
+			// No tag found, no partial: emit or suppress based on state.
+			if !state.inToolCall {
+				events <- types.NewTextDeltaEvent(text)
+			}
+			currentText.WriteString(text)
+			return
+		}
+		// Tag found: emit/suppress content before tag, toggle state.
+		prefix := text[:idx]
+		if !state.inToolCall && prefix != "" {
+			events <- types.NewTextDeltaEvent(prefix)
+		}
+		currentText.WriteString(prefix)
+		currentText.WriteString(marker)
+		text = text[idx+len(marker):]
+		state.inToolCall = !state.inToolCall
+	}
 }
 
 func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState) {
-	if state == nil || state.pending == "" {
+	if state == nil {
 		return
 	}
-	emitQwenReasoningSegment(events, currentText, state.inReasoning, state.pending)
-	state.pending = ""
+	if state.toolCallPending != "" {
+		// Flush any pending tool-call partial content.
+		if !state.inToolCall {
+			events <- types.NewTextDeltaEvent(state.toolCallPending)
+		}
+		currentText.WriteString(state.toolCallPending)
+		state.toolCallPending = ""
+	}
+	if state.pending != "" {
+		emitQwenReasoningSegment(events, currentText, state, state.inReasoning, state.pending)
+		state.pending = ""
+	}
 }
 
 func qwenReasoningPendingTagPrefix(text, marker string) int {
