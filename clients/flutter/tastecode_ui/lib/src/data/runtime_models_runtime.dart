@@ -20,14 +20,21 @@ class RuntimeEvent {
     if (dataLines.isEmpty) {
       return RuntimeEvent({'type': eventName});
     }
+    final joinedData = dataLines.join('\n').trim();
+    // OpenAI-compatible SSE streams (vLLM, OpenAI, etc.) send a terminal
+    // [DONE] event after the last data frame. Skip it rather than creating
+    // a spurious text event from failed JSON parsing.
+    if (joinedData == '[DONE]') {
+      return RuntimeEvent({'type': 'done'});
+    }
     try {
-      final map = _jsonMap(jsonDecode(dataLines.join('\n')));
+      final map = _jsonMap(jsonDecode(joinedData));
       if (_string(map['type']).isEmpty && eventName.isNotEmpty) {
         map['type'] = eventName;
       }
       return RuntimeEvent.fromJson(map);
     } catch (_) {
-      return RuntimeEvent({'type': eventName, 'text': dataLines.join('\n')});
+      return RuntimeEvent({'type': eventName, 'text': joinedData});
     }
   }
 

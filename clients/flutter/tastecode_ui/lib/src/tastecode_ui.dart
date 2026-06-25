@@ -101,6 +101,7 @@ part 'app/taste_code_home_turn_events.dart';
 part 'app/taste_code_home_turn_stream.dart';
 part 'app/taste_code_home_turn_text.dart';
 part 'app/taste_code_home_workspace.dart';
+part 'design/button_styles.dart';
 part 'features/server/pair_runtime_dialog.dart';
 part 'domain/chat_update_classification.dart';
 part 'domain/chat_thinking_mode_visibility.dart';

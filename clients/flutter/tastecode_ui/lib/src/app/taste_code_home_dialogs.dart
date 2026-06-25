@@ -128,6 +128,7 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(false),
+                  style: tcMiniTextButtonStyle(ctx),
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
@@ -145,7 +146,6 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
                         username: username,
                         password: password,
                       );
-                      // Store the token in preferences as if it were a pairing token.
                       final prefs = await SharedPreferences.getInstance();
                       await prefs.setString(
                           pairedRuntimeTokenKey, result.token);
@@ -160,6 +160,7 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
                       });
                     }
                   },
+                  style: tcMiniFilledButtonStyle(ctx),
                   child: const Text('Sign In'),
                 ),
               ],

@@ -1606,28 +1606,23 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   ButtonStyle _miniButtonStyle() {
-    return _settingsMiniFilledButtonStyle(context);
+    return tcMiniFilledButtonStyle(context);
   }
 
   ButtonStyle _miniTextButtonStyle() {
-    return _settingsMiniTextButtonStyle(context);
+    return tcMiniTextButtonStyle(context);
   }
 
   ButtonStyle _miniOutlinedButtonStyle() {
-    return _settingsMiniOutlinedButtonStyle(context);
+    return tcMiniOutlinedButtonStyle(context);
   }
 
   ButtonStyle _compactButtonStyle() {
-    return _settingsMiniFilledButtonStyle(
-      context,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      minimumSize: const Size(0, 30),
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-    );
+    return tcCompactFilledButtonStyle(context);
   }
 
   ButtonStyle _compactIconButtonStyle() {
-    return _settingsMiniIconButtonStyle(context);
+    return tcMiniIconButtonStyle(context);
   }
 
   @override
@@ -4051,106 +4046,6 @@ class _SettingsFormTextField extends StatelessWidget {
   }
 }
 
-ButtonStyle _settingsMiniButtonBaseStyle({
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
-  Size minimumSize = const Size(0, 24),
-  TextStyle textStyle = const TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-  ),
-}) {
-  return ButtonStyle(
-    minimumSize: WidgetStatePropertyAll(minimumSize),
-    padding: WidgetStatePropertyAll(padding),
-    textStyle: WidgetStatePropertyAll(textStyle),
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    visualDensity: VisualDensity.compact,
-    shape: WidgetStatePropertyAll(
-      RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-    ),
-  );
-}
-
-ButtonStyle _settingsMiniFilledButtonStyle(
-  BuildContext context, {
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
-  Size minimumSize = const Size(0, 24),
-  TextStyle textStyle = const TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-  ),
-}) {
-  final palette = context.tcPalette;
-  return _settingsMiniButtonBaseStyle(
-    padding: padding,
-    minimumSize: minimumSize,
-    textStyle: textStyle,
-  ).copyWith(
-    backgroundColor: WidgetStatePropertyAll(palette.blue),
-    foregroundColor: const WidgetStatePropertyAll(Colors.white),
-  );
-}
-
-ButtonStyle _settingsMiniTextButtonStyle(
-  BuildContext context, {
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
-  Size minimumSize = const Size(0, 24),
-  TextStyle textStyle = const TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-  ),
-}) {
-  return _settingsMiniButtonBaseStyle(
-    padding: padding,
-    minimumSize: minimumSize,
-    textStyle: textStyle,
-  ).copyWith(
-    foregroundColor: WidgetStatePropertyAll(context.tcPalette.muted),
-    overlayColor: WidgetStatePropertyAll(
-      context.tcPalette.softGrey.withValues(alpha: 0.16),
-    ),
-  );
-}
-
-ButtonStyle _settingsMiniOutlinedButtonStyle(
-  BuildContext context, {
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 8),
-  Size minimumSize = const Size(0, 24),
-  TextStyle textStyle = const TextStyle(
-    fontSize: 11,
-    fontWeight: FontWeight.w600,
-  ),
-}) {
-  final palette = context.tcPalette;
-  return _settingsMiniButtonBaseStyle(
-    padding: padding,
-    minimumSize: minimumSize,
-    textStyle: textStyle,
-  ).copyWith(
-    foregroundColor: WidgetStatePropertyAll(palette.text),
-    side: WidgetStatePropertyAll(
-      BorderSide(color: palette.line.withValues(alpha: 0.78)),
-    ),
-    overlayColor: WidgetStatePropertyAll(
-      palette.softGrey.withValues(alpha: 0.16),
-    ),
-  );
-}
-
-ButtonStyle _settingsMiniIconButtonStyle(BuildContext context) {
-  return IconButton.styleFrom(
-    foregroundColor: context.tcPalette.muted,
-    disabledForegroundColor: context.tcPalette.line,
-    backgroundColor: Colors.transparent,
-    hoverColor: context.tcPalette.softGrey.withValues(alpha: 0.16),
-    minimumSize: const Size.square(28),
-    fixedSize: const Size.square(28),
-    padding: EdgeInsets.zero,
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    visualDensity: VisualDensity.compact,
-  );
-}
-
 class _SettingsMiniButton extends StatelessWidget {
   const _SettingsMiniButton({
     required this.tooltip,
@@ -4168,7 +4063,7 @@ class _SettingsMiniButton extends StatelessWidget {
       tooltip: tooltip,
       onPressed: onPressed,
       icon: Icon(icon, size: 15),
-      style: _settingsMiniIconButtonStyle(context),
+      style: tcMiniIconButtonStyle(context),
     );
   }
 }

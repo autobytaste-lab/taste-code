@@ -224,10 +224,12 @@ class _PairRuntimeDialogState extends State<_PairRuntimeDialog> {
       actions: [
         TextButton(
           onPressed: _loading ? null : () => Navigator.of(context).pop(),
+          style: tcMiniTextButtonStyle(context),
           child: const Text('Cancel'),
         ),
         FilledButton(
           onPressed: _loading ? null : _pair,
+          style: tcMiniFilledButtonStyle(context),
           child: Text(_loading ? 'Checking...' : 'Pair'),
         ),
       ],
