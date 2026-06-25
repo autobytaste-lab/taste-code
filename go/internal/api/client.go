@@ -385,7 +385,11 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 				}
 				if valueLooksVLLM(defaultProviderName) && (endpointType == "openai-compatible" || endpointType == "openai_compatible") && strings.TrimSpace(endpoint.OpenAIAPI) == "" {
 					settings.localOpenAICompatible = true
-					settings.openAIAPI = "responses"
+					// vLLM only supports the chat/completions endpoint, not the
+					// Responses API. Using "responses" causes requests to be sent
+					// to /v1/responses which vLLM does not implement, resulting in
+					// HTTP 400 errors with JSON parse failures.
+					settings.openAIAPI = "chat_completions"
 				}
 			} else {
 				settings.inferOAuthFromAlias(defaultProviderName)
@@ -531,7 +535,10 @@ func (s *clientAuthSettings) inferVLLMFromAlias(value string) {
 	}
 	s.localOpenAICompatible = true
 	if strings.TrimSpace(s.openAIAPI) == "" {
-		s.openAIAPI = "responses"
+		// vLLM only supports the chat/completions endpoint, not the Responses API.
+		// Using "responses" causes requests to be sent to /v1/responses which vLLM
+		// does not implement, resulting in HTTP 400 errors with JSON parse failures.
+		s.openAIAPI = "chat_completions"
 	}
 }
 

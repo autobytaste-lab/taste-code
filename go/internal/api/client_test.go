@@ -275,10 +275,9 @@ func TestClientOfficialOpenAIDefaultsToResponsesAPI(t *testing.T) {
 	}
 }
 
-// TestClientVLLMDefaultsToResponsesAPI verifies vLLM OpenAI-compatible providers keep
-// Responses API mode by default, while using a local-compatible request body that avoids
-// OpenAI-only Responses parameters unsupported by many local servers.
-func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
+// TestClientVLLMDefaultsToChatCompletionsAPI verifies vLLM OpenAI-compatible providers use
+// chat/completions API mode by default (not Responses API, which vLLM does not support).
+func TestClientVLLMDefaultsToChatCompletionsAPI(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "vllm"
 	model := "qwen3-coder"
@@ -300,11 +299,15 @@ func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient error: %v", err)
 	}
-	if got, want := client.OpenAIAPI(), "responses"; got != want {
+	// vLLM must use chat/completions because vLLM does not implement the
+	// Responses API. The old default of "responses" caused HTTP 400 errors
+	// with Python JSON parse failures ("Extra data") when the request was
+	// sent to /v1/responses.
+	if got, want := client.OpenAIAPI(), "chat_completions"; got != want {
 		t.Fatalf("OpenAI API mode = %q, want %q", got, want)
 	}
-	if !client.UsesLocalOpenAIResponsesAPI() {
-		t.Fatalf("client should report local OpenAI Responses API for vLLM")
+	if client.UsesLocalOpenAIResponsesAPI() {
+		t.Fatalf("client should NOT report local OpenAI Responses API for vLLM")
 	}
 	if !client.UsesLocalOpenAICompatibleAPI() {
 		t.Fatalf("client should report local OpenAI-compatible API for vLLM")
@@ -318,16 +321,18 @@ func TestClientVLLMDefaultsToResponsesAPI(t *testing.T) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		t.Fatalf("request body is not JSON: %v", err)
 	}
-	if _, ok := payload["input"]; !ok {
-		t.Fatalf("vLLM default request should use Responses API input shape: %s", string(body))
+	if _, ok := payload["messages"]; !ok {
+		t.Fatalf("vLLM default request should use chat-completions messages shape: %s", string(body))
 	}
-	if _, ok := payload["messages"]; ok {
-		t.Fatalf("vLLM default request should not use chat-completions messages shape: %s", string(body))
+	if _, ok := payload["input"]; ok {
+		t.Fatalf("vLLM default request should not use Responses API input shape: %s", string(body))
 	}
-	for _, key := range []string{"store", "max_output_tokens", "prompt_cache_key", "temperature", "reasoning"} {
-		if _, ok := payload[key]; ok {
-			t.Fatalf("vLLM local Responses request should omit %s: %s", key, string(body))
-		}
+	// Prompt-based tools should be used (no structured tools/tool_choice sent)
+	if _, ok := payload["tools"]; ok {
+		t.Fatalf("vLLM local chat request should not send structured tools: %s", string(body))
+	}
+	if _, ok := payload["tool_choice"]; ok {
+		t.Fatalf("vLLM local chat request should not send tool_choice: %s", string(body))
 	}
 }
 
