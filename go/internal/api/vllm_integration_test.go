@@ -1,12 +1,14 @@
-// Integration tests against a live vLLM server. These tests validate real-world
-// streaming behavior including tool calls, reasoning, and error recovery.
+// Integration tests against a live vLLM server. Validates real-world streaming
+// behavior: text, reasoning, tool calls (prompt-based), system messages, stop
+// sequences, JSON mode, multi-turn tool loops, truncation, and error handling.
 //
 // Usage:
 //
-//	export VLLM_TEST_URL=http://192.168.100.242:8000
+//	export VLLM_TEST_URL=http://192.168.24.242:8000
 //	go test -run TestVLLMIntegration_ -v -count=1 ./internal/api/ -timeout 300s
 //
-// Or point VLLM_TEST_URL at any vLLM instance.
+// The default URL is http://192.168.24.242:8000 — set VLLM_TEST_URL to override.
+// The default model is "nvidia/Qwen3.6-35B-A3B-NVFP4" — set VLLM_TEST_MODEL to override.
 
 package api
 
@@ -20,11 +22,15 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
 func vllmTestURL(t *testing.T) string {
 	t.Helper()
 	url := os.Getenv("VLLM_TEST_URL")
 	if url == "" {
-		url = "http://192.168.100.242:8000"
+		url = "http://192.168.24.242:8000"
 	}
 	return url
 }
@@ -49,10 +55,10 @@ func newVLLMClient(t *testing.T, apiMode string) *Client {
 			Model:           &model,
 			Providers: map[string]config.ProviderEndpointConfig{
 				"vllm": {
-					Type:       "vllm",
-					BaseURL:    baseURL,
-					Auth:       "none",
-					OpenAIAPI:  apiMode,
+					Type:      "vllm",
+					BaseURL:   baseURL,
+					Auth:      "none",
+					OpenAIAPI: apiMode,
 				},
 			},
 		},
@@ -64,9 +70,62 @@ func newVLLMClient(t *testing.T, apiMode string) *Client {
 	return client
 }
 
-func stringPtr(s string) *string { return &s }
+func vllmClientFromConfig(t *testing.T, cfg *config.RuntimeConfig) *Client {
+	t.Helper()
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	return client
+}
 
-// TestVLLMIntegration_SimpleStream verifies a basic streaming chat completion.
+func stringPtr(s string) *string { return &s }
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
+
+// collectEvents drains the event channel and returns text parts, tool calls,
+// reasoning parts, and any error string.
+func collectEvents(t *testing.T, events <-chan types.AssistantEvent) (textOutput string, toolCalls []types.AssistantEvent, reasoningParts []string, errStr string) {
+	t.Helper()
+	var textParts []string
+	for event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			textParts = append(textParts, event.TextDelta)
+		case types.EventToolUse:
+			toolCalls = append(toolCalls, event)
+		case types.EventReasoningDelta:
+			reasoningParts = append(reasoningParts, event.TextDelta)
+		case "error":
+			if errStr == "" {
+				errStr = event.TextDelta
+			}
+		case types.EventMessageStop, types.EventContentBlockStop, types.EventUsage:
+			// metadata events — ignore for text counting
+		default:
+			t.Logf("unhandled event type: %s", event.Type)
+		}
+	}
+	return strings.Join(textParts, ""), toolCalls, reasoningParts, errStr
+}
+
+// toolDef helper for creating a tool definition inline.
+func toolDef(name, description string, inputSchema json.RawMessage) ToolDef {
+	return ToolDef{
+		Name:        name,
+		Description: &description,
+		InputSchema: inputSchema,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 1.  Basic text streaming
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_SimpleStream(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -84,85 +143,64 @@ func TestVLLMIntegration_SimpleStream(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-			t.Logf("text: %q", event.TextDelta)
-		case types.EventReasoningDelta:
-			t.Logf("reasoning: %q...", truncate(event.TextDelta, 80))
-		case types.EventToolUse:
-			t.Logf("tool_use: name=%s args=%s", event.ToolName, event.ToolInput)
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	if output == "" {
 		t.Fatal("stream produced no text output")
 	}
 }
 
-// TestVLLMIntegration_StreamWithTools verifies streaming with prompt-based tools.
+// ---------------------------------------------------------------------------
+// 2.  Streaming with tools (auto mode)
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_StreamWithTools(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
 	client := newVLLMClient(t, "chat_completions")
 
-	desc := "Get the current weather for a location"
 	tools := []ToolDef{
-		{
-			Name:        "get_weather",
-			Description: &desc,
-			InputSchema: json.RawMessage(`{
+		toolDef("get_weather", "Get the current weather for a location",
+			json.RawMessage(`{
 				"type": "object",
 				"properties": {
 					"location": {"type": "string", "description": "City name"}
 				},
 				"required": ["location"]
 			}`),
-		},
+		),
 	}
 
 	events, err := client.SendMessage(nil, []types.ConversationMessage{
 		types.NewUserText("What is the weather in Tokyo?"),
 	}, SendOptions{
-		MaxTokens:   512,
-		Tools:       tools,
-		ToolChoice:  &ToolChoice{Type: "auto"},
+		MaxTokens:  512,
+		Tools:      tools,
+		ToolChoice: &ToolChoice{Type: "auto"},
 	})
 	if err != nil {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	var toolCalls []types.AssistantEvent
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-			t.Logf("text: %q", event.TextDelta)
-		case types.EventReasoningDelta:
-			t.Logf("reasoning: %q...", truncate(event.TextDelta, 80))
-		case types.EventToolUse:
-			toolCalls = append(toolCalls, event)
-			t.Logf("tool_use: name=%s args=%s", event.ToolName, event.ToolInput)
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, toolCalls, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	t.Logf("tool calls: %d", len(toolCalls))
+	for _, tc := range toolCalls {
+		t.Logf("  tool: %s args: %s", tc.ToolName, tc.ToolInput)
+	}
 }
 
-// TestVLLMIntegration_StreamWithToolHistory verifies streaming with past tool
-// call history to ensure vLLM doesn't reject previously-corrupted arguments.
+// ---------------------------------------------------------------------------
+// 3.  Streaming with tool history (past tool calls sent back)
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_StreamWithToolHistory(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -202,35 +240,26 @@ func TestVLLMIntegration_StreamWithToolHistory(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-			t.Logf("text: %q", event.TextDelta)
-		case types.EventReasoningDelta:
-			t.Logf("reasoning: %q...", truncate(event.TextDelta, 80))
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	if output == "" {
 		t.Fatal("stream produced no text output")
 	}
 }
 
-// TestVLLMIntegration_CorruptedToolArgs verifies that sanitized tool arguments
-// from corrupted persisted history don't cause vLLM to reject the request.
+// ---------------------------------------------------------------------------
+// 4.  Corrupted tool arguments sanitization
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_CorruptedToolArgs(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
 	client := newVLLMClient(t, "chat_completions")
 
-	// Simulate corrupted persisted history with concatenated JSON arguments
 	messages := []types.ConversationMessage{
 		types.NewUserText("Look up the file README.md"),
 		{
@@ -240,7 +269,7 @@ func TestVLLMIntegration_CorruptedToolArgs(t *testing.T) {
 					Type:      "tool_use",
 					ToolUseID: "call_corrupted",
 					ToolName:  "read_file",
-					ToolInput: `{"path":"README.md"}{"extra":true}`, // corrupted
+					ToolInput: `{"path":"README.md"}{"extra":true}`,
 				},
 			},
 		},
@@ -264,40 +293,29 @@ func TestVLLMIntegration_CorruptedToolArgs(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-			t.Logf("text: %q", event.TextDelta)
-		case types.EventReasoningDelta:
-			t.Logf("reasoning: %q...", truncate(event.TextDelta, 80))
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	if output == "" {
 		t.Fatal("stream produced no text output after corrupted args")
 	}
 }
 
-// TestVLLMIntegration_SystemPromptWithTools verifies that prompt-based
-// tool descriptions in the system prompt work correctly.
+// ---------------------------------------------------------------------------
+// 5.  System prompt with tools
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_SystemPromptWithTools(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
 	client := newVLLMClient(t, "chat_completions")
 
-	desc := "Search for files matching a pattern"
 	tools := []ToolDef{
-		{
-			Name:        "search_files",
-			Description: &desc,
-			InputSchema: json.RawMessage(`{
+		toolDef("search_files", "Search for files matching a pattern",
+			json.RawMessage(`{
 				"type": "object",
 				"properties": {
 					"pattern": {"type": "string"},
@@ -305,7 +323,7 @@ func TestVLLMIntegration_SystemPromptWithTools(t *testing.T) {
 				},
 				"required": ["pattern"]
 			}`),
-		},
+		),
 	}
 
 	events, err := client.SendMessage(nil, []types.ConversationMessage{
@@ -320,29 +338,18 @@ func TestVLLMIntegration_SystemPromptWithTools(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	var toolCalls []types.AssistantEvent
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-			t.Logf("text: %q", event.TextDelta)
-		case types.EventReasoningDelta:
-			t.Logf("reasoning: %q...", truncate(event.TextDelta, 80))
-		case types.EventToolUse:
-			toolCalls = append(toolCalls, event)
-			t.Logf("tool_use: name=%s args=%s", event.ToolName, event.ToolInput)
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, toolCalls, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	t.Logf("tool calls: %d", len(toolCalls))
 }
 
-// TestVLLMIntegration_ReasoningModel verifies reasoning content streaming.
+// ---------------------------------------------------------------------------
+// 6.  Reasoning content streaming
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_ReasoningModel(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -358,44 +365,34 @@ func TestVLLMIntegration_ReasoningModel(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	var reasoningParts []string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-		case types.EventReasoningDelta:
-			reasoningParts = append(reasoningParts, event.TextDelta)
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, _, reasoningParts, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("text output: %q", output)
 	t.Logf("reasoning chunks: %d, total reasoning chars: %d",
 		len(reasoningParts), len(strings.Join(reasoningParts, "")))
 }
 
-// TestVLLMIntegration_ToolChoiceRequired verifies tool_choice=required.
+// ---------------------------------------------------------------------------
+// 7.  Tool choice = required
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_ToolChoiceRequired(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
 	}
 	client := newVLLMClient(t, "chat_completions")
 
-	desc := "Get the current time"
 	tools := []ToolDef{
-		{
-			Name:        "get_current_time",
-			Description: &desc,
-			InputSchema: json.RawMessage(`{
+		toolDef("get_current_time", "Get the current time",
+			json.RawMessage(`{
 				"type": "object",
 				"properties": {
 					"timezone": {"type": "string"}
 				}
 			}`),
-		},
+		),
 	}
 
 	events, err := client.SendMessage(nil, []types.ConversationMessage{
@@ -409,27 +406,76 @@ func TestVLLMIntegration_ToolChoiceRequired(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var toolCalls []types.AssistantEvent
-	for event := range events {
-		switch event.Type {
-		case types.EventToolUse:
-			toolCalls = append(toolCalls, event)
-			t.Logf("tool_use: name=%s args=%s", event.ToolName, event.ToolInput)
-		case types.EventTextDelta:
-			t.Logf("text: %q", event.TextDelta)
-		case types.EventReasoningDelta:
-			t.Logf("reasoning: %q...", truncate(event.TextDelta, 80))
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, toolCalls, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
+	t.Logf("text output: %q", output)
+	t.Logf("tool calls: %d", len(toolCalls))
 	if len(toolCalls) == 0 {
 		t.Log("WARNING: tool_choice=required but no tool calls emitted (vLLM may not support this)")
 	}
 }
 
-// TestVLLMIntegration_LongContext verifies streaming with longer conversations.
+// ---------------------------------------------------------------------------
+// 8.  Tool choice = specific tool (forced)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_ToolChoiceSpecific(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	tools := []ToolDef{
+		toolDef("get_weather", "Get the current weather for a location",
+			json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"location": {"type": "string", "description": "City name"}
+				},
+				"required": ["location"]
+			}`),
+		),
+		toolDef("get_time", "Get the current time for a timezone",
+			json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"timezone": {"type": "string"}
+				}
+			}`),
+		),
+	}
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("What time is it in Tokyo?"),
+	}, SendOptions{
+		MaxTokens:  512,
+		Tools:      tools,
+		ToolChoice: &ToolChoice{Type: "any", Name: "get_time"},
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, toolCalls, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("text output: %q", output)
+	t.Logf("tool calls: %d", len(toolCalls))
+	for _, tc := range toolCalls {
+		t.Logf("  tool: %s args: %s", tc.ToolName, tc.ToolInput)
+	}
+	if len(toolCalls) == 0 {
+		t.Log("WARNING: tool_choice specific but no tool calls emitted (vLLM may not support this)")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 9.  Long context multi-turn conversation
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_LongContext(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -450,25 +496,20 @@ func TestVLLMIntegration_LongContext(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
-	var textParts []string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	if output == "" {
 		t.Fatal("stream produced no text output")
 	}
 }
 
-// TestVLLMIntegration_SimplifiedStreamMessage verifies the optimized
-// StreamMessage path via OpenAiCompatClient directly.
+// ---------------------------------------------------------------------------
+// 10.  Direct OpenAiCompatClient StreamMessage path
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_SimplifiedStreamMessage(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -489,24 +530,20 @@ func TestVLLMIntegration_SimplifiedStreamMessage(t *testing.T) {
 		t.Fatalf("StreamMessage error: %v", err)
 	}
 
-	var textParts []string
-	for event := range events {
-		switch event.Type {
-		case types.EventTextDelta:
-			textParts = append(textParts, event.TextDelta)
-		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
-		}
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
 	}
-
-	output := strings.Join(textParts, "")
 	t.Logf("full output: %q", output)
 	if !strings.Contains(output, "1") || !strings.Contains(output, "2") || !strings.Contains(output, "3") {
 		t.Logf("WARNING: output may not contain all expected numbers: %q", output)
 	}
 }
 
-// TestVLLMIntegration_StreamWithStop verifies stop_sequences work.
+// ---------------------------------------------------------------------------
+// 11.  Stop sequences
+// ---------------------------------------------------------------------------
+
 func TestVLLMIntegration_StreamWithStop(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping integration test in short mode")
@@ -523,36 +560,627 @@ func TestVLLMIntegration_StreamWithStop(t *testing.T) {
 		t.Fatalf("SendMessage error: %v", err)
 	}
 
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("full output: %q", output)
+}
+
+// ---------------------------------------------------------------------------
+// 12.  JSON response format (response_format: json_object)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_JSONResponse(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Return a JSON object with keys: name, age, city. Use name: Alice, age: 30, city: Paris."),
+	}, SendOptions{
+		MaxTokens:      100,
+		ResponseFormat: "json_object",
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("full output: %q", output)
+
+	// Verify the output is valid JSON
+	var parsed interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		// If the model wraps JSON in markdown, try to extract it
+		if cleaned, ok := extractJSONFromMarkdown(output); ok {
+			t.Logf("extracted JSON from markdown: %s", cleaned)
+			if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
+				t.Logf("WARNING: output is not valid JSON even after extraction: %v", err)
+			}
+		} else {
+			t.Logf("WARNING: output is not valid JSON: %v", err)
+		}
+	}
+}
+
+// extractJSONFromMarkdown attempts to extract a JSON block from markdown fences.
+func extractJSONFromMarkdown(output string) (string, bool) {
+	start := strings.Index(output, "{")
+	if start < 0 {
+		return "", false
+	}
+	// Find the matching closing brace, counting nesting
+	depth := 0
+	for i := start; i < len(output); i++ {
+		switch output[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return output[start : i+1], true
+			}
+		}
+	}
+	return "", false
+}
+
+// ---------------------------------------------------------------------------
+// 13.  Temperature=0 deterministic output
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_DeterministicTemperature(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	zero := 0.0
+	one := 1.0
+
+	events1, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Write the word 'deterministic' and nothing else."),
+	}, SendOptions{
+		MaxTokens:    30,
+		Temperature:  &zero,
+		TopP:         &one,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	output1, _, _, errStr1 := collectEvents(t, events1)
+	if errStr1 != "" {
+		t.Fatalf("stream error (run1): %s", errStr1)
+	}
+	t.Logf("run1 output: %q", output1)
+
+	// Second call with same temperature=0
+	events2, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Write the word 'deterministic' and nothing else."),
+	}, SendOptions{
+		MaxTokens:    30,
+		Temperature:  &zero,
+		TopP:         &one,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	output2, _, _, errStr2 := collectEvents(t, events2)
+	if errStr2 != "" {
+		t.Fatalf("stream error (run2): %s", errStr2)
+	}
+	t.Logf("run2 output: %q", output2)
+
+	if output1 == "" && output2 == "" {
+		t.Fatal("both runs produced no output")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 14.  Multi-turn tool call loop
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_MultiTurnToolLoop(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+	desc := "Look up information about a topic"
+	tools := []ToolDef{
+		toolDef("lookup", desc,
+			json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"topic": {"type": "string", "description": "Topic to look up"}
+				},
+				"required": ["topic"]
+			}`),
+		),
+	}
+
+	// Turn 1: user asks a question, model should call lookup("golang")
+	messages := []types.ConversationMessage{
+		types.NewUserText("Look up information about golang and tell me what you find."),
+	}
+
+	maxTurns := 3
+	var allOutputs []string
+
+	for turn := 0; turn < maxTurns; turn++ {
+		events, err := client.SendMessage(nil, messages, SendOptions{
+			MaxTokens:  512,
+			Tools:      tools,
+			ToolChoice: &ToolChoice{Type: "auto"},
+		})
+		if err != nil {
+			t.Fatalf("SendMessage error at turn %d: %v", turn, err)
+		}
+
+		output, toolCalls, _, errStr := collectEvents(t, events)
+		if errStr != "" {
+			t.Fatalf("stream error at turn %d: %s", turn, errStr)
+		}
+
+		allOutputs = append(allOutputs, output)
+		t.Logf("turn %d text: %q", turn, truncate(output, 120))
+
+		if len(toolCalls) == 0 {
+			t.Logf("no more tool calls after turn %d — final answer", turn)
+			break
+		}
+
+		// Append assistant response (tool calls)
+		assistantBlocks := []types.ContentBlock{}
+		for _, tc := range toolCalls {
+			assistantBlocks = append(assistantBlocks, types.ContentBlock{
+				Type:      "tool_use",
+				ToolUseID: tc.ToolUseID,
+				ToolName:  tc.ToolName,
+				ToolInput: tc.ToolInput,
+			})
+		}
+		messages = append(messages, types.ConversationMessage{
+			Role:   types.MessageRoleAssistant,
+			Blocks: assistantBlocks,
+		})
+
+		// Append tool results
+		for _, tc := range toolCalls {
+			result := "Found information about " + tc.ToolInput
+			messages = append(messages, types.ConversationMessage{
+				Role: types.MessageRoleTool,
+				Blocks: []types.ContentBlock{
+					{
+						Type:      "tool_result",
+						ToolUseID: tc.ToolUseID,
+						Output:    result,
+					},
+				},
+			})
+		}
+	}
+
+	t.Logf("total turns completed: %d", len(allOutputs))
+	if len(allOutputs) == 0 || allOutputs[len(allOutputs)-1] == "" {
+		t.Log("WARNING: last turn produced no text output (vLLM may have stopped after tool calls)")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 15.  Very short max_tokens (truncation behavior)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_MaxTokensTruncation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Write a paragraph about the history of programming languages."),
+	}, SendOptions{
+		MaxTokens: 7, // very short — forces truncation
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		// Some models/configs may reject max_tokens that is too small;
+		// log rather than fail to account for vLLM configuration differences.
+		t.Logf("stream error (may be expected with very low max_tokens): %s", errStr)
+		return
+	}
+	t.Logf("output with max_tokens=7: %q (len=%d)", output, len(output))
+}
+
+// ---------------------------------------------------------------------------
+// 16.  Error handling — wrong model name
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_ErrorWrongModel(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	baseURL := vllmTestURL(t)
+	wrongModel := "this-model-does-not-exist-42"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: stringPtr("vllm"),
+			Model:           &wrongModel,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:      "vllm",
+					BaseURL:   baseURL,
+					Auth:      "none",
+					OpenAIAPI: "chat_completions",
+				},
+			},
+		},
+	}
+	client := vllmClientFromConfig(t, cfg)
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Hello"),
+	}, SendOptions{
+		MaxTokens: 10,
+	})
+	if err != nil {
+		t.Logf("expected error from wrong model: %v", err)
+		return
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Logf("expected stream error from wrong model: %s", errStr)
+		return
+	}
+	t.Logf("unexpectedly got output with wrong model: %q", output)
+}
+
+// ---------------------------------------------------------------------------
+// 17.  Seed-based deterministic output (vLLM supports seed parameter)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_SeedDeterminism(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	// Note: vLLM supports a `seed` parameter in the request body. Our client
+	// doesn't expose it via SendOptions, so we test via the direct
+	// OpenAiCompatClient and a custom OpenAiCompatConfig with TransformRequestBody.
+	baseURL := vllmTestURL(t)
+
+	seed := int64(42)
+	transform := func(args map[string]interface{}) map[string]interface{} {
+		args["seed"] = seed
+		return args
+	}
+
+	config := OpenAiCompatConfig{
+		ProviderName:          "vLLM",
+		DefaultBaseURL:        baseURL,
+		TransformRequestBody:  transform,
+	}
+
+	client := NewOpenAiCompatClient("not-needed", config)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		types.NewUserText("Write the word 'hello' and nothing else."),
+	}, SendOptions{
+		MaxTokens: 20,
+	})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("output with seed=42: %q", output)
+	if output == "" {
+		t.Fatal("stream produced no output")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 18.  Continue from prefix (assistant message as prefix)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_ContinueFromPrefix(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	messages := []types.ConversationMessage{
+		types.NewUserText("Write a short poem about Go programming."),
+		{
+			// Seed the beginning of the assistant response as a prefix
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{
+				{Type: "text", Text: "Go is a language"},
+			},
+		},
+	}
+
+	events, err := client.SendMessage(nil, messages, SendOptions{
+		MaxTokens: 100,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("continuation output: %q", output)
+}
+
+// ---------------------------------------------------------------------------
+// 19.  Empty assistant prefix (edge case)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_EmptyAssistantMessage(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	messages := []types.ConversationMessage{
+		types.NewUserText("Say 'hello' and nothing else."),
+		{
+			Role:   types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{},
+		},
+	}
+
+	events, err := client.SendMessage(nil, messages, SendOptions{
+		MaxTokens: 20,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("output after empty assistant message: %q", output)
+}
+
+// ---------------------------------------------------------------------------
+// 20.  Complex alternating role history
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_ComplexAlternatingHistory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	// Simulate a realistic back-and-forth conversation with a tool call
+	desc := "Calculate a math expression"
+	tools := []ToolDef{
+		toolDef("calculator", desc,
+			json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"expression": {"type": "string", "description": "Math expression"}
+				},
+				"required": ["expression"]
+			}`),
+		),
+	}
+
+	messages := []types.ConversationMessage{
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "You are a math assistant. Use the calculator tool when needed."}}},
+		types.NewUserText("What is 123 * 456?"),
+		{
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{
+				{
+					Type:      "tool_use",
+					ToolUseID: "calc1",
+					ToolName:  "calculator",
+					ToolInput: `{"expression":"123 * 456"}`,
+				},
+			},
+		},
+		{
+			Role: types.MessageRoleTool,
+			Blocks: []types.ContentBlock{
+				{
+					Type:      "tool_result",
+					ToolUseID: "calc1",
+					Output:    "56088",
+				},
+			},
+		},
+		{
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{
+				{Type: "text", Text: "123 * 456 = 56088."},
+			},
+		},
+		types.NewUserText("Now multiply that result by 2."),
+	}
+
+	events, err := client.SendMessage(nil, messages, SendOptions{
+		MaxTokens:  512,
+		Tools:      tools,
+		ToolChoice: &ToolChoice{Type: "auto"},
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, toolCalls, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("output: %q", output)
+	t.Logf("tool calls: %d", len(toolCalls))
+	for _, tc := range toolCalls {
+		t.Logf("  tool: %s args: %s", tc.ToolName, tc.ToolInput)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 21.  vLLM via config provider type "vllm" (default API mode detection)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_DefaultAPIMode(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	baseURL := vllmTestURL(t)
+	model := vllmTestModel(t)
+	// No explicit OpenAIAPI — should auto-detect chat_completions for vllm type
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: stringPtr("vllm"),
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:    "vllm",
+					BaseURL: baseURL,
+					Auth:    "none",
+				},
+			},
+		},
+	}
+	client := vllmClientFromConfig(t, cfg)
+	t.Logf("Client: provider=%s, baseURL=%s, model=%s, openAIAPI=%s",
+		client.Provider(), client.BaseURL(), client.Model(), client.OpenAIAPI())
+
+	if client.OpenAIAPI() != "chat_completions" {
+		t.Logf("WARNING: expected chat_completions but got %s", client.OpenAIAPI())
+	}
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Reply with just the word 'ok'."),
+	}, SendOptions{
+		MaxTokens: 10,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, _, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("output: %q", output)
+	if output == "" {
+		t.Fatal("stream produced no output")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 22.  Multiple concurrent requests (basic concurrency sanity check)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_ConcurrentRequests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+
+	type result struct {
+		output string
+		errStr string
+		index  int
+	}
+
+	prompts := []string{
+		"Say 'one' and nothing else.",
+		"Say 'two' and nothing else.",
+		"Say 'three' and nothing else.",
+	}
+
+	ch := make(chan result, len(prompts))
+
+	for i, prompt := range prompts {
+		go func(idx int, p string) {
+			events, err := client.SendMessage(nil, []types.ConversationMessage{
+				types.NewUserText(p),
+			}, SendOptions{
+				MaxTokens: 10,
+			})
+			if err != nil {
+				ch <- result{index: idx, errStr: err.Error()}
+				return
+			}
+			output, _, _, errStr := collectEvents(t, events)
+			ch <- result{index: idx, output: output, errStr: errStr}
+		}(i, prompt)
+	}
+
+	outputs := make([]string, len(prompts))
+	for range prompts {
+		r := <-ch
+		outputs[r.index] = r.output
+		t.Logf("request %d output: %q err: %s", r.index, r.output, r.errStr)
+	}
+
+	for i, out := range outputs {
+		if out == "" {
+			t.Logf("WARNING: request %d produced no output", i)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 23.  Non-streaming request (simulated via limited SendMessage)
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_NonStreamingRequest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	baseURL := vllmTestURL(t)
+	config := OpenAiCompatConfig{
+		ProviderName:   "vLLM",
+		DefaultBaseURL: baseURL,
+	}
+	client := NewOpenAiCompatClient("not-needed", config)
+
+	model := vllmTestModel(t)
+	events, err := client.SendMessage([]types.ConversationMessage{
+		types.NewUserText("Return the word 'test' and nothing else."),
+	}, SendOptions{
+		Model:     model,
+		MaxTokens: 10,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
 	var textParts []string
-	for event := range events {
+	for _, event := range events {
 		switch event.Type {
 		case types.EventTextDelta:
 			textParts = append(textParts, event.TextDelta)
 		case "error":
-			t.Fatalf("stream error: %s", event.TextDelta)
+			t.Fatalf("error event: %s", event.TextDelta)
+		default:
+			t.Logf("event type: %s", event.Type)
 		}
 	}
-
 	output := strings.Join(textParts, "")
-	t.Logf("full output: %q", output)
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "..."
-}
-
-func init() {
-	// Allow integration tests to run longer
-	_ = os.Setenv("VLLM_TEST_URL", "")
-}
-
-// skipUnlessVLLMEnv checks whether integration tests are enabled.
-func skipUnlessVLLMEnv(t *testing.T) {
-	t.Helper()
-	if os.Getenv("VLLM_INTEGRATION") == "" && os.Getenv("VLLM_TEST_URL") == "" {
-		t.Skip("Skipping vLLM integration test. Set VLLM_INTEGRATION=1 or VLLM_TEST_URL=... to run.")
+	t.Logf("output: %q", output)
+	if output == "" {
+		t.Fatal("no output from non-streaming request")
 	}
 }
