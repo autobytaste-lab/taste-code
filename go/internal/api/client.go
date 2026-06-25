@@ -2024,7 +2024,7 @@ func openAIResponsesToolChoice(choice *ToolChoice) interface{} {
 // stream can start. Degrade bad persisted history to {} instead of poisoning the
 // next request.
 func defaultJSONString(value string) string {
-	return openAICompatibleToolArguments(value)
+	return OpenAICompatibleToolArguments(value)
 }
 
 // openAICompatibleTools implements the open ai compatible tools operation.

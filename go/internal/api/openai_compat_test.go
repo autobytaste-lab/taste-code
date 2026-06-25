@@ -755,8 +755,8 @@ func TestOpenAICompatibleToolArgumentsRejectsExtraData(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := openAICompatibleToolArguments(tt.input); got != tt.want {
-				t.Fatalf("openAICompatibleToolArguments(%q) = %q, want %q", tt.input, got, tt.want)
+			if got := OpenAICompatibleToolArguments(tt.input); got != tt.want {
+				t.Fatalf("OpenAICompatibleToolArguments(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}
@@ -1576,8 +1576,8 @@ func TestOpenAICompatibleToolArgumentsSanitizesForVLLM(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := openAICompatibleToolArguments(tt.input); got != tt.want {
-				t.Fatalf("openAICompatibleToolArguments(%q) = %q, want %q", tt.input, got, tt.want)
+			if got := OpenAICompatibleToolArguments(tt.input); got != tt.want {
+				t.Fatalf("OpenAICompatibleToolArguments(%q) = %q, want %q", tt.input, got, tt.want)
 			}
 		})
 	}

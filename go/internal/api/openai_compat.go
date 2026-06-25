@@ -572,7 +572,7 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 				if block.ToolUseID == "" || block.ToolName == "" {
 					continue
 				}
-				arguments := openAICompatibleToolArguments(block.ToolInput)
+				arguments := OpenAICompatibleToolArguments(block.ToolInput)
 				if arguments == "{}" && strings.TrimSpace(block.ToolInput) != "" && strings.TrimSpace(block.ToolInput) != "{}" {
 					log.Printf("[openai_compat] Tool %q (id=%s): arguments sanitized to empty object; original len=%d, preview: %s",
 						block.ToolName, block.ToolUseID, len(block.ToolInput), truncateLogArg(block.ToolInput, 200))
@@ -700,14 +700,14 @@ func openAIMessageContentText(content interface{}) string {
 	}
 }
 
-// openAICompatibleToolArguments returns a single JSON object/array string for
+// OpenAICompatibleToolArguments returns a single JSON object/array string for
 // chat-completions tool call arguments. Some local OpenAI-compatible servers
 // (including vLLM/vllm-mlx) parse this field with json.loads; passing a
 // concatenated stream fragment such as `{"a":1}{"b":2}` triggers
 // `Extra data: line 1 ...`. When persisted/corrupted history contains malformed
 // arguments, replay an empty object rather than sending a request the provider
 // will reject before generation starts.
-func openAICompatibleToolArguments(value string) string {
+func OpenAICompatibleToolArguments(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "{}"

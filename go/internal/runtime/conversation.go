@@ -1624,8 +1624,11 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: string(inputBytes),
 				})
 			} else {
+				// Unmarshal failed — sanitize at storage time so corrupted arguments
+				// never reach provider message building.
+				sanitized := api.OpenAICompatibleToolArguments(event.ToolInput)
 				blocks = append(blocks, types.ContentBlock{
-					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: event.ToolInput,
+					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: sanitized,
 				})
 			}
 		case types.EventUsage:
