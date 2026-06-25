@@ -1602,6 +1602,19 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	var usage *types.TokenUsage
 	var hasStop bool
 
+	// Accumulate tool call arguments by ToolUseID so that multiple streaming
+	// deltas from the same tool call are merged into a single block. Without
+	// this deduplication each delta produces a separate ContentBlock that
+	// translateMessage turns into a distinct tool call entry with the same id,
+	// and vLLM's Python json.loads rejects the duplicated arguments as
+	// "Extra data".
+	type toolCallAccum struct {
+		toolUseID string
+		toolName  string
+		args      strings.Builder
+	}
+	toolCallsByID := make(map[string]*toolCallAccum)
+
 	for event := range eventsChan {
 		if streamCallback != nil {
 			streamCallback(event)
@@ -1612,23 +1625,28 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 		case types.EventTextDelta:
 			textBuilder.WriteString(event.TextDelta)
 		case types.EventToolUse:
-			// Flush pending text before adding tool use block
-			if textBuilder.Len() > 0 {
-				blocks = append(blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
-				textBuilder.Reset()
+			// Accumulate argument deltas for this tool call.
+			acc, ok := toolCallsByID[event.ToolUseID]
+			if !ok {
+				acc = &toolCallAccum{toolUseID: event.ToolUseID, toolName: event.ToolName}
+				toolCallsByID[event.ToolUseID] = acc
 			}
-			var inputMap map[string]interface{}
-			if err := json.Unmarshal([]byte(event.ToolInput), &inputMap); err == nil {
-				inputBytes, _ := json.Marshal(inputMap)
+			acc.args.WriteString(event.ToolInput)
+
+			// If this is the very first delta for this tool call, flush any
+			// pending text and reserve a placeholder block. The real arguments
+			// will be filled in after the loop finishes.
+			if acc.args.Len() == len(event.ToolInput) {
+				// First delta for this tool call.
+				if textBuilder.Len() > 0 {
+					blocks = append(blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
+					textBuilder.Reset()
+				}
 				blocks = append(blocks, types.ContentBlock{
-					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: string(inputBytes),
-				})
-			} else {
-				// Unmarshal failed — sanitize at storage time so corrupted arguments
-				// never reach provider message building.
-				sanitized := api.OpenAICompatibleToolArguments(event.ToolInput)
-				blocks = append(blocks, types.ContentBlock{
-					Type: "tool_use", ToolUseID: event.ToolUseID, ToolName: event.ToolName, ToolInput: sanitized,
+					Type:     "tool_use",
+					ToolUseID: event.ToolUseID,
+					ToolName:  event.ToolName,
+					ToolInput: "", // filled below
 				})
 			}
 		case types.EventUsage:
@@ -1659,6 +1677,21 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	// as DeepSeek can replay thinking-mode transcripts exactly on the next turn.
 	if reasoningBuilder.Len() > 0 {
 		blocks = append([]types.ContentBlock{types.NewReasoningBlock(reasoningBuilder.String())}, blocks...)
+	}
+
+	// Fill in accumulated tool call arguments so each unique ToolUseID has a
+	// single ContentBlock with all deltas merged. This prevents vLLM's
+	// json.loads from seeing duplicate tool_call entries with the same id and
+	// rejecting concatenated arguments as "Extra data".
+	for i, block := range blocks {
+		if block.Type != "tool_use" || block.ToolInput != "" {
+			continue
+		}
+		if acc, ok := toolCallsByID[block.ToolUseID]; ok {
+			args := api.OpenAICompatibleToolArguments(acc.args.String())
+			blocks[i].ToolInput = args
+			_ = acc.toolName // suppress unused variable warning
+		}
 	}
 
 	if !hasStop {
