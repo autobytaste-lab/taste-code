@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math/rand"
 	"net/http"
 	"os"
@@ -211,6 +212,8 @@ func (c *OpenAiCompatClient) SendMessage(messages []types.ConversationMessage, o
 				bodyBytes, _ := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				apiErr := parseErrorResponse(resp.StatusCode, string(bodyBytes), c.config.ProviderName)
+				log.Printf("[openai_compat] SendMessage HTTP %d for provider %q, url=%s: %s; request body preview (len=%d): %s",
+					resp.StatusCode, c.config.ProviderName, c.baseURL, apiErr.Error(), len(body), truncateLogArg(string(body), 400))
 				if apiErr.IsRetryable() && attempt < c.maxRetries {
 					lastErr = apiErr
 					time.Sleep(c.jitteredBackoff(attempt + 1))
@@ -289,6 +292,8 @@ func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage,
 			bodyBytes, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			apiErr := parseErrorResponse(resp.StatusCode, string(bodyBytes), c.config.ProviderName)
+			log.Printf("[openai_compat] StreamMessage HTTP %d for provider %q, url=%s: %s; request body preview (len=%d): %s",
+				resp.StatusCode, c.config.ProviderName, c.baseURL, apiErr.Error(), len(body), truncateLogArg(string(body), 400))
 			events := make(chan types.AssistantEvent, 1)
 			events <- types.AssistantEvent{Type: "error", TextDelta: apiErr.Error()}
 			close(events)
@@ -568,6 +573,10 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 					continue
 				}
 				arguments := openAICompatibleToolArguments(block.ToolInput)
+				if arguments == "{}" && strings.TrimSpace(block.ToolInput) != "" && strings.TrimSpace(block.ToolInput) != "{}" {
+					log.Printf("[openai_compat] Tool %q (id=%s): arguments sanitized to empty object; original len=%d, preview: %s",
+						block.ToolName, block.ToolUseID, len(block.ToolInput), truncateLogArg(block.ToolInput, 200))
+				}
 				toolCalls = append(toolCalls, map[string]interface{}{
 					"id":   block.ToolUseID,
 					"type": "function",
@@ -712,16 +721,28 @@ func openAICompatibleToolArguments(value string) string {
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	var raw json.RawMessage
 	if err := dec.Decode(&raw); err != nil {
+		log.Printf("[openai_compat] Sanitizing tool arguments: json decode error: %v; input len=%d, preview: %s", err, len(trimmed), truncateLogArg(trimmed, 200))
 		return "{}"
 	}
 	if len(raw) == 0 || raw[0] != '{' {
+		log.Printf("[openai_compat] Sanitizing tool arguments: not a JSON object (starts with %q); input len=%d, preview: %s", rune(raw[0]), len(trimmed), truncateLogArg(trimmed, 200))
 		return "{}"
 	}
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); err != io.EOF {
+		log.Printf("[openai_compat] Sanitizing tool arguments: extra data after JSON object (err=%v); input len=%d, preview: %s", err, len(trimmed), truncateLogArg(trimmed, 200))
 		return "{}"
 	}
 	return string(raw)
+}
+
+// truncateLogArg returns a truncated preview of a diagnostic value suitable for logging.
+// It limits the preview to at most n bytes and appends "..." when truncated.
+func truncateLogArg(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }
 
 // sanitizeToolMessagePairing removes tool messages that cannot be replayed as

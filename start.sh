@@ -31,6 +31,8 @@ CLIENT="${TASTECODE_START_CLIENT:-macos}"
 TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
 GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-auto}"
 REUSE_SERVER="${TASTECODE_REUSE_SERVER:-false}"
+SHOW_LOG="${TASTECODE_SERVER_LOG_ENABLED:-yes}"
+SERVER_LOG="${TASTECODE_SERVER_LOG:-}"
 COMPOSE_FILE="${TASTECODE_MONITOR_COMPOSE_FILE:-$ROOT_DIR/deploy/monitor/prometheus.compose.yml}"
 GRAFANA_HOST="${TASTECODE_GRAFANA_HOST:-127.0.0.1}"
 GRAFANA_PORT="${TASTECODE_GRAFANA_PORT:-3000}"
@@ -40,6 +42,7 @@ SERVER_ARGS=()
 CLIENT_ARGS=()
 SERVER_PID=""
 SERVER_RUNTIME_PID=""
+LOG_TAIL_PID=""
 SERVER_OWNED=0
 CLEANUP_DONE=0
 
@@ -56,6 +59,8 @@ Options:
   --client web         Start Flutter web client instead.
   --tunnel             Enable server.sh Cloudflare tunnel mode.
   --no-tunnel          Disable server.sh tunnel mode. Default.
+  --log                Tail server log to stdout. Default: yes.
+  --no-log             Do not tail server log to stdout.
   --grafana            Start Grafana + Prometheus via Docker Compose.
   --no-grafana         Skip Grafana + Prometheus.
   --reuse-server       Reuse an already-running API instead of rebuilding.
@@ -63,15 +68,17 @@ Options:
   -h, --help           Show this help.
 
 Environment:
-  TASTECODE_WEB_HOST         Default host override.
-  TASTECODE_WEB_PORT         Default port override.
-  TASTECODE_START_CLIENT     macos or web.
-  TASTECODE_GRAFANA_MODE     auto, on, or off for Grafana/Prometheus.
-  TASTECODE_REUSE_SERVER     true to reuse an already-running API.
-  TASTECODE_GRAFANA_HOST     Grafana bind host. Default: 127.0.0.1
-  TASTECODE_GRAFANA_PORT     Grafana bind port. Default: 3000
-  TASTECODE_PROMETHEUS_HOST  Prometheus bind host. Default: 127.0.0.1
-  TASTECODE_PROMETHEUS_PORT  Prometheus bind port. Default: 9090
+  TASTECODE_WEB_HOST            Default host override.
+  TASTECODE_WEB_PORT            Default port override.
+  TASTECODE_START_CLIENT        macos or web.
+  TASTECODE_SERVER_LOG_ENABLED  Set to "no" to disable log tailing.
+  TASTECODE_SERVER_LOG          Override server log path.
+  TASTECODE_GRAFANA_MODE        auto, on, or off for Grafana/Prometheus.
+  TASTECODE_REUSE_SERVER        true to reuse an already-running API.
+  TASTECODE_GRAFANA_HOST        Grafana bind host. Default: 127.0.0.1
+  TASTECODE_GRAFANA_PORT        Grafana bind port. Default: 3000
+  TASTECODE_PROMETHEUS_HOST     Prometheus bind host. Default: 127.0.0.1
+  TASTECODE_PROMETHEUS_PORT     Prometheus bind port. Default: 9090
 
 Any arguments after -- are forwarded to the selected client script.
 EOF
@@ -132,6 +139,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --rebuild-server|--no-reuse-server)
       REUSE_SERVER="false"
+      shift
+      ;;
+    --log)
+      SHOW_LOG="yes"
+      shift
+      ;;
+    --no-log)
+      SHOW_LOG="no"
       shift
       ;;
     --help|-h)
@@ -255,6 +270,10 @@ cleanup() {
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" >/dev/null 2>&1; then
     kill "$SERVER_PID" >/dev/null 2>&1 || true
     wait "$SERVER_PID" >/dev/null 2>&1 || true
+  fi
+
+  if [[ -n "$LOG_TAIL_PID" ]] && kill -0 "$LOG_TAIL_PID" >/dev/null 2>&1; then
+    kill "$LOG_TAIL_PID" >/dev/null 2>&1 || true
   fi
 }
 
@@ -433,6 +452,20 @@ if [[ "$START_SERVER" == "1" ]]; then
 
   wait_for_api
   SERVER_RUNTIME_PID="$(find_tastecode_web_pid || true)"
+fi
+
+# Resolve server log path and tail it to stdout
+if [[ "$(printf '%s' "$SHOW_LOG" | tr '[:upper:]' '[:lower:]')" =~ ^(yes|on|1|true)$ ]] && [[ "$START_SERVER" == "1" ]]; then
+  if [[ -z "$SERVER_LOG" ]]; then
+    SERVER_LOG="${TASTECODE_STATE_DIR}/server-control.log"
+  fi
+  if [[ -f "$SERVER_LOG" ]]; then
+    echo "Tailing server log: $SERVER_LOG"
+    tail -f "$SERVER_LOG" 2>/dev/null &
+    LOG_TAIL_PID="$!"
+  else
+    echo "start.sh: server log not found yet: $SERVER_LOG" >&2
+  fi
 fi
 
 echo "Starting TasteCode ${CLIENT} client with API ${API_BASE} ..."

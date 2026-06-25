@@ -469,7 +469,7 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 	if valueLooksVLLM(endpointType) {
 		s.localOpenAICompatible = true
 		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
-			s.openAIAPI = "responses"
+			s.openAIAPI = "chat_completions"
 		}
 	}
 	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {

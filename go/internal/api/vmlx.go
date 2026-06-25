@@ -31,7 +31,7 @@ func shouldPreferVMLXAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpoi
 // valueLooksVMLX implements the value looks vmlx operation.
 func valueLooksVMLX(value string) bool {
 	switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(value), "_", "-")) {
-	case "vmlx", "mlx-studio", "mlxstudio", "vllm", "vllm-mlx":
+	case "vmlx", "mlx-studio", "mlxstudio", "vllm-mlx":
 		return true
 	default:
 		return false
