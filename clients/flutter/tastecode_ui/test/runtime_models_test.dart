@@ -617,6 +617,57 @@ void main() {
         'lib/generated.dart');
   });
 
+  group('RuntimeEvent.fromSseFrame [DONE] marker handling', () {
+    test('parses [DONE] as a done event, not as spurious text', () {
+      // vLLM / OpenAI-compatible SSE streams send data: [DONE] as the
+      // terminal frame. It is NOT valid JSON — the parser must skip it
+      // gracefully rather than creating a spurious text event.
+      final event = RuntimeEvent.fromSseFrame('data: [DONE]\n');
+
+      expect(event.type, 'done');
+      // Ensure no 'text' field was set — the catch fallback with text
+      // would have produced type '' and text '[DONE]'
+      expect(event.text, isEmpty);
+    });
+
+    test('parses [DONE] with surrounding whitespace', () {
+      final event = RuntimeEvent.fromSseFrame('data:  [DONE]  \n');
+
+      expect(event.type, 'done');
+      expect(event.text, isEmpty);
+    });
+
+    test('parses [DONE] as the only data line in multi-line frame', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'event: done\n'
+        'data: [DONE]\n',
+      );
+
+      expect(event.type, 'done');
+      expect(event.text, isEmpty);
+    });
+
+    test('does not interfere with normal JSON data frames', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'data: {"type":"text","text":"Hello world"}\n',
+      );
+
+      expect(event.type, 'text');
+      expect(event.text, 'Hello world');
+    });
+
+    test('does not interfere with data frames that happen to contain [DONE]',
+        () {
+      // Valid JSON that includes the literal string [DONE] must still parse.
+      final event = RuntimeEvent.fromSseFrame(
+        'data: {"type":"text","text":"Marked as [DONE]"}\n',
+      );
+
+      expect(event.type, 'text');
+      expect(event.text, 'Marked as [DONE]');
+    });
+  });
+
   group('team monitor workforce events', () {
     test('parses raw monitor SSE agent events as workforce deltas', () {
       final event = RuntimeEvent.fromSseFrame(
