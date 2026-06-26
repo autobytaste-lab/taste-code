@@ -2,7 +2,15 @@
 part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
+  String _stripToolCodeXmlBlocks(String text) {
+    return text.replaceAll(RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+  }
+
   void _queueAssistantText(ChatConversation chat, String text) {
+    if (text.isEmpty) {
+      return;
+    }
+    text = _stripToolCodeXmlBlocks(text);
     if (text.isEmpty) {
       return;
     }
