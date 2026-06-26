@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/toolparser"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -390,6 +391,10 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 					// to /v1/responses which vLLM does not implement, resulting in
 					// HTTP 400 errors with JSON parse failures.
 					settings.openAIAPI = "chat_completions"
+					// vLLM uses the qwen3xml structural tag parser by default for
+					// tool calls. Set the parser kind so the streaming path filters
+					// raw <tool_call> XML from the chat display.
+					settings.toolCallParser = ToolCallParserQwen3XML
 				}
 			} else {
 				settings.inferOAuthFromAlias(defaultProviderName)
@@ -475,6 +480,11 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
 			s.openAIAPI = "chat_completions"
 		}
+		// Prefer qwen3xml parser for vLLM so the stream path filters
+		// <tool_call> XML blocks from the chat display.
+		if s.toolCallParser == ToolCallParserUnspecified {
+			s.toolCallParser = ToolCallParserQwen3XML
+		}
 	}
 	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
 		s.toolCallParser = parser
@@ -539,6 +549,14 @@ func (s *clientAuthSettings) inferVLLMFromAlias(value string) {
 		// Using "responses" causes requests to be sent to /v1/responses which vLLM
 		// does not implement, resulting in HTTP 400 errors with JSON parse failures.
 		s.openAIAPI = "chat_completions"
+	}
+	// vLLM uses the qwen3xml structural tag parser by default, which embeds
+	// tool calls as <tool_call> XML blocks in the text stream. Setting the
+	// parser kind ensures the streaming path filters raw XML markup from
+	// the chat conversation display while still accumulating the full text
+	// for tool call extraction.
+	if s.toolCallParser == ToolCallParserUnspecified {
+		s.toolCallParser = ToolCallParserQwen3XML
 	}
 }
 
@@ -3585,6 +3603,13 @@ func maybeExtractToolCallsFromText(events chan<- types.AssistantEvent, text stri
 	}
 
 	extracted := parseTextToolCalls(text, parserKind)
+
+	// If the legacy parser found nothing, try the toolparser package
+	// as a secondary fallback for supported formats.
+	if len(extracted) == 0 {
+		extracted = parseTextToolCallsViaToolParser(text, parserKind)
+	}
+
 	if len(extracted) == 0 {
 		return false
 	}
@@ -3784,6 +3809,51 @@ func parseTextToolCalls(text string, parserKind ToolCallParserKind) []extractedT
 	default:
 		return extractAutoToolCalls(text)
 	}
+}
+
+// parseTextToolCallsViaToolParser attempts tool call extraction using the new
+// toolparser package. It is called as a fallback when the legacy inline
+// implementations return no results, allowing gradual migration from inline
+// extraction functions to the centralized toolparser package.
+
+func parseTextToolCallsViaToolParser(text string, parserKind ToolCallParserKind) []extractedToolCall {
+	var p toolparser.Parser
+	switch parserKind {
+	case ToolCallParserMistral:
+		p, _ = toolparser.Global.Get("mistral")
+	case ToolCallParserPythonic:
+		p, _ = toolparser.Global.Get("pythonic")
+	case ToolCallParserQwen3XML:
+		p, _ = toolparser.Global.Get("qwen3-xml")
+	case ToolCallParserDeepSeekV3:
+		p, _ = toolparser.Global.Get("deepseek-v3")
+	case ToolCallParserDeepSeekV31:
+		p, _ = toolparser.Global.Get("deepseek-v31")
+	case ToolCallParserHermes:
+		p, _ = toolparser.Global.Get("hermes")
+	case ToolCallParserJamba:
+		p, _ = toolparser.Global.Get("jamba")
+	case ToolCallParserXLAM:
+		p, _ = toolparser.Global.Get("xlam")
+	case ToolCallParserAuto, ToolCallParserUnspecified:
+		p, _ = toolparser.Global.Get("auto")
+	}
+	if p == nil {
+		return nil
+	}
+	result := p.ExtractToolCalls(text)
+	if !result.ToolsCalled || len(result.ToolCalls) == 0 {
+		return nil
+	}
+	out := make([]extractedToolCall, len(result.ToolCalls))
+	for i, tc := range result.ToolCalls {
+		id := tc.ID
+		if id == "" {
+			id = fmt.Sprintf("extracted_%d", i)
+		}
+		out[i] = extractedToolCall{id: id, name: tc.Name, args: tc.Arguments}
+	}
+	return out
 }
 
 func extractEmbeddedToolCalls(text string) []extractedToolCall {

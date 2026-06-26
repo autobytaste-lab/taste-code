@@ -246,8 +246,55 @@ li::before { content: "✓"; margin-right: 10px; color: var(--green); }
 .mobile-copy { max-width: 650px; }
 .plain-checks { margin: 18px 0 0; }
 .phone-stack { display: grid; place-items: center; min-height: 460px; }
-.phone-frame { position: relative; width: min(310px, 100%); min-height: 430px; padding: 48px 18px 20px; border: 1px solid rgba(125,211,252,.32); border-radius: 42px; background: linear-gradient(180deg, #111827, #05070b); box-shadow: 0 40px 100px rgba(0,0,0,.55), 0 0 80px rgba(125,211,252,.12); animation: phoneFloat 5s ease-in-out infinite; }
-.phone-notch { position: absolute; top: 16px; left: 50%; width: 92px; height: 24px; transform: translateX(-50%); border-radius: 999px; background: #05070b; }
+.phone-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(310px, 100%);
+  min-height: 460px;
+  padding: 0;
+  border: 1px solid rgba(125,211,252,.32);
+  border-radius: 42px;
+  background: linear-gradient(180deg, #111827, #05070b);
+  box-shadow: 0 40px 100px rgba(0,0,0,.55), 0 0 80px rgba(125,211,252,.12);
+  animation: phoneFloat 5s ease-in-out infinite;
+  overflow: hidden;
+}
+.phone-notch { position: absolute; top: 16px; left: 50%; width: 92px; height: 24px; transform: translateX(-50%); border-radius: 999px; background: #05070b; z-index: 2; }
+.phone-header {
+  flex-shrink: 0;
+  margin-top: 52px;
+  padding: 16px 20px;
+  font-weight: 800;
+  font-size: 17px;
+  color: #fff;
+  text-align: center;
+  letter-spacing: 0.02em;
+  background: linear-gradient(180deg, rgba(125,211,252,.25), rgba(80,40,180,.45));
+  border-bottom: 1px solid rgba(125,211,252,.18);
+}
+.phone-inner {
+  flex: 1;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+}
+.phone-bottom {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  padding: 12px 12px 24px;
+  background: linear-gradient(180deg, rgba(80,40,180,.35), rgba(17,24,39,.95));
+  border-top: 1px solid rgba(125,211,252,.16);
+}
+.pb-icon {
+  font-size: 40px;
+  color: rgba(255,255,255,.65);
+  transition: color .2s ease;
+}
+.pb-icon:nth-child(1) { color: var(--yellow); }
+.pb-icon:nth-child(3) { color: var(--green); }
 .phone-card { margin-bottom: 14px; padding: 18px; color: var(--muted); }
 .phone-card b, .phone-card strong { color: var(--text); font-size: 22px; }
 .phone-card.status { border-color: rgba(240,211,90,.32); }
