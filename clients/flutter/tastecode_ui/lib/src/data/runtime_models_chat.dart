@@ -2251,6 +2251,7 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 ///
 /// Also strips all known tool call markup formats that can leak into the
 /// visible text output, such as:
+///   - <tool_call>...</tool_call>                            (vLLM XML wrappers)
 ///   - <function=NAME>...</function>                         (qwen3xml inline)
 ///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
 ///   - <invoke name="NAME">...</invoke>                      (hermes short)
@@ -2258,6 +2259,11 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 ///   - <tool_code>...</tool_code>                            (legacy)
 String _normaliseAssistantTextForDisplay(String text, {String toolCallParser = ''}) {
   var result = text;
+
+  // Layer 0: <tool_call>...</tool_call> wrappers. This must run before the
+  // inner XML/JSON formats so empty wrappers are not left visible.
+  result = result.replaceAll(
+    RegExp(r'<tool_call>.*?(?:</tool_call>|$)', dotAll: true), '');
 
   // Layer 1: <function=...>...</function> (qwen3xml inline)
   result = result.replaceAll(

@@ -368,6 +368,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                             key: ValueKey(
                               '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
                             ),
+                            animateSize: isLatestAssistant || message.turnDone,
                             child: Center(
                               child: ConstrainedBox(
                                 constraints:
@@ -434,12 +435,24 @@ class _TasteCodeConversationSurface extends StatelessWidget {
             bottom: isMobileLayout(context) ? 14 : 18,
             child: IgnorePointer(
               ignoring: !showScrollToBottomButton,
-              child: AnimatedOpacity(
-                opacity: showScrollToBottomButton ? 1 : 0,
-                duration: const Duration(milliseconds: 140),
+              child: AnimatedSlide(
+                offset: showScrollToBottomButton
+                    ? Offset.zero
+                    : const Offset(0, 0.34),
+                duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                child: Center(
-                  child: _ScrollToBottomButton(onPressed: onScrollToBottom),
+                child: AnimatedScale(
+                  scale: showScrollToBottomButton ? 1 : 0.96,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedOpacity(
+                    opacity: showScrollToBottomButton ? 1 : 0,
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOutCubic,
+                    child: Center(
+                      child: _ScrollToBottomButton(onPressed: onScrollToBottom),
+                    ),
+                  ),
                 ),
               ),
             ),

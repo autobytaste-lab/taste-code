@@ -1,9 +1,9 @@
 // Unit tests for vLLM/qwen3xml tool call XML block stripping in the display.
 //
-// Validates that raw XML blocks such as <function=bash>...</function> and
-// legacy <tool_code>...</tool_code> are correctly stripped from assistant
-// text before rendering, both:
-//   1. via the streaming path (_stripToolCodeXmlBlocks in _TasteCodeHomeState)
+// Validates that raw XML blocks such as <tool_call>...</tool_call>,
+// <function=bash>...</function>, and legacy <tool_code>...</tool_code> are
+// correctly stripped from assistant text before rendering, both:
+//   1. via the streaming path (_stripToolCallMarkupGeneric in _TasteCodeHomeState)
 //   2. via the display fallback (_normaliseAssistantTextForDisplay in ChatMessage)
 
 import 'package:flutter_test/flutter_test.dart';
@@ -11,8 +11,12 @@ import 'package:tastecode_ui/main.dart';
 
 /// Regex patterns duplicated from the source code for white-box unit testing
 /// of the stripping logic. These match the patterns in:
-///   - _stripToolCodeXmlBlocks in taste_code_home_turn_text.dart
+///   - _stripToolCallMarkupGeneric in taste_code_home_turn_text.dart
 ///   - _normaliseAssistantTextForDisplay in runtime_models_chat.dart
+final _toolCallBlockPattern = RegExp(
+  r'<tool_call>.*?(?:</tool_call>|$)',
+  dotAll: true,
+);
 final _functionBlockPattern = RegExp(
   r'<function=[^>]+>.*?</function>',
   dotAll: true,
@@ -26,6 +30,7 @@ final _toolCodeBlockPattern = RegExp(
 /// uses, exposed here for unit testing.
 String _stripToolCallBlocks(String text) {
   var result = text;
+  result = result.replaceAll(_toolCallBlockPattern, '');
   result = result.replaceAll(_functionBlockPattern, '');
   result = result.replaceAll(_toolCodeBlockPattern, '');
   // Also trim trailing whitespace/newlines like the source does.
@@ -55,8 +60,36 @@ void main() {
       expect(result, 'Hello  world');
     });
 
+    test('strips complete <tool_call> XML wrapper with qwen content', () {
+      const input = '''
+Before
+<tool_call>
+<function=read_file>
+<parameter=path>README.md</parameter>
+</function>
+</tool_call>
+After''';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Before\n\nAfter');
+    });
+
+    test('strips complete <tool_call> XML wrapper with JSON content', () {
+      const input =
+          'Before <tool_call>{"name":"read_file","arguments":{"path":"README.md"}}</tool_call> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Before  after');
+    });
+
+    test('strips unterminated streaming <tool_call> block', () {
+      const input =
+          'Before <tool_call>{"name":"read_file","arguments":{"path":"README.md"}';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Before');
+    });
+
     test('strips <function=read_file>...</function> block', () {
-      const input = 'Check this file: <function=read_file><file>main.dart</file></function>';
+      const input =
+          'Check this file: <function=read_file><file>main.dart</file></function>';
       final result = _stripToolCallBlocks(input);
       expect(result, 'Check this file:');
     });
@@ -136,6 +169,21 @@ void main() {
       expect(textElement.text, isNot(contains('</function>')));
     });
 
+    test('ChatMessage displayElements strips <tool_call> wrappers', () {
+      final msg = _messageWithText(
+          'Hello <tool_call>{"name":"bash","arguments":{"cmd":"ls"}}</tool_call> world');
+      final elements = msg.displayElements;
+
+      final textElement = elements.firstWhere(
+        (e) => e.kind == ConversationElementKind.text,
+      );
+      expect(textElement.text, contains('Hello'));
+      expect(textElement.text, contains('world'));
+      expect(textElement.text, isNot(contains('<tool_call>')));
+      expect(textElement.text, isNot(contains('</tool_call>')));
+      expect(textElement.text, isNot(contains('"name":"bash"')));
+    });
+
     test('ChatMessage displayElements strips legacy <tool_code> blocks', () {
       final msg = _messageWithText('A <tool_code>bash</tool_code> B');
       final elements = msg.displayElements;
@@ -201,6 +249,21 @@ void main() {
       expect(find.textContaining('<function='), findsNothing);
       expect(find.textContaining('</function>'), findsNothing);
       // The clean text should still be visible.
+      expect(find.textContaining('Hello'), findsOneWidget);
+      expect(find.textContaining('world'), findsOneWidget);
+    });
+
+    testWidgets('renders assistant text without visible <tool_call> blocks',
+        (tester) async {
+      final msg = ChatMessage.assistant(
+        'Hello <tool_call>{"name":"bash","arguments":{"cmd":"ls"}}</tool_call> world',
+      );
+      await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('<tool_call>'), findsNothing);
+      expect(find.textContaining('</tool_call>'), findsNothing);
+      expect(find.textContaining('"name":"bash"'), findsNothing);
       expect(find.textContaining('Hello'), findsOneWidget);
       expect(find.textContaining('world'), findsOneWidget);
     });

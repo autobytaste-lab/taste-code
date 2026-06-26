@@ -6,6 +6,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   /// the chat conversation display.
   ///
   /// This is the generic, parser-agnostic stripper. It handles:
+  ///   - <tool_call>...</tool_call>                            (vLLM XML wrappers)
   ///   - <function=NAME>...</function>                         (qwen3xml inline)
   ///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
   ///   - <invoke name="NAME">...</invoke>                      (hermes short)
@@ -13,6 +14,11 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   ///   - <tool_code>...</tool_code>                            (legacy)
   String _stripToolCallMarkupGeneric(String text) {
     if (text.isEmpty) return text;
+
+    // Layer 0: <tool_call>...</tool_call> wrappers. This must run before the
+    // inner XML/JSON formats so empty wrappers are not left visible.
+    text = text.replaceAll(
+        RegExp(r'<tool_call>.*?(?:</tool_call>|$)', dotAll: true), '');
 
     // Layer 1: <function=...>...</function> (qwen3xml inline)
     text = text.replaceAll(
@@ -50,6 +56,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
 
     // Always apply the generic multi-format stripper as the fallback.
     result = _stripToolCallMarkupGeneric(result);
+    result = result.trimRight();
 
     // Parser-specific optimisations can be added here in the future:
     //   if (toolCallParser == 'hermes') { ... }

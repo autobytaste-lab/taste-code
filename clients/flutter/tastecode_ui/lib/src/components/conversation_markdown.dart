@@ -2373,12 +2373,11 @@ class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
 
   @override
   Widget build(BuildContext context) {
-    final trimmed = widget.text.trim();
-    if (trimmed.isEmpty) {
+    if (widget.text.trim().isEmpty) {
       return const SizedBox.shrink();
     }
     return _StreamingAssistantWordRevealText(
-      text: trimmed,
+      text: widget.text,
       style: widget.style,
       revealFromIndex: _newTextStart,
       generation: _generation,

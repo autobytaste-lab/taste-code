@@ -5,9 +5,11 @@ class _ConversationEntrance extends StatefulWidget {
   const _ConversationEntrance({
     super.key,
     required this.child,
+    this.animateSize = false,
   });
 
   final Widget child;
+  final bool animateSize;
 
   @override
   State<_ConversationEntrance> createState() => _ConversationEntranceState();
@@ -46,11 +48,21 @@ class _ConversationEntranceState extends State<_ConversationEntrance>
 
   @override
   Widget build(BuildContext context) {
+    final content = widget.animateSize
+        ? AnimatedSize(
+            duration: const Duration(milliseconds: 190),
+            reverseDuration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.hardEdge,
+            child: widget.child,
+          )
+        : widget.child;
     return FadeTransition(
       opacity: _opacity,
       child: SlideTransition(
         position: _offset,
-        child: widget.child,
+        child: content,
       ),
     );
   }
