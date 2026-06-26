@@ -16,6 +16,7 @@ class RuntimeProviderChoice {
     required this.available,
     required this.active,
     required this.detail,
+    this.toolCallParser = '',
   });
 
   factory RuntimeProviderChoice.fromJson(Map<String, dynamic> json) {
@@ -42,6 +43,7 @@ class RuntimeProviderChoice {
           json.containsKey('available') ? _bool(json['available']) : true,
       active: _bool(json['active']),
       detail: _string(json['detail']),
+      toolCallParser: _string(json['toolCallParser'] ?? json['tool_call_parser']),
     );
   }
 
@@ -59,6 +61,7 @@ class RuntimeProviderChoice {
   final bool available;
   final bool active;
   final String detail;
+  final String toolCallParser;
 
   String get displayName => firstNonEmpty([label, id, provider, 'provider']);
 
@@ -100,6 +103,7 @@ class RuntimeProviderChoice {
       available: available,
       active: active ?? this.active,
       detail: detail,
+      toolCallParser: toolCallParser,
     );
   }
 }

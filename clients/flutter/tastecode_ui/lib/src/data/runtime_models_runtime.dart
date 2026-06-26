@@ -1022,6 +1022,7 @@ class RuntimeProvider {
     required this.model,
     required this.provider,
     required this.contextMax,
+    this.toolCallParser = '',
   });
 
   factory RuntimeProvider.fromJson(Map<String, dynamic> json) {
@@ -1029,12 +1030,14 @@ class RuntimeProvider {
       model: _string(json['model']),
       provider: _string(json['provider']),
       contextMax: _int(json['contextMax']),
+      toolCallParser: _string(json['toolCallParser']),
     );
   }
 
   final String model;
   final String provider;
   final int contextMax;
+  final String toolCallParser;
 }
 
 class RuntimeSubmitResult {

@@ -2595,7 +2595,7 @@ func (c *Client) streamAnthropicResponse(ctx context.Context, events chan<- type
 			switch event.Delta.Type {
 			case "text_delta":
 				if event.Delta.Text != "" {
-					events <- types.NewTextDeltaEvent(event.Delta.Text)
+					events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(event.Delta.Text))
 					currentText.WriteString(event.Delta.Text)
 				}
 			case "input_json_delta":
@@ -2797,7 +2797,7 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 			if c.toolCallParser == ToolCallParserQwen3XML {
 				emitQwenReasoningTaggedContent(events, currentText, qwenReasoningState, content)
 			} else {
-				events <- types.NewTextDeltaEvent(content)
+				events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(content))
 				currentText.WriteString(content)
 			}
 		}
@@ -2875,7 +2875,7 @@ func processOpenAIResponsesFrame(frame map[string]interface{}, events chan<- typ
 	case "response.output_text.delta", "response.text.delta", "response.refusal.delta":
 		text := textFromUntypedProviderContent(frame["delta"])
 		if text != "" {
-			events <- types.NewTextDeltaEvent(text)
+			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(text))
 			currentText.WriteString(text)
 		}
 	case "response.reasoning_text.delta", "response.reasoning.delta", "response.reasoning_summary_text.delta":
@@ -3226,7 +3226,7 @@ func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, curren
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	events <- types.NewTextDeltaEvent(text)
+	events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(text))
 	currentText.WriteString(text)
 }
 
@@ -3469,7 +3469,7 @@ func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentT
 		return
 	}
 	if state == nil {
-		events <- types.NewTextDeltaEvent(content)
+		events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(content))
 		currentText.WriteString(content)
 		return
 	}
@@ -3510,10 +3510,15 @@ func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *s
 	}
 }
 
-// filterQwenToolCallBlocks strips <tool_call>...</tool_call> blocks from
-// visible text output while still accumulating the full content (including
-// tool call XML) in currentText so that maybeExtractToolCallsFromText can
-// later recover the embedded tool calls.
+// filterQwenToolCallBlocks strips <tool_call>...</tool_call> blocks and
+// <function=...>...</function> blocks from visible text output while still
+// accumulating the full content (including tool call XML) in currentText
+// so that maybeExtractToolCallsFromText can later recover the embedded tool calls.
+//
+// This is a layered approach:
+//   Layer 1: Strip <tool_call>...</tool_call> wrapper (maintains current tracking)
+//   Layer 2: Strip <function=...>...</function> blocks (qwen3xml inline format)
+//   Layer 3: Strip all other known tool call markup formats
 func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
 	if content == "" {
 		return
@@ -3531,7 +3536,7 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 				// Partial tag at end of chunk: emit non-pending prefix, save pending suffix.
 				prefix := text[:len(text)-keep]
 				if !state.inToolCall && prefix != "" {
-					events <- types.NewTextDeltaEvent(prefix)
+					events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
 				}
 				currentText.WriteString(prefix)
 				state.toolCallPending = text[len(text)-keep:]
@@ -3539,7 +3544,7 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 			}
 			// No tag found, no partial: emit or suppress based on state.
 			if !state.inToolCall {
-				events <- types.NewTextDeltaEvent(text)
+				events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(text))
 			}
 			currentText.WriteString(text)
 			return
@@ -3547,13 +3552,44 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 		// Tag found: emit/suppress content before tag, toggle state.
 		prefix := text[:idx]
 		if !state.inToolCall && prefix != "" {
-			events <- types.NewTextDeltaEvent(prefix)
+			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
 		}
 		currentText.WriteString(prefix)
 		currentText.WriteString(marker)
 		text = text[idx+len(marker):]
 		state.inToolCall = !state.inToolCall
 	}
+}
+
+// stripAllToolCallMarkup strips all known tool call markup formats from text
+// that can leak into the chat conversation display. This is the generic,
+// parser-agnostic stripper that prevents raw markup from any vLLM tool call
+// parser from appearing in the UI.
+//
+// Known formats stripped:
+//   - <function=NAME>...</function>                         (qwen3xml inline)
+//   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
+//   - <invoke name="NAME">...</invoke>                      (hermes short)
+//   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
+//   - <tool_code>...</tool_code>                            (legacy)
+func stripAllToolCallMarkup(text string) string {
+	// Layer 1: <function=...>...</function> (qwen3xml inline)
+	re := regexp.MustCompile(`<function=[^>]+>.*?</function>`)
+	text = re.ReplaceAllString(text, "")
+
+	// Layer 2: <invoke name="...">...</invoke> (hermes format)
+	re = regexp.MustCompile(`<invoke\s+name="[^"]*">.*?</invoke>`)
+	text = re.ReplaceAllString(text, "")
+
+	// Layer 3: [TOOL_CALLS][...] (mistral format)
+	re = regexp.MustCompile(`\[TOOL_CALLS\]\[.*?\]`)
+	text = re.ReplaceAllString(text, "")
+
+	// Layer 4: <tool_code>...</tool_code> (legacy)
+	text = strings.ReplaceAll(text, "<tool_code>", "")
+	text = strings.ReplaceAll(text, "</tool_code>", "")
+
+	return text
 }
 
 func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState) {
@@ -3563,7 +3599,7 @@ func flushQwenReasoningTaggedContent(events chan<- types.AssistantEvent, current
 	if state.toolCallPending != "" {
 		// Flush any pending tool-call partial content.
 		if !state.inToolCall {
-			events <- types.NewTextDeltaEvent(state.toolCallPending)
+			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(state.toolCallPending))
 		}
 		currentText.WriteString(state.toolCallPending)
 		state.toolCallPending = ""

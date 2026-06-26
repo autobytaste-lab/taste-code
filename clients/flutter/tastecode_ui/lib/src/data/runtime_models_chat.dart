@@ -54,6 +54,7 @@ class ChatModelRoute {
     this.model = '',
     this.baseUrl = '',
     this.modelProfileId = '',
+    this.toolCallParser = '',
   });
 
   factory ChatModelRoute.fromJson(Map<String, dynamic> json) {
@@ -71,6 +72,8 @@ class ChatModelRoute {
           _string(source['baseUrl'] ?? source['baseURL'] ?? source['base_url']),
       modelProfileId:
           _string(source['modelProfileId'] ?? source['model_profile_id']),
+      toolCallParser: _string(
+          source['toolCallParser'] ?? source['tool_call_parser']),
     );
   }
 
@@ -81,6 +84,7 @@ class ChatModelRoute {
   final String model;
   final String baseUrl;
   final String modelProfileId;
+  final String toolCallParser;
 
   bool get isEmpty =>
       providerId.trim().isEmpty &&
@@ -114,6 +118,8 @@ class ChatModelRoute {
       if (baseUrl.trim().isNotEmpty) 'baseUrl': baseUrl.trim(),
       if (modelProfileId.trim().isNotEmpty)
         'modelProfileId': modelProfileId.trim(),
+      if (toolCallParser.trim().isNotEmpty)
+        'toolCallParser': toolCallParser.trim(),
     };
   }
 
@@ -123,6 +129,7 @@ class ChatModelRoute {
     String? model,
     String? baseUrl,
     String? modelProfileId,
+    String? toolCallParser,
   }) {
     return ChatModelRoute(
       providerId: providerId ?? this.providerId,
@@ -130,6 +137,7 @@ class ChatModelRoute {
       model: model ?? this.model,
       baseUrl: baseUrl ?? this.baseUrl,
       modelProfileId: modelProfileId ?? this.modelProfileId,
+      toolCallParser: toolCallParser ?? this.toolCallParser,
     );
   }
 
@@ -140,7 +148,8 @@ class ChatModelRoute {
         other.providerLabel == providerLabel &&
         other.model == model &&
         other.baseUrl == baseUrl &&
-        other.modelProfileId == modelProfileId;
+        other.modelProfileId == modelProfileId &&
+        other.toolCallParser == toolCallParser;
   }
 
   @override
@@ -150,6 +159,7 @@ class ChatModelRoute {
         model,
         baseUrl,
         modelProfileId,
+        toolCallParser,
       );
 }
 
@@ -2238,8 +2248,32 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 /// Removes trailing newlines and whitespace that would create unwanted empty
 /// visual gaps between the assistant's text and subsequent elements like tool
 /// calls, especially when streamed from local/vLLM providers.
-String _normaliseAssistantTextForDisplay(String text) {
+///
+/// Also strips all known tool call markup formats that can leak into the
+/// visible text output, such as:
+///   - <function=NAME>...</function>                         (qwen3xml inline)
+///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
+///   - <invoke name="NAME">...</invoke>                      (hermes short)
+///   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
+///   - <tool_code>...</tool_code>                            (legacy)
+String _normaliseAssistantTextForDisplay(String text, {String toolCallParser = ''}) {
   var result = text;
+
+  // Layer 1: <function=...>...</function> (qwen3xml inline)
+  result = result.replaceAll(
+    RegExp(r'<function=[^>]+>.*?</function>', dotAll: true), '');
+
+  // Layer 2: <invoke name="...">...</invoke> (hermes format)
+  result = result.replaceAll(
+    RegExp(r'<invoke\s+name="[^"]*">.*?</invoke>', dotAll: true), '');
+
+  // Layer 3: [TOOL_CALLS][...] (mistral format)
+  result = result.replaceAll(
+    RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
+
+  // Layer 4: <tool_code>...</tool_code> (legacy)
+  result = result.replaceAll(
+    RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
 
   // Strip trailing whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,
@@ -2248,6 +2282,10 @@ String _normaliseAssistantTextForDisplay(String text) {
   while (result.endsWith('\n') || result.endsWith(' ')) {
     result = result.substring(0, result.length - 1);
   }
+
+  // Parser-specific optimisations can be added here in the future:
+  //   if (toolCallParser == 'hermes') { ... }
+  //   if (toolCallParser == 'mistral') { ... }
 
   return result;
 }

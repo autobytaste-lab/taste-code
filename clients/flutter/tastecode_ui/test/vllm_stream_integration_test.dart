@@ -228,5 +228,50 @@ void main() {
       print('  First frame type: "${events.first.type}"');
       print('  Last frame type: "${events.last.type}"');
     });
+    test('vLLM streaming response text does not contain raw XML tool call blocks',
+        () async {
+      final baseUrl = _testUrl();
+      final model = _testModel();
+      final events = <RuntimeEvent>[];
+      int xmlBlockCount = 0;
+
+      // Prompt the model to use tools so it may emit <function=...> blocks.
+      await for (final frame in _sseFrames(
+        baseUrl,
+        model,
+        'List the files in the current directory using bash. '
+            'Show only the command output.',
+      )) {
+        final event = RuntimeEvent.fromSseFrame(frame);
+        events.add(event);
+
+        // Check for raw XML tool-call blocks in text events.
+        if (event.type == 'text' && event.text.isNotEmpty) {
+          if (event.text.contains('<function=') ||
+              event.text.contains('</function>')) {
+            xmlBlockCount++;
+            addTearDown(() => print(
+                '  XML block detected in event text: "${event.text.substring(0, event.text.length.clamp(0, 120))}"'));
+          }
+        }
+      }
+
+      // The stream should have produced some text events.
+      final textEvents = events.where((e) => e.type == 'text');
+      expect(textEvents.isNotEmpty, isTrue,
+          reason: 'vLLM streaming should produce text events');
+
+      // IMPORTANT: No raw XML blocks should appear in text events.
+      // The model may emit <function=...> blocks, but they should be
+      // stripped before being emitted as text events. If this test fails,
+      // the XML stripping logic needs to be applied earlier in the SSE
+      // event pipeline (e.g., in RuntimeEvent.fromSseFrame).
+      expect(xmlBlockCount, 0,
+          reason: 'Text events must not contain raw <function=...> XML blocks');
+
+      print('  Total events: ${events.length}');
+      print('  Text events: ${textEvents.length}');
+      print('  XML block occurrences: $xmlBlockCount');
+    });
   });
 }

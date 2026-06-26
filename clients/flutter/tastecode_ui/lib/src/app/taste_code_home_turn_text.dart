@@ -2,15 +2,68 @@
 part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
-  String _stripToolCodeXmlBlocks(String text) {
-    return text.replaceAll(RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+  /// Strips all known tool call markup formats from text that can leak into
+  /// the chat conversation display.
+  ///
+  /// This is the generic, parser-agnostic stripper. It handles:
+  ///   - <function=NAME>...</function>                         (qwen3xml inline)
+  ///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
+  ///   - <invoke name="NAME">...</invoke>                      (hermes short)
+  ///   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
+  ///   - <tool_code>...</tool_code>                            (legacy)
+  String _stripToolCallMarkupGeneric(String text) {
+    if (text.isEmpty) return text;
+
+    // Layer 1: <function=...>...</function> (qwen3xml inline)
+    text = text.replaceAll(
+        RegExp(r'<function=[^>]+>.*?</function>', dotAll: true), '');
+
+    // Layer 2: <invoke name="...">...</invoke> (hermes format)
+    text = text.replaceAll(
+        RegExp(r'<invoke\s+name="[^"]*">.*?</invoke>', dotAll: true), '');
+
+    // Layer 3: [TOOL_CALLS][...] (mistral format)
+    text = text.replaceAll(
+        RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
+
+    // Layer 4: <tool_code>...</tool_code> (legacy)
+    text = text.replaceAll(
+        RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+
+    return text;
+  }
+
+  /// Normalises raw assistant text for user-facing display.
+  ///
+  /// [toolCallParser] is the active tool call parser kind (e.g. "qwen3xml",
+  /// "hermes", "mistral", "openai", "anthropic"). When known, parser-specific
+  /// optimisations can be applied. The generic fallback strips all known formats.
+  ///
+  /// Currently uses the generic multi-format stripper as the common path.
+  /// Parser-specific branches can be added per-format as formats proliferate.
+  String _normaliseAssistantTextForDisplay(String text, {String toolCallParser = ''}) {
+    var result = text;
+
+    // Strip trailing whitespace/newlines that always create visual gaps.
+    result = result.trimRight();
+    if (result.isEmpty) return result;
+
+    // Always apply the generic multi-format stripper as the fallback.
+    result = _stripToolCallMarkupGeneric(result);
+
+    // Parser-specific optimisations can be added here in the future:
+    //   if (toolCallParser == 'hermes') { ... }
+    //   if (toolCallParser == 'mistral') { ... }
+
+    return result;
   }
 
   void _queueAssistantText(ChatConversation chat, String text) {
     if (text.isEmpty) {
       return;
     }
-    text = _stripToolCodeXmlBlocks(text);
+    text = _normaliseAssistantTextForDisplay(text,
+        toolCallParser: chat.modelRoute.toolCallParser);
     if (text.isEmpty) {
       return;
     }
