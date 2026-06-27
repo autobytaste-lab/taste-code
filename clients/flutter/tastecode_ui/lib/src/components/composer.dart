@@ -82,6 +82,7 @@ class _Composer extends StatelessWidget {
     required this.session,
     required this.activeModelRoute,
     required this.gitStatus,
+    required this.turnChangeSummary,
     required this.permissionMode,
     required this.turnEconomyMode,
     required this.chatThinkingMode,
@@ -137,6 +138,7 @@ class _Composer extends StatelessWidget {
   final RuntimeSession? session;
   final ChatModelRoute activeModelRoute;
   final RuntimeGitStatus? gitStatus;
+  final TurnToolSummary? turnChangeSummary;
   final String permissionMode;
   final String turnEconomyMode;
   final ChatThinkingMode chatThinkingMode;
@@ -227,6 +229,10 @@ class _Composer extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
               ],
+              _ComposerFileChangeStatusPopup(
+                summary: turnChangeSummary,
+                compact: false,
+              ),
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
                 builder: (context, value, _) {
@@ -324,7 +330,9 @@ class _Composer extends StatelessWidget {
                             permissionMode: permissionMode,
                             turnEconomyMode: turnEconomyMode,
                             chatThinkingMode: chatThinkingMode,
-                            showChatThinkingMode: shouldShowChatThinkingModeMenu(activeModelRoute, uiMode),
+                            showChatThinkingMode:
+                                shouldShowChatThinkingModeMenu(
+                                    activeModelRoute, uiMode),
                             uiMode: uiMode,
                             contextWindow: contextWindow,
                             skills: skills,
@@ -449,6 +457,10 @@ class _Composer extends StatelessWidget {
             _TodoPopup(todos: todos),
             const SizedBox(height: 6),
           ],
+          _ComposerFileChangeStatusPopup(
+            summary: turnChangeSummary,
+            compact: true,
+          ),
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: controller,
             builder: (context, value, _) {
@@ -652,6 +664,264 @@ class _Composer extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _ComposerFileChangeStatusPopup extends StatelessWidget {
+  const _ComposerFileChangeStatusPopup({
+    required this.summary,
+    required this.compact,
+  });
+
+  final TurnToolSummary? summary;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final turnSummary = summary;
+    final changedFiles = turnSummary?.changedFiles.length ?? 0;
+    final added = turnSummary?.totalAdded ?? 0;
+    final removed = turnSummary?.totalRemoved ?? 0;
+    final hasChanges =
+        turnSummary != null && (changedFiles > 0 || added > 0 || removed > 0);
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final offset = Tween<Offset>(
+          begin: const Offset(0, 0.14),
+          end: Offset.zero,
+        ).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: SizeTransition(
+            sizeFactor: animation,
+            axisAlignment: -1,
+            child: SlideTransition(position: offset, child: child),
+          ),
+        );
+      },
+      child: hasChanges
+          ? _ComposerFileChangeStatusCard(
+              key: const ValueKey('composer-file-change-status'),
+              changedFiles: changedFiles,
+              added: added,
+              removed: removed,
+              compact: compact,
+            )
+          : const SizedBox.shrink(
+              key: ValueKey('composer-file-change-status-empty'),
+            ),
+    );
+  }
+}
+
+class _ComposerFileChangeStatusCard extends StatelessWidget {
+  const _ComposerFileChangeStatusCard({
+    super.key,
+    required this.changedFiles,
+    required this.added,
+    required this.removed,
+    required this.compact,
+  });
+
+  final int changedFiles;
+  final int added;
+  final int removed;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final background = palette.darkPanels
+        ? Color.alphaBlend(
+            palette.blue.withValues(alpha: 0.08),
+            palette.surface.withValues(alpha: 0.92),
+          )
+        : Colors.white.withValues(alpha: 0.92);
+    final fileLabel = changedFiles == 1 ? 'file changed' : 'files changed';
+    return Align(
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: compact ? 340 : 420),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: compact ? 6 : 8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: palette.line.withValues(
+                      alpha: palette.darkPanels ? 0.72 : 0.86,
+                    ),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: palette.shadow.withValues(
+                        alpha: palette.darkPanels ? 0.22 : 0.72,
+                      ),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 10 : 12,
+                    vertical: compact ? 8 : 9,
+                  ),
+                  child: compact
+                      ? Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.center,
+                          children: _compactStatusChildren(context, fileLabel),
+                        )
+                      : Row(
+                          children: _expandedStatusChildren(context, fileLabel),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _expandedStatusChildren(BuildContext context, String fileLabel) {
+    return [
+      _changeIcon(context),
+      const SizedBox(width: 9),
+      _fileCountLabel(context, fileLabel),
+      const Spacer(),
+      _AnimatedLineTotal(
+        value: math.max(0, added),
+        prefix: '+',
+        color: context.tcPalette.green,
+        label: 'added',
+      ),
+      const SizedBox(width: 7),
+      _AnimatedLineTotal(
+        value: math.max(0, removed),
+        prefix: '-',
+        color: context.tcPalette.red,
+        label: 'removed',
+      ),
+    ];
+  }
+
+  List<Widget> _compactStatusChildren(BuildContext context, String fileLabel) {
+    return [
+      _changeIcon(context),
+      _fileCountLabel(context, fileLabel),
+      _AnimatedLineTotal(
+        value: math.max(0, added),
+        prefix: '+',
+        color: context.tcPalette.green,
+        label: 'added',
+      ),
+      _AnimatedLineTotal(
+        value: math.max(0, removed),
+        prefix: '-',
+        color: context.tcPalette.red,
+        label: 'removed',
+      ),
+    ];
+  }
+
+  Widget _changeIcon(BuildContext context) {
+    final palette = context.tcPalette;
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        color: palette.blue.withValues(alpha: palette.darkPanels ? 0.15 : 0.1),
+        shape: BoxShape.circle,
+        border: Border.all(color: palette.blue.withValues(alpha: 0.24)),
+      ),
+      child: Icon(
+        Icons.difference_outlined,
+        color: palette.darkPanels ? palette.blue : palette.text,
+        size: 16,
+      ),
+    );
+  }
+
+  Widget _fileCountLabel(BuildContext context, String fileLabel) {
+    return Text(
+      changedFiles > 0 ? '$changedFiles $fileLabel' : 'Current turn',
+      style: TextStyle(
+        color: context.tcPalette.text,
+        fontSize: compact ? 12 : 13,
+        fontWeight: tcAppStrongFontWeight,
+      ),
+    );
+  }
+}
+
+class _AnimatedLineTotal extends StatelessWidget {
+  const _AnimatedLineTotal({
+    required this.value,
+    required this.prefix,
+    required this.color,
+    required this.label,
+  });
+
+  final int value;
+  final String prefix;
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      builder: (context, animatedValue, _) {
+        final displayed = animatedValue.round();
+        return Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: palette.darkPanels ? 0.13 : 0.09),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: color.withValues(alpha: 0.24)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$prefix$displayed',
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: tcAppStrongFontWeight,
+                  fontFeatures: const [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: palette.muted,
+                  fontSize: 11,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

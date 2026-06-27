@@ -40,7 +40,7 @@ ButtonStyle tcMiniButtonBaseStyle({
   );
 }
 
-/// Compact filled button with blue background and white text.
+/// Compact filled button with a primary background and white text.
 ///
 /// Suitable for primary dialog actions such as "Save", "Add", "Confirm".
 ButtonStyle tcMiniFilledButtonStyle(
@@ -60,7 +60,9 @@ ButtonStyle tcMiniFilledButtonStyle(
     minimumSize: minimumSize,
     textStyle: textStyle,
   ).copyWith(
-    backgroundColor: WidgetStatePropertyAll(backgroundColor ?? palette.blue),
+    backgroundColor: WidgetStatePropertyAll(
+      backgroundColor ?? (palette.darkPanels ? palette.blue : palette.text),
+    ),
     foregroundColor: WidgetStatePropertyAll(foregroundColor ?? Colors.white),
   );
 }

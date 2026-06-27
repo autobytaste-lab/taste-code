@@ -20,6 +20,8 @@ void showTasteCodeToast(
   if (overlay == null) {
     return;
   }
+  final isDark = context.tcPalette.brightness == Brightness.dark;
+
   _activeToastTimer?.cancel();
   _activeToastEntry?.remove();
   _activeToastEntry = OverlayEntry(
@@ -54,12 +56,18 @@ void showTasteCodeToast(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
-                  color: const Color(0xf20b0d12),
+                  color: isDark
+                      ? const Color(0xf20b0d12)
+                      : const Color(0xfff1f1ee),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: error
-                        ? const Color(0x88ff6b8a)
-                        : const Color(0x443b4352),
+                        ? isDark
+                            ? const Color(0x88ff6b8a)
+                            : const Color(0x88d93025)
+                        : isDark
+                            ? const Color(0x443b4352)
+                            : const Color(0x445f6368),
                   ),
                   boxShadow: const [
                     BoxShadow(
@@ -77,7 +85,9 @@ void showTasteCodeToast(
                           ? Icons.error_outline_rounded
                           : Icons.check_circle_outline_rounded,
                       size: 16,
-                      color: error ? tcRed : tcGreen,
+                      color: error
+                          ? (isDark ? tcRed : tcLightRed)
+                          : (isDark ? tcGreen : tcLightGreen),
                     ),
                     const SizedBox(width: 9),
                     Flexible(

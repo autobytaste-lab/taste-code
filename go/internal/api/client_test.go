@@ -4483,6 +4483,60 @@ func TestQwenReasoningTaggedContentSplitsAcrossStreamingChunks(t *testing.T) {
 	}
 }
 
+func TestQwenToolCallFunctionBlocksSplitAcrossStreamingChunks(t *testing.T) {
+	client := &Client{toolCallParser: ToolCallParserQwen3XML}
+	events := make(chan types.AssistantEvent, 32)
+	var currentText strings.Builder
+	var promptTokens int
+	var completionTokens int
+	var stopReasonEmitted bool
+	var qwenState qwenReasoningTagStreamState
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+
+	chunks := []string{
+		`{"choices":[{"delta":{"content":"Before <func"}}]}`,
+		`{"choices":[{"delta":{"content":"tion=bash><parameter=command>git status"}}]}`,
+		`{"choices":[{"delta":{"content":"</parameter=command></function=bash> after"},"finish_reason":"stop"}]}`,
+	}
+	for _, chunk := range chunks {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted); err != nil {
+			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
+		}
+	}
+	flushQwenReasoningTaggedContent(events, &currentText, &qwenState)
+	maybeExtractToolCallsFromText(events, currentText.String(), client.toolCallParser, toolCalls, emitted)
+	close(events)
+
+	var text strings.Builder
+	var toolEvents []types.AssistantEvent
+	for event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		case types.EventToolUse:
+			toolEvents = append(toolEvents, event)
+		case "error":
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+	}
+	if got := text.String(); got != "Before  after" {
+		t.Fatalf("text = %q, want %q", got, "Before  after")
+	}
+	if strings.Contains(text.String(), "<func") || strings.Contains(text.String(), "function=bash") || strings.Contains(text.String(), "git status") {
+		t.Fatalf("visible text leaked raw tool call XML: %q", text.String())
+	}
+	if got := currentText.String(); got != "Before <function=bash><parameter=command>git status</parameter=command></function=bash> after" {
+		t.Fatalf("currentText = %q", got)
+	}
+	if len(toolEvents) != 1 {
+		t.Fatalf("tool events = %#v; want one extracted tool call", toolEvents)
+	}
+	if got := toolEvents[0]; got.ToolName != "bash" || got.ToolInput != `{"command":"git status"}` {
+		t.Fatalf("tool event = %+v; want bash git status", got)
+	}
+}
+
 func TestQwenReasoningTaggedContentLeavesOtherParsersUntouched(t *testing.T) {
 	client := &Client{toolCallParser: ToolCallParserAuto}
 	events := make(chan types.AssistantEvent, 8)

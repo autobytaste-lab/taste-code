@@ -1025,7 +1025,7 @@ class ChatMessage {
       return cached;
     }
     final value = elements.isNotEmpty
-        ? List<ConversationElement>.unmodifiable(elements)
+        ? _normalisedConversationElementsForDisplay(elements)
         : List<ConversationElement>.unmodifiable([
             if (reasoningText.trim().isNotEmpty)
               ConversationElement.reasoning(reasoningText),
@@ -1132,6 +1132,30 @@ class ChatMessage {
     elements.add(ConversationElement.ask(ask));
     _markRenderDirty();
   }
+}
+
+List<ConversationElement> _normalisedConversationElementsForDisplay(
+  List<ConversationElement> source,
+) {
+  var changed = false;
+  final out = <ConversationElement>[];
+  for (final element in source) {
+    if (element.kind != ConversationElementKind.text) {
+      out.add(element);
+      continue;
+    }
+    final normalised = _normaliseAssistantTextForDisplay(element.text);
+    if (normalised != element.text) {
+      changed = true;
+      out.add(ConversationElement.text(normalised));
+    } else {
+      out.add(element);
+    }
+  }
+  if (!changed) {
+    return List<ConversationElement>.unmodifiable(source);
+  }
+  return List<ConversationElement>.unmodifiable(out);
 }
 
 String lmStudioRepeatedAssistantTextKey(String text) {
@@ -2258,8 +2282,7 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 ///   - <invoke name="NAME">...</invoke>                      (hermes short)
 ///   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
 ///   - <tool_code>...</tool_code>                            (legacy)
-String _normaliseAssistantTextForDisplay(String text,
-    {String toolCallParser = ''}) {
+String _normaliseAssistantTextForDisplay(String text) {
   var result = text;
 
   // Layer 0: <tool_call>...</tool_call> wrappers. This must run before the
@@ -2272,14 +2295,14 @@ String _normaliseAssistantTextForDisplay(String text,
   // previous chunk, leaving visible text like function=bash><parameter=...
   result = result.replaceAll(
       RegExp(
-          r'(?:<function=[^>]+>.*?</function>|function=[^>]+>.*?(?:(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+          r'(?:<function=[^>]+>.*?(?:</function(?:=[^>]*)?>|$)|function=[^>]+>.*?(?:(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
           dotAll: true),
       '');
 
   // Layer 1b: orphaned parameter fragments when the stream starts even later.
   result = result.replaceAll(
       RegExp(
-          r'(?:<parameter=[^>]+>.*?</parameter>|parameter=[^>]+>.*?(?:(?:</parameter>(?:</function>)?(?:</tool_call>)?)|(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+          r'(?:<parameter=[^>]+>.*?(?:</parameter(?:=[^>]*)?>|$)|parameter=[^>]+>.*?(?:(?:</parameter(?:=[^>]*)?>(?:</function(?:=[^>]*)?>)?(?:</tool_call>)?)|(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
           dotAll: true),
       '');
 
@@ -2297,7 +2320,9 @@ String _normaliseAssistantTextForDisplay(String text,
 
   // Layer 5: dangling close tags from partial stream chunks.
   result = result.replaceAll(
-      RegExp(r'</(?:parameter|function|tool_call)>', dotAll: true), '');
+      RegExp(r'</(?:parameter|function)(?:=[^>]*)?>|</tool_call>',
+          dotAll: true),
+      '');
 
   // Strip trailing whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,

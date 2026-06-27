@@ -3458,10 +3458,11 @@ func textFromOpenAIContent(raw json.RawMessage) string {
 }
 
 type qwenReasoningTagStreamState struct {
-	inReasoning   bool
-	pending       string
-	inToolCall    bool
-	toolCallPending string
+	inReasoning       bool
+	pending           string
+	inToolCall        bool
+	toolCallEndPrefix string
+	toolCallPending   string
 }
 
 func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
@@ -3516,9 +3517,10 @@ func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *s
 // so that maybeExtractToolCallsFromText can later recover the embedded tool calls.
 //
 // This is a layered approach:
-//   Layer 1: Strip <tool_call>...</tool_call> wrapper (maintains current tracking)
-//   Layer 2: Strip <function=...>...</function> blocks (qwen3xml inline format)
-//   Layer 3: Strip all other known tool call markup formats
+//
+//	Layer 1: Strip <tool_call>...</tool_call> wrapper (maintains current tracking)
+//	Layer 2: Strip <function=...>...</function> blocks (qwen3xml inline format)
+//	Layer 3: Strip all other known tool call markup formats
 func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
 	if content == "" {
 		return
@@ -3526,39 +3528,98 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 	text := state.toolCallPending + content
 	state.toolCallPending = ""
 	for text != "" {
-		marker := "<tool_call>"
 		if state.inToolCall {
-			marker = "</tool_call>"
-		}
-		idx := strings.Index(text, marker)
-		if idx < 0 {
-			if keep := qwenReasoningPendingTagPrefix(text, marker); keep > 0 {
-				// Partial tag at end of chunk: emit non-pending prefix, save pending suffix.
-				prefix := text[:len(text)-keep]
-				if !state.inToolCall && prefix != "" {
-					events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
+			endPrefix := state.toolCallEndPrefix
+			if endPrefix == "" {
+				endPrefix = "</tool_call>"
+			}
+			idx := strings.Index(text, endPrefix)
+			if idx < 0 {
+				if keep := qwenReasoningPendingTagPrefix(text, endPrefix); keep > 0 {
+					prefix := text[:len(text)-keep]
+					currentText.WriteString(prefix)
+					state.toolCallPending = text[len(text)-keep:]
+					return
 				}
-				currentText.WriteString(prefix)
+				currentText.WriteString(text)
+				return
+			}
+			closeEnd := idx + len(endPrefix)
+			if !strings.HasSuffix(endPrefix, ">") {
+				relative := strings.Index(text[closeEnd:], ">")
+				if relative < 0 {
+					currentText.WriteString(text[:idx])
+					state.toolCallPending = text[idx:]
+					return
+				}
+				closeEnd += relative + 1
+			}
+			currentText.WriteString(text[:closeEnd])
+			text = text[closeEnd:]
+			state.inToolCall = false
+			state.toolCallEndPrefix = ""
+			continue
+		}
+
+		idx, marker, endPrefix := qwenToolCallStartMarker(text)
+		if idx < 0 {
+			if keep := qwenToolCallPendingStartPrefix(text); keep > 0 {
+				prefix := text[:len(text)-keep]
+				if prefix != "" {
+					events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
+					currentText.WriteString(prefix)
+				}
 				state.toolCallPending = text[len(text)-keep:]
 				return
 			}
-			// No tag found, no partial: emit or suppress based on state.
-			if !state.inToolCall {
-				events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(text))
-			}
+			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(text))
 			currentText.WriteString(text)
 			return
 		}
-		// Tag found: emit/suppress content before tag, toggle state.
 		prefix := text[:idx]
-		if !state.inToolCall && prefix != "" {
+		if prefix != "" {
 			events <- types.NewTextDeltaEvent(stripAllToolCallMarkup(prefix))
+			currentText.WriteString(prefix)
 		}
-		currentText.WriteString(prefix)
 		currentText.WriteString(marker)
 		text = text[idx+len(marker):]
-		state.inToolCall = !state.inToolCall
+		state.inToolCall = true
+		state.toolCallEndPrefix = endPrefix
 	}
+}
+
+func qwenToolCallStartMarker(text string) (int, string, string) {
+	best := -1
+	marker := ""
+	endPrefix := ""
+	if idx := strings.Index(text, "<tool_call>"); idx >= 0 {
+		best = idx
+		marker = "<tool_call>"
+		endPrefix = "</tool_call>"
+	}
+	if idx := strings.Index(text, "<function="); idx >= 0 && (best < 0 || idx < best) {
+		closeIdx := strings.Index(text[idx:], ">")
+		if closeIdx < 0 {
+			return -1, "", ""
+		}
+		best = idx
+		marker = text[idx : idx+closeIdx+1]
+		endPrefix = "</function"
+	}
+	return best, marker, endPrefix
+}
+
+func qwenToolCallPendingStartPrefix(text string) int {
+	keep := qwenReasoningPendingTagPrefix(text, "<tool_call>")
+	if functionKeep := qwenReasoningPendingTagPrefix(text, "<function="); functionKeep > keep {
+		keep = functionKeep
+	}
+	if idx := strings.LastIndex(text, "<function="); idx >= 0 && !strings.Contains(text[idx:], ">") {
+		if suffix := len(text) - idx; suffix > keep {
+			keep = suffix
+		}
+	}
+	return keep
 }
 
 // stripAllToolCallMarkup strips all known tool call markup formats from text
@@ -3573,8 +3634,12 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 //   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
 //   - <tool_code>...</tool_code>                            (legacy)
 func stripAllToolCallMarkup(text string) string {
+	// Layer 0: <tool_call>...</tool_call> wrappers.
+	re := regexp.MustCompile(`(?s)<tool_call>.*?(?:</tool_call>|$)`)
+	text = re.ReplaceAllString(text, "")
+
 	// Layer 1: <function=...>...</function> (qwen3xml inline)
-	re := regexp.MustCompile(`<function=[^>]+>.*?</function>`)
+	re = regexp.MustCompile(`(?s)<function=[^>]+>.*?(?:</function(?:=[^>]*)?>|$)`)
 	text = re.ReplaceAllString(text, "")
 
 	// Layer 2: <invoke name="...">...</invoke> (hermes format)
@@ -4160,6 +4225,9 @@ func extractOlmo3ToolCalls(text string) []extractedToolCall {
 
 func extractQwen3XMLToolCalls(text string) []extractedToolCall {
 	if extracted := extractXMLToolCalls(text); len(extracted) > 0 {
+		return extracted
+	}
+	if extracted := extractXMLAttributeFunctionToolCalls(text); len(extracted) > 0 {
 		return extracted
 	}
 	return extractMaskedProtocolToolCalls(text)
@@ -4901,6 +4969,37 @@ func extractXMLAttributeToolCalls(text string) []extractedToolCall {
 		searchStart = closeEnd
 		if searchStart <= openStart {
 			searchStart = openStart + 1
+		}
+	}
+
+	return results
+}
+
+func extractXMLAttributeFunctionToolCalls(text string) []extractedToolCall {
+	var results []extractedToolCall
+	searchStart := 0
+
+	for {
+		fnStart, fnOpenEnd, fnName, ok := findCaseInsensitiveTagWithValue(text, "function", searchStart)
+		if !ok {
+			break
+		}
+		toolName := strings.TrimSpace(fnName)
+		if toolName == "" {
+			searchStart = fnOpenEnd
+			continue
+		}
+		_, closeEnd, ok := findCaseInsensitiveClosingTagWithOptionalValue(text, "function", toolName, fnOpenEnd)
+		if !ok {
+			break
+		}
+		content := text[fnStart:closeEnd]
+		if call, ok := parseXMLAttributeToolCallContent(content, len(results)); ok {
+			results = append(results, call)
+		}
+		searchStart = closeEnd
+		if searchStart <= fnStart {
+			searchStart = fnStart + 1
 		}
 	}
 

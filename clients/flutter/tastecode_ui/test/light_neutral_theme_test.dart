@@ -3,42 +3,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/src/tastecode_ui.dart';
 
 void main() {
-  test('light palette uses Open WebUI-style neutral text colors', () {
+  test('light palette uses Codex-style neutral colors', () {
     expect(tasteCodeLightPalette.brightness, Brightness.light);
-    expect(tasteCodeLightPalette.appBackground, const Color(0xffffffff));
+    expect(tasteCodeLightPalette.appBackground, const Color(0xfff7f7f4));
     expect(tasteCodeLightPalette.surface, const Color(0xffffffff));
-    expect(tasteCodeLightPalette.sidebarBackground, const Color(0xfff9f9f9));
-    expect(tasteCodeLightPalette.userPromptBackground, const Color(0xfff4f4f5));
+    expect(tasteCodeLightPalette.sidebarBackground, const Color(0xfff3f3f0));
+    expect(tasteCodeLightPalette.userPromptBackground, const Color(0xffececea));
     expect(
-        tasteCodeLightPalette.conversationBackground, const Color(0xffffffff));
-    expect(tasteCodeLightPalette.text, const Color(0xff111827));
-    expect(tasteCodeLightPalette.conversationText, const Color(0xff111827));
-    expect(tasteCodeLightPalette.muted, const Color(0xff6b7280));
-    expect(tasteCodeLightPalette.line, const Color(0xffe5e7eb));
-    expect(tasteCodeLightPalette.toolRunningText, const Color(0xff6b7280));
-    expect(tasteCodeLightPalette.toolDoneText, const Color(0xff6b7280));
+        tasteCodeLightPalette.conversationBackground, const Color(0xfffcfcfa));
+    expect(tasteCodeLightPalette.text, const Color(0xff0d0d0d));
+    expect(tasteCodeLightPalette.conversationText, const Color(0xff0d0d0d));
+    expect(tasteCodeLightPalette.muted, const Color(0xff5f6368));
+    expect(tasteCodeLightPalette.line, const Color(0xffdeded9));
+    expect(tasteCodeLightPalette.toolRunningText, const Color(0xff8a8f98));
+    expect(tasteCodeLightPalette.toolDoneText, const Color(0xff8a8f98));
+    expect(tasteCodeLightPalette.blue, const Color(0xff2563eb));
+    expect(tasteCodeLightPalette.green, const Color(0xff10a37f));
   });
 
   test('light adaptive selected colors are subtle neutral grays', () {
-    expect(tasteCodeLightPalette.selectedFill, const Color(0xfff4f4f5));
-    expect(tasteCodeLightPalette.selectedBorder, const Color(0xffe5e7eb));
-    expect(tasteCodeLightPalette.subtleFill, const Color(0xfff9fafb));
+    expect(tasteCodeLightPalette.selectedFill, const Color(0xffececea));
+    expect(tasteCodeLightPalette.selectedBorder, const Color(0xffd7d7d2));
+    expect(tasteCodeLightPalette.subtleFill, const Color(0xfff7f7f4));
   });
 
   test('light header brand background is neutral gray', () {
     expect(
-        tasteCodeLightPalette.headerBrandBackground, const Color(0xfff4f4f5));
+        tasteCodeLightPalette.headerBrandBackground, const Color(0xfff1f1ee));
     expect(tasteCodeDarkPanelsPalette.headerBrandBackground,
         tasteCodeDarkPanelsPalette.yellow);
   });
 
   test('light adaptive right-panel tab colors use readable light chrome', () {
     expect(
-        tasteCodeLightPalette.rightPanelTabForeground, const Color(0xff6b7280));
+        tasteCodeLightPalette.rightPanelTabForeground, const Color(0xff5f6368));
     expect(tasteCodeLightPalette.rightPanelTabSelectedForeground,
-        const Color(0xff111827));
+        const Color(0xff0d0d0d));
     expect(tasteCodeLightPalette.rightPanelTabSelectedFill,
-        const Color(0xfff4f4f5));
+        const Color(0xffececea));
   });
 
   test('dark adaptive right-panel tab colors keep existing dark chrome', () {
@@ -53,13 +55,16 @@ void main() {
   test('light theme applies neutral text and icon defaults', () {
     final theme = tasteCodeTheme(tasteCodeLightPalette);
 
-    expect(theme.textTheme.bodyMedium?.color, const Color(0xff111827));
-    expect(theme.textTheme.titleLarge?.color, const Color(0xff111827));
-    expect(theme.iconTheme.color, const Color(0xff6b7280));
+    expect(theme.colorScheme.primary, const Color(0xff0d0d0d));
+    expect(theme.textTheme.bodyMedium?.color, const Color(0xff0d0d0d));
+    expect(theme.textTheme.titleLarge?.color, const Color(0xff0d0d0d));
+    expect(theme.iconTheme.color, const Color(0xff5f6368));
     expect(theme.textButtonTheme.style?.foregroundColor?.resolve({}),
-        const Color(0xff111827));
+        const Color(0xff0d0d0d));
+    expect(theme.filledButtonTheme.style?.backgroundColor?.resolve({}),
+        const Color(0xff0d0d0d));
     expect(theme.outlinedButtonTheme.style?.foregroundColor?.resolve({}),
-        const Color(0xff111827));
+        const Color(0xff0d0d0d));
   });
 
   test('dark panel palette remains on the existing dark colors', () {

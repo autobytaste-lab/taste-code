@@ -814,6 +814,27 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     );
   }
 
+  TurnToolSummary? get _composerTurnChangeSummary {
+    if (_busy && _activeAssistant == null) {
+      return null;
+    }
+    final message = _activeAssistant ?? _latestAssistantMessage;
+    if (message == null) {
+      return null;
+    }
+    final summary = message.turnSummary ??
+        (message.tools.isEmpty
+            ? null
+            : buildTurnToolSummary(
+                message.tools.values.toList(),
+                workspacePath: _activeChat.workspacePath,
+              ));
+    if (summary?.hasChanges ?? false) {
+      return summary;
+    }
+    return null;
+  }
+
   ChatMessage? get _latestAssistantMessage {
     for (final message in _activeChat.messages.reversed) {
       if (message.role == MessageRole.assistant) {

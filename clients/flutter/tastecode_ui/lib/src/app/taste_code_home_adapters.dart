@@ -430,6 +430,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       session: _session,
       activeModelRoute: _activeChat.modelRoute,
       gitStatus: _gitStatus,
+      turnChangeSummary: _composerTurnChangeSummary,
       permissionMode: _activePermissionMode,
       turnEconomyMode: _turnEconomyMode,
       chatThinkingMode: _chatThinkingMode,

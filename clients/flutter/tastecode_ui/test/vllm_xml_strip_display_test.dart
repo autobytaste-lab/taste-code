@@ -3,7 +3,7 @@
 // Validates that raw XML blocks such as <tool_call>...</tool_call>,
 // <function=bash>...</function>, and legacy <tool_code>...</tool_code> are
 // correctly stripped from assistant text before rendering, both:
-//   1. via the streaming path (_stripToolCallMarkupGeneric in _TasteCodeHomeState)
+//   1. via streamed ChatMessage text elements
 //   2. via the display fallback (_normaliseAssistantTextForDisplay in ChatMessage)
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,22 +21,21 @@ const _vllmResponsesEofVisibleError =
 
 /// Regex patterns duplicated from the source code for white-box unit testing
 /// of the stripping logic. These match the patterns in:
-///   - _stripToolCallMarkupGeneric in taste_code_home_turn_text.dart
 ///   - _normaliseAssistantTextForDisplay in runtime_models_chat.dart
 final _toolCallBlockPattern = RegExp(
   r'<tool_call>.*?(?:</tool_call>|$)',
   dotAll: true,
 );
 final _functionBlockPattern = RegExp(
-  r'(?:<function=[^>]+>.*?</function>|function=[^>]+>.*?(?:(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+  r'(?:<function=[^>]+>.*?(?:</function(?:=[^>]*)?>|$)|function=[^>]+>.*?(?:(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
   dotAll: true,
 );
 final _parameterBlockPattern = RegExp(
-  r'(?:<parameter=[^>]+>.*?</parameter>|parameter=[^>]+>.*?(?:(?:</parameter>(?:</function>)?(?:</tool_call>)?)|(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+  r'(?:<parameter=[^>]+>.*?(?:</parameter(?:=[^>]*)?>|$)|parameter=[^>]+>.*?(?:(?:</parameter(?:=[^>]*)?>(?:</function(?:=[^>]*)?>)?(?:</tool_call>)?)|(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
   dotAll: true,
 );
 final _danglingCloseTagPattern = RegExp(
-  r'</(?:parameter|function|tool_call)>',
+  r'</(?:parameter|function)(?:=[^>]*)?>|</tool_call>',
   dotAll: true,
 );
 final _toolCodeBlockPattern = RegExp(
@@ -184,6 +183,13 @@ After''';
       expect(result, 'Result:\n\nDone.');
     });
 
+    test('strips named vLLM XML closing tags', () {
+      const input =
+          'Before <function=bash><parameter=command>ls</parameter=command></function=bash> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Before  after');
+    });
+
     // -----------------------------------------------------------------------
     // Tests through the ChatMessage.displayElements path
     // -----------------------------------------------------------------------
@@ -229,6 +235,27 @@ After''';
       expect(textElement.text, isNot(contains('function=bash')));
       expect(textElement.text, isNot(contains('parameter=command')));
       expect(textElement.text, isNot(contains('</tool_call>')));
+    });
+
+    test('ChatMessage displayElements strips streamed split function blocks',
+        () {
+      final msg = ChatMessage.assistant('', turnDone: false);
+      msg.appendText('Before ');
+      msg.appendText('<func');
+      msg.appendText('tion=bash><parameter=command>git status');
+      msg.appendText('</parameter=command></function=bash>');
+      msg.appendText(' after');
+
+      final text = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(text, 'Before  after');
+      expect(text, isNot(contains('<func')));
+      expect(text, isNot(contains('function=bash')));
+      expect(text, isNot(contains('git status')));
+      expect(text, isNot(contains('</function')));
     });
 
     test('ChatMessage displayElements strips legacy <tool_code> blocks', () {
@@ -369,6 +396,26 @@ After''';
       // Clean text visible
       expect(find.textContaining('Check the file.'), findsOneWidget);
       expect(find.textContaining('The result is ready.'), findsOneWidget);
+    });
+
+    testWidgets('renders streamed split vLLM function call without raw XML',
+        (tester) async {
+      final msg = ChatMessage.assistant('', turnDone: true);
+      msg.appendText('Before ');
+      msg.appendText('<func');
+      msg.appendText('tion=bash><parameter=command>git status');
+      msg.appendText('</parameter=command></function=bash>');
+      msg.appendText(' after');
+
+      await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Before'), findsOneWidget);
+      expect(find.textContaining('after'), findsOneWidget);
+      expect(find.textContaining('<func'), findsNothing);
+      expect(find.textContaining('function=bash'), findsNothing);
+      expect(find.textContaining('git status'), findsNothing);
+      expect(find.textContaining('</function'), findsNothing);
     });
   });
 
