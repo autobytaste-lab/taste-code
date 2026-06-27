@@ -23,7 +23,8 @@ import 'package:tastecode_ui/main.dart';
 
 /// Reads the test URL from environment or falls back to the default.
 String _testUrl() =>
-    Platform.environment['VLLM_INTEGRATION_URL'] ?? 'http://192.168.100.242:8000';
+    Platform.environment['VLLM_INTEGRATION_URL'] ??
+    'http://192.168.100.242:8000';
 
 /// Reads the model name from environment or falls back to the default.
 String _testModel() =>
@@ -32,7 +33,8 @@ String _testModel() =>
 
 /// Sends a streaming chat completions request to the vLLM server and yields
 /// raw SSE frames (including the data: line and [DONE] marker when present).
-Stream<String> _sseFrames(String baseUrl, String model, String userMessage) async* {
+Stream<String> _sseFrames(
+    String baseUrl, String model, String userMessage) async* {
   final uri = Uri.parse('$baseUrl/v1/chat/completions');
   final client = HttpClient();
   try {
@@ -56,7 +58,8 @@ Stream<String> _sseFrames(String baseUrl, String model, String userMessage) asyn
     // data: line per frame, separated by \n\n between frames.
     // We buffer lines and yield complete frames.
     final StringBuffer frame = StringBuffer();
-    await for (final line in response.transform(utf8.decoder).transform(const LineSplitter())) {
+    await for (final line
+        in response.transform(utf8.decoder).transform(const LineSplitter())) {
       if (line.isEmpty) {
         // Empty line = end of SSE frame
         if (frame.isNotEmpty) {
@@ -139,7 +142,8 @@ void main() {
       print('  Spurious text events prevented: $spuriousTextCount');
     });
 
-    test('vLLM streaming with minimal tokens produces valid done event', () async {
+    test('vLLM streaming with minimal tokens produces valid done event',
+        () async {
       final baseUrl = _testUrl();
       final model = _testModel();
       final events = <RuntimeEvent>[];
@@ -163,8 +167,7 @@ void main() {
           reason: 'Stream should produce events');
 
       // Last event should be done
-      expect(events.last.type, 'done',
-          reason: 'Last event should be done');
+      expect(events.last.type, 'done', reason: 'Last event should be done');
 
       // Total done events should be 1 or more (we count all [DONE] markers)
       final doneEvents = events.where((e) => e.type == 'done');
@@ -172,8 +175,7 @@ void main() {
           reason: 'At least one done event from [DONE] marker');
 
       // No spurious text
-      expect(spuriousTextCount, 0,
-          reason: 'No spurious text from [DONE]');
+      expect(spuriousTextCount, 0, reason: 'No spurious text from [DONE]');
 
       print('  Total events: ${events.length}');
       print('  Done events: ${doneEvents.length}');
@@ -181,7 +183,9 @@ void main() {
       print('  Last event type: ${events.last.type}');
     });
 
-    test('all SSE frames from real vLLM stream are parsed without spurious text', () async {
+    test(
+        'all SSE frames from real vLLM stream are parsed without spurious text',
+        () async {
       final baseUrl = _testUrl();
       final model = _testModel();
       final events = <RuntimeEvent>[];
@@ -228,27 +232,38 @@ void main() {
       print('  First frame type: "${events.first.type}"');
       print('  Last frame type: "${events.last.type}"');
     });
-    test('vLLM streaming response text does not contain raw XML tool call blocks',
+    test(
+        'vLLM streaming response text does not contain raw XML tool call blocks',
         () async {
       final baseUrl = _testUrl();
       final model = _testModel();
       final events = <RuntimeEvent>[];
       int xmlBlockCount = 0;
+      int textPayloadCount = 0;
 
       // Prompt the model to use tools so it may emit <function=...> blocks.
       await for (final frame in _sseFrames(
         baseUrl,
         model,
         'List the files in the current directory using bash. '
-            'Show only the command output.',
+        'Show only the command output.',
       )) {
         final event = RuntimeEvent.fromSseFrame(frame);
         events.add(event);
 
-        // Check for raw XML tool-call blocks in text events.
-        if (event.type == 'text' && event.text.isNotEmpty) {
-          if (event.text.contains('<function=') ||
-              event.text.contains('</function>')) {
+        // Check every non-empty text payload. vLLM may produce tool-only
+        // responses for this prompt, so the contract is "no raw tool XML if
+        // text is emitted", not "text must always be emitted".
+        if (event.text.isNotEmpty) {
+          textPayloadCount++;
+          if (event.text.contains('<tool_call>') ||
+              event.text.contains('</tool_call>') ||
+              event.text.contains('<function=') ||
+              event.text.contains('function=') ||
+              event.text.contains('</function>') ||
+              event.text.contains('<parameter=') ||
+              event.text.contains('parameter=') ||
+              event.text.contains('</parameter>')) {
             xmlBlockCount++;
             addTearDown(() => print(
                 '  XML block detected in event text: "${event.text.substring(0, event.text.length.clamp(0, 120))}"'));
@@ -256,10 +271,8 @@ void main() {
         }
       }
 
-      // The stream should have produced some text events.
-      final textEvents = events.where((e) => e.type == 'text');
-      expect(textEvents.isNotEmpty, isTrue,
-          reason: 'vLLM streaming should produce text events');
+      expect(events, isNotEmpty,
+          reason: 'vLLM streaming should produce at least one event');
 
       // IMPORTANT: No raw XML blocks should appear in text events.
       // The model may emit <function=...> blocks, but they should be
@@ -270,7 +283,7 @@ void main() {
           reason: 'Text events must not contain raw <function=...> XML blocks');
 
       print('  Total events: ${events.length}');
-      print('  Text events: ${textEvents.length}');
+      print('  Text payload events: $textPayloadCount');
       print('  XML block occurrences: $xmlBlockCount');
     });
   });

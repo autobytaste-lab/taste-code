@@ -7,6 +7,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   ///
   /// This is the generic, parser-agnostic stripper. It handles:
   ///   - <tool_call>...</tool_call>                            (vLLM XML wrappers)
+  ///   - function=NAME><parameter=K>...</parameter>            (orphaned vLLM fragments)
   ///   - <function=NAME>...</function>                         (qwen3xml inline)
   ///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
   ///   - <invoke name="NAME">...</invoke>                      (hermes short)
@@ -20,21 +21,36 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     text = text.replaceAll(
         RegExp(r'<tool_call>.*?(?:</tool_call>|$)', dotAll: true), '');
 
-    // Layer 1: <function=...>...</function> (qwen3xml inline)
+    // Layer 1: orphaned or complete <function=...>...</function> fragments.
+    // vLLM streams can fail after the opening tag was already consumed by a
+    // previous chunk, leaving visible text like function=bash><parameter=...
     text = text.replaceAll(
-        RegExp(r'<function=[^>]+>.*?</function>', dotAll: true), '');
+        RegExp(
+            r'(?:<function=[^>]+>.*?</function>|function=[^>]+>.*?(?:(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+            dotAll: true),
+        '');
+
+    // Layer 1b: orphaned parameter fragments when the stream starts even later.
+    text = text.replaceAll(
+        RegExp(
+            r'(?:<parameter=[^>]+>.*?</parameter>|parameter=[^>]+>.*?(?:(?:</parameter>(?:</function>)?(?:</tool_call>)?)|(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+            dotAll: true),
+        '');
 
     // Layer 2: <invoke name="...">...</invoke> (hermes format)
     text = text.replaceAll(
         RegExp(r'<invoke\s+name="[^"]*">.*?</invoke>', dotAll: true), '');
 
     // Layer 3: [TOOL_CALLS][...] (mistral format)
-    text = text.replaceAll(
-        RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
+    text = text.replaceAll(RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
 
     // Layer 4: <tool_code>...</tool_code> (legacy)
     text = text.replaceAll(
         RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+
+    // Layer 5: dangling close tags from partial stream chunks.
+    text = text.replaceAll(
+        RegExp(r'</(?:parameter|function|tool_call)>', dotAll: true), '');
 
     return text;
   }
@@ -47,7 +63,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   ///
   /// Currently uses the generic multi-format stripper as the common path.
   /// Parser-specific branches can be added per-format as formats proliferate.
-  String _normaliseAssistantTextForDisplay(String text, {String toolCallParser = ''}) {
+  String _normaliseAssistantTextForDisplay(String text,
+      {String toolCallParser = ''}) {
     var result = text;
 
     // Strip trailing whitespace/newlines that always create visual gaps.
@@ -185,8 +202,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       }
     }
     if (entries.isEmpty) {
-      final hasHeldText = _pendingAssistantText.values
-          .any((buf) => buf.isNotEmpty);
+      final hasHeldText =
+          _pendingAssistantText.values.any((buf) => buf.isNotEmpty);
       if (skippedNonTarget || hasHeldText) {
         _scheduleAssistantTextFlush();
       }
@@ -241,8 +258,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (shouldScrollActive) {
       _scrollToBottomForStreamingOutput();
     }
-    final hasHeldTextRemaining = _pendingAssistantText.values
-        .any((buf) => buf.isNotEmpty);
+    final hasHeldTextRemaining =
+        _pendingAssistantText.values.any((buf) => buf.isNotEmpty);
     if (skippedNonTarget || hasHeldTextRemaining) {
       _scheduleAssistantTextFlush();
     }

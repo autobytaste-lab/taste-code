@@ -203,6 +203,26 @@ void main() {
     );
   });
 
+  testWidgets('dark mode keeps completed tool status words hidden',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.upsertTool(_tool(
+      output: '{"status":"success"}',
+    ));
+    message.markTurnDone();
+
+    await tester.pumpWidget(TasteCodePaletteScope(
+      palette: tasteCodeDarkPanelsPalette,
+      child: ConversationMessageTestHarness(message: message),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('success', findRichText: true), findsNothing);
+    expect(find.textContaining('failed', findRichText: true), findsNothing);
+    expect(find.textContaining('fail', findRichText: true), findsNothing);
+  });
+
   testWidgets('expanding completed summary does not restart compact reveal',
       (tester) async {
     final message = _completedExpandableToolMessage();
@@ -276,7 +296,7 @@ void main() {
     final fileTexts =
         tester.widgetList<Text>(find.text('lib/edited_file.dart'));
     expect(
-      fileTexts.any((text) => text.style?.color == tcChatAccentBlue),
+      fileTexts.any((text) => text.style?.color == tcYellow),
       isTrue,
     );
   });
@@ -361,6 +381,28 @@ void main() {
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(find.textContaining('2 files changed'), findsOneWidget);
     expect(find.textContaining('+10 -7'), findsOneWidget);
+  });
+
+  testWidgets('expanded edit summary does not repeat changed file name',
+      (tester) async {
+    final message = _completedExpandableEditToolMessage()
+      ..turnSummary = const TurnToolSummary(
+        changedFiles: [
+          DiffFileSummary(path: 'lib/edited_file.dart', added: 1, removed: 1),
+        ],
+      );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('1 file changed'), findsOneWidget);
+    expect(find.textContaining('lib/edited_file.dart'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(find.textContaining('lib/edited_file.dart'), findsOneWidget);
   });
 
   test('unknown tool summary displays the actual tool name', () {

@@ -48,11 +48,9 @@ class _ToolRowState extends State<_ToolRow> {
         : tool.running
             ? tcToolRunningText
             : tcGreen;
-    final changeTitleColor = neutralToolDisplay
-        ? palette.yellow
-        : summary.color == tcMuted
-            ? tcToolDoneText
-            : summary.color;
+    final changeTitleColor = summary.color == tcMuted
+        ? tcToolDoneText
+        : summary.color;
     final titleColor = neutralToolDisplay
         ? (tool.running
             ? palette.toolRunningText
@@ -237,11 +235,13 @@ class _ToolChangeTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final displayName = basenamePath(link?.displayPath ?? filePath);
+    final displayName = (link?.displayPath ?? filePath).trim();
+    final displayBasename = basenamePath(displayName);
     final trimmedTitle = title.trim();
-    final splitIndex =
-        displayName.isNotEmpty && trimmedTitle.endsWith(displayName)
-            ? trimmedTitle.length - displayName.length
+    final splitIndex = displayName.isNotEmpty && trimmedTitle.endsWith(displayName)
+        ? trimmedTitle.length - displayName.length
+        : displayBasename.isNotEmpty && trimmedTitle.endsWith(displayBasename)
+            ? trimmedTitle.length - displayBasename.length
             : -1;
     final prefix = splitIndex <= 0 ? '' : trimmedTitle.substring(0, splitIndex);
     final fileTitle = displayName.isEmpty ? trimmedTitle : displayName;

@@ -9,6 +9,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
+const _vllmResponsesEofPayload = 'function=bash><parameter=command>\n'
+    'cd /Users/dev/autobytaste/taste-code && git push origin platform/window'
+    '</parameter></function></tool_call>\n'
+    'Error: send stream message: stream error: API error: Post '
+    '"http://192.168.100.242:8000/v1/responses": EOF';
+
+const _vllmResponsesEofVisibleError =
+    'Error: send stream message: stream error: API error: Post '
+    '"http://192.168.100.242:8000/v1/responses": EOF';
+
 /// Regex patterns duplicated from the source code for white-box unit testing
 /// of the stripping logic. These match the patterns in:
 ///   - _stripToolCallMarkupGeneric in taste_code_home_turn_text.dart
@@ -18,7 +28,15 @@ final _toolCallBlockPattern = RegExp(
   dotAll: true,
 );
 final _functionBlockPattern = RegExp(
-  r'<function=[^>]+>.*?</function>',
+  r'(?:<function=[^>]+>.*?</function>|function=[^>]+>.*?(?:(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+  dotAll: true,
+);
+final _parameterBlockPattern = RegExp(
+  r'(?:<parameter=[^>]+>.*?</parameter>|parameter=[^>]+>.*?(?:(?:</parameter>(?:</function>)?(?:</tool_call>)?)|(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+  dotAll: true,
+);
+final _danglingCloseTagPattern = RegExp(
+  r'</(?:parameter|function|tool_call)>',
   dotAll: true,
 );
 final _toolCodeBlockPattern = RegExp(
@@ -32,7 +50,9 @@ String _stripToolCallBlocks(String text) {
   var result = text;
   result = result.replaceAll(_toolCallBlockPattern, '');
   result = result.replaceAll(_functionBlockPattern, '');
+  result = result.replaceAll(_parameterBlockPattern, '');
   result = result.replaceAll(_toolCodeBlockPattern, '');
+  result = result.replaceAll(_danglingCloseTagPattern, '');
   // Also trim trailing whitespace/newlines like the source does.
   while (result.endsWith('\n') || result.endsWith(' ')) {
     result = result.substring(0, result.length - 1);
@@ -85,6 +105,19 @@ After''';
           'Before <tool_call>{"name":"read_file","arguments":{"path":"README.md"}';
       final result = _stripToolCallBlocks(input);
       expect(result, 'Before');
+    });
+
+    test('strips orphaned vLLM function fragment after stream EOF', () {
+      const input = _vllmResponsesEofPayload;
+      final result = _stripToolCallBlocks(input);
+      expect(result, _vllmResponsesEofVisibleError);
+    });
+
+    test('strips orphaned vLLM parameter fragment after stream EOF', () {
+      const input =
+          'parameter=command>git status</parameter></function></tool_call>\nError: EOF';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Error: EOF');
     });
 
     test('strips <function=read_file>...</function> block', () {
@@ -184,6 +217,20 @@ After''';
       expect(textElement.text, isNot(contains('"name":"bash"')));
     });
 
+    test('ChatMessage displayElements strips orphaned vLLM XML fragments', () {
+      final msg = _messageWithText(
+          'function=bash><parameter=command>git push origin platform/window</parameter></function></tool_call>\nError: EOF');
+      final elements = msg.displayElements;
+
+      final textElement = elements.firstWhere(
+        (e) => e.kind == ConversationElementKind.text,
+      );
+      expect(textElement.text, 'Error: EOF');
+      expect(textElement.text, isNot(contains('function=bash')));
+      expect(textElement.text, isNot(contains('parameter=command')));
+      expect(textElement.text, isNot(contains('</tool_call>')));
+    });
+
     test('ChatMessage displayElements strips legacy <tool_code> blocks', () {
       final msg = _messageWithText('A <tool_code>bash</tool_code> B');
       final elements = msg.displayElements;
@@ -221,8 +268,8 @@ After''';
     });
 
     test('ChatMessage displayElements handles only-XML content', () {
-      final msg =
-          _messageWithText('<function=bash>ls</function><tool_code>x</tool_code>');
+      final msg = _messageWithText(
+          '<function=bash>ls</function><tool_code>x</tool_code>');
       final elements = msg.displayElements;
 
       // After stripping, the text element exists but its content is empty.
@@ -268,6 +315,19 @@ After''';
       expect(find.textContaining('world'), findsOneWidget);
     });
 
+    testWidgets('renders stream EOF error without orphaned vLLM XML',
+        (tester) async {
+      final msg = ChatMessage.assistant(_vllmResponsesEofPayload);
+      await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('function=bash'), findsNothing);
+      expect(find.textContaining('parameter=command'), findsNothing);
+      expect(find.textContaining('</tool_call>'), findsNothing);
+      expect(
+          find.textContaining(_vllmResponsesEofVisibleError), findsOneWidget);
+    });
+
     testWidgets('renders assistant text without visible <tool_code> blocks',
         (tester) async {
       final msg = ChatMessage.assistant('A <tool_code>bash</tool_code> B');
@@ -294,8 +354,7 @@ After''';
       expect(find.textContaining('ls'), findsNothing);
     });
 
-    testWidgets('renders mixed XML and normal text correctly',
-        (tester) async {
+    testWidgets('renders mixed XML and normal text correctly', (tester) async {
       final msg = ChatMessage.assistant(
         'Check the file.\n'
         '<function=read_file><file>main.dart</file></function>\n'
@@ -310,6 +369,32 @@ After''';
       // Clean text visible
       expect(find.textContaining('Check the file.'), findsOneWidget);
       expect(find.textContaining('The result is ready.'), findsOneWidget);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Integration-style regression for the full user-visible failure mode.
+  // -----------------------------------------------------------------------
+  group('vLLM responses EOF conversation integration', () {
+    testWidgets(
+        'renders broken /v1/responses tool-call payload as clean error text',
+        (tester) async {
+      final message = ChatMessage.assistant(
+        _vllmResponsesEofPayload,
+        turnDone: true,
+      );
+
+      await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+      await tester.pumpAndSettle();
+
+      expect(
+          find.textContaining(_vllmResponsesEofVisibleError), findsOneWidget);
+      expect(find.textContaining('function=bash'), findsNothing);
+      expect(find.textContaining('parameter=command'), findsNothing);
+      expect(
+          find.textContaining('git push origin platform/window'), findsNothing);
+      expect(find.textContaining('</function>'), findsNothing);
+      expect(find.textContaining('</tool_call>'), findsNothing);
     });
   });
 }

@@ -1033,25 +1033,6 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               });
             },
           ),
-          const Spacer(),
-          if (_selectedBrainTab == 'provider') ...[
-            _PluginTopButton(
-              icon: Icons.add,
-              label: 'Add Provider',
-              onTap: widget.disabled || widget.saving
-                  ? null
-                  : _showAddProviderDialog,
-            ),
-            const SizedBox(width: 8),
-          ],
-          _PluginTopButton(
-            icon: Icons.save_outlined,
-            label: widget.saving ? 'Saving' : 'Save providers',
-            busy: widget.saving,
-            onTap: widget.disabled || widget.saving || !_dirty
-                ? null
-                : () => unawaited(_save()),
-          ),
         ],
       ),
     );

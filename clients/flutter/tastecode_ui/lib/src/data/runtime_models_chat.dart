@@ -72,8 +72,8 @@ class ChatModelRoute {
           _string(source['baseUrl'] ?? source['baseURL'] ?? source['base_url']),
       modelProfileId:
           _string(source['modelProfileId'] ?? source['model_profile_id']),
-      toolCallParser: _string(
-          source['toolCallParser'] ?? source['tool_call_parser']),
+      toolCallParser:
+          _string(source['toolCallParser'] ?? source['tool_call_parser']),
     );
   }
 
@@ -2252,34 +2252,52 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 /// Also strips all known tool call markup formats that can leak into the
 /// visible text output, such as:
 ///   - <tool_call>...</tool_call>                            (vLLM XML wrappers)
+///   - function=NAME><parameter=K>...</parameter>            (orphaned vLLM fragments)
 ///   - <function=NAME>...</function>                         (qwen3xml inline)
 ///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
 ///   - <invoke name="NAME">...</invoke>                      (hermes short)
 ///   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
 ///   - <tool_code>...</tool_code>                            (legacy)
-String _normaliseAssistantTextForDisplay(String text, {String toolCallParser = ''}) {
+String _normaliseAssistantTextForDisplay(String text,
+    {String toolCallParser = ''}) {
   var result = text;
 
   // Layer 0: <tool_call>...</tool_call> wrappers. This must run before the
   // inner XML/JSON formats so empty wrappers are not left visible.
   result = result.replaceAll(
-    RegExp(r'<tool_call>.*?(?:</tool_call>|$)', dotAll: true), '');
+      RegExp(r'<tool_call>.*?(?:</tool_call>|$)', dotAll: true), '');
 
-  // Layer 1: <function=...>...</function> (qwen3xml inline)
+  // Layer 1: orphaned or complete <function=...>...</function> fragments.
+  // vLLM streams can fail after the opening tag was already consumed by a
+  // previous chunk, leaving visible text like function=bash><parameter=...
   result = result.replaceAll(
-    RegExp(r'<function=[^>]+>.*?</function>', dotAll: true), '');
+      RegExp(
+          r'(?:<function=[^>]+>.*?</function>|function=[^>]+>.*?(?:(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+          dotAll: true),
+      '');
+
+  // Layer 1b: orphaned parameter fragments when the stream starts even later.
+  result = result.replaceAll(
+      RegExp(
+          r'(?:<parameter=[^>]+>.*?</parameter>|parameter=[^>]+>.*?(?:(?:</parameter>(?:</function>)?(?:</tool_call>)?)|(?:</function>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+          dotAll: true),
+      '');
 
   // Layer 2: <invoke name="...">...</invoke> (hermes format)
   result = result.replaceAll(
-    RegExp(r'<invoke\s+name="[^"]*">.*?</invoke>', dotAll: true), '');
+      RegExp(r'<invoke\s+name="[^"]*">.*?</invoke>', dotAll: true), '');
 
   // Layer 3: [TOOL_CALLS][...] (mistral format)
-  result = result.replaceAll(
-    RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
+  result =
+      result.replaceAll(RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
 
   // Layer 4: <tool_code>...</tool_code> (legacy)
   result = result.replaceAll(
-    RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+      RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+
+  // Layer 5: dangling close tags from partial stream chunks.
+  result = result.replaceAll(
+      RegExp(r'</(?:parameter|function|tool_call)>', dotAll: true), '');
 
   // Strip trailing whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,

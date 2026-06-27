@@ -405,11 +405,11 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                     : tcMuted;
     final hasExpandedDetails = widget.allowExpandedDetails &&
         (display.tools.isNotEmpty || display.changedFiles.isNotEmpty);
-    final collapsedLabel = neutralToolDisplay
-        ? _neutralTurnActivityLabel(display.collapsedLabel)
-        : display.collapsedLabel;
-    final changedFiles = display.changedFiles.take(8).toList();
-    final extraFiles = display.changedFiles.length - changedFiles.length;
+    final collapsedLabel = _statuslessTurnActivityLabel(display.collapsedLabel);
+    final expandedChangedFiles =
+        _expandedChangedFilesForDisplay(display, widget.workspacePath);
+    final changedFiles = expandedChangedFiles.take(8).toList();
+    final extraFiles = expandedChangedFiles.length - changedFiles.length;
     final imageRefs = _toolImageAssetRefs(
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
@@ -592,7 +592,31 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
   }
 }
 
-String _neutralTurnActivityLabel(String label) {
+List<DiffFileSummary> _expandedChangedFilesForDisplay(
+  TurnActivitySummaryDisplay display,
+  String workspacePath,
+) {
+  final representedPaths = display.tools
+      .where((toolDisplay) => isFileChangeTool(toolDisplay.tool))
+      .map((toolDisplay) => toolDisplay.summary.filePath.trim())
+      .where((path) => path.isNotEmpty)
+      .map((path) {
+    final reviewPath = artifactReviewPath(path, workspacePath);
+    return reviewPath.isEmpty ? path : reviewPath;
+  }).toList(growable: false);
+  if (representedPaths.isEmpty) {
+    return display.changedFiles;
+  }
+  return display.changedFiles.where((file) {
+    final reviewPath = artifactReviewPath(file.path, workspacePath);
+    final filePath = reviewPath.isEmpty ? file.path : reviewPath;
+    return !representedPaths.any(
+      (path) => artifactPathMatchesDiff(path, filePath),
+    );
+  }).toList(growable: false);
+}
+
+String _statuslessTurnActivityLabel(String label) {
   final parts = label.split(' · ').map((part) => part.trim()).where((part) {
     final normalized = part.toLowerCase();
     return normalized != 'success' &&
