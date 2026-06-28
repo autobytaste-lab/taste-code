@@ -6,6 +6,7 @@
 //   1. via streamed ChatMessage text elements
 //   2. via the display fallback (_normaliseAssistantTextForDisplay in ChatMessage)
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -717,12 +718,33 @@ After''';
       );
 
       await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
-      await tester.pumpAndSettle();
+      await tester.pump();
 
       expect(find.textContaining('<think>'), findsNothing);
       expect(find.textContaining('</think>'), findsNothing);
       expect(find.textContaining('Intro'), findsOneWidget);
       expect(find.textContaining('Answer'), findsOneWidget);
+    });
+
+    testWidgets('renders assistant answer compactly after vLLM thinking',
+        (tester) async {
+      const finalText = 'Final answer.';
+      final msg = ChatMessage.assistant(
+        '<think>planning</think>$finalText',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
+      await tester.pump();
+
+      final reasoningBlock = find.byKey(const ValueKey('reasoning-block'));
+      final answerText = find.text(finalText, findRichText: true);
+
+      expect(reasoningBlock, findsOneWidget);
+      expect(answerText, findsOneWidget);
+      final gap = tester.getTopLeft(answerText).dy -
+          tester.getBottomLeft(reasoningBlock).dy;
+      expect(gap, lessThanOrEqualTo(4));
     });
   });
 

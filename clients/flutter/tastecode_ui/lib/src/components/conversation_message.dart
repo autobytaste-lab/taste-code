@@ -191,6 +191,9 @@ class _MessageView extends StatelessWidget {
     final visibleDisplayElements = clearOldActivityForFinalOutput
         ? completedFinalOutputElements
         : displayElements;
+    final hasVisibleReasoning = visibleDisplayElements.any((element) =>
+        element.kind == ConversationElementKind.reasoning &&
+        element.text.trim().isNotEmpty);
     final shouldShowFinalChangeSummary = !isUser &&
         message.turnDone &&
         (turnSummary?.hasChanges ?? false) &&
@@ -221,7 +224,8 @@ class _MessageView extends StatelessWidget {
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
             suppressAssistantText: false,
-            renderReasoningBlocks: message.reasoningText.trim().isNotEmpty,
+            renderReasoningBlocks:
+                message.reasoningText.trim().isNotEmpty || hasVisibleReasoning,
             showAssistantTextInTurnSummary: false,
             allowExpandedToolDetails:
                 !message.usesLMStudioConversationDisplay &&
@@ -996,6 +1000,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
+      key: const ValueKey('reasoning-block'),
       constraints: const BoxConstraints(maxWidth: 760),
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(

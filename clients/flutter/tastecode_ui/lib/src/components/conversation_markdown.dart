@@ -107,7 +107,7 @@ List<Widget> _buildConversationElementWidgets(
   }
 
   void addAssistantTextBlock(String text, int sourceBlockIndex) {
-    addGap();
+    addGap(height: lastContentBlockKind == 'reasoning' ? 0 : 12);
     addAnimatedBlock(
       _AssistantTextBlock(
         text: text,
