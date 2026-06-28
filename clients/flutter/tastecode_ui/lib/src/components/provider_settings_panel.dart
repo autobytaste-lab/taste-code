@@ -315,6 +315,25 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     });
   }
 
+  void _setRolePrimaryModel(String role, String modelId) {
+    setState(() {
+      final draft = _roleDrafts.firstWhere((draft) => draft.role == role);
+      draft.modelEntryIds.remove(modelId);
+      draft.modelEntryIds.insert(0, modelId);
+      _dirty = true;
+    });
+  }
+
+  void _addRoleFallbackModel(String role, String modelId) {
+    setState(() {
+      final draft = _roleDrafts.firstWhere((draft) => draft.role == role);
+      if (!draft.modelEntryIds.contains(modelId)) {
+        draft.modelEntryIds.add(modelId);
+        _dirty = true;
+      }
+    });
+  }
+
   void _removeModelFromRole(String role, String modelId) {
     _setRoleModelSelected(role, modelId, false);
   }
@@ -389,6 +408,79 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
   List<_AgentRoleModelOption> _agentRoleOptionsFor(_AgentRoleDraft role) {
     return _agentRoleModelOptions(_providers, _models, role.modelEntryIds);
+  }
+
+  bool get _hasAssignableAgentBrainModel {
+    for (final role in _roleDrafts) {
+      if (_recommendedAgentBrainOption(role) != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _autoFillAgentBrains() {
+    setState(() {
+      var changed = false;
+      for (final draft in _roleDrafts) {
+        if (draft.modelEntryIds.isNotEmpty) {
+          continue;
+        }
+        final recommended = _recommendedAgentBrainOption(draft);
+        if (recommended == null) {
+          continue;
+        }
+        draft.modelEntryIds.add(recommended.id);
+        changed = true;
+      }
+      if (changed) {
+        _dirty = true;
+      }
+    });
+  }
+
+  void _clearAgentBrains() {
+    setState(() {
+      var changed = false;
+      for (final draft in _roleDrafts) {
+        if (draft.modelEntryIds.isNotEmpty) {
+          draft.modelEntryIds.clear();
+          changed = true;
+        }
+      }
+      if (changed) {
+        _dirty = true;
+      }
+    });
+  }
+
+  _AgentRoleModelOption? _recommendedAgentBrainOption(_AgentRoleDraft draft) {
+    final options = _agentRoleOptionsFor(draft);
+    final exact = options.where(
+      (option) =>
+          option.enabled &&
+          !option.missing &&
+          _modelSupportsRole(option.id, draft.role),
+    );
+    if (exact.isNotEmpty) {
+      return exact.first;
+    }
+    final enabled =
+        options.where((option) => option.enabled && !option.missing);
+    if (enabled.isNotEmpty) {
+      return enabled.first;
+    }
+    return null;
+  }
+
+  bool _modelSupportsRole(String modelId, String role) {
+    for (final model in _models) {
+      if (model.id == modelId) {
+        return model.responsibilities.contains(role) ||
+            model.capabilities.contains(role);
+      }
+    }
+    return false;
   }
 
   void _scheduleAutoFetchModels() {
@@ -1178,16 +1270,23 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   Widget _buildAgentBrainsWorkspace({required bool compact}) {
     return Container(
       color: Colors.transparent,
-      child: ListView(
-        key: const ValueKey('agent-brains-config-scroll'),
-        padding: EdgeInsets.fromLTRB(
-          compact ? 4 : 8,
-          compact ? 4 : 8,
-          compact ? 4 : 8,
-          compact ? 8 : 10,
-        ),
+      child: Column(
         children: [
-          _buildAgentBrainsSection(),
+          Expanded(
+            child: ListView(
+              key: const ValueKey('agent-brains-config-scroll'),
+              padding: EdgeInsets.fromLTRB(
+                compact ? 4 : 8,
+                compact ? 4 : 8,
+                compact ? 4 : 8,
+                compact ? 8 : 10,
+              ),
+              children: [
+                _buildAgentBrainsSection(),
+              ],
+            ),
+          ),
+          _buildSaveFooter(statusText: 'Unsaved brain changes'),
         ],
       ),
     );
@@ -1272,7 +1371,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               ],
             ),
           ),
-          if (_localError != null || _dirty) _buildSaveFooter(),
+          _buildSaveFooter(),
         ],
       ),
     );
@@ -1555,87 +1654,131 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       0,
       (count, draft) => count + draft.modelEntryIds.length,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-          decoration: BoxDecoration(
-            color: context.tcPalette.elevatedPanel.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: context.tcPalette.selectedFill.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.psychology_alt_rounded,
-                  size: 17,
-                  color: context.tcPalette.rightPanelTabSelectedForeground,
+    final hasModels = _models.isNotEmpty;
+    final canAutoFill = !disabled &&
+        hasModels &&
+        configured < _roleDrafts.length &&
+        _hasAssignableAgentBrainModel;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 760;
+        final cardWidth =
+            compact ? constraints.maxWidth : (constraints.maxWidth - 10) / 2;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                color: context.tcPalette.elevatedPanel.withValues(alpha: 0.86),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: context.tcPalette.line.withValues(alpha: 0.38),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Agent brains',
-                      style: TextStyle(
-                        color: context.tcPalette.text,
-                        fontSize: 14,
-                        fontWeight: context.tcPalette.strongFontWeight,
-                      ),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: compact ? constraints.maxWidth : 440,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: context.tcPalette.selectedFill
+                                .withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.psychology_alt_rounded,
+                            size: 18,
+                            color: context
+                                .tcPalette.rightPanelTabSelectedForeground,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Agent brain map',
+                                style: TextStyle(
+                                  color: context.tcPalette.text,
+                                  fontSize: 15,
+                                  fontWeight:
+                                      context.tcPalette.strongFontWeight,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Choose a simple fallback order for every kind of work.',
+                                maxLines: compact ? 2 : 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: context.tcPalette.muted,
+                                  fontSize: 11.5,
+                                  height: 1.25,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Tick models for each job. First checked model is primary.',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.tcPalette.muted,
-                        fontSize: 11,
-                        height: 1.2,
-                      ),
+                  ),
+                  _AgentBrainSummaryPill(
+                    label: '$configured/${_roleDrafts.length} ready',
+                    icon: Icons.task_alt_rounded,
+                  ),
+                  _AgentBrainSummaryPill(
+                    label: '$totalFallbacks assigned',
+                    icon: Icons.layers_rounded,
+                  ),
+                  _ProviderActionButton(
+                    tooltip: 'Choose recommended models for empty agents',
+                    icon: Icons.auto_fix_high_rounded,
+                    label: 'Auto fill',
+                    onPressed: canAutoFill ? _autoFillAgentBrains : null,
+                  ),
+                  _ProviderActionButton(
+                    tooltip: 'Clear all agent brain assignments',
+                    icon: Icons.cleaning_services_rounded,
+                    label: 'Clear',
+                    onPressed: !disabled && totalFallbacks > 0
+                        ? _clearAgentBrains
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            if (!hasModels) ...[
+              const SizedBox(height: 10),
+              _AgentBrainEmptyState(
+                onProvidersTap: () =>
+                    setState(() => _selectedBrainTab = 'provider'),
+              ),
+            ] else ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final draft in _roleDrafts)
+                    SizedBox(
+                      width: cardWidth,
+                      child: _buildAgentRoleRow(draft, disabled: disabled),
                     ),
-                  ],
-                ),
-              ),
-              _AgentBrainSummaryPill(
-                label: '$configured/${_roleDrafts.length}',
-                icon: Icons.task_alt_rounded,
-              ),
-              const SizedBox(width: 6),
-              _AgentBrainSummaryPill(
-                label: '$totalFallbacks models',
-                icon: Icons.layers_rounded,
+                ],
               ),
             ],
-          ),
-        ),
-        if (_models.isEmpty) ...[
-          const SizedBox(height: 10),
-          _AgentBrainEmptyState(
-            onProvidersTap: () =>
-                setState(() => _selectedBrainTab = 'provider'),
-          ),
-        ] else ...[
-          const SizedBox(height: 10),
-          Column(
-            children: [
-              for (final draft in _roleDrafts) ...[
-                _buildAgentRoleRow(draft, disabled: disabled),
-                const SizedBox(height: 8),
-              ],
-            ],
-          ),
-        ],
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -1643,72 +1786,50 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final options = _agentRoleOptionsFor(draft);
     final byId = {for (final option in options) option.id: option};
     final configured = draft.modelEntryIds.isNotEmpty;
-    final primary = configured
-        ? (byId[draft.modelEntryIds.first]?.label ?? draft.modelEntryIds.first)
-        : 'Not configured';
+    final primary = configured ? byId[draft.modelEntryIds.first] : null;
+    final recommended = configured ? null : _recommendedAgentBrainOption(draft);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
       decoration: BoxDecoration(
         color: configured
             ? context.tcPalette.selectedFill.withValues(alpha: 0.12)
             : context.tcPalette.elevatedPanel.withValues(alpha: 0.68),
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: configured
               ? context.tcPalette.selectedBorder.withValues(alpha: 0.38)
               : context.tcPalette.line.withValues(alpha: 0.34),
         ),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 760;
-          final header = _buildAgentRoleHeader(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildAgentRoleHeader(draft, configured: configured),
+          const SizedBox(height: 10),
+          _buildAgentPrimarySelector(
             draft,
-            configured: configured,
+            options: options,
             primary: primary,
-          );
-          final picker = SizedBox(
-            width: compact ? double.infinity : 210,
-            child: _AgentBrainChecklistPicker(
-              key: ValueKey('agent-role-checklist-${draft.role}'),
-              options: options,
-              selectedIds: draft.modelEntryIds,
-              disabled: disabled,
-              onChanged: (modelId, selected) =>
-                  _setRoleModelSelected(draft.role, modelId, selected),
+            disabled: disabled,
+          ),
+          if (recommended != null) ...[
+            const SizedBox(height: 7),
+            _AgentBrainSuggestion(
+              label: recommended.label,
+              onTap: disabled
+                  ? null
+                  : () => _setRolePrimaryModel(draft.role, recommended.id),
             ),
-          );
-          final priorityList = draft.modelEntryIds.isEmpty
-              ? const _AgentBrainPlaceholder()
-              : _buildAgentFallbackPriorityList(
-                  draft,
-                  byId,
-                  disabled: disabled,
-                );
-          if (compact) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const SizedBox(height: 9),
-                picker,
-                const SizedBox(height: 9),
-                priorityList,
-              ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 245, child: header),
-              const SizedBox(width: 14),
-              Expanded(child: priorityList),
-              const SizedBox(width: 14),
-              picker,
-            ],
-          );
-        },
+          ],
+          const SizedBox(height: 10),
+          _buildAgentFallbackPriorityList(
+            draft,
+            byId,
+            options: options,
+            disabled: disabled,
+          ),
+        ],
       ),
     );
   }
@@ -1716,7 +1837,6 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
   Widget _buildAgentRoleHeader(
     _AgentRoleDraft draft, {
     required bool configured,
-    required String primary,
   }) {
     return Row(
       children: [
@@ -1762,7 +1882,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               ),
               const SizedBox(height: 2),
               Text(
-                '${_roleHint(draft)} · Primary: $primary',
+                _roleHint(draft),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -1779,11 +1899,142 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     );
   }
 
+  Widget _buildAgentPrimarySelector(
+    _AgentRoleDraft draft, {
+    required List<_AgentRoleModelOption> options,
+    required _AgentRoleModelOption? primary,
+    required bool disabled,
+  }) {
+    final enabled = !disabled && options.any((option) => !option.missing);
+    return PopupMenuButton<String>(
+      enabled: enabled,
+      tooltip: enabled ? 'Choose primary model' : 'No model available',
+      color: context.tcPalette.surface,
+      position: PopupMenuPosition.under,
+      onSelected: (modelId) => _setRolePrimaryModel(draft.role, modelId),
+      itemBuilder: (context) => [
+        for (final option in options)
+          PopupMenuItem<String>(
+            value: option.id,
+            enabled: !disabled && !option.missing,
+            child: _AgentBrainModelMenuItem(
+              option: option,
+              selected: primary?.id == option.id,
+              badge: _modelSupportsRole(option.id, draft.role)
+                  ? 'fit'
+                  : option.enabled
+                      ? ''
+                      : option.disabledReason,
+            ),
+          ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.fromLTRB(10, 8, 9, 8),
+        decoration: BoxDecoration(
+          color: context.tcPalette.surface.withValues(alpha: 0.62),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: primary == null
+                ? context.tcPalette.line.withValues(alpha: 0.44)
+                : context.tcPalette.selectedBorder.withValues(alpha: 0.34),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              primary == null
+                  ? Icons.add_circle_outline_rounded
+                  : Icons.smart_toy_rounded,
+              size: 17,
+              color: primary == null
+                  ? context.tcPalette.muted
+                  : context.tcPalette.rightPanelTabSelectedForeground,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    primary?.label ?? 'Choose primary model',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: primary == null
+                          ? context.tcPalette.muted
+                          : context.tcPalette.text,
+                      fontSize: 12,
+                      fontWeight: context.tcPalette.strongFontWeight,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    primary == null
+                        ? 'This is the model the agent starts with.'
+                        : 'Primary brain for this agent.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.expand_more_rounded,
+              color: context.tcPalette.muted,
+              size: 16,
+            ),
+            if (primary != null) ...[
+              if (!primary.enabled || primary.missing) ...[
+                const SizedBox(width: 6),
+                Text(
+                  primary.missing
+                      ? 'missing'
+                      : primary.disabledReason.isEmpty
+                          ? 'off'
+                          : primary.disabledReason,
+                  style: TextStyle(
+                    color: primary.missing ? tcRed : context.tcPalette.muted,
+                    fontSize: 9,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 2),
+              _AgentBrainMiniIconButton(
+                key: ValueKey(
+                  'agent-role-remove-${draft.role}-${primary.id}',
+                ),
+                tooltip: 'Clear ${primary.label}',
+                icon: Icons.close_rounded,
+                onPressed: disabled
+                    ? null
+                    : () => _removeModelFromRole(draft.role, primary.id),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildAgentFallbackPriorityList(
     _AgentRoleDraft draft,
     Map<String, _AgentRoleModelOption> byId, {
+    required List<_AgentRoleModelOption> options,
     required bool disabled,
   }) {
+    final fallbackIds = draft.modelEntryIds.skip(1).toList();
+    final availableFallbacks = options
+        .where(
+          (option) =>
+              !option.missing && !draft.modelEntryIds.contains(option.id),
+        )
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1793,7 +2044,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                 size: 13, color: context.tcPalette.muted),
             const SizedBox(width: 5),
             Text(
-              'Fallback priority',
+              'Fallbacks',
               style: TextStyle(
                 color: context.tcPalette.muted,
                 fontSize: 10.5,
@@ -1803,32 +2054,48 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'higher rows are tried first',
+                fallbackIds.isEmpty
+                    ? 'optional backup models'
+                    : 'used in order if needed',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
               ),
             ),
+            _AgentBrainAddFallbackButton(
+              key: ValueKey('agent-role-add-${draft.role}'),
+              options: availableFallbacks,
+              disabled: disabled || availableFallbacks.isEmpty,
+              onSelected: (modelId) =>
+                  _addRoleFallbackModel(draft.role, modelId),
+            ),
           ],
         ),
         const SizedBox(height: 6),
-        for (var index = 0; index < draft.modelEntryIds.length; index++) ...[
-          _buildAgentRoleModelChip(
-            draft,
-            index,
-            byId[draft.modelEntryIds[index]] ??
-                _AgentRoleModelOption(
-                  id: draft.modelEntryIds[index],
-                  label: 'Missing model: ${draft.modelEntryIds[index]}',
-                  enabled: false,
-                  missing: true,
+        if (fallbackIds.isEmpty)
+          const _AgentBrainPlaceholder()
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var index = 1; index < draft.modelEntryIds.length; index++)
+                _buildAgentRoleModelChip(
+                  draft,
+                  index,
+                  byId[draft.modelEntryIds[index]] ??
+                      _AgentRoleModelOption(
+                        id: draft.modelEntryIds[index],
+                        label: 'Missing model: ${draft.modelEntryIds[index]}',
+                        enabled: false,
+                        missing: true,
+                      ),
+                  disabled: disabled,
+                  canMoveUp: index > 0,
+                  canMoveDown: index < draft.modelEntryIds.length - 1,
                 ),
-            disabled: disabled,
-            canMoveUp: index > 0,
-            canMoveDown: index < draft.modelEntryIds.length - 1,
+            ],
           ),
-          if (index < draft.modelEntryIds.length - 1) const SizedBox(height: 5),
-        ],
       ],
     );
   }
@@ -2170,7 +2437,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
       });
   }
 
-  Widget _buildSaveFooter() {
+  Widget _buildSaveFooter({String statusText = 'Unsaved provider changes'}) {
     return Container(
       padding: const EdgeInsets.fromLTRB(26, 10, 26, 12),
       decoration: BoxDecoration(
@@ -2191,7 +2458,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           else
             Expanded(
               child: Text(
-                'Unsaved provider changes',
+                _dirty ? statusText : 'No unsaved changes',
                 style: TextStyle(color: context.tcPalette.yellow, fontSize: 11),
               ),
             ),
@@ -2389,106 +2656,56 @@ class _AgentBrainCountBadge extends StatelessWidget {
   }
 }
 
-class _AgentBrainChecklistPicker extends StatelessWidget {
-  const _AgentBrainChecklistPicker({
-    super.key,
-    required this.options,
-    required this.selectedIds,
-    required this.disabled,
-    required this.onChanged,
-  });
+class _AgentBrainSuggestion extends StatelessWidget {
+  const _AgentBrainSuggestion({required this.label, required this.onTap});
 
-  final List<_AgentRoleModelOption> options;
-  final List<String> selectedIds;
-  final bool disabled;
-  final void Function(String modelId, bool selected) onChanged;
+  final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final enabled = !disabled && options.isNotEmpty;
-    final selectedCount = selectedIds.length;
-    return SizedBox(
-      height: 26,
-      child: PopupMenuButton<String>(
-        enabled: enabled,
-        tooltip:
-            enabled ? 'Choose models for this brain' : 'No model available',
-        color: context.tcPalette.surface,
-        position: PopupMenuPosition.under,
-        onSelected: (modelId) {
-          if (disabled) {
-            return;
-          }
-          onChanged(modelId, !selectedIds.contains(modelId));
-        },
-        itemBuilder: (context) => [
-          for (final option in options)
-            PopupMenuItem<String>(
-              value: option.id,
-              enabled: !disabled && !option.missing,
-              child: _AgentBrainChecklistMenuItem(
-                option: option,
-                selected: selectedIds.contains(option.id),
-                primary:
-                    selectedIds.isNotEmpty && selectedIds.first == option.id,
-              ),
-            ),
-        ],
-        child: Container(
-          height: 26,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          decoration: BoxDecoration(
-            color: context.tcPalette.softGrey.withValues(alpha: 0.56),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                selectedCount == 0
-                    ? Icons.checklist_rounded
-                    : Icons.playlist_add_check_rounded,
-                size: 14,
-                color: context.tcPalette.muted,
-              ),
-              const SizedBox(width: 5),
-              Expanded(
-                child: Text(
-                  options.isEmpty
-                      ? 'No models'
-                      : selectedCount == 0
-                          ? 'Choose models'
-                          : '$selectedCount selected',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.tcPalette.muted,
-                    fontSize: 11,
-                  ),
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+          color: context.tcPalette.softGrey.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.auto_awesome_rounded,
+                size: 13, color: context.tcPalette.muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Suggested: $label',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 10.5,
                 ),
               ),
-              Icon(
-                Icons.expand_more_rounded,
-                color: context.tcPalette.muted,
-                size: 15,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _AgentBrainChecklistMenuItem extends StatelessWidget {
-  const _AgentBrainChecklistMenuItem({
+class _AgentBrainModelMenuItem extends StatelessWidget {
+  const _AgentBrainModelMenuItem({
     required this.option,
     required this.selected,
-    required this.primary,
+    required this.badge,
   });
 
   final _AgentRoleModelOption option;
   final bool selected;
-  final bool primary;
+  final String badge;
 
   @override
   Widget build(BuildContext context) {
@@ -2500,7 +2717,7 @@ class _AgentBrainChecklistMenuItem extends StatelessWidget {
     return Row(
       children: [
         Icon(
-          selected ? Icons.check_box_rounded : Icons.check_box_outline_blank,
+          selected ? Icons.radio_button_checked : Icons.radio_button_off,
           size: 16,
           color: selected
               ? context.tcPalette.rightPanelTabSelectedForeground
@@ -2514,14 +2731,84 @@ class _AgentBrainChecklistMenuItem extends StatelessWidget {
             style: TextStyle(color: color, fontSize: 11),
           ),
         ),
-        if (primary) ...[
+        if (badge.isNotEmpty) ...[
           const SizedBox(width: 6),
           Text(
-            'primary',
+            badge,
             style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
           ),
         ],
       ],
+    );
+  }
+}
+
+class _AgentBrainAddFallbackButton extends StatelessWidget {
+  const _AgentBrainAddFallbackButton({
+    super.key,
+    required this.options,
+    required this.disabled,
+    required this.onSelected,
+  });
+
+  final List<_AgentRoleModelOption> options;
+  final bool disabled;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      enabled: !disabled,
+      tooltip: disabled ? 'No fallback models available' : 'Add fallback model',
+      color: context.tcPalette.surface,
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final option in options)
+          PopupMenuItem<String>(
+            value: option.id,
+            enabled: option.enabled,
+            child: _AgentBrainModelMenuItem(
+              option: option,
+              selected: false,
+              badge: option.enabled ? '' : option.disabledReason,
+            ),
+          ),
+      ],
+      child: Container(
+        height: 23,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
+        decoration: BoxDecoration(
+          color: context.tcPalette.softGrey.withValues(alpha: 0.50),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: context.tcPalette.line.withValues(alpha: 0.30),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.add_rounded,
+              size: 13,
+              color: disabled
+                  ? context.tcPalette.muted.withValues(alpha: 0.40)
+                  : context.tcPalette.muted,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              'Add',
+              style: TextStyle(
+                color: disabled
+                    ? context.tcPalette.muted.withValues(alpha: 0.40)
+                    : context.tcPalette.muted,
+                fontSize: 10,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -2583,7 +2870,7 @@ class _AgentBrainPlaceholder extends StatelessWidget {
               size: 13, color: context.tcPalette.muted),
           const SizedBox(width: 5),
           Text(
-            'Choose first model',
+            'No fallback set',
             style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
           ),
         ],
@@ -2614,7 +2901,7 @@ class _AgentBrainEmptyState extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Add or fetch provider models first. Then assign them to each agent job here.',
+              'Fetch or add models first, then come back to assign tiny brains.',
               style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
           ),

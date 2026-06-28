@@ -28,18 +28,22 @@ final _toolCallBlockPattern = RegExp(
   caseSensitive: false,
 );
 final _functionBlockPattern = RegExp(
-  r'''(?:<\s*function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>|$)|function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
+  r'''(?:<\s*function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>|$)|(?:^|\s)function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
   dotAll: true,
   caseSensitive: false,
 );
 final _parameterBlockPattern = RegExp(
-  r'''(?:<\s*parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>|$)|parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>)?(?:<\s*/\s*tool_calls?\s*>)?)|(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
+  r'''(?:<\s*parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>|$)|(?:^|\s)parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>)?(?:<\s*/\s*tool_calls?\s*>)?)|(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
   dotAll: true,
   caseSensitive: false,
 );
 final _danglingCloseTagPattern = RegExp(
   r'<\s*/\s*(?:parameter|function)(?:\s*=\s*[^>]*)?\s*>|<\s*/\s*tool_calls?\s*>',
   dotAll: true,
+  caseSensitive: false,
+);
+final _orphanNamedCloseTailPattern = RegExp(
+  r'(^|\s)(?:=\s*[A-Za-z_][\w.-]*|[A-Za-z_][\w.-]*[_-][\w.-]*)\s*>',
   caseSensitive: false,
 );
 final _toolCodeBlockPattern = RegExp(
@@ -57,6 +61,10 @@ String _stripToolCallBlocks(String text) {
   result = result.replaceAll(_parameterBlockPattern, '');
   result = result.replaceAll(_toolCodeBlockPattern, '');
   result = result.replaceAll(_danglingCloseTagPattern, '');
+  result = result.replaceAllMapped(
+    _orphanNamedCloseTailPattern,
+    (match) => match.group(1) ?? '',
+  );
   // Also trim trailing whitespace/newlines like the source does.
   while (result.endsWith('\n') || result.endsWith(' ')) {
     result = result.substring(0, result.length - 1);
@@ -202,6 +210,72 @@ After''';
       expect(result, 'Before  after');
     });
 
+    test('strips orphaned named close tag tails', () {
+      const input = 'Done =bash> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Done  after');
+    });
+
+    test('strips orphaned tool-name close tag tails', () {
+      const input = 'Done grep_search> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Done  after');
+    });
+
+    test('strips supported dangling XML close tag variants', () {
+      const cases = <String, String>{
+        'Before </tool_call> after': 'Before  after',
+        'Before </tool_calls> after': 'Before  after',
+        'Before </function> after': 'Before  after',
+        'Before </function=bash> after': 'Before  after',
+        'Before </FUNCTION = bash> after': 'Before  after',
+        'Before </parameter> after': 'Before  after',
+        'Before </parameter=command> after': 'Before  after',
+        'Before </PARAMETER = command> after': 'Before  after',
+        'Before =bash> after': 'Before  after',
+        'Before grep_search> after': 'Before  after',
+        'Before read_file> after': 'Before  after',
+        'Before tool-name> after': 'Before  after',
+      };
+
+      for (final entry in cases.entries) {
+        expect(
+          _stripToolCallBlocks(entry.key),
+          entry.value,
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('strips complete XML blocks with supported close tag variants', () {
+      const cases = <String, String>{
+        'Before <tool_call>{"name":"bash"}</tool_call> after': 'Before  after',
+        'Before <tool_calls>{"name":"bash"}</tool_calls> after':
+            'Before  after',
+        'Before <function=bash><parameter=command>pwd</parameter></function> after':
+            'Before  after',
+        'Before <function=bash><parameter=command>pwd</parameter=command></function=bash> after':
+            'Before  after',
+        'Before <FUNCTION = "bash"><PARAMETER = "command">pwd</PARAMETER = command></FUNCTION = bash> after':
+            'Before  after',
+      };
+
+      for (final entry in cases.entries) {
+        expect(
+          _stripToolCallBlocks(entry.key),
+          entry.value,
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('preserves ordinary greater-than text while stripping close tails',
+        () {
+      const input = 'Use value>threshold and a > b.';
+      final result = _stripToolCallBlocks(input);
+      expect(result, input);
+    });
+
     test('strips quoted and spaced qwen3xml tags', () {
       const input =
           'Before <FUNCTION = "bash"><PARAMETER = \'command\'>ls</PARAMETER = command></FUNCTION = bash> after';
@@ -293,6 +367,62 @@ After''';
       expect(text, isNot(contains('<tool')));
       expect(text, isNot(contains('function=bash')));
       expect(text, isNot(contains('git status')));
+    });
+
+    test('ChatMessage displayElements strips split named close tag tail', () {
+      final msg = ChatMessage.assistant('', turnDone: false);
+      msg.elements.add(ConversationElement.text('Before '));
+      msg.elements.add(ConversationElement.text('</function'));
+      msg.elements.add(ConversationElement.text('=bash> after'));
+
+      final text = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(text, 'Before  after');
+      expect(text, isNot(contains('=bash>')));
+      expect(text, isNot(contains('</function')));
+    });
+
+    test('ChatMessage displayElements strips split tool-name close tag tail',
+        () {
+      final msg = ChatMessage.assistant('', turnDone: false);
+      msg.elements.add(ConversationElement.text('Before '));
+      msg.elements.add(ConversationElement.text('</function='));
+      msg.elements.add(ConversationElement.text('grep_search> after'));
+
+      final text = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(text, 'Before  after');
+      expect(text, isNot(contains('grep_search>')));
+      expect(text, isNot(contains('</function')));
+    });
+
+    test('ChatMessage displayElements strips close tag variants', () {
+      const cases = <String, String>{
+        'Before </tool_call> after': 'Before  after',
+        'Before </tool_calls> after': 'Before  after',
+        'Before </function> after': 'Before  after',
+        'Before </function=bash> after': 'Before  after',
+        'Before </parameter> after': 'Before  after',
+        'Before </parameter=command> after': 'Before  after',
+        'Before =bash> after': 'Before  after',
+        'Before grep_search> after': 'Before  after',
+      };
+
+      for (final entry in cases.entries) {
+        final msg = _messageWithText(entry.key);
+        final text = msg.displayElements
+            .where((e) => e.kind == ConversationElementKind.text)
+            .map((e) => e.text)
+            .join();
+
+        expect(text, entry.value, reason: entry.key);
+      }
     });
 
     test('ChatMessage displayElements strips legacy <tool_code> blocks', () {

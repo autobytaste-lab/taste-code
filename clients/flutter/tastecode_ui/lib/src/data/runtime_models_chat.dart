@@ -2447,14 +2447,14 @@ String _normaliseAssistantTextForDisplay(String text) {
   // previous chunk, leaving visible text like function=bash><parameter=...
   result = result.replaceAll(
       RegExp(
-          r'''(?:<\s*function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>|$)|function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
+          r'''(?:<\s*function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>|$)|(?:^|\s)function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
           dotAll: true, caseSensitive: false),
       '');
 
   // Layer 1b: orphaned parameter fragments when the stream starts even later.
   result = result.replaceAll(
       RegExp(
-          r'''(?:<\s*parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>|$)|parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>)?(?:<\s*/\s*tool_calls?\s*>)?)|(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
+          r'''(?:<\s*parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>|$)|(?:^|\s)parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>)?(?:<\s*/\s*tool_calls?\s*>)?)|(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
           dotAll: true, caseSensitive: false),
       '');
 
@@ -2482,6 +2482,16 @@ String _normaliseAssistantTextForDisplay(String text) {
           dotAll: true,
           caseSensitive: false),
       '');
+
+  // Layer 5b: orphaned named close-tag tails from chunk boundaries. For
+  // example, a split </function=bash> close tag can leave just "=bash>" visible
+  // after the preceding "</function" fragment was already filtered. A split
+  // </function=grep_search> can also leave just "grep_search>" if the slash,
+  // tag name, and equals sign were consumed in a previous chunk.
+  result = result.replaceAllMapped(
+      RegExp(r'(^|\s)(?:=\s*[A-Za-z_][\w.-]*|[A-Za-z_][\w.-]*[_-][\w.-]*)\s*>',
+          caseSensitive: false),
+      (match) => match.group(1) ?? '');
 
   // Strip trailing whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,

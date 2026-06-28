@@ -734,63 +734,26 @@ class _ComposerFileChangeStatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.tcPalette;
-    final background = palette.darkPanels
-        ? Color.alphaBlend(
-            palette.blue.withValues(alpha: 0.08),
-            palette.surface.withValues(alpha: 0.92),
-          )
-        : Colors.white.withValues(alpha: 0.92);
     final fileLabel = changedFiles == 1 ? 'file changed' : 'files changed';
-    return Align(
-      alignment: Alignment.center,
+    final content = compact
+        ? Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.center,
+            children: _compactStatusChildren(context, fileLabel),
+          )
+        : Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: _expandedStatusChildren(context, fileLabel),
+          );
+    return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: compact ? 340 : 420),
+        constraints: BoxConstraints(maxWidth: compact ? 300 : 360),
         child: Padding(
           padding: EdgeInsets.only(bottom: compact ? 6 : 8),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: background,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: palette.line.withValues(
-                      alpha: palette.darkPanels ? 0.72 : 0.86,
-                    ),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadow.withValues(
-                        alpha: palette.darkPanels ? 0.22 : 0.72,
-                      ),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 10 : 12,
-                    vertical: compact ? 8 : 9,
-                  ),
-                  child: compact
-                      ? Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          alignment: WrapAlignment.center,
-                          children: _compactStatusChildren(context, fileLabel),
-                        )
-                      : Row(
-                          children: _expandedStatusChildren(context, fileLabel),
-                        ),
-                ),
-              ),
-            ),
-          ),
+          child: content,
         ),
       ),
     );
@@ -799,20 +762,20 @@ class _ComposerFileChangeStatusCard extends StatelessWidget {
   List<Widget> _expandedStatusChildren(BuildContext context, String fileLabel) {
     return [
       _changeIcon(context),
-      const SizedBox(width: 9),
+      const SizedBox(width: 6),
       _fileCountLabel(context, fileLabel),
-      const Spacer(),
+      const SizedBox(width: 10),
       _AnimatedLineTotal(
         value: math.max(0, added),
         prefix: '+',
-        color: context.tcPalette.green,
+        color: _fileChangePopupForeground(context),
         label: 'added',
       ),
-      const SizedBox(width: 7),
+      const SizedBox(width: 8),
       _AnimatedLineTotal(
         value: math.max(0, removed),
         prefix: '-',
-        color: context.tcPalette.red,
+        color: _fileChangePopupForeground(context),
         label: 'removed',
       ),
     ];
@@ -825,33 +788,23 @@ class _ComposerFileChangeStatusCard extends StatelessWidget {
       _AnimatedLineTotal(
         value: math.max(0, added),
         prefix: '+',
-        color: context.tcPalette.green,
+        color: _fileChangePopupForeground(context),
         label: 'added',
       ),
       _AnimatedLineTotal(
         value: math.max(0, removed),
         prefix: '-',
-        color: context.tcPalette.red,
+        color: _fileChangePopupForeground(context),
         label: 'removed',
       ),
     ];
   }
 
   Widget _changeIcon(BuildContext context) {
-    final palette = context.tcPalette;
-    return Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        color: palette.blue.withValues(alpha: palette.darkPanels ? 0.15 : 0.1),
-        shape: BoxShape.circle,
-        border: Border.all(color: palette.blue.withValues(alpha: 0.24)),
-      ),
-      child: Icon(
-        Icons.difference_outlined,
-        color: palette.darkPanels ? palette.blue : palette.text,
-        size: 16,
-      ),
+    return Icon(
+      Icons.difference_outlined,
+      color: _fileChangePopupForeground(context),
+      size: 15,
     );
   }
 
@@ -859,8 +812,8 @@ class _ComposerFileChangeStatusCard extends StatelessWidget {
     return Text(
       changedFiles > 0 ? '$changedFiles $fileLabel' : 'Current turn',
       style: TextStyle(
-        color: context.tcPalette.text,
-        fontSize: compact ? 12 : 13,
+        color: _fileChangePopupForeground(context),
+        fontSize: compact ? 11 : 12,
         fontWeight: tcAppStrongFontWeight,
       ),
     );
@@ -882,46 +835,45 @@ class _AnimatedLineTotal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.tcPalette;
+    final labelColor = _fileChangePopupMuted(context);
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: value.toDouble()),
       duration: const Duration(milliseconds: 420),
       curve: Curves.easeOutCubic,
       builder: (context, animatedValue, _) {
         final displayed = animatedValue.round();
-        return Container(
-          height: 28,
-          padding: const EdgeInsets.symmetric(horizontal: 9),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: palette.darkPanels ? 0.13 : 0.09),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: color.withValues(alpha: 0.24)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '$prefix$displayed',
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: tcAppStrongFontWeight,
-                  fontFeatures: const [ui.FontFeature.tabularFigures()],
-                ),
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '$prefix$displayed',
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: tcAppStrongFontWeight,
+                fontFeatures: const [ui.FontFeature.tabularFigures()],
               ),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  color: palette.muted,
-                  fontSize: 11,
-                  fontWeight: tcAppFontWeight,
-                ),
+            ),
+            const SizedBox(width: 3),
+            Text(
+              label,
+              style: TextStyle(
+                color: labelColor,
+                fontSize: 10,
+                fontWeight: tcAppFontWeight,
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
   }
+}
+
+Color _fileChangePopupForeground(BuildContext context) {
+  return context.tcPalette.darkPanels ? Colors.white : Colors.black;
+}
+
+Color _fileChangePopupMuted(BuildContext context) {
+  return _fileChangePopupForeground(context).withValues(alpha: 0.62);
 }

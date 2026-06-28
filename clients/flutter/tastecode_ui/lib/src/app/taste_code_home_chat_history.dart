@@ -829,10 +829,23 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
                 message.tools.values.toList(),
                 workspacePath: _activeChat.workspacePath,
               ));
-    if (summary?.hasChanges ?? false) {
+    if ((summary?.hasChanges ?? false) &&
+        !_messageShowsTurnActivitySummary(message, summary)) {
       return summary;
     }
     return null;
+  }
+
+  bool _messageShowsTurnActivitySummary(
+    ChatMessage message,
+    TurnToolSummary? summary,
+  ) {
+    if (message.displayElements.any(
+      (element) => element.kind == ConversationElementKind.tool,
+    )) {
+      return true;
+    }
+    return message.turnDone && (summary?.hasChanges ?? false);
   }
 
   ChatMessage? get _latestAssistantMessage {
