@@ -3299,6 +3299,7 @@ const _providerTypeOptions = [
   'anthropic',
   'openai',
   'openai-compatible',
+  'vllm',
   'vmlx',
   'codex',
   'xai',
@@ -3312,6 +3313,7 @@ const _defaultProviderTemplateIds = {
   'openai',
   'codex',
   'local',
+  'vllm',
   'vmlx',
   'xai',
   'dashscope',
@@ -3330,6 +3332,7 @@ const _providerConversationDisplayOptions = [
   'auto',
   'codex',
   'lmstudio',
+  'vllm',
 ];
 
 _ProviderSettingsDrafts _providerDraftsFromSettings(
@@ -3415,6 +3418,25 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     configured: false,
     local: true,
     priority: 70,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'vllm',
+    label: 'vLLM',
+    type: 'vllm',
+    baseUrl: 'http://localhost:8000/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'vllm',
+    auth: 'none',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: true,
+    priority: 68,
     secretConfigured: false,
     secretSource: '',
   ));
@@ -4004,6 +4026,8 @@ String _normalizeProviderConversationDisplay(String value) {
       return 'codex';
     case 'lmstudio':
       return 'lmstudio';
+    case 'vllm':
+      return 'vllm';
     default:
       return 'auto';
   }
@@ -4015,6 +4039,8 @@ String _providerConversationDisplayLabel(String value) {
       return 'Codex';
     case 'lmstudio':
       return 'LM Studio';
+    case 'vllm':
+      return 'vLLM';
     default:
       return 'Auto';
   }

@@ -4,7 +4,7 @@ enum MessageRole { user, assistant }
 
 enum ConversationElementKind { text, reasoning, tool, ask }
 
-enum ConversationDisplayMode { auto, codex, lmstudio }
+enum ConversationDisplayMode { auto, codex, lmstudio, vllm }
 
 ConversationDisplayMode normalizeConversationDisplayMode(String value) {
   final normalized = value.trim().toLowerCase().replaceAll('_', '-');
@@ -13,6 +13,9 @@ ConversationDisplayMode normalizeConversationDisplayMode(String value) {
     case 'lm-studio':
     case 'local':
       return ConversationDisplayMode.lmstudio;
+    case 'vllm':
+    case 'vllm-mlx':
+      return ConversationDisplayMode.vllm;
     case 'codex':
     case 'openai':
       return ConversationDisplayMode.codex;
@@ -25,6 +28,8 @@ String conversationDisplayModeValue(ConversationDisplayMode mode) {
   switch (mode) {
     case ConversationDisplayMode.lmstudio:
       return 'lmstudio';
+    case ConversationDisplayMode.vllm:
+      return 'vllm';
     case ConversationDisplayMode.codex:
       return 'codex';
     case ConversationDisplayMode.auto:
@@ -915,6 +920,9 @@ class ChatMessage {
   bool get usesLMStudioConversationDisplay =>
       conversationDisplayMode == ConversationDisplayMode.lmstudio;
 
+  bool get usesVLLMConversationDisplay =>
+      conversationDisplayMode == ConversationDisplayMode.vllm;
+
   set text(String value) {
     _textBuffer = StringBuffer(value);
     _textCache = value;
@@ -1025,17 +1033,11 @@ class ChatMessage {
       return cached;
     }
     final value = elements.isNotEmpty
-        ? _normalisedConversationElementsForDisplay(elements)
-        : List<ConversationElement>.unmodifiable([
-            if (reasoningText.trim().isNotEmpty)
-              ConversationElement.reasoning(reasoningText),
-            if (text.trim().isNotEmpty)
-              ConversationElement.text(
-                _normaliseAssistantTextForDisplay(text),
-              ),
-            for (final tool in tools.values) ConversationElement.tool(tool),
-            for (final ask in asks) ConversationElement.ask(ask),
-          ]);
+        ? _normalisedConversationElementsForDisplay(
+            elements,
+            conversationDisplayMode,
+          )
+        : _fallbackConversationElementsForDisplay(this);
     return _displayElementsCache = value;
   }
 
@@ -1136,26 +1138,154 @@ class ChatMessage {
 
 List<ConversationElement> _normalisedConversationElementsForDisplay(
   List<ConversationElement> source,
+  ConversationDisplayMode displayMode,
 ) {
   var changed = false;
   final out = <ConversationElement>[];
-  for (final element in source) {
-    if (element.kind != ConversationElementKind.text) {
-      out.add(element);
-      continue;
+  final textRun = StringBuffer();
+
+  void flushTextRun() {
+    if (textRun.isEmpty) {
+      return;
     }
-    final normalised = _normaliseAssistantTextForDisplay(element.text);
-    if (normalised != element.text) {
-      changed = true;
-      out.add(ConversationElement.text(normalised));
+    final raw = textRun.toString();
+    if (displayMode == ConversationDisplayMode.vllm) {
+      final parsed = _vLLMConversationElementsForText(raw);
+      if (parsed.length != 1 ||
+          parsed.single.kind != ConversationElementKind.text ||
+          parsed.single.text != raw) {
+        changed = true;
+      }
+      out.addAll(parsed);
     } else {
+      final normalised = _normaliseAssistantTextForDisplay(raw);
+      if (normalised != raw) {
+        changed = true;
+      }
+      out.add(ConversationElement.text(normalised));
+    }
+    textRun.clear();
+  }
+
+  for (final element in source) {
+    if (element.kind == ConversationElementKind.text) {
+      textRun.write(element.text);
+    } else {
+      flushTextRun();
       out.add(element);
     }
+  }
+  flushTextRun();
+  if (out.length != source.length) {
+    changed = true;
   }
   if (!changed) {
     return List<ConversationElement>.unmodifiable(source);
   }
   return List<ConversationElement>.unmodifiable(out);
+}
+
+List<ConversationElement> _fallbackConversationElementsForDisplay(
+  ChatMessage message,
+) {
+  if (message.usesVLLMConversationDisplay) {
+    return List<ConversationElement>.unmodifiable([
+      if (message.reasoningText.trim().isNotEmpty)
+        ConversationElement.reasoning(
+          _normaliseAssistantTextForDisplay(message.reasoningText),
+        ),
+      ..._vLLMConversationElementsForText(message.text),
+      for (final tool in message.tools.values) ConversationElement.tool(tool),
+      for (final ask in message.asks) ConversationElement.ask(ask),
+    ]);
+  }
+  return List<ConversationElement>.unmodifiable([
+    if (message.reasoningText.trim().isNotEmpty)
+      ConversationElement.reasoning(message.reasoningText),
+    if (message.text.trim().isNotEmpty)
+      ConversationElement.text(
+        _normaliseAssistantTextForDisplay(message.text),
+      ),
+    for (final tool in message.tools.values) ConversationElement.tool(tool),
+    for (final ask in message.asks) ConversationElement.ask(ask),
+  ]);
+}
+
+class _VLLMTextSegment {
+  const _VLLMTextSegment(this.kind, this.text);
+
+  final ConversationElementKind kind;
+  final String text;
+}
+
+List<ConversationElement> _vLLMConversationElementsForText(String raw) {
+  if (raw.isEmpty) {
+    return const [];
+  }
+  final elements = <ConversationElement>[];
+  void addElement(ConversationElementKind kind, String text) {
+    final clean = _normaliseAssistantTextForDisplay(
+      _stripDanglingVLLMThinkFragments(text),
+    );
+    if (clean.isEmpty) {
+      return;
+    }
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == kind) {
+      last.appendText(clean);
+      return;
+    }
+    if (kind == ConversationElementKind.reasoning) {
+      elements.add(ConversationElement.reasoning(clean));
+    } else {
+      elements.add(ConversationElement.text(clean));
+    }
+  }
+
+  for (final segment in _splitVLLMThinkSegments(raw)) {
+    addElement(segment.kind, segment.text);
+  }
+  return elements;
+}
+
+List<_VLLMTextSegment> _splitVLLMThinkSegments(String raw) {
+  final tagPattern = RegExp(r'<\s*(/?)\s*think\s*>', caseSensitive: false);
+  final out = <_VLLMTextSegment>[];
+  var cursor = 0;
+  var inThink = false;
+
+  void addSegment(int start, int end) {
+    if (end <= start) {
+      return;
+    }
+    out.add(_VLLMTextSegment(
+      inThink
+          ? ConversationElementKind.reasoning
+          : ConversationElementKind.text,
+      raw.substring(start, end),
+    ));
+  }
+
+  for (final match in tagPattern.allMatches(raw)) {
+    addSegment(cursor, match.start);
+    final isClose = (match.group(1) ?? '').isNotEmpty;
+    inThink = !isClose;
+    cursor = match.end;
+  }
+  addSegment(cursor, raw.length);
+  return out;
+}
+
+String _stripDanglingVLLMThinkFragments(String text) {
+  return text
+      .replaceAll(
+        RegExp(r'<\s*/?\s*t(?:h(?:i(?:n(?:k)?)?)?)?\s*$', caseSensitive: false),
+        '',
+      )
+      .replaceAll(
+        RegExp(r'<\s*/\s*think\s*>', caseSensitive: false),
+        '',
+      );
 }
 
 String lmStudioRepeatedAssistantTextKey(String text) {
@@ -2140,10 +2270,28 @@ ConversationDisplayMode resolveConversationDisplayMode(
   if (explicit != ConversationDisplayMode.auto) {
     return explicit;
   }
+  if (_providerChoiceLooksVLLMLike(choice, session: session)) {
+    return ConversationDisplayMode.vllm;
+  }
   if (_providerChoiceLooksLMStudioLike(choice, session: session)) {
     return ConversationDisplayMode.lmstudio;
   }
   return ConversationDisplayMode.codex;
+}
+
+bool _providerChoiceLooksVLLMLike(
+  RuntimeProviderChoice? choice, {
+  RuntimeSession? session,
+}) {
+  final values = <String>[
+    choice?.id ?? '',
+    choice?.label ?? '',
+    choice?.provider ?? '',
+    choice?.type ?? '',
+    choice?.baseUrl ?? '',
+    session?.provider ?? '',
+  ].map((value) => value.trim().toLowerCase()).toList();
+  return values.any((value) => value.contains('vllm'));
 }
 
 bool _providerChoiceLooksLMStudioLike(
@@ -2275,7 +2423,7 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 ///
 /// Also strips all known tool call markup formats that can leak into the
 /// visible text output, such as:
-///   - <tool_call>...</tool_call>                            (vLLM XML wrappers)
+///   - <tool_call>...</tool_call> / <tool_calls>...</tool_calls> (vLLM XML wrappers)
 ///   - function=NAME><parameter=K>...</parameter>            (orphaned vLLM fragments)
 ///   - <function=NAME>...</function>                         (qwen3xml inline)
 ///   - <invoke name="NAME"><parameter name="K">V</parameter>...</invoke> (hermes)
@@ -2285,43 +2433,54 @@ List<RuntimeProviderChoice> markActiveProviderChoice(
 String _normaliseAssistantTextForDisplay(String text) {
   var result = text;
 
-  // Layer 0: <tool_call>...</tool_call> wrappers. This must run before the
-  // inner XML/JSON formats so empty wrappers are not left visible.
+  // Layer 0: <tool_call>...</tool_call> and <tool_calls>...</tool_calls>
+  // wrappers. This must run before the inner XML/JSON formats so empty
+  // wrappers are not left visible. vLLM-compatible parsers vary in case and
+  // can emit plural wrappers.
   result = result.replaceAll(
-      RegExp(r'<tool_call>.*?(?:</tool_call>|$)', dotAll: true), '');
+      RegExp(r'<\s*tool_calls?\b[^>]*>.*?(?:<\s*/\s*tool_calls?\s*>|$)',
+          dotAll: true, caseSensitive: false),
+      '');
 
   // Layer 1: orphaned or complete <function=...>...</function> fragments.
   // vLLM streams can fail after the opening tag was already consumed by a
   // previous chunk, leaving visible text like function=bash><parameter=...
   result = result.replaceAll(
       RegExp(
-          r'(?:<function=[^>]+>.*?(?:</function(?:=[^>]*)?>|$)|function=[^>]+>.*?(?:(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
-          dotAll: true),
+          r'''(?:<\s*function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>|$)|function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
+          dotAll: true, caseSensitive: false),
       '');
 
   // Layer 1b: orphaned parameter fragments when the stream starts even later.
   result = result.replaceAll(
       RegExp(
-          r'(?:<parameter=[^>]+>.*?(?:</parameter(?:=[^>]*)?>|$)|parameter=[^>]+>.*?(?:(?:</parameter(?:=[^>]*)?>(?:</function(?:=[^>]*)?>)?(?:</tool_call>)?)|(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
-          dotAll: true),
+          r'''(?:<\s*parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>|$)|parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>)?(?:<\s*/\s*tool_calls?\s*>)?)|(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
+          dotAll: true, caseSensitive: false),
       '');
 
   // Layer 2: <invoke name="...">...</invoke> (hermes format)
   result = result.replaceAll(
-      RegExp(r'<invoke\s+name="[^"]*">.*?</invoke>', dotAll: true), '');
+      RegExp(
+          r'''<\s*invoke\s+name\s*=\s*["'][^"']*["'][^>]*>.*?<\s*/\s*invoke\s*>''',
+          dotAll: true, caseSensitive: false),
+      '');
 
   // Layer 3: [TOOL_CALLS][...] (mistral format)
-  result =
-      result.replaceAll(RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true), '');
+  result = result.replaceAll(
+      RegExp(r'\[TOOL_CALLS\]\[.*?\]', dotAll: true, caseSensitive: false), '');
 
   // Layer 4: <tool_code>...</tool_code> (legacy)
   result = result.replaceAll(
-      RegExp(r'<tool_code>.*?</tool_code>', dotAll: true), '');
+      RegExp(r'<\s*tool_code\b[^>]*>.*?<\s*/\s*tool_code\s*>',
+          dotAll: true, caseSensitive: false),
+      '');
 
   // Layer 5: dangling close tags from partial stream chunks.
   result = result.replaceAll(
-      RegExp(r'</(?:parameter|function)(?:=[^>]*)?>|</tool_call>',
-          dotAll: true),
+      RegExp(
+          r'<\s*/\s*(?:parameter|function)(?:\s*=\s*[^>]*)?\s*>|<\s*/\s*tool_calls?\s*>',
+          dotAll: true,
+          caseSensitive: false),
       '');
 
   // Strip trailing whitespace/newlines that always create visual gaps.

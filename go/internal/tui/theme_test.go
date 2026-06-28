@@ -62,6 +62,9 @@ func TestRegistryListsAllThemes(t *testing.T) {
 
 func TestLightThemeUsesDarkReadableText(t *testing.T) {
 	theme := ForTheme("light")
+	if theme.TextPrimary != (RgbColor{R: 13, G: 13, B: 13}) {
+		t.Errorf("light theme primary text should use Codex text color (13,13,13), got (%d,%d,%d)", theme.TextPrimary.R, theme.TextPrimary.G, theme.TextPrimary.B)
+	}
 	checks := map[string]RgbColor{
 		"primary text":   theme.TextPrimary,
 		"secondary text": theme.TextSecondary,

@@ -23,24 +23,29 @@ const _vllmResponsesEofVisibleError =
 /// of the stripping logic. These match the patterns in:
 ///   - _normaliseAssistantTextForDisplay in runtime_models_chat.dart
 final _toolCallBlockPattern = RegExp(
-  r'<tool_call>.*?(?:</tool_call>|$)',
+  r'<\s*tool_calls?\b[^>]*>.*?(?:<\s*/\s*tool_calls?\s*>|$)',
   dotAll: true,
+  caseSensitive: false,
 );
 final _functionBlockPattern = RegExp(
-  r'(?:<function=[^>]+>.*?(?:</function(?:=[^>]*)?>|$)|function=[^>]+>.*?(?:(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+  r'''(?:<\s*function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>|$)|function\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
   dotAll: true,
+  caseSensitive: false,
 );
 final _parameterBlockPattern = RegExp(
-  r'(?:<parameter=[^>]+>.*?(?:</parameter(?:=[^>]*)?>|$)|parameter=[^>]+>.*?(?:(?:</parameter(?:=[^>]*)?>(?:</function(?:=[^>]*)?>)?(?:</tool_call>)?)|(?:</function(?:=[^>]*)?>(?:</tool_call>)?)|</tool_call>|$)\s*)',
+  r'''(?:<\s*parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>|$)|parameter\s*=\s*["']?[^>"']+["']?\s*>.*?(?:(?:<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>)?(?:<\s*/\s*tool_calls?\s*>)?)|(?:<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>(?:<\s*/\s*tool_calls?\s*>)?)|<\s*/\s*tool_calls?\s*>|$)\s*)''',
   dotAll: true,
+  caseSensitive: false,
 );
 final _danglingCloseTagPattern = RegExp(
-  r'</(?:parameter|function)(?:=[^>]*)?>|</tool_call>',
+  r'<\s*/\s*(?:parameter|function)(?:\s*=\s*[^>]*)?\s*>|<\s*/\s*tool_calls?\s*>',
   dotAll: true,
+  caseSensitive: false,
 );
 final _toolCodeBlockPattern = RegExp(
-  r'<tool_code>.*?</tool_code>',
+  r'<\s*tool_code\b[^>]*>.*?<\s*/\s*tool_code\s*>',
   dotAll: true,
+  caseSensitive: false,
 );
 
 /// Applies the same stripping logic that _normaliseAssistantTextForDisplay
@@ -95,6 +100,13 @@ After''';
     test('strips complete <tool_call> XML wrapper with JSON content', () {
       const input =
           'Before <tool_call>{"name":"read_file","arguments":{"path":"README.md"}}</tool_call> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Before  after');
+    });
+
+    test('strips plural and uppercase tool call XML wrappers', () {
+      const input =
+          'Before <TOOL_CALLS>{"name":"read_file","arguments":{"path":"README.md"}}</TOOL_CALLS> after';
       final result = _stripToolCallBlocks(input);
       expect(result, 'Before  after');
     });
@@ -190,6 +202,13 @@ After''';
       expect(result, 'Before  after');
     });
 
+    test('strips quoted and spaced qwen3xml tags', () {
+      const input =
+          'Before <FUNCTION = "bash"><PARAMETER = \'command\'>ls</PARAMETER = command></FUNCTION = bash> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Before  after');
+    });
+
     // -----------------------------------------------------------------------
     // Tests through the ChatMessage.displayElements path
     // -----------------------------------------------------------------------
@@ -256,6 +275,24 @@ After''';
       expect(text, isNot(contains('function=bash')));
       expect(text, isNot(contains('git status')));
       expect(text, isNot(contains('</function')));
+    });
+
+    test('ChatMessage displayElements strips text split across elements', () {
+      final msg = ChatMessage.assistant('', turnDone: false);
+      msg.elements.add(ConversationElement.text('Before <tool'));
+      msg.elements.add(ConversationElement.text('_call>'));
+      msg.elements.add(ConversationElement.text(
+          '<function=bash><parameter=command>git status</parameter></function></tool_call> after'));
+
+      final text = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(text, 'Before  after');
+      expect(text, isNot(contains('<tool')));
+      expect(text, isNot(contains('function=bash')));
+      expect(text, isNot(contains('git status')));
     });
 
     test('ChatMessage displayElements strips legacy <tool_code> blocks', () {
@@ -416,6 +453,108 @@ After''';
       expect(find.textContaining('function=bash'), findsNothing);
       expect(find.textContaining('git status'), findsNothing);
       expect(find.textContaining('</function'), findsNothing);
+    });
+  });
+
+  group('vLLM conversation display mode', () {
+    test('splits complete think XML into reasoning and visible text', () {
+      final msg = ChatMessage.assistant(
+        'Before <think>planning\nnext step</think>Final answer.',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final elements = msg.displayElements;
+      expect(elements.map((e) => e.kind), [
+        ConversationElementKind.text,
+        ConversationElementKind.reasoning,
+        ConversationElementKind.text,
+      ]);
+      expect(elements[0].text, 'Before ');
+      expect(elements[1].text, 'planning\nnext step');
+      expect(elements[2].text, 'Final answer.');
+      expect(elements.map((e) => e.text).join(), isNot(contains('<think>')));
+      expect(elements.map((e) => e.text).join(), isNot(contains('</think>')));
+    });
+
+    test('handles think tags split across streamed text chunks', () {
+      final msg = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      msg.appendText('Intro ');
+      msg.appendText('<thi');
+      msg.appendText('nk>planning');
+      msg.appendText('</thi');
+      msg.appendText('nk>Answer');
+
+      final elements = msg.displayElements;
+      final reasoning = elements
+          .where((e) => e.kind == ConversationElementKind.reasoning)
+          .map((e) => e.text)
+          .join();
+      final text = elements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(reasoning, 'planning');
+      expect(text, 'Intro Answer');
+      expect(reasoning + text, isNot(contains('<thi')));
+      expect(reasoning + text, isNot(contains('</thi')));
+    });
+
+    test('treats unterminated think XML as reasoning while streaming', () {
+      final msg = ChatMessage.assistant(
+        'Visible <think>still thinking',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final elements = msg.displayElements;
+      expect(
+          elements
+              .where((e) => e.kind == ConversationElementKind.text)
+              .map((e) => e.text)
+              .join(),
+          'Visible ');
+      expect(
+          elements
+              .where((e) => e.kind == ConversationElementKind.reasoning)
+              .map((e) => e.text)
+              .join(),
+          'still thinking');
+    });
+
+    test('strips qwen function XML from vLLM reasoning and text', () {
+      final msg = ChatMessage.assistant(
+        '<think>Plan <function=bash><parameter=command>pwd</parameter></function></think>'
+        'Done <tool_call><function=bash><parameter=command>ls</parameter></function></tool_call>.',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final rendered = msg.displayElements.map((e) => e.text).join('\n');
+      expect(rendered, contains('Plan '));
+      expect(rendered, contains('Done .'));
+      expect(rendered, isNot(contains('<function=')));
+      expect(rendered, isNot(contains('<tool_call>')));
+      expect(rendered, isNot(contains('pwd')));
+      expect(rendered, isNot(contains('ls')));
+    });
+
+    testWidgets('renders vLLM thinking without raw XML tags', (tester) async {
+      final msg = ChatMessage.assistant(
+        'Intro <think>planning</think>Answer',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('<think>'), findsNothing);
+      expect(find.textContaining('</think>'), findsNothing);
+      expect(find.textContaining('Intro'), findsOneWidget);
+      expect(find.textContaining('Answer'), findsOneWidget);
     });
   });
 

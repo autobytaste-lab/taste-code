@@ -9266,6 +9266,21 @@ diff --git a/README.md b/README.md
     });
     expect(resolveConversationDisplayMode(local),
         ConversationDisplayMode.lmstudio);
+    final vllm = RuntimeProviderChoice.fromJson({
+      'id': 'local-vllm',
+      'label': 'vLLM',
+      'type': 'vllm',
+      'provider': 'openai-compatible',
+      'model': 'nvidia/Qwen3.6-35B-A3B-NVFP4',
+      'baseUrl': 'http://localhost:8000/v1',
+      'openAIAPI': 'chat_completions',
+      'local': true,
+      'conversationDisplay': 'auto',
+    });
+    expect(resolveConversationDisplayMode(vllm), ConversationDisplayMode.vllm);
+    expect(
+        normalizeConversationDisplayMode('vllm'), ConversationDisplayMode.vllm);
+    expect(conversationDisplayModeValue(ConversationDisplayMode.vllm), 'vllm');
     final localRoute = chatModelRouteForProviderSelection(
       session: session,
       choice: local.copyWith(active: true),

@@ -4473,7 +4473,7 @@ func TestBubbleREPLAppliesConfiguredThemeTextColors(t *testing.T) {
 	}
 
 	raw := strings.Join(model.renderHistoryLines(), "\n")
-	lightPrimary := "\x1b[38;2;32;32;32m"
+	lightPrimary := "\x1b[38;2;13;13;13m"
 	if !strings.Contains(raw, lightPrimary+"› hello") {
 		t.Fatalf("user text should use light theme primary foreground %q:\n%q", lightPrimary, raw)
 	}

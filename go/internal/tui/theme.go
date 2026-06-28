@@ -127,7 +127,7 @@ func themeLight() ColorTheme {
 		Success:         RgbColor{27, 94, 32},
 		Warning:         RgbColor{230, 124, 13},
 		Info:            RgbColor{13, 71, 161},
-		TextPrimary:     RgbColor{18, 18, 18},
+		TextPrimary:     RgbColor{13, 13, 13},
 		TextSecondary:   RgbColor{55, 55, 55},
 		Border:          RgbColor{189, 189, 189},
 	}
