@@ -44,7 +44,7 @@ final _danglingCloseTagPattern = RegExp(
   caseSensitive: false,
 );
 final _orphanNamedCloseTailPattern = RegExp(
-  r'(^|\s)(?:=\s*[A-Za-z_][\w.-]*|[A-Za-z_][\w.-]*[_-][\w.-]*)\s*>',
+  r'(^|\s)(?:=\s*[A-Za-z_][\w.-]*|[A-Za-z_][\w.-]*\s*=\s*[A-Za-z_][\w.-]*[_-][\w.-]*|[A-Za-z_][\w.-]*[_-][\w.-]*)\s*>',
   caseSensitive: false,
 );
 final _toolCodeBlockPattern = RegExp(
@@ -223,6 +223,12 @@ After''';
       expect(result, 'Done  after');
     });
 
+    test('strips orphaned prefixed tool-name close tag tails', () {
+      const input = 'Done t=todo_write> after';
+      final result = _stripToolCallBlocks(input);
+      expect(result, 'Done  after');
+    });
+
     test('strips supported dangling XML close tag variants', () {
       const cases = <String, String>{
         'Before </tool_call> after': 'Before  after',
@@ -237,6 +243,7 @@ After''';
         'Before grep_search> after': 'Before  after',
         'Before read_file> after': 'Before  after',
         'Before tool-name> after': 'Before  after',
+        'Before t=todo_write> after': 'Before  after',
       };
 
       for (final entry in cases.entries) {
@@ -413,6 +420,7 @@ After''';
         'Before </parameter=command> after': 'Before  after',
         'Before =bash> after': 'Before  after',
         'Before grep_search> after': 'Before  after',
+        'Before t=todo_write> after': 'Before  after',
       };
 
       for (final entry in cases.entries) {
@@ -735,6 +743,31 @@ After''';
       );
 
       await tester.pumpWidget(ConversationMessageTestHarness(message: msg));
+      await tester.pump();
+
+      final reasoningBlock = find.byKey(const ValueKey('reasoning-block'));
+      final answerText = find.text(finalText, findRichText: true);
+
+      expect(reasoningBlock, findsOneWidget);
+      expect(answerText, findsOneWidget);
+      final gap = tester.getTopLeft(answerText).dy -
+          tester.getBottomLeft(reasoningBlock).dy;
+      expect(gap, lessThanOrEqualTo(4));
+    });
+
+    testWidgets('removes leading blank lines after Deep Thought component',
+        (tester) async {
+      const finalText = 'Final answer after thinking.';
+      final elements = <ConversationElement>[
+        ConversationElement.reasoning('planning'),
+        ConversationElement.text('\n\n\n$finalText'),
+      ];
+
+      await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+        elements: elements,
+        assistantText: finalText,
+        renderReasoningBlocks: true,
+      ));
       await tester.pump();
 
       final reasoningBlock = find.byKey(const ValueKey('reasoning-block'));

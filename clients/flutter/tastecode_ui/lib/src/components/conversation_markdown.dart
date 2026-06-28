@@ -107,12 +107,18 @@ List<Widget> _buildConversationElementWidgets(
   }
 
   void addAssistantTextBlock(String text, int sourceBlockIndex) {
-    addGap(height: lastContentBlockKind == 'reasoning' ? 0 : 12);
+    final followsReasoning = lastContentBlockKind == 'reasoning';
+    final displayText =
+        followsReasoning ? _trimLeadingBlankDisplayLines(text) : text;
+    if (displayText.trim().isEmpty) {
+      return;
+    }
+    addGap(height: followsReasoning ? 0 : 12);
     addAnimatedBlock(
       _AssistantTextBlock(
-        text: text,
+        text: displayText,
         duplicateSourceText:
-            assistantText.trim().isEmpty ? text : assistantText,
+            assistantText.trim().isEmpty ? displayText : assistantText,
         revealKey: assistantRevealKey(
           messageRevealKey: messageRevealKey,
           blockIndex: sourceBlockIndex,
@@ -554,6 +560,10 @@ class _AssistantTextBlock extends StatelessWidget {
       ),
     );
   }
+}
+
+String _trimLeadingBlankDisplayLines(String text) {
+  return text.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
 }
 
 bool _artifactLinkMatchesSuppressedSummaryPath(

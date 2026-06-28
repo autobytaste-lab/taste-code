@@ -335,22 +335,44 @@ func reduceProviderContextToSummaryTail(messages []types.ConversationMessage, ma
 	}
 
 	tailStart := providerContextTailStart(messages, defaultProviderContextTailMessages)
+	latestUserIdx := latestProviderContextUserIndex(messages)
+	if latestUserIdx >= 0 && tailStart > latestUserIdx {
+		tailStart = latestUserIdx
+	}
 	if tailStart <= 0 || tailStart >= len(messages) {
 		return messages, false
 	}
 
 	older := messages[:tailStart]
 	tail := append([]types.ConversationMessage(nil), messages[tailStart:]...)
+	protectedUserOffset := -1
+	if latestUserIdx >= tailStart {
+		protectedUserOffset = latestUserIdx - tailStart
+	}
 	reduced := providerContextSummaryPlusTail(older, tail)
 	if estimate(reduced) <= maxTokens {
 		return reduced, true
 	}
 
 	for len(tail) > 1 && estimate(reduced) > maxTokens {
-		tail = dropProviderContextTailHead(tail)
+		next, nextProtectedUserOffset, ok := dropProviderContextTailHeadProtectingUser(tail, protectedUserOffset)
+		if !ok {
+			break
+		}
+		tail = next
+		protectedUserOffset = nextProtectedUserOffset
 		reduced = providerContextSummaryPlusTail(older, tail)
 	}
 	return reduced, true
+}
+
+func latestProviderContextUserIndex(messages []types.ConversationMessage) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == types.MessageRoleUser {
+			return i
+		}
+	}
+	return -1
 }
 
 // providerContextTailStart implements the provider context tail start operation.
@@ -386,21 +408,51 @@ func providerContextSummaryPlusTail(older, tail []types.ConversationMessage) []t
 
 // dropProviderContextTailHead implements the drop provider context tail head operation.
 func dropProviderContextTailHead(tail []types.ConversationMessage) []types.ConversationMessage {
-	if len(tail) <= 1 {
+	next, _, ok := dropProviderContextTailHeadProtectingUser(tail, -1)
+	if !ok {
 		return tail
 	}
-	drop := 1
-	if messageHasToolUse(tail[0]) && len(tail) > 2 && startsWithToolResult(tail[1]) {
-		drop = 2
+	return next
+}
+
+func dropProviderContextTailHeadProtectingUser(tail []types.ConversationMessage, protectedUserOffset int) ([]types.ConversationMessage, int, bool) {
+	if len(tail) <= 1 {
+		return tail, protectedUserOffset, false
+	}
+	drop := providerContextTailHeadDropCount(tail)
+	if protectedUserOffset >= 0 && protectedUserOffset < drop {
+		return tail, protectedUserOffset, false
 	}
 	next := append([]types.ConversationMessage(nil), tail[drop:]...)
+	if protectedUserOffset >= drop {
+		protectedUserOffset -= drop
+	}
 	for len(next) > 1 && startsWithToolResult(next[0]) {
+		if protectedUserOffset == 0 {
+			break
+		}
 		next = next[1:]
+		if protectedUserOffset > 0 {
+			protectedUserOffset--
+		}
 	}
 	if len(next) == 0 {
-		return tail[len(tail)-1:]
+		next = tail[len(tail)-1:]
+		if protectedUserOffset >= 0 {
+			protectedUserOffset = 0
+		}
 	}
-	return next
+	return next, protectedUserOffset, true
+}
+
+func providerContextTailHeadDropCount(tail []types.ConversationMessage) int {
+	if len(tail) <= 1 {
+		return 0
+	}
+	if messageHasToolUse(tail[0]) && len(tail) > 2 && startsWithToolResult(tail[1]) {
+		return 2
+	}
+	return 1
 }
 
 // startsWithToolResult implements the starts with tool result operation.

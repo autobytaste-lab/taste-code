@@ -221,3 +221,136 @@ Widget tcMiniCloseButtonRow(
     ],
   );
 }
+
+// ─────────────────────────────────────────────────────────────
+// Common button styles shared across the app.
+//
+// These are the primary button primitives used by dialogs,
+/// settings panels, and inline controls for consistent styling.
+//
+// Quick reference:
+//   tcCommonButton(context, label)         – Filled primary button
+//   tcCommonSecondaryButton(context, label) – Text button (secondary)
+//   tcCommonOutlinedButton(context, label) – Outlined secondary button
+//   tcCommonButtonRow(children)            – Horizontally arranged buttons
+// ─────────────────────────────────────────────────────────────
+
+/// Primary filled button with the app's default accent color.
+///
+/// Ideal for the main action in a dialog or section (e.g. "Save", "Confirm",
+/// "Add"). Wraps [FilledButton] with [tcMiniFilledButtonStyle].
+Widget tcCommonButton(
+  BuildContext context, {
+  required VoidCallback onPressed,
+  required Widget child,
+  Color? backgroundColor,
+  Color? foregroundColor,
+  bool loading = false,
+  double? width,
+}) {
+  return SizedBox(
+    width: width,
+    child: FilledButton(
+      onPressed: loading ? null : onPressed,
+      style: tcMiniFilledButtonStyle(
+        context,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+      ),
+      child: loading
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.5,
+                color: foregroundColor ?? Colors.white,
+              ),
+            )
+          : child,
+    ),
+  );
+}
+
+/// Secondary text button styled for non-primary actions.
+///
+/// Use for "Cancel", "Reset", or other destructive/neutral actions where a
+/// visible border would feel too heavy. Wraps [TextButton] with
+/// [tcMiniTextButtonStyle].
+Widget tcCommonSecondaryButton(
+  BuildContext context, {
+  required VoidCallback onPressed,
+  required Widget child,
+  bool loading = false,
+  double? width,
+}) {
+  return SizedBox(
+    width: width,
+    child: TextButton(
+      onPressed: loading ? null : onPressed,
+      style: tcMiniTextButtonStyle(context),
+      child: loading
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.5,
+                color: context.tcPalette.muted,
+              ),
+            )
+          : child,
+    ),
+  );
+}
+
+/// Outlined secondary button with a subtle border.
+///
+/// Use when a visual boundary helps distinguish the button from
+/// surrounding text (e.g. "Validate", "Refresh", "Preview").
+/// Wraps [OutlinedButton] with [tcMiniOutlinedButtonStyle].
+Widget tcCommonOutlinedButton(
+  BuildContext context, {
+  required VoidCallback onPressed,
+  required Widget child,
+  bool loading = false,
+  double? width,
+}) {
+  return SizedBox(
+    width: width,
+    child: OutlinedButton(
+      onPressed: loading ? null : onPressed,
+      style: tcMiniOutlinedButtonStyle(context),
+      child: loading
+          ? SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.5,
+                color: context.tcPalette.text,
+              ),
+            )
+          : child,
+    ),
+  );
+}
+
+/// Convenience widget to lay out buttons horizontally in a row.
+///
+/// Automatically applies spacing between children and centers them.
+/// Pass [mainAxisAlignment] to control alignment.
+Widget tcCommonButtonRow({
+  required List<Widget> children,
+  MainAxisAlignment mainAxisAlignment = MainAxisAlignment.end,
+  MainAxisSize mainAxisSize = MainAxisSize.min,
+  double spacing = 8,
+}) {
+  return Row(
+    mainAxisAlignment: mainAxisAlignment,
+    mainAxisSize: mainAxisSize,
+    children: [
+      for (var i = 0; i < children.length; i++) ...[
+        if (i > 0) const SizedBox(width: 8),
+        children[i],
+      ],
+    ],
+  );
+}

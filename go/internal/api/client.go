@@ -999,17 +999,18 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			}
 			preflightReq.Messages = messagesToInputMessages(messages)
 		default:
-			// For OpenAI-compatible providers, prepend system message if present.
-			if opts.SystemPrompt != "" {
+			// For OpenAI-compatible providers, send a single leading system
+			// message. vLLM rejects system-role messages anywhere else in the
+			// chat history.
+			preflightSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
+			if preflightSystemPrompt != "" {
 				sysMsg := InputMessage{
 					Role:    "system",
-					Content: []InputContentBlock{{Type: "text", Text: &opts.SystemPrompt}},
+					Content: []InputContentBlock{{Type: "text", Text: &preflightSystemPrompt}},
 				}
 				inputMessages := make([]InputMessage, 0, len(messages)+1)
 				inputMessages = append(inputMessages, sysMsg)
 				for _, msg := range messages {
-					// Skip system-role messages from the conversation history
-					// to avoid multiple system messages that vLLM rejects.
 					if msg.Role == types.MessageRoleSystem {
 						continue
 					}
@@ -1142,16 +1143,15 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 		}
 		preflightReq.Messages = messagesToInputMessages(messages)
 	default:
-		if opts.SystemPrompt != "" {
+		preflightSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
+		if preflightSystemPrompt != "" {
 			sysMsg := InputMessage{
 				Role:    "system",
-				Content: []InputContentBlock{{Type: "text", Text: &opts.SystemPrompt}},
+				Content: []InputContentBlock{{Type: "text", Text: &preflightSystemPrompt}},
 			}
 			inputMessages := make([]InputMessage, 0, len(messages)+1)
 			inputMessages = append(inputMessages, sysMsg)
 			for _, msg := range messages {
-				// Skip system-role messages from the conversation history
-				// to avoid multiple system messages that vLLM rejects.
 				if msg.Role == types.MessageRoleSystem {
 					continue
 				}
@@ -1607,7 +1607,8 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		reqBody["model"] = wireModel
 		reqBody[maxTokensKey] = maxTokens
 		var msgArray []map[string]interface{}
-		systemPrompt := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, c.shouldUsePromptBasedOpenAICompatibleTools())
+		baseSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
+		systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, c.shouldUsePromptBasedOpenAICompatibleTools())
 		if systemPrompt != "" {
 			msgArray = append(msgArray, map[string]interface{}{
 				"role":    "system",

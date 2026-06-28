@@ -2492,9 +2492,11 @@ String _normaliseAssistantTextForDisplay(String text) {
   // example, a split </function=bash> close tag can leave just "=bash>" visible
   // after the preceding "</function" fragment was already filtered. A split
   // </function=grep_search> can also leave just "grep_search>" if the slash,
-  // tag name, and equals sign were consumed in a previous chunk.
+  // tag name, and equals sign were consumed in a previous chunk. Some streams
+  // can also leave a short prefix like "t=todo_write>".
   result = result.replaceAllMapped(
-      RegExp(r'(^|\s)(?:=\s*[A-Za-z_][\w.-]*|[A-Za-z_][\w.-]*[_-][\w.-]*)\s*>',
+      RegExp(
+          r'(^|\s)(?:=\s*[A-Za-z_][\w.-]*|[A-Za-z_][\w.-]*\s*=\s*[A-Za-z_][\w.-]*[_-][\w.-]*|[A-Za-z_][\w.-]*[_-][\w.-]*)\s*>',
           caseSensitive: false),
       (match) => match.group(1) ?? '');
 

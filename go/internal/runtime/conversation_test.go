@@ -325,6 +325,45 @@ func newLocalOpenAICompatibleChatConversationTestClient(t *testing.T, baseURL st
 	return client
 }
 
+func newVLLMChatConversationTestClientWithCompactWindow(t *testing.T, baseURL string, compactWindow uint32) *api.Client {
+	t.Helper()
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	model := "local"
+	provider := "vllm"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			Model:           &model,
+			DefaultProvider: &provider,
+			Providers: map[string]config.ProviderEndpointConfig{
+				provider: {
+					Type:      "vllm",
+					BaseURL:   strings.TrimRight(baseURL, "/") + "/v1",
+					Auth:      "none",
+					Local:     true,
+					OpenAIAPI: "chat_completions",
+				},
+			},
+			Models: map[string]config.ModelRegistryEntryConfig{
+				model: {
+					Model:                model,
+					Provider:             provider,
+					ContextWindow:        200_000,
+					CompactContextWindow: compactWindow,
+				},
+			},
+		},
+	}
+
+	client, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatalf("api.NewClient: %v", err)
+	}
+	return client
+}
+
 // writeSSE implements the write sse operation.
 func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 	t.Helper()
@@ -3487,6 +3526,43 @@ func TestProjectMessagesForProviderContextKeepsRecentToolPairTogether(t *testing
 	}
 }
 
+func TestProjectMessagesForProviderContextPreservesLatestUserQuery(t *testing.T) {
+	var messages []types.ConversationMessage
+	for i := 0; i < 12; i++ {
+		messages = append(messages,
+			types.NewUserText(fmt.Sprintf("old request %02d", i)),
+			types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %02d", i))}),
+		)
+	}
+	latestUserText := "latest user request must remain a user message"
+	messages = append(messages,
+		types.NewUserText(latestUserText),
+		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_recent", "read_file", `{"path":"README.md"}`)}),
+		types.NewToolResult("toolu_recent", "read_file", "recent file output", false),
+	)
+	estimate := func(ms []types.ConversationMessage) int {
+		return len(ms) * 100
+	}
+
+	projected, changed := projectMessagesForProviderContext(messages, 250, estimate)
+	if !changed {
+		t.Fatal("projectMessagesForProviderContext changed = false, want true")
+	}
+	foundLatestUser := false
+	for _, msg := range projected {
+		if msg.Role == types.MessageRoleUser && msg.TextContent() == latestUserText {
+			foundLatestUser = true
+			break
+		}
+	}
+	if !foundLatestUser {
+		t.Fatalf("projected messages dropped latest user query: %#v", projected)
+	}
+	if got := messages[len(messages)-3].TextContent(); got != latestUserText {
+		t.Fatal("original latest user message was mutated")
+	}
+}
+
 func providerContextTestEstimate(messages []types.ConversationMessage) int {
 	total := 0
 	for _, msg := range messages {
@@ -3573,6 +3649,75 @@ func TestSendStreamMessageUsesProjectedSummaryTailPayload(t *testing.T) {
 	}
 	if strings.Contains(wireText, veryOldBody) {
 		t.Fatalf("provider payload included old transcript verbatim")
+	}
+}
+
+func TestSendStreamMessageVLLMProjectedPayloadKeepsUserQuery(t *testing.T) {
+	requestBody := make(chan map[string]interface{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %s, want /v1/chat/completions", r.URL.Path)
+		}
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		requestBody <- body
+		writeSSE(t, w,
+			`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}`,
+			`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}`,
+			`{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			`[DONE]`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	for i := 0; i < 16; i++ {
+		_ = sess.PushUserText(fmt.Sprintf("old request %02d %s", i, strings.Repeat("history ", 120)))
+		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("old answer %02d %s", i, strings.Repeat("details ", 120)))}))
+	}
+	latestUserText := "latest vLLM query must stay as role user"
+	_ = sess.PushUserText(latestUserText)
+	_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_recent", "read_file", `{"path":"README.md"}`)}))
+	_ = sess.PushMessage(types.NewToolResult("toolu_recent", "read_file", strings.Repeat("recent file output ", 200), false))
+
+	rt := New(sess, newVLLMChatConversationTestClientWithCompactWindow(t, server.URL, 2_000))
+	rt.maxTokens = 64
+
+	events, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil)
+	if err != nil {
+		t.Fatalf("sendStreamMessage: %v", err)
+	}
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("provider stream error: %s", event.TextDelta)
+		}
+	}
+
+	var body map[string]interface{}
+	select {
+	case body = <-requestBody:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive provider request")
+	}
+	messages, ok := body["messages"].([]interface{})
+	if !ok {
+		t.Fatalf("messages = %#v, want array", body["messages"])
+	}
+	foundLatestUser := false
+	for _, raw := range messages {
+		msg, ok := raw.(map[string]interface{})
+		if !ok || msg["role"] != "user" {
+			continue
+		}
+		if msg["content"] == latestUserText {
+			foundLatestUser = true
+			break
+		}
+	}
+	if !foundLatestUser {
+		t.Fatalf("vLLM payload dropped latest user query; messages=%#v", messages)
 	}
 }
 

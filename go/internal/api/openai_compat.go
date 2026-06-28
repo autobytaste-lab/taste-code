@@ -392,7 +392,8 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	// Build messages array
 	var msgArray []map[string]interface{}
 	promptBasedTools := c.shouldUsePromptBasedOpenAICompatTools()
-	systemPrompt := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, promptBasedTools)
+	baseSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
+	systemPrompt := openAICompatibleSystemPrompt(baseSystemPrompt, opts.Tools, promptBasedTools)
 
 	// System prompt
 	if systemPrompt != "" {
@@ -403,14 +404,14 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	}
 
 	for _, msg := range messages {
+		if msg.Role == types.MessageRoleSystem {
+			continue
+		}
 		msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
 	}
 
-	// Some persisted/runtime histories can contain system messages after user or
-	// assistant turns (for example when a new prompt is sent after a completed
-	// local-provider turn). vLLM rejects that with "System message must be at
-	// the beginning." Keep provider-facing history valid by hoisting and
-	// consolidating all system messages before the rest of the transcript.
+	// Keep this as a final defense for direct callers that may pass
+	// already-translated message maps in future extensions.
 	msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 
 	// Sanitize: drop orphaned tool messages
@@ -671,6 +672,32 @@ func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{})
 	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
 	normalized = append(normalized, rest...)
 	return normalized
+}
+
+func historySystemPromptFromMessages(messages []types.ConversationMessage) string {
+	var parts []string
+	for _, msg := range messages {
+		if msg.Role != types.MessageRoleSystem {
+			continue
+		}
+		if text := strings.TrimSpace(msg.TextContent()); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func mergeOpenAICompatibleSystemPrompts(primary, history string) string {
+	primary = strings.TrimSpace(primary)
+	history = strings.TrimSpace(history)
+	switch {
+	case primary == "":
+		return history
+	case history == "":
+		return primary
+	default:
+		return primary + "\n\n" + history
+	}
 }
 
 func openAIMessageContentText(content interface{}) string {

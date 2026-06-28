@@ -991,6 +991,72 @@ func TestClientLocalOpenAICompatibleWithToolParserUsesPromptTools(t *testing.T) 
 		t.Fatalf("system prompt missing XML tool instructions/schema: %q", systemContent)
 	}
 }
+
+func TestClientVLLMChatCompletionsMergesSystemHistoryIntoLeadingSystem(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	providerName := "local-vllm"
+	model := "Qwen/Qwen2.5-Coder-7B-Instruct"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:    "vllm",
+					BaseURL: "http://127.0.0.1:8000",
+					Auth:    "none",
+					Enabled: boolPtr(true),
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		types.NewUserText("first"),
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "done"}}},
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "bounded summary for queued turn"}}},
+		types.NewUserText("queued follow-up"),
+	}, SendOptions{
+		SystemPrompt: "base runtime prompt",
+		MaxTokens:    64,
+	})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	messages, ok := req["messages"].([]interface{})
+	if !ok || len(messages) != 4 {
+		t.Fatalf("messages = %#v", req["messages"])
+	}
+	systemCount := 0
+	for i, raw := range messages {
+		msg := raw.(map[string]interface{})
+		if msg["role"] != "system" {
+			continue
+		}
+		systemCount++
+		if i != 0 {
+			t.Fatalf("system message at index %d: %#v", i, msg)
+		}
+		content, _ := msg["content"].(string)
+		if !strings.Contains(content, "base runtime prompt") || !strings.Contains(content, "bounded summary for queued turn") {
+			t.Fatalf("system content = %q, want runtime prompt plus summary", content)
+		}
+	}
+	if systemCount != 1 {
+		t.Fatalf("systemCount = %d, want 1: %#v", systemCount, messages)
+	}
+}
 func TestClientVLLMProviderAliases(t *testing.T) {
 	provider, named := resolveConfiguredProvider(&config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{DefaultProvider: ptrString("vllm")}})
 	if provider != config.ProviderOpenAI || named != nil {

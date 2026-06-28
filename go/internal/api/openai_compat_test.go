@@ -1948,6 +1948,49 @@ func TestOpenAICompatChatHoistsSystemMessages(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatChatMergesSystemHistoryIntoSingleLeadingSystem(t *testing.T) {
+	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{ProviderName: "vLLM", DefaultBaseURL: "http://127.0.0.1:8000/v1", MaxRequestBodyBytes: 1 << 20})
+	messages := []types.ConversationMessage{
+		types.NewUserText("first"),
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "done"}}},
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "projected summary"}}},
+		types.NewUserText("queued follow-up"),
+	}
+	body, err := client.buildChatCompletionRequest(messages, SendOptions{
+		Model:        "qwen",
+		SystemPrompt: "base instructions",
+	}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	wireMessages, ok := payload["messages"].([]interface{})
+	if !ok || len(wireMessages) != 4 {
+		t.Fatalf("messages = %#v", payload["messages"])
+	}
+	systemCount := 0
+	for i, raw := range wireMessages {
+		msg := raw.(map[string]interface{})
+		if msg["role"] != "system" {
+			continue
+		}
+		systemCount++
+		if i != 0 {
+			t.Fatalf("system message at index %d after normalization: %#v", i, msg)
+		}
+		content, _ := msg["content"].(string)
+		if !strings.Contains(content, "base instructions") || !strings.Contains(content, "projected summary") {
+			t.Fatalf("system content = %q, want base instructions and projected summary", content)
+		}
+	}
+	if systemCount != 1 {
+		t.Fatalf("systemCount = %d, want 1: %#v", systemCount, wireMessages)
+	}
+}
+
 type wrappedUnexpectedEOFReader struct {
 	data []byte
 	done bool
@@ -2222,7 +2265,7 @@ func TestOpenAiCompatClientStreamMessageSucceedsOnFirstAttempt(t *testing.T) {
 
 func TestOpenAiCompatTransformRequestBody(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName: "vLLM",
+		ProviderName:   "vLLM",
 		DefaultBaseURL: "http://localhost:8000/v1",
 	}
 	transformCalled := false
@@ -2290,8 +2333,8 @@ func TestOpenAiCompatIncludeUsageInStreaming(t *testing.T) {
 
 func TestOpenAiCompatStructuredOutputs(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName:            "vLLM",
-		DefaultBaseURL:          "http://localhost:8000/v1",
+		ProviderName:              "vLLM",
+		DefaultBaseURL:            "http://localhost:8000/v1",
 		SupportsStructuredOutputs: true,
 	}
 
@@ -2330,8 +2373,8 @@ func TestOpenAiCompatStructuredOutputs(t *testing.T) {
 
 func TestOpenAiCompatStructuredOutputsFallback(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName:            "vLLM",
-		DefaultBaseURL:          "http://localhost:8000/v1",
+		ProviderName:              "vLLM",
+		DefaultBaseURL:            "http://localhost:8000/v1",
 		SupportsStructuredOutputs: false, // Not supported
 	}
 
@@ -2361,7 +2404,7 @@ func TestOpenAiCompatStructuredOutputsFallback(t *testing.T) {
 
 func TestOpenAiCompatReasoningEffort(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName: "vLLM",
+		ProviderName:   "vLLM",
 		DefaultBaseURL: "http://localhost:8000/v1",
 	}
 
@@ -2391,7 +2434,7 @@ func TestOpenAiCompatReasoningEffort(t *testing.T) {
 
 func TestOpenAiCompatReasoningEffortNotForNonReasoningModels(t *testing.T) {
 	config := OpenAiCompatConfig{
-		ProviderName: "vLLM",
+		ProviderName:   "vLLM",
 		DefaultBaseURL: "http://localhost:8000/v1",
 	}
 
@@ -2919,9 +2962,9 @@ func TestOpenAICompatIntegrationWithEndpoint(t *testing.T) {
 		events, err := client.StreamMessage([]types.ConversationMessage{
 			{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "What's the weather in Paris? Use the get_weather tool."}}},
 		}, SendOptions{
-			Model:    modelName,
+			Model:     modelName,
 			MaxTokens: 128,
-			Tools:    []ToolDef{tool},
+			Tools:     []ToolDef{tool},
 		})
 		if err != nil {
 			// Tools may not be supported; this is not a failure per se
@@ -3004,4 +3047,3 @@ func TestTranslateMessageMultipleReasoningBlocks(t *testing.T) {
 		t.Fatalf("reasoning_content = %v, want %q", r["reasoning_content"], expected)
 	}
 }
-
