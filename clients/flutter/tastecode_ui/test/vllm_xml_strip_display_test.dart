@@ -672,6 +672,44 @@ After''';
       expect(rendered, isNot(contains('ls')));
     });
 
+    test('trims blank display lines around think XML boundaries', () {
+      final msg = ChatMessage.assistant(
+        '\n<think>\nplanning\n</think>\n\nFinal answer.\n\n',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final reasoning = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.reasoning)
+          .map((e) => e.text)
+          .join();
+      final text = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(reasoning, 'planning');
+      expect(text, 'Final answer.');
+      expect(reasoning, isNot(startsWith('\n')));
+      expect(text, isNot(startsWith('\n')));
+      expect(text, isNot(endsWith('\n')));
+    });
+
+    test('trims blank display lines after stripped tool XML blocks', () {
+      final msg = ChatMessage.assistant(
+        '\n<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>\n\nFinal answer.\n',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      final text = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join();
+
+      expect(text, 'Final answer.');
+      expect(text, isNot(startsWith('\n')));
+      expect(text, isNot(endsWith('\n')));
+    });
+
     testWidgets('renders vLLM thinking without raw XML tags', (tester) async {
       final msg = ChatMessage.assistant(
         'Intro <think>planning</think>Answer',

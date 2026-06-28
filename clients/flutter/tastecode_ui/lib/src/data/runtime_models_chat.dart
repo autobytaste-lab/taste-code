@@ -1192,7 +1192,7 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
     return List<ConversationElement>.unmodifiable([
       if (message.reasoningText.trim().isNotEmpty)
         ConversationElement.reasoning(
-          _normaliseAssistantTextForDisplay(message.reasoningText),
+          _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
       ..._vLLMConversationElementsForText(message.text),
       for (final tool in message.tools.values) ConversationElement.tool(tool),
@@ -1224,9 +1224,7 @@ List<ConversationElement> _vLLMConversationElementsForText(String raw) {
   }
   final elements = <ConversationElement>[];
   void addElement(ConversationElementKind kind, String text) {
-    final clean = _normaliseAssistantTextForDisplay(
-      _stripDanglingVLLMThinkFragments(text),
-    );
+    final clean = _normaliseVLLMDisplaySegment(text);
     if (clean.isEmpty) {
       return;
     }
@@ -1246,6 +1244,13 @@ List<ConversationElement> _vLLMConversationElementsForText(String raw) {
     addElement(segment.kind, segment.text);
   }
   return elements;
+}
+
+String _normaliseVLLMDisplaySegment(String text) {
+  final clean = _normaliseAssistantTextForDisplay(
+    _stripDanglingVLLMThinkFragments(text),
+  );
+  return clean.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
 }
 
 List<_VLLMTextSegment> _splitVLLMThinkSegments(String raw) {
