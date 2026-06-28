@@ -1057,6 +1057,56 @@ func TestClientVLLMChatCompletionsMergesSystemHistoryIntoLeadingSystem(t *testin
 		t.Fatalf("systemCount = %d, want 1: %#v", systemCount, messages)
 	}
 }
+
+func TestClientVLLMChatCompletionsAddsSyntheticUserAfterToolContinuation(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_BASE_URL", "")
+
+	providerName := "local-vllm"
+	model := "Qwen/Qwen2.5-Coder-7B-Instruct"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerName,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerName: {
+					Type:    "vllm",
+					BaseURL: "http://127.0.0.1:8000",
+					Auth:    "none",
+					Enabled: boolPtr(true),
+				},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{types.NewToolUseBlock("toolu_1", "read_file", `{"path":"README.md"}`)}},
+		types.NewToolResult("toolu_1", "read_file", "file contents", false),
+	}, SendOptions{
+		SystemPrompt: "base runtime prompt",
+		MaxTokens:    64,
+	})
+	if err != nil {
+		t.Fatalf("buildRequest error: %v", err)
+	}
+	var req map[string]interface{}
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	messages, ok := req["messages"].([]interface{})
+	if !ok || len(messages) == 0 {
+		t.Fatalf("messages = %#v", req["messages"])
+	}
+	last, ok := messages[len(messages)-1].(map[string]interface{})
+	if !ok || last["role"] != "user" || last["content"] != "Continue." {
+		t.Fatalf("last message = %#v, want synthetic user continuation", last)
+	}
+}
 func TestClientVLLMProviderAliases(t *testing.T) {
 	provider, named := resolveConfiguredProvider(&config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{DefaultProvider: ptrString("vllm")}})
 	if provider != config.ProviderOpenAI || named != nil {

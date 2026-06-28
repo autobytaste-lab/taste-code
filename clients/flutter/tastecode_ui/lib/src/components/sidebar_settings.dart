@@ -57,11 +57,8 @@ class _SettingsSection extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: context.tcPalette.elevatedPanel,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: context.tcPalette.line.withValues(alpha: 0.58),
-          ),
+          color: context.tcPalette.subtleFill.withValues(alpha: 0.3),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,18 +95,14 @@ class _SettingsCategoryButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
     final background = selected
-        ? palette.selectedFill
-            .withValues(alpha: palette.darkPanels ? 0.78 : 0.92)
+        ? palette.selectedFill.withValues(alpha: 0.15)
         : Colors.transparent;
-    final hoverColor = palette.softGrey.withValues(alpha: 0.16);
-    final borderColor = selected
-        ? palette.selectedBorder.withValues(alpha: 0.52)
-        : Colors.transparent;
+    final hoverColor = palette.softGrey.withValues(alpha: 0.12);
     final foreground = selected ? palette.text : palette.muted;
     final iconColor = selected ? palette.blue : palette.muted;
-    final radius = BorderRadius.circular(compact ? 999 : 10);
+    final radius = BorderRadius.circular(compact ? 999 : 8);
     return Padding(
-      padding: EdgeInsets.only(right: compact ? 6 : 0, bottom: compact ? 0 : 5),
+      padding: EdgeInsets.only(right: compact ? 4 : 0, bottom: compact ? 0 : 4),
       child: Material(
         color: background,
         borderRadius: radius,
@@ -119,21 +112,23 @@ class _SettingsCategoryButton extends StatelessWidget {
           hoverColor: hoverColor,
           onTap: onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: const Duration(milliseconds: 120),
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 10 : 12,
-              vertical: compact ? 6 : 10,
+              horizontal: compact ? 8 : 10,
+              vertical: compact ? 5 : 8,
             ),
             decoration: BoxDecoration(
               borderRadius: radius,
-              border: Border.all(color: borderColor),
+              border: selected
+                  ? Border.all(color: palette.blue.withValues(alpha: 0.3), width: 1)
+                  : null,
             ),
             child: Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
-                Icon(category.icon, size: compact ? 14 : 16, color: iconColor),
-                const SizedBox(width: 8),
+                Icon(category.icon, size: compact ? 13 : 14, color: iconColor),
+                const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     category.label,
@@ -141,9 +136,8 @@ class _SettingsCategoryButton extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: foreground,
-                      fontSize: compact ? 11 : 13,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      letterSpacing: selected ? 0 : -0.05,
+                      fontSize: compact ? 11 : 12,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                 ),
@@ -180,23 +174,22 @@ class _SettingsInlineSaveBadge extends StatelessWidget {
       _SettingsInlineSaveState.idle => Icons.info_outline,
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.24)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 5),
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
           Text(
             label,
             style: TextStyle(
               color: color,
               fontSize: 11,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -222,24 +215,22 @@ class _SettingsCategoryHero extends StatelessWidget {
       key: ValueKey('settings-hero-${category.label}'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: context.tcPalette.elevatedPanel,
-        borderRadius: BorderRadius.circular(10),
-        border:
-            Border.all(color: context.tcPalette.line.withValues(alpha: 0.5)),
+        color: context.tcPalette.subtleFill.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 24,
-            height: 24,
+            width: 22,
+            height: 22,
             decoration: BoxDecoration(
-              color: context.tcPalette.softBlue.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(8),
+              color: context.tcPalette.blue.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
             ),
-            child: Icon(category.icon, color: context.tcPalette.blue, size: 14),
+            child: Icon(category.icon, color: context.tcPalette.blue, size: 13),
           ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,8 +241,8 @@ class _SettingsCategoryHero extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.tcPalette.text,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -269,7 +260,7 @@ class _SettingsCategoryHero extends StatelessWidget {
             ),
           ),
           if ((statusText ?? '').trim().isNotEmpty) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             _SettingsInlineSaveIndicator(
               state: statusState,
               label: statusText!,
@@ -311,19 +302,17 @@ class _SettingsSummaryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(minWidth: 100, maxWidth: 170),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      constraints: const BoxConstraints(minWidth: 90, maxWidth: 160),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
-        color: context.tcPalette.subtleFill,
-        borderRadius: BorderRadius.circular(8),
-        border:
-            Border.all(color: context.tcPalette.line.withValues(alpha: 0.5)),
+        color: context.tcPalette.subtleFill.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: context.tcPalette.blue),
-          const SizedBox(width: 6),
+          Icon(icon, size: 12, color: context.tcPalette.blue),
+          const SizedBox(width: 5),
           Flexible(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,18 +360,16 @@ class _SettingsControlCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 5),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
       decoration: BoxDecoration(
-        color: context.tcPalette.elevatedPanel,
-        borderRadius: BorderRadius.circular(8),
-        border:
-            Border.all(color: context.tcPalette.line.withValues(alpha: 0.48)),
+        color: context.tcPalette.subtleFill.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 13, color: context.tcPalette.muted),
-          const SizedBox(width: 6),
+          Icon(icon, size: 12, color: context.tcPalette.muted),
+          const SizedBox(width: 5),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

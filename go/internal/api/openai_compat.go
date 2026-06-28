@@ -416,6 +416,9 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 
 	// Sanitize: drop orphaned tool messages
 	msgArray = sanitizeToolMessagePairing(msgArray)
+	if strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") || isLocalOpenAICompatibleBaseURL(c.baseURL) {
+		msgArray = ensureOpenAICompatibleUserQuery(msgArray)
+	}
 
 	// Determine max_tokens key based on model name
 	maxTokensKey := "max_tokens"
@@ -841,6 +844,19 @@ func sanitizeToolMessagePairing(messages []map[string]interface{}) []map[string]
 		}
 	}
 	return result
+}
+
+func ensureOpenAICompatibleUserQuery(messages []map[string]interface{}) []map[string]interface{} {
+	if len(messages) == 0 {
+		return []map[string]interface{}{{"role": "user", "content": "Continue."}}
+	}
+	lastRole, _ := messages[len(messages)-1]["role"].(string)
+	if lastRole == "user" || lastRole == "assistant" {
+		return messages
+	}
+	out := append([]map[string]interface{}(nil), messages...)
+	out = append(out, map[string]interface{}{"role": "user", "content": "Continue."})
+	return out
 }
 
 // --- Model detection helpers ---

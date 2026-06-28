@@ -1991,6 +1991,32 @@ func TestOpenAICompatChatMergesSystemHistoryIntoSingleLeadingSystem(t *testing.T
 	}
 }
 
+func TestOpenAICompatChatAddsSyntheticUserAfterToolContinuationForVLLM(t *testing.T) {
+	client := NewOpenAiCompatClient("key", OpenAiCompatConfig{ProviderName: "vLLM", DefaultBaseURL: "http://127.0.0.1:8000/v1", MaxRequestBodyBytes: 1 << 20})
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{types.NewToolUseBlock("toolu_1", "read_file", `{"path":"README.md"}`)}},
+		types.NewToolResult("toolu_1", "read_file", "file contents", false),
+	}, SendOptions{
+		Model:        "qwen",
+		SystemPrompt: "base instructions",
+	}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest error: %v", err)
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	wireMessages, ok := payload["messages"].([]interface{})
+	if !ok || len(wireMessages) == 0 {
+		t.Fatalf("messages = %#v", payload["messages"])
+	}
+	last, ok := wireMessages[len(wireMessages)-1].(map[string]interface{})
+	if !ok || last["role"] != "user" || last["content"] != "Continue." {
+		t.Fatalf("last message = %#v, want synthetic user continuation", last)
+	}
+}
+
 type wrappedUnexpectedEOFReader struct {
 	data []byte
 	done bool

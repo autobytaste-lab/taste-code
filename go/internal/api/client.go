@@ -1626,7 +1626,11 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 			}
 			msgArray = append(msgArray, translateMessage(&msg, wireModel)...)
 		}
-		reqBody["messages"] = sanitizeToolMessagePairing(msgArray)
+		msgArray = sanitizeToolMessagePairing(msgArray)
+		if c.localOpenAICompatible || isLocalOpenAICompatibleBaseURL(c.baseURL) {
+			msgArray = ensureOpenAICompatibleUserQuery(msgArray)
+		}
+		reqBody["messages"] = msgArray
 		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools() {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
 		}
