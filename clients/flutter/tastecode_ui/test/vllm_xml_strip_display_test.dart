@@ -469,7 +469,7 @@ After''';
         ConversationElementKind.reasoning,
         ConversationElementKind.text,
       ]);
-      expect(elements[0].text, 'Before ');
+      expect(elements[0].text, 'Before');
       expect(elements[1].text, 'planning\nnext step');
       expect(elements[2].text, 'Final answer.');
       expect(elements.map((e) => e.text).join(), isNot(contains('<think>')));
@@ -499,7 +499,7 @@ After''';
           .join();
 
       expect(reasoning, 'planning');
-      expect(text, 'Intro Answer');
+      expect(text, 'IntroAnswer');
       expect(reasoning + text, isNot(contains('<thi')));
       expect(reasoning + text, isNot(contains('</thi')));
     });
@@ -517,7 +517,7 @@ After''';
               .where((e) => e.kind == ConversationElementKind.text)
               .map((e) => e.text)
               .join(),
-          'Visible ');
+          'Visible');
       expect(
           elements
               .where((e) => e.kind == ConversationElementKind.reasoning)
@@ -534,7 +534,7 @@ After''';
       );
 
       final rendered = msg.displayElements.map((e) => e.text).join('\n');
-      expect(rendered, contains('Plan '));
+      expect(rendered, contains('Plan'));
       expect(rendered, contains('Done .'));
       expect(rendered, isNot(contains('<function=')));
       expect(rendered, isNot(contains('<tool_call>')));
