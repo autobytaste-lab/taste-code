@@ -483,6 +483,13 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		payload = c.config.TransformRequestBody(payload)
 	}
 
+	// Some OpenAI-compatible servers, especially vLLM chat templates, reject any
+	// request where a system message appears after a user/assistant/tool message
+	// ("System message must be at the beginning."). Keep this as a final safety
+	// pass after provider transforms because transforms may prepend fallback user
+	// prompts or otherwise rewrite the messages array.
+	payload = normalizeOpenAIChatPayloadSystemMessageOrdering(payload)
+
 	return json.Marshal(payload)
 }
 
@@ -650,6 +657,35 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 			"content": openAIChatContentFromBlocks(msg.Blocks),
 		}}
 	}
+}
+
+func normalizeOpenAIChatPayloadSystemMessageOrdering(payload map[string]interface{}) map[string]interface{} {
+	if payload == nil {
+		return payload
+	}
+	rawMessages, ok := payload["messages"]
+	if !ok || rawMessages == nil {
+		return payload
+	}
+
+	messages, ok := rawMessages.([]map[string]interface{})
+	if !ok {
+		asInterfaces, ok := rawMessages.([]interface{})
+		if !ok {
+			return payload
+		}
+		messages = make([]map[string]interface{}, 0, len(asInterfaces))
+		for _, raw := range asInterfaces {
+			msg, ok := raw.(map[string]interface{})
+			if !ok {
+				return payload
+			}
+			messages = append(messages, msg)
+		}
+	}
+
+	payload["messages"] = normalizeOpenAIChatSystemMessageOrdering(messages)
+	return payload
 }
 
 func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{}) []map[string]interface{} {

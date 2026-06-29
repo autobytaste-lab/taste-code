@@ -55,7 +55,7 @@ type BubbleREPLStreamEvent struct {
 	Compaction    *BubbleREPLCompactionEvent
 	Workforce     *BubbleREPLWorkforceEvent
 	Provider      *BubbleREPLProviderInfo
-	AutoByTaste    *runtimepkg.AutoByTastePublicStatus
+	AutoByTaste   *runtimepkg.AutoByTastePublicStatus
 }
 
 // BubbleREPLEmit streams assistant events into the active TUI response.
@@ -198,7 +198,7 @@ type BubbleREPLSubmitResult struct {
 	Tools         []BubbleREPLToolBlock
 	ContextWindow BubbleREPLContextWindow
 	Provider      *BubbleREPLProviderInfo
-	AutoByTaste    *runtimepkg.AutoByTastePublicStatus
+	AutoByTaste   *runtimepkg.AutoByTastePublicStatus
 }
 
 // BubbleREPLSubmit handles one submitted prompt or slash command.
@@ -278,6 +278,14 @@ type bubbleHistoryRenderCache struct {
 	Busy           bool
 	HistoryVersion int
 	Lines          []string
+}
+
+type bubbleFrameLayout struct {
+	Header        string
+	Footer        string
+	Activity      string
+	LiveWorkforce string
+	HistoryHeight int
 }
 
 const (
@@ -1475,23 +1483,52 @@ func (m bubbleREPLModel) View() string {
 // bubbleREPLModel.mainColumnView implements the main column view operation for the
 // bubbleREPLModel receiver.
 func (m *bubbleREPLModel) mainColumnView(panelActive bool) string {
+	layout := m.frameLayout(panelActive)
 	var b strings.Builder
-	b.WriteString(appStyle.Render(m.header()))
+	b.WriteString(appStyle.Render(layout.Header))
 	b.WriteString("\n")
-	b.WriteString(appStyle.Render(m.historyView()))
-	if status := m.activeMainContentStatus(); status != "" {
+	b.WriteString(appStyle.Render(m.historyViewForLines(layout.HistoryHeight)))
+	if layout.Activity != "" {
 		b.WriteString("\n")
-		b.WriteString(appStyle.Render(status))
+		b.WriteString(appStyle.Render(layout.Activity))
 	}
-	if !panelActive {
-		if workforce := m.liveWorkforceView(); workforce != "" {
-			b.WriteString("\n")
-			b.WriteString(appStyle.Render(workforce))
-		}
+	if layout.LiveWorkforce != "" {
+		b.WriteString("\n")
+		b.WriteString(appStyle.Render(layout.LiveWorkforce))
 	}
 	b.WriteString("\n")
-	b.WriteString(appStyle.Render(m.footer()))
+	b.WriteString(appStyle.Render(layout.Footer))
 	return b.String()
+}
+
+// bubbleREPLModel.frameLayout computes fixed terminal chrome before sizing the scrollable
+// transcript, mirroring opencode's root row layout: header, growable messages, then fixed prompts.
+func (m bubbleREPLModel) frameLayout(panelActive bool) bubbleFrameLayout {
+	header := m.header()
+	footer := m.footer()
+	activity := m.activeMainContentStatus()
+	liveWorkforce := ""
+	if !panelActive {
+		liveWorkforce = m.liveWorkforceView()
+	}
+	fixed := renderedLineHeight(header) + 1 + renderedLineHeight(footer) + 1
+	if activity != "" {
+		fixed += renderedLineHeight(activity) + 1
+	}
+	if liveWorkforce != "" {
+		fixed += renderedLineHeight(liveWorkforce) + 1
+	}
+	historyHeight := m.height - fixed
+	if historyHeight < 1 {
+		historyHeight = 1
+	}
+	return bubbleFrameLayout{
+		Header:        header,
+		Footer:        footer,
+		Activity:      activity,
+		LiveWorkforce: liveWorkforce,
+		HistoryHeight: historyHeight,
+	}
 }
 
 // bubbleREPLModel.rightPanelLayoutView implements the right panel layout view operation for
@@ -1518,7 +1555,7 @@ func (m bubbleREPLModel) rightPanelLayoutView() string {
 // bubbleREPLModel.shouldShowRightPanel implements the should show right panel operation for
 // the bubbleREPLModel receiver.
 func (m bubbleREPLModel) shouldShowRightPanel() bool {
-	if m.width < 110 || m.height < 16 {
+	if m.width <= 120 || m.height < 16 {
 		return false
 	}
 	return m.hasWorkforceState()
@@ -1674,20 +1711,26 @@ func pixelRobotTigerLogo() string {
 
 // bubbleREPLModel.historyView implements the history view operation for the bubbleREPLModel receiver.
 func (m *bubbleREPLModel) historyView() string {
-	visible := m.visibleHistoryLines()
+	return m.historyViewForLines(m.visibleHistoryLines())
+}
+
+// bubbleREPLModel.historyViewForLines renders the transcript into a fixed-height viewport so
+// the prompt/footer stays anchored even when the conversation has only a few lines.
+func (m *bubbleREPLModel) historyViewForLines(visible int) string {
 	if visible < 1 {
 		visible = 1
 	}
+	var lines []string
 	if m.canRenderHistoryTailFast() {
-		lines := m.renderHistoryTailLines(visible)
+		lines = m.renderHistoryTailLines(visible)
 		if len(lines) <= visible {
-			return strings.Join(lines, "\n")
+			return strings.Join(padLinesToHeight(lines, visible), "\n")
 		}
 		return strings.Join(lines[len(lines)-visible:], "\n")
 	}
-	lines := m.historyLines()
+	lines = m.historyLines()
 	if len(lines) <= visible {
-		return strings.Join(lines, "\n")
+		return strings.Join(padLinesToHeight(lines, visible), "\n")
 	}
 	maxScroll := len(lines) - visible
 	scroll := m.scroll
@@ -1698,6 +1741,18 @@ func (m *bubbleREPLModel) historyView() string {
 		scroll = 0
 	}
 	return strings.Join(lines[scroll:scroll+visible], "\n")
+}
+
+func padLinesToHeight(lines []string, height int) []string {
+	if height <= 0 || len(lines) >= height {
+		return lines
+	}
+	padded := make([]string, 0, height)
+	padded = append(padded, lines...)
+	for len(padded) < height {
+		padded = append(padded, "")
+	}
+	return padded
 }
 
 // bubbleREPLModel.historyLineCount returns the rendered conversation height, reusing the same
@@ -3576,17 +3631,7 @@ func (m *bubbleREPLModel) isScrolledToBottom() bool {
 // bubbleREPLModel.visibleHistoryLines implements the visible history lines operation for the
 // bubbleREPLModel receiver.
 func (m bubbleREPLModel) visibleHistoryLines() int {
-	visible := m.height - m.staticChromeHeight()
-	if status := m.activeMainContentStatus(); status != "" {
-		visible -= renderedLineHeight(status) + 1
-	}
-	if workforce := m.liveWorkforceView(); workforce != "" {
-		visible -= renderedLineHeight(workforce) + 1
-	}
-	if visible < 1 {
-		return 1
-	}
-	return visible
+	return m.frameLayout(false).HistoryHeight
 }
 
 // bubbleREPLModel.staticChromeHeight implements the static chrome height operation for the

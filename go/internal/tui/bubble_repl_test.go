@@ -2435,7 +2435,7 @@ func TestBubbleREPLDisplaysLiveWorkforceProgressPanel(t *testing.T) {
 	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
-	model.width = 120
+	model.width = 121
 	model.height = 60
 	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
 		Source: "team_list",
@@ -2537,7 +2537,7 @@ func TestBubbleREPLManualRefreshPollsTeamAgentsPanel(t *testing.T) {
 	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
-	model.width = 120
+	model.width = 121
 	model.height = 40
 	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
 		Source: "team_list",
@@ -2596,6 +2596,35 @@ func TestBubbleREPLManualRefreshIgnoredWithoutTeamAgentsPanel(t *testing.T) {
 	}
 }
 
+func TestBubbleREPLTeamAgentsPanelUsesWideBreakpoint(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+	model.height = 40
+	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
+		Source: "team_list",
+		Teams: []BubbleREPLTeamStatus{{
+			TeamID: "team_breakpoint",
+			Name:   "breakpoint team",
+			Status: "running",
+		}},
+	}, Silent: true})
+	model = next.(bubbleREPLModel)
+
+	model.width = 120
+	if model.shouldShowRightPanel() {
+		t.Fatal("team-agent side panel should stay hidden at the 120-column edge")
+	}
+	if strings.Contains(stripANSI(model.footer()), "ctrl+r refresh teams") {
+		t.Fatalf("footer should not advertise panel-only refresh at 120 columns:\n%s", stripANSI(model.footer()))
+	}
+
+	model.width = 121
+	if !model.shouldShowRightPanel() {
+		t.Fatal("team-agent side panel should appear above 120 columns")
+	}
+}
+
 // TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint verifies the behavior covered by bubble
 // repl team agents footer shows manual refresh hint.
 func TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint(t *testing.T) {
@@ -2604,7 +2633,7 @@ func TestBubbleREPLTeamAgentsFooterShowsManualRefreshHint(t *testing.T) {
 	}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
 		return BubbleREPLSubmitResult{}, nil
 	})
-	model.width = 120
+	model.width = 121
 	model.height = 40
 	next, _ := model.Update(bubbleWorkforceMsg{Workforce: BubbleREPLWorkforceEvent{
 		Source: "team_list",

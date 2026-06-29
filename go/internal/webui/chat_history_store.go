@@ -966,24 +966,95 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 	if sess == nil {
 		return []chatMessageDTO{}
 	}
+	displayMode := conversationDisplayModeFromSession(sess)
 	messages := make([]chatMessageDTO, 0, len(sess.Messages))
 	for _, message := range chatHistoryVisibleMessages(sess.Messages) {
 		role := string(message.Role)
 		if role != "user" && role != "assistant" {
 			continue
 		}
-		text := strings.TrimSpace(message.TextContent())
 		attachments := chatAttachmentsFromMessage(message)
-		if text == "" && len(attachments) == 0 {
+		dto := chatMessageDTOFromConversationMessage(message, displayMode)
+		dto.Attachments = attachments
+		if strings.TrimSpace(dto.Text) == "" &&
+			strings.TrimSpace(dto.Reasoning) == "" &&
+			len(dto.Elements) == 0 &&
+			len(dto.Tools) == 0 &&
+			len(attachments) == 0 {
 			continue
 		}
-		messages = append(messages, chatMessageDTO{
-			Role:        role,
-			Text:        text,
-			Attachments: attachments,
-		})
+		messages = append(messages, dto)
 	}
 	return messages
+}
+
+func chatMessageDTOFromConversationMessage(message types.ConversationMessage, displayMode string) chatMessageDTO {
+	dto := chatMessageDTO{
+		Role:                    string(message.Role),
+		Text:                    strings.TrimSpace(message.TextContent()),
+		ConversationDisplayMode: displayMode,
+	}
+	var reasoning strings.Builder
+	for _, block := range message.Blocks {
+		switch block.Type {
+		case "text":
+			if strings.TrimSpace(block.Text) != "" {
+				dto.Elements = append(dto.Elements, chatMessageElementDTO{
+					Kind: "text",
+					Text: strings.TrimSpace(block.Text),
+				})
+			}
+		case "reasoning":
+			if strings.TrimSpace(block.Text) != "" {
+				if reasoning.Len() > 0 {
+					reasoning.WriteString("\n")
+				}
+				reasoning.WriteString(strings.TrimSpace(block.Text))
+				dto.Elements = append(dto.Elements, chatMessageElementDTO{
+					Kind: "reasoning",
+					Text: strings.TrimSpace(block.Text),
+				})
+			}
+		case "tool_use":
+			tool := toolDTOFromContentBlock(block)
+			dto.Tools = append(dto.Tools, tool)
+			dto.Elements = append(dto.Elements, chatMessageElementDTO{
+				Kind: "tool",
+				Tool: &tool,
+			})
+		}
+	}
+	dto.Reasoning = reasoning.String()
+	return dto
+}
+
+func toolDTOFromContentBlock(block types.ContentBlock) toolDTO {
+	name := strings.TrimSpace(block.ToolName)
+	if name == "" {
+		name = "tool"
+	}
+	return toolDTO{
+		ID:      strings.TrimSpace(block.ToolUseID),
+		Name:    name,
+		Input:   block.ToolInput,
+		Running: false,
+	}
+}
+
+func conversationDisplayModeFromSession(sess *sessionpkg.Session) string {
+	route := chatModelRouteFromSession(sess)
+	values := []string{
+		route.ProviderID,
+		route.ProviderLabel,
+		route.Model,
+		route.BaseURL,
+	}
+	for _, value := range values {
+		if strings.Contains(strings.ToLower(strings.TrimSpace(value)), "vllm") {
+			return "vllm"
+		}
+	}
+	return ""
 }
 
 // chatHistoryVisibleMessages removes older assistant text chunks that can appear when the

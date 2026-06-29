@@ -672,10 +672,20 @@ type chatConversationResponse struct {
 }
 
 type chatMessageDTO struct {
-	Role        string           `json:"role"`
-	Text        string           `json:"text"`
-	CreatedAt   string           `json:"createdAt,omitempty"`
-	Attachments []ChatAttachment `json:"attachments,omitempty"`
+	Role                    string                  `json:"role"`
+	Text                    string                  `json:"text"`
+	Reasoning               string                  `json:"reasoning,omitempty"`
+	Elements                []chatMessageElementDTO `json:"elements,omitempty"`
+	Tools                   []toolDTO               `json:"tools,omitempty"`
+	ConversationDisplayMode string                  `json:"conversationDisplayMode,omitempty"`
+	CreatedAt               string                  `json:"createdAt,omitempty"`
+	Attachments             []ChatAttachment        `json:"attachments,omitempty"`
+}
+
+type chatMessageElementDTO struct {
+	Kind string   `json:"kind"`
+	Text string   `json:"text,omitempty"`
+	Tool *toolDTO `json:"tool,omitempty"`
 }
 
 type diffResponse struct {

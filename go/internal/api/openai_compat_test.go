@@ -18,6 +18,56 @@ import (
 
 // TestOpenAiCompatConfig verifies the behavior covered by open ai compat config.
 
+func TestOpenAICompatBuildRequestNormalizesSystemAfterProviderTransform(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		TransformRequestBody: func(payload map[string]interface{}) map[string]interface{} {
+			// Simulate a provider-compatibility transform or queued continuation path
+			// that rewrites messages after the main builder has already normalized
+			// them. vLLM rejects this shape with: "System message must be at the beginning."
+			payload["messages"] = []interface{}{
+				map[string]interface{}{"role": "user", "content": "queued prompt"},
+				map[string]interface{}{"role": "system", "content": "late system"},
+				map[string]interface{}{"role": "assistant", "content": "previous answer"},
+			}
+			return payload
+		},
+	}).WithBaseURL("http://127.0.0.1:8000/v1")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("active prompt"),
+	}, SendOptions{Model: "local-model", SystemPrompt: "base system", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest returned error: %v", err)
+	}
+
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if len(payload.Messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
+	}
+	if payload.Messages[0].Role != "system" {
+		t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+	}
+	for i := 1; i < len(payload.Messages); i++ {
+		if payload.Messages[i].Role == "system" {
+			t.Fatalf("system message at index %d after normalization: %#v", i, payload.Messages)
+		}
+	}
+	if !strings.Contains(payload.Messages[0].Content, "late system") {
+		t.Fatalf("normalized system content = %q, want transformed system text", payload.Messages[0].Content)
+	}
+}
+
 func TestOpenAICompatStreamFinalizesWhenVLLMClosesWithoutDone(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

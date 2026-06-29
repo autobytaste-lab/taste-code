@@ -4474,6 +4474,96 @@ Selected browser element context:
     expect(detail.hydratedThrough, isNotEmpty);
   });
 
+  test('Project chat hydration preserves vLLM reasoning and tool elements', () {
+    final project = ProjectChatConversation.fromJson({
+      'chatId': 'chat-vllm',
+      'title': 'vLLM chat',
+      'modelRoute': {
+        'providerId': 'vllm',
+        'providerLabel': 'vLLM',
+        'model': 'qwen3',
+      },
+      'messages': [
+        {
+          'role': 'assistant',
+          'text': 'I will read README.README is clear.',
+          'reasoning': 'I will inspect the file first.',
+          'conversationDisplayMode': 'vllm',
+          'elements': [
+            {
+              'kind': 'reasoning',
+              'text': 'I will inspect the file first.',
+            },
+            {
+              'kind': 'text',
+              'text': 'I will read README.',
+            },
+            {
+              'kind': 'tool',
+              'tool': {
+                'id': 'tool-1',
+                'name': 'read_file',
+                'input': '{"path":"README.md"}',
+              },
+            },
+            {
+              'kind': 'text',
+              'text': 'README is clear.',
+            },
+          ],
+        },
+      ],
+    });
+
+    final chat = project.toChatConversation(workspacePath: '/repo');
+    final assistant = chat.messages.single;
+
+    expect(assistant.usesVLLMConversationDisplay, isTrue);
+    expect(
+      assistant.displayElements.map((element) => element.kind).toList(),
+      [
+        ConversationElementKind.reasoning,
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+        ConversationElementKind.text,
+      ],
+    );
+    expect(
+        assistant.displayElements.first.text, 'I will inspect the file first.');
+    expect(assistant.displayElements[2].tool?.name, 'read_file');
+    expect(formatChatMessageCopyText(assistant),
+        'I will read README.\n\nREADME is clear.');
+  });
+
+  test('Project chat hydration infers vLLM display for legacy text payloads',
+      () {
+    final project = ProjectChatConversation.fromJson({
+      'chatId': 'chat-vllm-legacy',
+      'title': 'vLLM chat',
+      'modelRoute': {
+        'providerId': 'vllm',
+        'providerLabel': 'vLLM',
+        'model': 'qwen3',
+      },
+      'messages': [
+        {
+          'role': 'assistant',
+          'text': '<think>plan</think>Final answer.',
+        },
+      ],
+    });
+
+    final assistant = project.toChatConversation().messages.single;
+
+    expect(assistant.usesVLLMConversationDisplay, isTrue);
+    expect(
+      assistant.displayElements.map((element) => element.kind).toList(),
+      [ConversationElementKind.reasoning, ConversationElementKind.text],
+    );
+    expect(assistant.displayElements.first.text, 'plan');
+    expect(assistant.displayElements.last.text, 'Final answer.');
+  });
+
   test('ConversationStore caches hydrated detail without changing active chat',
       () {
     final store = ConversationStore(

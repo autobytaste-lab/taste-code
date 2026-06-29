@@ -5850,6 +5850,45 @@ func TestChatMessagesFromSessionPreservesPluginAttachments(t *testing.T) {
 	}
 }
 
+// TestChatMessagesFromSessionPreservesReasoningAndToolElements verifies hydrated chat display
+// keeps vLLM reasoning-parser and tool-call-parser output structured for Flutter.
+func TestChatMessagesFromSessionPreservesReasoningAndToolElements(t *testing.T) {
+	sess := sessionpkg.New()
+	sess.Model = "vllm/qwen3"
+	sess.Messages = []types.ConversationMessage{
+		types.NewAssistant([]types.ContentBlock{
+			types.NewReasoningBlock("I will inspect the file first."),
+			types.NewTextBlock("I will read README."),
+			types.NewToolUseBlock("tool-1", "read_file", `{"path":"README.md"}`),
+			types.NewTextBlock("README is clear."),
+		}),
+	}
+
+	messages := chatMessagesFromSession(sess)
+	if len(messages) != 1 {
+		t.Fatalf("messages = %#v", messages)
+	}
+	message := messages[0]
+	if message.Text != "I will read README.README is clear." {
+		t.Fatalf("text = %q", message.Text)
+	}
+	if message.Reasoning != "I will inspect the file first." {
+		t.Fatalf("reasoning = %q", message.Reasoning)
+	}
+	if message.ConversationDisplayMode != "vllm" {
+		t.Fatalf("display mode = %q, want vllm", message.ConversationDisplayMode)
+	}
+	if len(message.Tools) != 1 || message.Tools[0].Name != "read_file" || message.Tools[0].Input != `{"path":"README.md"}` {
+		t.Fatalf("tools = %#v", message.Tools)
+	}
+	if got := len(message.Elements); got != 4 {
+		t.Fatalf("elements len = %d, want 4: %#v", got, message.Elements)
+	}
+	if message.Elements[0].Kind != "reasoning" || message.Elements[1].Kind != "text" || message.Elements[2].Kind != "tool" || message.Elements[3].Kind != "text" {
+		t.Fatalf("element order = %#v", message.Elements)
+	}
+}
+
 // TestTurnEndpointStreamsCompactionBeforeContinuationDone verifies the behavior covered by
 // turn endpoint streams compaction before continuation done.
 func TestTurnEndpointStreamsCompactionBeforeContinuationDone(t *testing.T) {

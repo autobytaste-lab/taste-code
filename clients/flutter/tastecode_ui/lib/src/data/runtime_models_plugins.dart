@@ -43,7 +43,8 @@ class RuntimeProviderChoice {
           json.containsKey('available') ? _bool(json['available']) : true,
       active: _bool(json['active']),
       detail: _string(json['detail']),
-      toolCallParser: _string(json['toolCallParser'] ?? json['tool_call_parser']),
+      toolCallParser:
+          _string(json['toolCallParser'] ?? json['tool_call_parser']),
     );
   }
 
@@ -1404,7 +1405,7 @@ class ProjectChatConversation {
     );
     final messages = _list(json['messages'])
         .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
-        .where((message) => message.text.trim().isNotEmpty)
+        .where((message) => message.hasDisplayContent)
         .toList();
     final rawTitle = _string(json['title'], fallback: 'Chat history');
     final fallbackTitle = messages
@@ -1457,8 +1458,11 @@ class ProjectChatConversation {
       createdAt: messages.isEmpty ? null : messages.first.createdAt,
     );
     var AutoByTasteBootstrapped = false;
+    final displayMode = _conversationDisplayModeForRoute(modelRoute);
     for (final message in messages) {
-      chat.messages.add(message.toChatMessage());
+      chat.messages.add(message.toChatMessage(
+        fallbackDisplayMode: displayMode,
+      ));
       if (_messageBootstrapsAutoByTaste(message)) {
         AutoByTasteBootstrapped = true;
       }
@@ -1466,6 +1470,30 @@ class ProjectChatConversation {
     chat.AutoByTasteBootstrapped = AutoByTasteBootstrapped;
     return chat;
   }
+}
+
+ConversationDisplayMode _conversationDisplayModeForRoute(ChatModelRoute route) {
+  final values = <String>[
+    route.providerId,
+    route.providerLabel,
+    route.model,
+    route.baseUrl,
+  ].map((value) => value.trim().toLowerCase()).toList();
+  if (values.any((value) => value.contains('vllm'))) {
+    return ConversationDisplayMode.vllm;
+  }
+  if (values.any((value) =>
+      value == 'local' ||
+      value == 'lmstudio' ||
+      value == 'lm-studio' ||
+      value == 'vmlx' ||
+      value == 'mlx-studio')) {
+    return ConversationDisplayMode.lmstudio;
+  }
+  if (_providerBaseUrlLooksLocal(route.baseUrl)) {
+    return ConversationDisplayMode.lmstudio;
+  }
+  return ConversationDisplayMode.codex;
 }
 
 bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
@@ -1480,15 +1508,36 @@ class ProjectChatMessage {
   ProjectChatMessage({
     required this.role,
     required this.text,
+    this.reasoningText = '',
+    List<ConversationElement> elements = const [],
+    List<RuntimeTool> tools = const [],
+    this.conversationDisplayMode = ConversationDisplayMode.auto,
     DateTime? createdAt,
     List<ChatAttachment> attachments = const [],
   })  : createdAt = createdAt ?? DateTime.now(),
+        elements = List<ConversationElement>.unmodifiable(elements),
+        tools = List<RuntimeTool>.unmodifiable(tools),
         attachments = List<ChatAttachment>.unmodifiable(attachments);
 
   factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
+    final mode = normalizeConversationDisplayMode(
+      _string(json['conversationDisplayMode'] ??
+          json['conversation_display_mode'] ??
+          json['displayMode'] ??
+          json['display_mode']),
+    );
     return ProjectChatMessage(
       role: _string(json['role'], fallback: 'assistant'),
       text: _string(json['text']),
+      reasoningText: _string(json['reasoning'] ?? json['reasoningText']),
+      elements: _list(json['elements'])
+          .map((item) => _projectConversationElementFromJson(_jsonMap(item)))
+          .whereType<ConversationElement>()
+          .toList(),
+      tools: _list(json['tools'])
+          .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
+          .toList(),
+      conversationDisplayMode: mode,
       createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
       attachments: _list(json['attachments'])
           .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
@@ -1500,10 +1549,23 @@ class ProjectChatMessage {
 
   final String role;
   final String text;
+  final String reasoningText;
+  final List<ConversationElement> elements;
+  final List<RuntimeTool> tools;
+  final ConversationDisplayMode conversationDisplayMode;
   final DateTime createdAt;
   final List<ChatAttachment> attachments;
 
-  ChatMessage toChatMessage() {
+  bool get hasDisplayContent =>
+      text.trim().isNotEmpty ||
+      reasoningText.trim().isNotEmpty ||
+      elements.isNotEmpty ||
+      tools.isNotEmpty ||
+      attachments.isNotEmpty;
+
+  ChatMessage toChatMessage({
+    ConversationDisplayMode fallbackDisplayMode = ConversationDisplayMode.codex,
+  }) {
     if (role.trim().toLowerCase() == 'user') {
       return ChatMessage.user(
         text,
@@ -1511,7 +1573,78 @@ class ProjectChatMessage {
         attachments: attachments,
       );
     }
-    return ChatMessage.assistant(text, startedAt: createdAt);
+    final displayMode = conversationDisplayMode == ConversationDisplayMode.auto
+        ? fallbackDisplayMode
+        : conversationDisplayMode;
+    if (elements.isEmpty) {
+      final assistant = ChatMessage.assistant(
+        text,
+        startedAt: createdAt,
+        reasoningText: reasoningText,
+        conversationDisplayMode: displayMode,
+      );
+      for (final tool in tools) {
+        assistant.upsertTool(tool);
+      }
+      return assistant;
+    }
+    final assistant = ChatMessage.assistant(
+      '',
+      startedAt: createdAt,
+      conversationDisplayMode: displayMode,
+    );
+    for (final element in elements) {
+      switch (element.kind) {
+        case ConversationElementKind.text:
+          assistant.appendText(element.text);
+          break;
+        case ConversationElementKind.reasoning:
+          assistant.appendReasoning(element.text);
+          break;
+        case ConversationElementKind.tool:
+          final tool = element.tool;
+          if (tool != null) {
+            assistant.upsertTool(tool);
+          }
+          break;
+        case ConversationElementKind.ask:
+          final ask = element.ask;
+          if (ask != null) {
+            assistant.appendAsk(ask);
+          }
+          break;
+      }
+    }
+    if (assistant.text.trim().isEmpty && text.trim().isNotEmpty) {
+      assistant.insertTextBeforeToolsWhenEmpty(text);
+    }
+    if (assistant.reasoningText.trim().isEmpty &&
+        reasoningText.trim().isNotEmpty) {
+      assistant.appendReasoning(reasoningText);
+    }
+    for (final tool in tools) {
+      assistant.upsertTool(tool);
+    }
+    return assistant;
+  }
+}
+
+ConversationElement? _projectConversationElementFromJson(
+  Map<String, dynamic> json,
+) {
+  switch (_string(json['kind'] ?? json['type']).trim().toLowerCase()) {
+    case 'text':
+      return ConversationElement.text(_string(json['text']));
+    case 'reasoning':
+      return ConversationElement.reasoning(_string(json['text']));
+    case 'tool':
+      final rawTool = json['tool'];
+      if (rawTool == null) {
+        return null;
+      }
+      return ConversationElement.tool(RuntimeTool.fromJson(_jsonMap(rawTool)));
+    default:
+      return null;
   }
 }
 
