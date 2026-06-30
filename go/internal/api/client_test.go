@@ -141,6 +141,46 @@ func TestNewClientSanitizesConfiguredBaseURL(t *testing.T) {
 	}
 }
 
+func TestClientBuildRequestNormalizesLateSystemMessageForVLLMQueuedInput(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
+
+	body, err := client.buildRequest([]types.ConversationMessage{
+		types.NewUserText("first prompt"),
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "late queued system context"}}},
+		types.NewUserText("queued prompt"),
+	}, SendOptions{SystemPrompt: "base system", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("buildRequest returned error: %v", err)
+	}
+
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if len(payload.Messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
+	}
+	if payload.Messages[0].Role != "system" {
+		t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+	}
+	if !strings.Contains(payload.Messages[0].Content, "base system") || !strings.Contains(payload.Messages[0].Content, "late queued system context") {
+		t.Fatalf("system content = %q, want merged base and late system prompts", payload.Messages[0].Content)
+	}
+	for i := 1; i < len(payload.Messages); i++ {
+		if payload.Messages[i].Role == "system" {
+			t.Fatalf("system message at index %d after normalization: %#v", i, payload.Messages)
+		}
+	}
+	if payload.Messages[len(payload.Messages)-1].Role != "user" || payload.Messages[len(payload.Messages)-1].Content != "queued prompt" {
+		t.Fatalf("last message = %#v, want queued user prompt", payload.Messages[len(payload.Messages)-1])
+	}
+}
+
 func TestNewClientSanitizesEnvBaseURL(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", "")
 	provider := "openai"

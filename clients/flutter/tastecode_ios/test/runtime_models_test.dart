@@ -3532,7 +3532,7 @@ diff --git a/README.md b/README.md
     expect(display.status, TurnActivityStatus.success);
     expect(
       display.collapsedLabel,
-      'edited presentation_helpers.dart · 3 tools · 1 file changed · +5 -1 · success',
+      'edited presentation_helpers.dart · 3 tools · +5 -1 · success',
     );
     expect(display.tools.map((tool) => tool.title), [
       'read conversation.dart',

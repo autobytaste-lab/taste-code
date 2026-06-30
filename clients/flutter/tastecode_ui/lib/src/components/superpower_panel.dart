@@ -115,7 +115,6 @@ class _AutoByTastePanelState extends State<AutoByTastePanel> {
           decoration: BoxDecoration(
             color: context.tcPalette.selectedFill,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: context.tcPalette.selectedBorder),
           ),
           child:
               Icon(Icons.auto_awesome, color: context.tcPalette.text, size: 18),

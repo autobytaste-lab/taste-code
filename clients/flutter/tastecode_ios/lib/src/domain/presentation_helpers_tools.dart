@@ -241,7 +241,7 @@ String _turnActivityCollapsedLabel({
   if (tools.length > 1) {
     parts.add(_countLabel(tools.length, 'tool', 'tools'));
   }
-  if (changedFileCount > 0) {
+  if (changedFileCount > 0 && tools.isEmpty) {
     parts.add(_countLabel(changedFileCount, 'file changed', 'files changed'));
   }
   if (added > 0 || removed > 0) {

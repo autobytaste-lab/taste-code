@@ -1630,6 +1630,12 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if c.localOpenAICompatible || isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			msgArray = ensureOpenAICompatibleUserQuery(msgArray)
 		}
+		// Final guard for vLLM/OpenAI-compatible chat templates: queued
+		// continuations and compatibility rewrites can leave a system message after
+		// the latest user prompt. vLLM rejects that exact shape with "System message
+		// must be at the beginning.", so collapse every system message into one
+		// leading system message after all message-level rewrites have run.
+		msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 		reqBody["messages"] = msgArray
 		if len(opts.Tools) > 0 && !c.shouldUsePromptBasedOpenAICompatibleTools() {
 			reqBody["tools"] = openAICompatibleTools(opts.Tools)
