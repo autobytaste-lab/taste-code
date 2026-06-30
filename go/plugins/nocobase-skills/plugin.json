@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 2,
+  "name": "nocobase-skills",
+  "displayName": "NocoBase Skills",
+  "version": "0.1.0",
+  "description": "TasteCode plugin that exposes NocoBase skills for building NocoBase projects and plugins through Go direct tools and a plugin-owned mcp-go stdio server.",
+  "homepage": "https://github.com/nocobase/nocobase",
+  "repository": "https://github.com/nocobase/skills",
+  "defaultEnabled": true,
+  "permissions": ["read", "write", "execute"],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "nocobase-skills",
+        "title": "NocoBase Skills",
+        "icon": "extension",
+        "description": "Use bundled NocoBase skills to build open-source NocoBase apps, data models, workflows, ACL, UI, and plugins.",
+        "renderer": "workflowPanel",
+        "tool": "nocobase_skill_tool",
+        "inputLabel": "NocoBase task or search query",
+        "inputHint": "Example: build a CRM with roles, workflows, and custom plugin actions",
+        "defaultOpen": false,
+        "actions": [
+          {"id": "search", "label": "Search", "action": "search", "primary": true},
+          {"id": "list", "label": "List", "action": "list"},
+          {"id": "guide", "label": "Guide", "action": "guide"},
+          {"id": "mcp-setup", "label": "MCP Setup", "action": "mcp_setup"},
+          {"id": "status", "label": "Status", "action": "status"}
+        ]
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "nocobase_skill_tool",
+      "description": "Prepare and inspect the plugin-owned NocoBase Skills MCP server, with helpers for loading bundled NocoBase project and plugin-building skills directly.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["guide", "status", "mcp_config", "mcp_setup", "list", "search", "load", "run"],
+            "description": "Skill operation. Use mcp_setup for the plugin-owned MCP client path, list/search to discover bundled NocoBase skills, load to read a skill, and run to compose a prompt using a skill."
+          },
+          "name": {"type": "string", "description": "Skill name such as using-nocobase, build-nocobase-project, nocobase-plugin-development, nocobase-data-modeling, nocobase-workflows, or nocobase-ui-and-acl."},
+          "query": {"type": "string", "description": "Case-insensitive search query over bundled NocoBase skill names, descriptions, and contents."},
+          "args": {"type": "string", "description": "Optional task or context to include when composing a prompt with action=run."},
+          "objective": {"type": "string", "description": "Alias for args/query depending on action."},
+          "max_results": {"type": "integer", "minimum": 1, "maximum": 50}
+        }
+      },
+      "command": "./bin/nocobase-skill-tool",
+      "requiredPermission": "workspace-write"
+    }
+  ],
+  "mcpServers": {
+    "nocobase-skills-mcp": {
+      "transport": "stdio",
+      "command": "./bin/tastecode-nocobase-skills-mcp",
+      "args": [],
+      "stdio_framing": "line",
+      "smokeTests": [
+        {"name": "guide", "tool": "nocobase_skill_guide", "input": {"max_results": 3}, "expect": {"success": true, "nonEmpty": true}},
+        {"name": "status", "tool": "nocobase_skill_status", "input": {}, "expect": {"success": true, "nonEmpty": true}},
+        {"name": "list", "tool": "nocobase_skill_list", "input": {"max_results": 3}, "expect": {"success": true, "nonEmpty": true}},
+        {"name": "search", "tool": "nocobase_skill_search", "input": {"query": "plugin", "max_results": 2}, "expect": {"success": true, "nonEmpty": true}},
+        {"name": "load", "tool": "nocobase_skill_load", "input": {"name": "using-nocobase"}, "expect": {"success": true, "nonEmpty": true}},
+        {"name": "run", "tool": "nocobase_skill_run", "input": {"name": "build-nocobase-project", "args": "smoke test"}, "expect": {"success": true, "nonEmpty": true}}
+      ],
+      "defaultToolsets": ["skills", "project-builder"],
+      "toolsets": [
+        {"name": "skills", "description": "List, search, load, and run bundled NocoBase skills through the Go mcp-go stdio server.", "default": true},
+        {"name": "project-builder", "description": "Guidance for building NocoBase projects and plugins using the open-source NocoBase framework.", "default": true}
+      ]
+    }
+  }
+}
