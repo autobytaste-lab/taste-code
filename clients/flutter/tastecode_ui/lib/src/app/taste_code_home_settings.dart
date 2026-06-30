@@ -684,6 +684,15 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       return;
     }
     if (sessionUsesProviderChoice(_session, preferred)) {
+      final chat = _activeChat;
+      final expectedRoute = _modelRouteForProviderChoice(preferred);
+      final routeUsesPreferred = _activeChatRouteUsesProviderChoice(preferred);
+      final routeModelMatches = chat.modelRoute.model.trim().toLowerCase() ==
+          expectedRoute.model.trim().toLowerCase();
+      if (chat.isReusableEmptyChat &&
+          (!routeUsesPreferred || !routeModelMatches)) {
+        await _setActiveChatModelRoute(preferred);
+      }
       return;
     }
     if (!preferred.available) {

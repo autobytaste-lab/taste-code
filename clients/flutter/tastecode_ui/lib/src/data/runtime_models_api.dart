@@ -1997,7 +1997,7 @@ class TasteCodeApi implements RuntimeApiClient {
         throw TasteCodeApiException(response.statusCode, body);
       }
       var buffer = '';
-      const heartbeatTimeout = Duration(seconds: 35);
+      const heartbeatTimeout = Duration(minutes: 3);
       await for (final chunk in response.stream.transform(utf8.decoder).timeout(
         heartbeatTimeout,
         onTimeout: (sink) {

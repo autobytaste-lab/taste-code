@@ -2129,8 +2129,8 @@ ChatModelRoute chatModelRouteForProviderSelection({
     ]),
     providerLabel: choice?.displayName ?? '',
     model: firstNonEmpty([
-      session?.model ?? '',
       choice?.model ?? '',
+      session?.model ?? '',
     ]),
     baseUrl: choice?.baseUrl ?? '',
   );

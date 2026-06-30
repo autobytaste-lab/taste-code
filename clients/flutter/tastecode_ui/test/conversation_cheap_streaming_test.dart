@@ -245,7 +245,8 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.textContaining('Upgrade Heading'), findsOneWidget);
+    expect(find.textContaining('Upgrade Heading'), findsNothing);
+    expect(find.textContaining('Thinking'), findsOneWidget);
 
     message.markTurnDone();
     await tester.pumpWidget(ConversationMessageTestHarness(

@@ -923,10 +923,16 @@ class _ComposerProviderMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final menuChoices = enabledProviderChoices(choices);
-    final activeChoice = activeProviderChoice(menuChoices, session);
+    final activeChoice = activeProviderChoiceForRoute(
+      menuChoices,
+      session,
+      activeModelRoute,
+    );
+    final activeRouteMatchesChoice = activeChoice != null &&
+        _providerChoiceMatchesRoute(activeChoice, activeModelRoute);
     final activeProviderKey = firstNonEmpty([
-      activeModelRoute.providerId,
-      activeModelRoute.providerLabel,
+      activeRouteMatchesChoice ? activeModelRoute.providerId : '',
+      activeRouteMatchesChoice ? activeModelRoute.providerLabel : '',
       activeChoice?.id ?? '',
     ]).trim().toLowerCase();
     final label = menuChoices.isEmpty
@@ -934,7 +940,7 @@ class _ComposerProviderMenu extends StatelessWidget {
         : composerProviderLabel(
             session,
             activeChoice?.displayName ?? fallback,
-            activeRoute: activeModelRoute,
+            activeRoute: activeRouteMatchesChoice ? activeModelRoute : null,
           );
     final tooltip = error.trim().isEmpty
         ? (menuChoices.isEmpty
@@ -1006,6 +1012,33 @@ bool _providerChoiceMatchesKey(RuntimeProviderChoice choice, String key) {
   ]
       .map((value) => value.trim().toLowerCase())
       .contains(key.trim().toLowerCase());
+}
+
+bool _providerChoiceMatchesRoute(
+  RuntimeProviderChoice choice,
+  ChatModelRoute route,
+) {
+  final routeKeys = [
+    route.providerId,
+    route.providerLabel,
+    route.baseUrl,
+  ]
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty)
+      .toSet();
+  if (routeKeys.isEmpty) {
+    return false;
+  }
+  return [
+    choice.id,
+    choice.label,
+    choice.provider,
+    choice.displayName,
+    choice.baseUrl,
+  ]
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty)
+      .any(routeKeys.contains);
 }
 
 class _ComposerModelMenu extends StatelessWidget {

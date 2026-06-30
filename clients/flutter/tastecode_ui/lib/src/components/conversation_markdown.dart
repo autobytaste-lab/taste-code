@@ -25,6 +25,7 @@ List<Widget> _buildConversationElementWidgets(
   bool showAssistantTextInTurnSummary = false,
   bool allowExpandedToolDetails = true,
   bool deferRichContent = false,
+  bool hideStreamingAssistantText = false,
   Set<String> suppressedArtifactPathKeys = const <String>{},
 }) {
   final widgets = <Widget>[];
@@ -46,7 +47,8 @@ List<Widget> _buildConversationElementWidgets(
   var deferredStreamingPlaceholder = false;
   final pendingStreamingText = StringBuffer();
   var pendingStreamingTextBlockIndex = -1;
-  final coalesceLiveAssistantText = !selectableText && !suppressAssistantText;
+  final coalesceLiveAssistantText =
+      !selectableText && !suppressAssistantText && !hideStreamingAssistantText;
   var lastContentBlockKind = '';
 
   void addGap({double height = 12}) {
@@ -197,6 +199,10 @@ List<Widget> _buildConversationElementWidgets(
             pendingStreamingTextBlockIndex = blockIndex;
           }
           pendingStreamingText.write(text);
+          continue;
+        }
+        if (hideStreamingAssistantText && !selectableText) {
+          deferredStreamingPlaceholder = true;
           continue;
         }
         final placeholderOnly = !selectableText &&
@@ -619,6 +625,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
     this.showAssistantTextInTurnSummary = false,
     this.allowExpandedToolDetails = true,
     this.deferRichContent = false,
+    this.hideStreamingAssistantText = false,
     this.workspacePath = '',
     this.onOpenBrowserTarget,
     this.suppressedArtifactPathKeys = const <String>{},
@@ -635,6 +642,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
   final bool showAssistantTextInTurnSummary;
   final bool allowExpandedToolDetails;
   final bool deferRichContent;
+  final bool hideStreamingAssistantText;
   final String workspacePath;
   final ValueChanged<String>? onOpenBrowserTarget;
   final Set<String> suppressedArtifactPathKeys;
@@ -667,6 +675,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               showAssistantTextInTurnSummary: showAssistantTextInTurnSummary,
               allowExpandedToolDetails: allowExpandedToolDetails,
               deferRichContent: deferRichContent,
+              hideStreamingAssistantText: hideStreamingAssistantText,
               suppressedArtifactPathKeys: suppressedArtifactPathKeys,
             ),
           ),
@@ -1256,6 +1265,7 @@ class _AssistantMarkdownBody extends StatelessWidget {
       styleSheet: styleSheet,
       syntaxHighlighter: syntaxHighlighter,
       builders: {
+        'code': _TasteCodeInlineCodeBuilder(palette: context.tcPalette),
         'pre': _TasteCodeCodeBlockBuilder(
           palette: context.tcPalette,
           syntaxHighlighter: syntaxHighlighter,
@@ -1275,6 +1285,42 @@ class _AssistantMarkdownBody extends StatelessWidget {
         onShowArtifactInReview: onShowArtifactInReview,
         onOpenBrowserTarget: onOpenBrowserTarget,
       ),
+    );
+  }
+}
+
+class _TasteCodeInlineCodeBuilder extends MarkdownElementBuilder {
+  _TasteCodeInlineCodeBuilder({required this.palette});
+
+  final TasteCodePalette palette;
+
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final code = element.textContent;
+    if (code.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final style = (preferredStyle ?? parentStyle ?? const TextStyle()).copyWith(
+      color: _openWebUiCodeTextColor(palette),
+      fontFamily: 'Menlo',
+      fontSize: 12,
+      height: 1.25,
+      backgroundColor: Colors.transparent,
+    );
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: _openWebUiCodeHeaderColor(palette),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: _openWebUiCodeBorderColor(palette)),
+      ),
+      child: Text(code, style: style),
     );
   }
 }
@@ -1788,7 +1834,6 @@ MarkdownStyleSheet _assistantMarkdownStyleSheet(
     fontFamily: 'Menlo',
     fontSize: 12,
     height: 1.45,
-    backgroundColor: _openWebUiCodeHeaderColor(palette),
   );
 
   return MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
