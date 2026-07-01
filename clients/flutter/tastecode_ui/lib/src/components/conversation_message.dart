@@ -323,12 +323,30 @@ List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
   if (lastToolIndex < 0) {
     return const <ConversationElement>[];
   }
-  return elements
-      .skip(lastToolIndex + 1)
-      .where((element) =>
-          element.kind == ConversationElementKind.text &&
-          element.text.trim().isNotEmpty)
-      .toList(growable: false);
+  final postToolElements = elements.skip(lastToolIndex + 1).toList();
+  if (postToolElements.isEmpty) {
+    return const <ConversationElement>[];
+  }
+  // Deduplicate consecutive text elements after the last tool that contain the
+  // same normalized text. vLLM can emit the same final output text in both
+  // the text stream and the done-event result, creating duplicate text blocks.
+  final deduped = <ConversationElement>[];
+  var lastText = '';
+  for (final element in postToolElements) {
+    if (element.kind == ConversationElementKind.text) {
+      if (element.text.trim().isNotEmpty) {
+        final current = element.text.trim();
+        if (current == lastText) {
+          continue;
+        }
+        lastText = current;
+      } else {
+        continue;
+      }
+    }
+    deduped.add(element);
+  }
+  return deduped;
 }
 
 Set<String> _turnSummaryArtifactPathKeys(

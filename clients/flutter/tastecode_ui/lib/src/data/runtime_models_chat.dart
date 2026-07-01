@@ -516,7 +516,7 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
     for (final item in visibleSaved)
       if (!_savedHistoryMirrorsLiveLocalChat(item, dedupedLocal)) item,
   ];
-  return sortProjectChatHistoryByCreatedDesc(
+  return sortProjectChatHistoryByTimestampDesc(
     dedupeProjectChatHistory([
       ...dedupedLocal,
       ...savedWithoutLocalMirrors,
@@ -1116,10 +1116,36 @@ class ChatMessage {
 
   void upsertTool(RuntimeTool tool) {
     final merged = mergeRuntimeTool(tools[tool.key], tool);
-    tools[merged.key] = merged;
+    final newKey = merged.key;
+    // If the tool now has an ID (key differs from name), check for an existing
+    // element by name.  In-stream tool events often arrive without an id, so
+    // the element is created under the name key; when the done event later
+    // provides the same tool with an id, we want to update in place rather than
+    // add a duplicate element.
+    final existing = tools[newKey];
+    final elementByKey = existing != null;
+    if (!elementByKey && newKey != merged.name) {
+      final nameKeyPrevious = tools[merged.name];
+      if (nameKeyPrevious != null) {
+        // The tool was previously stored under its name only.  Migrate the
+        // entry to the new ID-based key and find the existing element so we
+        // can update it in place.
+        tools.remove(merged.name);
+        tools[newKey] = merged;
+        for (final element in elements) {
+          if (element.kind == ConversationElementKind.tool &&
+              element.toolKey == merged.name) {
+            element.tool = merged;
+            _markRenderDirty();
+            return;
+          }
+        }
+      }
+    }
+    tools[newKey] = merged;
     for (final element in elements) {
       if (element.kind == ConversationElementKind.tool &&
-          element.toolKey == merged.key) {
+          element.toolKey == newKey) {
         element.tool = merged;
         _markRenderDirty();
         return;
@@ -1250,7 +1276,13 @@ String _normaliseVLLMDisplaySegment(String text) {
   final clean = _normaliseAssistantTextForDisplay(
     _stripDanglingVLLMThinkFragments(text),
   );
-  return clean.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
+  var display = clean.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
+  // Also strip trailing blank lines to prevent empty visual gaps between
+  // text segments and subsequent tool/activity elements.
+  while (display.isNotEmpty && RegExp(r'[\r\n]\s*$').hasMatch(display)) {
+    display = display.replaceAll(RegExp(r'[\r\n]+\s*$'), '');
+  }
+  return display;
 }
 
 List<_VLLMTextSegment> _splitVLLMThinkSegments(String raw) {
@@ -1447,7 +1479,17 @@ String finalAssistantOutputToInsert(
   if (output.startsWith(existing)) {
     final suffix = output.substring(existing.length);
     if (!assistant.usesLMStudioConversationDisplay) {
-      return suffix;
+      // For non-LMStudio modes (vLLM, codex), normalize the suffix to strip
+      // tool call markup and whitespace that would render as empty/blank
+      // blocks, preventing duplicate text elements and empty line gaps.
+      final normalised = _normaliseAssistantTextForDisplay(suffix).trim();
+      if (normalised.isEmpty) {
+        return '';
+      }
+      // Return the normalized suffix (tool call markup stripped) to avoid
+      // appending raw markup into the text buffer. Tool elements are already
+      // upserted separately via tool events or result.tools.
+      return normalised;
     }
     final dedupedSuffix = dedupeLMStudioRepeatedAssistantText(
       suffix,
@@ -2504,7 +2546,11 @@ String _normaliseAssistantTextForDisplay(String text) {
   // The markdown/text renderers treat trailing \n\n as extra blank lines,
   // which appear between the assistant text block and the next tool call
   // or activity summary.
-  while (result.endsWith('\n') || result.endsWith(' ')) {
+  while (result.isNotEmpty &&
+      (result.endsWith('\n') ||
+          result.endsWith('\r') ||
+          result.endsWith(' ') ||
+          result.endsWith('\t'))) {
     result = result.substring(0, result.length - 1);
   }
 

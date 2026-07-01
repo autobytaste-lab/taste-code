@@ -828,7 +828,7 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 	choice.ConversationDisplay = firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay)
 	choice.Local = choice.Local || providerSettingsBool(provider["local"])
 	choice.Enabled = enabled
-	choice.Available = enabled && (choice.Available || base.ID == "")
+	choice.Available = enabled
 	if !enabled {
 		choice.Available = false
 		choice.Detail = "disabled in Brain provider settings"

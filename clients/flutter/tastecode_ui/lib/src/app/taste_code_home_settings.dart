@@ -848,25 +848,29 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
     final proceed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: context.tcPalette.surface,
-        title: Text('Allow full disk access',
-            style: TextStyle(color: context.tcPalette.text)),
-        content: Text(
-          'macOS requires Full Disk Access to be enabled in System Settings. '
-          'Enable TasteCode, tastecode_ui, or the terminal app that started the runtime in Privacy & Security, then return here.',
-          style: TextStyle(color: context.tcPalette.muted),
+      builder: (context) => _SettingsDialogStyle(
+        child: _SettingsModalScaffold(
+          title: 'Allow full disk access',
+          subtitle: 'macOS needs this before TasteCode can read some folders.',
+          icon: Icons.folder_open_outlined,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              style: tcMiniTextButtonStyle(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              style: tcMiniFilledButtonStyle(context),
+              child: const Text('Open System Settings'),
+            ),
+          ],
+          child: Text(
+            'Enable TasteCode, tastecode_ui, or the terminal app that started '
+            'the runtime in Privacy & Security, then return here.',
+            style: TextStyle(color: context.tcPalette.muted, height: 1.35),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Open System Settings'),
-          ),
-        ],
       ),
     );
     if (proceed != true) {

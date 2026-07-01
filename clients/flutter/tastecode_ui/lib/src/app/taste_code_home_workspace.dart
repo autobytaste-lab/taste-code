@@ -124,7 +124,7 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
       return;
     }
     _chatHistoryByWorkspace[workspace] =
-        sortProjectChatHistoryByCreatedDesc(dedupeProjectChatHistory(history));
+        sortProjectChatHistoryByTimestampDesc(dedupeProjectChatHistory(history));
     _chatHistoryLoadingWorkspaces.remove(workspace);
   }
 

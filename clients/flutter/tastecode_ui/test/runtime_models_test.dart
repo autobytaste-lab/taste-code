@@ -433,7 +433,7 @@ void main() {
       ]);
     });
 
-    test('keeps sidebar order by chat creation time, not activity status', () {
+    test('keeps sidebar order by most recent chat activity', () {
       final olderCreatedButRecentlyUpdated = historyItem(
         chatId: 'older-running-chat',
         title: 'Older running chat',
@@ -454,13 +454,13 @@ void main() {
       );
 
       expect(merged.map((item) => item.chatId), [
-        'newer-created-chat',
         'older-running-chat',
+        'newer-created-chat',
       ]);
-      expect(merged.last.running, isTrue);
+      expect(merged.first.running, isTrue);
     });
 
-    test('does not reorder rows when active or running state changes', () {
+    test('moves rows to the top when chat activity becomes newer', () {
       final first = historyItem(
         chatId: 'newest-chat',
         title: 'Newest chat',
@@ -479,10 +479,6 @@ void main() {
         createdAt: DateTime(2026, 1, 1),
         updatedAt: DateTime(2026, 1, 1),
       );
-      final before = mergeProjectChatHistory(
-        local: [first, second, third],
-        saved: const [],
-      ).map((item) => item.chatId).toList();
 
       final after = mergeProjectChatHistory(
         local: [
@@ -498,7 +494,11 @@ void main() {
         saved: const [],
       ).map((item) => item.chatId).toList();
 
-      expect(after, before);
+      expect(after, [
+        'oldest-chat',
+        'newest-chat',
+        'middle-chat',
+      ]);
     });
 
     test('dedupes saved history aliases of local chats', () {

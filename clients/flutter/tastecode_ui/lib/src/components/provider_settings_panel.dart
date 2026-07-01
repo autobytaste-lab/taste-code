@@ -677,14 +677,52 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     var auth = 'none';
     final result = await showDialog<_ProviderDraft>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocalState) {
-          return AlertDialog(
-            backgroundColor: context.tcPalette.surface,
-            title: Text('Add provider',
-                style: TextStyle(color: context.tcPalette.text)),
-            content: SizedBox(
-              width: 420,
+      builder: (context) => _SettingsDialogStyle(
+        child: StatefulBuilder(
+          builder: (context, setLocalState) {
+            return _SettingsModalScaffold(
+              title: 'Add provider',
+              subtitle: 'Register a local or compatible model provider.',
+              icon: Icons.hub_outlined,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: tcMiniTextButtonStyle(context),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: tcMiniFilledButtonStyle(context),
+                  onPressed: () {
+                    final id = _cleanProviderId(idController.text);
+                    if (id.isEmpty) {
+                      return;
+                    }
+                    Navigator.of(context).pop(_ProviderDraft(
+                      id: id,
+                      label: labelController.text.trim().isEmpty
+                          ? id
+                          : labelController.text.trim(),
+                      type: type,
+                      baseUrl: baseUrlController.text.trim(),
+                      openAIAPI: type == 'openai-compatible' ? 'responses' : '',
+                      conversationDisplay:
+                          type == 'openai-compatible' ? 'lmstudio' : 'auto',
+                      auth: auth,
+                      apiKey: '',
+                      oauthProvider: '',
+                      oauthTokenEnv: '',
+                      oauthTokenPath: '',
+                      enabled: true,
+                      configured: true,
+                      local: type == 'openai-compatible',
+                      priority: 0,
+                      secretConfigured: false,
+                      secretSource: '',
+                    ));
+                  },
+                  child: const Text('Add'),
+                ),
+              ],
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -734,46 +772,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   ),
                 ],
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  final id = _cleanProviderId(idController.text);
-                  if (id.isEmpty) {
-                    return;
-                  }
-                  Navigator.of(context).pop(_ProviderDraft(
-                    id: id,
-                    label: labelController.text.trim().isEmpty
-                        ? id
-                        : labelController.text.trim(),
-                    type: type,
-                    baseUrl: baseUrlController.text.trim(),
-                    openAIAPI: type == 'openai-compatible' ? 'responses' : '',
-                    conversationDisplay:
-                        type == 'openai-compatible' ? 'lmstudio' : 'auto',
-                    auth: auth,
-                    apiKey: '',
-                    oauthProvider: '',
-                    oauthTokenEnv: '',
-                    oauthTokenPath: '',
-                    enabled: true,
-                    configured: true,
-                    local: type == 'openai-compatible',
-                    priority: 0,
-                    secretConfigured: false,
-                    secretSource: '',
-                  ));
-                },
-                child: const Text('Add'),
-              ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
     if (result == null || !mounted) {
@@ -802,12 +803,51 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final compactContextController = TextEditingController();
     final result = await showDialog<_ProviderModelDraft>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: context.tcPalette.surface,
-        title:
-            Text('Add model', style: TextStyle(color: context.tcPalette.text)),
-        content: SizedBox(
-          width: 420,
+      builder: (context) => _SettingsDialogStyle(
+        child: _SettingsModalScaffold(
+          title: 'Add model',
+          subtitle: 'Add a model ID for ${provider.label}.',
+          icon: Icons.memory_outlined,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: tcMiniTextButtonStyle(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: tcMiniFilledButtonStyle(context),
+              onPressed: () {
+                final model = modelController.text.trim();
+                if (model.isEmpty) {
+                  return;
+                }
+                final contextWindow =
+                    int.tryParse(contextController.text.trim()) ?? 0;
+                final compactContextWindow =
+                    int.tryParse(compactContextController.text.trim()) ?? 0;
+                if (contextWindow > 0 &&
+                    compactContextWindow > 0 &&
+                    compactContextWindow > contextWindow) {
+                  setState(() {
+                    _localError =
+                        'Compact context window must be less than or equal to context window.';
+                  });
+                  return;
+                }
+                Navigator.of(context).pop(_ProviderModelDraft(
+                  id: _stableModelEntryId(provider.id, model),
+                  providerId: provider.id,
+                  model: model,
+                  enabled: true,
+                  capabilities: const ['tool_call'],
+                  responsibilities: const [],
+                  contextWindow: contextWindow,
+                  compactContextWindow: compactContextWindow,
+                ));
+              },
+              child: const Text('Add'),
+            ),
+          ],
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -825,44 +865,6 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final model = modelController.text.trim();
-              if (model.isEmpty) {
-                return;
-              }
-              final contextWindow =
-                  int.tryParse(contextController.text.trim()) ?? 0;
-              final compactContextWindow =
-                  int.tryParse(compactContextController.text.trim()) ?? 0;
-              if (contextWindow > 0 &&
-                  compactContextWindow > 0 &&
-                  compactContextWindow > contextWindow) {
-                setState(() {
-                  _localError =
-                      'Compact context window must be less than or equal to context window.';
-                });
-                return;
-              }
-              Navigator.of(context).pop(_ProviderModelDraft(
-                id: _stableModelEntryId(provider.id, model),
-                providerId: provider.id,
-                model: model,
-                enabled: true,
-                capabilities: const ['tool_call'],
-                responsibilities: const [],
-                contextWindow: contextWindow,
-                compactContextWindow: compactContextWindow,
-              ));
-            },
-            child: const Text('Add'),
-          ),
-        ],
       ),
     );
     if (result == null || !mounted) {
@@ -890,12 +892,49 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     );
     final result = await showDialog<_ProviderModelDraft>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: context.tcPalette.surface,
-        title: Text('Model config',
-            style: TextStyle(color: context.tcPalette.text)),
-        content: SizedBox(
-          width: 420,
+      builder: (context) => _SettingsDialogStyle(
+        child: _SettingsModalScaffold(
+          title: 'Model config',
+          subtitle: 'Tune the context budgets for this model.',
+          icon: Icons.tune_outlined,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: tcMiniTextButtonStyle(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: tcMiniFilledButtonStyle(context),
+              onPressed: () {
+                final contextWindow =
+                    int.tryParse(contextController.text.trim()) ?? 0;
+                final compactContextWindow =
+                    int.tryParse(compactContextController.text.trim()) ?? 0;
+                if (contextWindow > 0 &&
+                    compactContextWindow > 0 &&
+                    compactContextWindow > contextWindow) {
+                  setState(() {
+                    _localError =
+                        'Compact context window must be less than or equal to context window.';
+                  });
+                  return;
+                }
+                Navigator.of(context).pop(_ProviderModelDraft(
+                  id: model.id,
+                  providerId: model.providerId,
+                  model: model.model,
+                  enabled: model.enabled,
+                  capabilities: model.capabilities,
+                  responsibilities: model.responsibilities,
+                  contextWindow: contextWindow,
+                  compactContextWindow: compactContextWindow,
+                  supportedInferenceParameters:
+                      model.supportedInferenceParameters,
+                ));
+              },
+              child: const Text('Apply'),
+            ),
+          ],
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -929,42 +968,6 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final contextWindow =
-                  int.tryParse(contextController.text.trim()) ?? 0;
-              final compactContextWindow =
-                  int.tryParse(compactContextController.text.trim()) ?? 0;
-              if (contextWindow > 0 &&
-                  compactContextWindow > 0 &&
-                  compactContextWindow > contextWindow) {
-                setState(() {
-                  _localError =
-                      'Compact context window must be less than or equal to context window.';
-                });
-                return;
-              }
-              Navigator.of(context).pop(_ProviderModelDraft(
-                id: model.id,
-                providerId: model.providerId,
-                model: model.model,
-                enabled: model.enabled,
-                capabilities: model.capabilities,
-                responsibilities: model.responsibilities,
-                contextWindow: contextWindow,
-                compactContextWindow: compactContextWindow,
-                supportedInferenceParameters:
-                    model.supportedInferenceParameters,
-              ));
-            },
-            child: const Text('Apply'),
-          ),
-        ],
       ),
     );
     if (result == null || !mounted) {
@@ -1662,75 +1665,88 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 760;
-        final cardWidth =
-            compact ? constraints.maxWidth : (constraints.maxWidth - 10) / 2;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              padding: EdgeInsets.fromLTRB(
+                compact ? 12 : 16,
+                12,
+                compact ? 12 : 16,
+                12,
+              ),
               decoration: BoxDecoration(
-                color: context.tcPalette.elevatedPanel.withValues(alpha: 0.86),
-                borderRadius: BorderRadius.circular(12),
+                color: context.tcPalette.surface,
+                borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: context.tcPalette.line.withValues(alpha: 0.38),
+                  color: context.tcPalette.line.withValues(alpha: 0.58),
                 ),
               ),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              child: Row(
                 children: [
-                  SizedBox(
-                    width: compact ? constraints.maxWidth : 440,
-                    child: Row(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: context.tcPalette.selectedFill
-                                .withValues(alpha: 0.72),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            Icons.psychology_alt_rounded,
-                            size: 18,
-                            color: context
-                                .tcPalette.rightPanelTabSelectedForeground,
+                        Text(
+                          'Agent Brains',
+                          style: TextStyle(
+                            color: context.tcPalette.text,
+                            fontSize: 14,
+                            fontWeight: context.tcPalette.strongFontWeight,
                           ),
                         ),
-                        const SizedBox(width: 11),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Agent brain map',
-                                style: TextStyle(
-                                  color: context.tcPalette.text,
-                                  fontSize: 15,
-                                  fontWeight:
-                                      context.tcPalette.strongFontWeight,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Choose a simple fallback order for every kind of work.',
-                                maxLines: compact ? 2 : 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.tcPalette.muted,
-                                  fontSize: 11.5,
-                                  height: 1.25,
-                                ),
-                              ),
-                            ],
+                        const SizedBox(height: 3),
+                        Text(
+                          'Route each kind of work to a primary model and ordered fallbacks.',
+                          maxLines: compact ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.tcPalette.muted,
+                            fontSize: 11.5,
+                            height: 1.25,
                           ),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 12),
+                  if (!compact) ...[
+                    _AgentBrainSummaryPill(
+                      label: '$configured/${_roleDrafts.length} ready',
+                      icon: Icons.task_alt_rounded,
+                    ),
+                    const SizedBox(width: 6),
+                    _AgentBrainSummaryPill(
+                      label: '$totalFallbacks assigned',
+                      icon: Icons.layers_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  _ProviderActionButton(
+                    tooltip: 'Choose recommended models for empty agents',
+                    icon: Icons.auto_fix_high_rounded,
+                    label: compact ? '' : 'Auto fill',
+                    onPressed: canAutoFill ? _autoFillAgentBrains : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _ProviderActionButton(
+                    tooltip: 'Clear all agent brain assignments',
+                    icon: Icons.cleaning_services_rounded,
+                    label: compact ? '' : 'Clear',
+                    onPressed: !disabled && totalFallbacks > 0
+                        ? _clearAgentBrains
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            if (compact) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
                   _AgentBrainSummaryPill(
                     label: '$configured/${_roleDrafts.length} ready',
                     icon: Icons.task_alt_rounded,
@@ -1739,23 +1755,9 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                     label: '$totalFallbacks assigned',
                     icon: Icons.layers_rounded,
                   ),
-                  _ProviderActionButton(
-                    tooltip: 'Choose recommended models for empty agents',
-                    icon: Icons.auto_fix_high_rounded,
-                    label: 'Auto fill',
-                    onPressed: canAutoFill ? _autoFillAgentBrains : null,
-                  ),
-                  _ProviderActionButton(
-                    tooltip: 'Clear all agent brain assignments',
-                    icon: Icons.cleaning_services_rounded,
-                    label: 'Clear',
-                    onPressed: !disabled && totalFallbacks > 0
-                        ? _clearAgentBrains
-                        : null,
-                  ),
                 ],
               ),
-            ),
+            ],
             if (!hasModels) ...[
               const SizedBox(height: 10),
               _AgentBrainEmptyState(
@@ -1764,16 +1766,24 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
               ),
             ] else ...[
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  for (final draft in _roleDrafts)
-                    SizedBox(
-                      width: cardWidth,
-                      child: _buildAgentRoleRow(draft, disabled: disabled),
-                    ),
-                ],
+              Container(
+                decoration: BoxDecoration(
+                  color: context.tcPalette.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: context.tcPalette.line.withValues(alpha: 0.58),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    for (var index = 0; index < _roleDrafts.length; index++)
+                      _buildAgentRoleRow(
+                        _roleDrafts[index],
+                        disabled: disabled,
+                        showDivider: index != _roleDrafts.length - 1,
+                      ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -1782,54 +1792,123 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     );
   }
 
-  Widget _buildAgentRoleRow(_AgentRoleDraft draft, {required bool disabled}) {
+  Widget _buildAgentRoleRow(
+    _AgentRoleDraft draft, {
+    required bool disabled,
+    required bool showDivider,
+  }) {
     final options = _agentRoleOptionsFor(draft);
     final byId = {for (final option in options) option.id: option};
     final configured = draft.modelEntryIds.isNotEmpty;
     final primary = configured ? byId[draft.modelEntryIds.first] : null;
     final recommended = configured ? null : _recommendedAgentBrainOption(draft);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: configured
-            ? context.tcPalette.selectedFill.withValues(alpha: 0.12)
-            : context.tcPalette.elevatedPanel.withValues(alpha: 0.68),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: configured
-              ? context.tcPalette.selectedBorder.withValues(alpha: 0.38)
-              : context.tcPalette.line.withValues(alpha: 0.34),
-        ),
+        border: showDivider
+            ? Border(
+                bottom: BorderSide(
+                  color: context.tcPalette.line.withValues(alpha: 0.46),
+                ),
+              )
+            : null,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildAgentRoleHeader(draft, configured: configured),
-          const SizedBox(height: 10),
-          _buildAgentPrimarySelector(
-            draft,
-            options: options,
-            primary: primary,
-            disabled: disabled,
-          ),
-          if (recommended != null) ...[
-            const SizedBox(height: 7),
-            _AgentBrainSuggestion(
-              label: recommended.label,
-              onTap: disabled
-                  ? null
-                  : () => _setRolePrimaryModel(draft.role, recommended.id),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 760;
+          final content = compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildAgentRoleHeader(draft, configured: configured),
+                    const SizedBox(height: 10),
+                    _buildAgentPrimarySelector(
+                      draft,
+                      options: options,
+                      primary: primary,
+                      disabled: disabled,
+                    ),
+                    if (recommended != null) ...[
+                      const SizedBox(height: 7),
+                      _AgentBrainSuggestion(
+                        label: recommended.label,
+                        onTap: disabled
+                            ? null
+                            : () => _setRolePrimaryModel(
+                                  draft.role,
+                                  recommended.id,
+                                ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    _buildAgentFallbackPriorityList(
+                      draft,
+                      byId,
+                      options: options,
+                      disabled: disabled,
+                    ),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 220,
+                      child:
+                          _buildAgentRoleHeader(draft, configured: configured),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildAgentPrimarySelector(
+                            draft,
+                            options: options,
+                            primary: primary,
+                            disabled: disabled,
+                          ),
+                          if (recommended != null) ...[
+                            const SizedBox(height: 7),
+                            _AgentBrainSuggestion(
+                              label: recommended.label,
+                              onTap: disabled
+                                  ? null
+                                  : () => _setRolePrimaryModel(
+                                        draft.role,
+                                        recommended.id,
+                                      ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      flex: 6,
+                      child: _buildAgentFallbackPriorityList(
+                        draft,
+                        byId,
+                        options: options,
+                        disabled: disabled,
+                      ),
+                    ),
+                  ],
+                );
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 12 : 16,
+              compact ? 12 : 14,
+              compact ? 12 : 16,
+              compact ? 12 : 14,
             ),
-          ],
-          const SizedBox(height: 10),
-          _buildAgentFallbackPriorityList(
-            draft,
-            byId,
-            options: options,
-            disabled: disabled,
-          ),
-        ],
+            color: configured
+                ? context.tcPalette.selectedFill.withValues(alpha: 0.18)
+                : Colors.transparent,
+            child: content,
+          );
+        },
       ),
     );
   }
@@ -1841,17 +1920,17 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     return Row(
       children: [
         Container(
-          width: 30,
-          height: 30,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
             color: configured
                 ? context.tcPalette.selectedFill.withValues(alpha: 0.82)
                 : context.tcPalette.softGrey.withValues(alpha: 0.48),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(7),
           ),
           child: Icon(
             _roleIcon(draft),
-            size: 16,
+            size: 15,
             color: configured
                 ? context.tcPalette.rightPanelTabSelectedForeground
                 : context.tcPalette.muted,
@@ -1929,11 +2008,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
           ),
       ],
       child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.fromLTRB(10, 8, 9, 8),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
         decoration: BoxDecoration(
-          color: context.tcPalette.surface.withValues(alpha: 0.62),
-          borderRadius: BorderRadius.circular(10),
+          color: context.tcPalette.softGrey.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: primary == null
                 ? context.tcPalette.line.withValues(alpha: 0.44)
@@ -1972,8 +2051,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                   const SizedBox(height: 2),
                   Text(
                     primary == null
-                        ? 'This is the model the agent starts with.'
-                        : 'Primary brain for this agent.',
+                        ? 'Starts here when this agent is selected.'
+                        : 'Primary model for this agent.',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -2120,7 +2199,10 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         color: option.missing
             ? tcRed.withValues(alpha: 0.10)
             : context.tcPalette.softGrey.withValues(alpha: 0.42),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: context.tcPalette.line.withValues(alpha: 0.24),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2597,11 +2679,11 @@ class _AgentBrainSummaryPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 24,
+      height: 22,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: context.tcPalette.softGrey.withValues(alpha: 0.62),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(6),
         border:
             Border.all(color: context.tcPalette.line.withValues(alpha: 0.42)),
       ),
@@ -2628,13 +2710,13 @@ class _AgentBrainCountBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 22,
-      height: 22,
+      height: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: count == 0
             ? context.tcPalette.softGrey.withValues(alpha: 0.58)
             : context.tcPalette.selectedFill,
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(6),
         border: Border.all(
           color: count == 0
               ? context.tcPalette.line.withValues(alpha: 0.38)
@@ -2671,7 +2753,10 @@ class _AgentBrainSuggestion extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
         decoration: BoxDecoration(
           color: context.tcPalette.softGrey.withValues(alpha: 0.42),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: context.tcPalette.line.withValues(alpha: 0.24),
+          ),
         ),
         child: Row(
           children: [
@@ -2780,7 +2865,7 @@ class _AgentBrainAddFallbackButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 7),
         decoration: BoxDecoration(
           color: context.tcPalette.softGrey.withValues(alpha: 0.50),
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: context.tcPalette.line.withValues(alpha: 0.30),
           ),
@@ -2834,8 +2919,8 @@ class _AgentBrainMiniIconButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         onTap: onPressed,
         child: SizedBox(
-          width: 17,
-          height: 17,
+          width: 18,
+          height: 18,
           child: Icon(
             icon,
             size: 13,
@@ -2859,7 +2944,7 @@ class _AgentBrainPlaceholder extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7),
       decoration: BoxDecoration(
         color: context.tcPalette.softGrey.withValues(alpha: 0.30),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         border:
             Border.all(color: context.tcPalette.line.withValues(alpha: 0.26)),
       ),
@@ -2889,19 +2974,19 @@ class _AgentBrainEmptyState extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
       decoration: BoxDecoration(
-        color: context.tcPalette.elevatedPanel,
-        borderRadius: BorderRadius.circular(12),
+        color: context.tcPalette.surface,
+        borderRadius: BorderRadius.circular(8),
         border:
-            Border.all(color: context.tcPalette.line.withValues(alpha: 0.42)),
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.58)),
       ),
       child: Row(
         children: [
-          Icon(Icons.auto_awesome_rounded,
+          Icon(Icons.inventory_2_outlined,
               size: 18, color: context.tcPalette.muted),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Fetch or add models first, then come back to assign tiny brains.',
+              'Fetch or add provider models before assigning agent brains.',
               style: TextStyle(color: context.tcPalette.muted, fontSize: 12),
             ),
           ),

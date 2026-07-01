@@ -752,7 +752,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         byId[canonicalChatHistoryId(item.chatId)] = item;
       }
     }
-    return sortProjectChatHistoryByCreatedDesc(byId.values);
+    return sortProjectChatHistoryByTimestampDesc(byId.values);
   }
 
   SidebarProject get _activeSidebarProject {

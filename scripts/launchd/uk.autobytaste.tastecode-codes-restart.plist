@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>uk.autobytaste.tastecode-codes-restart</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/dev/autobytaste/taste-code/scripts/restart_tastecode_codes.sh</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/dev/autobytaste/taste-code</string>
+
+  <!-- Restart daily at 04:10 local time. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>4</integer>
+    <key>Minute</key>
+    <integer>10</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/Users/dev/autobytaste/taste-code/logs/launchd-tastecode-codes-restart.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/dev/autobytaste/taste-code/logs/launchd-tastecode-codes-restart.err.log</string>
+</dict>
+</plist>

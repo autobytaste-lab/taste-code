@@ -505,8 +505,7 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       );
-    } else if (_assistantTextLooksMarkdown(renderText) ||
-        _assistantTextLooksMarkdown(text)) {
+    } else {
       body = _StreamingAssistantMarkdownBlock(
         text: renderText,
         baseStyle: style,
@@ -515,8 +514,6 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenBrowserTarget: onOpenBrowserTarget,
         onOpenArtifact: onOpenArtifact,
       );
-    } else {
-      body = _StreamingAssistantText(text: renderText, style: style);
     }
     final shouldBlurReveal = deferRichContent;
     final revealedBody = shouldBlurReveal
@@ -1915,30 +1912,6 @@ class _TasteCodeMarkdownSyntaxHighlighter extends SyntaxHighlighter {
   }
 }
 
-bool _assistantTextLooksMarkdown(String text) {
-  final value = text.trim();
-  if (value.isEmpty) {
-    return false;
-  }
-  if (value.contains('```') || value.contains('\n    ')) {
-    return true;
-  }
-  final patterns = [
-    RegExp(r'(^|\n)#{1,6}\s+\S'),
-    RegExp(r'(^|\n)\s*[-*+]\s+\S'),
-    RegExp(r'(^|\n)\s*\d+\.\s+\S'),
-    RegExp(r'(^|\n)>\s+\S'),
-    RegExp(r'\[[^\]]+\]\([^)]+\)'),
-    RegExp(r'`[^`\n]+`'),
-    RegExp(r'\*\*[^*\n]+\*\*|__[^_\n]+__'),
-    RegExp(r'(^|\n)\|.+\|'),
-    RegExp(r'^\s*[-*]\s{3,}$'), // thematic break (---, ***)
-    RegExp(r'\[x\]|\[\s\]', caseSensitive: false), // task list checkbox
-    RegExp(r'<[^>\s]+>'), // HTML tags
-  ];
-  return patterns.any((pattern) => pattern.hasMatch(value));
-}
-
 String assistantVisibleStreamingText(String text) {
   if (text.trim().isEmpty) {
     return '';
@@ -2388,229 +2361,6 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
         );
       },
       child: widget.child,
-    );
-  }
-}
-
-class _StreamingAssistantText extends StatefulWidget {
-  const _StreamingAssistantText({
-    required this.text,
-    required this.style,
-  });
-
-  final String text;
-  final TextStyle style;
-
-  @override
-  State<_StreamingAssistantText> createState() =>
-      _StreamingAssistantTextState();
-}
-
-class _StreamingAssistantTextState extends State<_StreamingAssistantText> {
-  var _generation = 0;
-  var _newTextStart = 0;
-
-  @override
-  void didUpdateWidget(covariant _StreamingAssistantText oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.text == oldWidget.text) {
-      return;
-    }
-    final reset = widget.text.length < oldWidget.text.length ||
-        !widget.text.startsWith(oldWidget.text);
-    if (reset) {
-      _generation++;
-      _newTextStart = 0;
-    } else {
-      _newTextStart = oldWidget.text.length;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.text.trim().isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return _StreamingAssistantWordRevealText(
-      text: widget.text,
-      style: widget.style,
-      revealFromIndex: _newTextStart,
-      generation: _generation,
-    );
-  }
-}
-
-class _StreamingAssistantWordRevealText extends StatelessWidget {
-  const _StreamingAssistantWordRevealText({
-    required this.text,
-    required this.style,
-    required this.revealFromIndex,
-    required this.generation,
-  });
-
-  static const _maxAnimatedTrailingWords = 18;
-
-  final String text;
-  final TextStyle style;
-  final int revealFromIndex;
-  final int generation;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = _streamingRevealTokens(text);
-    if (tokens.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    if (revealFromIndex <= 0) {
-      return Text(text, style: style, softWrap: true);
-    }
-    final animatedTokenIndexes = <int>{};
-    for (var index = tokens.length - 1;
-        index >= 0 && animatedTokenIndexes.length < _maxAnimatedTrailingWords;
-        index--) {
-      final token = tokens[index];
-      if (!token.isWord) {
-        continue;
-      }
-      if (token.end <= revealFromIndex) {
-        break;
-      }
-      animatedTokenIndexes.add(index);
-    }
-    var animatedOrder = 0;
-    final animatedOrders = <int, int>{};
-    for (var index = 0; index < tokens.length; index++) {
-      if (animatedTokenIndexes.contains(index)) {
-        animatedOrders[index] = animatedOrder++;
-      }
-    }
-    return Text.rich(
-      TextSpan(
-        style: style,
-        children: [
-          for (var index = 0; index < tokens.length; index++)
-            if (animatedOrders.containsKey(index))
-              WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: _StreamingRevealWord(
-                  key: ValueKey(
-                    'stream-word-$generation-$index-${tokens[index].start}-${tokens[index].text}',
-                  ),
-                  delay: Duration(
-                    milliseconds: math.min(animatedOrders[index]! * 13, 140),
-                  ),
-                  text: tokens[index].text,
-                  style: style,
-                ),
-              )
-            else
-              TextSpan(text: tokens[index].text),
-        ],
-      ),
-      softWrap: true,
-    );
-  }
-}
-
-class _StreamingRevealToken {
-  const _StreamingRevealToken({
-    required this.text,
-    required this.start,
-    required this.end,
-  });
-
-  final String text;
-  final int start;
-  final int end;
-
-  bool get isWord => text.trim().isNotEmpty;
-}
-
-List<_StreamingRevealToken> _streamingRevealTokens(String text) {
-  final tokens = <_StreamingRevealToken>[];
-  final matches = RegExp(r'\S+\s*|\s+').allMatches(text);
-  for (final match in matches) {
-    tokens.add(_StreamingRevealToken(
-      text: match.group(0) ?? '',
-      start: match.start,
-      end: match.end,
-    ));
-  }
-  return tokens;
-}
-
-class _StreamingRevealWord extends StatefulWidget {
-  const _StreamingRevealWord({
-    super.key,
-    required this.text,
-    required this.style,
-    required this.delay,
-  });
-
-  final String text;
-  final TextStyle style;
-  final Duration delay;
-
-  @override
-  State<_StreamingRevealWord> createState() => _StreamingRevealWordState();
-}
-
-class _StreamingRevealWordState extends State<_StreamingRevealWord>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  Timer? _delayTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 620),
-    );
-    if (widget.delay == Duration.zero) {
-      _controller.forward();
-    } else {
-      _delayTimer = Timer(widget.delay, () {
-        if (mounted) {
-          _controller.forward();
-        }
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _delayTimer?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final eased = Curves.easeOutExpo.transform(
-          _controller.value.clamp(0.0, 1.0),
-        );
-        final blur = (1 - eased) * 2.1;
-        final word = Transform.translate(
-          offset: Offset(0, (1 - eased) * 4.5),
-          child: Opacity(
-            opacity: (0.28 + eased * 0.72).clamp(0.0, 1.0),
-            child: child,
-          ),
-        );
-        if (blur <= 0.02) {
-          return word;
-        }
-        return ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: word,
-        );
-      },
-      child: Text(widget.text, style: widget.style),
     );
   }
 }

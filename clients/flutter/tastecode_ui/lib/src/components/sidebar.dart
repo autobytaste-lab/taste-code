@@ -82,9 +82,9 @@ class _ProjectSidebar extends StatelessWidget {
           item.status.toLowerCase().contains(query);
     }
 
-    final filteredStandaloneChats = query.isEmpty
-        ? standaloneChats
-        : standaloneChats.where(matchesQuery).toList();
+    final filteredStandaloneChats = sortProjectChatHistoryByTimestampDesc(
+      query.isEmpty ? standaloneChats : standaloneChats.where(matchesQuery),
+    );
     final pinnedChatsById = <String, ProjectChatHistoryItem>{};
     final standaloneChatIds = <String>{};
     for (final item in standaloneChats) {
@@ -102,9 +102,11 @@ class _ProjectSidebar extends StatelessWidget {
         }
       }
     }
-    final filteredPinnedChats = query.isEmpty
-        ? pinnedChatsById.values.toList()
-        : pinnedChatsById.values.where(matchesQuery).toList();
+    final filteredPinnedChats = sortProjectChatHistoryByTimestampDesc(
+      query.isEmpty
+          ? pinnedChatsById.values
+          : pinnedChatsById.values.where(matchesQuery),
+    );
     final palette = context.tcPalette;
     return Container(
       color: palette.sidebarBackground,
@@ -171,11 +173,14 @@ class _ProjectSidebar extends StatelessWidget {
                   Builder(builder: (context) {
                     final projectPath = normalizeWorkspacePath(project.path);
                     final history = historyByWorkspace[projectPath] ?? [];
-                    final filteredHistory = query.isEmpty
-                        ? history
-                        : history.where((item) {
-                            return matchesQuery(item);
-                          }).toList();
+                    final filteredHistory =
+                        sortProjectChatHistoryByTimestampDesc(
+                      query.isEmpty
+                          ? history
+                          : history.where((item) {
+                              return matchesQuery(item);
+                            }),
+                    );
                     final expanded = expandedProjectPaths.contains(projectPath);
                     final loading =
                         historyLoadingWorkspaces.contains(projectPath);
