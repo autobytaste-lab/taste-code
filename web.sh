@@ -41,9 +41,17 @@ API_PORT="${TASTECODE_WEB_PORT:-8765}"
 WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-127.0.0.1}"
 WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
 
-# Admin password auth (required for public/tunnel access)
-export TASTECODE_ADMIN_USER="taste"
-export TASTECODE_ADMIN_PASSWORD="<REDACTED_ADMIN_PASSWORD>"
+# Admin password auth (required for public/tunnel access).
+# The password is generated and stored in $TASTECODE_CONFIG_DIR/admin-password
+# if it doesn't already exist. Use `cat $TASTECODE_CONFIG_DIR/admin-password`
+# to retrieve the current password after each restart.
+mkdir -p "$TASTECODE_CONFIG_DIR"
+if [[ ! -f "$TASTECODE_CONFIG_DIR/admin-password" ]]; then
+  openssl rand -base64 24 > "$TASTECODE_CONFIG_DIR/admin-password"
+fi
+export TASTECODE_ADMIN_USER="admin"
+export TASTECODE_ADMIN_PASSWORD="$(cat "$TASTECODE_CONFIG_DIR/admin-password")"
+echo "Admin login: TASTECODE_ADMIN_USER=$TASTECODE_ADMIN_USER, TASTECODE_ADMIN_PASSWORD=$TASTECODE_ADMIN_PASSWORD"
 
 # Shared secret header for tunnel-level authentication.
 # All /api/ requests must include: X-TasteCode-Secret: <value>
