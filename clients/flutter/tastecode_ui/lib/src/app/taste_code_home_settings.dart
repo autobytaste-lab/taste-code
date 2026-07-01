@@ -34,34 +34,35 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     await showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.46),
-      builder: (context) => _SettingsDialog(
-        settings: _settings,
-        onboardingStatus: _onboardingStatus,
-        onboardingLoading: _onboardingLoading,
-        onboardingError: _onboardingError,
-        permissionMode: _activePermissionMode,
-        showProviderAndModel: _showProviderAndModel,
-        onReload: _fetchAndApplySettings,
-        onRefreshOnboarding: _refreshOnboardingStatus,
-        onOpenProviderSetup: _openProviderManagerPage,
-        onFetchTailnetStatus: _fetchTailnetStatus,
-        onFetchTailnetDevices: _fetchTailnetDevices,
-        onFetchTailnetUsers: _fetchTailnetUsers,
-        onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
-        onFetchSessionPersistence: _fetchSessionPersistenceStatus,
-        onRunSessionPersistenceAction: _runSessionPersistenceAction,
-        onValidateRawSettings: _validateRawSettingsJSON,
-        onSaveRawSettings: _saveRawSettingsJSON,
-        onSaveWorkspaceSettings: _saveWorkspaceSettings,
-        onFetchProviderModelsForConfig:
-            _brainConfigApi.fetchProviderModelsForConfig,
-        onShowProviderAndModelChanged: _setShowProviderAndModel,
-        initialSection: initialSection,
-        onSignOut: widget.onSignOut,
+      builder: (context) => _SettingsDialogStyle(
+        child: _SettingsDialog(
+          settings: _settings,
+          onboardingStatus: _onboardingStatus,
+          onboardingLoading: _onboardingLoading,
+          onboardingError: _onboardingError,
+          permissionMode: _activePermissionMode,
+          showProviderAndModel: _showProviderAndModel,
+          onReload: _fetchAndApplySettings,
+          onRefreshOnboarding: _refreshOnboardingStatus,
+          onOpenProviderSetup: _openProviderManagerPage,
+          onFetchTailnetStatus: _fetchTailnetStatus,
+          onFetchTailnetDevices: _fetchTailnetDevices,
+          onFetchTailnetUsers: _fetchTailnetUsers,
+          onFetchTailnetPolicyPreview: _fetchTailnetPolicyPreview,
+          onFetchSessionPersistence: _fetchSessionPersistenceStatus,
+          onRunSessionPersistenceAction: _runSessionPersistenceAction,
+          onValidateRawSettings: _validateRawSettingsJSON,
+          onSaveRawSettings: _saveRawSettingsJSON,
+          onSaveWorkspaceSettings: _saveWorkspaceSettings,
+          onFetchProviderModelsForConfig:
+              _brainConfigApi.fetchProviderModelsForConfig,
+          onShowProviderAndModelChanged: _setShowProviderAndModel,
+          initialSection: initialSection,
+          onSignOut: widget.onSignOut,
+        ),
       ),
     );
   }
-
 
   void _openProviderManagerPage() {
     _setHomeState(() {
@@ -390,7 +391,6 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       rethrow;
     }
   }
-
 
   Future<void> _saveProviderManagerSettings(
     Map<String, dynamic> providers,

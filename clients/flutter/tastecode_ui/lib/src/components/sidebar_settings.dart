@@ -1,5 +1,45 @@
 part of '../tastecode_ui.dart';
 
+const _settingsDialogPalette = TasteCodePalette(
+  brightness: Brightness.dark,
+  blue: Color(0xff2997ff),
+  appBackground: Color(0xff111111),
+  surface: Color(0xff151515),
+  conversationBackground: Color(0xff151515),
+  sidebarBackground: Color(0xff4f5052),
+  userPromptBackground: Color(0xff2c2c2e),
+  line: Color(0xff343436),
+  text: Color(0xfff5f5f7),
+  conversationText: Color(0xfff5f5f7),
+  muted: Color(0xffaaaab0),
+  toolRunningText: Color(0xff8f8f95),
+  toolDoneText: Color(0xff8f8f95),
+  softGrey: Color(0xff2b2b2d),
+  softBlue: Color(0x242997ff),
+  green: Color(0xff34c759),
+  red: Color(0xffff5f57),
+  yellow: Color(0xff2997ff),
+  fontFamily: '.SF Pro Text',
+  strongFontWeight: FontWeight.w500,
+);
+
+class _SettingsDialogStyle extends StatelessWidget {
+  const _SettingsDialogStyle({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TasteCodePaletteScope(
+      palette: _settingsDialogPalette,
+      child: Theme(
+        data: tasteCodeTheme(_settingsDialogPalette),
+        child: child,
+      ),
+    );
+  }
+}
+
 class _SettingsFooter extends StatelessWidget {
   const _SettingsFooter({
     required this.settings,
@@ -54,10 +94,10 @@ class _SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(10),
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(0),
         decoration: BoxDecoration(
-          color: context.tcPalette.subtleFill.withValues(alpha: 0.3),
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
@@ -67,12 +107,22 @@ class _SettingsSection extends StatelessWidget {
               title,
               style: TextStyle(
                 color: context.tcPalette.text,
-                fontSize: 11.5,
-                fontWeight: tcAppFontWeight,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 6),
-            child,
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+              ),
+              child: child,
+            ),
           ],
         ),
       );
@@ -94,12 +144,13 @@ class _SettingsCategoryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final background = selected
-        ? palette.selectedFill.withValues(alpha: 0.15)
-        : Colors.transparent;
-    final hoverColor = palette.softGrey.withValues(alpha: 0.12);
-    final foreground = selected ? palette.text : palette.muted;
-    final iconColor = selected ? palette.blue : palette.muted;
+    final background =
+        selected ? Colors.white.withValues(alpha: 0.12) : Colors.transparent;
+    final hoverColor = Colors.white.withValues(alpha: 0.08);
+    final foreground =
+        selected ? palette.text : palette.text.withValues(alpha: 0.88);
+    final iconColor =
+        selected ? palette.text : palette.text.withValues(alpha: 0.82);
     final radius = BorderRadius.circular(compact ? 999 : 8);
     return Padding(
       padding: EdgeInsets.only(right: compact ? 4 : 0, bottom: compact ? 0 : 4),
@@ -120,9 +171,6 @@ class _SettingsCategoryButton extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               borderRadius: radius,
-              border: selected
-                  ? Border.all(color: palette.blue.withValues(alpha: 0.3), width: 1)
-                  : null,
             ),
             child: Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
@@ -137,7 +185,7 @@ class _SettingsCategoryButton extends StatelessWidget {
                     style: TextStyle(
                       color: foreground,
                       fontSize: compact ? 11 : 12,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -213,24 +261,10 @@ class _SettingsCategoryHero extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: ValueKey('settings-hero-${category.label}'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: context.tcPalette.subtleFill.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      padding: EdgeInsets.zero,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              color: context.tcPalette.blue.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Icon(category.icon, color: context.tcPalette.blue, size: 13),
-          ),
-          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -241,19 +275,19 @@ class _SettingsCategoryHero extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.tcPalette.text,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 8),
                 Text(
                   category.description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.tcPalette.muted,
-                    fontSize: 10.5,
-                    height: 1.2,
+                    fontSize: 12.5,
+                    height: 1.3,
                   ),
                 ),
               ],
@@ -288,6 +322,21 @@ class _SettingsSummaryGrid extends StatelessWidget {
   }
 }
 
+class _SettingsWindowDot extends StatelessWidget {
+  const _SettingsWindowDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 12,
+      height: 12,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
 class _SettingsSummaryTile extends StatelessWidget {
   const _SettingsSummaryTile({
     required this.icon,
@@ -303,10 +352,11 @@ class _SettingsSummaryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       constraints: const BoxConstraints(minWidth: 90, maxWidth: 160),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: context.tcPalette.subtleFill.withValues(alpha: 0.2),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.58),
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -360,16 +410,17 @@ class _SettingsControlCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: context.tcPalette.subtleFill.withValues(alpha: 0.2),
-        borderRadius: BorderRadius.circular(6),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 12, color: context.tcPalette.muted),
-          const SizedBox(width: 5),
+          Icon(icon, size: 15, color: context.tcPalette.muted),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -380,7 +431,7 @@ class _SettingsControlCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: context.tcPalette.text,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -391,13 +442,15 @@ class _SettingsControlCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        color: context.tcPalette.muted, fontSize: 9.5),
+                      color: context.tcPalette.muted,
+                      fontSize: 11,
+                    ),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 10),
           trailing,
         ],
       ),
@@ -425,17 +478,17 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
       child: Container(
         key: ValueKey('settings-advanced-$title'),
         decoration: BoxDecoration(
-          color: context.tcPalette.elevatedPanel,
-          borderRadius: BorderRadius.circular(9),
+          color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+          borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: (hasError ? context.tcPalette.red : context.tcPalette.line)
-                .withValues(alpha: hasError ? 0.74 : 0.62),
+            color: (hasError ? context.tcPalette.red : Colors.white)
+                .withValues(alpha: hasError ? 0.74 : 0.08),
           ),
         ),
         child: ExpansionTile(
           initiallyExpanded: false,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           iconColor: context.tcPalette.muted,
           collapsedIconColor: context.tcPalette.muted,
           leading: Icon(
@@ -590,6 +643,34 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.data_object_outlined;
     }
   }
+}
+
+class _SettingsCategoryGroup {
+  const _SettingsCategoryGroup(this.label, this.categories);
+
+  final String label;
+  final List<_SettingsCategory> categories;
+}
+
+List<_SettingsCategoryGroup> _settingsCategoryGroups(
+  List<_SettingsCategory> categories,
+) {
+  final personal = <_SettingsCategory>[
+    _SettingsCategory.profile,
+    _SettingsCategory.notifications,
+    _SettingsCategory.security,
+    _SettingsCategory.agents,
+    _SettingsCategory.audio,
+  ].where(categories.contains).toList();
+  final coding = <_SettingsCategory>[
+    _SettingsCategory.runtime,
+    _SettingsCategory.remoteAccess,
+    _SettingsCategory.advanced,
+  ].where(categories.contains).toList();
+  return [
+    if (personal.isNotEmpty) _SettingsCategoryGroup('Personal', personal),
+    if (coding.isNotEmpty) _SettingsCategoryGroup('Coding', coding),
+  ];
 }
 
 class _SettingsDialog extends StatefulWidget {
@@ -1468,7 +1549,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   if (type == _SettingsValueType.boolean)
                     SwitchListTile(
                       value: boolValue,
-                      activeThumbColor: context.tcPalette.text,
+                      activeThumbColor: Colors.white,
+                      activeTrackColor: context.tcPalette.blue,
                       onChanged: (value) {
                         setLocalState(() {
                           boolValue = value;
@@ -1586,7 +1668,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         key: key,
         value: value,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        activeThumbColor: context.tcPalette.text,
+        activeThumbColor: Colors.white,
+        activeTrackColor: context.tcPalette.blue,
+        inactiveThumbColor: const Color(0xff8a8a8f),
+        inactiveTrackColor: Colors.black.withValues(alpha: 0.18),
         onChanged: onChanged,
       ),
     );
@@ -1614,64 +1699,72 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.tcPalette;
-    if (widget.embedded) {
-      return DecoratedBox(
-        decoration: BoxDecoration(color: palette.appBackground),
-        child: _buildSettingsContent(),
-      );
-    }
+    Widget buildStyledDialog(BuildContext context) {
+      final palette = context.tcPalette;
+      if (widget.embedded) {
+        return DecoratedBox(
+          decoration: BoxDecoration(color: palette.appBackground),
+          child: _buildSettingsContent(),
+        );
+      }
 
-    return Dialog(
-      elevation: 0,
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: 780,
-          maxHeight: 600,
-          minWidth: 580,
-          minHeight: 420,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: palette.line.withValues(alpha: 0.58)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: palette.darkPanels ? 0.34 : 0.12,
+      return Dialog(
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 44, vertical: 30),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: 1180,
+            maxHeight: 820,
+            minWidth: 760,
+            minHeight: 540,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.38),
+                    blurRadius: 44,
+                    offset: const Offset(0, 24),
                   ),
-                  blurRadius: 30,
-                  offset: const Offset(0, 18),
-                ),
-              ],
-            ),
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    Expanded(child: _buildSettingsContent()),
-                    _buildSettingsFooter(standalone: true),
-                  ],
-                ),
-                Positioned(
-                  top: 12,
-                  right: 12,
-                  child: _SettingsMiniButton(
-                    tooltip: 'Close settings',
-                    icon: Icons.close,
-                    onPressed:
-                        _saving ? null : () => Navigator.of(context).pop(),
+                ],
+              ),
+              child: Stack(
+                children: [
+                  Column(
+                    children: [
+                      Expanded(child: _buildSettingsContent()),
+                      _buildSettingsFooter(standalone: true),
+                    ],
                   ),
-                ),
-              ],
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: _SettingsMiniButton(
+                      tooltip: 'Close settings',
+                      icon: Icons.close,
+                      onPressed:
+                          _saving ? null : () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+      );
+    }
+
+    return TasteCodePaletteScope(
+      palette: _settingsDialogPalette,
+      child: Theme(
+        data: tasteCodeTheme(_settingsDialogPalette),
+        child: Builder(builder: buildStyledDialog),
       ),
     );
   }
@@ -1693,7 +1786,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         if (compact) {
           return Container(
             color: palette.surface,
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1709,17 +1802,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 190, child: nav),
-              VerticalDivider(
-                width: 1,
-                thickness: 1,
-                color: palette.line.withValues(alpha: 0.62),
-              ),
+              SizedBox(width: 276, child: nav),
               Expanded(
                 child: Container(
                   color: palette.surface,
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-                  child: content,
+                  padding: const EdgeInsets.fromLTRB(0, 54, 0, 28),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 660),
+                      child: content,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -1776,30 +1870,76 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 14, 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  widget.initialSection == _SettingsDialogSection.tailscale
-                      ? 'Remote access'
-                      : 'Settings',
-                  style: TextStyle(
-                    color: palette.text,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
+                if (!widget.embedded) ...[
+                  const Row(
+                    children: [
+                      _SettingsWindowDot(color: Color(0xffff5f57)),
+                      SizedBox(width: 7),
+                      _SettingsWindowDot(color: Color(0xffffbd2e)),
+                      SizedBox(width: 7),
+                      _SettingsWindowDot(color: Color(0xff28c840)),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                ],
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: widget.embedded || _saving
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Icon(Icons.arrow_back,
+                            color: palette.text.withValues(alpha: 0.68),
+                            size: 15),
+                        const SizedBox(width: 8),
+                        Text(
+                          widget.embedded ? 'Settings' : 'Back to app',
+                          style: TextStyle(
+                            color: palette.text.withValues(alpha: 0.72),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  widget.initialSection == _SettingsDialogSection.tailscale
-                      ? 'Configure secure network access.'
-                      : 'Manage your TasteCode preferences.',
-                  style: TextStyle(
-                    color: palette.muted,
-                    fontSize: 11,
-                    height: 1.3,
+                const SizedBox(height: 10),
+                Container(
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.07),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.10),
+                    ),
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  child: Row(
+                    children: [
+                      Icon(Icons.search,
+                          color: palette.text.withValues(alpha: 0.52),
+                          size: 15),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Search settings...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.text.withValues(alpha: 0.52),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1808,15 +1948,28 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           Expanded(
             child: ListView(
               primary: false,
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
               children: [
-                for (final category in categories)
-                  _SettingsCategoryButton(
-                    category: category,
-                    selected: category == _selectedCategory,
-                    compact: false,
-                    onTap: () => setState(() => _selectedCategory = category),
+                for (final group in _settingsCategoryGroups(categories)) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 12, 0, 6),
+                    child: Text(
+                      group.label,
+                      style: TextStyle(
+                        color: palette.text.withValues(alpha: 0.45),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ),
+                  for (final category in group.categories)
+                    _SettingsCategoryButton(
+                      category: category,
+                      selected: category == _selectedCategory,
+                      compact: false,
+                      onTap: () => setState(() => _selectedCategory = category),
+                    ),
+                ],
               ],
             ),
           ),
@@ -2353,9 +2506,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               ],
               Container(
                 decoration: BoxDecoration(
-                  color: const Color(0xff101010),
+                  color: Colors.black.withValues(alpha: 0.26),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: context.tcPalette.line),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.08)),
                 ),
                 child: TextField(
                   key: const ValueKey('advanced-settings-raw-json-editor'),
@@ -2670,7 +2824,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       decoration: BoxDecoration(
         color: palette.surface,
         border: Border(
-          top: BorderSide(color: palette.line.withValues(alpha: 0.62)),
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
@@ -2889,9 +3043,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xff181818),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tcLine.withValues(alpha: 0.65)),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3008,16 +3162,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xff181818),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: tcLine.withValues(alpha: 0.65)),
+          color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
         ),
         child: ExpansionTile(
           initiallyExpanded: !_tailscaleEnabled,
           tilePadding: const EdgeInsets.symmetric(horizontal: 10),
           childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-          iconColor: tcMuted,
-          collapsedIconColor: tcMuted,
+          iconColor: context.tcPalette.muted,
+          collapsedIconColor: context.tcPalette.muted,
           title: Text(
             'Configuration',
             style: TextStyle(
@@ -3071,7 +3225,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title:
               Text('Enabled', style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleEnabled,
-          activeThumbColor: context.tcPalette.text,
+          activeThumbColor: Colors.white,
+          activeTrackColor: context.tcPalette.blue,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -3089,7 +3244,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Ephemeral node',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleEphemeral,
-          activeThumbColor: context.tcPalette.text,
+          activeThumbColor: Colors.white,
+          activeTrackColor: context.tcPalette.blue,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -3100,7 +3256,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Serve runtime API',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleServeRuntimeAPI,
-          activeThumbColor: context.tcPalette.text,
+          activeThumbColor: Colors.white,
+          activeTrackColor: context.tcPalette.blue,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -3111,7 +3268,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Serve monitor',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleServeMonitor,
-          activeThumbColor: context.tcPalette.text,
+          activeThumbColor: Colors.white,
+          activeTrackColor: context.tcPalette.blue,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -3122,19 +3280,21 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           title: Text('Public Funnel',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleAllowFunnel,
-          activeThumbColor: context.tcPalette.text,
+          activeThumbColor: Colors.white,
+          activeTrackColor: context.tcPalette.blue,
           onChanged: _saving
               ? null
               : (value) => setState(() {
                     _tailscaleAllowFunnel = value;
                   }),
         ),
-        const Divider(height: 20, color: tcLine),
+        Divider(height: 20, color: Colors.white.withValues(alpha: 0.08)),
         SwitchListTile(
           title: Text('Admin API',
               style: TextStyle(color: context.tcPalette.text)),
           value: _tailscaleAdminEnabled,
-          activeThumbColor: context.tcPalette.text,
+          activeThumbColor: Colors.white,
+          activeTrackColor: context.tcPalette.blue,
           onChanged: _saving
               ? null
               : (value) => setState(() {
@@ -3173,7 +3333,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 ? Icons.check_circle_outline
                 : Icons.radio_button_unchecked,
             size: 14,
-            color: configured ? tcGreen : tcMuted,
+            color:
+                configured ? context.tcPalette.green : context.tcPalette.muted,
           ),
           const SizedBox(width: 7),
           Expanded(
@@ -3347,12 +3508,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         labelTagMappings.any((mapping) => !mapping.assignable) ||
         unexpectedDevices.isNotEmpty;
     final iconColor = preview == null
-        ? tcMuted
+        ? context.tcPalette.muted
         : parseError.isNotEmpty
-            ? tcRed
+            ? context.tcPalette.red
             : hasIssues
-                ? tcYellow
-                : tcGreen;
+                ? context.tcPalette.yellow
+                : context.tcPalette.green;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -3626,11 +3787,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           labelText: label,
           labelStyle: TextStyle(color: context.tcPalette.muted),
           isDense: true,
+          filled: true,
+          fillColor: Colors.black.withValues(alpha: 0.16),
           enabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: context.tcPalette.line),
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
           ),
           focusedBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: context.tcPalette.text),
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide(color: context.tcPalette.blue),
           ),
         ),
         onChanged: (_) => setState(() {}),
@@ -3678,10 +3843,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: EdgeInsets.only(bottom: depth == 0 ? 10 : 6),
       decoration: BoxDecoration(
         color: depth == 0
-            ? tcSoftGrey.withValues(alpha: 0.30)
-            : tcSoftGrey.withValues(alpha: 0.16),
-        border: Border.all(color: tcLine.withValues(alpha: 0.45)),
-        borderRadius: BorderRadius.circular(12),
+            ? context.tcPalette.softGrey.withValues(alpha: 0.78)
+            : context.tcPalette.softGrey.withValues(alpha: 0.46),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
@@ -3689,8 +3854,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           initiallyExpanded: depth < 1,
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          iconColor: tcMuted,
-          collapsedIconColor: tcMuted,
+          iconColor: context.tcPalette.muted,
+          collapsedIconColor: context.tcPalette.muted,
           title: Row(
             children: [
               Expanded(
@@ -3761,9 +3926,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
         color: context.tcPalette.softGrey
-            .withValues(alpha: depth == 0 ? 0.28 : 0.16),
-        border: Border.all(color: tcLine.withValues(alpha: 0.42)),
-        borderRadius: BorderRadius.circular(12),
+            .withValues(alpha: depth == 0 ? 0.78 : 0.46),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3872,9 +4037,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.18),
-        border: Border.all(color: tcLine.withValues(alpha: 0.38)),
-        borderRadius: BorderRadius.circular(12),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.62),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
@@ -3932,14 +4097,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.18),
-        border: Border.all(color: tcLine.withValues(alpha: 0.38)),
-        borderRadius: BorderRadius.circular(12),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.62),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: SwitchListTile(
         dense: true,
         value: value,
-        activeThumbColor: context.tcPalette.text,
+        activeThumbColor: Colors.white,
+        activeTrackColor: context.tcPalette.blue,
         onChanged: (next) {
           setState(() {
             _setValueAtPath(path, next);
@@ -3989,9 +4155,9 @@ class _SettingsFormTextField extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.18),
-        border: Border.all(color: tcLine.withValues(alpha: 0.38)),
-        borderRadius: BorderRadius.circular(12),
+        color: context.tcPalette.softGrey.withValues(alpha: 0.62),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         children: [
@@ -4115,9 +4281,9 @@ class _SettingsMetaPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
-        color: context.tcPalette.surface.withValues(alpha: 0.7),
+        color: Colors.black.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tcLine.withValues(alpha: 0.35)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Text(
         label,

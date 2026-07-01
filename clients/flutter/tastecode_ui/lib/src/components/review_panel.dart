@@ -743,93 +743,99 @@ class _ReviewPanel extends StatelessWidget {
                                           )
                                         : effectiveMode ==
                                                 ReviewPanelMode.settings
-                                            ? _SettingsDialog(
-                                                settings: settings,
-                                                onboardingStatus:
-                                                    onboardingStatus,
-                                                onboardingLoading:
-                                                    onboardingLoading,
-                                                onboardingError:
-                                                    onboardingError,
-                                                permissionMode: permissionMode,
-                                                showProviderAndModel:
-                                                    showProviderAndModel,
-                                                onReload: onReloadSettings,
-                                                onRefreshOnboarding:
-                                                    onRefreshOnboarding,
-                                                onOpenProviderSetup:
-                                                    onOpenProviderSetup,
-                                                onFetchTailnetStatus:
-                                                    onFetchTailnetStatus,
-                                                onFetchTailnetDevices:
-                                                    onFetchTailnetDevices,
-                                                onFetchTailnetUsers:
-                                                    onFetchTailnetUsers,
-                                                onFetchTailnetPolicyPreview:
-                                                    onFetchTailnetPolicyPreview,
-                                                onFetchSessionPersistence:
-                                                    onFetchSessionPersistence,
-                                                onRunSessionPersistenceAction:
-                                                    onRunSessionPersistenceAction,
-                                                onValidateRawSettings:
-                                                    onValidateRawSettings,
-                                                onSaveRawSettings:
-                                                    onSaveRawSettings,
-                                                onSaveWorkspaceSettings:
-                                                    onSaveWorkspaceSettings,
-                                                onFetchProviderModelsForConfig:
-                                                    onFetchProviderModelsForConfig,
-                                                onShowProviderAndModelChanged:
-                                                    onShowProviderAndModelChanged,
-                                                embedded: true,
-                                                onSignOut: onSignOut,
+                                            ? _SettingsDialogStyle(
+                                                child: _SettingsDialog(
+                                                  settings: settings,
+                                                  onboardingStatus:
+                                                      onboardingStatus,
+                                                  onboardingLoading:
+                                                      onboardingLoading,
+                                                  onboardingError:
+                                                      onboardingError,
+                                                  permissionMode:
+                                                      permissionMode,
+                                                  showProviderAndModel:
+                                                      showProviderAndModel,
+                                                  onReload: onReloadSettings,
+                                                  onRefreshOnboarding:
+                                                      onRefreshOnboarding,
+                                                  onOpenProviderSetup:
+                                                      onOpenProviderSetup,
+                                                  onFetchTailnetStatus:
+                                                      onFetchTailnetStatus,
+                                                  onFetchTailnetDevices:
+                                                      onFetchTailnetDevices,
+                                                  onFetchTailnetUsers:
+                                                      onFetchTailnetUsers,
+                                                  onFetchTailnetPolicyPreview:
+                                                      onFetchTailnetPolicyPreview,
+                                                  onFetchSessionPersistence:
+                                                      onFetchSessionPersistence,
+                                                  onRunSessionPersistenceAction:
+                                                      onRunSessionPersistenceAction,
+                                                  onValidateRawSettings:
+                                                      onValidateRawSettings,
+                                                  onSaveRawSettings:
+                                                      onSaveRawSettings,
+                                                  onSaveWorkspaceSettings:
+                                                      onSaveWorkspaceSettings,
+                                                  onFetchProviderModelsForConfig:
+                                                      onFetchProviderModelsForConfig,
+                                                  onShowProviderAndModelChanged:
+                                                      onShowProviderAndModelChanged,
+                                                  embedded: true,
+                                                  onSignOut: onSignOut,
+                                                ),
                                               )
                                             : effectiveMode ==
                                                     ReviewPanelMode.tailscale
-                                                ? _SettingsDialog(
-                                                    settings: settings,
-                                                    onboardingStatus:
-                                                        onboardingStatus,
-                                                    onboardingLoading:
-                                                        onboardingLoading,
-                                                    onboardingError:
-                                                        onboardingError,
-                                                    permissionMode:
-                                                        permissionMode,
-                                                    showProviderAndModel:
-                                                        showProviderAndModel,
-                                                    onReload: onReloadSettings,
-                                                    onRefreshOnboarding:
-                                                        onRefreshOnboarding,
-                                                    onOpenProviderSetup:
-                                                        onOpenProviderSetup,
-                                                    onFetchTailnetStatus:
-                                                        onFetchTailnetStatus,
-                                                    onFetchTailnetDevices:
-                                                        onFetchTailnetDevices,
-                                                    onFetchTailnetUsers:
-                                                        onFetchTailnetUsers,
-                                                    onFetchTailnetPolicyPreview:
-                                                        onFetchTailnetPolicyPreview,
-                                                    onFetchSessionPersistence:
-                                                        onFetchSessionPersistence,
-                                                    onRunSessionPersistenceAction:
-                                                        onRunSessionPersistenceAction,
-                                                    onValidateRawSettings:
-                                                        onValidateRawSettings,
-                                                    onSaveRawSettings:
-                                                        onSaveRawSettings,
-                                                    onSaveWorkspaceSettings:
-                                                        onSaveWorkspaceSettings,
-                                                    onFetchProviderModelsForConfig:
-                                                        onFetchProviderModelsForConfig,
-                                                    onShowProviderAndModelChanged:
-                                                        onShowProviderAndModelChanged,
-                                                    embedded: true,
-                                                    initialSection:
-                                                        _SettingsDialogSection
-                                                            .tailscale,
-                                                    onSignOut: onSignOut,
+                                                ? _SettingsDialogStyle(
+                                                    child: _SettingsDialog(
+                                                      settings: settings,
+                                                      onboardingStatus:
+                                                          onboardingStatus,
+                                                      onboardingLoading:
+                                                          onboardingLoading,
+                                                      onboardingError:
+                                                          onboardingError,
+                                                      permissionMode:
+                                                          permissionMode,
+                                                      showProviderAndModel:
+                                                          showProviderAndModel,
+                                                      onReload:
+                                                          onReloadSettings,
+                                                      onRefreshOnboarding:
+                                                          onRefreshOnboarding,
+                                                      onOpenProviderSetup:
+                                                          onOpenProviderSetup,
+                                                      onFetchTailnetStatus:
+                                                          onFetchTailnetStatus,
+                                                      onFetchTailnetDevices:
+                                                          onFetchTailnetDevices,
+                                                      onFetchTailnetUsers:
+                                                          onFetchTailnetUsers,
+                                                      onFetchTailnetPolicyPreview:
+                                                          onFetchTailnetPolicyPreview,
+                                                      onFetchSessionPersistence:
+                                                          onFetchSessionPersistence,
+                                                      onRunSessionPersistenceAction:
+                                                          onRunSessionPersistenceAction,
+                                                      onValidateRawSettings:
+                                                          onValidateRawSettings,
+                                                      onSaveRawSettings:
+                                                          onSaveRawSettings,
+                                                      onSaveWorkspaceSettings:
+                                                          onSaveWorkspaceSettings,
+                                                      onFetchProviderModelsForConfig:
+                                                          onFetchProviderModelsForConfig,
+                                                      onShowProviderAndModelChanged:
+                                                          onShowProviderAndModelChanged,
+                                                      embedded: true,
+                                                      initialSection:
+                                                          _SettingsDialogSection
+                                                              .tailscale,
+                                                      onSignOut: onSignOut,
+                                                    ),
                                                   )
                                                 : effectiveMode ==
                                                         ReviewPanelMode
