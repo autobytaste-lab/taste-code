@@ -388,7 +388,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final statusColor = neutralToolDisplay
         ? palette.toolDoneText
         : failed
-            ? tcRed
+            ? palette.toolDoneText
             : running
                 ? tcToolRunningText
                 : success
@@ -397,7 +397,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final titleColor = neutralToolDisplay
         ? (running ? palette.toolRunningText : palette.toolDoneText)
         : failed
-            ? tcRed
+            ? (running ? palette.toolRunningText : palette.toolDoneText)
             : running
                 ? tcToolRunningText
                 : success
@@ -510,8 +510,8 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 controls!.error,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: tcRed,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
                   fontSize: 12,
                   height: 1.25,
                 ),
