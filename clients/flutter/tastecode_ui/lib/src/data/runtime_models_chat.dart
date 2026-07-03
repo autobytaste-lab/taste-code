@@ -1198,7 +1198,29 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
       textRun.write(element.text);
     } else {
       flushTextRun();
-      out.add(element);
+      // Prevent duplicate consecutive elements of the same kind that can
+      // arise when vLLM sends the same reasoning content both as explicit
+      // reasoning events and embedded in text via <think> tags. When the
+      // last element in out has the same kind as the source element being
+      // added, merge them or skip duplicates instead of producing a duplicate.
+      if (out.isNotEmpty &&
+          out.last.kind == element.kind &&
+          element.text.trim().isNotEmpty) {
+        if (element.kind == ConversationElementKind.reasoning) {
+          final existingText = out.last.text.trim();
+          final newText = element.text.trim();
+          if (existingText != newText &&
+              !existingText.contains(newText) &&
+              !newText.contains(existingText)) {
+            out.last.appendText('\n${element.text}');
+          }
+          changed = true;
+        } else {
+          out.add(element);
+        }
+      } else {
+        out.add(element);
+      }
     }
   }
   flushTextRun();
@@ -1215,8 +1237,14 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
   ChatMessage message,
 ) {
   if (message.usesVLLMConversationDisplay) {
+    // When the text already starts with a <think> tag, _vLLMConversationElementsForText
+    // will extract the reasoning content from it. Skip the explicit reasoningText
+    // element to prevent duplicating the same reasoning content.
+    final textContainsThinkTag = RegExp(r'\u003c\s*think\b', caseSensitive: false)
+        .hasMatch(message.text);
     return List<ConversationElement>.unmodifiable([
-      if (message.reasoningText.trim().isNotEmpty)
+      if (message.reasoningText.trim().isNotEmpty &&
+          !textContainsThinkTag)
         ConversationElement.reasoning(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),

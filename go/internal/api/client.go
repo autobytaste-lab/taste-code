@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math/rand"
 	"net"
 	"net/http"
 	"net/url"
@@ -31,6 +32,11 @@ const systemPromptDynamicBoundary = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 var codexNoResponseTimeoutNS int64 = int64(60 * time.Second)
 var codexNoResponseMaxRetries uint32 = 2
 var codexNoResponseRetryBackoffNS int64 = int64(250 * time.Millisecond)
+
+// Default retry configuration for high-level Client HTTP requests.
+const defaultClientMaxRetries = 3
+const defaultClientInitialBackoff = 500 * time.Millisecond
+const defaultClientMaxBackoff = 30 * time.Second
 
 func getCodexNoResponseTimeout() time.Duration {
 	return time.Duration(atomic.LoadInt64(&codexNoResponseTimeoutNS))
@@ -5192,40 +5198,158 @@ func findCaseInsensitiveClosingTagWithOptionalValue(text, tag, value string, sta
 
 // --- HTTP request helpers ---
 
-func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/messages", bytes.NewReader(bodyBytes))
-	if err != nil {
+// clientBackoffForAttempt returns the base delay for a given attempt number
+// using exponential backoff (2^(attempt-1) * initialBackoff), capped at maxBackoff.
+func clientBackoffForAttempt(attempt uint32) (time.Duration, time.Duration) {
+	if attempt < 1 {
+		return 0, defaultClientMaxBackoff
+	}
+	multiplier := uint64(1) << (attempt - 1) // 2^(attempt-1)
+	delay := defaultClientInitialBackoff * time.Duration(multiplier)
+	if delay > defaultClientMaxBackoff {
+		delay = defaultClientMaxBackoff
+	}
+	// Return base delay and a jitter bucket: base + random(0, base)
+	return delay, delay
+}
+
+// clientJitteredBackoff returns a random delay in [base, 2*base) for attempt.
+func clientJitteredBackoff(attempt uint32) time.Duration {
+	base, _ := clientBackoffForAttempt(attempt)
+	if base == 0 {
+		return 0
+	}
+	jitter := time.Duration(rand.Int63n(int64(base) + 1))
+	return base + jitter
+}
+
+// doRequestWithRetry wraps an HTTP request function with retry logic using
+// exponential backoff with jitter. It retries on retryable errors (timeouts,
+// connection failures, 5xx status codes, rate limits) up to maxRetries times.
+// The fn argument should perform a single HTTP request and return the response
+// (which must have a non-nil Body that will be closed by this method on retry).
+func (c *Client) doRequestWithRetry(ctx context.Context, fn func(context.Context) (*http.Response, error)) (*http.Response, error) {
+	var lastErr error
+	maxRetries := uint32(defaultClientMaxRetries)
+	attempts := maxRetries + 1 // first attempt + retries
+	for attempt := uint32(1); attempt <= attempts; attempt++ {
+		resp, err := fn(ctx)
+		if err == nil {
+			// Retry only on 429 (rate limit) at the HTTP level. Do NOT retry on 5xx
+			// here because the upper-layer SendMessage has its own tool-fallback
+			// retry logic for 500 responses (adaptive tool set reduction).
+			if resp.StatusCode == 429 && attempt < attempts {
+				bodyBytes, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				bodySnippet := string(bodyBytes)
+				if len(bodySnippet) > 200 {
+					bodySnippet = bodySnippet[:200]
+				}
+				lastErr = &ApiError{
+					Kind:         KindApi,
+					ApiStatus:    resp.StatusCode,
+					ApiBody:      bodySnippet,
+					ApiRetryable: true,
+				}
+				backoff := clientJitteredBackoff(attempt)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(backoff):
+				}
+				continue
+			}
+			// Non-retryable status or last attempt — return as-is
+			return resp, err
+		}
+
+		// Check if error is retryable
+		if apiErr, ok := err.(*ApiError); ok {
+			if apiErr.IsRetryable() && attempt < attempts {
+				lastErr = apiErr
+				backoff := clientJitteredBackoff(attempt)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(backoff):
+				}
+				continue
+			}
+			return nil, err
+		}
+
+		// For non-ApiError types, check if they look retryable
+		if isRetryableError(err) && attempt < attempts {
+			lastErr = err
+			backoff := clientJitteredBackoff(attempt)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(backoff):
+			}
+			continue
+		}
+
 		return nil, err
 	}
-
-	req.Header.Set("Content-Type", "application/json")
-	if apiKey := c.providerAPIKey(); apiKey != "" {
-		req.Header.Set("x-api-key", apiKey)
+	if lastErr != nil {
+		return nil, RetriesExhausted(defaultClientMaxRetries+1, asAPIError(lastErr))
 	}
-	req.Header.Set("anthropic-version", "2023-06-01")
+	return nil, fmt.Errorf("request failed after %d attempts", defaultClientMaxRetries+1)
+}
 
-	return c.httpClient.Do(req)
+// asAPIError converts a generic error to an ApiError if possible.
+func asAPIError(err error) *ApiError {
+	if err == nil {
+		return nil
+	}
+	if apiErr, ok := err.(*ApiError); ok {
+		return apiErr
+	}
+	return &ApiError{
+		Kind:    KindIo,
+		IoError: err.Error(),
+	}
+}
+
+func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	return c.doRequestWithRetry(ctx, func(ctx context.Context) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/messages", bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+		if apiKey := c.providerAPIKey(); apiKey != "" {
+			req.Header.Set("x-api-key", apiKey)
+		}
+		req.Header.Set("anthropic-version", "2023-06-01")
+
+		return c.httpClient.Do(req)
+	})
 }
 
 // Client.doOpenAICompatibleRequest implements the do open ai compatible request operation for
 // the Client receiver.
 func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
-	url := chatCompletionsEndpoint(c.baseURL)
-	if c.usesOpenAIResponsesAPI() {
-		url = openAIResponsesEndpoint(c.baseURL)
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
-	}
+	return c.doRequestWithRetry(ctx, func(ctx context.Context) (*http.Response, error) {
+		url := chatCompletionsEndpoint(c.baseURL)
+		if c.usesOpenAIResponsesAPI() {
+			url = openAIResponsesEndpoint(c.baseURL)
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, err
+		}
 
-	req.Header.Set("Content-Type", "application/json")
-	if bearer := c.providerBearerToken(); bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	c.applyOpenAICodexBackendHeaders(req)
+		req.Header.Set("Content-Type", "application/json")
+		if bearer := c.providerBearerToken(); bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		c.applyOpenAICodexBackendHeaders(req)
 
-	return c.httpClient.Do(req)
+		return c.httpClient.Do(req)
+	})
 }
 
 // Client.doOpenAICodexBackendRequestWithNoResponseRetry performs Codex backend requests with

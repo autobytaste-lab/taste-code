@@ -365,15 +365,17 @@ func lmStudioImageInputs(messages []types.ConversationMessage) []map[string]inte
 // Client.doLMStudioChatRequest implements the do lm studio chat request operation for the
 // Client receiver.
 func (c *Client) doLMStudioChatRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, lmStudioChatEndpoint(c.baseURL), bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if bearer := c.providerBearerToken(); bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	return c.httpClient.Do(req)
+	return c.doRequestWithRetry(ctx, func(ctx context.Context) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, lmStudioChatEndpoint(c.baseURL), bytes.NewReader(bodyBytes))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if bearer := c.providerBearerToken(); bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		return c.httpClient.Do(req)
+	})
 }
 
 // lmStudioChatEndpoint implements the lm studio chat endpoint operation.

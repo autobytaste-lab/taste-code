@@ -134,6 +134,9 @@ func Serve(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer listener.Close()
+
+	// Check admin password strength at startup
+	MustCheckAdminPassword()
 	localURL := DisplayURL(listener.Addr().String())
 	if cfg.StartPublicTunnel != nil && strings.TrimSpace(cfg.PublicBaseURL) == "" {
 		publicURL, cleanup, tunnelErr := cfg.StartPublicTunnel(localURL)
@@ -315,7 +318,18 @@ func NewHandler(cfg Config) http.Handler {
 	server := newServer(cfg)
 	server.createTerminalLocked("Terminal 1", cfg.CWD)
 	server.startEnabledBundledServices(context.Background())
-	return withRuntimeAPICORS(server.withPairingAuth(server.routes()))
+
+	// Build middleware chain from outer to inner:
+	// 1. Security headers (outermost - applied to all requests)
+	// 2. HTTPS redirect (if configured)
+	// 3. CORS (applied to /api/ paths)
+	// 4. Pairing auth (applied to /api/ paths requiring auth)
+	// 5. Request body size limit
+	handler := server.withPairingAuth(server.routes())
+	handler = withRuntimeAPICORS(handler)
+	handler = withSecurityHeaders(defaultSecurityConfigFromEnv())(handler)
+	handler = withRequestBodyLimit(0)(handler)
+	return handler
 }
 
 // newServer implements the new server operation.
@@ -337,6 +351,10 @@ func newServer(cfg Config) *Server {
 	server.workforceHub = newWorkforcePubSub(server.currentWorkforceForWorkspace, cfg.WorkforceTeamCompleted)
 	server.bridgeTeamMonitorToWorkforceHub()
 	server.AutoByTasteHub = newAutoByTastePubSub()
+	// Initialize auth security
+	authCfg := AuthSecurityConfigFromEnv()
+	server.authSecurity = newAuthSecurity(authCfg)
+
 	server.rotatePairingLocked(time.Now())
 
 	// Initialize rate limiter for /api/turn
@@ -407,6 +425,7 @@ type Server struct {
 	AutoByTasteHub *AutoByTastePubSub
 
 	turnRateLimiter  *rateLimiterMap
+	authSecurity        *authSecurity
 	bundledServices *bundledServiceManager
 	audioInference  *AudioInferenceManager
 

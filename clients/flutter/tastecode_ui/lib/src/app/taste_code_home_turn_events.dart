@@ -562,7 +562,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           return false;
         }
         // Store performance metrics on the active assistant message for hover display.
-        final assistant = _activeChat?.activeAssistant;
+        final assistant = _activeChat.activeAssistant;
         if (assistant != null && assistant.role == MessageRole.assistant) {
           if (speed.timeToFirstTokenMs > 0) {
             assistant.ttftMs = speed.timeToFirstTokenMs;

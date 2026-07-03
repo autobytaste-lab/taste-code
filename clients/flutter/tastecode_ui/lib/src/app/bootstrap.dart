@@ -31,16 +31,19 @@ Future<void> bootstrapTasteCodeApp() async {
       _pairedUrlTrimmed.startsWith('http://192.168.') ||
       _pairedUrlTrimmed.startsWith('http://10.')
     );
-    if (_isLocalPairing) {
-      baseUrl = 'https://backend.autobytaste.uk';
+    // Forget stale trycloudflare tunnel URLs — they are one-shot ephemeral
+    // tunnels that don't persist across restarts.
+    final _isStaleTunnel = kIsWeb && _pairedUrlTrimmed.contains('trycloudflare.com');
+    if (_isLocalPairing || _isStaleTunnel) {
+      baseUrl = 'https://backends.autobytaste.uk';
     } else if (_validPairedUrl.trim().isNotEmpty) {
       baseUrl = _validPairedUrl;
     } else if (bundledUrl != null) {
       baseUrl = bundledUrl;
     } else if (kIsWeb && defaultApiBaseUrl.isEmpty) {
-      // When running in a browser with no explicit API base, use the backend
-      // domain so API calls go directly via backend.autobytaste.uk.
-      baseUrl = 'https://backend.autobytaste.uk';
+      // When running in a browser with no explicit API base, use the
+      // backends domain so API calls go via backends.autobytaste.uk.
+      baseUrl = 'https://backends.autobytaste.uk';
     } else {
       baseUrl = defaultApiBaseUrl;
     }

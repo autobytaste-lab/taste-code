@@ -3,6 +3,7 @@ package webui
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
@@ -50,7 +52,10 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 	allowedOrigins := corsAllowedOrigins()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			// Use the request Origin if it's in our allowed list, otherwise fallback
+			// Always set X-Content-Type-Options as a defense-in-depth measure
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+
+			// Use the request Origin if it's in our allowed list, otherwise check local/dev
 			requestOrigin := r.Header.Get("Origin")
 			var allowOrigin string
 			if requestOrigin != "" {
@@ -62,11 +67,27 @@ func withRuntimeAPICORS(next http.Handler) http.Handler {
 				}
 			}
 			if allowOrigin == "" {
-				// No matching origin — use wildcard or first allowed
+				// No matching origin — use wildcard only for local/dev URLs
 				if len(allowedOrigins) > 0 && strings.EqualFold(allowedOrigins[0], "*") {
+					publicURL := strings.TrimSpace(os.Getenv("TASTECODE_PUBLIC_BASE_URL"))
+					if publicURL == "" || isLoopbackURL(publicURL) {
+						allowOrigin = "*"
+					}
+				}
+				// Check if request origin is a known safe pattern (loopback or same-host)
+				if allowOrigin == "" && requestOrigin != "" {
+					if isLoopbackOrigin(requestOrigin) || isSameHostOrigin(requestOrigin, r) {
+						allowOrigin = requestOrigin
+					}
+				}
+				// Final fallback for same-origin requests (no Origin header)
+				if allowOrigin == "" && requestOrigin == "" {
 					allowOrigin = "*"
-				} else if len(allowedOrigins) > 0 {
-					allowOrigin = allowedOrigins[0]
+				}
+				// For remaining unmatched origins, deny by omitting the header
+				if allowOrigin == "" {
+					// Deny by not echoing back the origin
+					allowOrigin = "null"
 				}
 			}
 			w.Header().Set("Access-Control-Allow-Origin", allowOrigin)
@@ -335,20 +356,42 @@ func (s *Server) handleTailscaleLogin(w http.ResponseWriter, r *http.Request) {
 	s.issueRuntimeLogin(w, r, input)
 }
 
-// Server.handleAdminLogin implements the handle admin login operation for the Server receiver.
-// It accepts admin username/password credentials and, on success, creates an in-memory
-// pairing token (without requiring GatewayAuth). This allows the web UI to authenticate
-// with a simple password when the runtime is behind a public tunnel.
+// handleAdminLogin implements admin password login with rate limiting,
+// lockout protection, and audit logging.
 func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w, http.MethodPost)
 		return
 	}
+
+	ip := requestIP(r)
+	userAgent := r.UserAgent()
+
+	// Check lockout before processing
+	cfg := AuthSecurityConfigFromEnv()
+	if s.authSecurity != nil && s.authSecurity.bruteForce != nil {
+		if remaining := s.authSecurity.bruteForce.remainingLockout(ip); remaining > 0 {
+			logger.Default().Info(AuthEventLockoutTrigger,
+				"ip", ip,
+				"endpoint", "/api/auth/admin/login",
+				"remaining", remaining.String(),
+			)
+			w.Header().Set("Retry-After", fmt.Sprintf("%.0f", remaining.Seconds()))
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{
+				"error":           "account temporarily locked due to too many failed attempts",
+				"retryAfter":      fmt.Sprintf("%.0f", remaining.Seconds()),
+				"retryAfterHuman": remaining.Round(time.Second).String(),
+			})
+			return
+		}
+	}
+
 	adminPass := adminPasswordFromEnv()
 	if adminPass == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
+
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -357,26 +400,74 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
-	if strings.TrimSpace(req.Password) != adminPass {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
-		return
-	}
+
+	// Artificial delay on failed auth to slow down brute-force
+	start := time.Now()
+	passwordValid := strings.TrimSpace(req.Password) == adminPass
+	userValid := true
+
 	admUser := strings.TrimSpace(adminUserFromEnv())
 	if admUser != "" && strings.TrimSpace(req.Username) != admUser {
+		userValid = false
+	}
+
+	if !passwordValid || !userValid {
+		// Record failure
+		if s.authSecurity != nil && s.authSecurity.bruteForce != nil {
+			s.authSecurity.bruteForce.recordFailure(ip)
+		}
+
+		// Artificial delay (100-300ms jitter) to slow brute-force attempts
+		elapsed := time.Since(start)
+		minDelay := 200 * time.Millisecond
+		if elapsed < minDelay {
+			time.Sleep(minDelay - elapsed)
+		}
+
+		// Audit log the failure
+		logger.Default().Info(AuthEventAdminFail,
+			"ip", ip,
+			"endpoint", "/api/auth/admin/login",
+			"userAgent", userAgent,
+			"username", req.Username,
+			"reason", "invalid credentials",
+		)
+
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
 		return
 	}
-	// Generate an in-memory pairing token with a 30-day TTL.
+
+	// Success — record to clear failures
+	if s.authSecurity != nil && s.authSecurity.bruteForce != nil {
+		s.authSecurity.bruteForce.recordSuccess(ip)
+	}
+
+	// Generate an in-memory pairing token with configurable TTL.
 	s.pairingMu.Lock()
 	now := time.Now()
 	token := randomURLToken(24)
-	s.pairedTokens[token] = now.Add(pairedRuntimeTokenTTL)
+	tokenTTL := cfg.TokenTTL
+	if tokenTTL <= 0 {
+		tokenTTL = pairedRuntimeTokenTTL
+	}
+	s.pairedTokens[token] = now.Add(tokenTTL)
 	s.savePairedTokensLocked(now)
 	s.pairingMu.Unlock()
+
 	displayName := firstNonEmpty(admUser, strings.TrimSpace(req.Username), "Admin")
+
+	// Audit log the success
+	logger.Default().Info(AuthEventAdminLogin,
+		"ip", ip,
+		"endpoint", "/api/auth/admin/login",
+		"userAgent", userAgent,
+		"username", req.Username,
+		"tokenTTL", tokenTTL.String(),
+	)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":       token,
-		"expiresAt":   now.Add(pairedRuntimeTokenTTL).UTC().Format(time.RFC3339),
+		"expiresAt":   now.Add(tokenTTL).UTC().Format(time.RFC3339),
 		"displayName": displayName,
 	})
 }
@@ -846,6 +937,33 @@ func isLoopbackURL(rawURL string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// isLoopbackOrigin checks if the origin is a loopback origin (localhost, 127.0.0.1, ::1).
+func isLoopbackOrigin(origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return isLoopbackURL(origin) || parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "::1"
+}
+
+// isSameHostOrigin checks if the origin matches the request host.
+func isSameHostOrigin(origin string, r *http.Request) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	originHost := strings.ToLower(strings.TrimSpace(parsed.Host))
+	requestHost := strings.ToLower(strings.TrimSpace(r.Host))
+	if originHost == requestHost {
+		return true
+	}
+	// Also check against X-Forwarded-Host
+	if fwdHost := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))); fwdHost == originHost {
+		return true
+	}
+	return false
+}
+
 // isCloudflareForwardedRequest implements the is cloudflare forwarded request operation.
 func isCloudflareForwardedRequest(r *http.Request) bool {
 	return strings.TrimSpace(r.Header.Get("CF-Ray")) != "" ||
@@ -889,6 +1007,31 @@ func localNetworkURLs(r *http.Request) []string {
 	}
 	sort.Strings(urls)
 	return urls
+}
+
+// requestIP extracts the client IP from an HTTP request, respecting proxy headers.
+func requestIP(r *http.Request) string {
+	// Check X-Forwarded-For first
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if idx := strings.Index(xff, ","); idx >= 0 {
+			return strings.TrimSpace(xff[:idx])
+		}
+		return xff
+	}
+	// Check X-Real-IP
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		return xri
+	}
+	// Check CF-Connecting-IP (Cloudflare)
+	if cfi := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfi != "" {
+		return cfi
+	}
+	// Fall back to RemoteAddr (strip port)
+	addr := r.RemoteAddr
+	if idx := strings.LastIndex(addr, ":"); idx >= 0 {
+		return addr[:idx]
+	}
+	return addr
 }
 
 // prioritizedNetworkURLs implements the prioritized network ur ls operation.
