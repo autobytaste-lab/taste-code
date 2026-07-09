@@ -1207,11 +1207,27 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
   final textRun = StringBuffer();
 
   void addDisplayElement(ConversationElement element) {
-    if (element.text.trim().isNotEmpty &&
-        element.kind == ConversationElementKind.reasoning) {
+    // Global dedup: skip reasoning or text that already appears in out
+    // with matching content.  vLLM can emit the same reasoning content
+    // both as an explicit reasoning event and embedded in text via
+    // <think> tags, and identically worded text can appear on both
+    // sides of a <think> block when the model restates itself after
+    // internal reasoning.
+    //
+    // Reasoning is scanned across the entire out list (vLLM sends
+    // reasoning at the start of a turn and should never repeat it).
+    // Text scanning also walks back through reasoning elements but
+    // stops at tool boundaries so that legitimate text repetition
+    // after a tool is preserved.
+    if (element.text.trim().isNotEmpty) {
       final newText = element.text.trim();
-      for (final existing in out) {
-        if (existing.kind != ConversationElementKind.reasoning) {
+      final scanAll = element.kind == ConversationElementKind.reasoning;
+      for (var i = out.length - 1; i >= 0; i--) {
+        final existing = out[i];
+        if (existing.kind == ConversationElementKind.tool) {
+          break;
+        }
+        if (existing.kind != element.kind) {
           continue;
         }
         final existingText = existing.text.trim();
@@ -1220,6 +1236,9 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
             newText.contains(existingText)) {
           changed = true;
           return;
+        }
+        if (!scanAll) {
+          break;
         }
       }
     }

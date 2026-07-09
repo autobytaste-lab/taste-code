@@ -269,6 +269,26 @@ void main() {
       expect(summary.modelRoute.toolCallParser, 'qwen3xml');
     });
 
+
+    test('deduplicates identical text split by think tags within same text run', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      // Single text append with identical text on both sides of a <think> block
+      message.appendText('Hello<think>Let me think</think>Hello');
+
+      final texts = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .toList();
+
+      // 'Hello' should only appear once
+      expect(texts, ['Hello']);
+    });
+
     test('vLLM route metadata round trips through JSON aliases', () {
       final route = ChatModelRoute.fromJson({
         'provider_id': 'vllm',
