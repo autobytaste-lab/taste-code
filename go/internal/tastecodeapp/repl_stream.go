@@ -82,6 +82,10 @@ func unstreamedAssistantOutput(summaryTexts []string, streamedTexts []string) st
 		if assistantTextWasStreamed(text, streamedTexts, used) {
 			continue
 		}
+		text = unstreamedAssistantTextSuffix(text, streamedTexts)
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
 		out.WriteString(text)
 		if !strings.HasSuffix(text, "\n") {
 			out.WriteString("\n")
@@ -142,6 +146,40 @@ func assistantTextMatchCouldStillGrow(current string, target string) bool {
 		return true
 	}
 	return strings.HasPrefix(target, current)
+}
+
+// unstreamedAssistantTextSuffix returns only the genuinely new tail of a final
+// assistant summary when the provider repeats text that already arrived through
+// stream deltas. Some OpenAI-compatible/vLLM servers include the full assistant
+// message in the terminal summary even after streaming the same prefix; without
+// this guard the web UI appends that full summary and visually duplicates the
+// deltas.
+func unstreamedAssistantTextSuffix(text string, streamedTexts []string) string {
+	target := normalizeAssistantTextForMatch(text)
+	if target == "" {
+		return ""
+	}
+	bestPrefix := ""
+	for start := range streamedTexts {
+		var combined strings.Builder
+		for end := start; end < len(streamedTexts); end++ {
+			combined.WriteString(streamedTexts[end])
+			candidate := normalizeAssistantTextForMatch(combined.String())
+			if candidate == "" {
+				continue
+			}
+			if strings.HasPrefix(target, candidate) && len(candidate) > len(bestPrefix) {
+				bestPrefix = candidate
+			}
+			if !strings.HasPrefix(target, candidate) {
+				break
+			}
+		}
+	}
+	if bestPrefix == "" || len(bestPrefix) >= len(target) {
+		return text
+	}
+	return strings.TrimSpace(target[len(bestPrefix):])
 }
 
 // normalizeAssistantTextForMatch implements the normalize assistant text for match operation.

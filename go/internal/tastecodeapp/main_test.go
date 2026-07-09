@@ -1674,14 +1674,26 @@ func TestUnstreamedAssistantOutputSuppressesConcatenatedStreamedMessages(t *test
 }
 
 // TestUnstreamedAssistantOutputKeepsUnstreamedSuffixAfterConcatenatedMessages verifies a final
-// assistant message with genuinely new text is still rendered.
+// assistant message with genuinely new text appends only the not-yet-streamed suffix.
 func TestUnstreamedAssistantOutputKeepsUnstreamedSuffixAfterConcatenatedMessages(t *testing.T) {
 	got := unstreamedAssistantOutput(
 		[]string{"I will inspect the workspace.The workspace is /repo. Done."},
 		[]string{"I will inspect the workspace.", "The workspace is /repo."},
 	)
-	if got != "I will inspect the workspace.The workspace is /repo. Done." {
-		t.Fatalf("unstreamed output = %q, want full final message", got)
+	if got != "Done." {
+		t.Fatalf("unstreamed output = %q, want suffix", got)
+	}
+}
+
+// TestUnstreamedAssistantOutputSuppressesRepeatedDeltaPrefix verifies a terminal summary that
+// repeats streamed text deltas does not duplicate the streamed prefix in the UI.
+func TestUnstreamedAssistantOutputSuppressesRepeatedDeltaPrefix(t *testing.T) {
+	got := unstreamedAssistantOutput(
+		[]string{"Hello world. Next sentence."},
+		[]string{"Hello ", "world."},
+	)
+	if got != "Next sentence." {
+		t.Fatalf("unstreamed output = %q, want suffix", got)
 	}
 }
 

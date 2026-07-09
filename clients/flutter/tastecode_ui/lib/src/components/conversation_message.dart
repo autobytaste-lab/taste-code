@@ -279,6 +279,7 @@ class _MessageView extends StatelessWidget {
             suppressAssistantText: false,
             renderReasoningBlocks:
                 message.reasoningText.trim().isNotEmpty || hasVisibleReasoning,
+            reasoningDuration: message.elapsed(now),
             showAssistantTextInTurnSummary: false,
             allowExpandedToolDetails:
                 !message.usesLMStudioConversationDisplay &&
@@ -1005,10 +1006,12 @@ class _LMStudioReasoningBlock extends StatefulWidget {
   const _LMStudioReasoningBlock({
     required this.text,
     required this.streaming,
+    this.duration,
   });
 
   final String text;
   final bool streaming;
+  final Duration? duration;
 
   @override
   State<_LMStudioReasoningBlock> createState() =>
@@ -1066,11 +1069,14 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
 
     final toolCallFontSize = responsiveToolCallFontSize(context);
 
-    // WeKnora-inspired green accent colors
+    // Muted reasoning accent colors; keep the card background transparent.
     const brandGreen = Color(0xFF07C05F);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentGreen = isDark
+        ? brandGreen.withValues(alpha: 0.75)
+        : const Color(0xFF064E3B).withValues(alpha: 0.62);
     const cardBgColor = Colors.transparent;
     const darkCardBgColor = Colors.transparent;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       key: const ValueKey('reasoning-block'),
@@ -1085,13 +1091,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
               : const Color(0xFFE5E7EB).withAlpha(128),
           width: 0.5,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: brandGreen.withAlpha(20), // rgba(7, 192, 95, 0.08)
-            blurRadius: 4,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        boxShadow: const [],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1125,8 +1125,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                             child: Container(
                               width: 6,
                               height: 6,
-                              decoration: const BoxDecoration(
-                                color: brandGreen,
+                              decoration: BoxDecoration(
+                                color: accentGreen,
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -1142,7 +1142,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: brandGreen,
+                                    color: accentGreen,
                                     width: 1.5,
                                   ),
                                 ),
@@ -1165,14 +1165,14 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     ),
                   ] else ...[
                     // Completed state - lightbulb icon + "Deep Thought Completed"
-                    const Icon(
+                    Icon(
                       Icons.lightbulb,
                       size: 16,
-                      color: brandGreen,
+                      color: accentGreen,
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Deep Thought Completed',
+                      'Completed ${math.max(0, (widget.duration ?? Duration.zero).inSeconds)}s thought',
                       style: TextStyle(
                         fontSize: 12,
                         color:
@@ -1190,7 +1190,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                           ? Icons.keyboard_arrow_up_rounded
                           : Icons.keyboard_arrow_down_rounded,
                       size: 14,
-                      color: brandGreen,
+                      color: accentGreen,
                     ),
                   ],
                 ],

@@ -22,6 +22,7 @@ List<Widget> _buildConversationElementWidgets(
   bool suppressAssistantText = false,
   bool suppressTextBeforeActions = false,
   bool renderReasoningBlocks = false,
+  Duration? reasoningDuration,
   bool showAssistantTextInTurnSummary = false,
   bool allowExpandedToolDetails = true,
   bool deferRichContent = false,
@@ -244,6 +245,7 @@ List<Widget> _buildConversationElementWidgets(
                   index,
                   suppressAssistantText: suppressAssistantText,
                 ),
+            duration: reasoningDuration,
           ),
           'reasoning',
         );
