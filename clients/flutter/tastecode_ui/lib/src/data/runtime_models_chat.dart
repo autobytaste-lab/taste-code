@@ -1547,6 +1547,15 @@ String finalAssistantOutputToInsert(
     if (normalizedOutput.isEmpty || normalizedOutput == normalizedExisting) {
       return '';
     }
+    final visibleExisting = _normalisedAssistantVisibleText(assistant);
+    if (visibleExisting.isNotEmpty) {
+      if (normalizedOutput == visibleExisting) {
+        return '';
+      }
+      if (normalizedOutput.startsWith(visibleExisting)) {
+        return normalizedOutput.substring(visibleExisting.length).trim();
+      }
+    }
     if (normalizedExisting.isEmpty) {
       return normalizedOutput;
     }
@@ -1589,6 +1598,15 @@ String finalAssistantOutputToInsert(
     lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
   );
   return deduped.trim();
+}
+
+String _normalisedAssistantVisibleText(ChatMessage assistant) {
+  final visible = assistant.displayElements
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => _normaliseAssistantTextForDisplay(element.text).trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n');
+  return visible.trim();
 }
 
 String _stripLMStudioRepeatedTextPrefix(String text, String previous) {

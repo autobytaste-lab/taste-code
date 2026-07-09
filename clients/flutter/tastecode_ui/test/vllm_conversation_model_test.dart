@@ -166,6 +166,35 @@ void main() {
       expect(suffix, isEmpty);
     });
 
+    test(
+        'final output insertion ignores full vLLM transcript already streamed around tool',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendText('I will inspect first.');
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('Final answer after tool.');
+
+      final suffix = finalAssistantOutputToInsert(
+        message,
+        '<think>plan</think>I will inspect first.\n'
+        '<function=bash><parameter=command>pwd</parameter></function>\n'
+        'Final answer after tool.',
+      );
+
+      expect(suffix, isEmpty);
+    });
+
     test('final output insertion appends only missing vLLM visible suffix', () {
       final message = ChatMessage.assistant(
         '',

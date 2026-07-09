@@ -13,6 +13,7 @@
 // The default model is "nvidia/Qwen3.6-35B-A3B-NVFP4".
 
 @TestOn('vm')
+@Timeout(Duration(minutes: 5))
 library;
 
 import 'dart:convert';
@@ -24,12 +25,12 @@ import 'package:tastecode_ui/main.dart';
 /// Reads the test URL from environment or falls back to the default.
 String _testUrl() =>
     Platform.environment['VLLM_INTEGRATION_URL'] ??
-    'http://192.168.100.242:8000';
+    'http://192.168.100.103:8000';
 
 /// Reads the model name from environment or falls back to the default.
 String _testModel() =>
     Platform.environment['VLLM_INTEGRATION_MODEL'] ??
-    'nvidia/Qwen3.6-35B-A3B-NVFP4';
+    'Ornith-1.0-35B';
 
 /// Sends a streaming chat completions request to the vLLM server and yields
 /// raw SSE frames (including the data: line and [DONE] marker when present).
@@ -80,19 +81,126 @@ Stream<String> _sseFrames(
   }
 }
 
+Future<bool> _httpEndpointReachable(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null) {
+    return false;
+  }
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+  try {
+    final request =
+        await client.getUrl(uri).timeout(const Duration(seconds: 5));
+    final response = await request.close().timeout(const Duration(seconds: 5));
+    await response.drain<void>().timeout(const Duration(seconds: 5));
+    return response.statusCode >= 200 && response.statusCode < 500;
+  } catch (_) {
+    return false;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<bool> _skipUnlessReachable(String label, String url) async {
+  if (!await _httpEndpointReachable(url)) {
+    markTestSkipped('$label is not reachable at $url');
+    return false;
+  }
+  return true;
+}
+
+String _runtimeUrl() =>
+    Platform.environment['TASTECODE_RUNTIME_URL'] ??
+    Platform.environment['TASTECODE_INTEGRATION_URL'] ??
+    'http://127.0.0.1:8765';
+
+String _runtimeToken() =>
+    Platform.environment['TASTECODE_RUNTIME_TOKEN'] ??
+    Platform.environment['TASTECODE_PAIRING_TOKEN'] ??
+    '';
+
+String _workspaceRoot() =>
+    Platform.environment['TASTECODE_INTEGRATION_WORKSPACE'] ??
+    Directory.current.path;
+
+RuntimeApiTransport _turnLoopTransport() {
+  final value = Platform.environment['TASTECODE_TURN_LOOP_TRANSPORT'] ??
+      Platform.environment['TASTECODE_API_TRANSPORT'] ??
+      'http';
+  return runtimeApiTransportFromEnvironment(value: value);
+}
+
+String _turnLoopGrpcEndpoint(String runtimeUrl) =>
+    Platform.environment['TASTECODE_GRPC_ENDPOINT'] ??
+    runtimeGrpcEndpointFromEnvironment(httpBaseUrl: runtimeUrl);
+
+ChatModelRoute _vllmRoute(String baseUrl, String model) => ChatModelRoute(
+      providerId: 'vllm',
+      providerLabel: 'vLLM',
+      model: model,
+      baseUrl: '$baseUrl/v1',
+      toolCallParser: 'qwen3xml',
+    );
+
+String _assistantVisibleText(ChatMessage assistant) => assistant.displayElements
+    .where((element) => element.kind == ConversationElementKind.text)
+    .map((element) => element.text.trim())
+    .where((text) => text.isNotEmpty)
+    .join('\n')
+    .trim();
+
+void _applyTurnLoopEvent(ChatConversation chat, RuntimeEvent event) {
+  final assistant = chat.activeAssistant ??
+      ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+  if (chat.activeAssistant == null) {
+    chat.activeAssistant = assistant;
+    chat.messages.add(assistant);
+  }
+  switch (event.type) {
+    case 'text':
+      assistant.appendText(event.text);
+      break;
+    case 'reasoning':
+      if (event.reasoning.trim().isNotEmpty) {
+        assistant.appendReasoning(event.reasoning);
+      }
+      break;
+    case 'tool':
+      final tool = event.tool;
+      if (tool != null) {
+        assistant.upsertTool(tool);
+      }
+      break;
+    case 'done':
+      final result = event.result;
+      if (result != null) {
+        final outputToInsert = finalAssistantOutputToInsert(
+          assistant,
+          result.output,
+        );
+        if (outputToInsert.trim().isNotEmpty) {
+          assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
+        }
+        for (final tool in result.tools) {
+          assistant.upsertTool(tool);
+        }
+      }
+      assistant.markTurnDone(DateTime.now());
+      chat.status = 'ready';
+      break;
+  }
+}
+
 void main() {
   group('vLLM SSE stream [DONE] marker integration', () {
-    // Skip in short mode so CI doesn't require a live vLLM server.
-    setUpAll(() {
-      if (Platform.environment['FLUTTER_TEST_SHORT'] == 'true') {
-        markTestSkipped('vLLM integration test skipped in short mode');
-        return;
-      }
-    });
-
     test('parses a real vLLM streaming response without spurious [DONE] text',
         () async {
       final baseUrl = _testUrl();
+      if (!await _skipUnlessReachable('vLLM', '$baseUrl/v1/models')) {
+        return;
+      }
       final model = _testModel();
       final seenTypes = <String>[];
       String? lastDoneType;
@@ -145,6 +253,9 @@ void main() {
     test('vLLM streaming with minimal tokens produces valid done event',
         () async {
       final baseUrl = _testUrl();
+      if (!await _skipUnlessReachable('vLLM', '$baseUrl/v1/models')) {
+        return;
+      }
       final model = _testModel();
       final events = <RuntimeEvent>[];
       int spuriousTextCount = 0;
@@ -187,6 +298,9 @@ void main() {
         'all SSE frames from real vLLM stream are parsed without spurious text',
         () async {
       final baseUrl = _testUrl();
+      if (!await _skipUnlessReachable('vLLM', '$baseUrl/v1/models')) {
+        return;
+      }
       final model = _testModel();
       final events = <RuntimeEvent>[];
       int spuriousTextCount = 0;
@@ -236,6 +350,9 @@ void main() {
         'vLLM streaming response text does not contain raw XML tool call blocks',
         () async {
       final baseUrl = _testUrl();
+      if (!await _skipUnlessReachable('vLLM', '$baseUrl/v1/models')) {
+        return;
+      }
       final model = _testModel();
       final events = <RuntimeEvent>[];
       int xmlBlockCount = 0;
@@ -286,5 +403,94 @@ void main() {
       print('  Text payload events: $textPayloadCount');
       print('  XML block occurrences: $xmlBlockCount');
     });
-  });
+    test('Dart turn loop with vLLM route does not duplicate final output',
+        () async {
+      if (Platform.environment['VLLM_TURN_LOOP_INTEGRATION'] != 'true') {
+        markTestSkipped(
+          'Set VLLM_TURN_LOOP_INTEGRATION=true to run live runtime turn-loop test',
+        );
+        return;
+      }
+
+      final vllmBaseUrl = _testUrl();
+      final runtimeUrl = _runtimeUrl();
+      if (!await _skipUnlessReachable('vLLM', '$vllmBaseUrl/v1/models')) {
+        return;
+      }
+      if (!await _skipUnlessReachable(
+          'TasteCode runtime', '$runtimeUrl/api/health')) {
+        return;
+      }
+      final model = _testModel();
+      final runtimeApi = TasteCodeApi(
+        baseUrl: runtimeUrl,
+        pairingToken: _runtimeToken(),
+      );
+      final turnApi = runtimeTurnApiClientFor(
+        runtimeApi,
+        transport: _turnLoopTransport(),
+        grpcEndpoint: _turnLoopGrpcEndpoint(runtimeUrl),
+      );
+      addTearDown(() async {
+        runtimeApi.dispose();
+        if (turnApi is TasteCodeGrpcApi) {
+          await turnApi.dispose();
+        }
+      });
+
+      final chat = ChatConversation(
+        id: 'vllm-turn-loop-${DateTime.now().microsecondsSinceEpoch}',
+        title: 'vLLM turn loop integration',
+        modelRoute: _vllmRoute(vllmBaseUrl, model),
+      );
+      chat.messages.add(ChatMessage.user('Say: turn loop ok'));
+      chat.busy = true;
+      chat.status = 'running';
+
+      final eventTypes = <String>[];
+      var doneEvents = 0;
+      await for (final event in turnApi.streamTurn(
+        'Say exactly: turn loop ok',
+        chatId: chat.id,
+        workspaceRoot: _workspaceRoot(),
+        modelRoute: chat.modelRoute,
+      )) {
+        eventTypes.add(event.type);
+        _applyTurnLoopEvent(chat, event);
+        if (event.type == 'done') {
+          doneEvents += 1;
+          break;
+        }
+      }
+
+      final assistant = chat.activeAssistant;
+      expect(assistant, isNotNull,
+          reason: 'turn loop should create an assistant response');
+      expect(doneEvents, 1,
+          reason: 'turn loop should produce one terminal done event');
+      expect(eventTypes, contains('done'),
+          reason: 'runtime streamTurn must reach the terminal done event');
+
+      final visibleText = _assistantVisibleText(assistant!);
+      expect(visibleText, contains('turn loop ok'));
+      expect(
+        RegExp(r'turn\s+loop\s+ok', caseSensitive: false)
+            .allMatches(visibleText)
+            .length,
+        1,
+        reason:
+            'streamed visible text plus done.result.output must not duplicate',
+      );
+      expect(visibleText, isNot(contains('<function=')));
+      expect(visibleText, isNot(contains('<tool_call')));
+
+      print('  Runtime URL: $runtimeUrl');
+      print('  vLLM URL: $vllmBaseUrl');
+      print('  Turn-loop events: ${eventTypes.join(', ')}');
+      print('  Visible assistant text: $visibleText');
+    });
+  },
+      skip: Platform.environment['FLUTTER_TEST_SHORT'] == 'true'
+          ? 'vLLM integration test skipped in short mode'
+          : false);
 }
