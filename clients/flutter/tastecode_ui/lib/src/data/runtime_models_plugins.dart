@@ -737,12 +737,13 @@ class ConversationSummary {
     var userCount = 0;
     var assistantCount = 0;
     for (final message in chat.messages) {
-      final text = message.text;
+      final rawText = message.text;
+      final text = chatMessagePreviewSource(message);
       final hasText = text.trim().isNotEmpty;
       if (message.role == MessageRole.user) {
         userCount += 1;
-        if (!titleResolved && hasText) {
-          title = previewText(text, max: 72);
+        if (!titleResolved && rawText.trim().isNotEmpty) {
+          title = previewText(rawText, max: 72);
           titleResolved = true;
         }
       } else if (message.role == MessageRole.assistant) {
@@ -1567,11 +1568,17 @@ class ProjectChatMessage {
     ConversationDisplayMode fallbackDisplayMode = ConversationDisplayMode.codex,
   }) {
     if (role.trim().toLowerCase() == 'user') {
-      return ChatMessage.user(
+      final user = ChatMessage.user(
         text,
         startedAt: createdAt,
         attachments: attachments,
       );
+      for (final element in elements) {
+        if (element.kind == ConversationElementKind.steerPrompt) {
+          user.appendSteerPrompt(element.text);
+        }
+      }
+      return user;
     }
     final displayMode = conversationDisplayMode == ConversationDisplayMode.auto
         ? fallbackDisplayMode
@@ -1607,6 +1614,8 @@ class ProjectChatMessage {
             assistant.upsertTool(tool);
           }
           break;
+        case ConversationElementKind.steerPrompt:
+          break;
         case ConversationElementKind.ask:
           final ask = element.ask;
           if (ask != null) {
@@ -1637,6 +1646,10 @@ ConversationElement? _projectConversationElementFromJson(
       return ConversationElement.text(_string(json['text']));
     case 'reasoning':
       return ConversationElement.reasoning(_string(json['text']));
+    case 'steer_prompt':
+    case 'steerprompt':
+    case 'steer-prompt':
+      return ConversationElement.steerPrompt(_string(json['text']));
     case 'tool':
       final rawTool = json['tool'];
       if (rawTool == null) {

@@ -942,7 +942,6 @@ type streamState struct {
 	// This matches @ai-sdk/openai-compatible behavior for providers (including vLLM) that send
 	// the first delta without function.name, which would otherwise cause parsing errors.
 	pendingToolCalls map[uint32]pendingToolCall
-	forwardedIndices map[uint32]bool
 	embeddedText     strings.Builder
 }
 
@@ -976,7 +975,6 @@ func newOpenAISSEMParser(provider, model, requestID string, parserKinds ...ToolC
 		state: streamState{
 			toolCalls:        make(map[uint32]toolCallState),
 			pendingToolCalls: make(map[uint32]pendingToolCall),
-			forwardedIndices: make(map[uint32]bool),
 		},
 	}
 }
@@ -1098,11 +1096,6 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		for _, tc := range delta.ToolCalls {
 			index := tc.Index
 
-			// Skip if already forwarded to avoid duplicate events
-			if p.state.forwardedIndices[index] {
-				continue
-			}
-
 			// Check if this is a pending call waiting for function.name
 			pending, hasPending := p.state.pendingToolCalls[index]
 			if hasPending && tc.Function.Name == "" {
@@ -1149,7 +1142,6 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			// Emit start event if not started and we have both id and name
 			if !state.started && state.id != "" && state.name != "" {
 				state.started = true
-				p.state.forwardedIndices[index] = true
 				events <- types.AssistantEvent{
 					Type:      "tool_use",
 					ToolUseID: state.id,

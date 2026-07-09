@@ -171,6 +171,7 @@ List<Widget> _buildConversationElementWidgets(
   for (var index = 0; index < elements.length; index++) {
     final element = elements[index];
     switch (element.kind) {
+      case ConversationElementKind.steerPrompt:
       case ConversationElementKind.text:
         var text = element.text;
         if (text.trim().isEmpty) {
@@ -219,6 +220,8 @@ List<Widget> _buildConversationElementWidgets(
         deferredStreamingPlaceholder = false;
         flushTools();
         addAssistantTextBlock(text, blockIndex);
+        break;
+      case ConversationElementKind.steerPrompt:
         break;
       case ConversationElementKind.reasoning:
         if (!renderReasoningBlocks) {
@@ -320,10 +323,13 @@ bool _hasLaterRenderableElement(
   for (var i = index + 1; i < elements.length; i++) {
     final element = elements[i];
     switch (element.kind) {
+      case ConversationElementKind.steerPrompt:
       case ConversationElementKind.text:
         if (!suppressAssistantText && element.text.trim().isNotEmpty) {
           return true;
         }
+        break;
+      case ConversationElementKind.steerPrompt:
         break;
       case ConversationElementKind.reasoning:
         if (_normalizeLMStudioReasoningText(element.text).isNotEmpty) {

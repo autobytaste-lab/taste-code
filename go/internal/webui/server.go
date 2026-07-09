@@ -47,7 +47,7 @@ var webUITeamListWorkforce = func(ctx context.Context, workspaceRoot string) (*t
 }
 
 // ChatSubmit runs one turn against a chat-scoped runtime.
-type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+type ChatSubmit func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 
 // ChatModelRoute identifies the provider/model route locked to a web chat.
 type ChatModelRoute struct {
@@ -424,8 +424,8 @@ type Server struct {
 	workforceHub   *workforcePubSub
 	AutoByTasteHub *AutoByTastePubSub
 
-	turnRateLimiter  *rateLimiterMap
-	authSecurity        *authSecurity
+	turnRateLimiter *rateLimiterMap
+	authSecurity    *authSecurity
 	bundledServices *bundledServiceManager
 	audioInference  *AudioInferenceManager
 

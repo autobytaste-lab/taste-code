@@ -39,8 +39,8 @@ func (r MessageRole) MarshalJSON() ([]byte, error) {
 
 // ContentBlock represents structured message content stored inside a Session.
 type ContentBlock struct {
-	Type string `json:"type"` // "text", "reasoning", "tool_use", "tool_result", "image", "file"
-	// Text/reasoning block fields
+	Type string `json:"type"` // "text", "reasoning", "tool_use", "tool_result", "image", "file", "steer_prompt"
+	// Text/reasoning/display-only block fields
 	Text string `json:"text,omitempty"`
 	// Attachment block fields
 	Path      string `json:"path,omitempty"`
@@ -71,6 +71,13 @@ func NewTextBlock(text string) ContentBlock {
 // NewReasoningBlock creates a provider reasoning/thinking content block.
 func NewReasoningBlock(text string) ContentBlock {
 	return ContentBlock{Type: "reasoning", Text: text}
+}
+
+// NewSteerPromptBlock creates a display-only turn-scoped instruction block for Web UI history.
+// API request builders intentionally ignore this block type so it is not replayed as user
+// conversation content on future turns.
+func NewSteerPromptBlock(text string) ContentBlock {
+	return ContentBlock{Type: "steer_prompt", Text: strings.TrimSpace(text)}
 }
 
 // NewImageBlock creates a new image attachment block.

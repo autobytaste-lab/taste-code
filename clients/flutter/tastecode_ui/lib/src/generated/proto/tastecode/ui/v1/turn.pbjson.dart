@@ -65,15 +65,16 @@ const SubmitTurnRequest$json = {
     },
     {'1': 'turn_economy_mode', '3': 6, '4': 1, '5': 9, '10': 'turnEconomyMode'},
     {'1': 'turn_mode', '3': 7, '4': 1, '5': 9, '10': 'turnMode'},
+    {'1': 'steer_prompt', '3': 8, '4': 1, '5': 9, '10': 'steerPrompt'},
     {
       '1': 'dangerously_disable_sandbox',
-      '3': 8,
+      '3': 9,
       '4': 1,
       '5': 8,
       '10': 'dangerouslyDisableSandbox'
     },
-    {'1': 'resume', '3': 9, '4': 1, '5': 8, '10': 'resume'},
-    {'1': 'after_seq', '3': 10, '4': 1, '5': 3, '10': 'afterSeq'},
+    {'1': 'resume', '3': 10, '4': 1, '5': 8, '10': 'resume'},
+    {'1': 'after_seq', '3': 11, '4': 1, '5': 3, '10': 'afterSeq'},
   ],
 };
 
@@ -84,9 +85,10 @@ final $typed_data.Uint8List submitTurnRequestDescriptor = $convert.base64Decode(
     'ZGVsX3JvdXRlGAQgASgLMh8udGFzdGVjb2RlLnVpLnYxLkNoYXRNb2RlbFJvdXRlUgptb2RlbF'
     'JvdXRlEkEKC2F0dGFjaG1lbnRzGAUgAygLMh8udGFzdGVjb2RlLnVpLnYxLlR1cm5BdHRhY2ht'
     'ZW50UgthdHRhY2htZW50cxIqChF0dXJuX2Vjb25vbXlfbW9kZRgGIAEoCVIPdHVybkVjb25vbX'
-    'lNb2RlEhsKCXR1cm5fbW9kZRgHIAEoCVIIdHVybk1vZGUSPgobZGFuZ2Vyb3VzbHlfZGlzYWJs'
-    'ZV9zYW5kYm94GAggASgIUhlkYW5nZXJvdXNseURpc2FibGVTYW5kYm94EhYKBnJlc3VtZRgJIA'
-    'EoCFIGcmVzdW1lEhsKCWFmdGVyX3NlcRgKIAEoA1IIYWZ0ZXJTZXE=');
+    'lNb2RlEhsKCXR1cm5fbW9kZRgHIAEoCVIIdHVybk1vZGUSIQoMc3RlZXJfcHJvbXB0GAggASgJ'
+    'UgtzdGVlclByb21wdBI+ChtkYW5nZXJvdXNseV9kaXNhYmxlX3NhbmRib3gYCSABKAhSGWRhbm'
+    'dlcm91c2x5RGlzYWJsZVNhbmRib3gSFgoGcmVzdW1lGAogASgIUgZyZXN1bWUSGwoJYWZ0ZXJf'
+    'c2VxGAsgASgDUghhZnRlclNlcQ==');
 
 @$core.Deprecated('Use stopTurnRequestDescriptor instead')
 const StopTurnRequest$json = {

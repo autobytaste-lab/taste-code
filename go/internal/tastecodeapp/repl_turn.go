@@ -14,10 +14,11 @@ import (
 )
 
 type replAssistantTurnOptions struct {
-	SystemPrompt      func() string
-	Model             func() string
-	ActivateEmit      func(tui.BubbleREPLEmit) func()
-	AgentDefaultRoute func() runtimepkg.AgentDefaultRoute
+	SystemPrompt          func() string
+	TurnScopeInstructions string
+	Model                 func() string
+	ActivateEmit          func(tui.BubbleREPLEmit) func()
+	AgentDefaultRoute     func() runtimepkg.AgentDefaultRoute
 }
 
 // runAssistantTurnFor implements the run assistant turn for operation.
@@ -250,6 +251,7 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 	}
 	summary, err := turnRT.RunTurn(ctx, input,
 		runtimepkg.WithSystemPrompt(sysPrompt),
+		runtimepkg.WithTurnScopeInstructions(options.TurnScopeInstructions),
 		runtimepkg.WithProviderNoContentRecoveryHandler(promptProviderNoContentRecovery),
 		runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
 			now := time.Now()

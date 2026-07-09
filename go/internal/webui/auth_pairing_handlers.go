@@ -127,6 +127,12 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Accept Cloudflare Access service token headers for service-to-service auth
+		// through Cloudflare Access-protected domains (e.g. code.autobytaste.uk).
+		if s.validCFAccessServiceToken(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.validPairingToken(bearerToken(r)) && !s.validRuntimeAuthToken(r) && !s.validAdminCredentials(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token or signed-in session required"})
 			return
@@ -526,6 +532,33 @@ func (s *Server) validSharedSecretHeader(r *http.Request) bool {
 	}
 	header := strings.TrimSpace(r.Header.Get("X-TasteCode-Secret"))
 	return header != "" && secureCompare(header, secret)
+}
+
+// validCFAccessServiceToken checks if the request contains valid Cloudflare Access
+// service token headers (CF-Access-Client-Id and CF-Access-Client-Secret).
+// This is used for service-to-service auth through Cloudflare Access-protected
+// domains (e.g. code.autobytaste.uk, backend.autobytaste.uk).
+//
+// When Cloudflare Access is configured on a domain with a service token,
+// Cloudflare injects these headers into every request. The receiving server
+// validates them against the known token values, providing authentication
+// without needing user-level sessions.
+//
+// Environment variables:
+//
+//	TASTECODE_CF_ACCESS_CLIENT_ID     – the service token client ID (e.g. "xxx.access")
+//	TASTECODE_CF_ACCESS_CLIENT_SECRET – the service token client secret
+func (s *Server) validCFAccessServiceToken(r *http.Request) bool {
+	expectedClientID := strings.TrimSpace(os.Getenv("TASTECODE_CF_ACCESS_CLIENT_ID"))
+	expectedClientSecret := strings.TrimSpace(os.Getenv("TASTECODE_CF_ACCESS_CLIENT_SECRET"))
+	if expectedClientID == "" || expectedClientSecret == "" {
+		return false
+	}
+	clientID := strings.TrimSpace(r.Header.Get("CF-Access-Client-Id"))
+	clientSecret := strings.TrimSpace(r.Header.Get("CF-Access-Client-Secret"))
+	return clientID != "" && clientSecret != "" &&
+		secureCompare(clientID, expectedClientID) &&
+		secureCompare(clientSecret, expectedClientSecret)
 }
 
 // adminPasswordFromEnv returns TASTECODE_ADMIN_PASSWORD from the process

@@ -2,7 +2,7 @@ part of 'runtime_models.dart';
 
 enum MessageRole { user, assistant }
 
-enum ConversationElementKind { text, reasoning, tool, ask }
+enum ConversationElementKind { text, reasoning, tool, ask, steerPrompt }
 
 enum ConversationDisplayMode { auto, codex, lmstudio, vllm }
 
@@ -222,8 +222,9 @@ class ChatConversation {
 
   String get preview {
     for (final message in messages.reversed) {
-      if (message.text.trim().isNotEmpty) {
-        return previewText(message.text, max: 140);
+      final text = chatMessagePreviewSource(message);
+      if (text.trim().isNotEmpty) {
+        return previewText(text, max: 140);
       }
     }
     if (busy) {
@@ -262,6 +263,25 @@ class ChatConversation {
         !AutoByTasteBootstrapped &&
         !busy;
   }
+}
+
+String chatMessagePreviewSource(ChatMessage message) {
+  if (message.role == MessageRole.user) {
+    return message.text;
+  }
+  final copyText = message.copyText.trim();
+  if (copyText.isNotEmpty) {
+    return copyText;
+  }
+  final displayText = message.displayElements
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => element.text)
+      .join(' ')
+      .trim();
+  if (displayText.isNotEmpty) {
+    return displayText;
+  }
+  return '';
 }
 
 bool shouldRetainInactiveAssistantDetail(
@@ -806,6 +826,14 @@ class ConversationElement {
         tool = null,
         ask = null;
 
+  ConversationElement.steerPrompt(String text)
+      : kind = ConversationElementKind.steerPrompt,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null;
+
   ConversationElement.tool(RuntimeTool value)
       : kind = ConversationElementKind.tool,
         toolKey = value.key,
@@ -1081,6 +1109,14 @@ class ChatMessage {
     _markRenderDirty();
   }
 
+  void appendSteerPrompt(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    elements.add(ConversationElement.steerPrompt(value));
+    _markRenderDirty();
+  }
+
   void setText(String value) {
     text = value;
     if (value.trim().isEmpty) {
@@ -1240,11 +1276,11 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
     // When the text already starts with a <think> tag, _vLLMConversationElementsForText
     // will extract the reasoning content from it. Skip the explicit reasoningText
     // element to prevent duplicating the same reasoning content.
-    final textContainsThinkTag = RegExp(r'\u003c\s*think\b', caseSensitive: false)
-        .hasMatch(message.text);
+    final textContainsThinkTag =
+        RegExp(r'\u003c\s*think\b', caseSensitive: false)
+            .hasMatch(message.text);
     return List<ConversationElement>.unmodifiable([
-      if (message.reasoningText.trim().isNotEmpty &&
-          !textContainsThinkTag)
+      if (message.reasoningText.trim().isNotEmpty && !textContainsThinkTag)
         ConversationElement.reasoning(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
@@ -1504,21 +1540,23 @@ String finalAssistantOutputToInsert(
   if (existing == output) {
     return '';
   }
+  if (!assistant.usesLMStudioConversationDisplay) {
+    final normalizedExisting =
+        _normaliseAssistantTextForDisplay(existing).trim();
+    final normalizedOutput = _normaliseAssistantTextForDisplay(output).trim();
+    if (normalizedOutput.isEmpty || normalizedOutput == normalizedExisting) {
+      return '';
+    }
+    if (normalizedExisting.isEmpty) {
+      return normalizedOutput;
+    }
+    if (normalizedOutput.startsWith(normalizedExisting)) {
+      return normalizedOutput.substring(normalizedExisting.length).trim();
+    }
+    return '';
+  }
   if (output.startsWith(existing)) {
     final suffix = output.substring(existing.length);
-    if (!assistant.usesLMStudioConversationDisplay) {
-      // For non-LMStudio modes (vLLM, codex), normalize the suffix to strip
-      // tool call markup and whitespace that would render as empty/blank
-      // blocks, preventing duplicate text elements and empty line gaps.
-      final normalised = _normaliseAssistantTextForDisplay(suffix).trim();
-      if (normalised.isEmpty) {
-        return '';
-      }
-      // Return the normalized suffix (tool call markup stripped) to avoid
-      // appending raw markup into the text buffer. Tool elements are already
-      // upserted separately via tool events or result.tools.
-      return normalised;
-    }
     final dedupedSuffix = dedupeLMStudioRepeatedAssistantText(
       suffix,
       lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
@@ -1716,6 +1754,7 @@ class QueuedChatInput {
     required this.attachments,
     this.turnEconomyMode = tcTurnEconomyModeOff,
     this.turnMode = '',
+    this.steerPrompt = '',
     this.modelRoute = ChatModelRoute.empty,
     this.thinkingMode = ChatThinkingMode.general,
   });
@@ -1726,6 +1765,7 @@ class QueuedChatInput {
   final List<ChatAttachment> attachments;
   final String turnEconomyMode;
   final String turnMode;
+  final String steerPrompt;
   final ChatModelRoute modelRoute;
   final ChatThinkingMode thinkingMode;
 

@@ -28,9 +28,10 @@ message SubmitTurnRequest {
   repeated TurnAttachment attachments = 5;
   string turn_economy_mode = 6;
   string turn_mode = 7;
-  bool dangerously_disable_sandbox = 8;
-  bool resume = 9;
-  int64 after_seq = 10;
+  string steer_prompt = 8;
+  bool dangerously_disable_sandbox = 9;
+  bool resume = 10;
+  int64 after_seq = 11;
 }
 
 message StopTurnRequest {

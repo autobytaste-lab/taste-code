@@ -116,6 +116,253 @@ func TestOpenAICompatStreamFinalizesWhenVLLMClosesWithoutDone(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatStreamForwardsIncrementalToolArgumentDeltas(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup","arguments":"{\"query\":"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"weather\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "OpenAI-compatible",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{{
+		Role:   types.MessageRoleUser,
+		Blocks: []types.ContentBlock{{Type: "text", Text: "hi"}},
+	}}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var toolInput strings.Builder
+	var sawStart, sawStop bool
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		if event.Type == "tool_use" && event.ToolUseID == "call_1" {
+			if event.ToolName != "lookup" {
+				t.Fatalf("tool name = %q, want lookup", event.ToolName)
+			}
+			if event.ToolInput == "" {
+				sawStart = true
+			} else {
+				toolInput.WriteString(event.ToolInput)
+			}
+		}
+		if event.Type == "tool_use_stop" && event.ToolUseID == "call_1" {
+			sawStop = true
+		}
+	}
+
+	if !sawStart {
+		t.Fatal("missing tool_use start event")
+	}
+	if got, want := toolInput.String(), `{"query":"weather"}`; got != want {
+		t.Fatalf("tool input = %q, want %q", got, want)
+	}
+	if !sawStop {
+		t.Fatal("missing tool_use_stop event")
+	}
+}
+
+func TestOpenAICompatStreamBuffersToolArgumentsUntilFunctionName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_delayed","function":{"arguments":"{\"command\":"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"pwd\","}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"bash","arguments":"\"cwd\":true}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("run pwd")}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var sawStart, sawStop bool
+	var input strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		if event.Type == "tool_use" && event.ToolUseID == "call_delayed" {
+			if event.ToolName != "bash" {
+				t.Fatalf("tool name = %q, want bash", event.ToolName)
+			}
+			if event.ToolInput == "" {
+				sawStart = true
+			} else {
+				input.WriteString(event.ToolInput)
+			}
+		}
+		if event.Type == "tool_use_stop" && event.ToolUseID == "call_delayed" {
+			sawStop = true
+		}
+	}
+
+	if !sawStart {
+		t.Fatal("missing delayed tool start")
+	}
+	if got, want := input.String(), `{"command":"pwd","cwd":true}`; got != want {
+		t.Fatalf("buffered tool input = %q, want %q", got, want)
+	}
+	if !sawStop {
+		t.Fatal("missing delayed tool stop")
+	}
+}
+
+func TestOpenAICompatStreamInterleavesReasoningTextToolAndFinalAnswer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"I will inspect. "}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Done."},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("inspect")}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var sequence []string
+	var text, reasoning, toolInput strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		switch event.Type {
+		case types.EventReasoningDelta:
+			sequence = append(sequence, "reasoning")
+			reasoning.WriteString(event.TextDelta)
+		case types.EventTextDelta:
+			sequence = append(sequence, "text")
+			text.WriteString(event.TextDelta)
+		case "tool_use":
+			if event.ToolInput == "" {
+				sequence = append(sequence, "tool_start")
+			} else {
+				sequence = append(sequence, "tool_input")
+				toolInput.WriteString(event.ToolInput)
+			}
+		case "tool_use_stop":
+			sequence = append(sequence, "tool_stop")
+		}
+	}
+
+	if got := reasoning.String(); got != "plan" {
+		t.Fatalf("reasoning = %q, want plan", got)
+	}
+	if got := text.String(); got != "I will inspect. Done." {
+		t.Fatalf("text = %q, want combined text", got)
+	}
+	if got, want := toolInput.String(), `{"command":"pwd"}`; got != want {
+		t.Fatalf("tool input = %q, want %q", got, want)
+	}
+	joined := strings.Join(sequence, ",")
+	for _, want := range []string{"reasoning", "text", "tool_start", "tool_input", "tool_stop"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("event sequence %q missing %s", joined, want)
+		}
+	}
+}
+
+func TestOpenAICompatStreamReportsMalformedSSEJSONAndFinalizes(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "data: {bad json\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("hi")}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var sawParseError, sawStop bool
+	for event := range events {
+		if event.Type == "error" && strings.Contains(event.TextDelta, "SSE parse error") {
+			sawParseError = true
+		}
+		if event.Type == types.EventMessageStop {
+			sawStop = true
+		}
+	}
+	if !sawParseError {
+		t.Fatal("missing SSE parse error event")
+	}
+	if !sawStop {
+		t.Fatal("malformed SSE stream did not finalize")
+	}
+}
+
+func TestOpenAICompatStreamSurfacesVLLMErrorFrameOnce(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"error":{"message":"unknown model","type":"BadRequestError","code":400}}`+"\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+	client.WithRetryPolicy(0, time.Millisecond, time.Millisecond)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("hi")}, SendOptions{Model: "missing", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var errors []string
+	for event := range events {
+		if event.Type == "error" {
+			errors = append(errors, event.TextDelta)
+		}
+	}
+	if len(errors) != 1 {
+		t.Fatalf("error event count = %d, want 1: %#v", len(errors), errors)
+	}
+	if !strings.Contains(errors[0], "unknown model") {
+		t.Fatalf("error event = %q, want vLLM error message", errors[0])
+	}
+}
+
 func TestOpenAICompatStreamSanitizesVLLMExtraDataToolArguments(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]interface{}

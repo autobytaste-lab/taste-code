@@ -1,0 +1,236 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+void main() {
+  group('vLLM chat conversation model regressions', () {
+    test('preserves reasoning, streamed text, tool, and final answer order',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendReasoning('Need to inspect workspace.');
+      message.appendText('I will inspect first.');
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/workspace',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('The workspace is /workspace.');
+      message.markTurnDone();
+
+      expect(
+        message.displayElements.map((e) => e.kind),
+        containsAllInOrder([
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ]),
+      );
+      expect(message.displayElements[0].text, 'Need to inspect workspace.');
+      expect(message.displayElements[1].text, 'I will inspect first.');
+      expect(message.displayElements[2].tool?.name, 'bash');
+      expect(message.displayElements[3].text, 'The workspace is /workspace.');
+      expect(message.turnDone, isTrue);
+      expect(message.tools.values.single.running, isFalse);
+    });
+
+    test('updates a streamed name-keyed tool in place when vLLM later sends id',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+
+      final toolElements = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, hasLength(1));
+      expect(toolElements.single.tool?.id, 'call-1');
+      expect(toolElements.single.tool?.input, contains('pwd'));
+      expect(toolElements.single.tool?.output, '/repo');
+      expect(message.tools, isNot(contains('bash')));
+      expect(message.tools, contains('call-1'));
+    });
+
+    test(
+        'does not duplicate explicit reasoning when text also contains think XML',
+        () {
+      final message = ChatMessage.assistant(
+        '<think>Plan carefully.</think>Final answer.',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+        reasoningText: 'Plan carefully.',
+      );
+
+      final reasoning = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.reasoning)
+          .map((e) => e.text)
+          .toList();
+      final text = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('\n');
+
+      expect(reasoning, ['Plan carefully.']);
+      expect(text, 'Final answer.');
+      expect(message.displayElements.map((e) => e.text).join('\n'),
+          isNot(contains('<think>')));
+    });
+
+    test('copy text excludes vLLM reasoning, tool XML, and tool cards', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendText(
+        '<think>hidden plan</think>Visible answer. '
+        '<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>',
+      );
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+
+      expect(message.copyText, 'Visible answer.');
+      expect(message.copyText, isNot(contains('hidden plan')));
+      expect(message.copyText, isNot(contains('tool_call')));
+      expect(message.copyText, isNot(contains('/repo')));
+    });
+
+    test('final output suffix insertion only inserts missing post-stream text',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendText('I will inspect first.');
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+
+      final suffix = finalAssistantOutputToInsert(
+        message,
+        'I will inspect first.\nFinal answer after tool.',
+      );
+
+      expect(suffix, 'Final answer after tool.');
+    });
+
+    test('final output insertion ignores duplicate vLLM visible text', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendText('Final answer.');
+
+      final suffix = finalAssistantOutputToInsert(
+        message,
+        '<think>plan</think>Final answer. '
+        '<function=bash><parameter=command>pwd</parameter></function>',
+      );
+
+      expect(suffix, isEmpty);
+    });
+
+    test('final output insertion appends only missing vLLM visible suffix', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendText('<think>plan</think>I will inspect first.');
+
+      final suffix = finalAssistantOutputToInsert(
+        message,
+        '<think>plan</think>I will inspect first. '
+        '<function=bash><parameter=command>pwd</parameter></function>'
+        'Final answer after tool.',
+      );
+
+      expect(suffix, 'Final answer after tool.');
+    });
+
+    test('conversation summary for vLLM strips raw XML from preview', () {
+      final chat = ChatConversation(
+        id: 'chat-vllm',
+        title: 'Inspect repo',
+        modelRoute: const ChatModelRoute(
+          providerId: 'vllm',
+          providerLabel: 'vLLM',
+          model: 'qwen-local',
+          baseUrl: 'http://127.0.0.1:8000/v1',
+          toolCallParser: 'qwen3xml',
+        ),
+      );
+      chat.messages.add(ChatMessage.user('Inspect repo'));
+      final assistant = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      assistant.appendText(
+        '<think>plan</think>Done. '
+        '<function=bash><parameter=command>pwd</parameter></function>',
+      );
+      chat.messages.add(assistant);
+
+      final summary = ConversationSummary.fromChat(chat, active: true);
+
+      expect(summary.preview, contains('Done.'));
+      expect(summary.preview, isNot(contains('<think>')));
+      expect(summary.preview, isNot(contains('function=bash')));
+      expect(summary.modelRoute.providerId, 'vllm');
+      expect(summary.modelRoute.toolCallParser, 'qwen3xml');
+    });
+
+    test('vLLM route metadata round trips through JSON aliases', () {
+      final route = ChatModelRoute.fromJson({
+        'provider_id': 'vllm',
+        'provider_name': 'vLLM Local',
+        'model': 'qwen-local',
+        'base_url': 'http://127.0.0.1:8000/v1',
+        'tool_call_parser': 'qwen3xml',
+      });
+
+      expect(route.providerId, 'vllm');
+      expect(route.providerLabel, 'vLLM Local');
+      expect(route.baseUrl, 'http://127.0.0.1:8000/v1');
+      expect(route.toolCallParser, 'qwen3xml');
+      expect(route.toJson(), containsPair('toolCallParser', 'qwen3xml'));
+      expect(route.displayLabel, 'vLLM Local • qwen-local');
+    });
+  });
+}

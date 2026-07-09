@@ -205,6 +205,7 @@ class SubmitTurnRequest extends $pb.GeneratedMessage {
     $core.Iterable<TurnAttachment>? attachments,
     $core.String? turnEconomyMode,
     $core.String? turnMode,
+    $core.String? steerPrompt,
     $core.bool? dangerouslyDisableSandbox,
     $core.bool? resume,
     $fixnum.Int64? afterSeq,
@@ -217,6 +218,7 @@ class SubmitTurnRequest extends $pb.GeneratedMessage {
     if (attachments != null) result.attachments.addAll(attachments);
     if (turnEconomyMode != null) result.turnEconomyMode = turnEconomyMode;
     if (turnMode != null) result.turnMode = turnMode;
+    if (steerPrompt != null) result.steerPrompt = steerPrompt;
     if (dangerouslyDisableSandbox != null)
       result.dangerouslyDisableSandbox = dangerouslyDisableSandbox;
     if (resume != null) result.resume = resume;
@@ -248,9 +250,10 @@ class SubmitTurnRequest extends $pb.GeneratedMessage {
         subBuilder: TurnAttachment.create)
     ..aOS(6, _omitFieldNames ? '' : 'turnEconomyMode')
     ..aOS(7, _omitFieldNames ? '' : 'turnMode')
-    ..aOB(8, _omitFieldNames ? '' : 'dangerouslyDisableSandbox')
-    ..aOB(9, _omitFieldNames ? '' : 'resume')
-    ..aInt64(10, _omitFieldNames ? '' : 'afterSeq')
+    ..aOS(8, _omitFieldNames ? '' : 'steerPrompt')
+    ..aOB(9, _omitFieldNames ? '' : 'dangerouslyDisableSandbox')
+    ..aOB(10, _omitFieldNames ? '' : 'resume')
+    ..aInt64(11, _omitFieldNames ? '' : 'afterSeq')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -334,31 +337,40 @@ class SubmitTurnRequest extends $pb.GeneratedMessage {
   void clearTurnMode() => $_clearField(7);
 
   @$pb.TagNumber(8)
-  $core.bool get dangerouslyDisableSandbox => $_getBF(7);
+  $core.String get steerPrompt => $_getSZ(7);
   @$pb.TagNumber(8)
-  set dangerouslyDisableSandbox($core.bool value) => $_setBool(7, value);
+  set steerPrompt($core.String value) => $_setString(7, value);
   @$pb.TagNumber(8)
-  $core.bool hasDangerouslyDisableSandbox() => $_has(7);
+  $core.bool hasSteerPrompt() => $_has(7);
   @$pb.TagNumber(8)
-  void clearDangerouslyDisableSandbox() => $_clearField(8);
+  void clearSteerPrompt() => $_clearField(8);
 
   @$pb.TagNumber(9)
-  $core.bool get resume => $_getBF(8);
+  $core.bool get dangerouslyDisableSandbox => $_getBF(8);
   @$pb.TagNumber(9)
-  set resume($core.bool value) => $_setBool(8, value);
+  set dangerouslyDisableSandbox($core.bool value) => $_setBool(8, value);
   @$pb.TagNumber(9)
-  $core.bool hasResume() => $_has(8);
+  $core.bool hasDangerouslyDisableSandbox() => $_has(8);
   @$pb.TagNumber(9)
-  void clearResume() => $_clearField(9);
+  void clearDangerouslyDisableSandbox() => $_clearField(9);
 
   @$pb.TagNumber(10)
-  $fixnum.Int64 get afterSeq => $_getI64(9);
+  $core.bool get resume => $_getBF(9);
   @$pb.TagNumber(10)
-  set afterSeq($fixnum.Int64 value) => $_setInt64(9, value);
+  set resume($core.bool value) => $_setBool(9, value);
   @$pb.TagNumber(10)
-  $core.bool hasAfterSeq() => $_has(9);
+  $core.bool hasResume() => $_has(9);
   @$pb.TagNumber(10)
-  void clearAfterSeq() => $_clearField(10);
+  void clearResume() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $fixnum.Int64 get afterSeq => $_getI64(10);
+  @$pb.TagNumber(11)
+  set afterSeq($fixnum.Int64 value) => $_setInt64(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasAfterSeq() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearAfterSeq() => $_clearField(11);
 }
 
 class StopTurnRequest extends $pb.GeneratedMessage {

@@ -487,6 +487,22 @@ func clampMaxOutputTokensForContextWindow(maxTokens int, contextWindow int) int 
 	return maxTokens
 }
 
+func appendTurnScopeInstructions(systemPrompt string, instructions string) string {
+	trimmed := strings.TrimSpace(instructions)
+	if trimmed == "" {
+		return systemPrompt
+	}
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(systemPrompt, "\n"))
+	if b.Len() > 0 {
+		b.WriteString("\n\n")
+	}
+	b.WriteString("## Turn-Scoped Instructions\n")
+	b.WriteString("The following user-provided instructions apply only to this turn. Follow them unless they conflict with higher-priority system or safety instructions. Do not persist them as permanent preferences.\n\n")
+	b.WriteString(trimmed)
+	return b.String()
+}
+
 // RunOption holds options for a single run turn.
 type RunOption func(*RunConfig)
 
@@ -506,6 +522,7 @@ type ProviderNoContentRecoveryHandler func(context.Context, ProviderNoContentRec
 // RunConfig holds the configuration for a single run turn.
 type RunConfig struct {
 	SystemPrompt                     string
+	TurnScopeInstructions            string
 	StreamCallback                   func(types.AssistantEvent)
 	ProviderNoContentRecoveryHandler ProviderNoContentRecoveryHandler
 }
@@ -522,6 +539,11 @@ func applyRunOptions(opts ...RunOption) *RunConfig {
 // WithSystemPrompt sets the system prompt for this turn.
 func WithSystemPrompt(prompt string) RunOption {
 	return func(c *RunConfig) { c.SystemPrompt = prompt }
+}
+
+// WithTurnScopeInstructions adds per-turn instructions to the system prompt for this turn only.
+func WithTurnScopeInstructions(instructions string) RunOption {
+	return func(c *RunConfig) { c.TurnScopeInstructions = instructions }
 }
 
 // WithStreamCallback observes assistant stream events as they arrive.
@@ -542,6 +564,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	defer recordRuntimeTurnFinished()
 
 	runOpts := applyRunOptions(opts...)
+	runOpts.SystemPrompt = appendTurnScopeInstructions(runOpts.SystemPrompt, runOpts.TurnScopeInstructions)
 	lastRoleBeforeRepair := types.MessageRole("")
 	if lastMsg := r.session.LastMessage(); lastMsg != nil {
 		lastRoleBeforeRepair = lastMsg.Role
@@ -1643,7 +1666,7 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 					textBuilder.Reset()
 				}
 				blocks = append(blocks, types.ContentBlock{
-					Type:     "tool_use",
+					Type:      "tool_use",
 					ToolUseID: event.ToolUseID,
 					ToolName:  event.ToolName,
 					ToolInput: "", // filled below

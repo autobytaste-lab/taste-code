@@ -51,7 +51,6 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     );
   }
 
-
   Widget _buildProviderManagerPage() {
     return _ProviderManagerPage(
       settings:
@@ -425,6 +424,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     final isNewChat = _activeChatId.isEmpty;
     return _Composer(
       controller: _inputController,
+      steerPromptController: _steerPromptController,
       focusNode: _focusNode,
       busy: _busy,
       session: _session,

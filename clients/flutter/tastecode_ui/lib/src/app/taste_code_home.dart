@@ -78,6 +78,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _inputController = _SkillMentionTextEditingController();
+  final _steerPromptController = TextEditingController();
   final _sidebarSearchController = TextEditingController();
   final _scrollController = ScrollController();
   final _focusNode = FocusNode();
@@ -381,6 +382,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       }
     }
     _inputController.dispose();
+    _steerPromptController.dispose();
     _sidebarSearchController.dispose();
     _scrollController.removeListener(_handleConversationScroll);
     _scrollController.dispose();

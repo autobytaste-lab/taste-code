@@ -1015,6 +1015,13 @@ func chatMessageDTOFromConversationMessage(message types.ConversationMessage, di
 					Text: strings.TrimSpace(block.Text),
 				})
 			}
+		case "steer_prompt":
+			if strings.TrimSpace(block.Text) != "" {
+				dto.Elements = append(dto.Elements, chatMessageElementDTO{
+					Kind: "steer_prompt",
+					Text: strings.TrimSpace(block.Text),
+				})
+			}
 		case "tool_use":
 			tool := toolDTOFromContentBlock(block)
 			dto.Tools = append(dto.Tools, tool)

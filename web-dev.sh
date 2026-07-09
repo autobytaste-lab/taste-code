@@ -51,6 +51,14 @@ TUNNEL_MODE="${TASTECODE_WEB_DEV_TUNNEL:-auto}"
 PUBLIC_MODE="${TASTECODE_WEB_DEV_PUBLIC:-}"
 FLUTTER_ARGS=()
 
+# Cloudflare Access service token authentication.
+# When Cloudflare Access is configured on a domain (e.g. dev.autobytaste.uk),
+# requests through the Access proxy include CF-Access-Client-Id and
+# CF-Access-Client-Secret headers. The server validates these against the
+# configured values to authenticate service-to-service requests.
+export TASTECODE_CF_ACCESS_CLIENT_ID="${TASTECODE_CF_ACCESS_CLIENT_ID:-}"
+export TASTECODE_CF_ACCESS_CLIENT_SECRET="${TASTECODE_CF_ACCESS_CLIENT_SECRET:-}"
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --public)

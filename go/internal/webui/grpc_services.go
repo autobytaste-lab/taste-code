@@ -412,6 +412,7 @@ func turnRequestFromProto(req *uiv1.SubmitTurnRequest) turnRequest {
 		Attachments:               attachments,
 		TurnEconomyMode:           req.GetTurnEconomyMode(),
 		TurnMode:                  req.GetTurnMode(),
+		SteerPrompt:               req.GetSteerPrompt(),
 		DangerouslyDisableSandbox: req.GetDangerouslyDisableSandbox(),
 		Resume:                    req.GetResume(),
 		AfterSeq:                  req.GetAfterSeq(),

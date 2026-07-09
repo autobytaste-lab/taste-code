@@ -349,6 +349,37 @@ func TestVLLMIntegration_SystemPromptWithTools(t *testing.T) {
 	t.Logf("tool calls: %d", len(toolCalls))
 }
 
+func TestVLLMIntegration_SystemMessageOrderingRegression(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMClient(t, "chat_completions")
+	t.Logf("Client: provider=%s, baseURL=%s, model=%s, openAIAPI=%s",
+		client.Provider(), client.BaseURL(), client.Model(), client.OpenAIAPI())
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("First user turn. Do not answer this yet."),
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "Late queued system context: answer tersely."}}},
+		types.NewUserText("Reply with exactly the word pong."),
+	}, SendOptions{
+		SystemPrompt: "Base system context: follow the user's latest instruction.",
+		MaxTokens:    32,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, reasoningParts, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("full output: %q", output)
+	t.Logf("reasoning chunks: %d", len(reasoningParts))
+	if output == "" && len(reasoningParts) == 0 {
+		t.Fatal("stream produced no text or reasoning output")
+	}
+}
+
 // ---------------------------------------------------------------------------
 // 6.  Reasoning content streaming
 // ---------------------------------------------------------------------------

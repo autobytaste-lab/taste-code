@@ -190,6 +190,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     );
     if (promptInput.isEmpty && attachments.isEmpty) {
       _inputController.clear();
+      _steerPromptController.clear();
       _setHomeState(() {
         _pendingAttachments = const [];
         _attachmentDropActive = false;
@@ -320,6 +321,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       attachments: attachments,
       turnEconomyMode: _turnEconomyMode,
       turnMode: _uiMode.name,
+      steerPrompt: _steerPromptController.text.trim(),
       thinkingMode: _chatThinkingMode,
       modelRoute: chat.modelRoute,
     );
@@ -529,6 +531,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           attachments: queued.attachments,
           turnEconomyMode: queued.turnEconomyMode,
           turnMode: queued.turnMode,
+          steerPrompt: queued.steerPrompt,
           thinkingMode: queued.thinkingMode,
           resume: resume,
           afterSeq: lastSeq,

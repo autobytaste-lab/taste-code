@@ -39,7 +39,7 @@ type replWebUIOptions struct {
 	TailnetListen         func(context.Context) (net.Listener, error)
 	TailnetAdmin          tailnetpkg.AdminReader
 	Submit                func(context.Context, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
-	SubmitChat            func(context.Context, string, string, string, webui.ChatModelRoute, []webui.ChatAttachment, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
+	SubmitChat            func(context.Context, string, string, string, webui.ChatModelRoute, []webui.ChatAttachment, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error)
 	AutoByTastetatus      func() runtimepkg.AutoByTastePublicStatus
 	SetAutoByTaste        func(runtimepkg.AutoByTastetate)
 	ProviderChoices       func() []webui.ProviderChoice

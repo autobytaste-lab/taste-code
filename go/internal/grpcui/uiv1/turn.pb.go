@@ -154,9 +154,10 @@ type SubmitTurnRequest struct {
 	Attachments               []*TurnAttachment      `protobuf:"bytes,5,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	TurnEconomyMode           string                 `protobuf:"bytes,6,opt,name=turn_economy_mode,json=turnEconomyMode,proto3" json:"turn_economy_mode,omitempty"`
 	TurnMode                  string                 `protobuf:"bytes,7,opt,name=turn_mode,json=turnMode,proto3" json:"turn_mode,omitempty"`
-	DangerouslyDisableSandbox bool                   `protobuf:"varint,8,opt,name=dangerously_disable_sandbox,json=dangerouslyDisableSandbox,proto3" json:"dangerously_disable_sandbox,omitempty"`
-	Resume                    bool                   `protobuf:"varint,9,opt,name=resume,proto3" json:"resume,omitempty"`
-	AfterSeq                  int64                  `protobuf:"varint,10,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
+	SteerPrompt               string                 `protobuf:"bytes,8,opt,name=steer_prompt,json=steerPrompt,proto3" json:"steer_prompt,omitempty"`
+	DangerouslyDisableSandbox bool                   `protobuf:"varint,9,opt,name=dangerously_disable_sandbox,json=dangerouslyDisableSandbox,proto3" json:"dangerously_disable_sandbox,omitempty"`
+	Resume                    bool                   `protobuf:"varint,10,opt,name=resume,proto3" json:"resume,omitempty"`
+	AfterSeq                  int64                  `protobuf:"varint,11,opt,name=after_seq,json=afterSeq,proto3" json:"after_seq,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -236,6 +237,13 @@ func (x *SubmitTurnRequest) GetTurnEconomyMode() string {
 func (x *SubmitTurnRequest) GetTurnMode() string {
 	if x != nil {
 		return x.TurnMode
+	}
+	return ""
+}
+
+func (x *SubmitTurnRequest) GetSteerPrompt() string {
+	if x != nil {
+		return x.SteerPrompt
 	}
 	return ""
 }
@@ -1026,7 +1034,7 @@ const file_proto_tastecode_ui_v1_turn_proto_rawDesc = "" +
 	"\vdescription\x18\t \x01(\tR\vdescription\x12\x12\n" +
 	"\x04icon\x18\n" +
 	" \x01(\tR\x04icon\x12\x18\n" +
-	"\aenabled\x18\v \x01(\bR\aenabled\"\xac\x03\n" +
+	"\aenabled\x18\v \x01(\bR\aenabled\"\xcf\x03\n" +
 	"\x11SubmitTurnRequest\x12\x14\n" +
 	"\x05input\x18\x01 \x01(\tR\x05input\x12\x17\n" +
 	"\achat_id\x18\x02 \x01(\tR\x06chatId\x12%\n" +
@@ -1035,11 +1043,12 @@ const file_proto_tastecode_ui_v1_turn_proto_rawDesc = "" +
 	"modelRoute\x12A\n" +
 	"\vattachments\x18\x05 \x03(\v2\x1f.tastecode.ui.v1.TurnAttachmentR\vattachments\x12*\n" +
 	"\x11turn_economy_mode\x18\x06 \x01(\tR\x0fturnEconomyMode\x12\x1b\n" +
-	"\tturn_mode\x18\a \x01(\tR\bturnMode\x12>\n" +
-	"\x1bdangerously_disable_sandbox\x18\b \x01(\bR\x19dangerouslyDisableSandbox\x12\x16\n" +
-	"\x06resume\x18\t \x01(\bR\x06resume\x12\x1b\n" +
-	"\tafter_seq\x18\n" +
-	" \x01(\x03R\bafterSeq\"Q\n" +
+	"\tturn_mode\x18\a \x01(\tR\bturnMode\x12!\n" +
+	"\fsteer_prompt\x18\b \x01(\tR\vsteerPrompt\x12>\n" +
+	"\x1bdangerously_disable_sandbox\x18\t \x01(\bR\x19dangerouslyDisableSandbox\x12\x16\n" +
+	"\x06resume\x18\n" +
+	" \x01(\bR\x06resume\x12\x1b\n" +
+	"\tafter_seq\x18\v \x01(\x03R\bafterSeq\"Q\n" +
 	"\x0fStopTurnRequest\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12%\n" +
 	"\x0eworkspace_root\x18\x02 \x01(\tR\rworkspaceRoot\",\n" +

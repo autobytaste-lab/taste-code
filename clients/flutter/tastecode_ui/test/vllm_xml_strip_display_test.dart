@@ -703,6 +703,41 @@ After''';
       expect(text, isNot(endsWith('\n')));
     });
 
+    test('does not reinsert vLLM final output already streamed before tools',
+        () {
+      const streamedText = 'I will inspect the files first.';
+      const finalText = 'The duplicate assistant message is fixed.';
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.appendText(streamedText);
+      message.upsertTool(RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: 'rg duplicate',
+        output: 'match found',
+        isError: false,
+        running: false,
+      ));
+      message.appendText(finalText);
+
+      final outputToInsert = finalAssistantOutputToInsert(
+        message,
+        '$streamedText\n$finalText',
+      );
+
+      expect(outputToInsert, isEmpty);
+      expect(
+        message.displayElements
+            .where((e) => e.kind == ConversationElementKind.text)
+            .map((e) => e.text)
+            .join('\n'),
+        allOf(contains(streamedText), contains(finalText)),
+      );
+    });
+
     test('trims blank display lines after stripped tool XML blocks', () {
       final msg = ChatMessage.assistant(
         '\n<tool_call><function=bash><parameter=command>pwd</parameter></function></tool_call>\n\nFinal answer.\n',

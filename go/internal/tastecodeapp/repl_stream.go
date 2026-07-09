@@ -103,7 +103,45 @@ func assistantTextWasStreamed(text string, streamedTexts []string, used []bool) 
 		used[i] = true
 		return true
 	}
+	for start := range streamedTexts {
+		if used[start] {
+			continue
+		}
+		var combined strings.Builder
+		matched := false
+		for end := start; end < len(streamedTexts); end++ {
+			if used[end] {
+				break
+			}
+			combined.WriteString(streamedTexts[end])
+			current := normalizeAssistantTextForMatch(combined.String())
+			if current == "" {
+				continue
+			}
+			if current == target {
+				for i := start; i <= end; i++ {
+					used[i] = true
+				}
+				matched = true
+				break
+			}
+			if !assistantTextMatchCouldStillGrow(current, target) {
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
 	return false
+}
+
+// assistantTextMatchCouldStillGrow implements the assistant text match could still grow operation.
+func assistantTextMatchCouldStillGrow(current string, target string) bool {
+	if current == "" || target == "" {
+		return true
+	}
+	return strings.HasPrefix(target, current)
 }
 
 // normalizeAssistantTextForMatch implements the normalize assistant text for match operation.

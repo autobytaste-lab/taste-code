@@ -1661,6 +1661,30 @@ func TestUnstreamedAssistantOutputHandlesDuplicateShortMessagesInOrder(t *testin
 	}
 }
 
+// TestUnstreamedAssistantOutputSuppressesConcatenatedStreamedMessages verifies vLLM final
+// summaries that concatenate already-streamed assistant text do not render a duplicate answer.
+func TestUnstreamedAssistantOutputSuppressesConcatenatedStreamedMessages(t *testing.T) {
+	got := unstreamedAssistantOutput(
+		[]string{"I will inspect the workspace.The workspace is /repo."},
+		[]string{"I will inspect the workspace.", "The workspace is /repo."},
+	)
+	if got != "" {
+		t.Fatalf("unstreamed output = %q, want empty", got)
+	}
+}
+
+// TestUnstreamedAssistantOutputKeepsUnstreamedSuffixAfterConcatenatedMessages verifies a final
+// assistant message with genuinely new text is still rendered.
+func TestUnstreamedAssistantOutputKeepsUnstreamedSuffixAfterConcatenatedMessages(t *testing.T) {
+	got := unstreamedAssistantOutput(
+		[]string{"I will inspect the workspace.The workspace is /repo. Done."},
+		[]string{"I will inspect the workspace.", "The workspace is /repo."},
+	)
+	if got != "I will inspect the workspace.The workspace is /repo. Done." {
+		t.Fatalf("unstreamed output = %q, want full final message", got)
+	}
+}
+
 // TestTUIPermissionPrompterAllowsEscalationViaAskPrompt verifies the behavior covered by tui
 // permission prompter allows escalation via ask prompt.
 func TestTUIPermissionPrompterAllowsEscalationViaAskPrompt(t *testing.T) {

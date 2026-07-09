@@ -335,7 +335,7 @@ func (m *webChatManager) SetAutoByTasteForChat(chatID string, workspaceRoot stri
 }
 
 // webChatManager.Submit implements the submit operation for the webChatManager receiver.
-func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoot string, input string, route webui.ChatModelRoute, attachments []webui.ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoot string, input string, route webui.ChatModelRoute, attachments []webui.ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 	input = strings.TrimSpace(input)
 	workspaceRoot = m.ResolveWorkspaceRoot(workspaceRoot)
 	state := m.GetWithRoute(chatID, workspaceRoot, route)
@@ -443,13 +443,14 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 		}, err
 	}
 	assistantOptions := m.AssistantTurnOptions
+	assistantOptions.TurnScopeInstructions = strings.TrimSpace(steerPrompt)
 	if isPlanTurnMode(turnMode) {
 		assistantOptions = assistantOptions.withAdditionalSystemPrompt(planTurnModeSystemPrompt)
 	}
 	result, err := runAssistantTurnFor(ctx, input, emit, state.runtime, state.monitor, state.session, assistantOptions)
-	if persistPluginAttachmentsOnLatestUserMessage(state.session, attachments) {
+	if persistDisplayMetadataOnLatestUserMessage(state.session, attachments, steerPrompt) {
 		if saveErr := saveSessionWithRepository(state.repo, state.repoHandle, state.session); saveErr != nil && state.monitor != nil {
-			state.monitor.Error("webui.chat_plugin_attachments_save_failed", saveErr, "chat_id", chatID, "session_id", state.session.SessionID)
+			state.monitor.Error("webui.chat_user_metadata_save_failed", saveErr, "chat_id", chatID, "session_id", state.session.SessionID)
 		}
 	}
 	return result, err
@@ -485,6 +486,27 @@ func (options replAssistantTurnOptions) withAdditionalSystemPrompt(extra string)
 		return base + "\n\n" + extra
 	}
 	return options
+}
+
+func persistDisplayMetadataOnLatestUserMessage(sess *session.Session, attachments []webui.ChatAttachment, steerPrompt string) bool {
+	changed := persistPluginAttachmentsOnLatestUserMessage(sess, attachments)
+	steerPrompt = strings.TrimSpace(steerPrompt)
+	if sess == nil || steerPrompt == "" {
+		return changed
+	}
+	for i := len(sess.Messages) - 1; i >= 0; i-- {
+		if sess.Messages[i].Role != types.MessageRoleUser {
+			continue
+		}
+		for _, block := range sess.Messages[i].Blocks {
+			if block.Type == "steer_prompt" && strings.TrimSpace(block.Text) == steerPrompt {
+				return changed
+			}
+		}
+		sess.Messages[i].Blocks = append(sess.Messages[i].Blocks, types.ContentBlock{Type: "steer_prompt", Text: steerPrompt})
+		return true
+	}
+	return changed
 }
 
 func persistPluginAttachmentsOnLatestUserMessage(sess *session.Session, attachments []webui.ChatAttachment) bool {

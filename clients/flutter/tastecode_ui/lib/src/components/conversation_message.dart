@@ -100,6 +100,13 @@ class _MessageView extends StatelessWidget {
         completedFinalOutputElements.isNotEmpty;
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
+      final steerPromptText = displayElements
+          .where((element) =>
+              element.kind == ConversationElementKind.steerPrompt &&
+              element.text.trim().isNotEmpty)
+          .map((element) => element.text.trim())
+          .join('\n\n')
+          .trim();
       final userTextImageLinks = message.attachments.isEmpty
           ? extractArtifactFileLinks(message.text, workspacePath)
               .where(_artifactLinkIsImage)
@@ -158,6 +165,52 @@ class _MessageView extends StatelessWidget {
                                   height: 1.35,
                                 ),
                               ),
+                            if (steerPromptText.isNotEmpty) ...[
+                              if (message.text.trim().isNotEmpty)
+                                const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: context.tcPalette.surface.withValues(
+                                    alpha: context.tcPalette.darkPanels
+                                        ? 0.28
+                                        : 0.55,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: context.tcPalette.line
+                                        .withValues(alpha: 0.55),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Steering',
+                                      style: TextStyle(
+                                        color: context.tcPalette.muted,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    SelectableText(
+                                      steerPromptText,
+                                      style: TextStyle(
+                                        color: context
+                                            .tcPalette.conversationText
+                                            .withValues(alpha: 0.84),
+                                        fontSize: 12.5,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             if (message.attachments.isNotEmpty) ...[
                               if (message.text.trim().isNotEmpty)
                                 const SizedBox(height: 10),

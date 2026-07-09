@@ -5726,7 +5726,7 @@ func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
 	var gotInput string
 	var gotRoute ChatModelRoute
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotChatID = chatID
 			gotWorkspace = workspaceRoot
 			gotInput = input
@@ -5757,7 +5757,7 @@ func TestTurnEndpointPassesModelRouteToChatSubmit(t *testing.T) {
 func TestTurnEndpointPassesAttachmentsToChatSubmit(t *testing.T) {
 	var gotAttachments []ChatAttachment
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotAttachments = attachments
 			emit(tui.BubbleREPLStreamEvent{Text: "ok"})
 			return tui.BubbleREPLSubmitResult{Output: "ok"}, nil
@@ -5785,7 +5785,7 @@ func TestTurnEndpointPassesAttachmentsToChatSubmit(t *testing.T) {
 func TestTurnEndpointPassesTurnEconomyModeToChatSubmit(t *testing.T) {
 	var gotMode string
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotMode = TurnEconomyModeFromContext(ctx)
 			emit(tui.BubbleREPLStreamEvent{Text: "ok"})
 			return tui.BubbleREPLSubmitResult{Output: "ok"}, nil
@@ -6739,7 +6739,7 @@ func TestChatTurnCanResumeAfterClientStreamCloses(t *testing.T) {
 	release := make(chan struct{})
 	done := make(chan error, 1)
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			entered <- ctx
 			select {
 			case <-release:
@@ -6812,7 +6812,7 @@ func TestChatTurnDuplicateRequestAttachesToRunningStreamBeforeFirstEvent(t *test
 	done := make(chan error, 2)
 	var calls atomic.Int32
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if calls.Add(1) == 1 {
 				close(entered)
 			}
@@ -6926,7 +6926,7 @@ func TestTurnStopEndpointCancelsActiveChatTurn(t *testing.T) {
 	cancelled := make(chan error, 1)
 	cancelCause := make(chan error, 1)
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			close(entered)
 			<-ctx.Done()
 			cancelCause <- context.Cause(ctx)
@@ -7055,7 +7055,7 @@ func TestTurnEndpointPassesWorkspaceRootToChatSubmit(t *testing.T) {
 	var gotWorkspaceRoot string
 	var gotDangerouslyDisableSandbox bool
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			gotWorkspaceRoot = workspaceRoot
 			gotDangerouslyDisableSandbox = runtimepkg.DangerouslyDisableSandboxFromContext(ctx)
 			return tui.BubbleREPLSubmitResult{}, nil
@@ -7085,7 +7085,7 @@ func TestTurnEndpointRunsDifferentChatStreamsConcurrently(t *testing.T) {
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if chatID == "chat-a" {
 				close(firstEntered)
 				select {
@@ -7149,7 +7149,7 @@ func TestTurnEndpointRunsSameChatDifferentWorkspaceStreamsConcurrently(t *testin
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
 	handler := NewHandler(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if chatID == "shared-chat" && workspaceRoot == "/tmp/project-a" {
 				close(firstEntered)
 				select {

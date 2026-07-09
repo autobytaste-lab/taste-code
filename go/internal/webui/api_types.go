@@ -88,6 +88,7 @@ type turnRequest struct {
 	Attachments               []ChatAttachment `json:"attachments,omitempty"`
 	TurnEconomyMode           string           `json:"turnEconomyMode,omitempty"`
 	TurnMode                  string           `json:"turnMode,omitempty"`
+	SteerPrompt               string           `json:"steerPrompt,omitempty"`
 	DangerouslyDisableSandbox bool             `json:"dangerouslyDisableSandbox,omitempty"`
 	Resume                    bool             `json:"resume,omitempty"`
 	AfterSeq                  int64            `json:"afterSeq,omitempty"`

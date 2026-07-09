@@ -189,7 +189,7 @@ func TestGRPCTurnServiceStreamsTypedEvents(t *testing.T) {
 	workspace := t.TempDir()
 	listener := bufconn.Listen(1024 * 1024)
 	grpcServer := newRuntimeGRPCServer(newServer(Config{
-		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(ctx context.Context, chatID string, workspaceRoot string, input string, route ChatModelRoute, attachments []ChatAttachment, steerPrompt string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			if input != "hello" {
 				t.Fatalf("input = %q, want hello", input)
 			}
@@ -281,7 +281,7 @@ func TestGRPCTurnServiceRequiresPairingAuthWhenEnabled(t *testing.T) {
 	workspace := t.TempDir()
 	listener := bufconn.Listen(1024 * 1024)
 	grpcServer := newRuntimeGRPCServer(newServer(Config{
-		SubmitChat: func(context.Context, string, string, string, ChatModelRoute, []ChatAttachment, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
+		SubmitChat: func(context.Context, string, string, string, ChatModelRoute, []ChatAttachment, string, tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
 			return tui.BubbleREPLSubmitResult{}, nil
 		},
 		CWD:                workspace,

@@ -58,6 +58,14 @@ echo "Admin login: TASTECODE_ADMIN_USER=$TASTECODE_ADMIN_USER, TASTECODE_ADMIN_P
 # (except /api/health, /api/pairing*, /api/auth/*)
 export TASTECODE_SHARED_SECRET=""
 
+# Cloudflare Access service token authentication.
+# When Cloudflare Access is configured on a domain (e.g. code.autobytaste.uk),
+# requests through the Access proxy include CF-Access-Client-Id and
+# CF-Access-Client-Secret headers. The server validates these against the
+# configured values to authenticate service-to-service requests.
+export TASTECODE_CF_ACCESS_CLIENT_ID="${TASTECODE_CF_ACCESS_CLIENT_ID:-}"
+export TASTECODE_CF_ACCESS_CLIENT_SECRET="${TASTECODE_CF_ACCESS_CLIENT_SECRET:-}"
+
 # Domain-published tunnel configuration
 BACKEND_DOMAIN="backend.autobytaste.uk"
 WEBUI_DOMAIN="code.autobytaste.uk"
