@@ -25,6 +25,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onStopTeam,
     required this.settingsTabOpen,
     required this.tailscaleTabOpen,
+    required this.monitorTabOpen,
     required this.gsdTabAvailable,
     required this.gsdTabOpen,
     required this.projectName,
@@ -49,6 +50,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onSaveRawSettings,
     required this.onSaveWorkspaceSettings,
     required this.onFetchProviderModelsForConfig,
+    required this.onFetchVLLMMonitorStatus,
     required this.onShowProviderAndModelChanged,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
@@ -111,6 +113,7 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<String> onStopTeam;
   final bool settingsTabOpen;
   final bool tailscaleTabOpen;
+  final bool monitorTabOpen;
   final bool gsdTabAvailable;
   final bool gsdTabOpen;
   final String projectName;
@@ -140,6 +143,7 @@ class _ReviewPanel extends StatelessWidget {
   final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest)
       onFetchProviderModelsForConfig;
+  final Future<VLLMMonitorMetrics> Function() onFetchVLLMMonitorStatus;
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
@@ -224,6 +228,7 @@ class _ReviewPanel extends StatelessWidget {
       workforceTabOpen: workforceTabOpen,
       settingsTabOpen: settingsTabOpen,
       tailscaleTabOpen: tailscaleTabOpen,
+      monitorTabOpen: monitorTabOpen,
       gsdTabAvailable: gsdTabAvailable,
       gsdTabOpen: gsdTabOpen,
       hasPluginTabs: visiblePluginTabs.isNotEmpty,
@@ -341,6 +346,23 @@ class _ReviewPanel extends StatelessWidget {
             'Use Tailscale to make this runtime reachable over a private tailnet. Enable runtime serving, configure tags/admin API, then refresh status and policy preview.',
         onTap: () => onModeChanged(ReviewPanelMode.tailscale),
         onClose: () => onCloseMode(ReviewPanelMode.tailscale),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'monitor',
+        mode: ReviewPanelMode.monitor,
+        label: 'Monitor',
+        icon: Icons.monitor_heart_outlined,
+        open: monitorTabOpen,
+        selected: effectiveMode == ReviewPanelMode.monitor,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'vLLM host metrics',
+        useCase:
+            'Watch CPU, memory, temperature, and NVIDIA GPU load on the remote vLLM host.',
+        guide:
+            'Monitor polls 192.168.100.103 over SSH as dev and refreshes every few seconds. Use it to see whether vLLM is CPU, memory, or GPU bound.',
+        onTap: () => onModeChanged(ReviewPanelMode.monitor),
+        onClose: () => onCloseMode(ReviewPanelMode.monitor),
       ),
       RightSidebarTabDescriptor(
         id: 'gsd',
@@ -648,6 +670,39 @@ class _ReviewPanel extends StatelessWidget {
                       )
                     else if (effectiveMode == ReviewPanelMode.tailscale)
                       const SizedBox.shrink()
+                    else if (effectiveMode == ReviewPanelMode.monitor)
+                      Row(
+                        children: [
+                          Icon(Icons.monitor_heart_outlined,
+                              size: 14, color: context.tcPalette.text),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'vLLM monitor',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'dev@192.168.100.103',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
                     else if (effectiveMode == ReviewPanelMode.AutoByTaste)
                       Row(
                         children: [
@@ -788,123 +843,131 @@ class _ReviewPanel extends StatelessWidget {
                                                 ),
                                               )
                                             : effectiveMode ==
-                                                    ReviewPanelMode.tailscale
-                                                ? _SettingsDialogStyle(
-                                                    child: _SettingsDialog(
-                                                      settings: settings,
-                                                      onboardingStatus:
-                                                          onboardingStatus,
-                                                      onboardingLoading:
-                                                          onboardingLoading,
-                                                      onboardingError:
-                                                          onboardingError,
-                                                      permissionMode:
-                                                          permissionMode,
-                                                      showProviderAndModel:
-                                                          showProviderAndModel,
-                                                      onReload:
-                                                          onReloadSettings,
-                                                      onRefreshOnboarding:
-                                                          onRefreshOnboarding,
-                                                      onOpenProviderSetup:
-                                                          onOpenProviderSetup,
-                                                      onFetchTailnetStatus:
-                                                          onFetchTailnetStatus,
-                                                      onFetchTailnetDevices:
-                                                          onFetchTailnetDevices,
-                                                      onFetchTailnetUsers:
-                                                          onFetchTailnetUsers,
-                                                      onFetchTailnetPolicyPreview:
-                                                          onFetchTailnetPolicyPreview,
-                                                      onFetchSessionPersistence:
-                                                          onFetchSessionPersistence,
-                                                      onRunSessionPersistenceAction:
-                                                          onRunSessionPersistenceAction,
-                                                      onValidateRawSettings:
-                                                          onValidateRawSettings,
-                                                      onSaveRawSettings:
-                                                          onSaveRawSettings,
-                                                      onSaveWorkspaceSettings:
-                                                          onSaveWorkspaceSettings,
-                                                      onFetchProviderModelsForConfig:
-                                                          onFetchProviderModelsForConfig,
-                                                      onShowProviderAndModelChanged:
-                                                          onShowProviderAndModelChanged,
-                                                      embedded: true,
-                                                      initialSection:
-                                                          _SettingsDialogSection
-                                                              .tailscale,
-                                                      onSignOut: onSignOut,
-                                                    ),
+                                                    ReviewPanelMode.monitor
+                                                ? _VLLMMonitorPanel(
+                                                    onFetchStatus:
+                                                        onFetchVLLMMonitorStatus,
                                                   )
                                                 : effectiveMode ==
                                                         ReviewPanelMode
-                                                            .AutoByTaste
-                                                    ? AutoByTastePanel(
-                                                        state: AutoByTastetate,
-                                                        connected:
-                                                            AutoByTasteConnected,
-                                                        busy: AutoByTasteBusy,
-                                                        onStart:
-                                                            onStartAutoByTaste,
-                                                        onStartTransformer:
-                                                            onStartTransformerAutoByTaste,
-                                                        onRequestMilestone:
-                                                            onRequestAutoByTasteMilestone,
-                                                        onApprove:
-                                                            onApproveAutoByTaste,
-                                                        onRefresh:
-                                                            onRefreshAutoByTaste,
+                                                            .tailscale
+                                                    ? _SettingsDialogStyle(
+                                                        child: _SettingsDialog(
+                                                          settings: settings,
+                                                          onboardingStatus:
+                                                              onboardingStatus,
+                                                          onboardingLoading:
+                                                              onboardingLoading,
+                                                          onboardingError:
+                                                              onboardingError,
+                                                          permissionMode:
+                                                              permissionMode,
+                                                          showProviderAndModel:
+                                                              showProviderAndModel,
+                                                          onReload:
+                                                              onReloadSettings,
+                                                          onRefreshOnboarding:
+                                                              onRefreshOnboarding,
+                                                          onOpenProviderSetup:
+                                                              onOpenProviderSetup,
+                                                          onFetchTailnetStatus:
+                                                              onFetchTailnetStatus,
+                                                          onFetchTailnetDevices:
+                                                              onFetchTailnetDevices,
+                                                          onFetchTailnetUsers:
+                                                              onFetchTailnetUsers,
+                                                          onFetchTailnetPolicyPreview:
+                                                              onFetchTailnetPolicyPreview,
+                                                          onFetchSessionPersistence:
+                                                              onFetchSessionPersistence,
+                                                          onRunSessionPersistenceAction:
+                                                              onRunSessionPersistenceAction,
+                                                          onValidateRawSettings:
+                                                              onValidateRawSettings,
+                                                          onSaveRawSettings:
+                                                              onSaveRawSettings,
+                                                          onSaveWorkspaceSettings:
+                                                              onSaveWorkspaceSettings,
+                                                          onFetchProviderModelsForConfig:
+                                                              onFetchProviderModelsForConfig,
+                                                          onShowProviderAndModelChanged:
+                                                              onShowProviderAndModelChanged,
+                                                          embedded: true,
+                                                          initialSection:
+                                                              _SettingsDialogSection
+                                                                  .tailscale,
+                                                          onSignOut: onSignOut,
+                                                        ),
                                                       )
                                                     : effectiveMode ==
                                                             ReviewPanelMode
-                                                                .plugin
-                                                        ? selectedPluginTab ==
-                                                                null
-                                                            ? const _EmptyRightPanelTabsView()
-                                                            : PluginWorkflowPanel(
-                                                                item:
-                                                                    selectedPluginTab,
-                                                                onRunAction:
-                                                                    onRunPluginAction,
-                                                              )
+                                                                .AutoByTaste
+                                                        ? AutoByTastePanel(
+                                                            state:
+                                                                AutoByTastetate,
+                                                            connected:
+                                                                AutoByTasteConnected,
+                                                            busy:
+                                                                AutoByTasteBusy,
+                                                            onStart:
+                                                                onStartAutoByTaste,
+                                                            onStartTransformer:
+                                                                onStartTransformerAutoByTaste,
+                                                            onRequestMilestone:
+                                                                onRequestAutoByTasteMilestone,
+                                                            onApprove:
+                                                                onApproveAutoByTaste,
+                                                            onRefresh:
+                                                                onRefreshAutoByTaste,
+                                                          )
                                                         : effectiveMode ==
                                                                 ReviewPanelMode
-                                                                    .browser
-                                                            ? selectedBrowserTab ==
-                                                                    null
-                                                                ? _BrowserLauncherView(
-                                                                    onOpen:
-                                                                        onOpenBrowserTarget,
-                                                                  )
-                                                                : _BrowserPanelView(
-                                                                    tab:
-                                                                        selectedBrowserTab,
-                                                                    onOpenExternalUri:
-                                                                        (uri) =>
-                                                                            onOpenBrowserTabExternally(
-                                                                      _BrowserPanelTab(
-                                                                        id: uri
-                                                                            .toString(),
-                                                                        uri:
-                                                                            uri,
-                                                                        title: uri.host.isEmpty
-                                                                            ? 'Browser'
-                                                                            : uri.host,
-                                                                      ),
-                                                                    ),
-                                                                    onSubmitElementPrompt:
-                                                                        onSubmitBrowserElementPrompt,
-                                                                  )
-                                                            : selectedMarkdownTab ==
+                                                                    .plugin
+                                                            ? selectedPluginTab ==
                                                                     null
                                                                 ? const _EmptyRightPanelTabsView()
-                                                                : _MarkdownArtifactView(
-                                                                    tab:
-                                                                        selectedMarkdownTab,
-                                                                    onRead:
-                                                                        onReadMarkdownArtifact,
-                                                                  ),
+                                                                : PluginWorkflowPanel(
+                                                                    item:
+                                                                        selectedPluginTab,
+                                                                    onRunAction:
+                                                                        onRunPluginAction,
+                                                                  )
+                                                            : effectiveMode ==
+                                                                    ReviewPanelMode
+                                                                        .browser
+                                                                ? selectedBrowserTab ==
+                                                                        null
+                                                                    ? _BrowserLauncherView(
+                                                                        onOpen:
+                                                                            onOpenBrowserTarget,
+                                                                      )
+                                                                    : _BrowserPanelView(
+                                                                        tab:
+                                                                            selectedBrowserTab,
+                                                                        onOpenExternalUri:
+                                                                            (uri) =>
+                                                                                onOpenBrowserTabExternally(
+                                                                          _BrowserPanelTab(
+                                                                            id: uri.toString(),
+                                                                            uri:
+                                                                                uri,
+                                                                            title: uri.host.isEmpty
+                                                                                ? 'Browser'
+                                                                                : uri.host,
+                                                                          ),
+                                                                        ),
+                                                                        onSubmitElementPrompt:
+                                                                            onSubmitBrowserElementPrompt,
+                                                                      )
+                                                                : selectedMarkdownTab ==
+                                                                        null
+                                                                    ? const _EmptyRightPanelTabsView()
+                                                                    : _MarkdownArtifactView(
+                                                                        tab:
+                                                                            selectedMarkdownTab,
+                                                                        onRead:
+                                                                            onReadMarkdownArtifact,
+                                                                      ),
               ),
             ],
           ),

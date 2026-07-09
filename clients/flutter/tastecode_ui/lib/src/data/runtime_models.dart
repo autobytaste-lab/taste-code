@@ -36,5 +36,6 @@ part 'runtime_models_plugin_rich_media.dart';
 part 'runtime_models_git.dart';
 part 'runtime_models_runtime.dart';
 part 'runtime_models_workforce.dart';
+part 'runtime_models_vllm_monitor.dart';
 
 part 'runtime_models_onboarding.dart';

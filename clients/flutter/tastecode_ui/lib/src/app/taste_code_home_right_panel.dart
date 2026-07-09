@@ -19,6 +19,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _rightPanelExpanded = false;
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
+    _monitorTabOpen = true;
     _gsdTabOpen = false;
     _AutoByTasteTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
@@ -95,6 +96,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       workforceTabOpen: _workforceTabOpen,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
+      monitorTabOpen: _monitorTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       hasPluginTabs: _openPluginTabIds.isNotEmpty,
@@ -390,6 +392,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.tailscale:
           _tailscaleTabOpen = true;
           break;
+        case ReviewPanelMode.monitor:
+          _monitorTabOpen = true;
+          break;
         case ReviewPanelMode.gsd:
           _gsdTabOpen = true;
           break;
@@ -441,6 +446,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _tailscaleTabOpen = true;
           _reviewMode = ReviewPanelMode.tailscale;
           break;
+        case 'monitor':
+          _monitorTabOpen = true;
+          _reviewMode = ReviewPanelMode.monitor;
+          break;
         case 'gsd':
           _gsdTabOpen = true;
           _reviewMode = ReviewPanelMode.gsd;
@@ -487,6 +496,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'files' ||
         id == 'workforce' ||
         id == 'tailscale' ||
+        id == 'monitor' ||
         id == 'gsd' ||
         id == 'AutoByTaste' ||
         id == 'browser' ||
@@ -512,6 +522,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'settings';
       case ReviewPanelMode.tailscale:
         return 'tailscale';
+      case ReviewPanelMode.monitor:
+        return 'monitor';
       case ReviewPanelMode.gsd:
         return 'gsd';
       case ReviewPanelMode.markdown:

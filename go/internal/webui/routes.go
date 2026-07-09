@@ -28,6 +28,7 @@ func (s *Server) routes() http.Handler {
 	s.registerChatHistoryRoutes(mux)
 	s.registerGitRoutes(mux)
 	s.registerRuntimeRoutes(mux)
+	s.registerVLLMMonitorRoutes(mux)
 	s.registerTerminalRoutes(mux)
 	s.registerAdminRoutes(mux)
 	return s.withFlutterWebFallback(mux)

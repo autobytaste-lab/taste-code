@@ -200,6 +200,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _workforceTabOpen = true;
   bool _settingsTabOpen = false;
   bool _tailscaleTabOpen = false;
+  bool _monitorTabOpen = true;
   bool _gsdTabOpen = false;
   bool _AutoByTasteTabOpen = false;
   final _openPluginTabIds = <String>{};

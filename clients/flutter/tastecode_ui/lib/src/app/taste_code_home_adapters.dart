@@ -169,6 +169,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onStopTeam: _stopWorkforceTeam,
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
+      monitorTabOpen: _monitorTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       projectName: _projectName,
@@ -194,6 +195,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onSaveWorkspaceSettings: _saveWorkspaceSettings,
       onFetchProviderModelsForConfig:
           _brainConfigApi.fetchProviderModelsForConfig,
+      onFetchVLLMMonitorStatus: _api.fetchVLLMMonitorStatus,
       onShowProviderAndModelChanged: _setShowProviderAndModel,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
@@ -219,6 +221,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _workforceTabOpen = true;
           } else if (mode == ReviewPanelMode.tailscale) {
             _tailscaleTabOpen = true;
+          } else if (mode == ReviewPanelMode.monitor) {
+            _monitorTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.AutoByTaste) {
@@ -468,6 +472,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onPasteImage: _pasteClipboardImage,
       onRemoveAttachment: _removeAttachment,
       onRemoveQueuedInput: _removeQueuedInput,
+      onSendQueuedInputAsSteer: _sendQueuedInputAsSteer,
       onRemoveActiveSkill: _removeActiveSkillFromChat,
       onDropActiveChanged: _setAttachmentDropActive,
       onSelectPermissionMode: _setPermissionMode,

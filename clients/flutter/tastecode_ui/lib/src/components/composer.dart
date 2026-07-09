@@ -285,6 +285,7 @@ class _Composer extends StatelessWidget {
     required this.onPasteImage,
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
+    required this.onSendQueuedInputAsSteer,
     this.onRemoveActiveSkill,
     required this.onDropActiveChanged,
     required this.onSelectPermissionMode,
@@ -343,6 +344,7 @@ class _Composer extends StatelessWidget {
   final Future<void> Function() onPasteImage;
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
+  final ValueChanged<QueuedChatInput> onSendQueuedInputAsSteer;
   final ValueChanged<ActiveSkillRef>? onRemoveActiveSkill;
   final ValueChanged<bool> onDropActiveChanged;
   final ValueChanged<String> onSelectPermissionMode;
@@ -382,6 +384,7 @@ class _Composer extends StatelessWidget {
                 _QueuedInputPopup(
                   queuedInputs: queuedInputs,
                   onRemove: onRemoveQueuedInput,
+                  onSendAsSteer: onSendQueuedInputAsSteer,
                 ),
                 const SizedBox(height: 8),
               ],
@@ -615,6 +618,7 @@ class _Composer extends StatelessWidget {
             _QueuedInputPopup(
               queuedInputs: queuedInputs,
               onRemove: onRemoveQueuedInput,
+              onSendAsSteer: onSendQueuedInputAsSteer,
             ),
             const SizedBox(height: 6),
           ],

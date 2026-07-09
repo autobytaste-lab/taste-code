@@ -135,6 +135,7 @@ part 'components/plugin_sidebar_panel.dart';
 part 'components/skill_badges.dart';
 part 'components/skills_manager_page.dart';
 part 'components/review_panel.dart';
+part 'components/vllm_monitor_panel.dart';
 part 'components/review_panel_workspace.dart';
 part 'components/review_panel_tabs.dart';
 part 'components/review_panel_browser.dart';

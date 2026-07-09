@@ -312,6 +312,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     required String input,
     required String displayText,
     required List<ChatAttachment> attachments,
+    String? steerPromptOverride,
   }) async {
     final chat = _activeChat;
     final queued = QueuedChatInput(
@@ -321,7 +322,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       attachments: attachments,
       turnEconomyMode: _turnEconomyMode,
       turnMode: _uiMode.name,
-      steerPrompt: _steerPromptController.text.trim(),
+      steerPrompt: steerPromptOverride ?? _steerPromptController.text.trim(),
       thinkingMode: _chatThinkingMode,
       modelRoute: chat.modelRoute,
     );
@@ -342,6 +343,48 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     await _runQueuedInputForChat(chat, queued);
   }
 
+  void _sendQueuedInputAsSteer(QueuedChatInput queued) {
+    final chat = _activeChat;
+    final queueIndex =
+        chat.queuedInputs.indexWhere((item) => item.id == queued.id);
+    if (queueIndex < 0) {
+      return;
+    }
+    final steerText = queued.displayText.trim().isNotEmpty
+        ? queued.displayText.trim()
+        : queued.input.trim();
+    if (steerText.isEmpty) {
+      return;
+    }
+    final steerQueued = QueuedChatInput(
+      id: queued.id,
+      input: '',
+      displayText: '',
+      attachments: const [],
+      turnEconomyMode: queued.turnEconomyMode,
+      turnMode: queued.turnMode,
+      steerPrompt: steerText,
+      thinkingMode: queued.thinkingMode,
+      modelRoute: queued.modelRoute,
+    );
+    _mutateChatAndSummary(chat, () {
+      final updatedQueue = List<QueuedChatInput>.from(chat.queuedInputs);
+      updatedQueue[queueIndex] = steerQueued;
+      chat.queuedInputs = updatedQueue;
+      chat.status = chat.busy ? '${chat.queuedInputs.length} queued' : 'ready';
+    });
+    if (!chat.busy) {
+      _mutateChatAndSummary(chat, () {
+        chat.queuedInputs = chat.queuedInputs
+            .where((item) => item.id != steerQueued.id)
+            .toList(growable: false);
+        chat.status = 'running queued';
+      });
+      unawaited(_runQueuedInputForChat(chat, steerQueued));
+    }
+    _focusNode.requestFocus();
+  }
+
   Future<void> _runQueuedInputForChat(
     ChatConversation chat,
     QueuedChatInput queued,
@@ -353,8 +396,9 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       });
       return;
     }
+    final visibleInput = visibleQueuedInputText(queued);
     final user = ChatMessage.user(
-      visibleQueuedInputText(queued),
+      visibleInput.isNotEmpty ? visibleInput : 'Steer message sent.',
       attachments: queued.attachments,
       thinkingMode: queued.thinkingMode,
       hasExplicitThinkingMode: shouldShowChatThinkingModeMenu(
@@ -519,8 +563,9 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       var receivedEvent = false;
       var receivedTerminalEvent = false;
       try {
-        final promptForRuntime =
-            await _promptForRuntimeTurn(chat, queued.input);
+        final promptForRuntime = queued.input.trim().isEmpty
+            ? ''
+            : await _promptForRuntimeTurn(chat, queued.input);
         await for (final event in _turnApi.streamTurn(
           promptForRuntime,
           chatId: chat.id,

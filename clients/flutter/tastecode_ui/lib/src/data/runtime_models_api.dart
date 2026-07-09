@@ -560,6 +560,16 @@ class TasteCodeApi implements RuntimeApiClient {
     );
   }
 
+  Future<VLLMMonitorMetrics> fetchVLLMMonitorStatus() async {
+    final response = await _client
+        .get(_uri('/api/vllm/monitor/status'))
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return VLLMMonitorMetrics.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
   Future<RuntimeWorkspaceList> fetchWorkspaces() async {
     final response = await _client.get(_uri('/api/workspaces'));
     if (response.statusCode != 200) {

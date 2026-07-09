@@ -132,10 +132,12 @@ class _QueuedInputPopup extends StatelessWidget {
   const _QueuedInputPopup({
     required this.queuedInputs,
     required this.onRemove,
+    required this.onSendAsSteer,
   });
 
   final List<QueuedChatInput> queuedInputs;
   final ValueChanged<QueuedChatInput> onRemove;
+  final ValueChanged<QueuedChatInput> onSendAsSteer;
 
   @override
   Widget build(BuildContext context) {
@@ -224,6 +226,23 @@ class _QueuedInputPopup extends StatelessWidget {
                                 ),
                               ),
                             ),
+                          Tooltip(
+                            message: 'Send now as steer message',
+                            waitDuration: const Duration(milliseconds: 450),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () => onSendAsSteer(item),
+                              child: Padding(
+                                padding: const EdgeInsets.all(3),
+                                child: Icon(
+                                  Icons.assistant_direction,
+                                  color: palette.blue,
+                                  size: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
                           InkWell(
                             borderRadius: BorderRadius.circular(999),
                             onTap: () => onRemove(item),

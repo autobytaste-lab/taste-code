@@ -1068,8 +1068,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
 
     // WeKnora-inspired green accent colors
     const brandGreen = Color(0xFF07C05F);
-    const cardBgColor = Color(0xFFF6F8FA);
-    const darkCardBgColor = Color(0xFF1E2329);
+    const cardBgColor = Colors.transparent;
+    const darkCardBgColor = Colors.transparent;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
