@@ -213,7 +213,7 @@ _residency_manager: ResidencyManager | None = None
 _lifecycle_task: asyncio.Task | None = None
 _lifespan_active: bool = False
 
-_FALLBACK_TEMPERATURE = 0.7
+_FALLBACK_TEMPERATURE = 0.6
 _FALLBACK_TOP_P = 0.9
 _FALLBACK_TOP_K = 0
 _FALLBACK_MIN_P = 0.0
@@ -357,6 +357,7 @@ def _prepare_chat_messages(
         messages = _normalize_messages(messages)
 
     messages = canonicalize_system_messages(messages)
+    messages = _normalize_system_message_order(messages)
 
     has_media = bool(images or videos or audios)
     if is_mllm and not has_media:
@@ -453,6 +454,7 @@ def _prepare_json_logits_processor(
     )
     if json_instruction:
         messages = _inject_json_instruction(messages, json_instruction)
+        messages = _normalize_system_message_order(messages)
 
     # ``tools`` + ``response_format`` is undefined in OpenAI; skip constraints
     # when tools are active so tool-call markup can still be emitted.
@@ -5006,6 +5008,72 @@ def _normalize_messages(messages: list[dict]) -> list[dict]:
         logger.info(f"Normalized messages: {', '.join(parts)}")
 
     return merged
+
+
+def _message_text_content(content) -> str | None:
+    """Best-effort text extraction for messages that can be folded into system."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict):
+                item_type = item.get("type")
+                text = item.get("text")
+                if item_type in (None, "text", "input_text") and isinstance(text, str):
+                    parts.append(text)
+            elif isinstance(item, str):
+                parts.append(item)
+        return "\n".join(parts) if parts else None
+    return None
+
+
+def _normalize_system_message_order(messages: list[dict]) -> list[dict]:
+    """Collapse system/developer messages into one leading system message.
+
+    Some clients append renewed system/developer context when sending the next
+    prompt after a completed turn. Most chat templates, including the vLLM MLX
+    templates used here, reject that shape with "System message must be at the
+    beginning."  Preserve the context by folding all text system/developer
+    messages into one message at index 0 and leave all non-system messages in
+    their original order.
+    """
+    if not messages:
+        return messages
+
+    system_parts: list[str] = []
+    rest: list[dict] = []
+    changed = False
+    for index, msg in enumerate(messages):
+        role = msg.get("role")
+        if role == "developer":
+            role = "system"
+            changed = True
+        if role != "system":
+            if role != msg.get("role"):
+                copy = msg.copy()
+                copy["role"] = role
+                rest.append(copy)
+            else:
+                rest.append(msg)
+            continue
+
+        if index != len(system_parts):
+            changed = True
+        text = _message_text_content(msg.get("content"))
+        if text is not None and text.strip():
+            system_parts.append(text)
+        else:
+            changed = True
+
+    if not system_parts:
+        return rest if changed else messages
+
+    if len(system_parts) != 1 or not messages or messages[0].get("role") not in {"system", "developer"}:
+        changed = True
+    normalized = [{"role": "system", "content": "\n\n".join(system_parts)}]
+    normalized.extend(rest)
+    return normalized if changed else messages
 
 
 def _get_engine_tokenizer(engine) -> object | None:

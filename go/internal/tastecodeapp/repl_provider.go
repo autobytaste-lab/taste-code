@@ -176,7 +176,7 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Label:               id,
 			Type:                endpoint.Type,
 			Provider:            firstNonEmptyString(endpoint.Type, "provider"),
-			Model:               choiceModelForActive(activeID == normalizeProviderChoiceID(id), activeModel, "configured"),
+			Model:               choiceModelForActive(activeID == normalizeProviderChoiceID(id), activeModel, ""),
 			BaseURL:             endpoint.BaseURL,
 			OpenAIAPI:           endpoint.OpenAIAPI,
 			Auth:                auth,

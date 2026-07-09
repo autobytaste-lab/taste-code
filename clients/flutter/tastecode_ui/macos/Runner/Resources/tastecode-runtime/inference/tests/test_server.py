@@ -3730,3 +3730,51 @@ def pytest_addoption(parser):
         default="http://localhost:8000",
         help="URL of the vllm-mlx server for integration tests",
     )
+
+
+class TestSystemMessageOrderingNormalization:
+    """Regression coverage for late system messages after completed chat turns."""
+
+    def test_late_system_messages_are_folded_to_front(self):
+        from vllm_mlx.server import _normalize_system_message_order
+
+        messages = [
+            {"role": "system", "content": "base instructions"},
+            {"role": "user", "content": "first prompt"},
+            {"role": "assistant", "content": "first answer"},
+            {"role": "system", "content": "renewed turn context"},
+            {"role": "user", "content": "second prompt"},
+        ]
+
+        normalized = _normalize_system_message_order(messages)
+
+        assert [m["role"] for m in normalized] == [
+            "system",
+            "user",
+            "assistant",
+            "user",
+        ]
+        assert normalized[0]["content"] == "base instructions\n\nrenewed turn context"
+        assert normalized[-1]["content"] == "second prompt"
+
+    def test_late_developer_messages_are_folded_to_front(self):
+        from vllm_mlx.server import _normalize_messages, _normalize_system_message_order
+
+        messages = _normalize_messages(
+            [
+                {"role": "user", "content": "first prompt"},
+                {"role": "assistant", "content": "first answer"},
+                {"role": "developer", "content": "new developer context"},
+                {"role": "user", "content": "second prompt"},
+            ]
+        )
+
+        normalized = _normalize_system_message_order(messages)
+
+        assert [m["role"] for m in normalized] == [
+            "system",
+            "user",
+            "assistant",
+            "user",
+        ]
+        assert normalized[0]["content"] == "new developer context"

@@ -2805,6 +2805,9 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		// Handle reasoning content (provider thinking/reasoning)
 		if reasoningContent := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); reasoningContent != "" {
 			events <- types.NewReasoningDeltaEvent(reasoningContent)
+			if qwenReasoningState != nil {
+				qwenReasoningState.providerReasoning += reasoningContent
+			}
 			// Also write to currentText so maybeExtractToolCallsFromText can find
 			// tool call markers (e.g. ``) embedded inside reasoning/thinking blocks.
 			currentText.WriteString(reasoningContent)
@@ -3480,6 +3483,13 @@ type qwenReasoningTagStreamState struct {
 	inToolCall        bool
 	toolCallEndPrefix string
 	toolCallPending   string
+
+	// providerReasoning buffers reasoning text already emitted from native
+	// provider fields (reasoning_content/reasoning/reasoning_text). Some
+	// vLLM-compatible servers also mirror the same bytes inside content as
+	// <think>...</think>; consume matching tagged reasoning segments instead
+	// of streaming the thinking block twice.
+	providerReasoning string
 }
 
 func emitQwenReasoningTaggedContent(events chan<- types.AssistantEvent, currentText *strings.Builder, state *qwenReasoningTagStreamState, content string) {
@@ -3519,6 +3529,12 @@ func emitQwenReasoningSegment(events chan<- types.AssistantEvent, currentText *s
 		return
 	}
 	if reasoning {
+		if state != nil {
+			segment = consumeDuplicateProviderReasoningSegment(state, segment)
+			if segment == "" {
+				return
+			}
+		}
 		events <- types.NewReasoningDeltaEvent(segment)
 		currentText.WriteString(segment)
 	} else {
@@ -3603,6 +3619,22 @@ func filterQwenToolCallBlocks(events chan<- types.AssistantEvent, currentText *s
 		state.inToolCall = true
 		state.toolCallEndPrefix = endPrefix
 	}
+}
+
+func consumeDuplicateProviderReasoningSegment(state *qwenReasoningTagStreamState, segment string) string {
+	if state == nil || segment == "" || state.providerReasoning == "" {
+		return segment
+	}
+	if strings.HasPrefix(state.providerReasoning, segment) {
+		state.providerReasoning = state.providerReasoning[len(segment):]
+		return ""
+	}
+	if strings.HasPrefix(segment, state.providerReasoning) {
+		remainder := segment[len(state.providerReasoning):]
+		state.providerReasoning = ""
+		return remainder
+	}
+	return segment
 }
 
 func qwenToolCallStartMarker(text string) (int, string, string) {

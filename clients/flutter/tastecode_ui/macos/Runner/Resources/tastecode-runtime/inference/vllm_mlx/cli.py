@@ -571,7 +571,7 @@ def bench_command(args):
 
         params = SamplingParams(
             max_tokens=args.max_tokens,
-            temperature=0.7,
+            temperature=0.6,
         )
 
         print(

@@ -821,7 +821,7 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 	choice.Label = firstNonEmpty(choice.Label, id)
 	choice.Type = firstNonEmpty(providerSettingsString(provider, "type"), choice.Type)
 	choice.Provider = firstNonEmpty(choice.Provider, choice.Type, "provider")
-	choice.Model = firstNonEmpty(choice.Model, "configured")
+	choice.Model = firstNonEmpty(choice.Model)
 	choice.BaseURL = firstNonEmpty(providerSettingsString(provider, "baseURL", "baseUrl", "base_url"), choice.BaseURL)
 	choice.OpenAIAPI = firstNonEmpty(providerSettingsString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), choice.OpenAIAPI)
 	choice.Auth = firstNonEmpty(providerSettingsString(provider, "auth", "authMode", "auth_mode"), choice.Auth)

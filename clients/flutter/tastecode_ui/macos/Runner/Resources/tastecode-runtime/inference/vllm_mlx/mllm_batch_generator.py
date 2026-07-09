@@ -130,7 +130,7 @@ class MLLMBatchRequest:
     videos: Optional[List[str]] = None  # Video inputs
     audio: Optional[List[str]] = None  # Audio inputs
     max_tokens: int = 256
-    temperature: float = 0.7
+    temperature: float = 0.6
     top_p: float = 0.9
     top_k: int = 0
     min_p: float = 0.0

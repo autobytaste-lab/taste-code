@@ -943,6 +943,7 @@ type streamState struct {
 	// the first delta without function.name, which would otherwise cause parsing errors.
 	pendingToolCalls map[uint32]pendingToolCall
 	embeddedText     strings.Builder
+	qwenReasoning    qwenReasoningTagStreamState
 }
 
 type pendingToolCall struct {
@@ -1079,6 +1080,9 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		// Handle reasoning content (provider thinking/reasoning)
 		if reasoningContent := openAIReasoningText(delta.ReasoningContent, delta.Reasoning, delta.ReasoningText); reasoningContent != "" {
 			events <- types.NewReasoningDeltaEvent(reasoningContent)
+			if p.toolCallParser == ToolCallParserQwen3XML {
+				p.state.qwenReasoning.providerReasoning += reasoningContent
+			}
 			p.state.embeddedText.WriteString(reasoningContent)
 		}
 
@@ -1087,8 +1091,12 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			if !p.state.textStarted {
 				p.state.textStarted = true
 			}
-			events <- types.NewTextDeltaEvent(delta.Content)
-			p.state.embeddedText.WriteString(delta.Content)
+			if p.toolCallParser == ToolCallParserQwen3XML {
+				emitQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning, delta.Content)
+			} else {
+				events <- types.NewTextDeltaEvent(delta.Content)
+				p.state.embeddedText.WriteString(delta.Content)
+			}
 		}
 
 		// Handle tool calls - buffer deltas when function.name is missing from first chunk

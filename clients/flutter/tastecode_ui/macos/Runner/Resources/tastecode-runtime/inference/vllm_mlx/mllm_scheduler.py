@@ -352,7 +352,7 @@ class MLLMScheduler:
         videos: Optional[List[str]] = None,
         audio: Optional[List[str]] = None,
         max_tokens: int = 256,
-        temperature: float = 0.7,
+        temperature: float = 0.6,
         top_p: float = 0.9,
         request_id: Optional[str] = None,
         **kwargs,
@@ -923,7 +923,7 @@ class MLLMScheduler:
         videos: Optional[List[str]] = None,
         audio: Optional[List[str]] = None,
         max_tokens: int = 256,
-        temperature: float = 0.7,
+        temperature: float = 0.6,
         top_p: float = 0.9,
         **kwargs,
     ) -> str:

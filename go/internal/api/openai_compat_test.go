@@ -227,6 +227,83 @@ func TestOpenAICompatStreamBuffersToolArgumentsUntilFunctionName(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatVLLMStreamDeduplicatesMirroredThinkContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL + "/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		ToolCallParser:      ToolCallParserQwen3XML,
+	}).WithBaseURL(server.URL + "/v1")
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("hello")}, SendOptions{Model: "qwen", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var reasoning, text strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		switch event.Type {
+		case types.EventReasoningDelta:
+			reasoning.WriteString(event.TextDelta)
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got := reasoning.String(); got != "plan" {
+		t.Fatalf("reasoning = %q, want single provider reasoning", got)
+	}
+	if got := text.String(); got != "Answer." {
+		t.Fatalf("text = %q, want answer without mirrored think block", got)
+	}
+}
+
+func TestClientOpenAICompatibleChunkDeduplicatesMirroredThinkContent(t *testing.T) {
+	client := &Client{toolCallParser: ToolCallParserQwen3XML}
+	events := make(chan types.AssistantEvent, 8)
+	var currentText strings.Builder
+	var promptTokens, completionTokens int
+	var stopReasonEmitted bool
+	qwenState := &qwenReasoningTagStreamState{}
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emittedToolCalls := map[string]struct{}{}
+
+	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"reasoning_content":"plan"}}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls); err != nil {
+		t.Fatalf("process reasoning chunk: %v", err)
+	}
+	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls); err != nil {
+		t.Fatalf("process content chunk: %v", err)
+	}
+	close(events)
+
+	var reasoning, text strings.Builder
+	for event := range events {
+		switch event.Type {
+		case types.EventReasoningDelta:
+			reasoning.WriteString(event.TextDelta)
+		case types.EventTextDelta:
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got := reasoning.String(); got != "plan" {
+		t.Fatalf("reasoning = %q, want single provider reasoning", got)
+	}
+	if got := text.String(); got != "Answer." {
+		t.Fatalf("text = %q, want answer without mirrored think block", got)
+	}
+}
+
 func TestOpenAICompatStreamInterleavesReasoningTextToolAndFinalAnswer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

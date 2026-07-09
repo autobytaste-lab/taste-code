@@ -53,7 +53,7 @@ class SamplingParams:
     """Sampling parameters for text generation."""
 
     max_tokens: int = 256
-    temperature: float = 0.7
+    temperature: float = 0.6
     top_p: float = 0.9
     top_k: int = 0  # 0 means disabled
     min_p: float = 0.0

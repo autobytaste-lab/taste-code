@@ -303,8 +303,8 @@ Note: Make sure the vllm-mlx server is running with a multimodal model:
     parser.add_argument(
         "--temperature",
         type=float,
-        default=0.7,
-        help="Sampling temperature (default: 0.7)",
+        default=0.6,
+        help="Sampling temperature (default: 0.6)",
     )
     parser.add_argument(
         "--served-model-name",
