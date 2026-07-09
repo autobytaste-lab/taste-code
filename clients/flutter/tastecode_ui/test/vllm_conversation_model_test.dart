@@ -100,6 +100,30 @@ void main() {
           isNot(contains('<think>')));
     });
 
+    test(
+        'does not duplicate streamed reasoning when later text repeats it in think XML',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendReasoning('Plan carefully.');
+      message.appendText('<think>Plan carefully.</think>Final answer.');
+
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [ConversationElementKind.reasoning, ConversationElementKind.text],
+      );
+      expect(message.displayElements[0].text, 'Plan carefully.');
+      expect(message.displayElements[1].text, 'Final answer.');
+      expect(
+        message.displayElements.map((e) => e.text).join('\n'),
+        isNot(contains('<think>')),
+      );
+    });
+
     test('copy text excludes vLLM reasoning, tool XML, and tool cards', () {
       final message = ChatMessage.assistant(
         '',
@@ -260,6 +284,128 @@ void main() {
       expect(route.toolCallParser, 'qwen3xml');
       expect(route.toJson(), containsPair('toolCallParser', 'qwen3xml'));
       expect(route.displayLabel, 'vLLM Local • qwen-local');
+    });
+
+    // New tests for the flushTextRun dedup gap
+    test(
+        'deduplicates reasoning from think text against explicit reasoning before it',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendReasoning('Need to inspect workspace.');
+      message.appendText(
+        '<think>Need to inspect workspace.</think>I will inspect first.',
+      );
+
+      final reasoning = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.reasoning)
+          .toList();
+      final text = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('\n');
+
+      expect(reasoning, hasLength(1));
+      expect(reasoning.single.text, 'Need to inspect workspace.');
+      expect(text, 'I will inspect first.');
+    });
+
+    test(
+        'deduplicates reasoning from think text when explicit reasoning follows it',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText(
+        '<think>Need to inspect workspace.</think>I will inspect first.',
+      );
+      message.appendReasoning('Need to inspect workspace.');
+
+      final reasoning = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.reasoning)
+          .toList();
+      final text = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('\n');
+
+      expect(reasoning, hasLength(1));
+      expect(reasoning.single.text, 'Need to inspect workspace.');
+      expect(text, 'I will inspect first.');
+    });
+
+    test('deduplicates text from think-parsed text run against prior text', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('Hello');
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('<think>checked</think>Hello');
+
+      final elements = message.displayElements;
+      final kinds = elements.map((e) => e.kind).toList();
+      final toolIdx = kinds.indexOf(ConversationElementKind.tool);
+
+      final postTool = elements.sublist(toolIdx + 1);
+      final postTexts = postTool
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .toList();
+      expect(postTexts, ['Hello']);
+    });
+
+    test('text after tool with think tags displays correctly', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('Hello');
+      message.upsertTool(RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('<think>checked</think>World');
+
+      final elements = message.displayElements;
+
+      final kinds = elements.map((e) => e.kind).toList();
+      final toolIdx = kinds.indexOf(ConversationElementKind.tool);
+      expect(toolIdx, greaterThanOrEqualTo(0));
+
+      final postTool = elements.sublist(toolIdx + 1);
+      final postKinds = postTool.map((e) => e.kind).toList();
+      expect(
+        postKinds,
+        containsAllInOrder([
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+        ]),
+      );
+      expect(postTool.first.text, 'checked');
+      expect(postTool.last.text, 'World');
     });
   });
 }

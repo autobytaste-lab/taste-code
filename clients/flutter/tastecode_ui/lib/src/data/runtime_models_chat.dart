@@ -1206,6 +1206,46 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
   final out = <ConversationElement>[];
   final textRun = StringBuffer();
 
+  void addDisplayElement(ConversationElement element) {
+    if (element.text.trim().isNotEmpty &&
+        element.kind == ConversationElementKind.reasoning) {
+      final newText = element.text.trim();
+      for (final existing in out) {
+        if (existing.kind != ConversationElementKind.reasoning) {
+          continue;
+        }
+        final existingText = existing.text.trim();
+        if (existingText == newText ||
+            existingText.contains(newText) ||
+            newText.contains(existingText)) {
+          changed = true;
+          return;
+        }
+      }
+    }
+    if (element.text.trim().isNotEmpty &&
+        out.isNotEmpty &&
+        out.last.kind == element.kind) {
+      if (element.kind == ConversationElementKind.reasoning) {
+        final existingText = out.last.text.trim();
+        final newText = element.text.trim();
+        if (existingText != newText &&
+            !existingText.contains(newText) &&
+            !newText.contains(existingText)) {
+          out.last.appendText('\n${element.text}');
+        }
+        changed = true;
+        return;
+      }
+      if (element.kind == ConversationElementKind.text) {
+        out.last.appendText(element.text);
+        changed = true;
+        return;
+      }
+    }
+    out.add(element);
+  }
+
   void flushTextRun() {
     if (textRun.isEmpty) {
       return;
@@ -1218,13 +1258,15 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
           parsed.single.text != raw) {
         changed = true;
       }
-      out.addAll(parsed);
+      for (final element in parsed) {
+        addDisplayElement(element);
+      }
     } else {
       final normalised = _normaliseAssistantTextForDisplay(raw);
       if (normalised != raw) {
         changed = true;
       }
-      out.add(ConversationElement.text(normalised));
+      addDisplayElement(ConversationElement.text(normalised));
     }
     textRun.clear();
   }
@@ -1234,29 +1276,7 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
       textRun.write(element.text);
     } else {
       flushTextRun();
-      // Prevent duplicate consecutive elements of the same kind that can
-      // arise when vLLM sends the same reasoning content both as explicit
-      // reasoning events and embedded in text via <think> tags. When the
-      // last element in out has the same kind as the source element being
-      // added, merge them or skip duplicates instead of producing a duplicate.
-      if (out.isNotEmpty &&
-          out.last.kind == element.kind &&
-          element.text.trim().isNotEmpty) {
-        if (element.kind == ConversationElementKind.reasoning) {
-          final existingText = out.last.text.trim();
-          final newText = element.text.trim();
-          if (existingText != newText &&
-              !existingText.contains(newText) &&
-              !newText.contains(existingText)) {
-            out.last.appendText('\n${element.text}');
-          }
-          changed = true;
-        } else {
-          out.add(element);
-        }
-      } else {
-        out.add(element);
-      }
+      addDisplayElement(element);
     }
   }
   flushTextRun();
