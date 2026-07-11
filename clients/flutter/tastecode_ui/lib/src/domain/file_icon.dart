@@ -852,10 +852,10 @@ FileIconData? _getExtensionIcon(String ext) {
     'gradle': const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
 
     // SQL
-    'sql': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
-    'psql': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
-    'sqlite': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
-    'sqlite3': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+    'sql': const FileIconData(icon: Icons.storage, color: Color(0xFF00758F)),
+    'psql': const FileIconData(icon: Icons.storage, color: Color(0xFF00758F)),
+    'sqlite': const FileIconData(icon: Icons.storage, color: Color(0xFF00758F)),
+    'sqlite3': const FileIconData(icon: Icons.storage, color: Color(0xFF00758F)),
 
     // GraphQL
     'graphql': const FileIconData(icon: Icons.graphic_eq, color: Color(0xFFE10098)),
@@ -919,8 +919,8 @@ FileIconData? _getExtensionIcon(String ext) {
     'xz': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
 
     // --- DATABASE FILES ---
-    'db': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
-    'db-journal': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+    'db': const FileIconData(icon: Icons.storage, color: Color(0xFF00758F)),
+    'db-journal': const FileIconData(icon: Icons.storage, color: Color(0xFF00758F)),
 
     // --- CERTIFICATE FILES ---
     'pem': const FileIconData(icon: Icons.security, color: Color(0xFF388E3C)),
@@ -933,14 +933,14 @@ FileIconData? _getExtensionIcon(String ext) {
     'licence': const FileIconData(icon: Icons.description, color: Color(0xFF90A4AE)),
 
     // --- BINARY FILES ---
-    'bin': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'exe': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'dll': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'so': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'dylib': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'o': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'a': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
-    'lib': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'bin': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'exe': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'dll': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'so': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'dylib': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'o': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'a': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
+    'lib': const FileIconData(icon: Icons.memory, color: Color(0xFF607D8B)),
 
     // --- LOG FILES ---
     'log': const FileIconData(icon: Icons.subject, color: Color(0xFF607D8B)),

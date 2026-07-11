@@ -2778,10 +2778,10 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var promptProcessingEndEmitted bool
 	var stopReasonEmitted bool
 	var qwenReasoningState qwenReasoningTagStreamState
-	// Some OpenAI-compatible providers (and the goai fallback path) send
+	// Some OpenAI-compatible providers (and the goai fallback path) send text or
 	// reasoning_content as a cumulative snapshot rather than a true delta.
-	// Without dedup, Flutter appends each snapshot and the thinking block
-	// displays stacked supersets ("Now" / "Now I can see" / "Now I can see the").
+	// Without dedup, Flutter appends each snapshot and displays stacked supersets.
+	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
@@ -2826,7 +2826,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 			return false, nil
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls, &reasoningForwarder); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls, &textForwarder, &reasoningForwarder); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
 		}
@@ -2878,7 +2878,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 
 // Client.processOpenAICompatibleChunk implements the process open ai compatible chunk
 // operation for the Client receiver.
-func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, reasoningForwarder *streamDeltaForwarder) error {
+func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, textForwarder *streamDeltaForwarder, reasoningForwarder *streamDeltaForwarder) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
@@ -2920,6 +2920,12 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
+			if textForwarder != nil {
+				content = textForwarder.delta(content)
+			}
+			if content == "" {
+				continue
+			}
 			if c.toolCallParser == ToolCallParserQwen3XML {
 				emitQwenReasoningTaggedContent(events, currentText, qwenReasoningState, content)
 			} else {

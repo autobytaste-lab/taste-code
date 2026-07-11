@@ -116,6 +116,42 @@ func TestOpenAICompatStreamFinalizesWhenVLLMClosesWithoutDone(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatStreamDeduplicatesCumulativeTextSnapshots(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me search"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me search now."},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("hi")}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var text strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got, want := text.String(), "Let me search now."; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
 func TestOpenAICompatStreamForwardsIncrementalToolArgumentDeltas(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -279,10 +315,10 @@ func TestClientOpenAICompatibleChunkDeduplicatesMirroredThinkContent(t *testing.
 	toolCalls := map[uint32]*openAICompatibleToolCallState{}
 	emittedToolCalls := map[string]struct{}{}
 
-	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"reasoning_content":"plan"}}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls, &streamDeltaForwarder{}); err != nil {
+	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"reasoning_content":"plan"}}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls, &streamDeltaForwarder{}, &streamDeltaForwarder{}); err != nil {
 		t.Fatalf("process reasoning chunk: %v", err)
 	}
-	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls, &streamDeltaForwarder{}); err != nil {
+	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls, &streamDeltaForwarder{}, &streamDeltaForwarder{}); err != nil {
 		t.Fatalf("process content chunk: %v", err)
 	}
 	close(events)
@@ -2487,6 +2523,36 @@ func TestOpenAISSEMParserTreatsStringUnexpectedEOFAsCleanEnd(t *testing.T) {
 	}
 }
 
+func TestOpenAISSEMParserDeduplicatesCumulativeTextSnapshots(t *testing.T) {
+	payload := strings.Join([]string{
+		`data: {"choices":[{"delta":{"content":"I will"}}]}`,
+		`data: {"choices":[{"delta":{"content":"I will inspect"}}]}`,
+		`data: {"choices":[{"delta":{"content":"I will inspect first."},"finish_reason":"stop"}]}`,
+		`data: [DONE]`,
+		"",
+	}, "\n\n")
+	body := io.NopCloser(strings.NewReader(payload))
+	events := make(chan types.AssistantEvent, 16)
+	parser := newOpenAISSEMParser("vLLM", "http://127.0.0.1:8000/v1", "")
+	if err := parser.parseStream(body, events); err != nil {
+		t.Fatalf("parseStream returned error: %v", err)
+	}
+	close(events)
+
+	var text strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected error event: %s", event.TextDelta)
+		}
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got, want := text.String(), "I will inspect first."; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
 func TestOpenAISSEMParserTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
 	payload := strings.Join([]string{
 		`data: {"choices":[{"delta":{"content":"hello"}}]}`,
@@ -3505,15 +3571,15 @@ func TestIsNemotronModel(t *testing.T) {
 
 func TestOpenAICompatVLLMEnableThinkingInRequest(t *testing.T) {
 	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
-		ProviderName:       "vLLM",
-		EnableThinking:     true,
+		ProviderName:            "vLLM",
+		EnableThinking:          true,
 		IncludeUsageInStreaming: true,
 	})
 
 	events, err := client.StreamMessage([]types.ConversationMessage{
 		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
 	}, SendOptions{
-		Model:   "test-model",
+		Model:     "test-model",
 		MaxTokens: 128,
 	})
 	if err != nil {
@@ -3527,19 +3593,19 @@ func TestOpenAICompatVLLMEnableThinkingInRequest(t *testing.T) {
 
 func TestOpenAICompatVLLMChatTemplateKwargsInRequest(t *testing.T) {
 	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
-		ProviderName:       "vLLM",
-		EnableThinking:     true,
+		ProviderName:            "vLLM",
+		EnableThinking:          true,
 		IncludeUsageInStreaming: true,
 		ChatTemplateKwargs: map[string]interface{}{
-			"enable_thinking":         true,
-			"force_nonempty_content":  true,
+			"enable_thinking":        true,
+			"force_nonempty_content": true,
 		},
 	})
 
 	events, err := client.StreamMessage([]types.ConversationMessage{
 		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
 	}, SendOptions{
-		Model:   "nemotron-3-nano",
+		Model:     "nemotron-3-nano",
 		MaxTokens: 128,
 	})
 	if err != nil {
@@ -3579,7 +3645,7 @@ func TestOpenAICompatVLLMWithCustomBaseUrl(t *testing.T) {
 func TestOpenAICompatVLLMTransformRequestBody(t *testing.T) {
 	transformed := false
 	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
-		ProviderName: "vLLM",
+		ProviderName:   "vLLM",
 		EnableThinking: true,
 		TransformRequestBody: func(args map[string]interface{}) map[string]interface{} {
 			transformed = true
@@ -3594,7 +3660,7 @@ func TestOpenAICompatVLLMTransformRequestBody(t *testing.T) {
 	events, err := client.StreamMessage([]types.ConversationMessage{
 		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
 	}, SendOptions{
-		Model:   "test-model",
+		Model:     "test-model",
 		MaxTokens: 128,
 	})
 	if err != nil {

@@ -1360,8 +1360,18 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
           continue;
         }
         final existingText = existing.text.trim();
-        if (existingText == newText ||
-            existingText.contains(newText) ||
+        if (existingText == newText || existingText.contains(newText)) {
+          changed = true;
+          return;
+        }
+        if (newText.startsWith(existingText)) {
+          if (element.kind == ConversationElementKind.text) {
+            out[i].appendText(newText.substring(existingText.length));
+          }
+          changed = true;
+          return;
+        }
+        if (element.kind == ConversationElementKind.reasoning &&
             newText.contains(existingText)) {
           changed = true;
           return;

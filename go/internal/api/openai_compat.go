@@ -1018,6 +1018,9 @@ type streamState struct {
 	pendingToolCalls map[uint32]pendingToolCall
 	embeddedText     strings.Builder
 	qwenReasoning    qwenReasoningTagStreamState
+	// textForwarder strips cumulative-snapshot prefixes from delta.content
+	// so assistant text doesn't display stacked supersets.
+	textForwarder streamDeltaForwarder
 	// reasoningForwarder strips cumulative-snapshot prefixes from reasoning_content
 	// so the thinking block doesn't display stacked supersets.
 	reasoningForwarder streamDeltaForwarder
@@ -1168,16 +1171,21 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 			}
 		}
 
-		// Handle text content
+		// Handle text content. Some OpenAI-compatible vLLM adapters send
+		// delta.content as a cumulative snapshot instead of a true delta.
 		if delta.Content != "" {
 			if !p.state.textStarted {
 				p.state.textStarted = true
 			}
+			content := p.state.textForwarder.delta(delta.Content)
+			if content == "" {
+				continue
+			}
 			if p.toolCallParser == ToolCallParserQwen3XML {
-				emitQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning, delta.Content)
+				emitQwenReasoningTaggedContent(events, &p.state.embeddedText, &p.state.qwenReasoning, content)
 			} else {
-				events <- types.NewTextDeltaEvent(delta.Content)
-				p.state.embeddedText.WriteString(delta.Content)
+				events <- types.NewTextDeltaEvent(content)
+				p.state.embeddedText.WriteString(content)
 			}
 		}
 

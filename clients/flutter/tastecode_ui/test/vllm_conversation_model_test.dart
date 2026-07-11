@@ -347,6 +347,26 @@ void main() {
           'Let me search for how assistant messages are displayed in the chat UI.');
     });
 
+    test('preserves suffix from longer cumulative text segment', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('Let me');
+      message.appendReasoning('checking context');
+      message.appendText('Let me search now.');
+
+      final text = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('');
+
+      expect(text, 'Let me search now.');
+      expect(message.copyText, contains('Let me search now.'));
+    });
+
     test('vLLM route metadata round trips through JSON aliases', () {
       final route = ChatModelRoute.fromJson({
         'provider_id': 'vllm',

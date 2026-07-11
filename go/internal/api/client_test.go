@@ -4692,9 +4692,10 @@ func TestQwenReasoningTaggedContentSplitsAcrossStreamingChunks(t *testing.T) {
 		`{"choices":[{"delta":{"content":"ning</thi"}}]}`,
 		`{"choices":[{"delta":{"content":"nk>answer"},"finish_reason":"stop"}]}`,
 	}
+	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
 	for _, chunk := range chunks {
-		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
 			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
 		}
 	}
@@ -4738,9 +4739,10 @@ func TestQwenToolCallFunctionBlocksSplitAcrossStreamingChunks(t *testing.T) {
 		`{"choices":[{"delta":{"content":"tion=bash><parameter=command>git status"}}]}`,
 		`{"choices":[{"delta":{"content":"</parameter=command></function=bash> after"},"finish_reason":"stop"}]}`,
 	}
+	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
 	for _, chunk := range chunks {
-		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
 			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
 		}
 	}
@@ -4789,8 +4791,9 @@ func TestQwenReasoningTaggedContentLeavesOtherParsersUntouched(t *testing.T) {
 	emitted := map[string]struct{}{}
 
 	chunk := `{"choices":[{"delta":{"content":"<think>planning</think>answer"},"finish_reason":"stop"}]}`
+	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
-	if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+	if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
 		t.Fatalf("processOpenAICompatibleChunk: %v", err)
 	}
 	close(events)
@@ -4827,6 +4830,7 @@ func TestProcessOpenAICompatibleChunkDeduplicatesCumulativeReasoningSnapshots(t 
 	qwenState := &qwenReasoningTagStreamState{}
 	toolCalls := map[uint32]*openAICompatibleToolCallState{}
 	emitted := map[string]struct{}{}
+	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
 
 	// Each chunk carries a cumulative snapshot of the reasoning so far, exactly
@@ -4838,7 +4842,7 @@ func TestProcessOpenAICompatibleChunkDeduplicatesCumulativeReasoningSnapshots(t 
 		`{"choices":[{"delta":{"reasoning_content":"Now I can see the structure."},"finish_reason":"stop"}]}`,
 	}
 	for _, chunk := range chunks {
-		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
 			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
 		}
 	}
@@ -4856,6 +4860,47 @@ func TestProcessOpenAICompatibleChunkDeduplicatesCumulativeReasoningSnapshots(t 
 	}
 }
 
+// TestProcessOpenAICompatibleChunkDeduplicatesCumulativeTextSnapshots guards
+// against vLLM/OpenAI-compatible adapters that send delta.content as the full
+// text-so-far on every chunk instead of only the new suffix.
+func TestProcessOpenAICompatibleChunkDeduplicatesCumulativeTextSnapshots(t *testing.T) {
+	client := &Client{}
+	events := make(chan types.AssistantEvent, 16)
+	var currentText strings.Builder
+	var promptTokens, completionTokens int
+	var stopReasonEmitted bool
+	qwenState := &qwenReasoningTagStreamState{}
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+	var textForwarder streamDeltaForwarder
+	var reasoningForwarder streamDeltaForwarder
+
+	chunks := []string{
+		`{"choices":[{"delta":{"content":"Let me"}}]}`,
+		`{"choices":[{"delta":{"content":"Let me search"}}]}`,
+		`{"choices":[{"delta":{"content":"Let me search now."},"finish_reason":"stop"}]}`,
+	}
+	for _, chunk := range chunks {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
+			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
+		}
+	}
+	close(events)
+
+	var text strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	if got, want := text.String(), "Let me search now."; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	if got, want := currentText.String(), "Let me search now."; got != want {
+		t.Fatalf("currentText = %q, want %q", got, want)
+	}
+}
+
 // TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas verifies the
 // forwarder does not corrupt streams that already send true incremental deltas.
 func TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas(t *testing.T) {
@@ -4867,6 +4912,7 @@ func TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas(t *testing.T) 
 	qwenState := &qwenReasoningTagStreamState{}
 	toolCalls := map[uint32]*openAICompatibleToolCallState{}
 	emitted := map[string]struct{}{}
+	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
 
 	chunks := []string{
@@ -4875,7 +4921,7 @@ func TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas(t *testing.T) 
 		`{"choices":[{"delta":{"reasoning_content":"see the structure."},"finish_reason":"stop"}]}`,
 	}
 	for _, chunk := range chunks {
-		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
 			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
 		}
 	}
