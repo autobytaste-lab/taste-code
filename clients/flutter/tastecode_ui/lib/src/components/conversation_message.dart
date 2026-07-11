@@ -1223,7 +1223,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     const SizedBox(width: 8),
                     // "Thinking..." text while streaming, with live per-thought timer
                     Text(
-                      'Thinking ${math.max(0, _thoughtDuration.inSeconds)}s',
+                      'Thinking ${math.max(0, _thoughtDuration.inMilliseconds)}ms',
                       style: TextStyle(
                         fontSize: 12,
                         color:
@@ -1240,7 +1240,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Completed ${math.max(0, _thoughtDuration.inSeconds)}s thought',
+                      'Completed ${math.max(0, _thoughtDuration.inMilliseconds)}ms thought',
                       style: TextStyle(
                         fontSize: 12,
                         color:

@@ -50,6 +50,7 @@ import 'design/responsive.dart';
 import 'design/theme.dart';
 import 'design/tokens.dart';
 import 'domain/browser_preview.dart';
+import 'domain/file_icon.dart';
 import 'domain/presentation_helpers.dart';
 import 'domain/right_panel_protocol.dart';
 import 'domain/workflow_modes.dart';

@@ -204,14 +204,17 @@ class _WorkspaceFileNode extends StatelessWidget {
                       )
                     : const SizedBox.shrink(),
               ),
-              Icon(
-                entry.isDir
-                    ? (isExpanded
-                        ? Icons.folder_open_outlined
-                        : Icons.folder_outlined)
-                    : _workspaceFileIcon(entry.name),
+              (entry.isDir
+                      ? FileIconData(
+                          icon: isExpanded
+                              ? Icons.folder_open_outlined
+                              : Icons.folder_outlined,
+                          color: palette.text,
+                        )
+                      : getFileIcon(entry.name))
+                  .toIcon(
+                overrideColor: entry.isDir ? palette.text : null,
                 size: 16,
-                color: entry.isDir ? palette.text : palette.muted,
               ),
               const SizedBox(width: 7),
               Expanded(
