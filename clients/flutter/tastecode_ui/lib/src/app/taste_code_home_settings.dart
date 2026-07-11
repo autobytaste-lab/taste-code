@@ -444,10 +444,17 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   }) {
     for (final chat in _chats) {
       // Only sync truly empty reusable chats or non-busy open chats that don't
-      // already have a model route set. This prevents overwriting a user's
-      // explicit model selection when providers are reloaded or settings change.
+      // already have a model route set, or whose existing route belongs to a
+      // different provider (stale route). This prevents overwriting a user's
+      // explicit model selection while still cleaning up stale provider
+      // references that leak across provider switches.
       if (chat.isReusableEmptyChat || (includeOpenChats && !chat.busy)) {
-        if (chat.modelRoute.isEmpty) {
+        // A route is stale when it has provider info but it doesn't match
+        // the current provider being synced (indicated by [route]).
+        final isStaleRoute = chat.modelRoute.providerId.isNotEmpty &&
+            chat.modelRoute.providerId.trim().toLowerCase() !=
+                route.providerId.trim().toLowerCase();
+        if (chat.modelRoute.isEmpty || isStaleRoute) {
           chat.modelRoute = route;
         }
       }

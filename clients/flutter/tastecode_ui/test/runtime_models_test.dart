@@ -8,6 +8,124 @@ import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
+  _toolParserDisplayAdapterTests();
+  group('chat conversation restore ordering', () {
+    test('ProjectChatConversation preserves backend/live message order', () {
+      final userTime = DateTime.parse('2026-01-01T00:00:03Z');
+      final assistantTime = DateTime.parse('2026-01-01T00:00:01Z');
+      final followUpTime = DateTime.parse('2026-01-01T00:00:02Z');
+
+      final conversation = ProjectChatConversation(
+        chatId: 'chat-1',
+        title: 'Chat history',
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'user prompt first in backend order',
+            createdAt: userTime,
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'assistant response second in backend order',
+            createdAt: assistantTime,
+          ),
+          ProjectChatMessage(
+            role: 'user',
+            text: 'follow-up third in backend order',
+            createdAt: followUpTime,
+          ),
+        ],
+      ).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        [
+          'user prompt first in backend order',
+          'assistant response second in backend order',
+          'follow-up third in backend order',
+        ],
+      );
+    });
+
+    test(
+        'ProjectChatConversation keeps assistant tool/text elements in live order',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'title': 'Inspect project',
+        'messages': [
+          {'role': 'user', 'text': 'Inspect project'},
+          {
+            'role': 'assistant',
+            'text': 'I will inspect then summarize.',
+            'elements': [
+              {'kind': 'text', 'text': 'I will inspect.'},
+              {
+                'kind': 'tool',
+                'tool': {'id': 'tool-1', 'name': 'read_file'}
+              },
+              {'kind': 'text', 'text': 'Summary after tool.'},
+            ],
+          },
+        ],
+      }).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['Inspect project', 'I will inspect.\nSummary after tool.'],
+      );
+      expect(
+        conversation.messages.last.displayElements
+            .map((element) => element.kind)
+            .toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+    });
+
+    test('ChatDisplayState inserts active background turn chronologically', () {
+      final first = DateTime.parse('2026-01-01T00:00:01Z');
+      final active = DateTime.parse('2026-01-01T00:00:02Z');
+      final later = DateTime.parse('2026-01-01T00:00:03Z');
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'first prompt',
+            createdAt: first,
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'later persisted message',
+            createdAt: later,
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: active,
+          text: 'active background response',
+          status: 'running',
+        ),
+      ).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        [
+          'first prompt',
+          'active background response',
+          'later persisted message'
+        ],
+      );
+      expect(conversation.activeAssistant?.text, 'active background response');
+    });
+  });
+
   group('chat thinking metadata', () {
     test('ChatMessage.user stores optional thinking mode metadata', () {
       final general = ChatMessage.user('hello');
@@ -433,7 +551,8 @@ void main() {
       ]);
     });
 
-    test('keeps sidebar order by most recent chat activity', () {
+    test('keeps sidebar order by chat creation instead of mutable activity',
+        () {
       final olderCreatedButRecentlyUpdated = historyItem(
         chatId: 'older-running-chat',
         title: 'Older running chat',
@@ -454,13 +573,13 @@ void main() {
       );
 
       expect(merged.map((item) => item.chatId), [
-        'older-running-chat',
         'newer-created-chat',
+        'older-running-chat',
       ]);
-      expect(merged.first.running, isTrue);
+      expect(merged.last.running, isTrue);
     });
 
-    test('moves rows to the top when chat activity becomes newer', () {
+    test('does not move rows to the top when chat activity updates', () {
       final first = historyItem(
         chatId: 'newest-chat',
         title: 'Newest chat',
@@ -495,9 +614,9 @@ void main() {
       ).map((item) => item.chatId).toList();
 
       expect(after, [
-        'oldest-chat',
         'newest-chat',
         'middle-chat',
+        'oldest-chat',
       ]);
     });
 
@@ -1891,6 +2010,66 @@ Selected browser element context:
           assistant.displayElements
               .where((element) => element.kind == ConversationElementKind.text),
           hasLength(1));
+    });
+  });
+
+  group('qwen tool parser display adapter', () {
+    const start = '🔧TOOL_CALL_START_9f8e7d6c5b4a3210';
+    const end = '🔚TOOL_CALL_END_0123456789abcdef';
+
+    test('parses delimiter-wrapped XML tool calls into display tools', () {
+      final assistant = ChatMessage.assistant(
+        'before ${start}<function_name>execute_command</function_name>'
+        '<parameters>{"command":"ls -la"}</parameters>${end} after',
+        toolCallParser: 'qwen-tool-parser',
+      );
+
+      final elements = assistant.displayElements;
+
+      expect(elements.map((element) => element.kind).toList(), [
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+        ConversationElementKind.text,
+      ]);
+      expect(elements[0].text, 'before');
+      expect(elements[1].tool?.name, 'execute_command');
+      expect(jsonDecode(elements[1].tool?.input ?? ''), {'command': 'ls -la'});
+      expect(elements[2].text, 'after');
+      expect(assistant.copyText, 'before\n\nafter');
+    });
+
+    test('handles multiple calls and malformed parameters forgivingly', () {
+      final assistant = ChatMessage.assistant(
+        '${start}<function_name>get_weather</function_name>'
+        '<parameters>{"city":"NYC"}</parameters>${end}'
+        '${start}<function_name>get_time</function_name>'
+        '<parameters>{bad json</parameters>${end}',
+        toolCallParser: 'pi-qwen-tool-parser',
+      );
+
+      final tools = assistant.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .map((element) => element.tool!)
+          .toList();
+
+      expect(tools, hasLength(2));
+      expect(tools[0].name, 'get_weather');
+      expect(jsonDecode(tools[0].input), {'city': 'NYC'});
+      expect(tools[1].name, 'get_time');
+      expect(tools[1].input, '{}');
+    });
+
+    test('hides partial delimiter-wrapped XML while streaming', () {
+      final assistant = ChatMessage.assistant(
+        'visible text ${start}<function_name>execute_command</function_name>',
+        turnDone: false,
+        toolCallParser: 'qwen-tool-parser',
+      );
+
+      expect(assistant.displayElements, hasLength(1));
+      expect(
+          assistant.displayElements.single.kind, ConversationElementKind.text);
+      expect(assistant.displayElements.single.text, 'visible text');
     });
   });
 
@@ -4535,7 +4714,8 @@ Selected browser element context:
         'I will read README.\n\nREADME is clear.');
   });
 
-  test('Project chat hydration infers vLLM display for legacy text payloads',
+  test(
+      'Project chat hydration uses shared Codex display for legacy text payloads',
       () {
     final project = ProjectChatConversation.fromJson({
       'chatId': 'chat-vllm-legacy',
@@ -4555,13 +4735,14 @@ Selected browser element context:
 
     final assistant = project.toChatConversation().messages.single;
 
-    expect(assistant.usesVLLMConversationDisplay, isTrue);
+    expect(assistant.usesVLLMConversationDisplay, isFalse);
+    expect(assistant.conversationDisplayMode, ConversationDisplayMode.codex);
     expect(
       assistant.displayElements.map((element) => element.kind).toList(),
-      [ConversationElementKind.reasoning, ConversationElementKind.text],
+      [ConversationElementKind.text],
     );
-    expect(assistant.displayElements.first.text, 'plan');
-    expect(assistant.displayElements.last.text, 'Final answer.');
+    expect(assistant.displayElements.single.text,
+        '<think>plan</think>Final answer.');
   });
 
   test('ConversationStore caches hydrated detail without changing active chat',
@@ -9354,8 +9535,8 @@ diff --git a/README.md b/README.md
       'local': true,
       'conversationDisplay': 'auto',
     });
-    expect(resolveConversationDisplayMode(local),
-        ConversationDisplayMode.lmstudio);
+    expect(
+        resolveConversationDisplayMode(local), ConversationDisplayMode.codex);
     final vllm = RuntimeProviderChoice.fromJson({
       'id': 'local-vllm',
       'label': 'vLLM',
@@ -9367,7 +9548,7 @@ diff --git a/README.md b/README.md
       'local': true,
       'conversationDisplay': 'auto',
     });
-    expect(resolveConversationDisplayMode(vllm), ConversationDisplayMode.vllm);
+    expect(resolveConversationDisplayMode(vllm), ConversationDisplayMode.codex);
     expect(
         normalizeConversationDisplayMode('vllm'), ConversationDisplayMode.vllm);
     expect(conversationDisplayModeValue(ConversationDisplayMode.vllm), 'vllm');
@@ -10556,6 +10737,56 @@ diff --git a/README.md b/README.md
       expect(status.recommendedStep.action, 'open_settings');
     });
   });
+
+  group('conversation display adapter', () {
+    RuntimeProviderChoice provider({
+      required String id,
+      String label = '',
+      String type = '',
+      String providerName = '',
+      String baseUrl = '',
+      String openAIAPI = '',
+      bool local = false,
+      String conversationDisplay = 'auto',
+    }) {
+      return RuntimeProviderChoice(
+        id: id,
+        label: label,
+        type: type,
+        provider: providerName,
+        model: 'model',
+        baseUrl: baseUrl,
+        openAIAPI: openAIAPI,
+        auth: 'none',
+        local: local,
+        conversationDisplay: conversationDisplay,
+        enabled: true,
+        available: true,
+        active: true,
+        detail: '',
+      );
+    }
+
+    test('uses Codex display as the shared interface for every provider', () {
+      final choices = [
+        provider(id: 'codex', conversationDisplay: 'codex'),
+        provider(id: 'openai', type: 'openai'),
+        provider(id: 'local', type: 'openai-compatible', local: true),
+        provider(id: 'lmstudio', conversationDisplay: 'lmstudio', local: true),
+        provider(id: 'vllm', type: 'vllm', conversationDisplay: 'vllm'),
+        provider(id: 'deepseek', type: 'deepseek'),
+        provider(id: 'anthropic', type: 'anthropic'),
+      ];
+
+      for (final choice in choices) {
+        expect(
+          resolveConversationDisplayMode(choice),
+          ConversationDisplayMode.codex,
+          reason: '${choice.id} should render through the standard adapter',
+        );
+      }
+    });
+  });
 }
 
 Future<void> _runTestGit(String cwd, List<String> args) async {
@@ -10699,4 +10930,46 @@ class _CaptureTurnStreamClient extends http.BaseClient {
       headers: const {'content-type': 'application/x-ndjson'},
     );
   }
+}
+
+void _toolParserDisplayAdapterTests() {
+  group('tool parser display adapters', () {
+    test('qwen tool parser markup becomes display tool elements', () {
+      final message = ChatMessage.assistant(
+        'Before\n🔧TOOL_CALL_START_9f8e7d6c5b4a3210\n'
+        '<function_name>bash</function_name>\n'
+        '<parameters>{"cmd":"pwd"}</parameters>\n'
+        '🔚TOOL_CALL_END_0123456789abcdef\nAfter',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+        toolCallParser: 'qwen-tool-parser',
+      );
+
+      final elements = message.displayElements;
+      expect(elements.map((element) => element.kind).toList(), [
+        ConversationElementKind.text,
+        ConversationElementKind.tool,
+        ConversationElementKind.text,
+      ]);
+      expect(elements[0].text, 'Before');
+      expect(elements[1].tool?.name, 'bash');
+      expect(elements[1].tool?.input, '{"cmd":"pwd"}');
+      expect(elements[2].text, 'After');
+      expect(message.copyText, 'Before\n\nAfter');
+    });
+
+    test('qwen tool parser supports aliases and malformed parameters', () {
+      final message = ChatMessage.assistant(
+        '🔧TOOL_CALL_START_9f8e7d6c5b4a3210\n'
+        '<function_name>read_file</function_name>\n'
+        '<parameters>{bad json</parameters>\n'
+        '🔚TOOL_CALL_END_0123456789abcdef',
+        toolCallParser: 'pi_qwen_tool',
+      );
+
+      final elements = message.displayElements;
+      expect(elements.single.kind, ConversationElementKind.tool);
+      expect(elements.single.tool?.name, 'read_file');
+      expect(elements.single.tool?.input, '{}');
+    });
+  });
 }

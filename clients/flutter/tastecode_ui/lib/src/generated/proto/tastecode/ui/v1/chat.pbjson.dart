@@ -120,6 +120,22 @@ const ChatConversation$json = {
       '10': 'loadedThroughSeq'
     },
     {'1': 'error', '3': 8, '4': 1, '5': 9, '10': 'error'},
+    {
+      '1': 'display_window_from',
+      '3': 9,
+      '4': 1,
+      '5': 5,
+      '10': 'displayWindowFrom'
+    },
+    {
+      '1': 'display_window_to',
+      '3': 10,
+      '4': 1,
+      '5': 5,
+      '10': 'displayWindowTo'
+    },
+    {'1': 'total_messages', '3': 11, '4': 1, '5': 5, '10': 'totalMessages'},
+    {'1': 'has_more_before', '3': 12, '4': 1, '5': 8, '10': 'hasMoreBefore'},
   ],
 };
 
@@ -131,7 +147,10 @@ final $typed_data.Uint8List chatConversationDescriptor = $convert.base64Decode(
     'AKC21vZGVsX3JvdXRlGAUgASgLMh8udGFzdGVjb2RlLnVpLnYxLkNoYXRNb2RlbFJvdXRlUgpt'
     'b2RlbFJvdXRlEiUKDmxvYWRlZF90aHJvdWdoGAYgASgJUg1sb2FkZWRUaHJvdWdoEiwKEmxvYW'
     'RlZF90aHJvdWdoX3NlcRgHIAEoA1IQbG9hZGVkVGhyb3VnaFNlcRIUCgVlcnJvchgIIAEoCVIF'
-    'ZXJyb3I=');
+    'ZXJyb3ISLgoTZGlzcGxheV93aW5kb3dfZnJvbRgJIAEoBVIRZGlzcGxheVdpbmRvd0Zyb20SKg'
+    'oRZGlzcGxheV93aW5kb3dfdG8YCiABKAVSD2Rpc3BsYXlXaW5kb3dUbxIlCg50b3RhbF9tZXNz'
+    'YWdlcxgLIAEoBVINdG90YWxNZXNzYWdlcxImCg9oYXNfbW9yZV9iZWZvcmUYDCABKAhSDWhhc0'
+    '1vcmVCZWZvcmU=');
 
 @$core.Deprecated('Use getChatResponseDescriptor instead')
 const GetChatResponse$json = {
@@ -195,13 +214,14 @@ const GetChatRequest$json = {
   '2': [
     {'1': 'chat_id', '3': 1, '4': 1, '5': 9, '10': 'chatId'},
     {'1': 'workspace_root', '3': 2, '4': 1, '5': 9, '10': 'workspaceRoot'},
+    {'1': 'full', '3': 3, '4': 1, '5': 8, '10': 'full'},
   ],
 };
 
 /// Descriptor for `GetChatRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List getChatRequestDescriptor = $convert.base64Decode(
     'Cg5HZXRDaGF0UmVxdWVzdBIXCgdjaGF0X2lkGAEgASgJUgZjaGF0SWQSJQoOd29ya3NwYWNlX3'
-    'Jvb3QYAiABKAlSDXdvcmtzcGFjZVJvb3Q=');
+    'Jvb3QYAiABKAlSDXdvcmtzcGFjZVJvb3QSEgoEZnVsbBgDIAEoCFIEZnVsbA==');
 
 @$core.Deprecated('Use archiveChatRequestDescriptor instead')
 const ArchiveChatRequest$json = {

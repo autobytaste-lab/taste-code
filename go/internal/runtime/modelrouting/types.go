@@ -369,6 +369,10 @@ func providerTypeToConfigProvider(value string) (config.Provider, string, bool) 
 		return config.ProviderOpenAI, "lmstudio", true
 	case "vmlx", "mlx-studio", "mlxstudio":
 		return config.ProviderOpenAI, "vmlx", true
+	case "vllm":
+		return config.ProviderOpenAI, "vllm", true
+	case "vllm-goai", "goai-vllm":
+		return config.ProviderOpenAI, "vllm-goai", true
 	case "codex", "chatgpt", "openai-codex":
 		return config.ProviderOpenAI, "codex", true
 	case "xai", "grok":

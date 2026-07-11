@@ -30,6 +30,15 @@ func (p *AutoParser) WithTools(tools []ToolDefinition) Parser {
 func (p *AutoParser) ExtractToolCalls(modelOutput string) ExtractedToolCalls {
 	text := StripThinkTags(modelOutput)
 
+	// Try pi-qwen-tool-parser delimiter-wrapped XML format.
+	if strings.Contains(text, QwenToolCallStartDelimiter) {
+		qwenTool := &QwenToolParser{tools: p.tools}
+		result := qwenTool.ExtractToolCalls(text)
+		if len(result.ToolCalls) > 0 {
+			return result
+		}
+	}
+
 	// Try Hermes-style <tool_call> JSON format
 	if strings.Contains(text, "<tool_call>") {
 		hermes := &HermesParser{tools: p.tools}

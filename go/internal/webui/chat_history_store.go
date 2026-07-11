@@ -98,6 +98,10 @@ func projectChatHistoryFromFile(path string) (chatHistoryDTO, bool) {
 // Server.loadChatHistoryConversation implements the load chat history conversation operation
 // for the Server receiver.
 func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string) (chatConversationResponse, bool, error) {
+	return s.loadChatHistoryConversationFull(chatID, workspaceRoot, false)
+}
+
+func (s *Server) loadChatHistoryConversationFull(chatID string, workspaceRoot string, full bool) (chatConversationResponse, bool, error) {
 	logicalID := canonicalChatHistoryID(chatID)
 	if logicalID == "" {
 		return chatConversationResponse{}, false, nil
@@ -132,14 +136,42 @@ func (s *Server) loadChatHistoryConversation(chatID string, workspaceRoot string
 	if title == "" {
 		title = "Chat history"
 	}
+	messages := chatMessagesFromSessionWithBounds(loaded.Session, summary.CreatedAtMS, firstNonZeroUint64(summary.ModifiedEpochMillis, summary.UpdatedAtMS))
+	var windowed []chatMessageDTO
+	from, to, hasMoreBefore := 0, len(messages), false
+	if full {
+		windowed = append([]chatMessageDTO(nil), messages...)
+	} else {
+		windowed, from, to, hasMoreBefore = chatConversationDisplayWindow(messages, defaultChatConversationDisplayWindowMessages)
+	}
 	return chatConversationResponse{
-		ChatID:         canonicalChatHistoryID(summary.ID),
-		SessionGroupID: canonicalChatHistoryID(summary.ID),
-		Title:          title,
-		Messages:       chatMessagesFromSession(loaded.Session),
-		ModelRoute:     chatModelRouteFromSession(loaded.Session),
-		LoadedThrough:  loadedThrough,
+		ChatID:            canonicalChatHistoryID(summary.ID),
+		SessionGroupID:    canonicalChatHistoryID(summary.ID),
+		Title:             title,
+		Messages:          windowed,
+		ModelRoute:        chatModelRouteFromSession(loaded.Session),
+		LoadedThrough:     loadedThrough,
+		DisplayWindowFrom: from,
+		DisplayWindowTo:   to,
+		TotalMessages:     len(messages),
+		HasMoreBefore:     hasMoreBefore,
 	}, true, nil
+}
+
+const defaultChatConversationDisplayWindowMessages = 120
+
+func chatConversationDisplayWindow(messages []chatMessageDTO, limit int) ([]chatMessageDTO, int, int, bool) {
+	total := len(messages)
+	if total == 0 {
+		return []chatMessageDTO{}, 0, 0, false
+	}
+	if limit <= 0 || total <= limit {
+		out := append([]chatMessageDTO(nil), messages...)
+		return out, 0, total, false
+	}
+	from := total - limit
+	out := append([]chatMessageDTO(nil), messages[from:]...)
+	return out, from, total, true
 }
 
 // chatModelRouteFromSession implements the chat model route from session operation.
@@ -963,18 +995,27 @@ func sessionIDFromPath(path string) string {
 
 // chatMessagesFromSession implements the chat messages from session operation.
 func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
+	return chatMessagesFromSessionWithBounds(sess, 0, 0)
+}
+
+func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uint64, updatedAtMS uint64) []chatMessageDTO {
 	if sess == nil {
 		return []chatMessageDTO{}
 	}
 	displayMode := conversationDisplayModeFromSession(sess)
-	messages := make([]chatMessageDTO, 0, len(sess.Messages))
-	for _, message := range chatHistoryVisibleMessages(sess.Messages) {
+	visibleMessages := chatHistoryVisibleMessages(sess.Messages)
+	messageTimes := syntheticChatMessageTimes(len(visibleMessages), createdAtMS, updatedAtMS)
+	messages := make([]chatMessageDTO, 0, len(visibleMessages))
+	for index, message := range visibleMessages {
 		role := string(message.Role)
 		if role != "user" && role != "assistant" {
 			continue
 		}
 		attachments := chatAttachmentsFromMessage(message)
 		dto := chatMessageDTOFromConversationMessage(message, displayMode)
+		if index < len(messageTimes) {
+			applyChatMessageTimestamp(&dto, messageTimes[index])
+		}
 		dto.Attachments = attachments
 		if strings.TrimSpace(dto.Text) == "" &&
 			strings.TrimSpace(dto.Reasoning) == "" &&
@@ -986,6 +1027,56 @@ func chatMessagesFromSession(sess *sessionpkg.Session) []chatMessageDTO {
 		messages = append(messages, dto)
 	}
 	return messages
+}
+
+func syntheticChatMessageTimes(count int, createdAtMS uint64, updatedAtMS uint64) []time.Time {
+	if count <= 0 {
+		return nil
+	}
+	startMS := firstNonZeroUint64(createdAtMS, updatedAtMS)
+	endMS := firstNonZeroUint64(updatedAtMS, createdAtMS)
+	if startMS == 0 {
+		return nil
+	}
+	if endMS < startMS {
+		endMS = startMS
+	}
+	out := make([]time.Time, count)
+	if count == 1 || endMS == startMS {
+		base := time.UnixMilli(int64(startMS)).UTC()
+		for i := range out {
+			out[i] = base.Add(time.Duration(i) * time.Millisecond)
+		}
+		return out
+	}
+	span := endMS - startMS
+	denom := uint64(count - 1)
+	for i := range out {
+		millis := startMS + (span*uint64(i))/denom
+		out[i] = time.UnixMilli(int64(millis)).UTC()
+	}
+	return out
+}
+
+func applyChatMessageTimestamp(dto *chatMessageDTO, at time.Time) {
+	if dto == nil || at.IsZero() {
+		return
+	}
+	formatted := at.UTC().Format(time.RFC3339Nano)
+	dto.CreatedAt = formatted
+	for index := range dto.Tools {
+		if strings.TrimSpace(dto.Tools[index].CreatedAt) == "" {
+			dto.Tools[index].CreatedAt = formatted
+		}
+	}
+	for index := range dto.Elements {
+		if strings.TrimSpace(dto.Elements[index].CreatedAt) == "" {
+			dto.Elements[index].CreatedAt = formatted
+		}
+		if dto.Elements[index].Tool != nil && strings.TrimSpace(dto.Elements[index].Tool.CreatedAt) == "" {
+			dto.Elements[index].Tool.CreatedAt = formatted
+		}
+	}
 }
 
 func chatMessageDTOFromConversationMessage(message types.ConversationMessage, displayMode string) chatMessageDTO {

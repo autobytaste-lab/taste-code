@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -284,5 +285,29 @@ func TestChatHistoryAPIListsBadgerBackedSessions(t *testing.T) {
 	item := body.History[0]
 	if item.ChatID != "badger-sidebar-chat" || item.Title != "badger prompt appears in sidebar" || item.Preview != "badger prompt appears in sidebar" {
 		t.Fatalf("history item = %#v, want badger sidebar chat", item)
+	}
+}
+
+func TestChatConversationDisplayWindowLimitsRecentMessages(t *testing.T) {
+	messages := make([]chatMessageDTO, 0, 5)
+	for i := 0; i < 5; i++ {
+		messages = append(messages, chatMessageDTO{Role: "assistant", Text: fmt.Sprintf("message-%d", i)})
+	}
+	windowed, from, to, hasMoreBefore := chatConversationDisplayWindow(messages, 3)
+	if !hasMoreBefore {
+		t.Fatal("expected hasMoreBefore")
+	}
+	if from != 2 || to != 5 {
+		t.Fatalf("window = [%d,%d), want [2,5)", from, to)
+	}
+	if len(windowed) != 3 {
+		t.Fatalf("window length = %d, want 3", len(windowed))
+	}
+	if windowed[0].Text != "message-2" || windowed[2].Text != "message-4" {
+		t.Fatalf("windowed messages = %#v, want latest three", windowed)
+	}
+	windowed[0].Text = "mutated"
+	if messages[2].Text != "message-2" {
+		t.Fatal("window should be copied, not alias original slice")
 	}
 }

@@ -1,0 +1,42 @@
+{"seq":1,"type":"start"}
+{"seq":2,"type":"context","context":{"used":26,"max":256000}}
+{"seq":3,"type":"token_speed","tokenSpeed":{"outputTokens":0,"tokensPerSecond":0,"promptProcessingMs":0,"timeToFirstTokenMs":0,"decodeMs":0}}
+{"seq":4,"type":"status","status":"waiting for model"}
+{"seq":5,"type":"token_speed","tokenSpeed":{"outputTokens":1,"tokensPerSecond":0,"promptProcessingMs":0,"timeToFirstTokenMs":3222,"decodeMs":0}}
+{"seq":6,"type":"reasoning","reasoning":"The"}
+{"seq":7,"type":"context","context":{"used":27,"max":256000}}
+{"seq":8,"type":"reasoning","reasoning":" user"}
+{"seq":9,"type":"reasoning","reasoning":" asked"}
+{"seq":10,"type":"reasoning","reasoning":" for"}
+{"seq":11,"type":"reasoning","reasoning":" exactly"}
+{"seq":12,"type":"reasoning","reasoning":" two"}
+{"seq":13,"type":"reasoning","reasoning":" short"}
+{"seq":14,"type":"reasoning","reasoning":" sentences"}
+{"seq":15,"type":"reasoning","reasoning":" with"}
+{"seq":16,"type":"reasoning","reasoning":" specific"}
+{"seq":17,"type":"reasoning","reasoning":" content"}
+{"seq":18,"type":"token_speed","tokenSpeed":{"outputTokens":26,"tokensPerSecond":118.77709822405076,"promptProcessingMs":0,"timeToFirstTokenMs":3222,"decodeMs":218}}
+{"seq":19,"type":"reasoning","reasoning":"."}
+{"seq":20,"type":"context","context":{"used":44,"max":256000}}
+{"seq":21,"type":"reasoning","reasoning":" I"}
+{"seq":22,"type":"reasoning","reasoning":" will"}
+{"seq":23,"type":"reasoning","reasoning":" provide"}
+{"seq":24,"type":"reasoning","reasoning":" that"}
+{"seq":25,"type":"reasoning","reasoning":" directly"}
+{"seq":26,"type":"reasoning","reasoning":"."}
+{"seq":27,"type":"reasoning","reasoning":"\n"}
+{"seq":28,"type":"token_speed","tokenSpeed":{"outputTokens":41,"tokensPerSecond":95.91795030676748,"promptProcessingMs":0,"timeToFirstTokenMs":3222,"decodeMs":427}}
+{"seq":29,"type":"text","text":"\n\nAlpha"}
+{"seq":30,"type":"context","context":{"used":53,"max":256000}}
+{"seq":31,"type":"text","text":" stream"}
+{"seq":32,"type":"text","text":" check"}
+{"seq":33,"type":"text","text":"."}
+{"seq":34,"type":"text","text":" Beta"}
+{"seq":35,"type":"text","text":" no"}
+{"seq":36,"type":"text","text":" duplicate"}
+{"seq":37,"type":"text","text":"."}
+{"seq":38,"type":"token_speed","tokenSpeed":{"outputTokens":30,"tokensPerSecond":52.86001302999321,"promptProcessingMs":0,"timeToFirstTokenMs":3222,"decodeMs":567}}
+{"seq":39,"type":"context","context":{"used":14852,"max":256000}}
+{"seq":40,"type":"finish","finishReason":"end_turn"}
+{"seq":41,"type":"token_speed","tokenSpeed":{"outputTokens":30,"tokensPerSecond":48.77268948800744,"promptProcessingMs":0,"timeToFirstTokenMs":3222,"decodeMs":615}}
+{"seq":42,"type":"done","result":{"context":{"used":64,"max":256000}},"durationMs":4172}

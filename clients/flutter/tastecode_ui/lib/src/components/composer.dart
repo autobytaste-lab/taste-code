@@ -4,6 +4,13 @@ part of '../tastecode_ui.dart';
 const _tcNeoLightShadow = Color(0xc8ffffff);
 const _tcNeoDarkShadow = Color(0x1f8aa8c2);
 const _tcLightComposerBackdrop = Color(0x00ffffff);
+
+Color _tcComposerPromptFillColor(TasteCodePalette palette) {
+  return palette.darkPanels
+      ? Colors.white.withValues(alpha: 0.035)
+      : Colors.black.withValues(alpha: 0.025);
+}
+
 List<BoxShadow> _tcRaisedSoftShadows(
     {double blur = 18, Offset offset = const Offset(7, 8)}) {
   return [
@@ -74,175 +81,9 @@ BoxDecoration _tcNeoKeyDecoration({
   );
 }
 
-class _ComposerSteerPromptInput extends StatefulWidget {
-  const _ComposerSteerPromptInput({
-    required this.controller,
-    required this.mobileLayout,
-  });
-
-  final TextEditingController controller;
-  final bool mobileLayout;
-
-  @override
-  State<_ComposerSteerPromptInput> createState() =>
-      _ComposerSteerPromptInputState();
-}
-
-class _ComposerSteerPromptInputState extends State<_ComposerSteerPromptInput> {
-  bool _expanded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_handleControllerChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _ComposerSteerPromptInput oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_handleControllerChanged);
-      widget.controller.addListener(_handleControllerChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_handleControllerChanged);
-    super.dispose();
-  }
-
-  void _handleControllerChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.tcPalette;
-    final hasPrompt = widget.controller.text.trim().isNotEmpty;
-    final accent = hasPrompt ? palette.yellow : palette.muted;
-    final textColor = palette.darkPanels ? palette.text : palette.neutralActive;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: palette.darkPanels
-            ? Colors.white.withValues(alpha: hasPrompt ? 0.055 : 0.03)
-            : Colors.black.withValues(alpha: hasPrompt ? 0.04 : 0.025),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: (hasPrompt ? accent : palette.line).withValues(alpha: 0.55),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: widget.mobileLayout ? 10 : 12,
-                vertical: widget.mobileLayout ? 7 : 8,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    hasPrompt ? Icons.tune_rounded : Icons.tune_outlined,
-                    size: widget.mobileLayout ? 15 : 16,
-                    color: accent,
-                  ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      hasPrompt
-                          ? 'Turn instructions: ${previewText(widget.controller.text, max: widget.mobileLayout ? 42 : 72)}'
-                          : 'Add hidden turn instructions',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: hasPrompt ? textColor : palette.muted,
-                        fontSize: widget.mobileLayout ? 11 : 12,
-                        fontWeight:
-                            hasPrompt ? tcAppStrongFontWeight : tcAppFontWeight,
-                      ),
-                    ),
-                  ),
-                  if (hasPrompt)
-                    Tooltip(
-                      message: 'Clear turn instructions',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: () => widget.controller.clear(),
-                        child: Padding(
-                          padding: const EdgeInsets.all(3),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: widget.mobileLayout ? 14 : 15,
-                            color: palette.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  Icon(
-                    _expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: widget.mobileLayout ? 17 : 18,
-                    color: palette.muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          ClipRect(
-            child: AnimatedAlign(
-              alignment: Alignment.topCenter,
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOutCubic,
-              heightFactor: _expanded ? 1 : 0,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  widget.mobileLayout ? 10 : 12,
-                  0,
-                  widget.mobileLayout ? 10 : 12,
-                  widget.mobileLayout ? 8 : 10,
-                ),
-                child: TextField(
-                  controller: widget.controller,
-                  minLines: 2,
-                  maxLines: widget.mobileLayout ? 5 : 6,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: widget.mobileLayout ? 12 : 13,
-                    fontWeight: tcAppFontWeight,
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    hintText:
-                        'Optional steering for this turn only. Not shown in chat.',
-                    hintStyle: TextStyle(
-                      color: palette.muted.withValues(alpha: 0.82),
-                      fontSize: widget.mobileLayout ? 12 : 13,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
-    required this.steerPromptController,
     required this.focusNode,
     required this.busy,
     required this.session,
@@ -300,7 +141,6 @@ class _Composer extends StatelessWidget {
   });
 
   final TextEditingController controller;
-  final TextEditingController steerPromptController;
   final FocusNode focusNode;
   final bool busy;
   final RuntimeSession? session;
@@ -442,8 +282,7 @@ class _Composer extends StatelessWidget {
                   filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: (palette.darkPanels ? Colors.black : Colors.white)
-                          .withValues(alpha: palette.darkPanels ? 0.82 : 0.94),
+                      color: _tcComposerPromptFillColor(palette),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(
                         color: dropActive
@@ -488,11 +327,6 @@ class _Composer extends StatelessWidget {
                             voiceTranscribing: voiceTranscribing,
                             onPasteImage: onPasteImage,
                             onSubmit: onSubmit,
-                          ),
-                          const SizedBox(height: 8),
-                          _ComposerSteerPromptInput(
-                            controller: steerPromptController,
-                            mobileLayout: false,
                           ),
                           const SizedBox(height: 8),
                           _ComposerQuickActions(
@@ -749,11 +583,6 @@ class _Composer extends StatelessWidget {
                             onSubmit: onSubmit,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      _ComposerSteerPromptInput(
-                        controller: steerPromptController,
-                        mobileLayout: true,
                       ),
                       const SizedBox(height: 6),
                       Row(

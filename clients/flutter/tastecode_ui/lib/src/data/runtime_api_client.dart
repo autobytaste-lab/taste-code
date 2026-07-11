@@ -109,6 +109,12 @@ abstract interface class RuntimeChatApiClient {
   Future<ProjectChatConversation> fetchProjectChatConversation(
     String chatId, {
     String? cwd,
+    bool full = false,
+  });
+
+  Future<ChatDisplayState> fetchChatDisplayState(
+    String chatId, {
+    String? cwd,
   });
 
   Future<ChatHistoryMutationResult> archiveProjectChatHistory(
@@ -292,15 +298,27 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
   Future<ProjectChatConversation> fetchProjectChatConversation(
     String chatId, {
     String? cwd,
+    bool full = false,
   }) async {
     final response = await _chatClient.getChat(
       chatpb.GetChatRequest(
         chatId: chatId.trim(),
         workspaceRoot: cwd?.trim() ?? '',
+        full: full,
       ),
       options: _callOptions(),
     );
     return _conversationFromProto(response.conversation);
+  }
+
+  @override
+  Future<ChatDisplayState> fetchChatDisplayState(
+    String chatId, {
+    String? cwd,
+  }) {
+    throw UnsupportedError(
+      'Chat display state is currently available over the HTTP runtime API only.',
+    );
   }
 
   @override
@@ -488,6 +506,10 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       modelRoute: _modelRouteFromProto(conversation.modelRoute),
       loadedThrough: conversation.loadedThrough,
       loadedThroughSeq: conversation.loadedThroughSeq.toInt(),
+      displayWindowFrom: conversation.displayWindowFrom,
+      displayWindowTo: conversation.displayWindowTo,
+      totalMessages: conversation.totalMessages,
+      hasMoreBefore: conversation.hasMoreBefore,
     );
   }
 

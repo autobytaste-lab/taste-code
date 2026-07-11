@@ -178,6 +178,8 @@ class ChatConversation {
     this.status = 'ready',
     List<ActiveSkillRef> activeSkills = const [],
     DateTime? createdAt,
+    this.hasMoreBefore = false,
+    this.totalBackendMessages = 0,
   })  : activeSkills = List<ActiveSkillRef>.from(activeSkills),
         createdAt = createdAt ?? DateTime.now();
 
@@ -202,6 +204,12 @@ class ChatConversation {
   String activeInput = '';
   String status;
   final compactionNoticeKeys = <String>{};
+
+  /// Whether there are more messages before the current window (truncated view).
+  bool hasMoreBefore;
+
+  /// Total message count from the backend, or 0 if unknown.
+  int totalBackendMessages;
 
   int get userCount =>
       messages.where((message) => message.role == MessageRole.user).length;
@@ -263,6 +271,21 @@ class ChatConversation {
         !AutoByTasteBootstrapped &&
         !busy;
   }
+}
+
+void insertChatMessageInDisplayOrder(
+  List<ChatMessage> messages,
+  ChatMessage message,
+) {
+  var insertAt = messages.length;
+  for (var index = messages.length - 1; index >= 0; index--) {
+    final existing = messages[index];
+    if (!existing.startedAt.isAfter(message.startedAt)) {
+      break;
+    }
+    insertAt = index;
+  }
+  messages.insert(insertAt, message);
 }
 
 String chatMessagePreviewSource(ChatMessage message) {
@@ -536,7 +559,7 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
     for (final item in visibleSaved)
       if (!_savedHistoryMirrorsLiveLocalChat(item, dedupedLocal)) item,
   ];
-  return sortProjectChatHistoryByTimestampDesc(
+  return sortProjectChatHistoryByCreatedDesc(
     dedupeProjectChatHistory([
       ...dedupedLocal,
       ...savedWithoutLocalMirrors,
@@ -810,54 +833,74 @@ bool _isIdentifierHistoryTitle(String title, String chatId) {
 }
 
 class ConversationElement {
-  ConversationElement.text(String text)
+  ConversationElement.text(String text, {DateTime? startedAt})
       : kind = ConversationElementKind.text,
         toolKey = '',
         _textBuffer = StringBuffer(text),
         _textCache = text,
         tool = null,
-        ask = null;
+        ask = null,
+        startedAt = startedAt ?? DateTime.now();
 
-  ConversationElement.reasoning(String text)
+  ConversationElement.reasoning(String text, {DateTime? startedAt})
       : kind = ConversationElementKind.reasoning,
         toolKey = '',
         _textBuffer = StringBuffer(text),
         _textCache = text,
         tool = null,
-        ask = null;
+        ask = null,
+        startedAt = startedAt ?? DateTime.now();
 
-  ConversationElement.steerPrompt(String text)
+  ConversationElement.steerPrompt(String text, {DateTime? startedAt})
       : kind = ConversationElementKind.steerPrompt,
         toolKey = '',
         _textBuffer = StringBuffer(text),
         _textCache = text,
         tool = null,
-        ask = null;
+        ask = null,
+        startedAt = startedAt ?? DateTime.now();
 
-  ConversationElement.tool(RuntimeTool value)
+  ConversationElement.tool(RuntimeTool value, {DateTime? startedAt})
       : kind = ConversationElementKind.tool,
         toolKey = value.key,
         _textBuffer = StringBuffer(),
         _textCache = '',
         tool = value,
-        ask = null;
+        ask = null,
+        startedAt = startedAt ?? value.createdAt ?? DateTime.now();
 
-  ConversationElement.ask(RuntimeAsk value)
+  ConversationElement.ask(RuntimeAsk value, {DateTime? startedAt})
       : kind = ConversationElementKind.ask,
         toolKey = '',
         _textBuffer = StringBuffer(),
         _textCache = '',
         tool = null,
-        ask = value;
+        ask = value,
+        startedAt = startedAt ?? DateTime.now();
 
   final ConversationElementKind kind;
   final String toolKey;
+  final DateTime startedAt;
+  DateTime? completedAt;
   StringBuffer _textBuffer;
   String? _textCache;
   RuntimeTool? tool;
   RuntimeAsk? ask;
 
   String get text => _textCache ??= _textBuffer.toString();
+
+  Duration? get completedDuration {
+    final end = completedAt;
+    if (end == null) {
+      return null;
+    }
+    final duration = end.difference(startedAt);
+    return duration.isNegative ? Duration.zero : duration;
+  }
+
+  void markCompleted([DateTime? at]) {
+    completedAt ??= at ?? DateTime.now();
+  }
 
   set text(String value) {
     _textBuffer = StringBuffer(value);
@@ -884,6 +927,7 @@ class ChatMessage {
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
         conversationDisplayMode = ConversationDisplayMode.codex,
+        toolCallParser = '',
         _textBuffer = StringBuffer(text),
         _textCache = text,
         _reasoningBuffer = StringBuffer(),
@@ -897,6 +941,7 @@ class ChatMessage {
       {this.turnDone = true,
       DateTime? startedAt,
       this.conversationDisplayMode = ConversationDisplayMode.codex,
+      this.toolCallParser = '',
       String reasoningText = '',
       this.finishReason = ''})
       : role = MessageRole.assistant,
@@ -917,6 +962,7 @@ class ChatMessage {
   final DateTime startedAt;
   final List<ChatAttachment> attachments;
   final ConversationDisplayMode conversationDisplayMode;
+  final String toolCallParser;
   final ChatThinkingMode thinkingMode;
   final bool hasExplicitThinkingMode;
   StringBuffer _textBuffer;
@@ -928,6 +974,7 @@ class ChatMessage {
   String? _copyTextCache;
   bool turnDone;
   DateTime? completedAt;
+  DateTime? _reasoningEndedAt;
   final tools = <String, RuntimeTool>{};
   final asks = <RuntimeAsk>[];
   final elements = <ConversationElement>[];
@@ -1003,6 +1050,10 @@ class ChatMessage {
   }
 
   Duration elapsed([DateTime? now]) {
+    if (_reasoningEndedAt != null && reasoningText.trim().isNotEmpty) {
+      final duration = _reasoningEndedAt!.difference(startedAt);
+      return duration.isNegative ? Duration.zero : duration;
+    }
     final end = completedAt ?? now ?? DateTime.now();
     final duration = end.difference(startedAt);
     return duration.isNegative ? Duration.zero : duration;
@@ -1011,6 +1062,10 @@ class ChatMessage {
   void markTurnDone([DateTime? at]) {
     turnDone = true;
     completedAt ??= at ?? DateTime.now();
+    _finishActiveReasoning(completedAt);
+    if (_reasoningEndedAt == null && reasoningText.trim().isNotEmpty) {
+      _reasoningEndedAt = completedAt;
+    }
     activity = '';
     finishRunningTools();
   }
@@ -1055,6 +1110,13 @@ class ChatMessage {
     _markRenderDirty();
   }
 
+  void _finishActiveReasoning([DateTime? at]) {
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.reasoning) {
+      last.markCompleted(at);
+    }
+  }
+
   List<ConversationElement> get displayElements {
     final cached = _displayElementsCache;
     if (cached != null) {
@@ -1064,6 +1126,7 @@ class ChatMessage {
         ? _normalisedConversationElementsForDisplay(
             elements,
             conversationDisplayMode,
+            toolCallParser,
           )
         : _fallbackConversationElementsForDisplay(this);
     return _displayElementsCache = value;
@@ -1073,6 +1136,7 @@ class ChatMessage {
     if (value.isEmpty) {
       return;
     }
+    _finishActiveReasoning();
     final target = elements.isEmpty ? null : elements.last;
     final needsTurnBreak = target != null &&
         target.kind != ConversationElementKind.text &&
@@ -1113,6 +1177,7 @@ class ChatMessage {
     if (value.trim().isEmpty) {
       return;
     }
+    _finishActiveReasoning();
     elements.add(ConversationElement.steerPrompt(value));
     _markRenderDirty();
   }
@@ -1122,6 +1187,7 @@ class ChatMessage {
     if (value.trim().isEmpty) {
       return;
     }
+    _finishActiveReasoning();
     elements.add(ConversationElement.text(value));
     _markRenderDirty();
   }
@@ -1130,6 +1196,7 @@ class ChatMessage {
     if (value.trim().isEmpty) {
       return;
     }
+    _finishActiveReasoning();
     if (text.trim().isNotEmpty) {
       appendText(value);
       return;
@@ -1179,6 +1246,7 @@ class ChatMessage {
       }
     }
     tools[newKey] = merged;
+    _finishActiveReasoning();
     for (final element in elements) {
       if (element.kind == ConversationElementKind.tool &&
           element.toolKey == newKey) {
@@ -1193,6 +1261,7 @@ class ChatMessage {
 
   void appendAsk(RuntimeAsk ask) {
     asks.add(ask);
+    _finishActiveReasoning();
     elements.add(ConversationElement.ask(ask));
     _markRenderDirty();
   }
@@ -1201,6 +1270,7 @@ class ChatMessage {
 List<ConversationElement> _normalisedConversationElementsForDisplay(
   List<ConversationElement> source,
   ConversationDisplayMode displayMode,
+  String toolCallParser,
 ) {
   var changed = false;
   final out = <ConversationElement>[];
@@ -1270,22 +1340,26 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
       return;
     }
     final raw = textRun.toString();
-    if (displayMode == ConversationDisplayMode.vllm) {
-      final parsed = _vLLMConversationElementsForText(raw);
-      if (parsed.length != 1 ||
-          parsed.single.kind != ConversationElementKind.text ||
-          parsed.single.text != raw) {
-        changed = true;
-      }
-      for (final element in parsed) {
-        addDisplayElement(element);
-      }
-    } else {
-      final normalised = _normaliseAssistantTextForDisplay(raw);
-      if (normalised != raw) {
-        changed = true;
-      }
-      addDisplayElement(ConversationElement.text(normalised));
+    final toolParserParsed = _conversationToolParserElementsForText(
+      raw,
+      toolCallParser,
+    );
+    final parserElements = toolParserParsed.changed
+        ? toolParserParsed.elements
+        : displayMode == ConversationDisplayMode.vllm
+            ? _vLLMConversationElementsForText(raw)
+            : <ConversationElement>[
+                ConversationElement.text(
+                    _normaliseAssistantTextForDisplay(raw)),
+              ];
+    if (toolParserParsed.changed ||
+        parserElements.length != 1 ||
+        parserElements.single.kind != ConversationElementKind.text ||
+        parserElements.single.text != raw) {
+      changed = true;
+    }
+    for (final element in parserElements) {
+      addDisplayElement(element);
     }
     textRun.clear();
   }
@@ -1318,26 +1392,226 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
     final textContainsThinkTag =
         RegExp(r'\u003c\s*think\b', caseSensitive: false)
             .hasMatch(message.text);
+    final toolParserParsed = _conversationToolParserElementsForText(
+      message.text,
+      message.toolCallParser,
+    );
+    final textElements = toolParserParsed.changed
+        ? toolParserParsed.elements
+        : _vLLMConversationElementsForText(message.text);
     return List<ConversationElement>.unmodifiable([
       if (message.reasoningText.trim().isNotEmpty && !textContainsThinkTag)
         ConversationElement.reasoning(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
-      ..._vLLMConversationElementsForText(message.text),
+      ...textElements,
       for (final tool in message.tools.values) ConversationElement.tool(tool),
       for (final ask in message.asks) ConversationElement.ask(ask),
     ]);
   }
+  final toolParserParsed = _conversationToolParserElementsForText(
+    message.text,
+    message.toolCallParser,
+  );
   return List<ConversationElement>.unmodifiable([
     if (message.reasoningText.trim().isNotEmpty)
       ConversationElement.reasoning(message.reasoningText),
-    if (message.text.trim().isNotEmpty)
+    if (toolParserParsed.changed)
+      ...toolParserParsed.elements
+    else if (message.text.trim().isNotEmpty)
       ConversationElement.text(
         _normaliseAssistantTextForDisplay(message.text),
       ),
     for (final tool in message.tools.values) ConversationElement.tool(tool),
     for (final ask in message.asks) ConversationElement.ask(ask),
   ]);
+}
+
+class ToolParserDisplayResult {
+  const ToolParserDisplayResult({
+    required this.elements,
+    required this.changed,
+  });
+
+  final List<ConversationElement> elements;
+  final bool changed;
+}
+
+abstract class ConversationToolParserDisplayAdapter {
+  const ConversationToolParserDisplayAdapter();
+
+  bool supports(String parserName);
+
+  ToolParserDisplayResult parse(String text);
+}
+
+class ConversationToolParserDisplayRegistry {
+  const ConversationToolParserDisplayRegistry(this.adapters);
+
+  final List<ConversationToolParserDisplayAdapter> adapters;
+
+  ToolParserDisplayResult parse(String text, String parserName) {
+    if (text.isEmpty) {
+      return const ToolParserDisplayResult(
+        elements: <ConversationElement>[],
+        changed: false,
+      );
+    }
+    final adapter =
+        adapters.cast<ConversationToolParserDisplayAdapter?>().firstWhere(
+              (adapter) => adapter?.supports(parserName) ?? false,
+              orElse: () => null,
+            );
+    if (adapter == null) {
+      return ToolParserDisplayResult(
+        elements: <ConversationElement>[ConversationElement.text(text)],
+        changed: false,
+      );
+    }
+    return adapter.parse(text);
+  }
+}
+
+const ConversationToolParserDisplayRegistry
+    _conversationToolParserDisplayRegistry =
+    ConversationToolParserDisplayRegistry(<ConversationToolParserDisplayAdapter>[
+  QwenToolParserDisplayAdapter(),
+]);
+
+ToolParserDisplayResult _conversationToolParserElementsForText(
+  String text,
+  String parserName,
+) {
+  return _conversationToolParserDisplayRegistry.parse(text, parserName);
+}
+
+class QwenToolParserDisplayAdapter
+    extends ConversationToolParserDisplayAdapter {
+  const QwenToolParserDisplayAdapter();
+
+  static final RegExp _blockPattern = RegExp(
+    r'🔧TOOL_CALL_START_9f8e7d6c5b4a3210\s*(.*?)\s*🔚TOOL_CALL_END_0123456789abcdef',
+    dotAll: true,
+  );
+  static final RegExp _functionNamePattern = RegExp(
+    r'<function_name>\s*([\s\S]*?)\s*</function_name>',
+    caseSensitive: false,
+  );
+  static final RegExp _parametersPattern = RegExp(
+    r'<parameters>\s*([\s\S]*?)\s*</parameters>',
+    caseSensitive: false,
+  );
+
+  @override
+  bool supports(String parserName) {
+    final normalized = _normaliseToolParserName(parserName);
+    return normalized == 'qwen-tool-parser' ||
+        normalized == 'qwen-tool' ||
+        normalized == 'pi-qwen-tool-parser' ||
+        normalized == 'pi-qwen-tool' ||
+        normalized == 'qwen-xml-delimiters';
+  }
+
+  @override
+  ToolParserDisplayResult parse(String text) {
+    final elements = <ConversationElement>[];
+    var cursor = 0;
+    var changed = false;
+    var toolIndex = 0;
+
+    void addText(String value) {
+      final followsTool = elements.isNotEmpty &&
+          elements.last.kind == ConversationElementKind.tool;
+      final source =
+          followsTool ? value.replaceFirst(RegExp(r'^[\s\r\n]+'), '') : value;
+      final clean = _normaliseAssistantTextForDisplay(source);
+      if (clean.isEmpty) {
+        return;
+      }
+      final last = elements.isEmpty ? null : elements.last;
+      if (last != null && last.kind == ConversationElementKind.text) {
+        last.appendText(clean);
+      } else {
+        elements.add(ConversationElement.text(clean));
+      }
+    }
+
+    for (final match in _blockPattern.allMatches(text)) {
+      changed = true;
+      addText(text.substring(cursor, match.start));
+      final body = match.group(1) ?? '';
+      final name =
+          _functionNamePattern.firstMatch(body)?.group(1)?.trim() ?? '';
+      if (name.isNotEmpty) {
+        final args = _normaliseQwenToolArguments(
+          _parametersPattern.firstMatch(body)?.group(1),
+        );
+        elements.add(ConversationElement.tool(RuntimeTool(
+          id: 'display_qwen_tool_${toolIndex++}',
+          name: name,
+          input: args,
+          output: '',
+          isError: false,
+          running: false,
+        )));
+      }
+      cursor = match.end;
+    }
+    addText(text.substring(cursor));
+
+    final withoutPartial = _stripPartialQwenToolCall(elements, text);
+    if (withoutPartial.changed) {
+      changed = true;
+      return withoutPartial;
+    }
+    return ToolParserDisplayResult(
+      elements: List<ConversationElement>.unmodifiable(elements),
+      changed: changed,
+    );
+  }
+
+  ToolParserDisplayResult _stripPartialQwenToolCall(
+    List<ConversationElement> elements,
+    String original,
+  ) {
+    final start = original.lastIndexOf('🔧TOOL_CALL_START_9f8e7d6c5b4a3210');
+    if (start < 0) {
+      return ToolParserDisplayResult(
+        elements: List<ConversationElement>.unmodifiable(elements),
+        changed: false,
+      );
+    }
+    final end = original.indexOf('🔚TOOL_CALL_END_0123456789abcdef', start);
+    if (end >= 0) {
+      return ToolParserDisplayResult(
+        elements: List<ConversationElement>.unmodifiable(elements),
+        changed: false,
+      );
+    }
+    final stripped = original.substring(0, start);
+    final parsed = parse(stripped);
+    return ToolParserDisplayResult(elements: parsed.elements, changed: true);
+  }
+}
+
+String _normaliseToolParserName(String value) {
+  return value.trim().toLowerCase().replaceAll('_', '-');
+}
+
+String _normaliseQwenToolArguments(String? raw) {
+  final value = raw?.trim() ?? '';
+  if (value.isEmpty) {
+    return '{}';
+  }
+  try {
+    final decoded = jsonDecode(value);
+    return jsonEncode(decoded);
+  } catch (_) {
+    // Match github.com/cmcconomy/pi-qwen-tool-parser's forgiving behavior:
+    // malformed <parameters> content should not prevent displaying the tool
+    // call, but the arguments fall back to an empty JSON object.
+    return '{}';
+  }
 }
 
 class _VLLMTextSegment {
@@ -1579,6 +1853,20 @@ String finalAssistantOutputToInsert(
   if (existing == output) {
     return '';
   }
+  if (assistant.usesVLLMConversationDisplay) {
+    final normalizedExisting = _normaliseAssistantTextForDisplay(existing).trim();
+    final normalizedOutput = _normaliseAssistantTextForDisplay(output).trim();
+    if (normalizedOutput.isEmpty || normalizedOutput == normalizedExisting) {
+      return '';
+    }
+    if (normalizedExisting.isEmpty) {
+      return normalizedOutput;
+    }
+    if (normalizedOutput.startsWith(normalizedExisting)) {
+      return normalizedOutput.substring(normalizedExisting.length).trim();
+    }
+    return '';
+  }
   if (!assistant.usesLMStudioConversationDisplay) {
     final normalizedExisting =
         _normaliseAssistantTextForDisplay(existing).trim();
@@ -1592,14 +1880,26 @@ String finalAssistantOutputToInsert(
         return '';
       }
       if (normalizedOutput.startsWith(visibleExisting)) {
-        return normalizedOutput.substring(visibleExisting.length).trim();
+        final rawVisibleExisting = assistant.text.trim();
+        if (rawVisibleExisting.isNotEmpty &&
+            output.startsWith(rawVisibleExisting)) {
+          return _normaliseAssistantTextForDisplay(
+            output.substring(rawVisibleExisting.length),
+          ).trim();
+        }
+        return _normaliseAssistantTextForDisplay(
+          normalizedOutput.substring(visibleExisting.length),
+        ).trim();
       }
     }
     if (normalizedExisting.isEmpty) {
       return normalizedOutput;
     }
     if (normalizedOutput.startsWith(normalizedExisting)) {
-      return normalizedOutput.substring(normalizedExisting.length).trim();
+      if (output.startsWith(existing)) {
+        return output.substring(existing.length);
+      }
+      return normalizedOutput.substring(normalizedExisting.length);
     }
     return '';
   }
@@ -2280,14 +2580,39 @@ String composerModelLabel(
   RuntimeSession? session, {
   ChatModelRoute? activeRoute,
 }) {
-  return firstNonEmpty(
-      [activeRoute?.model ?? '', session?.model ?? '', 'model']);
+  final routeModel = activeRoute?.model ?? '';
+  if (routeModel.trim().isNotEmpty) {
+    return routeModel;
+  }
+  // Only fall back to the session model when the session provider matches the
+  // active route's provider. This prevents showing a stale model from a
+  // different LLM provider after switching providers.
+  final sessionProvider = session?.provider.trim().toLowerCase() ?? '';
+  final routeProviderKeys = <String>[
+    activeRoute?.providerId ?? '',
+    activeRoute?.providerLabel ?? '',
+  ]
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty);
+  final sessionModelBelongsToRoute = sessionProvider.isEmpty ||
+      routeProviderKeys.isEmpty ||
+      routeProviderKeys.contains(sessionProvider);
+  return firstNonEmpty([
+    sessionModelBelongsToRoute ? (session?.model ?? '') : '',
+    'model',
+  ]);
 }
 
 ChatModelRoute chatModelRouteForProviderSelection({
   required RuntimeSession? session,
   required RuntimeProviderChoice? choice,
 }) {
+  // Only reuse the session model when the session is actually using the same
+  // provider as the choice. Otherwise the model from a previous provider would
+  // leak into the new provider's route, causing the composer to auto-select a
+  // model that is not owned by the active LLM provider.
+  final sessionModelBelongsToChoice =
+      choice == null || sessionUsesProviderChoice(session, choice);
   return ChatModelRoute(
     providerId: firstNonEmpty([
       choice?.id ?? '',
@@ -2297,7 +2622,7 @@ ChatModelRoute chatModelRouteForProviderSelection({
     providerLabel: choice?.displayName ?? '',
     model: firstNonEmpty([
       choice?.model ?? '',
-      session?.model ?? '',
+      sessionModelBelongsToChoice ? (session?.model ?? '') : '',
     ]),
     baseUrl: choice?.baseUrl ?? '',
   );
@@ -2432,80 +2757,45 @@ bool sessionUsesProviderChoice(
   return keys.contains(provider);
 }
 
+/// Returns true when [route]'s provider keys match any of [choice]'s
+/// provider keys. Returns false when [route] has provider keys but [choice]
+/// is null or does not match, indicating the route was set under a different
+/// LLM provider.
+bool routeBelongsToProviderChoice(
+  ChatModelRoute? route,
+  RuntimeProviderChoice? choice,
+) {
+  if (choice == null) {
+    return true;
+  }
+  final routeProviderKeys = <String>[
+    route?.providerId ?? '',
+    route?.providerLabel ?? '',
+    route?.baseUrl ?? '',
+  ].map((v) => v.trim().toLowerCase()).where((v) => v.isNotEmpty).toSet();
+  if (routeProviderKeys.isEmpty) {
+    return true;
+  }
+  final choiceKeys = <String>[
+    choice.id,
+    choice.label,
+    choice.provider,
+    choice.displayName,
+    choice.baseUrl,
+  ].map((v) => v.trim().toLowerCase()).where((v) => v.isNotEmpty);
+  return choiceKeys.any(routeProviderKeys.contains);
+}
+
 ConversationDisplayMode resolveConversationDisplayMode(
   RuntimeProviderChoice? choice, {
   RuntimeSession? session,
 }) {
-  final explicit = normalizeConversationDisplayMode(
-    choice?.conversationDisplay ?? '',
-  );
-  if (explicit != ConversationDisplayMode.auto) {
-    return explicit;
-  }
-  if (_providerChoiceLooksVLLMLike(choice, session: session)) {
-    return ConversationDisplayMode.vllm;
-  }
-  if (_providerChoiceLooksLMStudioLike(choice, session: session)) {
-    return ConversationDisplayMode.lmstudio;
-  }
+  // The chat conversation UI now uses the Codex provider's display contract as
+  // the provider-independent standard. Provider-specific stream parsers can
+  // still normalize incoming events before they become ConversationElement
+  // instances, but once the Flutter conversation adapter renders a turn it
+  // should use one consistent grouping/interface for every provider.
   return ConversationDisplayMode.codex;
-}
-
-bool _providerChoiceLooksVLLMLike(
-  RuntimeProviderChoice? choice, {
-  RuntimeSession? session,
-}) {
-  final values = <String>[
-    choice?.id ?? '',
-    choice?.label ?? '',
-    choice?.provider ?? '',
-    choice?.type ?? '',
-    choice?.baseUrl ?? '',
-    session?.provider ?? '',
-  ].map((value) => value.trim().toLowerCase()).toList();
-  return values.any((value) => value.contains('vllm'));
-}
-
-bool _providerChoiceLooksLMStudioLike(
-  RuntimeProviderChoice? choice, {
-  RuntimeSession? session,
-}) {
-  final values = <String>[
-    choice?.id ?? '',
-    choice?.label ?? '',
-    choice?.provider ?? '',
-    choice?.type ?? '',
-    session?.provider ?? '',
-  ].map((value) => value.trim().toLowerCase()).toList();
-  if (choice?.local == true ||
-      values.any((value) =>
-          value == 'local' ||
-          value == 'lmstudio' ||
-          value == 'lm-studio' ||
-          value == 'vmlx' ||
-          value == 'mlx-studio' ||
-          value == 'openai-compatible')) {
-    return true;
-  }
-  if ((choice?.openAIAPI.trim().toLowerCase() ?? '') == 'responses' &&
-      _providerBaseUrlLooksLocal(choice?.baseUrl ?? '')) {
-    return true;
-  }
-  return false;
-}
-
-bool _providerBaseUrlLooksLocal(String value) {
-  final uri = Uri.tryParse(value.trim());
-  final host = uri?.host.trim().toLowerCase() ?? '';
-  if (host.isEmpty) {
-    return false;
-  }
-  return host == 'localhost' ||
-      host == '127.0.0.1' ||
-      host == '::1' ||
-      host.startsWith('192.168.') ||
-      host.startsWith('10.') ||
-      RegExp(r'^172\.(1[6-9]|2\d|3[0-1])\.').hasMatch(host);
 }
 
 List<String> composerModelChoices(
@@ -2515,8 +2805,15 @@ List<String> composerModelChoices(
   ChatModelRoute? activeRoute,
 }) {
   final active = activeProviderChoiceForRoute(choices, session, activeRoute);
+
+  // Exclude the route's model when it was set under a different provider.
+  // This prevents the composer from auto-selecting a model that doesn't
+  // belong to the currently active LLM provider.
+  final routeModelBelongsToProvider =
+      _routeModelBelongsToProviderChoice(activeRoute, active);
+
   final values = <String>[
-    activeRoute?.model ?? '',
+    routeModelBelongsToProvider ? (activeRoute?.model ?? '') : '',
     ...providerModels,
     active?.model ?? '',
   ];
@@ -2533,6 +2830,34 @@ List<String> composerModelChoices(
     }
   }
   return models;
+}
+
+/// Returns true when [activeRoute] belongs to [choice] or [choice] is null.
+/// Used to filter out stale model references that were set under a different
+/// LLM provider.
+bool _routeModelBelongsToProviderChoice(
+  ChatModelRoute? activeRoute,
+  RuntimeProviderChoice? choice,
+) {
+  if (activeRoute == null || choice == null) {
+    return true;
+  }
+  final routeProviderKeys = <String>[
+    activeRoute.providerId,
+    activeRoute.providerLabel,
+    activeRoute.baseUrl,
+  ].map((v) => v.trim().toLowerCase()).where((v) => v.isNotEmpty);
+  if (routeProviderKeys.isEmpty) {
+    return false;
+  }
+  final choiceKeys = <String>[
+    choice.id,
+    choice.label,
+    choice.provider,
+    choice.displayName,
+    choice.baseUrl,
+  ].map((v) => v.trim().toLowerCase()).where((v) => v.isNotEmpty);
+  return choiceKeys.any(routeProviderKeys.contains);
 }
 
 RuntimeProviderChoice? activeProviderChoiceForRoute(

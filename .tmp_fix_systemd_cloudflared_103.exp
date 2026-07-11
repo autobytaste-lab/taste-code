@@ -1,0 +1,11 @@
+#!/usr/bin/expect -f
+set timeout 120
+set password "451998"
+spawn ssh -tt -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null dev@192.168.100.103
+expect "password:"
+send "$password\r"
+expect -re {[$#] }
+send "echo '---STATUS BEFORE---'; systemctl is-active cloudflared || true; systemctl status cloudflared --no-pager | head -60 || true; echo '---RELOAD/RESTART---'; echo $password | sudo -S systemctl daemon-reload; echo $password | sudo -S systemctl restart cloudflared; sleep 20; echo '---STATUS AFTER---'; systemctl is-active cloudflared || true; systemctl status cloudflared --no-pager | head -80 || true; echo '---RECENT LOGS---'; echo $password | sudo -S journalctl -u cloudflared --no-pager -n 80; echo '---PROCS---'; ps -eo pid,ppid,user,args | grep -i cloudflared | grep -v grep || true; echo '---LOCAL OPENCLAW---'; curl -I --max-time 5 http://127.0.0.1:18789 | head -12; echo '---REMOTE DNS/CURL---'; getent hosts claw.autobytaste.uk || true; getent hosts oc.autobytaste.uk || true; curl -I --max-time 20 https://oc.autobytaste.uk 2>&1 | head -20 || true; curl -I --max-time 20 https://claw.autobytaste.uk 2>&1 | head -20 || true; echo '---DONE---'\r"
+expect -re {---DONE---}
+send "exit\r"
+expect eof

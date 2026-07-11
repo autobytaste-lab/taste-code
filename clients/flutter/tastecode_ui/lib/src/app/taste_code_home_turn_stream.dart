@@ -410,6 +410,9 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       '',
       turnDone: false,
       conversationDisplayMode: _currentConversationDisplayMode(),
+      toolCallParser:
+          (queued.modelRoute.isNotEmpty ? queued.modelRoute : chat.modelRoute)
+              .toolCallParser,
     );
     _mutateChatAndSummary(chat, () {
       chat.busy = true;
@@ -544,8 +547,13 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         }
         if (nextQueued != null) {
           unawaited(_runQueuedInputForChat(chat, nextQueued!));
-        } else if (_chatIsActive(chat)) {
-          _focusNode.requestFocus();
+        } else {
+          if (!chat.id.startsWith('local-')) {
+            unawaited(_refreshChatDisplayState(chat.id));
+          }
+          if (_chatIsActive(chat)) {
+            _focusNode.requestFocus();
+          }
         }
       }
     }

@@ -1,0 +1,5 @@
+{"seq":1,"type":"start"}
+{"seq":2,"type":"context","context":{"used":26,"max":256000}}
+{"seq":3,"type":"token_speed","tokenSpeed":{"outputTokens":0,"tokensPerSecond":0,"promptProcessingMs":0,"timeToFirstTokenMs":0,"decodeMs":0}}
+{"seq":4,"type":"status","status":"waiting for model"}
+{"seq":5,"type":"error","result":{"context":{"used":26,"max":256000}},"error":"send stream message: stream error: HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"x-api-key header is required\"},\"request_id\":\"req_011CcrChVeij9YRWWTkh3zep\"}","durationMs":619}

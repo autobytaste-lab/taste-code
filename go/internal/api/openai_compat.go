@@ -62,6 +62,16 @@ type OpenAiCompatConfig struct {
 	// with json_schema response format. When enabled and a JSON schema is provided,
 	// the request uses type: "json_schema" instead of type: "json_object".
 	SupportsStructuredOutputs bool
+
+	// EnableThinking controls the enable_thinking parameter for vLLM models that
+	// support reasoning/thinking. When true, adds enable_thinking: true to the
+	// request body for models that support it.
+	EnableThinking bool
+
+	// ChatTemplateKwargs is an optional map of chat_template_kwargs to include
+	// in the request body. Used by vLLM for models that configure thinking
+	// via chat_template_kwargs (e.g., Qwen-style thinking models).
+	ChatTemplateKwargs map[string]interface{}
 }
 
 // OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
@@ -116,6 +126,21 @@ func (c *OpenAiCompatConfig) zai() OpenAiCompatConfig {
 		BaseURLEnv:          "ZAI_BASE_URL",
 		DefaultBaseURL:      DefaultZAIBaseURL,
 		MaxRequestBodyBytes: ZAIMaxRequestBodyBytes,
+	}
+}
+
+// OpenAiCompatConfig.vllm implements the vllm operation for the OpenAiCompatConfig receiver.
+// vLLM is a local/self-hosted OpenAI-compatible server that supports chat-completions,
+// reasoning/thinking via enable_thinking, and Qwen-style XML tool calls by default.
+func OpenAiCompatConfigVLLM() OpenAiCompatConfig {
+	return OpenAiCompatConfig{
+		ProviderName:              "vLLM",
+		APIKeyEnvironment:         "VLLM_API_KEY",
+		BaseURLEnv:                "VLLM_BASE_URL",
+		DefaultBaseURL:            "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes:       OpenAIMaxRequestBodyBytes,
+		EnableThinking:            true,
+		IncludeUsageInStreaming:   true,
 	}
 }
 
@@ -459,6 +484,37 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		if includeUsage {
 			payload["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
+	}
+
+	// --- vLLM-specific thinking/reasoning handling ---
+	// Inspired by openclaw's vLLM extension which supports enable_thinking and
+	// chat_template_kwargs for reasoning models. vLLM models (especially Qwen-based)
+	// support thinking via the enable_thinking parameter or via chat_template_kwargs.
+	// See: https://github.com/openclaw/openclaw/tree/main/extensions/vllm
+	if c.config.EnableThinking {
+		// Check if this looks like a Nemotron model (requires special handling)
+		if isNemotronModel(wireModel) {
+			// Nemotron models in vLLM use chat_template_kwargs for thinking config
+			if c.config.ChatTemplateKwargs == nil {
+				c.config.ChatTemplateKwargs = make(map[string]interface{})
+			}
+			// Nemotron uses enable_thinking and force_nonempty_content in chat_template_kwargs
+			if existing, ok := c.config.ChatTemplateKwargs["enable_thinking"]; !ok || !existing.(bool) {
+				c.config.ChatTemplateKwargs["enable_thinking"] = true
+			}
+			if _, ok := c.config.ChatTemplateKwargs["force_nonempty_content"]; !ok {
+				c.config.ChatTemplateKwargs["force_nonempty_content"] = true
+			}
+		} else {
+			// For Qwen and other vLLM models, use enable_thinking at top level
+			// or via chat_template_kwargs depending on model type
+			payload["enable_thinking"] = true
+		}
+	}
+
+	// Add chat_template_kwargs if configured (used by some vLLM models)
+	if len(c.config.ChatTemplateKwargs) > 0 {
+		payload["chat_template_kwargs"] = c.config.ChatTemplateKwargs
 	}
 
 	// Add response_format for structured outputs (matching @ai-sdk/openai-compatible behavior)
@@ -900,6 +956,24 @@ func ensureOpenAICompatibleUserQuery(messages []map[string]interface{}) []map[st
 // isReasoningModel returns true for models that reject tuning parameters.
 func isReasoningModel(model string) bool {
 	return IsReasoningModel(model)
+}
+
+// isNemotronModel returns true if the model looks like an NVIDIA Nemotron model.
+// Nemotron models require special vLLM handling (chat_template_kwargs with
+// enable_thinking and force_nonempty_content).
+// See: https://github.com/openclaw/openclaw/blob/main/extensions/vllm/stream.ts
+func isNemotronModel(model string) bool {
+	if model == "" {
+		return false
+	}
+	lower := strings.ToLower(model)
+	return strings.Contains(lower, "nemotron") &&
+		(strings.Contains(lower, "nano") ||
+			strings.Contains(lower, "super") ||
+			strings.Contains(lower, "ultra") ||
+			!strings.Contains(lower, "nano") &&
+				!strings.Contains(lower, "super") &&
+				!strings.Contains(lower, "ultra"))
 }
 
 // modelRejectsIsErrorField returns true for models that don't support is_error in tool results.

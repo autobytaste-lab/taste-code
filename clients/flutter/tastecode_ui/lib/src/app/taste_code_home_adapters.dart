@@ -428,7 +428,6 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     final isNewChat = _activeChatId.isEmpty;
     return _Composer(
       controller: _inputController,
-      steerPromptController: _steerPromptController,
       focusNode: _focusNode,
       busy: _busy,
       session: _session,
@@ -500,6 +499,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
   Widget _buildConversation() {
     final performanceDecision = _evaluateChatPerformance(_activeChat);
     return _TasteCodeConversationSurface(
+      chatId: canonicalChatHistoryId(_activeChat.id),
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
       messages: _messages,
@@ -518,6 +518,10 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       performanceProbe: _chatPerformanceProbe,
       deferLatestAssistantRichContent:
           performanceDecision.deferLatestAssistantRichContent,
+      hasMoreBefore: _activeChat.hasMoreBefore,
+      loadingEarlierMessages: _loadingEarlierMessageIds
+          .contains(canonicalChatHistoryId(_activeChatId)),
+      onLoadEarlierMessages: _loadEarlierMessagesForActiveChat,
     );
   }
 

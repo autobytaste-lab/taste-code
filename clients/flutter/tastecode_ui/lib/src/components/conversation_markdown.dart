@@ -222,8 +222,6 @@ List<Widget> _buildConversationElementWidgets(
         flushTools();
         addAssistantTextBlock(text, blockIndex);
         break;
-      case ConversationElementKind.steerPrompt:
-        break;
       case ConversationElementKind.reasoning:
         if (!renderReasoningBlocks) {
           flushTools();
@@ -245,7 +243,7 @@ List<Widget> _buildConversationElementWidgets(
                   index,
                   suppressAssistantText: suppressAssistantText,
                 ),
-            duration: reasoningDuration,
+            duration: element.completedDuration ?? reasoningDuration,
           ),
           'reasoning',
         );
@@ -330,8 +328,6 @@ bool _hasLaterRenderableElement(
         if (!suppressAssistantText && element.text.trim().isNotEmpty) {
           return true;
         }
-        break;
-      case ConversationElementKind.steerPrompt:
         break;
       case ConversationElementKind.reasoning:
         if (_normalizeLMStudioReasoningText(element.text).isNotEmpty) {
@@ -473,11 +469,9 @@ class _AssistantTextBlock extends StatelessWidget {
         selectable ? text : assistantVisibleStreamingText(text);
     final renderText = deferRichContent
         ? text
-        : selectable
+        : selectable || showIncompleteStreamingText
             ? text
-            : boundaryVisibleText.trim().isEmpty && showIncompleteStreamingText
-                ? text
-                : boundaryVisibleText;
+            : boundaryVisibleText;
     if (renderText.trim().isEmpty) {
       if (!selectable && text.trim().isNotEmpty) {
         return const RepaintBoundary(child: _AssistantStreamingPlaceholder());
@@ -1073,6 +1067,7 @@ class _StreamingAssistantMarkdownBlockState
 
   var _generation = 0;
   var _previousLength = 0;
+  var _tailStart = 0;
   var _sections = const <String>[];
   var _sectionRenderKeys = const <int>[];
 
@@ -1080,6 +1075,7 @@ class _StreamingAssistantMarkdownBlockState
   void initState() {
     super.initState();
     _previousLength = widget.text.length;
+    _tailStart = 0;
     _rebuildSections(resetKeys: true);
   }
 
@@ -1093,6 +1089,9 @@ class _StreamingAssistantMarkdownBlockState
         !widget.text.startsWith(oldWidget.text);
     if (reset) {
       _generation++;
+      _tailStart = widget.text.length;
+    } else {
+      _tailStart = _commonPrefixLength(oldWidget.text, widget.text);
     }
     _previousLength = widget.text.length;
     _rebuildSections(resetKeys: reset);
@@ -1133,7 +1132,7 @@ class _StreamingAssistantMarkdownBlockState
     final styleSheet = _assistantMarkdownStyleSheet(context, widget.baseStyle);
     final enableSyntaxHighlight =
         widget.text.length <= _syntaxHighlightStreamingThreshold;
-    const animateSections = false;
+    final tailStart = _tailStart.clamp(0, widget.text.length);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -1142,10 +1141,10 @@ class _StreamingAssistantMarkdownBlockState
           _StreamingSectionContainer(
             key: ValueKey(
                 'stream-md-section-$_generation-${_sectionRenderKeys[index]}'),
-            animate: animateSections,
-            delay: _streamingSectionDelay(index),
-            child: _AssistantMarkdownContent(
-              text: sections[index],
+            tailStart: tailStart,
+            sectionStart: _streamingSectionStart(sections, index),
+            childBuilder: (text) => _AssistantMarkdownContent(
+              text: text,
               selectable: false,
               baseStyle: widget.baseStyle,
               workspacePath: widget.workspacePath,
@@ -1157,6 +1156,7 @@ class _StreamingAssistantMarkdownBlockState
               onOpenBrowserTarget: widget.onOpenBrowserTarget,
               onOpenArtifact: widget.onOpenArtifact,
             ),
+            text: sections[index],
           ),
       ],
     );
@@ -2459,24 +2459,36 @@ class _StreamingAnswerGlowState extends State<_StreamingAnswerGlow>
   }
 }
 
+typedef _StreamingSectionChildBuilder = Widget Function(String text);
+
 class _StreamingSectionContainer extends StatelessWidget {
   const _StreamingSectionContainer({
     super.key,
-    required this.child,
-    required this.animate,
-    required this.delay,
+    required this.text,
+    required this.tailStart,
+    required this.sectionStart,
+    required this.childBuilder,
   });
 
-  final Widget child;
-  final bool animate;
-  final Duration delay;
+  final String text;
+  final int tailStart;
+  final int sectionStart;
+  final _StreamingSectionChildBuilder childBuilder;
 
   @override
   Widget build(BuildContext context) {
-    if (!animate) {
+    final localTailStart = (tailStart - sectionStart).clamp(0, text.length);
+    final shouldSmoothAppend =
+        localTailStart > 0 && localTailStart < text.length;
+    final child = childBuilder(text);
+    if (!shouldSmoothAppend) {
       return child;
     }
-    return _StreamingRevealSection(delay: delay, child: child);
+    return _StreamingDeltaReveal(
+      key: ValueKey(
+          'stream-delta-${sectionStart + localTailStart}-${text.length}'),
+      child: child,
+    );
   }
 }
 
@@ -2547,6 +2559,38 @@ class _StreamingRevealSectionState extends State<_StreamingRevealSection>
   }
 }
 
+class _StreamingDeltaReveal extends StatelessWidget {
+  const _StreamingDeltaReveal({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        final blur = (1 - value) * 0.9;
+        final revealedChild = blur <= 0.01
+            ? child
+            : ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: child,
+              );
+        return Transform.translate(
+          offset: Offset(0, (1 - value) * 2),
+          child: Opacity(
+            opacity: (0.62 + value * 0.38).clamp(0.0, 1.0),
+            child: revealedChild,
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+}
+
 List<String> _streamingTextSections(String text) {
   if (text.isEmpty) {
     return const [];
@@ -2554,6 +2598,20 @@ List<String> _streamingTextSections(String text) {
   return [text];
 }
 
-Duration _streamingSectionDelay(int index) {
-  return Duration(milliseconds: math.min(index * 45, 140));
+int _streamingSectionStart(List<String> sections, int sectionIndex) {
+  var start = 0;
+  for (var index = 0; index < sectionIndex; index++) {
+    start += sections[index].length;
+  }
+  return start;
+}
+
+int _commonPrefixLength(String previous, String next) {
+  final limit = math.min(previous.length, next.length);
+  var index = 0;
+  while (
+      index < limit && previous.codeUnitAt(index) == next.codeUnitAt(index)) {
+    index++;
+  }
+  return index;
 }

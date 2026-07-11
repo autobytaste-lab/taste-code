@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -78,6 +79,7 @@ type Client struct {
 	oauthTokenPath         string
 	localOpenAICompatible  bool
 	vmlxAPI                bool
+	goaiVLLMAPI            bool
 	toolCallParser         ToolCallParserKind
 	model                  string
 	effectiveContextWindow uint32
@@ -93,6 +95,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	provider, namedProvider := resolveConfiguredProvider(cfg)
 	preferLMStudioNative := shouldPreferLMStudioNativeAPI(cfg, namedProvider)
 	preferVMLX := shouldPreferVMLXAPI(cfg, namedProvider)
+	preferGoAIVLLM := shouldPreferGoAIVLLMAPI(cfg, namedProvider)
 
 	model := "claude-sonnet-4-20250514" // default
 	if provider == config.ProviderDeepSeek {
@@ -111,6 +114,8 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		baseURL = DefaultLMStudioBaseURL
 	} else if preferVMLX {
 		baseURL = DefaultVMLXBaseURL
+	} else if preferGoAIVLLM {
+		baseURL = OpenAiCompatConfigVLLM().DefaultBaseURL
 	}
 	if cfg.FeatureConfig.BaseURL != nil && sanitizeBaseURL(*cfg.FeatureConfig.BaseURL) != "" {
 		baseURL = sanitizeBaseURL(*cfg.FeatureConfig.BaseURL)
@@ -124,7 +129,9 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		baseURL = envBaseURL
 	} else if envBaseURL := sanitizeBaseURL(vmlxBaseURLEnvValue()); preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
-	} else if envBaseURL := sanitizeBaseURL(config.ProviderBaseURLEnvValue(provider)); !preferLMStudioNative && !preferVMLX && envBaseURL != "" && !configHasExplicitBaseURL {
+	} else if envBaseURL := sanitizeBaseURL(vllmBaseURLEnvValue()); preferGoAIVLLM && envBaseURL != "" && !configHasExplicitBaseURL {
+		baseURL = envBaseURL
+	} else if envBaseURL := sanitizeBaseURL(config.ProviderBaseURLEnvValue(provider)); !preferLMStudioNative && !preferVMLX && !preferGoAIVLLM && envBaseURL != "" && !configHasExplicitBaseURL {
 		baseURL = envBaseURL
 	}
 	authSettings := resolveClientAuthSettings(cfg, provider, baseURL, namedProvider)
@@ -145,8 +152,9 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		oauthProvider:          authSettings.oauthProvider,
 		oauthTokenEnv:          authSettings.oauthTokenEnv,
 		oauthTokenPath:         authSettings.oauthTokenPath,
-		localOpenAICompatible:  authSettings.localOpenAICompatible,
+		localOpenAICompatible:  authSettings.localOpenAICompatible || preferGoAIVLLM,
 		vmlxAPI:                preferVMLX || authSettings.vmlxAPI,
+		goaiVLLMAPI:            preferGoAIVLLM || authSettings.goaiVLLMAPI,
 		toolCallParser:         resolveToolCallParserKind(authSettings.toolCallParser, namedProvider, provider, baseURL),
 		model:                  model,
 		effectiveContextWindow: effectiveContextWindow,
@@ -303,6 +311,7 @@ type clientAuthSettings struct {
 	oauthTokenPath        string
 	localOpenAICompatible bool
 	vmlxAPI               bool
+	goaiVLLMAPI           bool
 	toolCallParser        ToolCallParserKind
 }
 
@@ -332,7 +341,7 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm", "vllm-goai", "vllm_goai", "goai-vllm":
 		return config.ProviderOpenAI, true
 	case "xai", "grok":
 		return config.ProviderXAI, true
@@ -407,6 +416,7 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 				settings.inferLMStudioFromAlias(defaultProviderName)
 				settings.inferVMLXFromAlias(defaultProviderName)
 				settings.inferVLLMFromAlias(defaultProviderName)
+				settings.inferGoAIVLLMFromAlias(defaultProviderName)
 				if valueLooksLocalOpenAICompatible(defaultProviderName) {
 					settings.localOpenAICompatible = true
 				}
@@ -422,6 +432,7 @@ func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provid
 		settings.inferLMStudioFromAlias(named.Type)
 		settings.inferVMLXFromAlias(named.Type)
 		settings.inferVLLMFromAlias(named.Type)
+		settings.inferGoAIVLLMFromAlias(named.Type)
 		settings.finalizeProviderDefaults()
 		settings.normalizeForProvider(provider)
 		return settings
@@ -563,6 +574,19 @@ func (s *clientAuthSettings) inferVLLMFromAlias(value string) {
 	// for tool call extraction.
 	if s.toolCallParser == ToolCallParserUnspecified {
 		s.toolCallParser = ToolCallParserQwen3XML
+	}
+}
+
+// clientAuthSettings.inferGoAIVLLMFromAlias implements the infer goai vllm from alias operation
+// for the clientAuthSettings receiver.
+func (s *clientAuthSettings) inferGoAIVLLMFromAlias(value string) {
+	if !valueLooksVLLMGoAI(value) {
+		return
+	}
+	s.inferVLLMFromAlias("vllm")
+	s.goaiVLLMAPI = true
+	if strings.TrimSpace(s.authMode) == "" {
+		s.authMode = "none"
 	}
 }
 
@@ -720,6 +744,35 @@ func valueLooksVLLM(value string) bool {
 	default:
 		return false
 	}
+}
+
+// valueLooksVLLMGoAI implements the value looks vllm go ai operation.
+func valueLooksVLLMGoAI(value string) bool {
+	normalized := strings.NewReplacer("_", "-", " ", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
+	for strings.Contains(normalized, "--") {
+		normalized = strings.ReplaceAll(normalized, "--", "-")
+	}
+	switch strings.Trim(normalized, "-") {
+	case "vllm-goai", "goai-vllm":
+		return true
+	default:
+		return false
+	}
+}
+
+// shouldPreferGoAIVLLMAPI reports whether the runtime config selects the goai-backed vLLM adapter.
+func shouldPreferGoAIVLLMAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpointConfig) bool {
+	if named != nil && valueLooksVLLMGoAI(named.Type) {
+		return true
+	}
+	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && valueLooksVLLMGoAI(*cfg.FeatureConfig.DefaultProvider) {
+		return true
+	}
+	return false
+}
+
+func vllmBaseURLEnvValue() string {
+	return strings.TrimSpace(os.Getenv("VLLM_BASE_URL"))
 }
 
 // isOpenAICodexBackendBaseURL implements the is open ai codex backend base url operation.
@@ -948,6 +1001,22 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 		model := c.model
 		if opts.Model != "" {
 			model = opts.Model
+		}
+
+		if c.goaiVLLMAPI {
+			goaiOpts := opts
+			if goaiOpts.Model == "" {
+				goaiOpts.Model = model
+			}
+			ch, err := c.streamGoAIVLLMOrFallback(ctx, messages, goaiOpts)
+			if err != nil {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
+				return
+			}
+			for event := range ch {
+				events <- event
+			}
+			return
 		}
 
 		if c.provider == config.ProviderDeepSeek {
@@ -1783,9 +1852,14 @@ func (c *Client) usesLMStudioAPI() bool {
 // Reference: https://developers.openai.com/api/reference/resources/responses/methods/create
 func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessage, opts SendOptions, model string, maxTokens int, stream bool) ([]byte, error) {
 	wireModel := stripRoutingPrefix(model)
+	promptBasedTools := c.shouldUsePromptBasedOpenAIResponsesTools()
+	input := openAIResponsesInput(messages)
+	if c.usesLocalOpenAIResponsesPayloadCompatibilityMode() || c.UsesLocalOpenAIResponsesAPI() {
+		input = ensureOpenAIResponsesUserQuery(input)
+	}
 	payload := map[string]interface{}{
 		"model":  wireModel,
-		"input":  openAIResponsesInput(messages),
+		"input":  input,
 		"stream": stream,
 	}
 	if c.usesOpenAICodexBackend() {
@@ -1794,7 +1868,6 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 		payload["store"] = true
 		payload["max_output_tokens"] = maxTokens
 	}
-	promptBasedTools := c.shouldUsePromptBasedOpenAIResponsesTools()
 	instructions := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, promptBasedTools)
 	if strings.TrimSpace(instructions) != "" {
 		payload["instructions"] = instructions
@@ -1902,6 +1975,25 @@ func openAIResponsesInput(messages []types.ConversationMessage) []map[string]int
 		return []map[string]interface{}{{"role": "user", "content": ""}}
 	}
 	return input
+}
+
+func ensureOpenAIResponsesUserQuery(input []map[string]interface{}) []map[string]interface{} {
+	if len(input) == 0 {
+		return []map[string]interface{}{{"role": "user", "content": "Continue."}}
+	}
+	for i := len(input) - 1; i >= 0; i-- {
+		role, _ := input[i]["role"].(string)
+		if role != "user" {
+			continue
+		}
+		if strings.TrimSpace(openAIMessageContentText(input[i]["content"])) != "" {
+			return input
+		}
+		break
+	}
+	out := append([]map[string]interface{}(nil), input...)
+	out = append(out, map[string]interface{}{"role": "user", "content": "Continue."})
+	return out
 }
 
 func normalizeOpenAIResponsesSystemMessageOrdering(input []map[string]interface{}) []map[string]interface{} {
@@ -3683,8 +3775,12 @@ func qwenToolCallPendingStartPrefix(text string) int {
 //   - [TOOL_CALLS][{"name":"NAME","arguments":{...}}]       (mistral)
 //   - <tool_code>...</tool_code>                            (legacy)
 func stripAllToolCallMarkup(text string) string {
+	// Layer -1: pi-qwen-tool-parser delimiter-wrapped XML blocks.
+	re := regexp.MustCompile(regexp.QuoteMeta(toolparser.QwenToolCallStartDelimiter) + `(?s:.*?)` + regexp.QuoteMeta(toolparser.QwenToolCallEndDelimiter))
+	text = re.ReplaceAllString(text, "")
+
 	// Layer 0: <tool_call>...</tool_call> wrappers.
-	re := regexp.MustCompile(`(?s)<tool_call>.*?(?:</tool_call>|$)`)
+	re = regexp.MustCompile(`(?s)<tool_call>.*?(?:</tool_call>|$)`)
 	text = re.ReplaceAllString(text, "")
 
 	// Layer 1: <function=...>...</function> (qwen3xml inline)
@@ -3811,6 +3907,7 @@ const (
 	ToolCallParserMistral      ToolCallParserKind = "mistral"
 	ToolCallParserOlmo3        ToolCallParserKind = "olmo3"
 	ToolCallParserQwen3XML     ToolCallParserKind = "qwen3-xml"
+	ToolCallParserQwenTool     ToolCallParserKind = "qwen-tool-parser"
 	ToolCallParserXLAM         ToolCallParserKind = "xlam"
 )
 
@@ -3870,6 +3967,8 @@ func ParseToolCallParserKind(value string) ToolCallParserKind {
 	// TasteCode configs used "qwen3_xml".
 	case "qwen3-xml", "qwen3xml", "qwen3xml-tool-parser", "qwen3xml-parser", "vllm":
 		return ToolCallParserQwen3XML
+	case "qwen-tool-parser", "qwen-tool", "pi-qwen-tool-parser", "pi-qwen-tool", "qwen-xml-delimiters":
+		return ToolCallParserQwenTool
 	case "xml":
 		return ToolCallParserXML
 
@@ -3944,6 +4043,8 @@ func parseTextToolCalls(text string, parserKind ToolCallParserKind) []extractedT
 		return extractOlmo3ToolCalls(text)
 	case ToolCallParserQwen3XML:
 		return extractQwen3XMLToolCalls(text)
+	case ToolCallParserQwenTool:
+		return parseTextToolCallsViaToolParser(text, parserKind)
 	case ToolCallParserXLAM:
 		return extractXLAMToolCalls(text)
 	case ToolCallParserJSON:
@@ -3975,6 +4076,8 @@ func parseTextToolCallsViaToolParser(text string, parserKind ToolCallParserKind)
 		p, _ = toolparser.Global.Get("pythonic")
 	case ToolCallParserQwen3XML:
 		p, _ = toolparser.Global.Get("qwen3-xml")
+	case ToolCallParserQwenTool:
+		p, _ = toolparser.Global.Get("qwen-tool-parser")
 	case ToolCallParserDeepSeekV3:
 		p, _ = toolparser.Global.Get("deepseek-v3")
 	case ToolCallParserDeepSeekV31:
@@ -5359,6 +5462,33 @@ func (c *Client) doAnthropicRequest(ctx context.Context, bodyBytes []byte) (*htt
 
 		return c.httpClient.Do(req)
 	})
+}
+
+// streamOpenAICompatibleFallback streams the request through the existing OpenAI-compatible path.
+func (c *Client) streamOpenAICompatibleFallback(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
+	out := make(chan types.AssistantEvent, 64)
+	go func() {
+		defer close(out)
+		reqBody, err := c.buildRequest(messages, opts)
+		if err != nil {
+			out <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("build request: %v", err)}
+			return
+		}
+		resp, err := c.doOpenAICompatibleRequest(ctx, reqBody)
+		if err != nil {
+			out <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			out <- types.AssistantEvent{Type: "error", TextDelta: c.providerModelSelectionError(ctx, resp.StatusCode, bodyBytes, opts.Model)}
+			return
+		}
+		c.streamOpenAICompatibleResponse(ctx, out, resp.Body)
+		out <- types.NewMessageStopEvent()
+	}()
+	return out, nil
 }
 
 // Client.doOpenAICompatibleRequest implements the do open ai compatible request operation for

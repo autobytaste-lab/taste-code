@@ -662,14 +662,18 @@ type chatHistoryDTO struct {
 }
 
 type chatConversationResponse struct {
-	ChatID           string           `json:"chatId"`
-	SessionGroupID   string           `json:"sessionGroupId,omitempty"`
-	Title            string           `json:"title"`
-	Messages         []chatMessageDTO `json:"messages"`
-	ModelRoute       ChatModelRoute   `json:"modelRoute,omitempty"`
-	LoadedThrough    string           `json:"loadedThrough,omitempty"`
-	LoadedThroughSeq int64            `json:"loadedThroughSeq,omitempty"`
-	Error            string           `json:"error,omitempty"`
+	ChatID            string           `json:"chatId"`
+	SessionGroupID    string           `json:"sessionGroupId,omitempty"`
+	Title             string           `json:"title"`
+	Messages          []chatMessageDTO `json:"messages"`
+	ModelRoute        ChatModelRoute   `json:"modelRoute,omitempty"`
+	LoadedThrough     string           `json:"loadedThrough,omitempty"`
+	LoadedThroughSeq  int64            `json:"loadedThroughSeq,omitempty"`
+	DisplayWindowFrom int              `json:"displayWindowFrom,omitempty"`
+	DisplayWindowTo   int              `json:"displayWindowTo,omitempty"`
+	TotalMessages     int              `json:"totalMessages,omitempty"`
+	HasMoreBefore     bool             `json:"hasMoreBefore,omitempty"`
+	Error             string           `json:"error,omitempty"`
 }
 
 type chatMessageDTO struct {
@@ -684,9 +688,10 @@ type chatMessageDTO struct {
 }
 
 type chatMessageElementDTO struct {
-	Kind string   `json:"kind"`
-	Text string   `json:"text,omitempty"`
-	Tool *toolDTO `json:"tool,omitempty"`
+	Kind      string   `json:"kind"`
+	Text      string   `json:"text,omitempty"`
+	Tool      *toolDTO `json:"tool,omitempty"`
+	CreatedAt string   `json:"createdAt,omitempty"`
 }
 
 type diffResponse struct {
@@ -865,6 +870,7 @@ type streamEvent struct {
 }
 
 type toolDTO struct {
+	CreatedAt  string   `json:"createdAt,omitempty"`
 	ID         string   `json:"id,omitempty"`
 	Name       string   `json:"name"`
 	Input      string   `json:"input,omitempty"`

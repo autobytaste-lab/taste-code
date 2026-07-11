@@ -1,0 +1,33 @@
+{
+  "event_count": 5,
+  "event_types": [
+    "start",
+    "context",
+    "token_speed",
+    "status",
+    "error"
+  ],
+  "text_event_count": 0,
+  "text_events": [],
+  "stream_text": "",
+  "done_output": "",
+  "reasoning_event_count": 0,
+  "reasoning_preview": "",
+  "duplicate_done_inside_stream": false,
+  "stream_prefix_replayed_by_done": false,
+  "stream_repeated_in_rendered": false,
+  "errors": [
+    {
+      "seq": 5,
+      "type": "error",
+      "result": {
+        "context": {
+          "used": 52,
+          "max": 256000
+        }
+      },
+      "error": "send stream message: stream error: HTTP 401: {\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"x-api-key header is required\"},\"request_id\":\"req_011CcrCesLrpEbX5kLzH8tv4\"}",
+      "durationMs": 625
+    }
+  ]
+}

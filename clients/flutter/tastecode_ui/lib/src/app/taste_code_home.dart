@@ -108,6 +108,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
   final _chatHistoryLoadingWorkspaces = <String>{};
   final _hydratingChatIds = <String>{};
+  final _loadingEarlierMessageIds = <String>{};
   final _hydrationBufferedEvents = <String, List<RuntimeEvent>>{};
   final _chatHydrationErrors = <String, String>{};
   final _expandedProjectPaths = <String>{};
@@ -454,7 +455,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     final showPluginsPage = _pluginsPageVisible;
     final showProviderManagerPage = _providerManagerPageVisible;
     final showStandalonePage = showPluginsPage || showProviderManagerPage;
-    final showNewChatLanding = !showStandalonePage && _messages.isEmpty;
+    final activeChat = _activeChat;
+    final activeChatId = canonicalChatHistoryId(activeChat.id);
+    final showNewChatLanding = !showStandalonePage &&
+        activeChat.messages.isEmpty &&
+        activeChat.isReusableEmptyChat &&
+        !_hydratingChatIds.contains(activeChatId);
     final mobileLayout = isMobileLayout(context);
     return _TasteCodeHomeShell(
       state: _TasteCodeHomeShellState(

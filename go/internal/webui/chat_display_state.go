@@ -1,0 +1,250 @@
+package webui
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	backendChatDisplayTailMessageCount = 80
+	backendChatDisplayPreviewChars     = 12000
+)
+
+type chatDisplayStateResponse struct {
+	ChatID            string                  `json:"chatId"`
+	WorkspaceRoot     string                  `json:"workspaceRoot,omitempty"`
+	Status            string                  `json:"status"`
+	Running           bool                    `json:"running"`
+	LoadedThroughSeq  int64                   `json:"loadedThroughSeq,omitempty"`
+	Messages          []chatMessageDTO        `json:"messages"`
+	ActiveTurn        *chatDisplayTurnState   `json:"activeTurn,omitempty"`
+	RetainedByBackend bool                    `json:"retainedByBackend"`
+	Truncated         bool                    `json:"truncated,omitempty"`
+	OmittedMessages   int                     `json:"omittedMessages,omitempty"`
+	ModelRoute        ChatModelRoute          `json:"modelRoute,omitempty"`
+	Context           *contextDTO             `json:"context,omitempty"`
+	Metrics           chatDisplayStateMetrics `json:"metrics"`
+}
+
+type chatDisplayTurnState struct {
+	TurnID           uint64         `json:"turnId,omitempty"`
+	StartedAt        string         `json:"startedAt,omitempty"`
+	Closed           bool           `json:"closed"`
+	Seq              int64          `json:"seq"`
+	Text             string         `json:"text,omitempty"`
+	TextPreview      string         `json:"textPreview,omitempty"`
+	Reasoning        string         `json:"reasoning,omitempty"`
+	ReasoningPreview string         `json:"reasoningPreview,omitempty"`
+	Status           string         `json:"status"`
+	FinishReason     string         `json:"finishReason,omitempty"`
+	Error            string         `json:"error,omitempty"`
+	Tools            []toolDTO      `json:"tools,omitempty"`
+	Asks             []askDTO       `json:"asks,omitempty"`
+	Context          *contextDTO    `json:"context,omitempty"`
+	Provider         *providerDTO   `json:"provider,omitempty"`
+	TokenSpeed       *tokenSpeedDTO `json:"tokenSpeed,omitempty"`
+	OutputTruncated  bool           `json:"outputTruncated,omitempty"`
+}
+
+type chatDisplayStateMetrics struct {
+	MessageCount       int `json:"messageCount"`
+	RenderedMessages   int `json:"renderedMessages"`
+	RetainedEventCount int `json:"retainedEventCount"`
+	TextChars          int `json:"textChars"`
+	ReasoningChars     int `json:"reasoningChars"`
+	ToolCount          int `json:"toolCount"`
+}
+
+// Server.handleChatDisplayState returns the backend-owned conversation display projection for
+// a chat.  The UI should treat this as the source of truth for long-running turns: the backend
+// retains full turn events and exposes bounded display text/previews for rendering.
+func (s *Server) handleChatDisplayState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	rawID := strings.TrimPrefix(r.URL.Path, "/api/chat-state/")
+	if strings.TrimSpace(rawID) == "" || strings.Contains(rawID, "/") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "chat id is required"})
+		return
+	}
+	chatID, err := url.PathUnescape(rawID)
+	if err != nil || strings.TrimSpace(chatID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid chat id"})
+		return
+	}
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		workspaceRoot = firstNonEmpty(s.requestWorkspaceRoot(r), strings.TrimSpace(s.cfg.CWD))
+	}
+	writeJSON(w, http.StatusOK, s.chatDisplayState(chatID, workspaceRoot))
+}
+
+func (s *Server) chatDisplayState(chatID string, workspaceRoot string) chatDisplayStateResponse {
+	chatID = strings.TrimSpace(chatID)
+	if chatID == "" {
+		chatID = "default"
+	}
+	workspaceRoot = firstNonEmpty(strings.TrimSpace(workspaceRoot), strings.TrimSpace(s.cfg.CWD))
+	response := chatDisplayStateResponse{
+		ChatID:            canonicalChatHistoryID(chatID),
+		WorkspaceRoot:     workspaceRoot,
+		Status:            "ready",
+		Messages:          []chatMessageDTO{},
+		RetainedByBackend: true,
+	}
+	if response.ChatID == "" {
+		response.ChatID = chatID
+	}
+	if conversation, ok, err := s.loadChatHistoryConversation(chatID, workspaceRoot); err == nil && ok {
+		response.ChatID = firstNonEmpty(conversation.ChatID, response.ChatID)
+		response.Messages = boundedChatDisplayMessages(conversation.Messages)
+		response.Truncated = len(response.Messages) < len(conversation.Messages)
+		response.OmittedMessages = len(conversation.Messages) - len(response.Messages)
+		response.ModelRoute = conversation.ModelRoute
+		response.LoadedThroughSeq = conversation.LoadedThroughSeq
+	} else if err != nil {
+		response.Status = "chat load failed"
+	}
+	if turn, ok := s.activeChatTurn(chatID, workspaceRoot); ok && turn.Hub != nil {
+		state := chatDisplayTurnStateFromEvents(turn, turn.Hub.Snapshot())
+		response.ActiveTurn = &state
+		response.Running = !state.Closed
+		response.Status = state.Status
+		response.LoadedThroughSeq = state.Seq
+		response.Context = state.Context
+		response.Metrics.RetainedEventCount = turn.Hub.EventCount()
+	}
+	response.Metrics.MessageCount = response.OmittedMessages + len(response.Messages)
+	response.Metrics.RenderedMessages = len(response.Messages)
+	for _, message := range response.Messages {
+		response.Metrics.TextChars += len(message.Text)
+		response.Metrics.ReasoningChars += len(message.Reasoning)
+		response.Metrics.ToolCount += len(message.Tools)
+	}
+	if response.ActiveTurn != nil {
+		response.Metrics.TextChars += len(response.ActiveTurn.Text)
+		response.Metrics.ReasoningChars += len(response.ActiveTurn.Reasoning)
+		response.Metrics.ToolCount += len(response.ActiveTurn.Tools)
+	}
+	return response
+}
+
+func (s *Server) activeChatTurn(chatID string, workspaceRoot string) (activeTurn, bool) {
+	key := turnContextKey(chatID, workspaceRoot)
+	s.turnCancelMu.Lock()
+	defer s.turnCancelMu.Unlock()
+	turn, ok := s.activeTurns[key]
+	return turn, ok
+}
+
+func boundedChatDisplayMessages(messages []chatMessageDTO) []chatMessageDTO {
+	if len(messages) <= backendChatDisplayTailMessageCount {
+		return messages
+	}
+	out := make([]chatMessageDTO, backendChatDisplayTailMessageCount)
+	copy(out, messages[len(messages)-backendChatDisplayTailMessageCount:])
+	return out
+}
+
+func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatDisplayTurnState {
+	state := chatDisplayTurnState{
+		TurnID:    turn.ID,
+		StartedAt: turn.StartedAt.UTC().Format(time.RFC3339Nano),
+		Status:    "running",
+	}
+	var text strings.Builder
+	var reasoning strings.Builder
+	toolsByKey := map[string]int{}
+	for _, event := range events {
+		if event.Seq > state.Seq {
+			state.Seq = event.Seq
+		}
+		switch event.Type {
+		case "start", "queued", "heartbeat":
+			if state.Status == "" {
+				state.Status = "running"
+			}
+		case "text":
+			text.WriteString(event.Text)
+		case "reasoning":
+			reasoning.WriteString(firstNonEmpty(event.Reasoning, event.Text))
+		case "status":
+			if strings.TrimSpace(event.Status) != "" {
+				state.Status = strings.TrimSpace(event.Status)
+			}
+		case "tool":
+			if event.Tool != nil {
+				upsertDisplayTool(&state, *event.Tool, toolsByKey)
+			}
+		case "ask":
+			if event.Ask != nil {
+				state.Asks = append(state.Asks, *event.Ask)
+				state.Status = "waiting"
+			}
+		case "context":
+			state.Context = event.Context
+		case "provider":
+			state.Provider = event.Provider
+		case "token_speed":
+			state.TokenSpeed = event.TokenSpeed
+		case "finish":
+			state.FinishReason = event.FinishReason
+		case "error":
+			state.Error = event.Error
+			state.Status = "error"
+			if event.Result != nil {
+				text.WriteString(event.Result.Output)
+				ctx := event.Result.Context
+				state.Context = &ctx
+				for _, tool := range event.Result.Tools {
+					upsertDisplayTool(&state, tool, toolsByKey)
+				}
+			}
+		case "done":
+			state.Status = "ready"
+			if event.Result != nil {
+				if strings.TrimSpace(event.Result.Output) != "" {
+					text.Reset()
+					text.WriteString(event.Result.Output)
+				}
+				ctx := event.Result.Context
+				state.Context = &ctx
+				for _, tool := range event.Result.Tools {
+					upsertDisplayTool(&state, tool, toolsByKey)
+				}
+			}
+		}
+	}
+	state.Closed = turn.Cancel == nil
+	state.Text, state.TextPreview, state.OutputTruncated = boundedDisplayText(text.String(), backendChatDisplayPreviewChars)
+	state.Reasoning, state.ReasoningPreview, _ = boundedDisplayText(reasoning.String(), backendChatDisplayPreviewChars)
+	if state.Closed && state.Status == "running" {
+		state.Status = "ready"
+	}
+	return state
+}
+
+func upsertDisplayTool(state *chatDisplayTurnState, tool toolDTO, byKey map[string]int) {
+	key := strings.TrimSpace(firstNonEmpty(tool.ID, tool.Name))
+	if key == "" {
+		key = tool.Name
+	}
+	if index, ok := byKey[key]; ok {
+		state.Tools[index] = tool
+		return
+	}
+	byKey[key] = len(state.Tools)
+	state.Tools = append(state.Tools, tool)
+}
+
+func boundedDisplayText(value string, limit int) (full string, preview string, truncated bool) {
+	if limit <= 0 || len(value) <= limit {
+		return value, value, false
+	}
+	head := limit / 2
+	tail := limit - head
+	return value, value[:head] + "\n\n… backend retained full output; showing bounded preview …\n\n" + value[len(value)-tail:], true
+}

@@ -311,52 +311,55 @@ class _MessageView extends StatelessWidget {
       message: message,
       alignment: CrossAxisAlignment.start,
       timestampPadding: const EdgeInsets.only(top: 6),
-      child: AnimatedSize(
-        duration: message.turnDone
-            ? const Duration(milliseconds: 220)
-            : Duration.zero,
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.topCenter,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _AssistantTurnStatusLine(message: message, now: now),
-                  ),
-                  if (copyText.trim().isNotEmpty) ...[
-                    _MessageCopyButton(
-                      tooltip: 'Copy response',
-                      onPressed: () => copyChatMessageText(context, message),
+      child: RepaintBoundary(
+        child: AnimatedSize(
+          duration: message.turnDone
+              ? const Duration(milliseconds: 220)
+              : const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child:
+                          _AssistantTurnStatusLine(message: message, now: now),
                     ),
-                    const SizedBox(width: 4),
-                    _MessageSpeakButton(
-                      text: copyText,
-                      runtimeBaseUrl: runtimeBaseUrl,
-                    ),
+                    if (copyText.trim().isNotEmpty) ...[
+                      _MessageCopyButton(
+                        tooltip: 'Copy response',
+                        onPressed: () => copyChatMessageText(context, message),
+                      ),
+                      const SizedBox(width: 4),
+                      _MessageSpeakButton(
+                        text: copyText,
+                        runtimeBaseUrl: runtimeBaseUrl,
+                      ),
+                    ],
                   ],
+                ),
+                if (renderedElementWidgets.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ...renderedElementWidgets,
+                ] else if (!message.turnDone && displayElements.isEmpty) ...[
+                  const SizedBox(height: 12),
+                  const _AssistantThinkingLine(),
                 ],
-              ),
-              if (renderedElementWidgets.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                ...renderedElementWidgets,
-              ] else if (!message.turnDone && displayElements.isEmpty) ...[
-                const SizedBox(height: 12),
-                const _AssistantThinkingLine(),
+                if (finalChangeSummaryWidget != null) ...[
+                  SizedBox(height: renderedElementWidgets.isNotEmpty ? 10 : 12),
+                  finalChangeSummaryWidget,
+                ],
+                if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const _StreamingCursorLine(),
+                ],
               ],
-              if (finalChangeSummaryWidget != null) ...[
-                SizedBox(height: renderedElementWidgets.isNotEmpty ? 10 : 12),
-                finalChangeSummaryWidget,
-              ],
-              if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                const _StreamingCursorLine(),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -1026,6 +1029,14 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
   late Animation<double> _ringOpacity;
   late Animation<double> _ringScale;
 
+  // Per-thought timing: each reasoning block tracks its own duration
+  // independently. The timer starts when streaming begins and freezes when
+  // the thought completes, so we measure a single thought — not the whole
+  // turn loop (which includes tool execution and other reasoning blocks).
+  Timer? _elapsedTimer;
+  DateTime? _streamingStartedAt;
+  Duration? _frozenDuration;
+
   @override
   void initState() {
     super.initState();
@@ -1052,10 +1063,67 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
     _ringScale = Tween<double>(begin: 0.5, end: 1.2).animate(
       CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
     );
+
+    // Start the per-thought timer when this reasoning block is live.
+    if (widget.streaming) {
+      _startThoughtTimer();
+    }
+  }
+
+  /// Begin counting elapsed seconds for the current thought from zero.
+  void _startThoughtTimer() {
+    _streamingStartedAt = DateTime.now();
+    _frozenDuration = null;
+    _elapsedTimer?.cancel();
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_streamingStartedAt != null && mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  /// Freeze the elapsed duration when the thought finishes streaming.
+  void _stopThoughtTimer() {
+    if (_streamingStartedAt != null) {
+      _frozenDuration = DateTime.now().difference(_streamingStartedAt!);
+      if (_frozenDuration!.isNegative) {
+        _frozenDuration = Duration.zero;
+      }
+    }
+    _elapsedTimer?.cancel();
+    _elapsedTimer = null;
+    _streamingStartedAt = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _LMStudioReasoningBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.streaming && !widget.streaming) {
+      // Thought completed — freeze the timer at its final value.
+      _stopThoughtTimer();
+    } else if (!oldWidget.streaming && widget.streaming) {
+      // A new thought started streaming — restart from zero.
+      _startThoughtTimer();
+    }
+  }
+
+  /// The duration of *this* thought, not the whole turn.
+  /// Falls back to the externally-provided duration (e.g. for messages
+  /// restored from chat history that never streamed live).
+  Duration get _thoughtDuration {
+    if (_frozenDuration != null) {
+      return _frozenDuration!;
+    }
+    if (_streamingStartedAt != null) {
+      final d = DateTime.now().difference(_streamingStartedAt!);
+      return d.isNegative ? Duration.zero : d;
+    }
+    return widget.duration ?? Duration.zero;
   }
 
   @override
   void dispose() {
+    _elapsedTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -1153,9 +1221,9 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // "Thinking..." text while streaming
+                    // "Thinking..." text while streaming, with live per-thought timer
                     Text(
-                      'Thinking',
+                      'Thinking ${math.max(0, _thoughtDuration.inSeconds)}s',
                       style: TextStyle(
                         fontSize: 12,
                         color:
@@ -1172,7 +1240,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Completed ${math.max(0, (widget.duration ?? Duration.zero).inSeconds)}s thought',
+                      'Completed ${math.max(0, _thoughtDuration.inSeconds)}s thought',
                       style: TextStyle(
                         fontSize: 12,
                         color:

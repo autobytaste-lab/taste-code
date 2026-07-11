@@ -430,6 +430,10 @@ class ChatConversation extends $pb.GeneratedMessage {
     $core.String? loadedThrough,
     $fixnum.Int64? loadedThroughSeq,
     $core.String? error,
+    $core.int? displayWindowFrom,
+    $core.int? displayWindowTo,
+    $core.int? totalMessages,
+    $core.bool? hasMoreBefore,
   }) {
     final result = create();
     if (chatId != null) result.chatId = chatId;
@@ -440,6 +444,10 @@ class ChatConversation extends $pb.GeneratedMessage {
     if (loadedThrough != null) result.loadedThrough = loadedThrough;
     if (loadedThroughSeq != null) result.loadedThroughSeq = loadedThroughSeq;
     if (error != null) result.error = error;
+    if (displayWindowFrom != null) result.displayWindowFrom = displayWindowFrom;
+    if (displayWindowTo != null) result.displayWindowTo = displayWindowTo;
+    if (totalMessages != null) result.totalMessages = totalMessages;
+    if (hasMoreBefore != null) result.hasMoreBefore = hasMoreBefore;
     return result;
   }
 
@@ -467,6 +475,13 @@ class ChatConversation extends $pb.GeneratedMessage {
     ..aOS(6, _omitFieldNames ? '' : 'loadedThrough')
     ..aInt64(7, _omitFieldNames ? '' : 'loadedThroughSeq')
     ..aOS(8, _omitFieldNames ? '' : 'error')
+    ..a<$core.int>(
+        9, _omitFieldNames ? '' : 'displayWindowFrom', $pb.PbFieldType.O3)
+    ..a<$core.int>(
+        10, _omitFieldNames ? '' : 'displayWindowTo', $pb.PbFieldType.O3)
+    ..a<$core.int>(
+        11, _omitFieldNames ? '' : 'totalMessages', $pb.PbFieldType.O3)
+    ..aOB(12, _omitFieldNames ? '' : 'hasMoreBefore')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -557,6 +572,42 @@ class ChatConversation extends $pb.GeneratedMessage {
   $core.bool hasError() => $_has(7);
   @$pb.TagNumber(8)
   void clearError() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.int get displayWindowFrom => $_getIZ(8);
+  @$pb.TagNumber(9)
+  set displayWindowFrom($core.int value) => $_setSignedInt32(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasDisplayWindowFrom() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearDisplayWindowFrom() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.int get displayWindowTo => $_getIZ(9);
+  @$pb.TagNumber(10)
+  set displayWindowTo($core.int value) => $_setSignedInt32(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasDisplayWindowTo() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearDisplayWindowTo() => $_clearField(10);
+
+  @$pb.TagNumber(11)
+  $core.int get totalMessages => $_getIZ(10);
+  @$pb.TagNumber(11)
+  set totalMessages($core.int value) => $_setSignedInt32(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasTotalMessages() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearTotalMessages() => $_clearField(11);
+
+  @$pb.TagNumber(12)
+  $core.bool get hasMoreBefore => $_getBF(11);
+  @$pb.TagNumber(12)
+  set hasMoreBefore($core.bool value) => $_setBool(11, value);
+  @$pb.TagNumber(12)
+  $core.bool hasHasMoreBefore() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearHasMoreBefore() => $_clearField(12);
 }
 
 class GetChatResponse extends $pb.GeneratedMessage {
@@ -749,10 +800,12 @@ class GetChatRequest extends $pb.GeneratedMessage {
   factory GetChatRequest({
     $core.String? chatId,
     $core.String? workspaceRoot,
+    $core.bool? full,
   }) {
     final result = create();
     if (chatId != null) result.chatId = chatId;
     if (workspaceRoot != null) result.workspaceRoot = workspaceRoot;
+    if (full != null) result.full = full;
     return result;
   }
 
@@ -772,6 +825,7 @@ class GetChatRequest extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'chatId')
     ..aOS(2, _omitFieldNames ? '' : 'workspaceRoot')
+    ..aOB(3, _omitFieldNames ? '' : 'full')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -812,6 +866,15 @@ class GetChatRequest extends $pb.GeneratedMessage {
   $core.bool hasWorkspaceRoot() => $_has(1);
   @$pb.TagNumber(2)
   void clearWorkspaceRoot() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get full => $_getBF(2);
+  @$pb.TagNumber(3)
+  set full($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasFull() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearFull() => $_clearField(3);
 }
 
 class ArchiveChatRequest extends $pb.GeneratedMessage {

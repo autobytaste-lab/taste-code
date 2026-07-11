@@ -39,6 +39,39 @@ func TestLoadRegistryIncludesImplicitAndConfiguredModels(t *testing.T) {
 	}
 }
 
+func TestLoadRegistrySupportsVLLMProviderTypes(t *testing.T) {
+	enabled := true
+	defaultProvider := "vllm-goai"
+	cfg := &config.RuntimeConfig{
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &defaultProvider,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {Type: "vllm", BaseURL: "http://localhost:8000/v1", Enabled: &enabled, Local: true},
+				"goai": {Type: "goai-vllm", BaseURL: "http://localhost:8001/v1", Enabled: &enabled, Local: true},
+			},
+			Models: map[string]config.ModelRegistryEntryConfig{
+				"vllm-local": {Provider: "vllm", Model: "local", Enabled: &enabled},
+				"goai-local": {Provider: "goai", Model: "local", Enabled: &enabled},
+			},
+		},
+	}
+	reg, diagnostics := LoadRegistry(cfg)
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Kind == "error" {
+			t.Fatalf("unexpected diagnostic: %+v", diagnostics)
+		}
+	}
+	if reg.Providers["vllm"].Type != "vllm" || reg.Providers["goai"].Type != "vllm-goai" {
+		t.Fatalf("unexpected vLLM provider types: %#v", reg.Providers)
+	}
+	if _, ok := reg.Models["vllm-local"]; !ok {
+		t.Fatalf("vllm-local model missing: %#v", reg.Models)
+	}
+	if _, ok := reg.Models["goai-local"]; !ok {
+		t.Fatalf("goai-local model missing: %#v", reg.Models)
+	}
+}
+
 func TestLoadRegistryTreatsProviderDefaultProfileAsLegacyNoop(t *testing.T) {
 	cfg := routingTestConfig()
 	cfg.FeatureConfig.Providers["codex"] = config.ProviderEndpointConfig{

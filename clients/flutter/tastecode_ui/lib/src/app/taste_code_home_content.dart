@@ -277,6 +277,7 @@ class ActiveTurnRevisionBuilder extends StatelessWidget {
 
 class _TasteCodeConversationSurface extends StatelessWidget {
   const _TasteCodeConversationSurface({
+    required this.chatId,
     required this.hydrationError,
     required this.hydrating,
     required this.messages,
@@ -294,8 +295,12 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.turnChangeControlsForMessage,
     this.performanceProbe,
     this.deferLatestAssistantRichContent = false,
+    this.hasMoreBefore = false,
+    this.loadingEarlierMessages = false,
+    this.onLoadEarlierMessages,
   });
 
+  final String chatId;
   final String? hydrationError;
   final bool hydrating;
   final List<ChatMessage> messages;
@@ -315,6 +320,16 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       turnChangeControlsForMessage;
   final ChatPerformanceProbe? performanceProbe;
   final bool deferLatestAssistantRichContent;
+  final bool hasMoreBefore;
+  final bool loadingEarlierMessages;
+  final VoidCallback? onLoadEarlierMessages;
+
+  /// Whether there is a "Load earlier messages" leading slot before messages.
+  int get _totalItemCount => messages.length + (hasMoreBefore ? 1 : 0);
+
+  /// Returns the message index for a given list item index, accounting for
+  /// the optional "Load earlier messages" leading slot at index 0.
+  int _messageIndex(int listIndex) => hasMoreBefore ? listIndex - 1 : listIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -350,6 +365,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                 children: [
                   Expanded(
                     child: ListView.builder(
+                      key: ValueKey('conversation-list-$chatId'),
                       controller: scrollController,
                       padding: EdgeInsets.fromLTRB(
                         isMobileLayout(context) ? 14 : 24,
@@ -357,17 +373,26 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                         isMobileLayout(context) ? 14 : 24,
                         isMobileLayout(context) ? 76 : 88,
                       ),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
+                      itemCount: _totalItemCount,
+                      itemBuilder: (context, listIndex) {
+                        // Leading "Load earlier messages" slot when windowed.
+                        if (hasMoreBefore && listIndex == 0) {
+                          return _LoadEarlierMessagesBanner(
+                            loading: loadingEarlierMessages,
+                            onLoad: onLoadEarlierMessages ?? () {},
+                          );
+                        }
+                        final index = _messageIndex(listIndex);
                         final message = messages[index];
                         final isLatestAssistant =
                             message.role == MessageRole.assistant &&
                                 index == messages.length - 1;
+                        final messageKey = ValueKey(
+                          'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
+                        );
                         Widget buildRow() {
                           return _ConversationEntrance(
-                            key: ValueKey(
-                              '${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-$index',
-                            ),
+                            key: messageKey,
                             animateSize: isLatestAssistant || message.turnDone,
                             child: Center(
                               child: ConstrainedBox(
@@ -458,6 +483,59 @@ class _TasteCodeConversationSurface extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A banner shown at the top of a windowed conversation list when there are
+/// earlier messages available to load.
+class _LoadEarlierMessagesBanner extends StatelessWidget {
+  const _LoadEarlierMessagesBanner({
+    required this.loading,
+    required this.onLoad,
+  });
+
+  final bool loading;
+  final VoidCallback onLoad;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Center(
+        child: SizedBox(
+          width: 200,
+          child: OutlinedButton.icon(
+            onPressed: loading ? null : onLoad,
+            icon: loading
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: palette.neutralActive,
+                    ),
+                  )
+                : Icon(Icons.history, size: 16, color: palette.neutralActive),
+            label: Text(
+              loading ? 'Loading…' : 'Load earlier messages',
+              style: TextStyle(
+                color: palette.neutralActive,
+                fontSize: 12,
+                fontWeight: tcAppStrongFontWeight,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: palette.line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+          ),
+        ),
       ),
     );
   }

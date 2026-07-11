@@ -884,6 +884,8 @@ class ConversationDetail {
     required this.chat,
     String? hydratedThrough,
     this.hydratedThroughSeq = 0,
+    this.originalMessageCount = 0,
+    this.isFullyLoaded = false,
     DateTime? lastAccessedAt,
   })  : hydratedThrough = hydratedThrough ?? DateTime.now().toIso8601String(),
         lastAccessedAt = lastAccessedAt ?? DateTime.now();
@@ -904,12 +906,16 @@ class ConversationDetail {
               ? null
               : conversation.loadedThrough),
       hydratedThroughSeq: conversation.loadedThroughSeq,
+      originalMessageCount: conversation.totalMessages,
+      isFullyLoaded: !conversation.hasMoreBefore,
     );
   }
 
   final ChatConversation chat;
   final String hydratedThrough;
   final int hydratedThroughSeq;
+  final int originalMessageCount;
+  final bool isFullyLoaded;
   final DateTime lastAccessedAt;
 
   ConversationDetail markAccessed() {
@@ -917,7 +923,20 @@ class ConversationDetail {
       chat: chat,
       hydratedThrough: hydratedThrough,
       hydratedThroughSeq: hydratedThroughSeq,
+      originalMessageCount: originalMessageCount,
+      isFullyLoaded: isFullyLoaded,
       lastAccessedAt: DateTime.now(),
+    );
+  }
+
+  ConversationDetail markFullyLoaded() {
+    return ConversationDetail(
+      chat: chat,
+      hydratedThrough: hydratedThrough,
+      hydratedThroughSeq: hydratedThroughSeq,
+      originalMessageCount: originalMessageCount,
+      isFullyLoaded: true,
+      lastAccessedAt: lastAccessedAt,
     );
   }
 }
@@ -968,12 +987,16 @@ class ConversationStore {
     ChatConversation chat, {
     required bool active,
     required bool hydrated,
+    int originalMessageCount = 0,
   }) {
     final chatId = canonicalChatHistoryId(chat.id);
     final previous = summaries[chatId];
     return ConversationSummary.fromChat(chat, active: active).copyWith(
       chatId: chatId,
       hydrated: hydrated,
+      messageCount: originalMessageCount > chat.messages.length
+          ? originalMessageCount
+          : chat.messages.length,
       // Hydrating/selecting a saved history item is a read action, not new chat
       // activity. Keep the summary timestamps that came from the history index
       // so sidebar ordering stays stable when the user clicks a chat.
@@ -1003,6 +1026,7 @@ class ConversationStore {
       detail.chat,
       active: true,
       hydrated: true,
+      originalMessageCount: detail.originalMessageCount,
     );
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
@@ -1015,6 +1039,7 @@ class ConversationStore {
       detail.chat,
       active: chatId == canonicalChatHistoryId(activeChatId),
       hydrated: true,
+      originalMessageCount: detail.originalMessageCount,
     );
     _markInactiveSummaries();
     _compactInactiveDetailsIfNeeded();
@@ -1366,6 +1391,286 @@ class ProjectChatHistoryItem {
   }
 }
 
+class ChatDisplayState {
+  ChatDisplayState({
+    required String chatId,
+    this.workspaceRoot = '',
+    this.status = 'ready',
+    this.running = false,
+    this.loadedThroughSeq = 0,
+    List<ProjectChatMessage> messages = const [],
+    this.activeTurn,
+    this.retainedByBackend = false,
+    this.truncated = false,
+    this.omittedMessages = 0,
+    this.modelRoute = ChatModelRoute.empty,
+    this.context,
+    ChatDisplayStateMetrics? metrics,
+  })  : chatId = canonicalChatHistoryId(chatId),
+        messages = List<ProjectChatMessage>.unmodifiable(messages),
+        metrics = metrics ?? ChatDisplayStateMetrics.empty;
+
+  factory ChatDisplayState.fromJson(Map<String, dynamic> json) {
+    final activeTurnJson = _jsonMap(json['activeTurn'] ?? json['active_turn']);
+    final contextJson = _jsonMap(json['context']);
+    return ChatDisplayState(
+      chatId: _string(json['chatId']),
+      workspaceRoot: _string(json['workspaceRoot'] ?? json['workspace_root']),
+      status: _string(json['status'], fallback: 'ready'),
+      running: _bool(json['running']),
+      loadedThroughSeq:
+          _int(json['loadedThroughSeq'] ?? json['loaded_through_seq']),
+      messages: _list(json['messages'])
+          .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+          .where((message) => message.hasDisplayContent)
+          .toList(),
+      activeTurn: activeTurnJson.isEmpty
+          ? null
+          : ChatDisplayTurnState.fromJson(activeTurnJson),
+      retainedByBackend:
+          _bool(json['retainedByBackend'] ?? json['retained_by_backend']),
+      truncated: _bool(json['truncated']),
+      omittedMessages:
+          _int(json['omittedMessages'] ?? json['omitted_messages']),
+      modelRoute: ChatModelRoute.fromJson(json),
+      context:
+          contextJson.isEmpty ? null : RuntimeContext.fromJson(contextJson),
+      metrics: ChatDisplayStateMetrics.fromJson(_jsonMap(json['metrics'])),
+    );
+  }
+
+  final String chatId;
+  final String workspaceRoot;
+  final String status;
+  final bool running;
+  final int loadedThroughSeq;
+  final List<ProjectChatMessage> messages;
+  final ChatDisplayTurnState? activeTurn;
+  final bool retainedByBackend;
+  final bool truncated;
+  final int omittedMessages;
+  final ChatModelRoute modelRoute;
+  final RuntimeContext? context;
+  final ChatDisplayStateMetrics metrics;
+
+  bool get hasActiveTurn => activeTurn != null;
+
+  ChatConversation toChatConversation({
+    String title = 'Chat history',
+    List<ActiveSkillRef> activeSkills = const [],
+    RuntimeContext? fallbackContext,
+    String fallbackWorkspacePath = '',
+  }) {
+    final conversation = ProjectChatConversation(
+      chatId: chatId,
+      title: title,
+      messages: messages,
+      activeSkills: activeSkills,
+      modelRoute: modelRoute,
+      loadedThroughSeq: loadedThroughSeq,
+      totalMessages: metrics.messageCount > 0
+          ? metrics.messageCount
+          : omittedMessages + messages.length,
+      hasMoreBefore: truncated || omittedMessages > 0,
+    ).toChatConversation(
+      context: context ?? fallbackContext,
+      workspacePath:
+          workspaceRoot.trim().isEmpty ? fallbackWorkspacePath : workspaceRoot,
+    );
+    conversation.status = status;
+    conversation.busy = running;
+    final active = activeTurn?.toChatMessage(
+      fallbackDisplayMode: _conversationDisplayModeForRoute(modelRoute),
+    );
+    if (active != null &&
+        (active.text.trim().isNotEmpty ||
+            active.reasoningText.trim().isNotEmpty ||
+            active.tools.isNotEmpty ||
+            active.asks.isNotEmpty ||
+            active.activity.trim().isNotEmpty)) {
+      conversation.activeAssistant = active;
+      insertChatMessageInDisplayOrder(conversation.messages, active);
+    }
+    return conversation;
+  }
+}
+
+class ChatDisplayTurnState {
+  ChatDisplayTurnState({
+    this.turnId = 0,
+    this.startedAt,
+    this.closed = false,
+    this.seq = 0,
+    this.text = '',
+    this.textPreview = '',
+    this.reasoning = '',
+    this.reasoningPreview = '',
+    this.status = 'running',
+    this.finishReason = '',
+    this.error = '',
+    List<RuntimeTool> tools = const [],
+    List<RuntimeAsk> asks = const [],
+    this.context,
+    this.provider,
+    this.tokenSpeed,
+    this.outputTruncated = false,
+  })  : tools = List<RuntimeTool>.unmodifiable(tools),
+        asks = List<RuntimeAsk>.unmodifiable(asks);
+
+  factory ChatDisplayTurnState.fromJson(Map<String, dynamic> json) {
+    final contextJson = _jsonMap(json['context']);
+    final providerJson = _jsonMap(json['provider']);
+    final tokenSpeedJson = _jsonMap(json['tokenSpeed'] ?? json['token_speed']);
+    return ChatDisplayTurnState(
+      turnId: _int(json['turnId'] ?? json['turn_id']),
+      startedAt:
+          DateTime.tryParse(_string(json['startedAt'] ?? json['started_at'])),
+      closed: _bool(json['closed']),
+      seq: _int(json['seq']),
+      text: _string(json['text']),
+      textPreview: _string(json['textPreview'] ?? json['text_preview']),
+      reasoning: _string(json['reasoning']),
+      reasoningPreview:
+          _string(json['reasoningPreview'] ?? json['reasoning_preview']),
+      status: _string(json['status'], fallback: 'running'),
+      finishReason: _string(json['finishReason'] ?? json['finish_reason']),
+      error: _string(json['error']),
+      tools: _list(json['tools'])
+          .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
+          .toList(),
+      asks: _list(json['asks'])
+          .map((item) => RuntimeAsk.fromJson(_jsonMap(item)))
+          .toList(),
+      context:
+          contextJson.isEmpty ? null : RuntimeContext.fromJson(contextJson),
+      provider:
+          providerJson.isEmpty ? null : RuntimeProvider.fromJson(providerJson),
+      tokenSpeed: tokenSpeedJson.isEmpty
+          ? null
+          : RuntimeTokenSpeed.fromJson(tokenSpeedJson),
+      outputTruncated:
+          _bool(json['outputTruncated'] ?? json['output_truncated']),
+    );
+  }
+
+  final int turnId;
+  final DateTime? startedAt;
+  final bool closed;
+  final int seq;
+  final String text;
+  final String textPreview;
+  final String reasoning;
+  final String reasoningPreview;
+  final String status;
+  final String finishReason;
+  final String error;
+  final List<RuntimeTool> tools;
+  final List<RuntimeAsk> asks;
+  final RuntimeContext? context;
+  final RuntimeProvider? provider;
+  final RuntimeTokenSpeed? tokenSpeed;
+  final bool outputTruncated;
+
+  String get displayText =>
+      outputTruncated && textPreview.trim().isNotEmpty ? textPreview : text;
+
+  String get displayReasoning =>
+      outputTruncated && reasoningPreview.trim().isNotEmpty
+          ? reasoningPreview
+          : reasoning;
+
+  ChatMessage? toChatMessage({
+    ConversationDisplayMode fallbackDisplayMode = ConversationDisplayMode.codex,
+  }) {
+    if (!hasDisplayPayload) {
+      return null;
+    }
+    final message = ChatMessage.assistant(
+      '',
+      turnDone: closed,
+      startedAt: startedAt,
+      conversationDisplayMode: fallbackDisplayMode,
+      finishReason: finishReason,
+    );
+    final reasoningText = displayReasoning;
+    if (reasoningText.trim().isNotEmpty) {
+      message.appendReasoning(reasoningText);
+    }
+    final visibleText = displayText;
+    if (visibleText.trim().isNotEmpty) {
+      message.appendText(visibleText);
+    }
+    for (final tool in tools) {
+      message.upsertTool(tool);
+    }
+    for (final ask in asks) {
+      message.appendAsk(ask);
+    }
+    if (closed) {
+      message.markTurnDone();
+    } else {
+      message.setActivity(status);
+    }
+    if (finishReason.trim().isNotEmpty) {
+      message.setFinishReason(finishReason);
+    }
+    final speed = tokenSpeed;
+    if (speed != null) {
+      message.ttftMs = speed.timeToFirstTokenMs;
+      message.tokensPerSecond = speed.tokensPerSecond;
+    }
+    return message;
+  }
+
+  bool get hasDisplayPayload =>
+      displayText.trim().isNotEmpty ||
+      displayReasoning.trim().isNotEmpty ||
+      tools.isNotEmpty ||
+      asks.isNotEmpty ||
+      status.trim().isNotEmpty ||
+      error.trim().isNotEmpty;
+}
+
+class ChatDisplayStateMetrics {
+  const ChatDisplayStateMetrics({
+    required this.messageCount,
+    required this.renderedMessages,
+    required this.retainedEventCount,
+    required this.textChars,
+    required this.reasoningChars,
+    required this.toolCount,
+  });
+
+  factory ChatDisplayStateMetrics.fromJson(Map<String, dynamic> json) {
+    return ChatDisplayStateMetrics(
+      messageCount: _int(json['messageCount'] ?? json['message_count']),
+      renderedMessages:
+          _int(json['renderedMessages'] ?? json['rendered_messages']),
+      retainedEventCount:
+          _int(json['retainedEventCount'] ?? json['retained_event_count']),
+      textChars: _int(json['textChars'] ?? json['text_chars']),
+      reasoningChars: _int(json['reasoningChars'] ?? json['reasoning_chars']),
+      toolCount: _int(json['toolCount'] ?? json['tool_count']),
+    );
+  }
+
+  static const empty = ChatDisplayStateMetrics(
+    messageCount: 0,
+    renderedMessages: 0,
+    retainedEventCount: 0,
+    textChars: 0,
+    reasoningChars: 0,
+    toolCount: 0,
+  );
+
+  final int messageCount;
+  final int renderedMessages;
+  final int retainedEventCount;
+  final int textChars;
+  final int reasoningChars;
+  final int toolCount;
+}
+
 class ChatHistoryMutationResult {
   ChatHistoryMutationResult({required this.archived});
 
@@ -1383,15 +1688,20 @@ class ProjectChatConversation {
     required String chatId,
     String? sessionGroupId,
     required this.title,
-    required this.messages,
+    required List<ProjectChatMessage> messages,
     this.activeSkills = const [],
     this.modelRoute = ChatModelRoute.empty,
     this.loadedThrough = '',
     this.loadedThroughSeq = 0,
+    this.displayWindowFrom = 0,
+    this.displayWindowTo = 0,
+    this.totalMessages = 0,
+    this.hasMoreBefore = false,
   })  : chatId = canonicalChatHistoryId(chatId),
         sessionGroupId = canonicalChatHistoryId(
           sessionGroupId?.trim().isNotEmpty == true ? sessionGroupId! : chatId,
-        );
+        ),
+        messages = orderProjectChatMessagesForDisplay(messages);
 
   factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
     final chatId = canonicalChatHistoryId(_string(json['chatId']));
@@ -1433,6 +1743,17 @@ class ProjectChatConversation {
       loadedThrough: _string(json['loadedThrough']),
       loadedThroughSeq:
           _int(json['loadedThroughSeq'] ?? json['loaded_through_seq']),
+      displayWindowFrom:
+          _int(json['displayWindowFrom'] ?? json['display_window_from']),
+      displayWindowTo: _int(
+        json['displayWindowTo'] ?? json['display_window_to'],
+        fallback: messages.length,
+      ),
+      totalMessages: _int(
+        json['totalMessages'] ?? json['total_messages'] ?? json['messageCount'],
+        fallback: messages.length,
+      ),
+      hasMoreBefore: _bool(json['hasMoreBefore'] ?? json['has_more_before']),
     );
   }
 
@@ -1444,6 +1765,10 @@ class ProjectChatConversation {
   final ChatModelRoute modelRoute;
   final String loadedThrough;
   final int loadedThroughSeq;
+  final int displayWindowFrom;
+  final int displayWindowTo;
+  final int totalMessages;
+  final bool hasMoreBefore;
 
   ChatConversation toChatConversation({
     RuntimeContext? context,
@@ -1469,31 +1794,16 @@ class ProjectChatConversation {
       }
     }
     chat.AutoByTasteBootstrapped = AutoByTasteBootstrapped;
+    chat.hasMoreBefore = hasMoreBefore;
+    chat.totalBackendMessages = totalMessages;
     return chat;
   }
 }
 
 ConversationDisplayMode _conversationDisplayModeForRoute(ChatModelRoute route) {
-  final values = <String>[
-    route.providerId,
-    route.providerLabel,
-    route.model,
-    route.baseUrl,
-  ].map((value) => value.trim().toLowerCase()).toList();
-  if (values.any((value) => value.contains('vllm'))) {
-    return ConversationDisplayMode.vllm;
-  }
-  if (values.any((value) =>
-      value == 'local' ||
-      value == 'lmstudio' ||
-      value == 'lm-studio' ||
-      value == 'vmlx' ||
-      value == 'mlx-studio')) {
-    return ConversationDisplayMode.lmstudio;
-  }
-  if (_providerBaseUrlLooksLocal(route.baseUrl)) {
-    return ConversationDisplayMode.lmstudio;
-  }
+  // Historical/project chat turns are rendered with the same provider-independent
+  // conversation contract as live turns. Provider-specific stream normalization
+  // happens before elements reach the UI.
   return ConversationDisplayMode.codex;
 }
 
@@ -1503,6 +1813,19 @@ bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
   }
   final text = message.text.trim();
   return isAutoByTastelashPrompt(text) || text.startsWith('AutoByTaste: "');
+}
+
+List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
+  Iterable<ProjectChatMessage> messages,
+) {
+  // The backend already returns persisted history in the same sequence the live
+  // conversation used: user prompt, assistant reasoning/text/tool elements, then
+  // follow-up messages.  Many saved history DTOs do not carry reliable
+  // per-message createdAt values, so timestamp sorting can scramble hydrated
+  // chats when parsed messages receive near-identical client-side timestamps.
+  // Preserve the backend array order to keep history display aligned with live
+  // conversation display.
+  return List<ProjectChatMessage>.unmodifiable(messages);
 }
 
 class ProjectChatMessage {
@@ -1641,21 +1964,34 @@ class ProjectChatMessage {
 ConversationElement? _projectConversationElementFromJson(
   Map<String, dynamic> json,
 ) {
+  final startedAt = _dateTime(json['createdAt'] ?? json['created_at']);
   switch (_string(json['kind'] ?? json['type']).trim().toLowerCase()) {
     case 'text':
-      return ConversationElement.text(_string(json['text']));
+      return ConversationElement.text(
+        _string(json['text']),
+        startedAt: startedAt,
+      );
     case 'reasoning':
-      return ConversationElement.reasoning(_string(json['text']));
+      return ConversationElement.reasoning(
+        _string(json['text']),
+        startedAt: startedAt,
+      );
     case 'steer_prompt':
     case 'steerprompt':
     case 'steer-prompt':
-      return ConversationElement.steerPrompt(_string(json['text']));
+      return ConversationElement.steerPrompt(
+        _string(json['text']),
+        startedAt: startedAt,
+      );
     case 'tool':
       final rawTool = json['tool'];
       if (rawTool == null) {
         return null;
       }
-      return ConversationElement.tool(RuntimeTool.fromJson(_jsonMap(rawTool)));
+      return ConversationElement.tool(
+        RuntimeTool.fromJson(_jsonMap(rawTool)),
+        startedAt: startedAt,
+      );
     default:
       return null;
   }

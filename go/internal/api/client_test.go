@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/toolparser"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
@@ -178,6 +179,36 @@ func TestClientBuildRequestNormalizesLateSystemMessageForVLLMQueuedInput(t *test
 	}
 	if payload.Messages[len(payload.Messages)-1].Role != "user" || payload.Messages[len(payload.Messages)-1].Content != "queued prompt" {
 		t.Fatalf("last message = %#v, want queued user prompt", payload.Messages[len(payload.Messages)-1])
+	}
+}
+
+func TestClientBuildLocalResponsesRequestAddsNonEmptyUserQuery(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
+	client.openAIAPI = "responses"
+	client.localOpenAICompatible = true
+
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "previous answer"}}},
+	}, SendOptions{SystemPrompt: "base system", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream returned error: %v", err)
+	}
+
+	var payload struct {
+		Input []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"input"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if len(payload.Input) == 0 {
+		t.Fatalf("input empty in request: %s", string(body))
+	}
+	last := payload.Input[len(payload.Input)-1]
+	if last.Role != "user" || strings.TrimSpace(last.Content) == "" {
+		t.Fatalf("last input = %#v, want non-empty user query; body=%s", last, string(body))
 	}
 }
 
@@ -4427,6 +4458,8 @@ func TestParseToolCallParserKindSupportsVLLMDocumentedNames(t *testing.T) {
 		"qwen3xml_tool_parser": ToolCallParserQwen3XML,
 		"qwen3xml-tool-parser": ToolCallParserQwen3XML,
 		"qwen3xml_parser":      ToolCallParserQwen3XML,
+		"qwen_tool_parser":     ToolCallParserQwenTool,
+		"pi-qwen-tool-parser":  ToolCallParserQwenTool,
 		"xlam":                 ToolCallParserXLAM,
 	}
 	for name, want := range cases {
@@ -4447,6 +4480,26 @@ func TestParseTextToolCallsVLLMJSONParserSupportsArrays(t *testing.T) {
 	}
 	if got[1].name != "second" || got[1].args != `{"b":"two"}` {
 		t.Fatalf("second call = %+v", got[1])
+	}
+}
+
+func TestParseTextToolCallsQwenToolParserSupportsPiDelimiterXML(t *testing.T) {
+	start := toolparser.QwenToolCallStartDelimiter
+	end := toolparser.QwenToolCallEndDelimiter
+	text := `before ` + start + `<function_name>execute_command</function_name><parameters>{"command":"ls -la"}</parameters>` + end + ` after`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("pi-qwen-tool-parser"))
+	if len(got) != 1 {
+		t.Fatalf("got %d calls: %+v", len(got), got)
+	}
+	if got[0].name != "execute_command" || got[0].args != `{"command":"ls -la"}` {
+		t.Fatalf("call = %+v", got[0])
+	}
+	stripped := stripAllToolCallMarkup(text)
+	if strings.Contains(stripped, "function_name") || strings.Contains(stripped, start) || strings.Contains(stripped, end) {
+		t.Fatalf("strip leaked markup: %q", stripped)
+	}
+	if strings.TrimSpace(stripped) != "before  after" {
+		t.Fatalf("stripped = %q", stripped)
 	}
 }
 
@@ -4748,5 +4801,108 @@ func TestOpenAIResponsesInputHoistsSystemMessages(t *testing.T) {
 		} else if role == "system" {
 			t.Fatalf("system message at index %d after normalization: %#v", i, item)
 		}
+	}
+}
+
+func TestValueLooksVLLMGoAI(t *testing.T) {
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{"vllm-goai", true},
+		{"vllm_goai", true},
+		{"goai-vllm", true},
+		{" GoAI VLLM ", true},
+		{"vllm", false},
+		{"openai-compatible", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			if got := valueLooksVLLMGoAI(tt.value); got != tt.want {
+				t.Fatalf("valueLooksVLLMGoAI(%q) = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestClientVLLMGoAIProviderRouting(t *testing.T) {
+	t.Setenv("VLLM_BASE_URL", "")
+	t.Setenv("VLLM_API_KEY", "")
+	providerID := "local-goai"
+	model := "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	baseURL := "http://provider.example.test/v1"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerID,
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerID: {Type: "vllm-goai", BaseURL: baseURL},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderOpenAI {
+		t.Fatalf("Provider = %v, want openai", client.Provider())
+	}
+	if !client.goaiVLLMAPI {
+		t.Fatal("goaiVLLMAPI = false, want true")
+	}
+	if !client.UsesLocalOpenAICompatibleAPI() {
+		t.Fatal("UsesLocalOpenAICompatibleAPI = false, want true")
+	}
+	if client.OpenAIAPI() != "chat_completions" {
+		t.Fatalf("OpenAIAPI = %q, want chat_completions", client.OpenAIAPI())
+	}
+	if client.BaseURL() != baseURL {
+		t.Fatalf("BaseURL = %q, want provider base URL %q", client.BaseURL(), baseURL)
+	}
+}
+
+func TestClientVLLMGoAIEnvBaseURLWhenNoExplicitBaseURL(t *testing.T) {
+	t.Setenv("VLLM_BASE_URL", "http://env-vllm.example.test/v1")
+	providerID := "local-goai"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerID,
+			Providers: map[string]config.ProviderEndpointConfig{
+				providerID: {Type: "goai-vllm"},
+			},
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if !client.goaiVLLMAPI {
+		t.Fatal("goaiVLLMAPI = false, want true")
+	}
+	if client.BaseURL() != "http://env-vllm.example.test/v1" {
+		t.Fatalf("BaseURL = %q, want VLLM_BASE_URL", client.BaseURL())
+	}
+}
+
+func TestClientVLLMGoAIEmptyAPIKeyOmitted(t *testing.T) {
+	t.Setenv("VLLM_API_KEY", "")
+	providerID := "vllm_goai"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: &providerID,
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if !client.goaiVLLMAPI {
+		t.Fatal("goaiVLLMAPI = false, want true")
+	}
+	if got := client.providerBearerToken(); got != "" {
+		t.Fatalf("providerBearerToken = %q, want empty", got)
 	}
 }

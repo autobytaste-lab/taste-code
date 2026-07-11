@@ -4,19 +4,23 @@
 //
 // Usage:
 //
-//	export VLLM_TEST_URL=http://192.168.24.242:8000
-//	go test -run TestVLLMIntegration_ -v -count=1 ./internal/api/ -timeout 300s
+//	export VLLM_TEST_URL=http://192.168.100.103:8000/v1
+//	VLLM_TEST_LIVE=1 VLLM_TEST_URL=http://192.168.100.103:8000/v1 go test -run TestVLLMIntegration_ -v -count=1 ./internal/api/ -timeout 300s
 //
-// The default URL is http://192.168.24.242:8000 — set VLLM_TEST_URL to override.
-// The default model is "nvidia/Qwen3.6-35B-A3B-NVFP4" — set VLLM_TEST_MODEL to override.
+// These live integration tests are skipped unless VLLM_TEST_LIVE=1.
+// The default URL is http://192.168.100.103:8000/v1 — set VLLM_TEST_URL to override.
+// The test model is fetched from /models by default — set VLLM_TEST_MODEL to override.
 
 package api
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -28,23 +32,72 @@ import (
 
 func vllmTestURL(t *testing.T) string {
 	t.Helper()
+	if os.Getenv("VLLM_TEST_LIVE") != "1" {
+		t.Skip("skipping live vLLM integration test; set VLLM_TEST_LIVE=1 to run")
+	}
 	url := os.Getenv("VLLM_TEST_URL")
 	if url == "" {
-		url = "http://192.168.24.242:8000"
+		url = "http://192.168.100.103:8000/v1"
 	}
 	return url
 }
 
 func vllmTestModel(t *testing.T) string {
 	t.Helper()
-	m := os.Getenv("VLLM_TEST_MODEL")
-	if m == "" {
-		m = "nvidia/Qwen3.6-35B-A3B-NVFP4"
+	if m := os.Getenv("VLLM_TEST_MODEL"); m != "" {
+		return m
 	}
-	return m
+	return vllmFetchTestModel(t, vllmTestURL(t))
+}
+
+type vllmModelsResponse struct {
+	Data []struct {
+		ID string `json:"id"`
+	} `json:"data"`
+}
+
+func vllmFetchTestModel(t *testing.T, baseURL string) string {
+	t.Helper()
+	modelsURL := strings.TrimRight(baseURL, "/") + "/models"
+	req, err := http.NewRequest(http.MethodGet, modelsURL, nil)
+	if err != nil {
+		t.Fatalf("create vLLM models request: %v", err)
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("fetch vLLM test model from %s: %v", modelsURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		t.Fatalf("fetch vLLM test model from %s: status %s", modelsURL, resp.Status)
+	}
+	var models vllmModelsResponse
+	if err := json.NewDecoder(resp.Body).Decode(&models); err != nil {
+		t.Fatalf("decode vLLM models response from %s: %v", modelsURL, err)
+	}
+	for _, model := range models.Data {
+		if strings.TrimSpace(model.ID) != "" {
+			selected := strings.TrimSpace(model.ID)
+			t.Logf("selected vLLM test model %q from %s", selected, modelsURL)
+			return selected
+		}
+	}
+	t.Fatalf("fetch vLLM test model from %s: response contained no model IDs", modelsURL)
+	panic(fmt.Sprintf("unreachable: no model IDs from %s", modelsURL))
 }
 
 func newVLLMClient(t *testing.T, apiMode string) *Client {
+	t.Helper()
+	return newVLLMClientWithProviderType(t, "vllm", apiMode)
+}
+
+func newVLLMGoAIClient(t *testing.T) *Client {
+	t.Helper()
+	return newVLLMClientWithProviderType(t, "vllm-goai", "chat_completions")
+}
+
+func newVLLMClientWithProviderType(t *testing.T, providerType string, apiMode string) *Client {
 	t.Helper()
 	baseURL := vllmTestURL(t)
 	model := vllmTestModel(t)
@@ -55,7 +108,7 @@ func newVLLMClient(t *testing.T, apiMode string) *Client {
 			Model:           &model,
 			Providers: map[string]config.ProviderEndpointConfig{
 				"vllm": {
-					Type:      "vllm",
+					Type:      providerType,
 					BaseURL:   baseURL,
 					Auth:      "none",
 					OpenAIAPI: apiMode,
@@ -104,7 +157,7 @@ func collectEvents(t *testing.T, events <-chan types.AssistantEvent) (textOutput
 			if errStr == "" {
 				errStr = event.TextDelta
 			}
-		case types.EventMessageStop, types.EventContentBlockStop, types.EventUsage:
+		case types.EventMessageStop, types.EventContentBlockStop, types.EventUsage, types.EventMessageDelta:
 			// metadata events — ignore for text counting
 		default:
 			t.Logf("unhandled event type: %s", event.Type)
@@ -125,6 +178,37 @@ func toolDef(name, description string, inputSchema json.RawMessage) ToolDef {
 // ---------------------------------------------------------------------------
 // 1.  Basic text streaming
 // ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_GoAISimpleStream(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMGoAIClient(t)
+	t.Logf("Client: provider=%s, baseURL=%s, model=%s, openAIAPI=%s, goaiVLLM=%v",
+		client.Provider(), client.BaseURL(), client.Model(), client.OpenAIAPI(), client.goaiVLLMAPI)
+	if !client.goaiVLLMAPI {
+		t.Fatal("client is not using goai vLLM adapter")
+	}
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Say hello in exactly 3 words. Reply with only those 3 words."),
+	}, SendOptions{
+		MaxTokens: 100,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, reasoningParts, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("full output: %q", output)
+	t.Logf("reasoning chunks: %d", len(reasoningParts))
+	if output == "" && len(reasoningParts) == 0 {
+		t.Fatal("stream produced no text or reasoning output")
+	}
+}
 
 func TestVLLMIntegration_SimpleStream(t *testing.T) {
 	if testing.Short() {
@@ -683,9 +767,9 @@ func TestVLLMIntegration_DeterministicTemperature(t *testing.T) {
 	events1, err := client.SendMessage(nil, []types.ConversationMessage{
 		types.NewUserText("Write the word 'deterministic' and nothing else."),
 	}, SendOptions{
-		MaxTokens:    500,
-		Temperature:  &zero,
-		TopP:         &one,
+		MaxTokens:   500,
+		Temperature: &zero,
+		TopP:        &one,
 	})
 	if err != nil {
 		t.Fatalf("SendMessage error: %v", err)
@@ -700,9 +784,9 @@ func TestVLLMIntegration_DeterministicTemperature(t *testing.T) {
 	events2, err := client.SendMessage(nil, []types.ConversationMessage{
 		types.NewUserText("Write the word 'deterministic' and nothing else."),
 	}, SendOptions{
-		MaxTokens:    500,
-		Temperature:  &zero,
-		TopP:         &one,
+		MaxTokens:   500,
+		Temperature: &zero,
+		TopP:        &one,
 	})
 	if err != nil {
 		t.Fatalf("SendMessage error: %v", err)
@@ -904,9 +988,9 @@ func TestVLLMIntegration_SeedDeterminism(t *testing.T) {
 	}
 
 	config := OpenAiCompatConfig{
-		ProviderName:          "vLLM",
-		DefaultBaseURL:        baseURL,
-		TransformRequestBody:  transform,
+		ProviderName:         "vLLM",
+		DefaultBaseURL:       baseURL,
+		TransformRequestBody: transform,
 	}
 
 	client := NewOpenAiCompatClient("not-needed", config)

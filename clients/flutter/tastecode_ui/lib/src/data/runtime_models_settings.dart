@@ -269,6 +269,8 @@ class ActiveRuntimeSettings {
   }
 
   Map<String, dynamic> toJson() => {
+        if (defaultProvider.trim().isNotEmpty)
+          'defaultProvider': defaultProvider.trim(),
         if (model.trim().isNotEmpty) 'model': model.trim(),
         if (baseURL.trim().isNotEmpty) 'baseURL': baseURL.trim(),
         if (openAIAPI.trim().isNotEmpty) 'openAIAPI': openAIAPI.trim(),

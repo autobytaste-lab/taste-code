@@ -181,10 +181,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           }
           _activeChatId = chatId;
           _conversationStore.activateHydrated(cached);
+          _flushPendingAssistantText(chat: cached, force: true);
           _workspaceTodos = const [];
           _chatHydrationErrors.remove(chatId);
         });
         unawaited(_refreshTodos());
+        unawaited(_refreshChatDisplayState(chatId));
         _scrollToBottom(immediate: true);
         _focusNode.requestFocus();
         return;
@@ -234,6 +236,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       _activeChatId = chatId;
       _conversationStore.activateHydrated(selectedChat);
+      _flushPendingAssistantText(chat: selectedChat, force: true);
       _workspaceTodos = const [];
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
@@ -271,6 +274,69 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       ),
     );
     return chat;
+  }
+
+  Future<void> _refreshChatDisplayState(String chatId) async {
+    final id = canonicalChatHistoryId(chatId);
+    if (id.isEmpty || _hydratingChatIds.contains(id)) {
+      return;
+    }
+    try {
+      final displayState = await _chatApi.fetchChatDisplayState(
+        id,
+        cwd: _workspacePath,
+      );
+      if (!mounted || canonicalChatHistoryId(displayState.chatId) != id) {
+        return;
+      }
+      final existing = _chatByIdAnyScope(id);
+      final title = existing?.title ??
+          _conversationStore.summaryFor(id)?.title ??
+          'Chat history';
+      final refreshed = displayState.toChatConversation(
+        title: title,
+        activeSkills: existing?.activeSkills ?? const [],
+        fallbackContext: existing?.context ?? freshChatRuntimeContext(_session),
+        fallbackWorkspacePath: existing?.workspacePath ?? _workspacePath,
+      );
+      final detail = ConversationDetail(
+        chat: refreshed,
+        hydratedThroughSeq: displayState.loadedThroughSeq,
+        originalMessageCount: displayState.metrics.messageCount,
+      );
+      _setHomeState(() {
+        final wasActive = canonicalChatHistoryId(_activeChatId) == id;
+        final existingIndex = _chats.indexWhere(
+          (chat) => canonicalChatHistoryId(chat.id) == id,
+        );
+        if (existingIndex >= 0) {
+          _chats[existingIndex] = refreshed;
+        } else {
+          _chats.add(refreshed);
+        }
+        if (wasActive) {
+          _conversationStore.hydrate(detail);
+          _activeChatId = id;
+          _status = refreshed.busy ? refreshed.status : 'ready';
+        } else {
+          _conversationStore.cacheHydratedDetail(detail);
+        }
+        _chatHydrationErrors.remove(id);
+      });
+      _notifyConversationSummariesChanged();
+      if (canonicalChatHistoryId(_activeChatId) == id) {
+        _notifyActiveConversationChanged();
+        _scrollToBottom();
+      }
+    } on UnsupportedError {
+      // Some transports do not expose the bounded display-state endpoint yet.
+      // Leave the current live or cached projection untouched rather than
+      // forcing a full history hydration from an opportunistic refresh.
+    } catch (_) {
+      // Display-state refresh is opportunistic; live stream state remains
+      // authoritative and the full hydration path is still available when the
+      // user explicitly opens a history item.
+    }
   }
 
   Future<void> _hydrateProjectChat(
@@ -381,6 +447,94 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       } else {
         _hydrationBufferedEvents.remove(chatId);
       }
+    }
+  }
+
+  Future<void> _loadEarlierMessagesForActiveChat() async {
+    final chatId = canonicalChatHistoryId(_activeChatId);
+    if (chatId.isEmpty ||
+        _loadingEarlierMessageIds.contains(chatId) ||
+        _hydratingChatIds.contains(chatId)) {
+      return;
+    }
+    final currentChat = _chatByIdAnyScope(chatId);
+    if (currentChat == null || !currentChat.hasMoreBefore) {
+      return;
+    }
+    final loadStartedAt = DateTime.now();
+    _setHomeState(() {
+      _loadingEarlierMessageIds.add(chatId);
+      _chatHydrationErrors.remove(chatId);
+      _status = 'loading earlier messages';
+    });
+    try {
+      final conversation = await _chatApi.fetchProjectChatConversation(
+        chatId,
+        cwd: _workspacePath,
+        full: true,
+      );
+      if (!mounted) {
+        return;
+      }
+      final detail = ConversationDetail.fromProjectConversation(
+        conversation,
+        workspacePath: _workspacePath,
+        context: currentChat.context ?? freshChatRuntimeContext(_session),
+      );
+      detail.chat
+        ..activeSkills = currentChat.activeSkills
+        ..busy = currentChat.busy
+        ..stopRequested = currentChat.stopRequested
+        ..activeInput = currentChat.activeInput
+        ..status = currentChat.busy ? currentChat.status : detail.chat.status
+        ..queuedInputs = currentChat.queuedInputs
+        ..activeTurnSubscription = currentChat.activeTurnSubscription
+        ..activeTurnDone = currentChat.activeTurnDone
+        ..activeAssistant = currentChat.activeAssistant
+        ..AutoByTasteBootstrapped = currentChat.AutoByTasteBootstrapped ||
+            detail.chat.AutoByTasteBootstrapped;
+      final retainedTextChars = detail.chat.messages.fold<int>(
+        0,
+        (total, message) => total + message.text.length,
+      );
+      _chatPerformanceProbe.recordHistoryHydration(
+        chatId: chatId,
+        messageCount: detail.chat.messages.length,
+        retainedTextChars: retainedTextChars,
+        duration: DateTime.now().difference(loadStartedAt),
+      );
+      _setHomeState(() {
+        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
+        final existingIndex = _chats.indexWhere(
+          (chat) => canonicalChatHistoryId(chat.id) == chatId,
+        );
+        if (existingIndex >= 0) {
+          _chats[existingIndex] = detail.chat;
+        } else {
+          _chats.add(detail.chat);
+        }
+        if (wasActive) {
+          _conversationStore.hydrate(detail);
+          _activeChatId = chatId;
+          _status = detail.chat.busy ? detail.chat.status : 'ready';
+        } else {
+          _conversationStore.cacheHydratedDetail(detail);
+        }
+        _loadingEarlierMessageIds.remove(chatId);
+      });
+      _notifyConversationSummariesChanged();
+      if (canonicalChatHistoryId(_activeChatId) == chatId) {
+        _notifyActiveConversationChanged();
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _loadingEarlierMessageIds.remove(chatId);
+        _chatHydrationErrors[chatId] = error.toString();
+        _status = 'load earlier messages failed';
+      });
     }
   }
 

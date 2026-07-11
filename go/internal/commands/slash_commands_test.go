@@ -228,10 +228,52 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 // models status and route.
 func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	workspace := t.TempDir()
+	configHome := filepath.Join(workspace, "config-home")
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
 	defaultProvider := "openai"
 	defaultModel := "gpt-4o"
 	defaultBaseURL := "https://api.openai.com/v1"
 	enabled := true
+	settings := map[string]interface{}{
+		"defaultProvider": defaultProvider,
+		"model":           defaultModel,
+		"baseURL":         defaultBaseURL,
+		"providers": map[string]interface{}{
+			"local-lmstudio": map[string]interface{}{
+				"type":      "openai-compatible",
+				"baseURL":   "http://127.0.0.1:1234/v1",
+				"openAIAPI": "responses",
+				"enabled":   true,
+				"local":     true,
+			},
+		},
+		"models": map[string]interface{}{
+			"local-qwopus": map[string]interface{}{
+				"provider":         "local-lmstudio",
+				"model":            "qwopus3.6-27b-v1-preview",
+				"capabilities":     []string{"tool_call", "reasoning"},
+				"responsibilities": []string{"implement"},
+				"enabled":          true,
+			},
+		},
+		"agentModelRouting": map[string]interface{}{
+			"enabled": true,
+			"responsibilities": map[string]interface{}{
+				"implement": []string{"local-qwopus"},
+			},
+		},
+	}
+	settingsBytes, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		t.Fatalf("marshal settings: %v", err)
+	}
+	settingsPath := filepath.Join(workspace, ".tastecode", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
+		t.Fatalf("create settings dir: %v", err)
+	}
+	if err := os.WriteFile(settingsPath, settingsBytes, 0644); err != nil {
+		t.Fatalf("write settings: %v", err)
+	}
 	reg := NewCommandRegistry(&CommandContext{
 		CWD: workspace,
 		Config: &config.RuntimeFeatureConfig{

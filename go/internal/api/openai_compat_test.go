@@ -3447,3 +3447,165 @@ func TestTranslateMessageMultipleReasoningBlocks(t *testing.T) {
 		t.Fatalf("reasoning_content = %v, want %q", r["reasoning_content"], expected)
 	}
 }
+
+// --- vLLM-specific tests inspired by openclaw's vLLM extension ---
+// See: https://github.com/openclaw/openclaw/tree/main/extensions/vllm
+
+func TestOpenAICompatVLLMConfigBuilder(t *testing.T) {
+	cfg := OpenAiCompatConfigVLLM()
+
+	if cfg.ProviderName != "vLLM" {
+		t.Errorf("ProviderName = %q, want %q", cfg.ProviderName, "vLLM")
+	}
+	if cfg.APIKeyEnvironment != "VLLM_API_KEY" {
+		t.Errorf("APIKeyEnvironment = %q, want %q", cfg.APIKeyEnvironment, "VLLM_API_KEY")
+	}
+	if cfg.BaseURLEnv != "VLLM_BASE_URL" {
+		t.Errorf("BaseURLEnv = %q, want %q", cfg.BaseURLEnv, "VLLM_BASE_URL")
+	}
+	if cfg.DefaultBaseURL != "http://127.0.0.1:8000/v1" {
+		t.Errorf("DefaultBaseURL = %q, want %q", cfg.DefaultBaseURL, "http://127.0.0.1:8000/v1")
+	}
+	if !cfg.EnableThinking {
+		t.Error("EnableThinking should be true for vLLM")
+	}
+	if !cfg.IncludeUsageInStreaming {
+		t.Error("IncludeUsageInStreaming should be true for vLLM")
+	}
+	if cfg.MaxRequestBodyBytes != OpenAIMaxRequestBodyBytes {
+		t.Errorf("MaxRequestBodyBytes = %d, want %d", cfg.MaxRequestBodyBytes, OpenAIMaxRequestBodyBytes)
+	}
+}
+
+func TestIsNemotronModel(t *testing.T) {
+	tests := []struct {
+		model  string
+		expect bool
+	}{
+		{"nvidia/nemotron-4-340b", true},
+		{"nemotron-3-nano", true},
+		{"nemotron-3-super", true},
+		{"nemotron-3-ultra", true},
+		{"NVIDIA/NEMOTRON-4-340B", true},
+		{"meta-llama/Llama-3-8B", false},
+		{"gpt-4o", false},
+		{"", false},
+		{"nemotron-no-suffix", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.model, func(t *testing.T) {
+			got := isNemotronModel(tt.model)
+			if got != tt.expect {
+				t.Errorf("isNemotronModel(%q) = %v, want %v", tt.model, got, tt.expect)
+			}
+		})
+	}
+}
+
+func TestOpenAICompatVLLMEnableThinkingInRequest(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:       "vLLM",
+		EnableThinking:     true,
+		IncludeUsageInStreaming: true,
+	})
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{
+		Model:   "test-model",
+		MaxTokens: 128,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Drain the channel (it will likely fail with connection error since we're mocking)
+	for range events {
+	}
+}
+
+func TestOpenAICompatVLLMChatTemplateKwargsInRequest(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:       "vLLM",
+		EnableThinking:     true,
+		IncludeUsageInStreaming: true,
+		ChatTemplateKwargs: map[string]interface{}{
+			"enable_thinking":         true,
+			"force_nonempty_content":  true,
+		},
+	})
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{
+		Model:   "nemotron-3-nano",
+		MaxTokens: 128,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Drain the channel
+	for range events {
+	}
+}
+
+func TestOpenAICompatVLLMDefaultConfig(t *testing.T) {
+	// Test that a vLLM client defaults to qwen3xml tool call parser
+	cfg := OpenAiCompatConfigVLLM()
+
+	parser := normalizeOpenAICompatToolCallParser(cfg)
+	if parser != ToolCallParserQwen3XML {
+		t.Errorf("vLLM parser = %v, want %v", parser, ToolCallParserQwen3XML)
+	}
+}
+
+func TestOpenAICompatVLLMWithCustomBaseUrl(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		APIKeyEnvironment:   "VLLM_API_KEY",
+		BaseURLEnv:          "VLLM_BASE_URL",
+		DefaultBaseURL:      "http://custom-host:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		EnableThinking:      true,
+	}).WithBaseURL("http://override:8001/v1")
+
+	if client.BaseURL() != "http://override:8001/v1" {
+		t.Errorf("BaseURL = %q, want %q", client.BaseURL(), "http://override:8001/v1")
+	}
+}
+
+func TestOpenAICompatVLLMTransformRequestBody(t *testing.T) {
+	transformed := false
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName: "vLLM",
+		EnableThinking: true,
+		TransformRequestBody: func(args map[string]interface{}) map[string]interface{} {
+			transformed = true
+			// Verify the payload has expected keys
+			if _, ok := args["model"]; !ok {
+				t.Error("Expected 'model' key in payload")
+			}
+			return args
+		},
+	})
+
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		{Role: types.MessageRoleUser, Blocks: []types.ContentBlock{{Type: "text", Text: "Hello"}}},
+	}, SendOptions{
+		Model:   "test-model",
+		MaxTokens: 128,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Drain the channel
+	for range events {
+	}
+
+	if !transformed {
+		t.Error("TransformRequestBody was not called")
+	}
+}

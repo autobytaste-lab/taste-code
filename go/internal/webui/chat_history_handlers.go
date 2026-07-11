@@ -85,7 +85,8 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		view, err := s.chatHistoryConversationView(chatID, workspaceRoot)
+		full := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("full"))) == "true"
+		view, err := s.chatHistoryConversationViewFull(chatID, workspaceRoot, full)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return

@@ -306,17 +306,21 @@ func (x *ChatMessage) GetCreatedAt() string {
 }
 
 type ChatConversation struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	ChatId           string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
-	SessionGroupId   string                 `protobuf:"bytes,2,opt,name=session_group_id,json=sessionGroupId,proto3" json:"session_group_id,omitempty"`
-	Title            string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Messages         []*ChatMessage         `protobuf:"bytes,4,rep,name=messages,proto3" json:"messages,omitempty"`
-	ModelRoute       *ChatModelRoute        `protobuf:"bytes,5,opt,name=model_route,json=modelRoute,proto3" json:"model_route,omitempty"`
-	LoadedThrough    string                 `protobuf:"bytes,6,opt,name=loaded_through,json=loadedThrough,proto3" json:"loaded_through,omitempty"`
-	LoadedThroughSeq int64                  `protobuf:"varint,7,opt,name=loaded_through_seq,json=loadedThroughSeq,proto3" json:"loaded_through_seq,omitempty"`
-	Error            string                 `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ChatId            string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	SessionGroupId    string                 `protobuf:"bytes,2,opt,name=session_group_id,json=sessionGroupId,proto3" json:"session_group_id,omitempty"`
+	Title             string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Messages          []*ChatMessage         `protobuf:"bytes,4,rep,name=messages,proto3" json:"messages,omitempty"`
+	ModelRoute        *ChatModelRoute        `protobuf:"bytes,5,opt,name=model_route,json=modelRoute,proto3" json:"model_route,omitempty"`
+	LoadedThrough     string                 `protobuf:"bytes,6,opt,name=loaded_through,json=loadedThrough,proto3" json:"loaded_through,omitempty"`
+	LoadedThroughSeq  int64                  `protobuf:"varint,7,opt,name=loaded_through_seq,json=loadedThroughSeq,proto3" json:"loaded_through_seq,omitempty"`
+	Error             string                 `protobuf:"bytes,8,opt,name=error,proto3" json:"error,omitempty"`
+	DisplayWindowFrom int32                  `protobuf:"varint,9,opt,name=display_window_from,json=displayWindowFrom,proto3" json:"display_window_from,omitempty"`
+	DisplayWindowTo   int32                  `protobuf:"varint,10,opt,name=display_window_to,json=displayWindowTo,proto3" json:"display_window_to,omitempty"`
+	TotalMessages     int32                  `protobuf:"varint,11,opt,name=total_messages,json=totalMessages,proto3" json:"total_messages,omitempty"`
+	HasMoreBefore     bool                   `protobuf:"varint,12,opt,name=has_more_before,json=hasMoreBefore,proto3" json:"has_more_before,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ChatConversation) Reset() {
@@ -403,6 +407,34 @@ func (x *ChatConversation) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *ChatConversation) GetDisplayWindowFrom() int32 {
+	if x != nil {
+		return x.DisplayWindowFrom
+	}
+	return 0
+}
+
+func (x *ChatConversation) GetDisplayWindowTo() int32 {
+	if x != nil {
+		return x.DisplayWindowTo
+	}
+	return 0
+}
+
+func (x *ChatConversation) GetTotalMessages() int32 {
+	if x != nil {
+		return x.TotalMessages
+	}
+	return 0
+}
+
+func (x *ChatConversation) GetHasMoreBefore() bool {
+	if x != nil {
+		return x.HasMoreBefore
+	}
+	return false
 }
 
 type GetChatResponse struct {
@@ -549,6 +581,7 @@ type GetChatRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ChatId        string                 `protobuf:"bytes,1,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	WorkspaceRoot string                 `protobuf:"bytes,2,opt,name=workspace_root,json=workspaceRoot,proto3" json:"workspace_root,omitempty"`
+	Full          bool                   `protobuf:"varint,3,opt,name=full,proto3" json:"full,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -595,6 +628,13 @@ func (x *GetChatRequest) GetWorkspaceRoot() string {
 		return x.WorkspaceRoot
 	}
 	return ""
+}
+
+func (x *GetChatRequest) GetFull() bool {
+	if x != nil {
+		return x.Full
+	}
+	return false
 }
 
 type ArchiveChatRequest struct {
@@ -877,7 +917,7 @@ const file_proto_tastecode_ui_v1_chat_proto_rawDesc = "" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\tR\tcreatedAt\"\xd2\x02\n" +
+	"created_at\x18\x03 \x01(\tR\tcreatedAt\"\xfd\x03\n" +
 	"\x10ChatConversation\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12(\n" +
 	"\x10session_group_id\x18\x02 \x01(\tR\x0esessionGroupId\x12\x14\n" +
@@ -887,17 +927,23 @@ const file_proto_tastecode_ui_v1_chat_proto_rawDesc = "" +
 	"modelRoute\x12%\n" +
 	"\x0eloaded_through\x18\x06 \x01(\tR\rloadedThrough\x12,\n" +
 	"\x12loaded_through_seq\x18\a \x01(\x03R\x10loadedThroughSeq\x12\x14\n" +
-	"\x05error\x18\b \x01(\tR\x05error\"X\n" +
+	"\x05error\x18\b \x01(\tR\x05error\x12.\n" +
+	"\x13display_window_from\x18\t \x01(\x05R\x11displayWindowFrom\x12*\n" +
+	"\x11display_window_to\x18\n" +
+	" \x01(\x05R\x0fdisplayWindowTo\x12%\n" +
+	"\x0etotal_messages\x18\v \x01(\x05R\rtotalMessages\x12&\n" +
+	"\x0fhas_more_before\x18\f \x01(\bR\rhasMoreBefore\"X\n" +
 	"\x0fGetChatResponse\x12E\n" +
 	"\fconversation\x18\x01 \x01(\v2!.tastecode.ui.v1.ChatConversationR\fconversation\"U\n" +
 	"\x16ListChatHistoryRequest\x12%\n" +
 	"\x0eworkspace_root\x18\x01 \x01(\tR\rworkspaceRoot\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\"T\n" +
 	"\x17ListChatHistoryResponse\x129\n" +
-	"\ahistory\x18\x01 \x03(\v2\x1f.tastecode.ui.v1.ChatHistoryRowR\ahistory\"P\n" +
+	"\ahistory\x18\x01 \x03(\v2\x1f.tastecode.ui.v1.ChatHistoryRowR\ahistory\"d\n" +
 	"\x0eGetChatRequest\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12%\n" +
-	"\x0eworkspace_root\x18\x02 \x01(\tR\rworkspaceRoot\"T\n" +
+	"\x0eworkspace_root\x18\x02 \x01(\tR\rworkspaceRoot\x12\x12\n" +
+	"\x04full\x18\x03 \x01(\bR\x04full\"T\n" +
 	"\x12ArchiveChatRequest\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12%\n" +
 	"\x0eworkspace_root\x18\x02 \x01(\tR\rworkspaceRoot\"?\n" +

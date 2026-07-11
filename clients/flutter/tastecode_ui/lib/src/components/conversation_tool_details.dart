@@ -29,11 +29,6 @@ class _RunToolShellDetail extends StatelessWidget {
             color: Colors.transparent,
             child: Row(
               children: [
-                const _ShellWindowDot(color: Color(0xffff6b8a)),
-                const SizedBox(width: 5),
-                const _ShellWindowDot(color: Color(0xfff0d35a)),
-                const SizedBox(width: 5),
-                const _ShellWindowDot(color: Color(0xff83d982)),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
@@ -110,21 +105,6 @@ Widget _buildFileLink({
     color: linkColor,
     fontSize: fontSize,
   );
-}
-
-class _ShellWindowDot extends StatelessWidget {
-  const _ShellWindowDot({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    );
-  }
 }
 
 class _RunToolShellTranscript extends StatelessWidget {

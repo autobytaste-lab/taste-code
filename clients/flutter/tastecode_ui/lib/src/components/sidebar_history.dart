@@ -1,6 +1,6 @@
 part of '../tastecode_ui.dart';
 
-class _StandaloneChatRow extends StatelessWidget {
+class _StandaloneChatRow extends StatefulWidget {
   const _StandaloneChatRow({
     super.key,
     required this.item,
@@ -15,36 +15,46 @@ class _StandaloneChatRow extends StatelessWidget {
   final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
 
   @override
+  State<_StandaloneChatRow> createState() => _StandaloneChatRowState();
+}
+
+class _StandaloneChatRowState extends State<_StandaloneChatRow> {
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () => onTap(item),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 7, 4, 7),
-        child: Row(
-          children: [
-            _InlineChatStatusIndicator(item: item),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                item.promptSummary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.tcPalette.text,
-                  fontSize: 13,
-                  fontWeight: tcAppFontWeight,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => widget.onTap(widget.item),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 7, 4, 7),
+            child: Row(
+              children: [
+                _InlineChatStatusIndicator(item: widget.item),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.item.promptSummary,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.text,
+                      fontSize: 13,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
                 ),
-              ),
+                _SidebarChatOverflowMenu(
+                  item: widget.item,
+                  pinned: widget.pinned,
+                  onTogglePinned: widget.onTogglePinned,
+                ),
+              ],
             ),
-            _SidebarChatOverflowMenu(
-              item: item,
-              pinned: pinned,
-              onTogglePinned: onTogglePinned,
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -159,7 +169,6 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
 
   bool _hovered = false;
   bool _showAllHistory = false;
-
   void _setHovered(bool value) {
     if (_hovered == value) {
       return;
@@ -441,78 +450,86 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    return MouseRegion(
-      onEnter: (_) => _setHovered(true),
-      onExit: (_) {
-        _setHovered(false);
-        _setPointerInArchiveAction(false);
-      },
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: () => _handleRowTap(item),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
-          child: Row(
-            children: [
-              _InlineChatStatusIndicator(item: item),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  item.promptSummary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.tcPalette.text,
-                    fontSize: 13,
-                    fontWeight: tcAppFontWeight,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              _HoverReveal(
-                visible: _hovered || widget.pinned,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _SidebarChatOverflowMenu(
-                      item: item,
-                      pinned: widget.pinned,
-                      onTogglePinned: widget.onTogglePinned,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MouseRegion(
+          onEnter: (_) => _setHovered(true),
+          onExit: (_) {
+            _setHovered(false);
+            _setPointerInArchiveAction(false);
+          },
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => _handleRowTap(item),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
+              child: Row(
+                children: [
+                  _InlineChatStatusIndicator(item: item),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.promptSummary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 13,
+                        fontWeight: tcAppFontWeight,
+                      ),
                     ),
-                    MouseRegion(
-                      onEnter: (_) => _setPointerInArchiveAction(true),
-                      onExit: (_) => _setPointerInArchiveAction(false),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTapDown: (_) => _setPointerInArchiveAction(true),
-                        onTapCancel: () => _setPointerInArchiveAction(false),
-                        child: Tooltip(
-                          message:
-                              item.running ? 'Chat is running' : 'Archive chat',
-                          child: IconButton(
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints.tightFor(
-                                width: 28, height: 28),
-                            padding: EdgeInsets.zero,
-                            onPressed: item.running
-                                ? null
-                                : () => _handleArchiveTap(item),
-                            icon: Icon(
-                              Icons.archive_outlined,
-                              size: 15,
-                              color: item.running ? tcLine : tcMuted,
+                  ),
+                  const SizedBox(width: 4),
+                  _HoverReveal(
+                    visible: _hovered || widget.pinned,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _SidebarChatOverflowMenu(
+                          item: item,
+                          pinned: widget.pinned,
+                          onTogglePinned: widget.onTogglePinned,
+                        ),
+                        MouseRegion(
+                          onEnter: (_) => _setPointerInArchiveAction(true),
+                          onExit: (_) => _setPointerInArchiveAction(false),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (_) => _setPointerInArchiveAction(true),
+                            onTapCancel: () =>
+                                _setPointerInArchiveAction(false),
+                            child: Tooltip(
+                              message: item.running
+                                  ? 'Chat is running'
+                                  : 'Archive chat',
+                              child: IconButton(
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(
+                                    width: 28, height: 28),
+                                padding: EdgeInsets.zero,
+                                onPressed: item.running
+                                    ? null
+                                    : () => _handleArchiveTap(item),
+                                icon: Icon(
+                                  Icons.archive_outlined,
+                                  size: 15,
+                                  color: item.running ? tcLine : tcMuted,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

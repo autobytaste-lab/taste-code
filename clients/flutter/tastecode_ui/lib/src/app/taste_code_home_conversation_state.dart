@@ -6,8 +6,9 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (_chats.isEmpty) {
       return _ensureLocalChat(activate: true);
     }
+    final activeId = canonicalChatHistoryId(_activeChatId);
     for (final chat in _chats) {
-      if (chat.id == _activeChatId &&
+      if (canonicalChatHistoryId(chat.id) == activeId &&
           (normalizeWorkspacePath(chat.workspacePath).isEmpty ||
               _isStandaloneChatWorkspacePath(chat.workspacePath) ||
               _chatBelongsToActiveWorkspace(chat))) {
@@ -17,6 +18,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     for (final chat in _chats) {
       if (_chatBelongsToActiveWorkspace(chat)) {
         _activeChatId = chat.id;
+        _conversationStore.activeChatId = chat.id;
         return chat;
       }
     }

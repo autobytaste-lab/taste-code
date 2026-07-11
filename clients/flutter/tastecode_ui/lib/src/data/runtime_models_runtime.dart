@@ -335,6 +335,7 @@ class RuntimeTool {
     List<String>? imageUrls,
     ToolDisplayMetadata? displayMetadata,
     PluginToolProvenance? provenance,
+    this.createdAt,
     required this.isError,
     required this.running,
   })  : imagePaths = List<String>.unmodifiable(
@@ -364,6 +365,7 @@ class RuntimeTool {
           : _stringList(json['image_urls']),
       displayMetadata: _runtimeToolDisplayMetadata(json),
       provenance: _runtimeToolProvenance(json),
+      createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
       isError: _bool(json['isError'] ?? json['is_error']),
       running: _bool(json['running']),
     );
@@ -377,6 +379,7 @@ class RuntimeTool {
   final List<String> imageUrls;
   final ToolDisplayMetadata? displayMetadata;
   final PluginToolProvenance provenance;
+  final DateTime? createdAt;
   final bool isError;
   final bool running;
 
@@ -405,6 +408,7 @@ class RuntimeTool {
     List<String>? imageUrls,
     ToolDisplayMetadata? displayMetadata,
     PluginToolProvenance? provenance,
+    DateTime? createdAt,
     bool? isError,
     bool? running,
   }) {
@@ -417,6 +421,7 @@ class RuntimeTool {
       imageUrls: imageUrls ?? this.imageUrls,
       displayMetadata: displayMetadata ?? this.displayMetadata,
       provenance: provenance ?? this.provenance,
+      createdAt: createdAt ?? this.createdAt,
       isError: isError ?? this.isError,
       running: running ?? this.running,
     );
@@ -430,6 +435,7 @@ class RuntimeTool {
       output: '',
       displayMetadata: displayMetadata,
       provenance: provenance,
+      createdAt: createdAt,
       isError: isError,
       running: running,
     );
@@ -484,6 +490,7 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
           ? incoming.provenance.turnId
           : previous.provenance.turnId,
     ),
+    createdAt: incoming.createdAt ?? previous.createdAt,
     isError: isError,
     running: running,
   );

@@ -126,3 +126,26 @@ func (h *turnEventHub) LastSeq() int64 {
 	defer h.mu.Unlock()
 	return h.nextSeq
 }
+
+// turnEventHub.Snapshot returns a copy of retained stream events for backend-owned display
+// projection. Callers must treat the returned events as immutable values.
+func (h *turnEventHub) Snapshot() []streamEvent {
+	if h == nil {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]streamEvent, len(h.history))
+	copy(out, h.history)
+	return out
+}
+
+// turnEventHub.EventCount returns the number of retained events.
+func (h *turnEventHub) EventCount() int {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.history)
+}

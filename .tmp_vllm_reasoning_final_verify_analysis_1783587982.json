@@ -1,0 +1,35 @@
+{
+  "event_count": 143,
+  "event_type_counts": {
+    "start": 1,
+    "context": 13,
+    "token_speed": 14,
+    "status": 1,
+    "reasoning": 106,
+    "text": 6,
+    "finish": 1,
+    "done": 1
+  },
+  "reasoning_event_count": 106,
+  "reasoning_before_text": true,
+  "reasoning_preview": "The user is asking me to think briefly, then provide a final answer that contains exactly one specific sentence and nothing else. This is a meta-prompt that tests whether I can follow the explicit instruction to output exactly the required sentence with no additional text.\n\nI should:\n1. Think briefly about what I'm doing\n2. Output exactly the required sentence with no other text\n\nThe required sentence is: \"Final assistant text appears once.\"\n\nI need to ensure that my response contains only this ",
+  "text_event_count": 6,
+  "text_events": [
+    "\n\nFinal",
+    " assistant",
+    " text",
+    " appears",
+    " once",
+    "."
+  ],
+  "stream_text": "\n\nFinal assistant text appears once.",
+  "done_output": "",
+  "phrase_stream_count": 1,
+  "phrase_done_count": 0,
+  "phrase_rendered_count_if_done_appended": 1,
+  "duplicate_done_inside_stream": false,
+  "stream_prefix_replayed_by_done": false,
+  "stream_repeated_in_rendered": false,
+  "parse_errors": [],
+  "errors": []
+}

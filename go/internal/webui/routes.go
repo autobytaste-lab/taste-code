@@ -263,6 +263,7 @@ func (s *Server) registerMCPRoutes(mux *http.ServeMux) {
 func (s *Server) registerChatHistoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/chat-history", s.handleChatHistory)
 	mux.HandleFunc("/api/chat-history/", s.handleChatHistoryItem)
+	mux.HandleFunc("/api/chat-state/", s.handleChatDisplayState)
 	mux.HandleFunc("/api/sessions", s.handleSessions)
 }
 

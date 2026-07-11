@@ -35,11 +35,15 @@ func (s *Server) listChatHistoryView(ctx context.Context, workspaceRoot string, 
 }
 
 func (s *Server) chatHistoryConversationView(chatID string, workspaceRoot string) (ChatHistoryConversationView, error) {
+	return s.chatHistoryConversationViewFull(chatID, workspaceRoot, false)
+}
+
+func (s *Server) chatHistoryConversationViewFull(chatID string, workspaceRoot string, full bool) (ChatHistoryConversationView, error) {
 	trimmed := strings.TrimSpace(chatID)
 	if trimmed == "" {
 		return ChatHistoryConversationView{}, fmt.Errorf("chat id is required")
 	}
-	conversation, ok, err := s.loadChatHistoryConversation(trimmed, workspaceRoot)
+	conversation, ok, err := s.loadChatHistoryConversationFull(trimmed, workspaceRoot, full)
 	if err != nil {
 		return ChatHistoryConversationView{}, err
 	}
