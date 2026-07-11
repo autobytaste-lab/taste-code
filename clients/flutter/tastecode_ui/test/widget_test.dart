@@ -1467,17 +1467,6 @@ void main() {
     await pumpUiTick(tester);
 
     expect(client.turnRequests, hasLength(1));
-    // debug
-    // ignore: avoid_print
-    print('turn request: ${client.turnRequests.single}');
-    // ignore: avoid_print
-    print('new chat count: ${find.text('New chat').evaluate().length}');
-    // ignore: avoid_print
-    print(
-        'conversation list count: ${find.byWidgetPredicate((widget) => widget.key is ValueKey && '${widget.key}'.contains('conversation-list-')).evaluate().length}');
-    // ignore: avoid_print
-    print(
-        'landing response count: ${find.textContaining('Landing response.').evaluate().length}');
     expect(find.textContaining('Landing response.'), findsWidgets);
   });
 

@@ -8,7 +8,7 @@ const _tcLightComposerBackdrop = Color(0x00ffffff);
 Color _tcComposerPromptFillColor(TasteCodePalette palette) {
   return palette.darkPanels
       ? Colors.white.withValues(alpha: 0.035)
-      : Colors.white;
+      : tcLightSoftGrey;
 }
 
 List<BoxShadow> _tcRaisedSoftShadows(

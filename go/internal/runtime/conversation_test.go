@@ -48,6 +48,29 @@ func TestBuildAssistantMessagePersistsReasoningBlock(t *testing.T) {
 	}
 }
 
+func TestBuildAssistantMessageDeduplicatesSameToolInputAcrossIDs(t *testing.T) {
+	events := make(chan types.AssistantEvent, 5)
+	events <- types.NewMessageStartEvent()
+	events <- types.NewTextDeltaEvent("Checking status.")
+	events <- types.NewToolUseEvent("call_status_a", "bash", `{"command":"git status --short"}`)
+	events <- types.NewToolUseEvent("call_status_b", "bash", `{"command":"git status --short"}`)
+	events <- types.NewMessageStopEvent()
+	close(events)
+
+	runtime := &ConversationRuntime{}
+	message, _, _, err := runtime.buildAssistantMessage(events, nil)
+	if err != nil {
+		t.Fatalf("build assistant message: %v", err)
+	}
+	toolUses := message.ToolUses()
+	if len(toolUses) != 1 {
+		t.Fatalf("tool uses = %#v; want one deduplicated tool call", toolUses)
+	}
+	if toolUses[0].ToolUseID != "call_status_a" || toolUses[0].ToolName != "bash" || toolUses[0].ToolInput != `{"command":"git status --short"}` {
+		t.Fatalf("tool use = %+v; want first status call retained", toolUses[0])
+	}
+}
+
 func TestBuildAssistantMessageTreatsTerminalUnexpectedEOFErrorAsCleanEndAfterContent(t *testing.T) {
 	events := make(chan types.AssistantEvent, 4)
 	events <- types.NewMessageStartEvent()
@@ -1713,6 +1736,48 @@ func TestRunTurnVLLMDeduplicatesProviderToolCallsBeforeStreaming(t *testing.T) {
 	}
 }
 
+func TestRunTurnVLLMRetriesEmptyDeltaThenUnexpectedEOF(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"id":"chatcmpl-empty","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}`,
+			)
+		default:
+			writeSSE(t, w,
+				`{"id":"chatcmpl-ok","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{"role":"assistant","content":"Recovered after retry."},"finish_reason":null}]}`,
+				`{"id":"chatcmpl-ok","object":"chat.completion.chunk","created":1,"model":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	rt := New(
+		session.New(),
+		newVLLMChatConversationTestClientWithCompactWindow(t, server.URL, 0),
+		WithMaxIterations(1),
+	)
+
+	summary, err := rt.RunTurn(context.Background(), "recover from empty eof")
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d, want empty EOF retry then success", got)
+	}
+	if len(summary.AssistantMessages) != 1 {
+		t.Fatalf("assistant messages = %d, want 1", len(summary.AssistantMessages))
+	}
+	if got := summary.AssistantMessages[0].TextContent(); got != "Recovered after retry." {
+		t.Fatalf("assistant text = %q, want retry response", got)
+	}
+}
+
 // TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic verifies the
 // behavior covered by run turn progress only continuation limit returns explicit compaction
 // diagnostic.
@@ -3278,6 +3343,58 @@ func TestExecuteToolUsesRunsReadOnlyBatchInParallel(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("executeToolUses did not finish after release")
+	}
+}
+
+func TestExecuteToolUsesDeduplicatesSameToolInputAcrossIDs(t *testing.T) {
+	started := make(chan string, 2)
+	release := make(chan struct{})
+	rt := New(session.New(), nil,
+		WithToolExecutor(blockingToolExecutor{started: started, release: release}),
+	)
+
+	var streamedToolUses []types.AssistantEvent
+	done := make(chan []types.ConversationMessage, 1)
+	errs := make(chan error, 1)
+	go func() {
+		results, err := rt.executeToolUses(context.Background(), []types.AssistantEvent{
+			{Type: types.EventToolUse, ToolUseID: "call_a", ToolName: "bash", ToolInput: `{"command":"git status --short"}`},
+			{Type: types.EventToolUse, ToolUseID: "call_b", ToolName: "bash", ToolInput: `{ "command" : "git status --short" }`},
+		}, NewHookAbortSignal(), func(event types.AssistantEvent) {
+			if event.Type == types.EventToolUse {
+				streamedToolUses = append(streamedToolUses, event)
+			}
+		})
+		if err != nil {
+			errs <- err
+			return
+		}
+		done <- results
+	}()
+
+	waitForToolStart(t, started)
+	select {
+	case extra := <-started:
+		t.Fatalf("unexpected second executed tool start: %s", extra)
+	default:
+	}
+	close(release)
+
+	select {
+	case err := <-errs:
+		t.Fatalf("executeToolUses: %v", err)
+	case results := <-done:
+		if len(results) != 1 {
+			t.Fatalf("results = %d, want one deduplicated tool result", len(results))
+		}
+		if got := results[0].ToolResults()[0].ToolUseID; got != "call_a" {
+			t.Fatalf("result id = %q, want first duplicate id call_a", got)
+		}
+		if len(streamedToolUses) != 1 {
+			t.Fatalf("streamed tool uses = %#v; want one start event", streamedToolUses)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("executeToolUses did not finish")
 	}
 }
 

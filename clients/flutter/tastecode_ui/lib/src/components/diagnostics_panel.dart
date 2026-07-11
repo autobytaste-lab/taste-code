@@ -46,7 +46,7 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
 
     return Column(
       children: [
-        // Header: online/offline pill + last-event age + clear button.
+        // Header: online/offline pill + last-event age + monitoring toggle + clear button.
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
           child: Row(
@@ -76,6 +76,16 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
                 ),
               ),
               const SizedBox(width: 6),
+              _RightPanelIconButton(
+                tooltip: probe.monitoringEnabled
+                    ? 'Pause diagnostics monitoring'
+                    : 'Start diagnostics monitoring',
+                onPressed: probe.toggleMonitoring,
+                icon: probe.monitoringEnabled
+                    ? Icons.pause_circle_outline
+                    : Icons.play_circle_outline,
+              ),
+              const SizedBox(width: 2),
               _RightPanelIconButton(
                 tooltip: 'Clear diagnostics buffer',
                 onPressed: probe.clearEvents,

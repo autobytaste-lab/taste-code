@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'runtime_models.dart';
@@ -223,12 +225,24 @@ class DiagnosticsConnectionSnapshot {
 class DiagnosticsProbe extends ChangeNotifier {
   DiagnosticsProbe({int maxEvents = 200, int maxToolTraces = 120})
       : _maxEvents = maxEvents,
-        _maxToolTraces = maxToolTraces;
+        _maxToolTraces = maxToolTraces,
+        _monitoringEnabled = false;
 
   final int _maxEvents;
   final int _maxToolTraces;
   final List<DiagnosticsEventEntry> _events = [];
   final List<DiagnosticsToolTraceEntry> _toolTraces = [];
+
+  bool get monitoringEnabled => _monitoringEnabled;
+  bool _monitoringEnabled;
+
+  /// Toggles the monitoring state. When disabled, events/tool traces are
+  /// still accepted by the public methods (so callers don't need to guard)
+  /// but the probe silently drops work until monitoring is re-enabled.
+  void toggleMonitoring() {
+    _monitoringEnabled = !_monitoringEnabled;
+    notifyConditionally();
+  }
 
   List<DiagnosticsEventEntry> get events =>
       List<DiagnosticsEventEntry>.unmodifiable(_events);
@@ -247,6 +261,7 @@ class DiagnosticsProbe extends ChangeNotifier {
   /// SSE ingestion hot path; does not retain the event map itself.
   void recordEvent(RuntimeEvent event,
       {String chatId = '', bool active = true}) {
+    if (!_monitoringEnabled) return;
     final entry = DiagnosticsEventEntry(
       seq: event.seq,
       type: event.type,
@@ -289,6 +304,7 @@ class DiagnosticsProbe extends ChangeNotifier {
     bool duplicateSuspected = false,
     String note = '',
   }) {
+    if (!_monitoringEnabled) return;
     final inputFingerprint = diagnosticsToolInputFingerprint(tool);
     final samePhaseFingerprintCount = 1 +
         _toolTraces.where((entry) {
@@ -380,7 +396,7 @@ class DiagnosticsProbe extends ChangeNotifier {
 }
 
 String diagnosticsToolInputFingerprint(RuntimeTool tool) {
-  final normalizedInput = tool.input.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final normalizedInput = _diagnosticsNormalizeToolInput(tool.input);
   if (normalizedInput.isEmpty) {
     return '';
   }
@@ -391,4 +407,44 @@ String diagnosticsToolInputFingerprint(RuntimeTool tool) {
     hash = (hash * 0x01000193) & 0xffffffff;
   }
   return hash.toRadixString(16).padLeft(8, '0');
+}
+
+String _diagnosticsNormalizeToolInput(String input) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  try {
+    return jsonEncode(jsonDecode(trimmed));
+  } catch (_) {
+    return trimmed.replaceAll(RegExp(r'\s+'), ' ');
+  }
+}
+
+bool diagnosticsToolTraceMatches(
+  RuntimeTool target,
+  RuntimeTool candidate, {
+  String candidateKey = '',
+}) {
+  final targetId = target.id.trim();
+  if (targetId.isNotEmpty && candidate.id.trim() == targetId) {
+    return true;
+  }
+
+  final targetKey = target.key.trim();
+  if (targetKey.isNotEmpty && candidateKey.trim() == targetKey) {
+    return true;
+  }
+
+  final targetFingerprint = diagnosticsToolInputFingerprint(target);
+  if (targetFingerprint.isNotEmpty &&
+      diagnosticsToolInputFingerprint(candidate) == targetFingerprint) {
+    return true;
+  }
+
+  if (targetId.isEmpty && targetFingerprint.isEmpty) {
+    final targetName = target.name.trim();
+    return targetName.isNotEmpty && candidate.name.trim() == targetName;
+  }
+  return false;
 }

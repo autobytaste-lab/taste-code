@@ -76,6 +76,40 @@ void main() {
       expect(message.tools, contains('call-1'));
     });
 
+    test('merges same-input tool call when vLLM changes the id', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: 'call_b3f5b23607326d11',
+        name: 'bash',
+        input: '{"command":"git status --short"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: 'chatcmpl-tool-a79402277007788a',
+        name: 'bash',
+        input: '{ "command" : "git status --short" }',
+        output: '{"stdout":"","stderr":""}',
+        isError: false,
+        running: false,
+      ));
+
+      final toolElements = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, hasLength(1));
+      expect(toolElements.single.tool?.id, 'call_b3f5b23607326d11');
+      expect(toolElements.single.tool?.output, '{"stdout":"","stderr":""}');
+      expect(message.tools, hasLength(1));
+      expect(message.tools, contains('call_b3f5b23607326d11'));
+      expect(message.tools, isNot(contains('chatcmpl-tool-a79402277007788a')));
+    });
+
     test(
         'does not duplicate explicit reasoning when text also contains think XML',
         () {
@@ -269,8 +303,8 @@ void main() {
       expect(summary.modelRoute.toolCallParser, 'qwen3xml');
     });
 
-
-    test('deduplicates identical text split by think tags within same text run', () {
+    test('deduplicates identical text split by think tags within same text run',
+        () {
       final message = ChatMessage.assistant(
         '',
         turnDone: false,

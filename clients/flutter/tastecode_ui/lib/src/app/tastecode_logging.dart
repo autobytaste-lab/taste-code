@@ -6,12 +6,14 @@ const String _tastecodeUiLogDir = '.tastecode/ui';
 /// Global log file handle for appending UI diagnostics.
 io.File? _uiLogFile;
 
+Future<void> _uiLogWriteQueue = Future<void>.value();
+
 /// Ensures the UI log directory and file exist, opening the file for append.
 Future<void> _ensureUiLogFile() async {
   if (_uiLogFile != null) return;
 
-  final home = io.Platform.environment['HOME'] ??
-      io.Platform.environment['USERPROFILE'];
+  final home =
+      io.Platform.environment['HOME'] ?? io.Platform.environment['USERPROFILE'];
   if (home == null || home.isEmpty) return;
 
   final dir = io.Directory(p.join(home, _tastecodeUiLogDir));
@@ -29,21 +31,29 @@ Future<void> _ensureUiLogFile() async {
 
 /// Appends [line] to the UI log file on disk with a timestamp.
 Future<void> _writeUiLog(String line) async {
+  _uiLogWriteQueue = _uiLogWriteQueue.then((_) => _writeUiLogNow(line));
+  return _uiLogWriteQueue;
+}
+
+Future<void> _writeUiLogNow(String line) async {
   try {
     await _ensureUiLogFile();
     final file = _uiLogFile;
     if (file == null) return;
 
-    final now = DateTime.now();
-    final ts = '${now.year}-${_pad(now.month)}-${_pad(now.day)} '
-        '${_pad(now.hour)}:${_pad(now.minute)}:${_pad(now.second)}.'
-        '${now.millisecond.toString().padLeft(3, '0')}';
-    final timestamped = '[$ts] $line';
-
-    await file.writeAsString('$timestamped\n', mode: io.FileMode.append);
+    await file.writeAsString('${_timestampUiLogLine(line)}\n',
+        mode: io.FileMode.append);
   } catch (_) {
     // Silently ignore write failures.
   }
+}
+
+String _timestampUiLogLine(String line) {
+  final now = DateTime.now();
+  final ts = '${now.year}-${_pad(now.month)}-${_pad(now.day)} '
+      '${_pad(now.hour)}:${_pad(now.minute)}:${_pad(now.second)}.'
+      '${now.millisecond.toString().padLeft(3, '0')}';
+  return '[$ts] $line';
 }
 
 String _pad(int value) => value.toString().padLeft(2, '0');

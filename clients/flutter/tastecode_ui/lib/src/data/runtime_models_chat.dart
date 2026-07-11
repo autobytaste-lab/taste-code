@@ -1218,8 +1218,23 @@ class ChatMessage {
   }
 
   void upsertTool(RuntimeTool tool) {
-    final merged = mergeRuntimeTool(tools[tool.key], tool);
+    var previousKey = tool.key;
+    var previous = tools[previousKey];
+    if (previous == null) {
+      final equivalentKey = _findEquivalentRuntimeToolKey(tools, tool);
+      if (equivalentKey != null) {
+        previousKey = equivalentKey;
+        previous = tools[equivalentKey];
+        if (previous != null && previous.id.trim().isNotEmpty) {
+          tool = tool.copyWith(id: previous.id);
+        }
+      }
+    }
+    final merged = mergeRuntimeTool(previous, tool);
     final newKey = merged.key;
+    if (previousKey != newKey && previous != null) {
+      tools.remove(previousKey);
+    }
     // If the tool now has an ID (key differs from name), check for an existing
     // element by name.  In-stream tool events often arrive without an id, so
     // the element is created under the name key; when the done event later
@@ -1256,6 +1271,7 @@ class ChatMessage {
       final element = elements[i];
       if (element.kind == ConversationElementKind.tool &&
           (element.toolKey == newKey ||
+              element.toolKey == previousKey ||
               (newKey != merged.name && element.toolKey == merged.name))) {
         final replacement = ConversationElement.tool(
           merged,
@@ -1275,6 +1291,38 @@ class ChatMessage {
     _finishActiveReasoning();
     elements.add(ConversationElement.ask(ask));
     _markRenderDirty();
+  }
+}
+
+String? _findEquivalentRuntimeToolKey(
+  Map<String, RuntimeTool> tools,
+  RuntimeTool incoming,
+) {
+  final incomingIdentity = _runtimeToolInputIdentity(incoming);
+  if (incomingIdentity.isEmpty) {
+    return null;
+  }
+  for (final entry in tools.entries) {
+    final existing = entry.value;
+    if (existing.name.trim() != incoming.name.trim()) {
+      continue;
+    }
+    if (_runtimeToolInputIdentity(existing) == incomingIdentity) {
+      return entry.key;
+    }
+  }
+  return null;
+}
+
+String _runtimeToolInputIdentity(RuntimeTool tool) {
+  final input = tool.input.trim();
+  if (input.isEmpty) {
+    return '';
+  }
+  try {
+    return jsonEncode(jsonDecode(input));
+  } catch (_) {
+    return input.replaceAll(RegExp(r'\s+'), ' ');
   }
 }
 

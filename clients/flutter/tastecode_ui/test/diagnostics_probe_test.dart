@@ -13,6 +13,8 @@ void main() {
       running: true,
     );
 
+    probe.toggleMonitoring();
+
     probe.recordToolTrace(
       seq: 7,
       phase: 'assistant:active',
@@ -33,6 +35,7 @@ void main() {
 
   test('DiagnosticsProbe caps tool trace ring buffer', () {
     final probe = DiagnosticsProbe(maxToolTraces: 2);
+    probe.toggleMonitoring();
     for (var i = 0; i < 3; i += 1) {
       probe.recordToolTrace(
         seq: i,
@@ -68,6 +71,8 @@ void main() {
       running: true,
     );
 
+    probe.toggleMonitoring();
+
     for (final phase in ['event:active', 'assistant:active', 'feed:update']) {
       probe.recordToolTrace(
         seq: 12,
@@ -100,6 +105,8 @@ void main() {
       running: true,
     );
 
+    probe.toggleMonitoring();
+
     for (var i = 0; i < 2; i += 1) {
       probe.recordToolTrace(
         seq: 20 + i,
@@ -118,5 +125,50 @@ void main() {
     expect(probe.toolTraces.last.samePhaseFingerprintCount, 2);
     expect(probe.toolTraces.last.samePhaseIdCount, 2);
     expect(probe.toolTraces.last.summary, contains('same phase+input x2'));
+  });
+
+  test('diagnostics tool matching separates same-name different inputs', () {
+    final target = RuntimeTool(
+      id: 'call_1',
+      name: 'bash',
+      input: '{"command":"git status --short"}',
+      output: '',
+      isError: false,
+      running: true,
+    );
+    final sameNameDifferentInput = RuntimeTool(
+      id: 'call_2',
+      name: 'bash',
+      input: '{"command":"git diff --stat"}',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    expect(
+      diagnosticsToolTraceMatches(target, sameNameDifferentInput),
+      isFalse,
+    );
+  });
+
+  test('diagnostics tool matching accepts same fingerprint across ids', () {
+    final target = RuntimeTool(
+      id: 'call_1',
+      name: 'bash',
+      input: '{"command":"git status --short"}',
+      output: '',
+      isError: false,
+      running: true,
+    );
+    final sameInputDifferentId = RuntimeTool(
+      id: 'call_2',
+      name: 'bash',
+      input: '{ "command" : "git status --short" }',
+      output: '',
+      isError: false,
+      running: true,
+    );
+
+    expect(diagnosticsToolTraceMatches(target, sameInputDifferentId), isTrue);
   });
 }

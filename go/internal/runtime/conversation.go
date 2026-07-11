@@ -933,6 +933,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 			break // No more tools to execute — turn is complete
 		}
 		progressOnlyContinuations = 0
+		pendingToolUses = r.dedupeAssistantToolUseEvents(pendingToolUses)
 
 		r.recordTurnLoopTrace("tool_round_start", map[string]interface{}{
 			"iteration":          r.currentIteration,
@@ -1383,12 +1384,23 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 			}
 			switch event.Type {
 			case types.EventTextDelta:
-				hasContent = true
+				hasContent = strings.TrimSpace(event.TextDelta) != ""
 			case types.EventReasoningDelta:
-				hasContent = true
+				hasContent = strings.TrimSpace(event.TextDelta) != ""
 			case types.EventToolUse:
-				hasContent = true
+				hasContent = strings.TrimSpace(event.ToolName) != "" ||
+					strings.TrimSpace(event.ToolInput) != "" ||
+					strings.TrimSpace(event.ToolUseID) != ""
 			case "error":
+				if !hasContent && isCleanTerminalStreamEOFErrorText(event.TextDelta) {
+					lastErr = fmt.Errorf("empty stream response: %s", event.TextDelta)
+					r.recordProviderStreamTrace("clean_eof_before_content", r.currentIteration, int(attemptNumber), map[string]interface{}{
+						"duration_ms": durationSinceMillis(requestStart),
+						"error":       event.TextDelta,
+					})
+					streamClosed = true
+					continue
+				}
 				return nil, fmt.Errorf("stream error: %s", event.TextDelta)
 			case types.EventUsage, types.EventMessageStop:
 				// These are expected at the end
@@ -1734,6 +1746,7 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 			_ = acc.toolName // suppress unused variable warning
 		}
 	}
+	blocks = r.dedupeAssistantToolUseBlocks(blocks)
 
 	if !hasStop {
 		return types.ConversationMessage{}, nil, nil, fmt.Errorf("assistant stream ended without a message stop event")
@@ -1743,6 +1756,67 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	}
 
 	return types.ConversationMessage{Blocks: blocks, Usage: usage}, usage, promptCacheEvents, nil
+}
+
+func (r *ConversationRuntime) dedupeAssistantToolUseBlocks(blocks []types.ContentBlock) []types.ContentBlock {
+	if len(blocks) < 2 {
+		return blocks
+	}
+	seen := make(map[string]types.ContentBlock)
+	deduped := make([]types.ContentBlock, 0, len(blocks))
+	for _, block := range blocks {
+		if block.Type != "tool_use" {
+			deduped = append(deduped, block)
+			continue
+		}
+		key := assistantToolUseDedupeKey(block.ToolName, block.ToolInput)
+		if key == "" {
+			deduped = append(deduped, block)
+			continue
+		}
+		if first, ok := seen[key]; ok {
+			r.recordRuntimeToolTrace("assistant_tool_deduped", map[string]interface{}{
+				"kept_tool_use_id":    first.ToolUseID,
+				"dropped_tool_use_id": block.ToolUseID,
+				"tool_name":           block.ToolName,
+				"input_bytes":         len(block.ToolInput),
+				"input_fingerprint":   runtimeToolInputFingerprint(block.ToolName, block.ToolInput),
+			})
+			continue
+		}
+		seen[key] = block
+		deduped = append(deduped, block)
+	}
+	return deduped
+}
+
+func assistantToolUseDedupeKey(name, input string) string {
+	normalizedName := strings.ToLower(strings.TrimSpace(name))
+	if normalizedName == "" {
+		return ""
+	}
+	normalizedInput := canonicalToolInputForDedupe(input)
+	if normalizedInput == "" {
+		return ""
+	}
+	return normalizedName + "\x00" + normalizedInput
+}
+
+func canonicalToolInputForDedupe(input string) string {
+	trimmed := strings.TrimSpace(input)
+	if trimmed == "" {
+		return ""
+	}
+	arguments := api.OpenAICompatibleToolArguments(trimmed)
+	var value interface{}
+	if err := json.Unmarshal([]byte(arguments), &value); err != nil {
+		return strings.Join(strings.Fields(trimmed), " ")
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return strings.Join(strings.Fields(trimmed), " ")
+	}
+	return string(canonical)
 }
 
 func isCleanTerminalStreamEOFErrorText(text string) bool {
@@ -2021,6 +2095,7 @@ func (r *ConversationRuntime) bindSessionTodoStore() {
 // ConversationRuntime.executeToolUses implements the execute tool uses operation for the
 // ConversationRuntime receiver.
 func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
+	toolUses = r.dedupeAssistantToolUseEvents(toolUses)
 	results := make([]types.ConversationMessage, 0, len(toolUses))
 	for i := 0; i < len(toolUses); {
 		if !r.canExecuteToolUseInParallel(toolUses[i]) {
@@ -2048,6 +2123,34 @@ func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []ty
 		i = j
 	}
 	return results, nil
+}
+
+func (r *ConversationRuntime) dedupeAssistantToolUseEvents(toolUses []types.AssistantEvent) []types.AssistantEvent {
+	if len(toolUses) < 2 {
+		return toolUses
+	}
+	seen := make(map[string]types.AssistantEvent)
+	deduped := make([]types.AssistantEvent, 0, len(toolUses))
+	for _, toolUse := range toolUses {
+		key := assistantToolUseDedupeKey(toolUse.ToolName, toolUse.ToolInput)
+		if key == "" {
+			deduped = append(deduped, toolUse)
+			continue
+		}
+		if first, ok := seen[key]; ok {
+			r.recordRuntimeToolTrace("execute_tool_deduped", map[string]interface{}{
+				"kept_tool_use_id":    first.ToolUseID,
+				"dropped_tool_use_id": toolUse.ToolUseID,
+				"tool_name":           toolUse.ToolName,
+				"input_bytes":         len(toolUse.ToolInput),
+				"input_fingerprint":   runtimeToolInputFingerprint(toolUse.ToolName, toolUse.ToolInput),
+			})
+			continue
+		}
+		seen[key] = toolUse
+		deduped = append(deduped, toolUse)
+	}
+	return deduped
 }
 
 // ConversationRuntime.executeToolUseBatchParallel implements the execute tool use batch

@@ -389,6 +389,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     ChatConversation chat,
     QueuedChatInput queued,
   ) async {
+    _activateChatForOutgoingTurn(chat);
     if (chat.busy) {
       _mutateChatAndSummary(chat, () {
         chat.queuedInputs = [queued, ...chat.queuedInputs];
@@ -557,6 +558,35 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         }
       }
     }
+  }
+
+  void _activateChatForOutgoingTurn(ChatConversation chat) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty) {
+      return;
+    }
+    final alreadyActive = _chatIsActive(chat) &&
+        !_pluginsPageVisible &&
+        !_providerManagerPageVisible;
+    if (alreadyActive) {
+      return;
+    }
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      final existingIndex = _chats.indexWhere(
+        (candidate) => canonicalChatHistoryId(candidate.id) == chatId,
+      );
+      if (existingIndex >= 0) {
+        _chats[existingIndex] = chat;
+      } else {
+        _chats.add(chat);
+      }
+      _activeChatId = chatId;
+      _conversationStore.activateHydrated(chat);
+    });
+    _notifyConversationSummariesChanged();
+    _notifyActiveConversationChanged();
   }
 
   Stream<RuntimeEvent> _streamTurnWithConnectionRetry(

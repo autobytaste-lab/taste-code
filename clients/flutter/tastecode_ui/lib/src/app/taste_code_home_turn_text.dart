@@ -327,6 +327,12 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         (item) => item.id.trim().isEmpty && item.name == tool.name,
       );
     }
+    if (index < 0) {
+      index = chat.toolFeed.indexWhere(
+        (item) =>
+            diagnosticsToolTraceMatches(tool, item, candidateKey: item.key),
+      );
+    }
     if (index >= 0) {
       chat.toolFeed[index] = mergeRuntimeTool(chat.toolFeed[index], tool);
       _recordToolTrace(
@@ -436,9 +442,6 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     RuntimeTool tool, {
     ChatMessage? assistant,
   }) {
-    final targetKey = tool.key;
-    final targetId = tool.id.trim();
-    final targetName = tool.name.trim();
     final displayElements =
         assistant?.displayElements ?? const <ConversationElement>[];
     var displayToolCount = 0;
@@ -449,19 +452,18 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       }
       displayToolCount += 1;
       final elementTool = element.tool;
-      final elementId = elementTool?.id.trim() ?? '';
-      final elementName = elementTool?.name.trim() ?? '';
-      if (element.toolKey == targetKey ||
-          (targetId.isNotEmpty && elementId == targetId) ||
-          (targetName.isNotEmpty && elementName == targetName)) {
+      if (elementTool != null &&
+          diagnosticsToolTraceMatches(
+            tool,
+            elementTool,
+            candidateKey: element.toolKey,
+          )) {
         matchingDisplayToolCount += 1;
       }
     }
     var matchingFeedToolCount = 0;
     for (final item in chat.toolFeed) {
-      if (item.key == targetKey ||
-          (targetId.isNotEmpty && item.id.trim() == targetId) ||
-          (targetName.isNotEmpty && item.name.trim() == targetName)) {
+      if (diagnosticsToolTraceMatches(tool, item, candidateKey: item.key)) {
         matchingFeedToolCount += 1;
       }
     }
