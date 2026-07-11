@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"math/rand"
 	"net"
 	"net/http"
@@ -3482,20 +3483,37 @@ func flushOpenAICompatibleToolCalls(events chan<- types.AssistantEvent, toolCall
 // emitOpenAICompatibleToolUse implements the emit open ai compatible tool use operation.
 func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) bool {
 	if state == nil || state.id == "" || state.name == "" {
+		if vllmToolTraceEnabled() && state != nil {
+			log.Printf("vllm-tool-trace layer=api.openai_compat phase=emit_skip reason=incomplete id=%q name=%q input_bytes=%d",
+				state.id, state.name, state.arguments.Len())
+		}
 		return false
 	}
 	input := normalizeOpenAICompatibleToolInput(state.name, state.arguments.String())
+	fingerprint := toolTraceInputFingerprint(state.name, input)
 	if emittedToolCalls != nil {
 		idKey := "id:" + state.id
 		fingerprintKey := openAICompatibleToolCallFingerprint(state.name, input)
 		if _, ok := emittedToolCalls[idKey]; ok {
+			if vllmToolTraceEnabled() {
+				log.Printf("vllm-tool-trace layer=api.openai_compat phase=emit_suppress reason=id id=%q name=%q fp=%s input_bytes=%d",
+					state.id, state.name, fingerprint, len(input))
+			}
 			return false
 		}
 		if _, ok := emittedToolCalls[fingerprintKey]; ok {
+			if vllmToolTraceEnabled() {
+				log.Printf("vllm-tool-trace layer=api.openai_compat phase=emit_suppress reason=fingerprint id=%q name=%q fp=%s input_bytes=%d",
+					state.id, state.name, fingerprint, len(input))
+			}
 			return false
 		}
 		emittedToolCalls[idKey] = struct{}{}
 		emittedToolCalls[fingerprintKey] = struct{}{}
+	}
+	if vllmToolTraceEnabled() {
+		log.Printf("vllm-tool-trace layer=api.openai_compat phase=emit_tool_use id=%q name=%q fp=%s input_bytes=%d",
+			state.id, state.name, fingerprint, len(input))
 	}
 	events <- types.NewToolUseEvent(state.id, state.name, input)
 	return true
@@ -3503,6 +3521,28 @@ func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *open
 
 func openAICompatibleToolCallFingerprint(name, input string) string {
 	return "fingerprint:" + strings.ToLower(strings.TrimSpace(name)) + "\x00" + strings.TrimSpace(input)
+}
+
+func vllmToolTraceEnabled() bool {
+	value := strings.TrimSpace(os.Getenv("TASTECODE_TOOL_TRACE"))
+	if value == "" {
+		value = strings.TrimSpace(os.Getenv("TASTECODE_VLLM_TOOL_TRACE"))
+	}
+	switch strings.ToLower(value) {
+	case "1", "true", "yes", "on", "debug":
+		return true
+	default:
+		return false
+	}
+}
+
+func toolTraceInputFingerprint(name, input string) string {
+	normalized := strings.TrimSpace(input)
+	if normalized == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name)) + "\x00" + normalized))
+	return fmt.Sprintf("%x", sum[:6])
 }
 
 // normalizeOpenAICompatibleToolInput implements the normalize open ai compatible tool input operation.

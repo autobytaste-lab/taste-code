@@ -96,6 +96,78 @@ class DiagnosticsEventEntry {
   }
 }
 
+@immutable
+class DiagnosticsToolTraceEntry {
+  const DiagnosticsToolTraceEntry({
+    required this.seq,
+    required this.phase,
+    required this.timestamp,
+    required this.chatId,
+    required this.active,
+    required this.toolId,
+    required this.toolName,
+    required this.toolKey,
+    required this.inputFingerprint,
+    required this.running,
+    required this.inputChars,
+    required this.outputChars,
+    required this.displayToolCount,
+    required this.matchingDisplayToolCount,
+    required this.feedToolCount,
+    required this.matchingFeedToolCount,
+    required this.samePhaseFingerprintCount,
+    required this.samePhaseIdCount,
+    required this.duplicateSuspected,
+    required this.note,
+  });
+
+  final int seq;
+  final String phase;
+  final DateTime timestamp;
+  final String chatId;
+  final bool active;
+  final String toolId;
+  final String toolName;
+  final String toolKey;
+  final String inputFingerprint;
+  final bool running;
+  final int inputChars;
+  final int outputChars;
+  final int displayToolCount;
+  final int matchingDisplayToolCount;
+  final int feedToolCount;
+  final int matchingFeedToolCount;
+  final int samePhaseFingerprintCount;
+  final int samePhaseIdCount;
+  final bool duplicateSuspected;
+  final String note;
+
+  String get statusLabel {
+    if (duplicateSuspected) {
+      return 'duplicate?';
+    }
+    return running ? 'running' : 'done';
+  }
+
+  String get summary {
+    final parts = <String>[
+      phase,
+      toolName.isEmpty ? 'tool' : toolName,
+      if (toolId.isNotEmpty) toolId,
+      if (inputFingerprint.isNotEmpty) 'fp $inputFingerprint',
+      'display $matchingDisplayToolCount/$displayToolCount',
+      'feed $matchingFeedToolCount/$feedToolCount',
+      if (samePhaseFingerprintCount > 1)
+        'same phase+input x$samePhaseFingerprintCount',
+      if (samePhaseIdCount > 1) 'same phase+id x$samePhaseIdCount',
+      'in $inputChars',
+      'out $outputChars',
+      if (note.isNotEmpty) note,
+    ];
+    return parts.join(' · ');
+  }
+}
+
 /// Snapshot of the runtime connection health shown at the top of the panel.
 @immutable
 class DiagnosticsConnectionSnapshot {
@@ -149,13 +221,22 @@ class DiagnosticsConnectionSnapshot {
 /// turn handling. Callers guard nothing — the probe swallows work when there
 /// are no listeners (see [notifyConditionally]).
 class DiagnosticsProbe extends ChangeNotifier {
-  DiagnosticsProbe({int maxEvents = 200}) : _maxEvents = maxEvents;
+  DiagnosticsProbe({int maxEvents = 200, int maxToolTraces = 120})
+      : _maxEvents = maxEvents,
+        _maxToolTraces = maxToolTraces;
 
   final int _maxEvents;
+  final int _maxToolTraces;
   final List<DiagnosticsEventEntry> _events = [];
+  final List<DiagnosticsToolTraceEntry> _toolTraces = [];
 
   List<DiagnosticsEventEntry> get events =>
       List<DiagnosticsEventEntry>.unmodifiable(_events);
+  List<DiagnosticsToolTraceEntry> get toolTraces =>
+      List<DiagnosticsToolTraceEntry>.unmodifiable(_toolTraces);
+
+  int get duplicateToolTraceCount =>
+      _toolTraces.where((entry) => entry.duplicateSuspected).length;
 
   DiagnosticsConnectionSnapshot connection =
       const DiagnosticsConnectionSnapshot();
@@ -195,6 +276,69 @@ class DiagnosticsProbe extends ChangeNotifier {
     notifyConditionally();
   }
 
+  void recordToolTrace({
+    required int seq,
+    required String phase,
+    required String chatId,
+    required bool active,
+    required RuntimeTool tool,
+    required int displayToolCount,
+    required int matchingDisplayToolCount,
+    required int feedToolCount,
+    required int matchingFeedToolCount,
+    bool duplicateSuspected = false,
+    String note = '',
+  }) {
+    final inputFingerprint = diagnosticsToolInputFingerprint(tool);
+    final samePhaseFingerprintCount = 1 +
+        _toolTraces.where((entry) {
+          return entry.chatId == chatId &&
+              entry.phase == phase &&
+              entry.toolName == tool.name &&
+              entry.inputFingerprint == inputFingerprint &&
+              inputFingerprint.isNotEmpty;
+        }).length;
+    final samePhaseIdCount = tool.id.trim().isEmpty
+        ? 1
+        : 1 +
+            _toolTraces.where((entry) {
+              return entry.chatId == chatId &&
+                  entry.phase == phase &&
+                  entry.toolId == tool.id;
+            }).length;
+    final entry = DiagnosticsToolTraceEntry(
+      seq: seq,
+      phase: phase,
+      timestamp: DateTime.now(),
+      chatId: chatId,
+      active: active,
+      toolId: tool.id,
+      toolName: tool.name,
+      toolKey: tool.key,
+      inputFingerprint: inputFingerprint,
+      running: tool.running,
+      inputChars: tool.input.length,
+      outputChars: tool.output.length,
+      displayToolCount: displayToolCount,
+      matchingDisplayToolCount: matchingDisplayToolCount,
+      feedToolCount: feedToolCount,
+      matchingFeedToolCount: matchingFeedToolCount,
+      samePhaseFingerprintCount: samePhaseFingerprintCount,
+      samePhaseIdCount: samePhaseIdCount,
+      duplicateSuspected: duplicateSuspected ||
+          matchingDisplayToolCount > 1 ||
+          matchingFeedToolCount > 1 ||
+          samePhaseFingerprintCount > 1 ||
+          samePhaseIdCount > 1,
+      note: note,
+    );
+    _toolTraces.add(entry);
+    while (_toolTraces.length > _maxToolTraces) {
+      _toolTraces.removeAt(0);
+    }
+    notifyConditionally();
+  }
+
   /// Marks the runtime connection online/offline with an optional detail line
   /// (e.g. the provider/model or the offline error).
   void setConnection({required bool online, String detail = ''}) {
@@ -219,6 +363,7 @@ class DiagnosticsProbe extends ChangeNotifier {
   /// connection snapshot so the banner still reflects live status).
   void clearEvents() {
     _events.clear();
+    _toolTraces.clear();
     lastTokenSpeed = null;
     lastCompaction = null;
     notifyConditionally();
@@ -232,4 +377,18 @@ class DiagnosticsProbe extends ChangeNotifier {
       notifyListeners();
     }
   }
+}
+
+String diagnosticsToolInputFingerprint(RuntimeTool tool) {
+  final normalizedInput = tool.input.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (normalizedInput.isEmpty) {
+    return '';
+  }
+  var hash = 0x811c9dc5;
+  final value = '${tool.name.trim().toLowerCase()}\x00$normalizedInput';
+  for (final unit in value.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
 }

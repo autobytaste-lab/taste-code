@@ -8,6 +8,64 @@ import (
 	"github.com/zendev-sh/goai/provider"
 )
 
+func TestGoAIVLLMMessagesAppendsUserQueryAfterToolResult(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("Read README.md"),
+		{
+			Role: types.MessageRoleAssistant,
+			Blocks: []types.ContentBlock{{
+				Type:      "tool_use",
+				ToolUseID: "call_1",
+				ToolName:  "read_file",
+				ToolInput: `{"path":"README.md"}`,
+			}},
+		},
+		{
+			Role: types.MessageRoleTool,
+			Blocks: []types.ContentBlock{{
+				Type:      "tool_result",
+				ToolUseID: "call_1",
+				ToolName:  "read_file",
+				Output:    "README contents",
+			}},
+		},
+	}
+
+	got := goaiVLLMMessages(messages)
+	if len(got) != 4 {
+		t.Fatalf("messages = %#v; want user, assistant, tool, continue user", got)
+	}
+	if got[3].Role != provider.RoleUser || len(got[3].Content) != 1 || got[3].Content[0].Text != "Continue." {
+		t.Fatalf("last message = %#v; want synthetic Continue user query", got[3])
+	}
+}
+
+func TestGoAIVLLMMessagesDoesNotAppendAfterUserOrAssistant(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		messages []types.ConversationMessage
+	}{
+		{
+			name:     "user",
+			messages: []types.ConversationMessage{types.NewUserText("hello")},
+		},
+		{
+			name: "assistant",
+			messages: []types.ConversationMessage{{
+				Role:   types.MessageRoleAssistant,
+				Blocks: []types.ContentBlock{{Type: "text", Text: "hello"}},
+			}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := goaiVLLMMessages(tt.messages)
+			if len(got) != 1 {
+				t.Fatalf("messages = %#v; want no synthetic continuation", got)
+			}
+		})
+	}
+}
+
 func TestForwardGoAIVLLMStreamConvertsCumulativeTextToDeltas(t *testing.T) {
 	chunks := make(chan provider.StreamChunk, 5)
 	out := make(chan types.AssistantEvent, 8)

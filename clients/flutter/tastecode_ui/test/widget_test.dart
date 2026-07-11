@@ -1437,6 +1437,50 @@ void main() {
     expect(find.byType(TextField), findsWidgets);
   });
 
+  testWidgets('landing composer first prompt opens conversation',
+      (tester) async {
+    final client = _StreamingTurnClient(events: [
+      {
+        'type': 'text',
+        'text': 'Landing response.',
+      },
+      {
+        'type': 'done',
+        'result': {'output': ''},
+      },
+    ]);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    expect(find.text('New chat'), findsWidgets);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'First prompt from landing');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(client.turnRequests, hasLength(1));
+    // debug
+    // ignore: avoid_print
+    print('turn request: ${client.turnRequests.single}');
+    // ignore: avoid_print
+    print('new chat count: ${find.text('New chat').evaluate().length}');
+    // ignore: avoid_print
+    print(
+        'conversation list count: ${find.byWidgetPredicate((widget) => widget.key is ValueKey && '${widget.key}'.contains('conversation-list-')).evaluate().length}');
+    // ignore: avoid_print
+    print(
+        'landing response count: ${find.textContaining('Landing response.').evaluate().length}');
+    expect(find.textContaining('Landing response.'), findsWidgets);
+  });
+
   testWidgets('sidebar new chat starts a workspace turn', (tester) async {
     final client = _StreamingTurnClient(events: [
       {
@@ -1462,6 +1506,8 @@ void main() {
     await pumpUiTick(tester);
     await pumpUiTick(tester);
 
+    expect(conversationMessageText('Start with the active workspace'),
+        findsOneWidget);
     expect(client.turnRequests, hasLength(1));
     expect(client.turnRequests.single['workspaceRoot'], '/repo');
     expect(
@@ -1530,14 +1576,6 @@ void main() {
     final client = _StreamingTurnClient(
       events: [
         {'type': 'start'},
-        {
-          'type': 'ask',
-          'ask': {
-            'id': 'ask-continue',
-            'question': 'Continue with the patch?',
-            'options': ['Continue'],
-          },
-        },
       ],
       keepTurnStreamOpen: true,
     );
@@ -1557,6 +1595,20 @@ void main() {
     await tester.enterText(composer, 'Start and ask before changes');
     await tester.tap(find.byTooltip('Send').last);
     await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    await tester.tap(find.text('Plugins').first);
+    await pumpUiTick(tester);
+    expect(find.text('Continue with the patch?'), findsNothing);
+
+    client.addTurnEvent({
+      'type': 'ask',
+      'ask': {
+        'id': 'ask-continue',
+        'question': 'Continue with the patch?',
+        'options': ['Continue'],
+      },
+    });
     await pumpUiTick(tester);
 
     expect(find.text('Continue with the patch?'), findsOneWidget);

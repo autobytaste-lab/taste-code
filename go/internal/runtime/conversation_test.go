@@ -1638,6 +1638,81 @@ func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t 
 	}
 }
 
+func TestRunTurnVLLMDeduplicatesProviderToolCallsBeforeStreaming(t *testing.T) {
+	var requests atomic.Int32
+	var secondRequestBody string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		switch requests.Add(1) {
+		case 1:
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_read_a","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}},{"index":1,"id":"call_read_b","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]},"finish_reason":"tool_calls"}]}`,
+				`[DONE]`,
+			)
+		default:
+			body, _ := io.ReadAll(r.Body)
+			secondRequestBody = string(body)
+			writeSSE(t, w,
+				`{"choices":[{"delta":{"role":"assistant","content":"Read once."},"finish_reason":"stop"}]}`,
+				`[DONE]`,
+			)
+		}
+	}))
+	defer server.Close()
+
+	rt := New(
+		session.New(),
+		newVLLMChatConversationTestClientWithCompactWindow(t, server.URL, 0),
+		WithToolExecutor(fakeToolExecutor{output: "readme contents"}),
+		WithAllowedTools([]string{"read_file"}),
+		WithMaxIterations(3),
+	)
+
+	var streamedToolUses []types.AssistantEvent
+	summary, err := rt.RunTurn(context.Background(), "read README", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolUse {
+			streamedToolUses = append(streamedToolUses, event)
+		}
+	}))
+	if err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("request count = %d, want tool request + final request", got)
+	}
+	if len(summary.ToolResults) != 1 {
+		t.Fatalf("tool results = %d; want 1 after provider duplicate dedupe", len(summary.ToolResults))
+	}
+	if len(summary.AssistantMessages) != 2 {
+		t.Fatalf("assistant messages = %d; want 2", len(summary.AssistantMessages))
+	}
+	toolUses := summary.AssistantMessages[0].ToolUses()
+	if len(toolUses) != 1 {
+		t.Fatalf("persisted assistant tool uses = %d; want 1: %#v", len(toolUses), toolUses)
+	}
+	if toolUses[0].ToolUseID != "call_read_a" || toolUses[0].ToolName != "read_file" || toolUses[0].ToolInput != `{"path":"README.md"}` {
+		t.Fatalf("unexpected persisted tool use: %+v", toolUses[0])
+	}
+	if len(streamedToolUses) != 1 {
+		t.Fatalf("streamed tool uses = %d; want 1 canonical runtime event: %#v", len(streamedToolUses), streamedToolUses)
+	}
+	if streamedToolUses[0].ToolUseID != "call_read_a" || streamedToolUses[0].ToolName != "read_file" {
+		t.Fatalf("unexpected streamed tool use: %+v", streamedToolUses[0])
+	}
+	if !strings.Contains(secondRequestBody, "call_read_a") {
+		t.Fatalf("second provider request missing retained tool call id: %s", secondRequestBody)
+	}
+	if strings.Contains(secondRequestBody, "call_read_b") {
+		t.Fatalf("second provider request still contains deduplicated tool call id: %s", secondRequestBody)
+	}
+	if got := strings.Count(secondRequestBody, `"role":"tool"`); got != 1 {
+		t.Fatalf("second provider request tool-result messages = %d, want 1: %s", got, secondRequestBody)
+	}
+}
+
 // TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic verifies the
 // behavior covered by run turn progress only continuation limit returns explicit compaction
 // diagnostic.

@@ -40,6 +40,7 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
     final speed = probe.lastTokenSpeed;
     final compaction = probe.lastCompaction;
     final events = probe.events;
+    final toolTraces = probe.toolTraces;
     final offline = !widget.serverOnline || !connection.online;
     final lastError = connection.lastError;
 
@@ -113,6 +114,13 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
                   color: palette.muted,
                   text: 'No provider metrics yet — run a turn to populate.',
                 ),
+              const SizedBox(height: 10),
+              _DiagnosticsSectionTitle(
+                text: probe.duplicateToolTraceCount > 0
+                    ? 'Tool calls (${toolTraces.length}, ${probe.duplicateToolTraceCount} duplicate?)'
+                    : 'Tool calls (${toolTraces.length})',
+              ),
+              _DiagnosticsToolTraceBlock(entries: toolTraces),
               const SizedBox(height: 10),
               _DiagnosticsSectionTitle(
                   text: 'Recent events (${events.length})'),
@@ -433,6 +441,134 @@ class _DiagnosticsChip extends StatelessWidget {
             style: TextStyle(
               color: color ?? palette.text,
               fontWeight: tcAppFontWeight,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DiagnosticsToolTraceBlock extends StatelessWidget {
+  const _DiagnosticsToolTraceBlock({required this.entries});
+
+  final List<DiagnosticsToolTraceEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    if (entries.isEmpty) {
+      return _VLLMMonitorNotice(
+        icon: Icons.construction_outlined,
+        color: palette.muted,
+        text: 'No tool-call trace yet. Run a tool turn to populate.',
+      );
+    }
+    final visible = entries.reversed.take(16).toList();
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              _DiagnosticsChip(
+                label: 'records',
+                value: '${entries.length}',
+              ),
+              _DiagnosticsChip(
+                label: 'duplicates',
+                value:
+                    '${entries.where((entry) => entry.duplicateSuspected).length}',
+                color: entries.any((entry) => entry.duplicateSuspected)
+                    ? tcRed
+                    : tcGreen,
+              ),
+              _DiagnosticsChip(
+                label: 'running',
+                value: '${entries.where((entry) => entry.running).length}',
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final entry in visible) _DiagnosticsToolTraceRow(entry: entry),
+        ],
+      ),
+    );
+  }
+}
+
+class _DiagnosticsToolTraceRow extends StatelessWidget {
+  const _DiagnosticsToolTraceRow({required this.entry});
+
+  final DiagnosticsToolTraceEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final time = entry.timestamp.toLocal();
+    final timeLabel =
+        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}:'
+        '${time.second.toString().padLeft(2, '0')}.${(time.millisecond ~/ 100)}';
+    final statusColor = entry.duplicateSuspected
+        ? tcRed
+        : entry.running
+            ? const Color(0xffe0a84b)
+            : tcGreen;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            entry.duplicateSuspected
+                ? Icons.warning_amber_outlined
+                : entry.running
+                    ? Icons.play_circle_outline
+                    : Icons.check_circle_outline,
+            size: 13,
+            color: statusColor,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            timeLabel,
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 10,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            constraints: const BoxConstraints(maxWidth: 98),
+            child: Text(
+              entry.phase,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.text,
+                fontSize: 10,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SelectableText(
+              entry.summary,
+              maxLines: 3,
+              style: TextStyle(
+                color: entry.duplicateSuspected ? tcRed : palette.muted,
+                fontSize: 10,
+                height: 1.25,
+              ),
             ),
           ),
         ],

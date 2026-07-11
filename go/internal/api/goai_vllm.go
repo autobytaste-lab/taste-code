@@ -122,7 +122,27 @@ func goaiVLLMMessages(messages []types.ConversationMessage) []provider.Message {
 		}
 		out = append(out, provider.Message{Role: goaiVLLMRole(msg.Role), Content: parts})
 	}
+	return goaiVLLMEnsureUserQuery(out)
+}
+
+func goaiVLLMEnsureUserQuery(messages []provider.Message) []provider.Message {
+	if len(messages) == 0 {
+		return []provider.Message{goaiVLLMContinueMessage()}
+	}
+	lastRole := messages[len(messages)-1].Role
+	if lastRole == provider.RoleUser || lastRole == provider.RoleAssistant {
+		return messages
+	}
+	out := append([]provider.Message(nil), messages...)
+	out = append(out, goaiVLLMContinueMessage())
 	return out
+}
+
+func goaiVLLMContinueMessage() provider.Message {
+	return provider.Message{
+		Role:    provider.RoleUser,
+		Content: []provider.Part{{Type: provider.PartText, Text: "Continue."}},
+	}
 }
 
 func goaiVLLMRole(role types.MessageRole) provider.Role {
@@ -183,13 +203,29 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 				out <- types.NewReasoningDeltaEvent(delta)
 			}
 		case provider.ChunkToolCallStreamStart:
+			if vllmToolTraceEnabled() {
+				log.Printf("vllm-tool-trace layer=api.goai phase=chunk_start id=%q name=%q input_bytes=%d",
+					chunk.ToolCallID, chunk.ToolName, len(chunk.ToolInput))
+			}
 			toolCalls.recordStart(chunk)
 		case provider.ChunkToolCallDelta:
+			if vllmToolTraceEnabled() {
+				log.Printf("vllm-tool-trace layer=api.goai phase=chunk_delta id=%q name=%q input_bytes=%d fp=%s",
+					chunk.ToolCallID, chunk.ToolName, len(chunk.ToolInput), toolTraceInputFingerprint(chunk.ToolName, chunk.ToolInput))
+			}
 			toolCalls.recordDelta(chunk)
 		case provider.ChunkToolCall:
+			if vllmToolTraceEnabled() {
+				log.Printf("vllm-tool-trace layer=api.goai phase=chunk_final id=%q name=%q input_bytes=%d fp=%s",
+					chunk.ToolCallID, chunk.ToolName, len(chunk.ToolInput), toolTraceInputFingerprint(chunk.ToolName, chunk.ToolInput))
+			}
 			toolCalls.recordFinal(chunk)
 			toolCalls.flushID(out, chunk.ToolCallID)
 		case provider.ChunkFinish, provider.ChunkStepFinish:
+			if vllmToolTraceEnabled() {
+				log.Printf("vllm-tool-trace layer=api.goai phase=chunk_finish type=%q finish_reason=%q",
+					string(chunk.Type), string(chunk.FinishReason))
+			}
 			toolCalls.flushAll(out)
 			if usage := goaiVLLMUsage(chunk.Usage); usage.TotalTokens > 0 || usage.InputTokens > 0 || usage.OutputTokens > 0 {
 				out <- types.NewUsageEvent(usage)
@@ -267,8 +303,17 @@ func (a *goaiVLLMToolCallAccumulator) flushID(out chan<- types.AssistantEvent, i
 	if state == nil {
 		return
 	}
-	if emitOpenAICompatibleToolUse(out, state, a.emitted) {
+	if emitted := emitOpenAICompatibleToolUse(out, state, a.emitted); emitted {
+		if vllmToolTraceEnabled() {
+			input := normalizeOpenAICompatibleToolInput(state.name, state.arguments.String())
+			log.Printf("vllm-tool-trace layer=api.goai phase=flush_emit id=%q name=%q fp=%s input_bytes=%d",
+				state.id, state.name, toolTraceInputFingerprint(state.name, input), len(input))
+		}
 		delete(a.calls, id)
+	} else if vllmToolTraceEnabled() {
+		input := normalizeOpenAICompatibleToolInput(state.name, state.arguments.String())
+		log.Printf("vllm-tool-trace layer=api.goai phase=flush_suppress id=%q name=%q fp=%s input_bytes=%d",
+			state.id, state.name, toolTraceInputFingerprint(state.name, input), len(input))
 	}
 }
 

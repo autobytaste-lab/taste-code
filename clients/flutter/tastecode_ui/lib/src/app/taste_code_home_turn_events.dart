@@ -224,6 +224,8 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     if (_chatIsActive(chat)) {
       _setHomeState(mutate);
       _upsertSummaryForChat(chat);
+      _notifyConversationSummariesChanged();
+      _notifyActiveConversationChanged();
       return;
     }
     mutate();
@@ -321,7 +323,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (tool != null) {
           final summaryTool = _inactiveToolForSummary(chat, tool);
           if (_shouldRetainInactiveAssistantDetail(chat)) {
-            _ensureAssistantForChat(chat).upsertTool(summaryTool);
+            _recordRawToolEventTrace(
+              chat,
+              summaryTool,
+              event,
+              phase: 'event:inactive',
+            );
+            _upsertAssistantToolWithDiagnostics(
+              chat,
+              summaryTool,
+              event: event,
+              phase: 'assistant:inactive',
+            );
           }
           _upsertToolFeedForChat(chat, summaryTool);
         }
@@ -487,7 +500,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       for (final tool in result.tools) {
         final summaryTool = _inactiveToolForSummary(chat, tool);
         if (_shouldRetainInactiveAssistantDetail(chat)) {
-          assistant.upsertTool(summaryTool);
+          _upsertAssistantToolWithDiagnostics(
+            chat,
+            summaryTool,
+            event: event,
+            phase: 'assistant:inactive_done',
+          );
         }
         _upsertToolFeedForChat(chat, summaryTool);
       }
@@ -511,7 +529,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     for (final tool in result?.tools ?? const <RuntimeTool>[]) {
       final summaryTool = _inactiveToolForSummary(chat, tool);
       if (_shouldRetainInactiveAssistantDetail(chat)) {
-        assistant.upsertTool(summaryTool);
+        _upsertAssistantToolWithDiagnostics(
+          chat,
+          summaryTool,
+          event: event,
+          phase: 'assistant:inactive_error',
+        );
       }
       _upsertToolFeedForChat(chat, summaryTool);
     }
@@ -557,7 +580,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (tool == null) {
           return false;
         }
-        _ensureAssistantForChat(chat).upsertTool(tool);
+        _recordRawToolEventTrace(
+          chat,
+          tool,
+          event,
+          phase: 'event:active_fast',
+        );
+        _upsertAssistantToolWithDiagnostics(
+          chat,
+          tool,
+          event: event,
+          phase: 'assistant:active_fast',
+        );
         _upsertToolFeedForChat(chat, tool);
         if (chat.toolFeed.any((item) => item.running)) {
           chat.status = 'using tools';
@@ -740,7 +774,18 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'tool':
           final tool = event.tool;
           if (tool != null) {
-            _ensureAssistantForChat(chat).upsertTool(tool);
+            _recordRawToolEventTrace(
+              chat,
+              tool,
+              event,
+              phase: 'event:active',
+            );
+            _upsertAssistantToolWithDiagnostics(
+              chat,
+              tool,
+              event: event,
+              phase: 'assistant:active',
+            );
             _upsertToolFeedForChat(chat, tool);
             if (chat.toolFeed.any((item) => item.running)) {
               chat.status = 'using tools';
@@ -754,6 +799,8 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         case 'ask':
           final ask = event.ask;
           if (ask != null) {
+            _pluginsPageVisible = false;
+            _providerManagerPageVisible = false;
             chat.status = 'waiting';
             _ensureAssistantForChat(chat).appendAsk(ask);
           }
@@ -892,7 +939,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
                 : result.output;
             _applyFinalAssistantOutput(chat, assistant, output);
             for (final tool in result.tools) {
-              assistant.upsertTool(tool);
+              _upsertAssistantToolWithDiagnostics(
+                chat,
+                tool,
+                event: event,
+                phase: 'assistant:done',
+              );
               _upsertToolFeedForChat(chat, tool);
             }
             assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
@@ -920,6 +972,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       }
     });
     _upsertSummaryForChat(chat);
+    _notifyConversationSummariesChanged();
+    if (_chatIsActive(chat)) {
+      _notifyActiveConversationChanged();
+      if (event.type == 'ask') {
+        _focusNode.requestFocus();
+      }
+    }
     if (_eventShouldRefreshDiff(event)) {
       _setHomeState(() {
         _reviewDiffScope = ReviewDiffScope.latestTurn;

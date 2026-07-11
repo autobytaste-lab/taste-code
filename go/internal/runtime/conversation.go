@@ -3,6 +3,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -859,6 +860,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		if len(assistantMsg.Blocks) > 0 {
 			assistantMsg.Role = types.MessageRoleAssistant
 			pendingToolUses = collectToolUses(assistantMsg)
+			for _, pending := range pendingToolUses {
+				r.recordRuntimeToolTrace("assistant_pending_tool", map[string]interface{}{
+					"tool_use_id":       pending.ToolUseID,
+					"tool_name":         pending.ToolName,
+					"input_bytes":       len(pending.ToolInput),
+					"input_fingerprint": runtimeToolInputFingerprint(pending.ToolName, pending.ToolInput),
+				})
+			}
 			summary.AssistantMessages = append(summary.AssistantMessages, assistantMsg)
 			sessionAssistantMsg, sessionToolInputsCompacted := compactAssistantToolUseInputsForSession(assistantMsg)
 			r.recordTurnLoopTrace("assistant_message_built", map[string]interface{}{
@@ -1655,6 +1664,15 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 				toolCallsByID[event.ToolUseID] = acc
 			}
 			acc.args.WriteString(event.ToolInput)
+			r.recordRuntimeToolTrace("stream_tool_use", map[string]interface{}{
+				"tool_use_id":         event.ToolUseID,
+				"tool_name":           event.ToolName,
+				"input_bytes":         len(event.ToolInput),
+				"input_fingerprint":   runtimeToolInputFingerprint(event.ToolName, event.ToolInput),
+				"accumulated_bytes":   acc.args.Len(),
+				"first_delta_for_id":  acc.args.Len() == len(event.ToolInput),
+				"forwarded_to_client": false,
+			})
 
 			// If this is the very first delta for this tool call, flush any
 			// pending text and reserve a placeholder block. The real arguments
@@ -2185,6 +2203,12 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		"tool_name", tu.ToolName,
 		"input_bytes", len(tu.ToolInput),
 	)
+	r.recordRuntimeToolTrace("execute_tool_start", map[string]interface{}{
+		"tool_use_id":       tu.ToolUseID,
+		"tool_name":         tu.ToolName,
+		"input_bytes":       len(tu.ToolInput),
+		"input_fingerprint": runtimeToolInputFingerprint(tu.ToolName, tu.ToolInput),
+	})
 
 	// Pre-tool hook
 	var preHookMessages []string
@@ -2307,6 +2331,15 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 			"tool_name", tu.ToolName,
 			"duration_ms", time.Since(started).Milliseconds(),
 		)
+		r.recordRuntimeToolTrace("execute_tool_failed", map[string]interface{}{
+			"tool_use_id":       tu.ToolUseID,
+			"tool_name":         tu.ToolName,
+			"input_bytes":       len(effectiveInput),
+			"input_fingerprint": runtimeToolInputFingerprint(tu.ToolName, effectiveInput),
+			"output_bytes":      len(output),
+			"duration_ms":       time.Since(started).Milliseconds(),
+			"error":             err.Error(),
+		})
 
 		pluginTool := meta.PluginTool
 		r.recordToolErrorDiagnostics(ToolErrorDiagnosticEvent{
@@ -2370,6 +2403,14 @@ func (r *ConversationRuntime) executeTool(ctx context.Context, tu types.Assistan
 		"duration_ms", time.Since(started).Milliseconds(),
 		"output_bytes", len(output),
 	)
+	r.recordRuntimeToolTrace("execute_tool_done", map[string]interface{}{
+		"tool_use_id":       tu.ToolUseID,
+		"tool_name":         tu.ToolName,
+		"input_bytes":       len(effectiveInput),
+		"input_fingerprint": runtimeToolInputFingerprint(tu.ToolName, effectiveInput),
+		"output_bytes":      len(output),
+		"duration_ms":       time.Since(started).Milliseconds(),
+	})
 
 	imagePaths := ImagePathsForToolResult(tu.ToolName, output)
 	return types.NewToolResultWithImages(tu.ToolUseID, tu.ToolName, output, false, imagePaths), nil
@@ -3139,6 +3180,31 @@ func (r *ConversationRuntime) recordProviderStreamTrace(action string, iteration
 	}
 }
 
+func (r *ConversationRuntime) recordRuntimeToolTrace(phase string, attrs map[string]interface{}) {
+	if r == nil || !runtimeToolTraceEnabled() {
+		return
+	}
+	if attrs == nil {
+		attrs = map[string]interface{}{}
+	}
+	sessionID := ""
+	if r.session != nil {
+		sessionID = r.session.SessionID
+	}
+	attrs["session_id"] = sessionID
+	attrs["iteration"] = r.currentIteration
+	attrs["phase"] = phase
+	r.logInfo("tool.trace",
+		"session_id", sessionID,
+		"iteration", r.currentIteration,
+		"phase", phase,
+		"attrs", attrs,
+	)
+	if r.sessionTracer != nil {
+		r.sessionTracer.RecordFeatureEvent("tool_trace", phase, attrs)
+	}
+}
+
 func lastSessionMessageRole(sess *session.Session) string {
 	if sess == nil {
 		return ""
@@ -3284,6 +3350,28 @@ func traceTextPreview(text string, maxRunes int) string {
 		return trimmed
 	}
 	return string(runes[:maxRunes]) + "..."
+}
+
+func runtimeToolTraceEnabled() bool {
+	value := strings.TrimSpace(os.Getenv("TASTECODE_TOOL_TRACE"))
+	if value == "" {
+		value = strings.TrimSpace(os.Getenv("TASTECODE_VLLM_TOOL_TRACE"))
+	}
+	switch strings.ToLower(value) {
+	case "1", "true", "yes", "on", "debug":
+		return true
+	default:
+		return false
+	}
+}
+
+func runtimeToolInputFingerprint(name, input string) string {
+	normalized := strings.TrimSpace(input)
+	if normalized == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name)) + "\x00" + normalized))
+	return fmt.Sprintf("%x", sum[:6])
 }
 
 func contextCancelCause(ctx context.Context) string {

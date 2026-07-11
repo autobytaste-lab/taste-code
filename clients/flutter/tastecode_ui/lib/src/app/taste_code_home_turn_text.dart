@@ -211,6 +211,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
+        _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
         ask.answer = trimmed;
         ask.answered = true;
         ask.error = null;
@@ -318,6 +320,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _upsertToolFeedForChat(ChatConversation chat, RuntimeTool tool) {
+    final before = _toolTraceSnapshot(chat, tool);
     var index = chat.toolFeed.indexWhere((item) => item.key == tool.key);
     if (index < 0 && tool.id.trim().isNotEmpty) {
       index = chat.toolFeed.indexWhere(
@@ -326,12 +329,148 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     }
     if (index >= 0) {
       chat.toolFeed[index] = mergeRuntimeTool(chat.toolFeed[index], tool);
+      _recordToolTrace(
+        chat: chat,
+        tool: chat.toolFeed[index],
+        phase: 'feed:update',
+        before: before,
+        note: 'index=$index',
+      );
       return;
     }
     chat.toolFeed.insert(0, tool);
     if (chat.toolFeed.length > 30) {
       chat.toolFeed.removeLast();
     }
+    _recordToolTrace(
+      chat: chat,
+      tool: tool,
+      phase: 'feed:insert',
+      before: before,
+      note: 'index=0',
+    );
+  }
+
+  ChatMessage _upsertAssistantToolWithDiagnostics(
+    ChatConversation chat,
+    RuntimeTool tool, {
+    RuntimeEvent? event,
+    required String phase,
+  }) {
+    final assistant = _ensureAssistantForChat(chat);
+    final before = _toolTraceSnapshot(chat, tool, assistant: assistant);
+    assistant.upsertTool(tool);
+    _recordToolTrace(
+      chat: chat,
+      tool: tool,
+      event: event,
+      phase: phase,
+      assistant: assistant,
+      before: before,
+    );
+    return assistant;
+  }
+
+  void _recordRawToolEventTrace(
+    ChatConversation chat,
+    RuntimeTool tool,
+    RuntimeEvent event, {
+    required String phase,
+  }) {
+    _recordToolTrace(
+      chat: chat,
+      tool: tool,
+      event: event,
+      phase: phase,
+      note: 'raw',
+    );
+  }
+
+  void _recordToolTrace({
+    required ChatConversation chat,
+    required RuntimeTool tool,
+    required String phase,
+    RuntimeEvent? event,
+    ChatMessage? assistant,
+    _ToolTraceSnapshot? before,
+    String note = '',
+  }) {
+    final after = _toolTraceSnapshot(chat, tool, assistant: assistant);
+    final duplicateSuspected = after.matchingDisplayToolCount > 1 ||
+        after.matchingFeedToolCount > 1 ||
+        (before != null &&
+            before.matchingDisplayToolCount > 0 &&
+            after.matchingDisplayToolCount > before.matchingDisplayToolCount &&
+            tool.id.trim().isNotEmpty) ||
+        (before != null &&
+            before.matchingFeedToolCount > 0 &&
+            after.matchingFeedToolCount > before.matchingFeedToolCount &&
+            tool.id.trim().isNotEmpty);
+    _diagnosticsProbe.recordToolTrace(
+      seq: event?.seq ?? 0,
+      phase: phase,
+      chatId: chat.id,
+      active: _chatIsActive(chat),
+      tool: tool,
+      displayToolCount: after.displayToolCount,
+      matchingDisplayToolCount: after.matchingDisplayToolCount,
+      feedToolCount: after.feedToolCount,
+      matchingFeedToolCount: after.matchingFeedToolCount,
+      duplicateSuspected: duplicateSuspected,
+      note: note,
+    );
+    final duplicate = duplicateSuspected ? ' duplicate=true' : '';
+    final fingerprint = diagnosticsToolInputFingerprint(tool);
+    unawaited(_writeUiLog(
+      'tool-trace phase=$phase seq=${event?.seq ?? 0} chat=${chat.id} '
+      'active=${_chatIsActive(chat)} key=${tool.key} id=${tool.id} fp=$fingerprint '
+      'name=${tool.name} running=${tool.running} input=${tool.input.length} '
+      'output=${tool.output.length} display=${after.matchingDisplayToolCount}/${after.displayToolCount} '
+      'feed=${after.matchingFeedToolCount}/${after.feedToolCount}$duplicate'
+      '${note.isEmpty ? '' : ' note=$note'}',
+    ));
+  }
+
+  _ToolTraceSnapshot _toolTraceSnapshot(
+    ChatConversation chat,
+    RuntimeTool tool, {
+    ChatMessage? assistant,
+  }) {
+    final targetKey = tool.key;
+    final targetId = tool.id.trim();
+    final targetName = tool.name.trim();
+    final displayElements =
+        assistant?.displayElements ?? const <ConversationElement>[];
+    var displayToolCount = 0;
+    var matchingDisplayToolCount = 0;
+    for (final element in displayElements) {
+      if (element.kind != ConversationElementKind.tool) {
+        continue;
+      }
+      displayToolCount += 1;
+      final elementTool = element.tool;
+      final elementId = elementTool?.id.trim() ?? '';
+      final elementName = elementTool?.name.trim() ?? '';
+      if (element.toolKey == targetKey ||
+          (targetId.isNotEmpty && elementId == targetId) ||
+          (targetName.isNotEmpty && elementName == targetName)) {
+        matchingDisplayToolCount += 1;
+      }
+    }
+    var matchingFeedToolCount = 0;
+    for (final item in chat.toolFeed) {
+      if (item.key == targetKey ||
+          (targetId.isNotEmpty && item.id.trim() == targetId) ||
+          (targetName.isNotEmpty && item.name.trim() == targetName)) {
+        matchingFeedToolCount += 1;
+      }
+    }
+    return _ToolTraceSnapshot(
+      displayToolCount: displayToolCount,
+      matchingDisplayToolCount: matchingDisplayToolCount,
+      feedToolCount: chat.toolFeed.length,
+      matchingFeedToolCount: matchingFeedToolCount,
+    );
   }
 
   void _finishRunningToolsForChat(ChatConversation chat) {
@@ -485,4 +624,18 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       });
     }
   }
+}
+
+class _ToolTraceSnapshot {
+  const _ToolTraceSnapshot({
+    required this.displayToolCount,
+    required this.matchingDisplayToolCount,
+    required this.feedToolCount,
+    required this.matchingFeedToolCount,
+  });
+
+  final int displayToolCount;
+  final int matchingDisplayToolCount;
+  final int feedToolCount;
+  final int matchingFeedToolCount;
 }

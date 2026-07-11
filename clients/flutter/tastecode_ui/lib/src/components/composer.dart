@@ -204,17 +204,6 @@ class _Composer extends StatelessWidget {
       return _buildMobileComposer(context, composerBorder);
     }
     final composer = Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: palette.darkPanels
-              ? [const Color(0x00000000), const Color(0xee000000)]
-              : const [Color(0xffe8e8e4), Color(0xfff7f7f4)],
-        ),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      padding: padding,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 980),
