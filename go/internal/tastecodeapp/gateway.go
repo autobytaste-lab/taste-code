@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
 )
 
@@ -43,6 +44,19 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	}
 	audit := gatewaypkg.NewAuditService(repo, time.Now, 7*24*time.Hour)
 	AutoByTaste := newGatewayAutoByTasteervice(repo, audit, time.Now)
+
+	// Load tastecode config once and build the ConversationRuntimeBridge so the
+	// /sessions/* surface is backed by ConversationRuntime.RunTurn instead of
+	// returning 503 runtime_unavailable (design §12 Phase 3). If config loading
+	// fails, the gateway still starts with a nil runtime — the AutoByTaste
+	// state machine + file APIs remain usable.
+	var runtimeBridge *gatewaypkg.ConversationRuntimeBridge
+	if cfg, cfgErr := loadGatewayConfig(cwd); cfgErr == nil {
+		runtimeBridge = gatewaypkg.NewConversationRuntimeBridge(cfg, repo, time.Now)
+	} else {
+		fmt.Fprintf(os.Stderr, "tastecode gateway: runtime bridge disabled (config load failed: %v); /sessions/* will return 503\n", cfgErr)
+	}
+
 	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
 		Repository:  repo,
 		Auth:        auth,
@@ -51,6 +65,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		Workers:     gatewaypkg.NewWorkerManager(repo, time.Now),
 		Sandbox:     gatewaypkg.NewDefaultSandboxAdapter(),
 		AutoByTaste:  AutoByTaste,
+		Runtime:     runtimeBridge, // nil if config failed → handlers still 503 gracefully
 		BindAddress: addr,
 		Version:     "0.1.2",
 	})
@@ -64,6 +79,13 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		return err
 	}
 	return nil
+}
+
+// loadGatewayConfig loads the tastecode RuntimeConfig from the given workspace
+// root. Returns an error if config loading fails (the gateway then starts
+// without a runtime bridge — see runGatewayServer).
+func loadGatewayConfig(workspaceRoot string) (*config.RuntimeConfig, error) {
+	return config.LoadFromDir(workspaceRoot)
 }
 
 // newGatewayAutoByTasteervice implements the new gateway AutoByTaste service operation.

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	jsonlsession "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
@@ -239,11 +240,38 @@ func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fal
 // Server.chatHistoryRepository implements the chat history repository operation for the Server
 // receiver.
 func (s *Server) chatHistoryRepository(ctx context.Context, workspaceRoot string) (persist.Repository, error) {
+	logger.Default().Info("webui.chat_history_repository_init",
+		"workspace_root", workspaceRoot,
+		"has_custom_repo", s.cfg.SessionRepository != nil,
+	)
 	workspaceRoot = firstNonEmpty(workspaceRoot, strings.TrimSpace(s.cfg.CWD))
 	if s.cfg.SessionRepository != nil {
-		return s.cfg.SessionRepository(ctx, workspaceRoot)
+		repo, err := s.cfg.SessionRepository(ctx, workspaceRoot)
+		if err != nil {
+			logger.Default().Error("webui.chat_history_custom_repo_error", err,
+				"workspace_root", workspaceRoot,
+			)
+			return nil, err
+		}
+		logger.Default().Info("webui.chat_history_custom_repo_loaded",
+			"workspace_root", workspaceRoot,
+		)
+		return repo, nil
 	}
-	return jsonlsession.FromCwd(workspaceRoot)
+	logger.Default().Info("webui.chat_history_default_repo_loading",
+		"workspace_root", workspaceRoot,
+	)
+	repo, err := jsonlsession.FromCwd(workspaceRoot)
+	if err != nil {
+		logger.Default().Error("webui.chat_history_default_repo_error", err,
+			"workspace_root", workspaceRoot,
+		)
+		return nil, err
+	}
+	logger.Default().Info("webui.chat_history_default_repo_loaded",
+		"workspace_root", workspaceRoot,
+	)
+	return repo, nil
 }
 
 // Server.chatHistorySummaries implements the chat history summaries operation for the Server receiver.

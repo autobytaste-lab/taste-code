@@ -134,13 +134,13 @@ func (c *OpenAiCompatConfig) zai() OpenAiCompatConfig {
 // reasoning/thinking via enable_thinking, and Qwen-style XML tool calls by default.
 func OpenAiCompatConfigVLLM() OpenAiCompatConfig {
 	return OpenAiCompatConfig{
-		ProviderName:              "vLLM",
-		APIKeyEnvironment:         "VLLM_API_KEY",
-		BaseURLEnv:                "VLLM_BASE_URL",
-		DefaultBaseURL:            "http://127.0.0.1:8000/v1",
-		MaxRequestBodyBytes:       OpenAIMaxRequestBodyBytes,
-		EnableThinking:            true,
-		IncludeUsageInStreaming:   true,
+		ProviderName:            "vLLM",
+		APIKeyEnvironment:       "VLLM_API_KEY",
+		BaseURLEnv:              "VLLM_BASE_URL",
+		DefaultBaseURL:          "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes:     OpenAIMaxRequestBodyBytes,
+		EnableThinking:          true,
+		IncludeUsageInStreaming: true,
 	}
 }
 
@@ -1018,6 +1018,9 @@ type streamState struct {
 	pendingToolCalls map[uint32]pendingToolCall
 	embeddedText     strings.Builder
 	qwenReasoning    qwenReasoningTagStreamState
+	// reasoningForwarder strips cumulative-snapshot prefixes from reasoning_content
+	// so the thinking block doesn't display stacked supersets.
+	reasoningForwarder streamDeltaForwarder
 }
 
 type pendingToolCall struct {
@@ -1151,13 +1154,18 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 	for _, choice := range chunk.Choices {
 		delta := choice.Delta
 
-		// Handle reasoning content (provider thinking/reasoning)
+		// Handle reasoning content (provider thinking/reasoning). Some
+		// OpenAI-compatible adapters send reasoning_content as a cumulative
+		// snapshot; the forwarder strips already-emitted prefixes so the
+		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(delta.ReasoningContent, delta.Reasoning, delta.ReasoningText); reasoningContent != "" {
-			events <- types.NewReasoningDeltaEvent(reasoningContent)
-			if p.toolCallParser == ToolCallParserQwen3XML {
-				p.state.qwenReasoning.providerReasoning += reasoningContent
+			if deduped := p.state.reasoningForwarder.delta(reasoningContent); deduped != "" {
+				events <- types.NewReasoningDeltaEvent(deduped)
+				if p.toolCallParser == ToolCallParserQwen3XML {
+					p.state.qwenReasoning.providerReasoning += deduped
+				}
+				p.state.embeddedText.WriteString(deduped)
 			}
-			p.state.embeddedText.WriteString(reasoningContent)
 		}
 
 		// Handle text content

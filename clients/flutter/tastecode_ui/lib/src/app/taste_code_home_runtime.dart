@@ -461,6 +461,12 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
         _status = _busy ? 'running' : 'ready';
       }
     });
+    _diagnosticsProbe.setConnection(
+      online: true,
+      detail: session == null
+          ? _api.baseUrl
+          : '${session.provider} · ${session.model}',
+    );
   }
 
   void _markServerOffline(Object error) {
@@ -471,5 +477,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       _serverOnline = false;
       _serverStatusDetail = 'Runtime unavailable at ${_api.baseUrl}\n$error';
     });
+    _diagnosticsProbe.setConnection(
+      online: false,
+      detail: 'Runtime unavailable at ${_api.baseUrl}',
+    );
   }
 }

@@ -15,13 +15,12 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
       return;
     }
 
-    final oldApi = _api;
     final pairedApi = TasteCodeApi(
       baseUrl: result.baseUrl,
       pairingToken: result.token,
     );
     _setHomeState(() {
-      _api = pairedApi;
+      _replaceRuntimeApi(pairedApi);
       _session = null;
       _status = 'paired runtime';
       _chats.clear();
@@ -31,7 +30,6 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
       _extraProjects = const [];
       _ensureLocalChat(activate: true);
     });
-    oldApi.dispose();
     unawaited(_loadSession());
     unawaited(_loadWorkspaces());
     showTasteCodeToast(context, 'Paired with ${result.baseUrl}');
@@ -58,9 +56,8 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
             runtimeAuthToken: token.trim(),
           );
           _setHomeState(() {
-            _api = nextApi;
+            _replaceRuntimeApi(nextApi);
           });
-          oldApi.dispose();
         },
       ),
     );
@@ -103,8 +100,8 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
                         hintText: 'admin',
                       ),
                       autofocus: true,
-                      onSubmitted: (_) => FocusScope.of(context)
-                          .requestFocus(FocusNode()),
+                      onSubmitted: (_) =>
+                          FocusScope.of(context).requestFocus(FocusNode()),
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -187,7 +184,7 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
       pairingToken: token.trim().isEmpty ? null : token.trim(),
     );
     _setHomeState(() {
-      _api = nextApi;
+      _replaceRuntimeApi(nextApi);
       _session = null;
       _status = 'authenticating';
       _chats.clear();
@@ -197,7 +194,6 @@ extension _TasteCodeHomeDialogs on _TasteCodeHomeState {
       _extraProjects = const [];
       _ensureLocalChat(activate: true);
     });
-    oldApi.dispose();
     unawaited(_loadSession());
     unawaited(_loadWorkspaces());
   }

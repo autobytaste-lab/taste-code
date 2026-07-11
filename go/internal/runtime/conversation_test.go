@@ -1361,9 +1361,13 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 
 	sess := session.New()
 	rt := New(sess, newConversationTestClient(t, server.URL), WithMaxIterations(3))
+	var streamedToolUses []types.AssistantEvent
 	var streamedToolResults []types.AssistantEvent
 
 	summary, err := rt.RunTurn(context.Background(), "use a tool", WithStreamCallback(func(event types.AssistantEvent) {
+		if event.Type == types.EventToolUse {
+			streamedToolUses = append(streamedToolUses, event)
+		}
 		if event.Type == types.EventToolResult {
 			streamedToolResults = append(streamedToolResults, event)
 		}
@@ -1397,6 +1401,12 @@ func TestRunTurnExecutesFirstToolUseAndContinuesLoop(t *testing.T) {
 	}
 	if resultBlocks[0].IsError {
 		t.Fatalf("tool result unexpectedly marked error: %+v", resultBlocks[0])
+	}
+	if len(streamedToolUses) != 1 {
+		t.Fatalf("streamed tool uses = %d; want 1 canonical execution start, got %#v", len(streamedToolUses), streamedToolUses)
+	}
+	if streamedToolUses[0].ToolUseID != "toolu_1" || streamedToolUses[0].ToolName != "StructuredOutput" {
+		t.Fatalf("unexpected streamed tool use: %+v", streamedToolUses[0])
 	}
 	if len(streamedToolResults) != 1 {
 		t.Fatalf("streamed tool results = %d; want 1", len(streamedToolResults))

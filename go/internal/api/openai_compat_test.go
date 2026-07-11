@@ -279,10 +279,10 @@ func TestClientOpenAICompatibleChunkDeduplicatesMirroredThinkContent(t *testing.
 	toolCalls := map[uint32]*openAICompatibleToolCallState{}
 	emittedToolCalls := map[string]struct{}{}
 
-	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"reasoning_content":"plan"}}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls); err != nil {
+	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"reasoning_content":"plan"}}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls, &streamDeltaForwarder{}); err != nil {
 		t.Fatalf("process reasoning chunk: %v", err)
 	}
-	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls); err != nil {
+	if err := client.processOpenAICompatibleChunk(`{"choices":[{"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emittedToolCalls, &streamDeltaForwarder{}); err != nil {
 		t.Fatalf("process content chunk: %v", err)
 	}
 	close(events)

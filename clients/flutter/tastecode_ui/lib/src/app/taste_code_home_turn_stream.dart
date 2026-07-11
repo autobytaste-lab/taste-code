@@ -616,6 +616,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         attempt += 1;
         resume = receivedEvent || lastSeq > 0;
         _markServerOffline(StateError('turn stream closed'));
+        _diagnosticsProbe.recordConnectAttempt(attempt, maxAttempts);
         if (mounted) {
           _mutateChatAndSummary(chat, () {
             chat.status = 'reconnecting live $attempt/$maxAttempts';
@@ -634,6 +635,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         attempt += 1;
         resume = receivedEvent || lastSeq > 0 || resume;
         _markServerOffline(error);
+        _diagnosticsProbe.recordConnectAttempt(attempt, maxAttempts);
         if (mounted) {
           _mutateChatAndSummary(chat, () {
             chat.status = resume

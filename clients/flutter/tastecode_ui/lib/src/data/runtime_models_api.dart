@@ -920,21 +920,38 @@ class TasteCodeApi implements RuntimeApiClient {
     String? cwd,
     bool full = false,
   }) async {
+    debugPrint(
+        '[TasteCode API] fetchProjectChatConversation called: chatId=$chatId, cwd=$cwd, full=$full');
     final trimmedChatId = chatId.trim();
     if (trimmedChatId.isEmpty) {
+      debugPrint(
+          '[TasteCode API] fetchProjectChatConversation validation failed: empty chatId');
       throw TasteCodeApiException(400, 'chat id is required');
     }
     var path = '/api/chat-history/${Uri.encodeComponent(trimmedChatId)}';
     if (full) {
       path = '$path?full=true';
+      debugPrint(
+          '[TasteCode API] fetchProjectChatConversation full mode enabled');
     }
-    final response = await _client.get(
-        _uri(_withWorkspaceQuery(path, cwd)));
+    final requestPath = _withWorkspaceQuery(path, cwd);
+    debugPrint(
+        '[TasteCode API] fetchProjectChatConversation request path: $requestPath');
+    final response = await _client.get(_uri(requestPath));
+    debugPrint(
+        '[TasteCode API] fetchProjectChatConversation response status: ${response.statusCode}, body length: ${response.body.length}');
     if (response.statusCode != 200) {
+      debugPrint(
+          '[TasteCode API] fetchProjectChatConversation error response: ${response.body}');
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectChatConversation.fromJson(
-        _jsonMap(jsonDecode(response.body)));
+    debugPrint(
+        '[TasteCode API] fetchProjectChatConversation parsing response body...');
+    final result =
+        ProjectChatConversation.fromJson(_jsonMap(jsonDecode(response.body)));
+    debugPrint(
+        '[TasteCode API] fetchProjectChatConversation success: chatId=${result.chatId}, messageCount=${result.messages.length}');
+    return result;
   }
 
   @override
@@ -942,18 +959,35 @@ class TasteCodeApi implements RuntimeApiClient {
     String chatId, {
     String? cwd,
   }) async {
+    debugPrint(
+        '[TasteCode API] fetchChatDisplayState called: chatId=$chatId, cwd=$cwd');
     final trimmedChatId = chatId.trim();
     if (trimmedChatId.isEmpty) {
+      debugPrint(
+          '[TasteCode API] fetchChatDisplayState validation failed: empty chatId');
       throw TasteCodeApiException(400, 'chat id is required');
     }
-    final response = await _client.get(_uri(_withWorkspaceQuery(
+    final requestPath = _withWorkspaceQuery(
       '/api/chat-state/${Uri.encodeComponent(trimmedChatId)}',
       cwd,
-    )));
+    );
+    debugPrint(
+        '[TasteCode API] fetchChatDisplayState request path: $requestPath');
+    final response = await _client.get(_uri(requestPath));
+    debugPrint(
+        '[TasteCode API] fetchChatDisplayState response status: ${response.statusCode}, body length: ${response.body.length}');
     if (response.statusCode != 200) {
+      debugPrint(
+          '[TasteCode API] fetchChatDisplayState error response: ${response.body}');
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ChatDisplayState.fromJson(_jsonMap(jsonDecode(response.body)));
+    debugPrint(
+        '[TasteCode API] fetchChatDisplayState parsing response body...');
+    final result =
+        ChatDisplayState.fromJson(_jsonMap(jsonDecode(response.body)));
+    debugPrint(
+        '[TasteCode API] fetchChatDisplayState success: chatId=${result.chatId}, metrics=${result.metrics}');
+    return result;
   }
 
   @override

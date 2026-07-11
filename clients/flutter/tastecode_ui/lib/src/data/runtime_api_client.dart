@@ -41,6 +41,56 @@ String runtimeGrpcEndpointFromEnvironment({
   return '$host:$grpcPort';
 }
 
+class RuntimeApiClientBundle {
+  RuntimeApiClientBundle({
+    required this.chat,
+    required this.brainConfig,
+    required this.audioInference,
+    required this.turn,
+    TasteCodeGrpcApi? grpcClient,
+  }) : _grpcClient = grpcClient;
+
+  final RuntimeChatApiClient chat;
+  final RuntimeBrainConfigApiClient brainConfig;
+  final RuntimeAudioInferenceApiClient audioInference;
+  final RuntimeTurnApiClient turn;
+  final TasteCodeGrpcApi? _grpcClient;
+
+  Future<void> disposeTransports() async {
+    await _grpcClient?.dispose();
+  }
+}
+
+RuntimeApiClientBundle runtimeApiClientsFor(
+  TasteCodeApi api, {
+  RuntimeApiTransport? transport,
+  String grpcEndpoint = '',
+}) {
+  final resolvedTransport = transport ?? runtimeApiTransportFromEnvironment();
+  if (resolvedTransport == RuntimeApiTransport.grpc) {
+    final grpcApi = TasteCodeGrpcApi(
+      endpoint: grpcEndpoint.trim().isEmpty
+          ? runtimeGrpcEndpointFromEnvironment(httpBaseUrl: api.baseUrl)
+          : grpcEndpoint.trim(),
+      pairingToken: api.pairingToken,
+      runtimeAuthToken: api.runtimeAuthToken,
+    );
+    return RuntimeApiClientBundle(
+      chat: grpcApi,
+      brainConfig: grpcApi,
+      audioInference: api,
+      turn: grpcApi,
+      grpcClient: grpcApi,
+    );
+  }
+  return RuntimeApiClientBundle(
+    chat: api,
+    brainConfig: api,
+    audioInference: api,
+    turn: api,
+  );
+}
+
 RuntimeChatApiClient runtimeChatApiClientFor(
   TasteCodeApi api, {
   RuntimeApiTransport? transport,

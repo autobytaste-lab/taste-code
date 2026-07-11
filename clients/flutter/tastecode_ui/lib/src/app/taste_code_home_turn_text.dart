@@ -21,12 +21,16 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       );
       return;
     }
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty) {
+      return;
+    }
     final buffer = _pendingAssistantText.putIfAbsent(
-      chat.id,
+      chatId,
       () => StringBuffer(),
     );
     if (buffer.isEmpty) {
-      _pendingAssistantTextFirstWriteAt[chat.id] = DateTime.now();
+      _pendingAssistantTextFirstWriteAt[chatId] = DateTime.now();
     }
     buffer.write(text);
     _scheduleAssistantTextFlush();
@@ -73,7 +77,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     }
     _streamTextFlushTimer?.cancel();
     _streamTextFlushTimer = null;
-    final targetChatID = chat?.id;
+    final targetChatID = chat == null ? null : canonicalChatHistoryId(chat.id);
     final entries = <MapEntry<String, String>>[];
     var skippedNonTarget = false;
     for (final entry in _pendingAssistantText.entries.toList()) {
@@ -181,7 +185,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _flushPendingAssistantTextForTerminal(ChatConversation chat) {
-    if (!_pendingAssistantText.containsKey(chat.id)) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (!_pendingAssistantText.containsKey(chatId)) {
       return;
     }
     _flushPendingAssistantText(
@@ -196,6 +201,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (trimmed.isEmpty || ask.answered) {
       return;
     }
+    final chat = _chatContainingAsk(ask) ?? _activeChat;
     _setHomeState(() {
       _status = 'answering';
     });
@@ -207,8 +213,17 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       _setHomeState(() {
         ask.answer = trimmed;
         ask.answered = true;
-        _status = _busy ? 'running' : 'ready';
+        ask.error = null;
+        chat.status = chat.busy ? 'running' : 'ready';
+        _status = chat.status;
       });
+      _upsertSummaryForChat(chat);
+      _notifyConversationSummariesChanged();
+      if (_chatIsActive(chat)) {
+        _notifyActiveTurnChanged(chat);
+        _notifyActiveConversationChanged();
+        _scrollToBottomIfActive(chat);
+      }
     } catch (error) {
       if (!mounted) {
         return;
@@ -218,6 +233,28 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         _status = 'answer failed';
       });
     }
+  }
+
+  ChatConversation? _chatContainingAsk(RuntimeAsk ask) {
+    for (final chat in _chats) {
+      for (final message in chat.messages) {
+        if (message.asks.any((item) => identical(item, ask))) {
+          return chat;
+        }
+      }
+    }
+    final askId = ask.id.trim();
+    if (askId.isEmpty) {
+      return null;
+    }
+    for (final chat in _chats) {
+      for (final message in chat.messages) {
+        if (message.asks.any((item) => item.id.trim() == askId)) {
+          return chat;
+        }
+      }
+    }
+    return null;
   }
 
   ChatMessage _ensureAssistantForChat(ChatConversation chat) {
@@ -281,7 +318,12 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _upsertToolFeedForChat(ChatConversation chat, RuntimeTool tool) {
-    final index = chat.toolFeed.indexWhere((item) => item.key == tool.key);
+    var index = chat.toolFeed.indexWhere((item) => item.key == tool.key);
+    if (index < 0 && tool.id.trim().isNotEmpty) {
+      index = chat.toolFeed.indexWhere(
+        (item) => item.id.trim().isEmpty && item.name == tool.name,
+      );
+    }
     if (index >= 0) {
       chat.toolFeed[index] = mergeRuntimeTool(chat.toolFeed[index], tool);
       return;
@@ -315,7 +357,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     ChatConversation chat, {
     bool immediate = false,
   }) {
-    if (chat.id == _activeChatId) {
+    if (_chatIsActive(chat)) {
       _scrollToBottom(immediate: immediate);
     }
   }

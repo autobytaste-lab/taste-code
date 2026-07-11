@@ -1525,6 +1525,64 @@ void main() {
     await pumpUiTick(tester);
   });
 
+  testWidgets('answering ask prompt keeps active conversation live',
+      (tester) async {
+    final client = _StreamingTurnClient(
+      events: [
+        {'type': 'start'},
+        {
+          'type': 'ask',
+          'ask': {
+            'id': 'ask-continue',
+            'question': 'Continue with the patch?',
+            'options': ['Continue'],
+          },
+        },
+      ],
+      keepTurnStreamOpen: true,
+    );
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-workspace-chat')));
+    await pumpUiTick(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Start and ask before changes');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(find.text('Continue with the patch?'), findsOneWidget);
+
+    await tester.tap(find.text('Continue').last);
+    await pumpUiTick(tester);
+
+    expect(client.askAnswers['ask-continue'], 'Continue');
+    expect(find.text('Answered: Continue'), findsOneWidget);
+
+    client.addTurnEvent({
+      'type': 'text',
+      'text': 'Continuing in the same active conversation.',
+    });
+    client.addTurnEvent({
+      'type': 'done',
+      'result': {'output': ''},
+    });
+    await client.closeTurnStream();
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    expect(
+        find.text('Continuing in the same active conversation.'), findsWidgets);
+  });
+
   testWidgets('sidebar standalone chat starts a standalone turn',
       (tester) async {
     final client = _StreamingTurnClient(events: [
@@ -2606,6 +2664,7 @@ class _StreamingTurnClient extends _ChatHistoryClient {
   final List<Map<String, Object?>> events;
   final bool keepTurnStreamOpen;
   final turnRequests = <Map<String, dynamic>>[];
+  final askAnswers = <String, String>{};
   StreamController<List<int>>? _turnStreamController;
 
   void addTurnEvent(Map<String, Object?> event) {
@@ -2646,6 +2705,15 @@ class _StreamingTurnClient extends _ChatHistoryClient {
         200,
         headers: const {'content-type': 'text/event-stream'},
       );
+    }
+    if (request.url.path.startsWith('/api/ask/')) {
+      if (request is http.Request) {
+        final id = request.url.path.substring('/api/ask/'.length);
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        askAnswers[id] = body['answer'] as String? ?? '';
+        return _jsonResponse({'status': 'answered'});
+      }
+      return _jsonResponse({'error': 'bad request'}, statusCode: 400);
     }
     return super.send(request);
   }

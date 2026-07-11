@@ -8,7 +8,7 @@ const _tcLightComposerBackdrop = Color(0x00ffffff);
 Color _tcComposerPromptFillColor(TasteCodePalette palette) {
   return palette.darkPanels
       ? Colors.white.withValues(alpha: 0.035)
-      : Colors.black.withValues(alpha: 0.025);
+      : Colors.white;
 }
 
 List<BoxShadow> _tcRaisedSoftShadows(
@@ -210,8 +210,9 @@ class _Composer extends StatelessWidget {
           end: Alignment.bottomCenter,
           colors: palette.darkPanels
               ? [const Color(0x00000000), const Color(0xee000000)]
-              : const [Color(0x00ffffff), _tcLightComposerBackdrop],
+              : const [Color(0xffe8e8e4), Color(0xfff7f7f4)],
         ),
+        borderRadius: BorderRadius.circular(24),
       ),
       padding: padding,
       child: Center(
@@ -284,14 +285,6 @@ class _Composer extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: _tcComposerPromptFillColor(palette),
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: dropActive
-                            ? palette.selectedBorder
-                            : palette.line.withValues(
-                                alpha: palette.darkPanels ? 0.72 : 0.78,
-                              ),
-                        width: dropActive ? 1.5 : 1,
-                      ),
                       boxShadow: [
                         BoxShadow(
                           color: palette.shadow.withValues(
@@ -441,8 +434,9 @@ class _Composer extends StatelessWidget {
                   palette.conversationBackground.withValues(alpha: 0),
                   palette.conversationBackground
                 ]
-              : const [Color(0x00ffffff), _tcLightComposerBackdrop],
+              : const [Color(0xffe8e8e4), Color(0xfff7f7f4)],
         ),
+        borderRadius: BorderRadius.circular(24),
       ),
       padding: padding,
       child: Column(
@@ -513,14 +507,6 @@ class _Composer extends StatelessWidget {
                   color: (palette.darkPanels ? Colors.black : Colors.white)
                       .withValues(alpha: palette.darkPanels ? 0.82 : 0.94),
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: dropActive
-                        ? palette.selectedBorder
-                        : palette.line.withValues(
-                            alpha: palette.darkPanels ? 0.72 : 0.78,
-                          ),
-                    width: dropActive ? 1.5 : 1,
-                  ),
                   boxShadow: [
                     BoxShadow(
                       color: palette.shadow.withValues(

@@ -2,15 +2,24 @@
 part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
-  bool _chatIsActive(ChatConversation chat) => chat.id == _activeChatId;
+  // Compare chat identity via canonicalChatHistoryId so a chat stored with a
+  // suffix (e.g. "sess_abc.jsonl" or "sess_abc.rot-1") still matches the active
+  // id ("sess_abc"). A raw == here misroutes live events to the inactive/summary
+  // path, which rebuilds the conversation in the wrong format and drops messages.
+  bool _chatIsActive(ChatConversation chat) =>
+      canonicalChatHistoryId(chat.id) == canonicalChatHistoryId(_activeChatId);
 
   bool _shouldBufferHydrationEvent(ChatConversation chat, RuntimeEvent event) {
-    return _hydratingChatIds.contains(chat.id);
+    return _hydratingChatIds.contains(canonicalChatHistoryId(chat.id));
   }
 
   void _bufferHydrationEvent(ChatConversation chat, RuntimeEvent event) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty) {
+      return;
+    }
     final events = _hydrationBufferedEvents.putIfAbsent(
-      chat.id,
+      chatId,
       () => <RuntimeEvent>[],
     );
     if (event.seq > 0 && events.any((existing) => existing.seq == event.seq)) {
@@ -18,7 +27,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     events.add(event);
     _chatPerformanceProbe.recordHydrationBufferedEvent(
-      chatId: chat.id,
+      chatId: chatId,
       eventType: event.type,
       seq: event.seq,
       bufferedCount: events.length,
@@ -90,7 +99,9 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     ChatConversation chat, {
     required int loadedThroughSeq,
   }) {
-    final events = _hydrationBufferedEvents.remove(chat.id);
+    final chatId = canonicalChatHistoryId(chat.id);
+    final events = _hydrationBufferedEvents.remove(chatId) ??
+        (chatId == chat.id ? null : _hydrationBufferedEvents.remove(chat.id));
     if (events == null || events.isEmpty) {
       return;
     }
@@ -107,7 +118,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       _applyEventToChat(chat, event);
     }
     _chatPerformanceProbe.recordHydrationReplay(
-      chatId: chat.id,
+      chatId: chatId.isEmpty ? chat.id : chatId,
       loadedThroughSeq: loadedThroughSeq,
       bufferedCount: events.length,
       replayedCount: replayed,
@@ -561,8 +572,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (speed == null) {
           return false;
         }
-        // Store performance metrics on the active assistant message for hover display.
-        final assistant = _activeChat.activeAssistant;
+        final assistant = chat.activeAssistant;
         if (assistant != null && assistant.role == MessageRole.assistant) {
           if (speed.timeToFirstTokenMs > 0) {
             assistant.ttftMs = speed.timeToFirstTokenMs;
@@ -611,6 +621,11 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   }
 
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
+    _diagnosticsProbe.recordEvent(
+      event,
+      chatId: chat.id,
+      active: _chatIsActive(chat),
+    );
     if (_shouldBufferHydrationEvent(chat, event)) {
       _bufferHydrationEvent(chat, event);
       _applyHydratingEventToSummary(chat, event);
@@ -997,13 +1012,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     if (message.isEmpty) {
       return;
     }
-    _setHomeState(() {
+    _mutateChatAndSummary(chat, () {
       _ensureAssistantForChat(chat).appendText('\n[$message]\n');
       if (!result.ok) {
         chat.status = 'ui command failed';
       }
     });
-    _upsertSummaryForChat(chat);
     _scrollToBottomIfActive(chat);
   }
 }

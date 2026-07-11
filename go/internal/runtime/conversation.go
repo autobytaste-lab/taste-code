@@ -1639,7 +1639,7 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	toolCallsByID := make(map[string]*toolCallAccum)
 
 	for event := range eventsChan {
-		if streamCallback != nil {
+		if streamCallback != nil && event.Type != types.EventToolUse {
 			streamCallback(event)
 		}
 		switch event.Type {

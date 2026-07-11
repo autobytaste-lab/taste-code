@@ -90,6 +90,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   late RuntimeBrainConfigApiClient _brainConfigApi;
   late RuntimeAudioInferenceApiClient _audioInferenceApi;
   late RuntimeTurnApiClient _turnApi;
+  late RuntimeApiClientBundle _runtimeClients;
   late final ConversationStore _conversationStore;
   final _conversationSummariesRevision = ValueNotifier<int>(0);
   final _activeConversationRevision = ValueNotifier<int>(0);
@@ -97,6 +98,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   late final ChatPerformanceProbe _chatPerformanceProbe;
   final ChatPerformanceGovernor _chatPerformanceGovernor =
       const ChatPerformanceGovernor();
+  late final DiagnosticsProbe _diagnosticsProbe;
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   RuntimeOnboardingStatus? _onboardingStatus;
@@ -202,7 +204,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _settingsTabOpen = false;
   bool _tailscaleTabOpen = false;
   bool _monitorTabOpen = true;
+  bool _diagnosticsTabOpen = false;
   bool _gsdTabOpen = false;
+  bool _sessionsTabOpen = false;
   bool _AutoByTasteTabOpen = false;
   final _openPluginTabIds = <String>{};
   final _knownPluginTabIds = <String>{};
@@ -233,17 +237,14 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _api = widget.api;
-    _chatApi = runtimeChatApiClientFor(widget.api);
-    _brainConfigApi = runtimeBrainConfigApiClientFor(widget.api);
-    _audioInferenceApi = runtimeAudioInferenceApiClientFor(widget.api);
-    _turnApi = runtimeTurnApiClientFor(widget.api);
+    _installRuntimeApi(widget.api);
     _conversationStore = ConversationStore(
       cachePolicy: defaultTargetPlatform == TargetPlatform.iOS
           ? ConversationDetailCachePolicy.forMobile()
           : ConversationDetailCachePolicy.forDesktop(),
     );
     _chatPerformanceProbe = ChatPerformanceProbe();
+    _diagnosticsProbe = DiagnosticsProbe();
     _scrollController.addListener(_handleConversationScroll);
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
@@ -310,7 +311,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   void _setHomeState(VoidCallback update) => setState(update);
 
   ChatPerformanceSnapshot _chatPerformanceSnapshotFor(ChatConversation chat) {
-    final pendingText = _pendingAssistantText[chat.id]?.length ?? 0;
+    final pendingText =
+        _pendingAssistantText[canonicalChatHistoryId(chat.id)]?.length ?? 0;
     return ChatPerformanceSnapshot.fromChat(
       chat,
       pendingStreamTextChars: pendingText,
@@ -436,17 +438,29 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       unawaited(
           uploadRoot.delete(recursive: true).catchError((_) => uploadRoot));
     }
-    final grpcClients = <TasteCodeGrpcApi>{};
-    for (final client in [_chatApi, _brainConfigApi, _turnApi]) {
-      if (client is TasteCodeGrpcApi) {
-        grpcClients.add(client);
-      }
-    }
-    for (final client in grpcClients) {
-      unawaited(client.dispose());
-    }
+    unawaited(_runtimeClients.disposeTransports());
     _api.dispose();
+    _diagnosticsProbe.dispose();
     super.dispose();
+  }
+
+  RuntimeApiClientBundle _installRuntimeApi(TasteCodeApi api) {
+    _api = api;
+    final clients = runtimeApiClientsFor(api);
+    _runtimeClients = clients;
+    _chatApi = clients.chat;
+    _brainConfigApi = clients.brainConfig;
+    _audioInferenceApi = clients.audioInference;
+    _turnApi = clients.turn;
+    return clients;
+  }
+
+  void _replaceRuntimeApi(TasteCodeApi api) {
+    final oldApi = _api;
+    final oldClients = _runtimeClients;
+    _installRuntimeApi(api);
+    unawaited(oldClients.disposeTransports());
+    oldApi.dispose();
   }
 
   @override

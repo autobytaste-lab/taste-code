@@ -2777,6 +2777,11 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	var promptProcessingEndEmitted bool
 	var stopReasonEmitted bool
 	var qwenReasoningState qwenReasoningTagStreamState
+	// Some OpenAI-compatible providers (and the goai fallback path) send
+	// reasoning_content as a cumulative snapshot rather than a true delta.
+	// Without dedup, Flutter appends each snapshot and the thinking block
+	// displays stacked supersets ("Now" / "Now I can see" / "Now I can see the").
+	var reasoningForwarder streamDeltaForwarder
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
 
@@ -2820,7 +2825,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 			return false, nil
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls, &reasoningForwarder); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
 		}
@@ -2872,7 +2877,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 
 // Client.processOpenAICompatibleChunk implements the process open ai compatible chunk
 // operation for the Client receiver.
-func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}) error {
+func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, reasoningForwarder *streamDeltaForwarder) error {
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
@@ -2894,15 +2899,23 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 	}
 
 	for _, choice := range event.Choices {
-		// Handle reasoning content (provider thinking/reasoning)
+		// Handle reasoning content (provider thinking/reasoning). Some
+		// OpenAI-compatible adapters surface reasoning_content as a cumulative
+		// snapshot; reasoningForwarder strips already-emitted prefixes so the
+		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); reasoningContent != "" {
-			events <- types.NewReasoningDeltaEvent(reasoningContent)
-			if qwenReasoningState != nil {
-				qwenReasoningState.providerReasoning += reasoningContent
+			if reasoningForwarder != nil {
+				reasoningContent = reasoningForwarder.delta(reasoningContent)
 			}
-			// Also write to currentText so maybeExtractToolCallsFromText can find
-			// tool call markers (e.g. ``) embedded inside reasoning/thinking blocks.
-			currentText.WriteString(reasoningContent)
+			if reasoningContent != "" {
+				events <- types.NewReasoningDeltaEvent(reasoningContent)
+				if qwenReasoningState != nil {
+					qwenReasoningState.providerReasoning += reasoningContent
+				}
+				// Also write to currentText so maybeExtractToolCallsFromText can find
+				// tool call markers (e.g. ``) embedded inside reasoning/thinking blocks.
+				currentText.WriteString(reasoningContent)
+			}
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
@@ -3471,14 +3484,25 @@ func emitOpenAICompatibleToolUse(events chan<- types.AssistantEvent, state *open
 	if state == nil || state.id == "" || state.name == "" {
 		return false
 	}
+	input := normalizeOpenAICompatibleToolInput(state.name, state.arguments.String())
 	if emittedToolCalls != nil {
-		if _, ok := emittedToolCalls[state.id]; ok {
+		idKey := "id:" + state.id
+		fingerprintKey := openAICompatibleToolCallFingerprint(state.name, input)
+		if _, ok := emittedToolCalls[idKey]; ok {
 			return false
 		}
-		emittedToolCalls[state.id] = struct{}{}
+		if _, ok := emittedToolCalls[fingerprintKey]; ok {
+			return false
+		}
+		emittedToolCalls[idKey] = struct{}{}
+		emittedToolCalls[fingerprintKey] = struct{}{}
 	}
-	events <- types.NewToolUseEvent(state.id, state.name, normalizeOpenAICompatibleToolInput(state.name, state.arguments.String()))
+	events <- types.NewToolUseEvent(state.id, state.name, input)
 	return true
+}
+
+func openAICompatibleToolCallFingerprint(name, input string) string {
+	return "fingerprint:" + strings.ToLower(strings.TrimSpace(name)) + "\x00" + strings.TrimSpace(input)
 }
 
 // normalizeOpenAICompatibleToolInput implements the normalize open ai compatible tool input operation.

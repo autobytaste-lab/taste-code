@@ -21,37 +21,40 @@ class _StandaloneChatRow extends StatefulWidget {
 class _StandaloneChatRowState extends State<_StandaloneChatRow> {
   @override
   Widget build(BuildContext context) {
+    debugPrint(
+        '[TasteCode Sidebar] Rendering standalone chat row: ${widget.item.chatId} (${widget.item.title})');
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: () => widget.onTap(widget.item),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 7, 4, 7),
-            child: Row(
-              children: [
-                _InlineChatStatusIndicator(item: widget.item),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.item.promptSummary,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.tcPalette.text,
-                      fontSize: 13,
-                      fontWeight: tcAppFontWeight,
-                    ),
+          onTap: () {
+            debugPrint(
+                '[TasteCode Sidebar] Tapped standalone chat row: ${widget.item.chatId}');
+            widget.onTap(widget.item);
+          },
+          child: Row(
+            children: [
+              _InlineChatStatusIndicator(item: widget.item),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.item.promptSummary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
                   ),
                 ),
-                _SidebarChatOverflowMenu(
-                  item: widget.item,
-                  pinned: widget.pinned,
-                  onTogglePinned: widget.onTogglePinned,
-                ),
-              ],
-            ),
+              ),
+              _SidebarChatOverflowMenu(
+                item: widget.item,
+                pinned: widget.pinned,
+                onTogglePinned: widget.onTogglePinned,
+              ),
+            ],
           ),
         ),
       ],

@@ -8116,6 +8116,44 @@ Selected browser element context:
     expect(message.text, 'First answer.\nSecond answer.');
   });
 
+  test('ChatMessage migrates tool element from name key to id key once', () {
+    final message = ChatMessage.assistant('', turnDone: false);
+
+    message.upsertTool(RuntimeTool(
+      id: '',
+      name: 'read_file',
+      input: '',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    message.upsertTool(RuntimeTool(
+      id: 'call_1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    message.upsertTool(RuntimeTool(
+      id: 'call_1',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: 'done',
+      isError: false,
+      running: false,
+    ));
+
+    final tools = message.displayElements
+        .where((element) => element.kind == ConversationElementKind.tool)
+        .toList();
+    expect(tools, hasLength(1));
+    expect(tools.single.tool?.id, 'call_1');
+    expect(tools.single.tool?.input, '{"path":"README.md"}');
+    expect(tools.single.tool?.output, 'done');
+    expect(tools.single.tool?.running, isFalse);
+  });
+
   test('ChatMessage inserts late assistant output before existing tools', () {
     final message = ChatMessage.assistant('', turnDone: false);
     message.upsertTool(RuntimeTool(

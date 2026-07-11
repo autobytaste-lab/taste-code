@@ -170,6 +170,14 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
+      diagnosticsTabOpen: _diagnosticsTabOpen,
+      diagnosticsProbe: _diagnosticsProbe,
+      runtimeSession: _session,
+      runtimeServerOnline: _serverOnline,
+      runtimeServerStatusDetail: _serverStatusDetail,
+      runtimeActiveContext: _activeChat.context,
+      runtimePerformanceCounters:
+          _chatPerformanceProbe.enabled ? _chatPerformanceProbe.counters : null,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       projectName: _projectName,
@@ -223,6 +231,10 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _tailscaleTabOpen = true;
           } else if (mode == ReviewPanelMode.monitor) {
             _monitorTabOpen = true;
+          } else if (mode == ReviewPanelMode.diagnostics) {
+            _diagnosticsTabOpen = true;
+          } else if (mode == ReviewPanelMode.sessions) {
+            _sessionsTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.AutoByTaste) {

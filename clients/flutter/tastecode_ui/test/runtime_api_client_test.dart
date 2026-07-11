@@ -90,5 +90,21 @@ void main() {
       api.dispose();
       unawaited((turnApi as TasteCodeGrpcApi).dispose());
     });
+
+    test('bundle shares one gRPC client across runtime domains', () {
+      final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8765');
+      final clients = runtimeApiClientsFor(
+        api,
+        transport: RuntimeApiTransport.grpc,
+      );
+
+      expect(clients.chat, isA<TasteCodeGrpcApi>());
+      expect(identical(clients.chat, clients.brainConfig), isTrue);
+      expect(identical(clients.chat, clients.turn), isTrue);
+      expect(clients.audioInference, same(api));
+
+      api.dispose();
+      unawaited(clients.disposeTransports());
+    });
   });
 }

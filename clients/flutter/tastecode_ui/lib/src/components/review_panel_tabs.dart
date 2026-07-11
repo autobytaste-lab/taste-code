@@ -8,11 +8,13 @@ enum ReviewPanelMode {
   settings,
   tailscale,
   monitor,
+  diagnostics,
   gsd,
   markdown,
   browser,
   AutoByTaste,
   plugin,
+  sessions,
 }
 
 enum ReviewDiffScope { latestTurn, defaultBranch }
@@ -119,7 +121,7 @@ bool isDedicatedAutoByTastePluginTab(
 ) {
   final pluginName = plugin.name.trim().toLowerCase();
   final tabId = tab.id.trim().toLowerCase();
-  return pluginName == 'AutoByTaste' && tabId == 'AutoByTaste';
+  return pluginName == 'autobytaste' && tabId == 'autobytaste';
 }
 
 bool isDedicatedTailscalePluginTab(
@@ -212,6 +214,8 @@ ReviewPanelMode effectiveReviewPanelMode({
   bool settingsTabOpen = false,
   bool tailscaleTabOpen = false,
   bool monitorTabOpen = false,
+  bool diagnosticsTabOpen = false,
+  bool sessionsTabOpen = false,
   required bool gsdTabAvailable,
   required bool gsdTabOpen,
   bool hasPluginTabs = false,
@@ -272,6 +276,20 @@ ReviewPanelMode effectiveReviewPanelMode({
         label: 'Monitor',
         icon: Icons.monitor_heart_outlined,
         open: monitorTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'diagnostics',
+        mode: ReviewPanelMode.diagnostics,
+        label: 'Diagnostics',
+        icon: Icons.bug_report_outlined,
+        open: diagnosticsTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'sessions',
+        mode: ReviewPanelMode.sessions,
+        label: 'Sessions',
+        icon: Icons.storage_outlined,
+        open: sessionsTabOpen,
       ),
       RightSidebarTabDescriptor(
         id: 'gsd',

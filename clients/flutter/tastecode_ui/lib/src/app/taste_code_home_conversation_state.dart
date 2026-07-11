@@ -15,6 +15,14 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         return chat;
       }
     }
+    // The active id is set but its chat isn't loaded yet (e.g. hydration is in
+    // flight). Previously this fallback silently rewrote _activeChatId to an
+    // arbitrary workspace chat, which made the UI display the wrong
+    // conversation after switching. Prefer a non-activating local chat so the
+    // user's selection is preserved until the real chat arrives.
+    if (activeId.isNotEmpty) {
+      return _ensureLocalChat(activate: false);
+    }
     for (final chat in _chats) {
       if (_chatBelongsToActiveWorkspace(chat)) {
         _activeChatId = chat.id;

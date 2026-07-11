@@ -1235,10 +1235,15 @@ class ChatMessage {
         // can update it in place.
         tools.remove(merged.name);
         tools[newKey] = merged;
-        for (final element in elements) {
+        for (var i = 0; i < elements.length; i += 1) {
+          final element = elements[i];
           if (element.kind == ConversationElementKind.tool &&
               element.toolKey == merged.name) {
-            element.tool = merged;
+            final replacement = ConversationElement.tool(
+              merged,
+              startedAt: element.startedAt,
+            )..completedAt = element.completedAt;
+            elements[i] = replacement;
             _markRenderDirty();
             return;
           }
@@ -1247,10 +1252,16 @@ class ChatMessage {
     }
     tools[newKey] = merged;
     _finishActiveReasoning();
-    for (final element in elements) {
+    for (var i = 0; i < elements.length; i += 1) {
+      final element = elements[i];
       if (element.kind == ConversationElementKind.tool &&
-          element.toolKey == newKey) {
-        element.tool = merged;
+          (element.toolKey == newKey ||
+              (newKey != merged.name && element.toolKey == merged.name))) {
+        final replacement = ConversationElement.tool(
+          merged,
+          startedAt: element.startedAt,
+        )..completedAt = element.completedAt;
+        elements[i] = replacement;
         _markRenderDirty();
         return;
       }

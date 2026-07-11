@@ -173,14 +173,9 @@ class _ProjectSidebar extends StatelessWidget {
                   Builder(builder: (context) {
                     final projectPath = normalizeWorkspacePath(project.path);
                     final history = historyByWorkspace[projectPath] ?? [];
-                    final filteredHistory =
-                        sortProjectChatHistoryByTimestampDesc(
-                      query.isEmpty
-                          ? history
-                          : history.where((item) {
-                              return matchesQuery(item);
-                            }),
-                    );
+                    final filteredHistory = query.isEmpty
+                        ? history
+                        : history.where(matchesQuery).toList(growable: false);
                     final expanded = expandedProjectPaths.contains(projectPath);
                     final loading =
                         historyLoadingWorkspaces.contains(projectPath);

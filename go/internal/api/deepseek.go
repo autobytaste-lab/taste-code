@@ -390,6 +390,9 @@ func parseDeepSeekStream(r io.Reader, events chan<- types.AssistantEvent) error 
 	toolCalls := map[uint32]*openAICompatibleToolCallState{}
 	emittedToolCalls := map[string]struct{}{}
 	finished := false
+	// Guard against adapters that surface reasoning_content as a cumulative
+	// snapshot instead of a true delta.
+	var reasoningForwarder streamDeltaForwarder
 	err := forEachStreamLine(r, func(line string) (bool, error) {
 		line = strings.TrimSpace(line)
 		if line == "" || !strings.HasPrefix(line, "data:") {
@@ -414,7 +417,9 @@ func parseDeepSeekStream(r io.Reader, events chan<- types.AssistantEvent) error 
 		}
 		for _, choice := range chunk.Choices {
 			if choice.Delta.ReasoningContent != "" {
-				events <- types.NewReasoningDeltaEvent(choice.Delta.ReasoningContent)
+				if delta := reasoningForwarder.delta(choice.Delta.ReasoningContent); delta != "" {
+					events <- types.NewReasoningDeltaEvent(delta)
+				}
 			}
 			if choice.Delta.Content != "" {
 				textStarted = true

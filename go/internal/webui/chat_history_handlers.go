@@ -12,17 +12,28 @@ import (
 	"strings"
 	"time"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 )
 
 // Server.handleChatHistory implements the handle chat history operation for the Server receiver.
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
+	logger.Default().Info("webui.chat_history_handler_start",
+		"method", r.Method,
+		"remote_addr", r.RemoteAddr,
+		"user_agent", r.UserAgent(),
+	)
+
 	if r.Method != http.MethodGet && r.Method != http.MethodDelete && r.Method != http.MethodPost {
 		methodNotAllowed(w, "GET, DELETE, POST")
 		return
 	}
 	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
 	if !workspaceOK {
+		logger.Default().Error("webui.chat_history_workspace_invalid", fmt.Errorf("invalid workspace root"),
+			"method", r.Method,
+			"remote_addr", r.RemoteAddr,
+		)
 		if r.Method == http.MethodGet {
 			writeJSON(w, http.StatusOK, chatHistoryResponse{History: []chatHistoryDTO{}})
 			return
@@ -41,24 +52,46 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be archive"})
 				return
 			}
+			logger.Default().Info("webui.chat_history_mutation",
+				"action", action,
+				"workspace_root", workspaceRoot,
+			)
 		}
 		result, err := s.archiveAllChatHistoryView(workspaceRoot)
 		if err != nil {
+			logger.Default().Error("webui.chat_history_archive_failed", err,
+				"workspace_root", workspaceRoot,
+			)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		logger.Default().Info("webui.chat_history_archive_success",
+			"workspace_root", workspaceRoot,
+			"archived_count", result.Archived,
+		)
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
+	logger.Default().Info("webui.chat_history_list_start",
+		"workspace_root", workspaceRoot,
+		"limit", normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit,
+	)
 	view, err := s.listChatHistoryView(
 		r.Context(),
 		workspaceRoot,
 		normalizeWebUISettings(s.cfg.Settings).ChatHistoryLimit,
 	)
 	if err != nil {
+		logger.Default().Error("webui.chat_history_list_failed", err,
+			"workspace_root", workspaceRoot,
+		)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	logger.Default().Info("webui.chat_history_list_success",
+		"workspace_root", workspaceRoot,
+		"history_count", len(view.History),
+	)
 	writeJSON(w, http.StatusOK, chatHistoryResponse{History: view.History})
 }
 

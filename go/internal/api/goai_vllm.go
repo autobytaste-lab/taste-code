@@ -166,6 +166,7 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 	defer close(out)
 	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
+	toolCalls := newGoAIVLLMToolCallAccumulator()
 	for chunk := range chunks {
 		select {
 		case <-ctx.Done():
@@ -181,9 +182,15 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 			if delta := reasoningForwarder.delta(chunk.Text); delta != "" {
 				out <- types.NewReasoningDeltaEvent(delta)
 			}
-		case provider.ChunkToolCall, provider.ChunkToolCallDelta, provider.ChunkToolCallStreamStart:
-			out <- types.NewToolUseEvent(chunk.ToolCallID, chunk.ToolName, chunk.ToolInput)
+		case provider.ChunkToolCallStreamStart:
+			toolCalls.recordStart(chunk)
+		case provider.ChunkToolCallDelta:
+			toolCalls.recordDelta(chunk)
+		case provider.ChunkToolCall:
+			toolCalls.recordFinal(chunk)
+			toolCalls.flushID(out, chunk.ToolCallID)
 		case provider.ChunkFinish, provider.ChunkStepFinish:
+			toolCalls.flushAll(out)
 			if usage := goaiVLLMUsage(chunk.Usage); usage.TotalTokens > 0 || usage.InputTokens > 0 || usage.OutputTokens > 0 {
 				out <- types.NewUsageEvent(usage)
 			}
@@ -199,51 +206,107 @@ func (c *Client) forwardGoAIVLLMStream(ctx context.Context, chunks <-chan provid
 			}
 		}
 	}
+	toolCalls.flushAll(out)
 }
 
-type streamDeltaForwarder struct {
-	accumulated string
-	mode        streamDeltaMode
+type goaiVLLMToolCallAccumulator struct {
+	calls   map[string]*openAICompatibleToolCallState
+	order   []string
+	emitted map[string]struct{}
 }
 
-type streamDeltaMode int
+func newGoAIVLLMToolCallAccumulator() *goaiVLLMToolCallAccumulator {
+	return &goaiVLLMToolCallAccumulator{
+		calls:   make(map[string]*openAICompatibleToolCallState),
+		emitted: make(map[string]struct{}),
+	}
+}
 
-const (
-	streamDeltaModeUnknown streamDeltaMode = iota
-	streamDeltaModeDelta
-	streamDeltaModeCumulative
-)
+func (a *goaiVLLMToolCallAccumulator) recordStart(chunk provider.StreamChunk) {
+	state := a.stateFor(chunk)
+	if chunk.ToolCallID != "" {
+		state.id = chunk.ToolCallID
+	}
+	if chunk.ToolName != "" {
+		state.name = chunk.ToolName
+	}
+}
 
-func (f *streamDeltaForwarder) delta(text string) string {
-	if text == "" {
-		return ""
+func (a *goaiVLLMToolCallAccumulator) recordDelta(chunk provider.StreamChunk) {
+	state := a.stateFor(chunk)
+	if chunk.ToolCallID != "" {
+		state.id = chunk.ToolCallID
 	}
-	// Some provider adapters surface cumulative snapshots instead of true
-	// token deltas (for example "Hello", then "Hello world"). Flutter appends
-	// every TextDelta it receives, so forwarding cumulative chunks verbatim
-	// duplicates assistant text. Convert cumulative snapshots back into deltas,
-	// but only after the stream shape proves itself cumulative; true deltas can
-	// coincidentally start with earlier output.
-	if f.accumulated == "" {
-		f.accumulated = text
-		return text
+	if chunk.ToolName != "" {
+		state.name = chunk.ToolName
 	}
-	if text == f.accumulated && f.mode == streamDeltaModeCumulative {
-		return ""
+	if chunk.ToolInput != "" {
+		state.arguments.WriteString(chunk.ToolInput)
 	}
-	if strings.HasPrefix(text, f.accumulated) && len(text) > len(f.accumulated) {
-		if f.mode == streamDeltaModeUnknown {
-			f.mode = streamDeltaModeCumulative
+}
+
+func (a *goaiVLLMToolCallAccumulator) recordFinal(chunk provider.StreamChunk) {
+	state := a.stateFor(chunk)
+	if chunk.ToolCallID != "" {
+		state.id = chunk.ToolCallID
+	}
+	if chunk.ToolName != "" {
+		state.name = chunk.ToolName
+	}
+	if chunk.ToolInput != "" {
+		state.arguments.Reset()
+		state.arguments.WriteString(chunk.ToolInput)
+	}
+}
+
+func (a *goaiVLLMToolCallAccumulator) flushID(out chan<- types.AssistantEvent, id string) {
+	if id == "" {
+		return
+	}
+	state := a.calls[id]
+	if state == nil {
+		return
+	}
+	if emitOpenAICompatibleToolUse(out, state, a.emitted) {
+		delete(a.calls, id)
+	}
+}
+
+func (a *goaiVLLMToolCallAccumulator) flushAll(out chan<- types.AssistantEvent) {
+	for _, id := range a.order {
+		a.flushID(out, id)
+	}
+}
+
+func (a *goaiVLLMToolCallAccumulator) stateFor(chunk provider.StreamChunk) *openAICompatibleToolCallState {
+	id := strings.TrimSpace(chunk.ToolCallID)
+	name := strings.TrimSpace(chunk.ToolName)
+	if id == "" {
+		id = name
+	}
+	if id == "" {
+		id = fmt.Sprintf("call_%d", len(a.order)+1)
+	}
+	state := a.calls[id]
+	if state == nil && chunk.ToolCallID != "" && name != "" && name != id {
+		if pending := a.calls[name]; pending != nil {
+			delete(a.calls, name)
+			a.calls[id] = pending
+			for i, orderedID := range a.order {
+				if orderedID == name {
+					a.order[i] = id
+					break
+				}
+			}
+			state = pending
 		}
-		if f.mode == streamDeltaModeCumulative {
-			delta := strings.TrimPrefix(text, f.accumulated)
-			f.accumulated = text
-			return delta
-		}
 	}
-	f.mode = streamDeltaModeDelta
-	f.accumulated += text
-	return text
+	if state == nil {
+		state = &openAICompatibleToolCallState{id: id}
+		a.calls[id] = state
+		a.order = append(a.order, id)
+	}
+	return state
 }
 
 func goaiVLLMUsage(usage provider.Usage) types.TokenUsage {

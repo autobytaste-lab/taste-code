@@ -3557,6 +3557,35 @@ func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatibleToolCallEmissionDeduplicatesSameCallWithDifferentIDs(t *testing.T) {
+	events := make(chan types.AssistantEvent, 4)
+	emitted := make(map[string]struct{})
+
+	first := &openAICompatibleToolCallState{id: "call_structured", name: "read_file"}
+	first.arguments.WriteString(`{"path":"README.md"}`)
+	second := &openAICompatibleToolCallState{id: "call_extracted", name: "read_file"}
+	second.arguments.WriteString(`{"path":"README.md"}`)
+
+	if !emitOpenAICompatibleToolUse(events, first, emitted) {
+		t.Fatal("first tool call was not emitted")
+	}
+	if emitOpenAICompatibleToolUse(events, second, emitted) {
+		t.Fatal("duplicate tool call with different id was emitted")
+	}
+	close(events)
+
+	var got []types.AssistantEvent
+	for event := range events {
+		got = append(got, event)
+	}
+	if len(got) != 1 {
+		t.Fatalf("events = %#v; want one deduplicated tool call", got)
+	}
+	if got[0].ToolUseID != "call_structured" || got[0].ToolInput != `{"path":"README.md"}` {
+		t.Fatalf("event = %#v; want first structured call", got[0])
+	}
+}
+
 // TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls verifies the behavior covered by
 // build request open ai drops malformed fragmented tool calls.
 func TestBuildRequestOpenAIDropsMalformedFragmentedToolCalls(t *testing.T) {
@@ -4663,8 +4692,9 @@ func TestQwenReasoningTaggedContentSplitsAcrossStreamingChunks(t *testing.T) {
 		`{"choices":[{"delta":{"content":"ning</thi"}}]}`,
 		`{"choices":[{"delta":{"content":"nk>answer"},"finish_reason":"stop"}]}`,
 	}
+	var reasoningForwarder streamDeltaForwarder
 	for _, chunk := range chunks {
-		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted); err != nil {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
 			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
 		}
 	}
@@ -4708,8 +4738,9 @@ func TestQwenToolCallFunctionBlocksSplitAcrossStreamingChunks(t *testing.T) {
 		`{"choices":[{"delta":{"content":"tion=bash><parameter=command>git status"}}]}`,
 		`{"choices":[{"delta":{"content":"</parameter=command></function=bash> after"},"finish_reason":"stop"}]}`,
 	}
+	var reasoningForwarder streamDeltaForwarder
 	for _, chunk := range chunks {
-		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted); err != nil {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
 			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
 		}
 	}
@@ -4758,7 +4789,8 @@ func TestQwenReasoningTaggedContentLeavesOtherParsersUntouched(t *testing.T) {
 	emitted := map[string]struct{}{}
 
 	chunk := `{"choices":[{"delta":{"content":"<think>planning</think>answer"},"finish_reason":"stop"}]}`
-	if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted); err != nil {
+	var reasoningForwarder streamDeltaForwarder
+	if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, &qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
 		t.Fatalf("processOpenAICompatibleChunk: %v", err)
 	}
 	close(events)
@@ -4778,6 +4810,86 @@ func TestQwenReasoningTaggedContentLeavesOtherParsersUntouched(t *testing.T) {
 	}
 	if got := reasoning.String(); got != "" {
 		t.Fatalf("reasoning = %q, want empty", got)
+	}
+}
+
+// TestProcessOpenAICompatibleChunkDeduplicatesCumulativeReasoningSnapshots
+// guards against the thinking-block duplication bug where an OpenAI-compatible
+// adapter sends reasoning_content as a cumulative snapshot on every chunk.
+// Without dedup, Flutter appends each snapshot and the thinking block displays
+// stacked supersets ("Now" / "Now I can see" / "Now I can see the").
+func TestProcessOpenAICompatibleChunkDeduplicatesCumulativeReasoningSnapshots(t *testing.T) {
+	client := &Client{}
+	events := make(chan types.AssistantEvent, 16)
+	var currentText strings.Builder
+	var promptTokens, completionTokens int
+	var stopReasonEmitted bool
+	qwenState := &qwenReasoningTagStreamState{}
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+	var reasoningForwarder streamDeltaForwarder
+
+	// Each chunk carries a cumulative snapshot of the reasoning so far, exactly
+	// like the reported bug: "Now", "Now I can see the", "Now I can see the structure".
+	chunks := []string{
+		`{"choices":[{"delta":{"reasoning_content":"Now"}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"Now I can see the"}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"Now I can see the structure"}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"Now I can see the structure."},"finish_reason":"stop"}]}`,
+	}
+	for _, chunk := range chunks {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
+		}
+	}
+	close(events)
+
+	var reasoning strings.Builder
+	for event := range events {
+		if event.Type == types.EventReasoningDelta {
+			reasoning.WriteString(event.TextDelta)
+		}
+	}
+	want := "Now I can see the structure."
+	if got := reasoning.String(); got != want {
+		t.Fatalf("reasoning = %q, want %q (no stacked supersets)", got, want)
+	}
+}
+
+// TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas verifies the
+// forwarder does not corrupt streams that already send true incremental deltas.
+func TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas(t *testing.T) {
+	client := &Client{}
+	events := make(chan types.AssistantEvent, 16)
+	var currentText strings.Builder
+	var promptTokens, completionTokens int
+	var stopReasonEmitted bool
+	qwenState := &qwenReasoningTagStreamState{}
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+	var reasoningForwarder streamDeltaForwarder
+
+	chunks := []string{
+		`{"choices":[{"delta":{"reasoning_content":"Now "}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"I can "}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":"see the structure."},"finish_reason":"stop"}]}`,
+	}
+	for _, chunk := range chunks {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &reasoningForwarder); err != nil {
+			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
+		}
+	}
+	close(events)
+
+	var reasoning strings.Builder
+	for event := range events {
+		if event.Type == types.EventReasoningDelta {
+			reasoning.WriteString(event.TextDelta)
+		}
+	}
+	want := "Now I can see the structure."
+	if got := reasoning.String(); got != want {
+		t.Fatalf("reasoning = %q, want %q", got, want)
 	}
 }
 

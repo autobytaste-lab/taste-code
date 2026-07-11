@@ -20,7 +20,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _settingsTabOpen = false;
     _tailscaleTabOpen = false;
     _monitorTabOpen = true;
+    _diagnosticsTabOpen = false;
     _gsdTabOpen = false;
+    _sessionsTabOpen = false;
     _AutoByTasteTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
   }
@@ -97,6 +99,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       settingsTabOpen: _settingsTabOpen,
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
+      diagnosticsTabOpen: _diagnosticsTabOpen,
+      sessionsTabOpen: _sessionsTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       hasPluginTabs: _openPluginTabIds.isNotEmpty,
@@ -313,6 +317,14 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _AutoByTasteTabOpen;
           _AutoByTasteTabOpen = false;
           break;
+        case 'sessions':
+          closed = _sessionsTabOpen;
+          _sessionsTabOpen = false;
+          break;
+        case 'diagnostics':
+          closed = _diagnosticsTabOpen;
+          _diagnosticsTabOpen = false;
+          break;
         case 'browser':
           final target =
               tabId.trim().isEmpty ? _selectedBrowserTabId : tabId.trim();
@@ -395,6 +407,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.monitor:
           _monitorTabOpen = true;
           break;
+        case ReviewPanelMode.diagnostics:
+          _diagnosticsTabOpen = true;
+          break;
         case ReviewPanelMode.gsd:
           _gsdTabOpen = true;
           break;
@@ -405,6 +420,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           if (_selectedPluginTabId.isNotEmpty) {
             _openPluginTabIds.add(_selectedPluginTabId);
           }
+          break;
+        case ReviewPanelMode.sessions:
           break;
         case ReviewPanelMode.markdown:
         case ReviewPanelMode.browser:
@@ -449,6 +466,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case 'monitor':
           _monitorTabOpen = true;
           _reviewMode = ReviewPanelMode.monitor;
+          break;
+        case 'diagnostics':
+          _diagnosticsTabOpen = true;
+          _reviewMode = ReviewPanelMode.diagnostics;
           break;
         case 'gsd':
           _gsdTabOpen = true;
@@ -497,6 +518,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'workforce' ||
         id == 'tailscale' ||
         id == 'monitor' ||
+        id == 'diagnostics' ||
         id == 'gsd' ||
         id == 'AutoByTaste' ||
         id == 'browser' ||
@@ -524,6 +546,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'tailscale';
       case ReviewPanelMode.monitor:
         return 'monitor';
+      case ReviewPanelMode.diagnostics:
+        return 'diagnostics';
       case ReviewPanelMode.gsd:
         return 'gsd';
       case ReviewPanelMode.markdown:
@@ -534,6 +558,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'AutoByTaste';
       case ReviewPanelMode.plugin:
         return 'plugin';
+      case ReviewPanelMode.sessions:
+        return 'sessions';
     }
   }
 

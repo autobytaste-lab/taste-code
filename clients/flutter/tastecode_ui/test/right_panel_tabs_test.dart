@@ -238,6 +238,42 @@ void main() {
       );
     });
 
+    test('keeps selected Diagnostics mode when the tab is open', () {
+      expect(
+        effectiveReviewPanelMode(
+          mode: ReviewPanelMode.diagnostics,
+          todosTabOpen: true,
+          reviewTabOpen: true,
+          diagnosticsTabOpen: true,
+          gsdTabAvailable: false,
+          gsdTabOpen: false,
+          hasBrowserTabs: false,
+          hasMarkdownTabs: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
+        ),
+        ReviewPanelMode.diagnostics,
+      );
+    });
+
+    test('falls back to Todos when selected Diagnostics is closed', () {
+      expect(
+        effectiveReviewPanelMode(
+          mode: ReviewPanelMode.diagnostics,
+          todosTabOpen: true,
+          reviewTabOpen: true,
+          diagnosticsTabOpen: false,
+          gsdTabAvailable: false,
+          gsdTabOpen: false,
+          hasBrowserTabs: false,
+          hasMarkdownTabs: false,
+          AutoByTasteTabAvailable: false,
+          AutoByTasteTabOpen: false,
+        ),
+        ReviewPanelMode.todos,
+      );
+    });
+
     test('falls back to Todos when selected Settings is closed', () {
       expect(
         effectiveReviewPanelMode(
@@ -329,7 +365,8 @@ void main() {
       );
     });
 
-    test('falls back to AutoByTaste when Todos, Review, and GSD are closed', () {
+    test('falls back to AutoByTaste when Todos, Review, and GSD are closed',
+        () {
       expect(
         effectiveReviewPanelMode(
           mode: ReviewPanelMode.todos,
