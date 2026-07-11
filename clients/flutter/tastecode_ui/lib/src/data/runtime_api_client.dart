@@ -549,9 +549,20 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
           .map((message) => ProjectChatMessage(
                 role: message.role,
                 text: message.text,
+                reasoningText: message.reasoning,
+                elements: _conversationElementsFromJsonPayload(
+                  message.elementsJson,
+                ),
+                tools: _runtimeToolsFromJsonPayload(message.toolsJson),
+                conversationDisplayMode: normalizeConversationDisplayMode(
+                  message.conversationDisplayMode,
+                ),
                 createdAt: _dateTime(message.createdAt),
+                attachments: _chatAttachmentsFromJsonPayload(
+                  message.attachmentsJson,
+                ),
               ))
-          .where((message) => message.text.trim().isNotEmpty)
+          .where((message) => message.hasDisplayContent)
           .toList(),
       modelRoute: _modelRouteFromProto(conversation.modelRoute),
       loadedThrough: conversation.loadedThrough,
@@ -571,6 +582,52 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       baseUrl: route.baseUrl,
       modelProfileId: route.modelProfileId,
     );
+  }
+
+  static List<ConversationElement> _conversationElementsFromJsonPayload(
+    String payload,
+  ) {
+    final decoded = _jsonListPayload(payload);
+    if (decoded.isEmpty) {
+      return const [];
+    }
+    return decoded
+        .map((item) => _projectConversationElementFromJson(_jsonMap(item)))
+        .whereType<ConversationElement>()
+        .toList();
+  }
+
+  static List<RuntimeTool> _runtimeToolsFromJsonPayload(String payload) {
+    final decoded = _jsonListPayload(payload);
+    if (decoded.isEmpty) {
+      return const [];
+    }
+    return decoded.map((item) => RuntimeTool.fromJson(_jsonMap(item))).toList();
+  }
+
+  static List<ChatAttachment> _chatAttachmentsFromJsonPayload(String payload) {
+    final decoded = _jsonListPayload(payload);
+    if (decoded.isEmpty) {
+      return const [];
+    }
+    return decoded
+        .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
+        .where((attachment) =>
+            attachment.isPlugin || attachment.path.trim().isNotEmpty)
+        .toList();
+  }
+
+  static List<dynamic> _jsonListPayload(String payload) {
+    final trimmed = payload.trim();
+    if (trimmed.isEmpty) {
+      return const [];
+    }
+    try {
+      final decoded = jsonDecode(trimmed);
+      return decoded is List ? decoded : const [];
+    } catch (_) {
+      return const [];
+    }
   }
 
   static chatpb.ChatModelRoute _modelRouteToProto(ChatModelRoute route) {

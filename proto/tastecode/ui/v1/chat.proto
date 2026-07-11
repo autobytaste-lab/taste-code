@@ -33,6 +33,11 @@ message ChatMessage {
   string role = 1;
   string text = 2;
   string created_at = 3;
+  string reasoning = 4;
+  string conversation_display_mode = 5;
+  string elements_json = 6;
+  string tools_json = 7;
+  string attachments_json = 8;
 }
 
 message ChatConversation {

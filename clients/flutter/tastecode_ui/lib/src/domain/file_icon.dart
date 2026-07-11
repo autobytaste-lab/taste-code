@@ -69,39 +69,50 @@ FileIconData getFileIcon(String fileName) {
 
 /// Returns true if the name is a known folder.
 bool _isFolderIcon(String name) {
-  // Check if it's a directory (no extension-like pattern at the end)
-  // Most folder names don't end with a common extension pattern
-  return name.contains(RegExp(
-    r'^(lib|src|app|test|tests|spec|specs|docs|doc|examples|example|'
-    r'dist|build|out|public|static|styles|style|css|scss|less|'
-    r'config|configs|configuration|settings|assets|media|images|img|'
-    r'icons|fonts|resources|data|models|controllers|views|templates|'
-    r'components|modules|services|utils|helpers|tools|scripts|bin|'
-    r'vendor|node_modules|plugins|extensions|hooks|providers|'
-    r'routes|api|apis|graphql|resolver|resolvers|store|stores|'
-    r'state|redux|mobx|vuex|pinia|angular|react|vue|svelte|next|'
-    r'pages|layout|layouts|theme|themes|design|ui|ux|'
-    r'.github|.gitlab|.vscode|.idea|.env|.git|.circleci|.travis|'
-    r'ci|cd|infra|infrastructure|cloud|server|client|web|mobile|'
-    r'android|ios|desktop|shared|common|core|shared|internal|'
-    r'platform|packages|monorepo|workspaces|projects|'
-    r'migrations|seeders|fixtures|mocks|stubs|skeleton|'
-    r'__tests__|__snapshots__|__mocks__|__fixtures__|'
-    r'storage|cache|logs|tmp|temp|backup|archive|'
-    r'charts|graphs|diagrams|docs|documentation|readme|'
-    r'changelog|license|authors|contributors|teams|'
-    r'performance|benchmark|testing|qa|acceptance|'
-    r'auth|login|security|permissions|acl|oauth|jwt|'
-    r'chat|messaging|notifications|email|push|sms|'
-    r'db|database|sql|nosql|mongo|redis|elasticsearch|'
-    r'ml|ai|model|training|inference|prediction|'
-    r'deployment|docker|kubernetes|helm|terraform|ansible|'
-    r'nginx|apache|haproxy|loadbalancer|proxy|'
-    r'cache|redis|memcached|varnish|'
-    r'logging|monitoring|metrics|tracing|zipkin|jaeger|'
-    r'api|rest|grpc|graphql|websocket|'
-    r'frontend|backend|fullstack|mono|multi|',
-  ));
+  // Extract the basename (last component of the path) to avoid matching
+  // files inside directories like lib/main.dart, src/file.go, etc.
+  final basename = name.split('/').last.split('\\').last;
+
+  // Check against a set of known folder names using exact matching
+  const folderNames = {
+    'lib', 'src', 'app', 'source', 'test', 'tests', 'spec', 'specs',
+    'docs', 'doc', 'examples', 'example', 'dist', 'build', 'out',
+    'public', 'static', 'styles', 'style', 'css', 'scss', 'less',
+    'config', 'configs', 'configuration', 'settings', 'assets',
+    'media', 'images', 'img', 'icons', 'fonts', 'resources',
+    'data', 'models', 'controllers', 'views', 'templates',
+    'components', 'modules', 'services', 'utils', 'helpers',
+    'tools', 'scripts', 'bin', 'vendor', 'node_modules',
+    'plugins', 'extensions', 'hooks', 'providers', 'routes',
+    'api', 'apis', 'graphql', 'resolver', 'resolvers',
+    'store', 'stores', 'state', 'redux', 'mobx', 'vuex', 'pinia',
+    'angular', 'react', 'vue', 'svelte', 'next', 'pages',
+    'layout', 'layouts', 'theme', 'themes', 'design', 'ui', 'ux',
+    '.github', '.gitlab', '.vscode', '.idea', '.env', '.git',
+    '.circleci', '.travis', 'ci', 'cd', 'infra', 'infrastructure',
+    'cloud', 'server', 'client', 'web', 'mobile', 'android',
+    'ios', 'desktop', 'shared', 'common', 'core', 'internal',
+    'platform', 'packages', 'monorepo', 'workspaces', 'projects',
+    'migrations', 'seeders', 'fixtures', 'mocks', 'stubs',
+    'skeleton', '__tests__', '__snapshots__', '__mocks__',
+    '__fixtures__', 'storage', 'cache', 'logs', 'tmp', 'temp',
+    'backup', 'archive', 'charts', 'graphs', 'diagrams',
+    'documentation', 'readme', 'changelog', 'license', 'authors',
+    'contributors', 'teams', 'performance', 'benchmark',
+    'testing', 'qa', 'acceptance', 'auth', 'login', 'security',
+    'permissions', 'acl', 'oauth', 'jwt', 'chat', 'messaging',
+    'notifications', 'email', 'push', 'sms', 'db', 'database',
+    'sql', 'nosql', 'mongo', 'redis', 'elasticsearch', 'ml',
+    'ai', 'model', 'training', 'inference', 'prediction',
+    'deployment', 'docker', 'kubernetes', 'helm', 'terraform',
+    'ansible', 'nginx', 'apache', 'haproxy', 'loadbalancer',
+    'proxy', 'memcached', 'varnish', 'logging', 'monitoring',
+    'metrics', 'tracing', 'zipkin', 'jaeger', 'rest', 'grpc',
+    'websocket', 'frontend', 'backend', 'fullstack', 'mono',
+    'multi',
+  };
+
+  return folderNames.contains(basename);
 }
 
 /// Returns the folder icon for a given folder name.

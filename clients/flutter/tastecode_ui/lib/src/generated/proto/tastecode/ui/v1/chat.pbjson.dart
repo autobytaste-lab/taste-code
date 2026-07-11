@@ -80,13 +80,28 @@ const ChatMessage$json = {
     {'1': 'role', '3': 1, '4': 1, '5': 9, '10': 'role'},
     {'1': 'text', '3': 2, '4': 1, '5': 9, '10': 'text'},
     {'1': 'created_at', '3': 3, '4': 1, '5': 9, '10': 'createdAt'},
+    {'1': 'reasoning', '3': 4, '4': 1, '5': 9, '10': 'reasoning'},
+    {
+      '1': 'conversation_display_mode',
+      '3': 5,
+      '4': 1,
+      '5': 9,
+      '10': 'conversationDisplayMode'
+    },
+    {'1': 'elements_json', '3': 6, '4': 1, '5': 9, '10': 'elementsJson'},
+    {'1': 'tools_json', '3': 7, '4': 1, '5': 9, '10': 'toolsJson'},
+    {'1': 'attachments_json', '3': 8, '4': 1, '5': 9, '10': 'attachmentsJson'},
   ],
 };
 
 /// Descriptor for `ChatMessage`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List chatMessageDescriptor = $convert.base64Decode(
     'CgtDaGF0TWVzc2FnZRISCgRyb2xlGAEgASgJUgRyb2xlEhIKBHRleHQYAiABKAlSBHRleHQSHQ'
-    'oKY3JlYXRlZF9hdBgDIAEoCVIJY3JlYXRlZEF0');
+    'oKY3JlYXRlZF9hdBgDIAEoCVIJY3JlYXRlZEF0EhwKCXJlYXNvbmluZxgEIAEoCVIJcmVhc29u'
+    'aW5nEjoKGWNvbnZlcnNhdGlvbl9kaXNwbGF5X21vZGUYBSABKAlSF2NvbnZlcnNhdGlvbkRpc3'
+    'BsYXlNb2RlEiMKDWVsZW1lbnRzX2pzb24YBiABKAlSDGVsZW1lbnRzSnNvbhIdCgp0b29sc19q'
+    'c29uGAcgASgJUgl0b29sc0pzb24SKQoQYXR0YWNobWVudHNfanNvbhgIIAEoCVIPYXR0YWNobW'
+    'VudHNKc29u');
 
 @$core.Deprecated('Use chatConversationDescriptor instead')
 const ChatConversation$json = {

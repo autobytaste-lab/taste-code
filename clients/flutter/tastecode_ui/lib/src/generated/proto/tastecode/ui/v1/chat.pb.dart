@@ -345,11 +345,22 @@ class ChatMessage extends $pb.GeneratedMessage {
     $core.String? role,
     $core.String? text,
     $core.String? createdAt,
+    $core.String? reasoning,
+    $core.String? conversationDisplayMode,
+    $core.String? elementsJson,
+    $core.String? toolsJson,
+    $core.String? attachmentsJson,
   }) {
     final result = create();
     if (role != null) result.role = role;
     if (text != null) result.text = text;
     if (createdAt != null) result.createdAt = createdAt;
+    if (reasoning != null) result.reasoning = reasoning;
+    if (conversationDisplayMode != null)
+      result.conversationDisplayMode = conversationDisplayMode;
+    if (elementsJson != null) result.elementsJson = elementsJson;
+    if (toolsJson != null) result.toolsJson = toolsJson;
+    if (attachmentsJson != null) result.attachmentsJson = attachmentsJson;
     return result;
   }
 
@@ -370,6 +381,11 @@ class ChatMessage extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'role')
     ..aOS(2, _omitFieldNames ? '' : 'text')
     ..aOS(3, _omitFieldNames ? '' : 'createdAt')
+    ..aOS(4, _omitFieldNames ? '' : 'reasoning')
+    ..aOS(5, _omitFieldNames ? '' : 'conversationDisplayMode')
+    ..aOS(6, _omitFieldNames ? '' : 'elementsJson')
+    ..aOS(7, _omitFieldNames ? '' : 'toolsJson')
+    ..aOS(8, _omitFieldNames ? '' : 'attachmentsJson')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -418,6 +434,51 @@ class ChatMessage extends $pb.GeneratedMessage {
   $core.bool hasCreatedAt() => $_has(2);
   @$pb.TagNumber(3)
   void clearCreatedAt() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get reasoning => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set reasoning($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasReasoning() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearReasoning() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get conversationDisplayMode => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set conversationDisplayMode($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasConversationDisplayMode() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearConversationDisplayMode() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get elementsJson => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set elementsJson($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasElementsJson() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearElementsJson() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get toolsJson => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set toolsJson($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasToolsJson() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearToolsJson() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get attachmentsJson => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set attachmentsJson($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasAttachmentsJson() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearAttachmentsJson() => $_clearField(8);
 }
 
 class ChatConversation extends $pb.GeneratedMessage {

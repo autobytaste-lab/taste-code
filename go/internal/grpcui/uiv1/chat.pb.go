@@ -246,12 +246,17 @@ func (x *ChatHistoryRow) GetModelRoute() *ChatModelRoute {
 }
 
 type ChatMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Role          string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	CreatedAt     string                 `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Role                    string                 `protobuf:"bytes,1,opt,name=role,proto3" json:"role,omitempty"`
+	Text                    string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	CreatedAt               string                 `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Reasoning               string                 `protobuf:"bytes,4,opt,name=reasoning,proto3" json:"reasoning,omitempty"`
+	ConversationDisplayMode string                 `protobuf:"bytes,5,opt,name=conversation_display_mode,json=conversationDisplayMode,proto3" json:"conversation_display_mode,omitempty"`
+	ElementsJson            string                 `protobuf:"bytes,6,opt,name=elements_json,json=elementsJson,proto3" json:"elements_json,omitempty"`
+	ToolsJson               string                 `protobuf:"bytes,7,opt,name=tools_json,json=toolsJson,proto3" json:"tools_json,omitempty"`
+	AttachmentsJson         string                 `protobuf:"bytes,8,opt,name=attachments_json,json=attachmentsJson,proto3" json:"attachments_json,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *ChatMessage) Reset() {
@@ -301,6 +306,41 @@ func (x *ChatMessage) GetText() string {
 func (x *ChatMessage) GetCreatedAt() string {
 	if x != nil {
 		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *ChatMessage) GetReasoning() string {
+	if x != nil {
+		return x.Reasoning
+	}
+	return ""
+}
+
+func (x *ChatMessage) GetConversationDisplayMode() string {
+	if x != nil {
+		return x.ConversationDisplayMode
+	}
+	return ""
+}
+
+func (x *ChatMessage) GetElementsJson() string {
+	if x != nil {
+		return x.ElementsJson
+	}
+	return ""
+}
+
+func (x *ChatMessage) GetToolsJson() string {
+	if x != nil {
+		return x.ToolsJson
+	}
+	return ""
+}
+
+func (x *ChatMessage) GetAttachmentsJson() string {
+	if x != nil {
+		return x.AttachmentsJson
 	}
 	return ""
 }
@@ -912,12 +952,18 @@ const file_proto_tastecode_ui_v1_chat_proto_rawDesc = "" +
 	"\arunning\x18\f \x01(\bR\arunning\x12\x16\n" +
 	"\x06status\x18\r \x01(\tR\x06status\x12@\n" +
 	"\vmodel_route\x18\x0e \x01(\v2\x1f.tastecode.ui.v1.ChatModelRouteR\n" +
-	"modelRoute\"T\n" +
+	"modelRoute\"\x9d\x02\n" +
 	"\vChatMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1d\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\tR\tcreatedAt\"\xfd\x03\n" +
+	"created_at\x18\x03 \x01(\tR\tcreatedAt\x12\x1c\n" +
+	"\treasoning\x18\x04 \x01(\tR\treasoning\x12:\n" +
+	"\x19conversation_display_mode\x18\x05 \x01(\tR\x17conversationDisplayMode\x12#\n" +
+	"\relements_json\x18\x06 \x01(\tR\felementsJson\x12\x1d\n" +
+	"\n" +
+	"tools_json\x18\a \x01(\tR\ttoolsJson\x12)\n" +
+	"\x10attachments_json\x18\b \x01(\tR\x0fattachmentsJson\"\xfd\x03\n" +
 	"\x10ChatConversation\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12(\n" +
 	"\x10session_group_id\x18\x02 \x01(\tR\x0esessionGroupId\x12\x14\n" +

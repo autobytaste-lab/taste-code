@@ -79,6 +79,117 @@ func TestGRPCChatServiceListsCanonicalHistory(t *testing.T) {
 	}
 }
 
+func TestGRPCChatServiceGetChatPreservesRichMessageDisplay(t *testing.T) {
+	workspace := t.TempDir()
+	sessionDir := testWebUISessionDir(t, workspace)
+	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
+	raw := strings.Join([]string{
+		`{"type":"session_meta","session_id":"chat","workspace_root":"` + filepath.ToSlash(workspace) + `"}`,
+		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Inspect project"}]}}`,
+		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"reasoning","text":"I will inspect first."},{"type":"text","text":"I will read README."},{"type":"tool_use","tool_use_id":"tool-1","tool_name":"read_file","input":"{\"path\":\"README.md\"}"},{"type":"text","text":"README is clear."}]}}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+
+	listener := bufconn.Listen(1024 * 1024)
+	grpcServer := newRuntimeGRPCServer(newServer(Config{
+		Submit:       noopSubmit,
+		CWD:          workspace,
+		AutosavePath: sessionPath,
+	}))
+	go func() {
+		_ = grpcServer.Serve(listener)
+	}()
+	t.Cleanup(grpcServer.Stop)
+
+	ctx := context.Background()
+	conn, err := grpc.DialContext(ctx, "bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+			return listener.Dial()
+		}),
+		grpc.WithInsecure(),
+	)
+	if err != nil {
+		t.Fatalf("dial bufconn: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	client := uiv1.NewChatServiceClient(conn)
+	resp, err := client.GetChat(ctx, &uiv1.GetChatRequest{
+		ChatId:        "chat",
+		WorkspaceRoot: workspace,
+		Full:          true,
+	})
+	if err != nil {
+		t.Fatalf("get chat: %v", err)
+	}
+	messages := resp.GetConversation().GetMessages()
+	if len(messages) != 2 {
+		t.Fatalf("messages len = %d, want 2: %+v", len(messages), messages)
+	}
+	assistant := messages[1]
+	if assistant.GetReasoning() != "I will inspect first." {
+		t.Fatalf("reasoning = %q", assistant.GetReasoning())
+	}
+	if !strings.Contains(assistant.GetElementsJson(), `"kind":"reasoning"`) ||
+		!strings.Contains(assistant.GetElementsJson(), `"README is clear."`) {
+		t.Fatalf("elements json = %s", assistant.GetElementsJson())
+	}
+}
+
+func TestChatConversationResponseToProtoPreservesRichMessageFields(t *testing.T) {
+	proto := chatConversationResponseToProto(chatConversationResponse{
+		ChatID: "chat",
+		Title:  "Inspect project",
+		Messages: []chatMessageDTO{{
+			Role:                    "assistant",
+			Text:                    "I will read README.\nREADME is clear.",
+			Reasoning:               "I will inspect first.",
+			ConversationDisplayMode: "codex",
+			Elements: []chatMessageElementDTO{
+				{Kind: "reasoning", Text: "I will inspect first."},
+				{Kind: "text", Text: "I will read README."},
+				{Kind: "tool", Tool: &toolDTO{ID: "tool-1", Name: "read_file", Input: `{"path":"README.md"}`}},
+				{Kind: "text", Text: "README is clear."},
+			},
+			Tools: []toolDTO{{
+				ID:    "tool-1",
+				Name:  "read_file",
+				Input: `{"path":"README.md"}`,
+			}},
+			Attachments: []ChatAttachment{{
+				Type:    "plugin",
+				ID:      "office",
+				Name:    "Office",
+				Version: "1.2.3",
+				Enabled: true,
+			}},
+		}},
+	})
+	if len(proto.GetMessages()) != 1 {
+		t.Fatalf("messages len = %d, want 1", len(proto.GetMessages()))
+	}
+	message := proto.GetMessages()[0]
+	if message.GetReasoning() != "I will inspect first." ||
+		message.GetConversationDisplayMode() != "codex" {
+		t.Fatalf("message metadata = %+v", message)
+	}
+	if !strings.Contains(message.GetElementsJson(), `"kind":"tool"`) ||
+		!strings.Contains(message.GetElementsJson(), `"README is clear."`) {
+		t.Fatalf("elements json = %s", message.GetElementsJson())
+	}
+	if !strings.Contains(message.GetToolsJson(), `"name":"read_file"`) ||
+		!strings.Contains(message.GetToolsJson(), `"path\":\"README.md\"`) {
+		t.Fatalf("tools json = %s", message.GetToolsJson())
+	}
+	if !strings.Contains(message.GetAttachmentsJson(), `"type":"plugin"`) ||
+		!strings.Contains(message.GetAttachmentsJson(), `"name":"Office"`) {
+		t.Fatalf("attachments json = %s", message.GetAttachmentsJson())
+	}
+}
+
 func TestGRPCChatServiceRequiresPairingAuthWhenEnabled(t *testing.T) {
 	workspace := t.TempDir()
 	listener := bufconn.Listen(1024 * 1024)

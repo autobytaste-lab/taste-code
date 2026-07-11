@@ -344,9 +344,14 @@ func chatConversationResponseToProto(conversation chatConversationResponse) *uiv
 	messages := make([]*uiv1.ChatMessage, 0, len(conversation.Messages))
 	for _, message := range conversation.Messages {
 		messages = append(messages, &uiv1.ChatMessage{
-			Role:      message.Role,
-			Text:      message.Text,
-			CreatedAt: message.CreatedAt,
+			Role:                    message.Role,
+			Text:                    message.Text,
+			CreatedAt:               message.CreatedAt,
+			Reasoning:               message.Reasoning,
+			ConversationDisplayMode: message.ConversationDisplayMode,
+			ElementsJson:            jsonPayload(message.Elements),
+			ToolsJson:               jsonPayload(message.Tools),
+			AttachmentsJson:         jsonPayload(message.Attachments),
 		})
 	}
 	return &uiv1.ChatConversation{
