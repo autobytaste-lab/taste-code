@@ -32,7 +32,6 @@ List<Widget> _buildConversationElementWidgets(
   final widgets = <Widget>[];
   final toolBuffer = <RuntimeTool>[];
   final seenTextBlocks = <String>[];
-  final toolLoopCount = _conversationToolLoopCount(elements);
   final lastToolIndex = _lastConversationToolIndex(elements);
   final lastActionIndex = _lastConversationActionIndex(elements);
   final hasToolActivity = lastToolIndex >= 0;
@@ -76,7 +75,7 @@ List<Widget> _buildConversationElementWidgets(
     }
     final display = buildTurnActivitySummaryDisplay(
       tools: tools,
-      summary: toolLoopCount == 1 ? turnSummary : null,
+      summary: toolBufferLastIndex == lastToolIndex ? turnSummary : null,
       workspacePath: workspacePath,
       activeToolLoop: loopActive,
     );
@@ -94,7 +93,8 @@ List<Widget> _buildConversationElementWidgets(
         display: display,
         toolLoopActive: loopActive,
         onStopRunningTool: onStopTurn,
-        turnChangeControls: toolLoopCount == 1 ? turnChangeControls : null,
+        turnChangeControls:
+            toolBufferLastIndex == lastToolIndex ? turnChangeControls : null,
         assistantText: assistantText,
         assistantPreviewText:
             showAssistantPreview ? assistantTurnSummaryText : '',
@@ -263,6 +263,9 @@ List<Widget> _buildConversationElementWidgets(
             );
             break;
           }
+          if (!dedupeRepeatedText && toolBuffer.isNotEmpty) {
+            flushTools();
+          }
           toolBuffer.add(tool);
           toolBufferLastIndex = index;
         }
@@ -347,22 +350,6 @@ bool _hasLaterRenderableElement(
     }
   }
   return false;
-}
-
-int _conversationToolLoopCount(List<ConversationElement> elements) {
-  var count = 0;
-  var inToolLoop = false;
-  for (final element in elements) {
-    if (element.kind == ConversationElementKind.tool && element.tool != null) {
-      if (!inToolLoop) {
-        count++;
-        inToolLoop = true;
-      }
-      continue;
-    }
-    inToolLoop = false;
-  }
-  return count;
 }
 
 int _lastConversationToolIndex(List<ConversationElement> elements) {

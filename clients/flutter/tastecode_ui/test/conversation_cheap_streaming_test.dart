@@ -136,6 +136,48 @@ void main() {
     );
   });
 
+  testWidgets('consecutive Codex tool calls render as stacked activity rows',
+      (tester) async {
+    final firstTool = RuntimeTool(
+      id: 'tool-read',
+      name: 'read_file',
+      input: '{"path":"README.md"}',
+      output: '{"content":"hello"}',
+      isError: false,
+      running: false,
+    );
+    final secondTool = RuntimeTool(
+      id: 'tool-search',
+      name: 'grep_search',
+      input: '{"pattern":"TurnActivitySummary"}',
+      output: '{"numMatches":1,"numFiles":1}',
+      isError: false,
+      running: false,
+    );
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [
+          ConversationElement.tool(firstTool),
+          ConversationElement.tool(secondTool),
+        ],
+        selectableText: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('turn-activity-summary')),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('2 tools', findRichText: true), findsNothing);
+
+    final readRow = tester.getTopLeft(find.textContaining('read README.md'));
+    final searchRow =
+        tester.getTopLeft(find.textContaining('search TurnActivitySummary'));
+    expect(readRow.dy, lessThan(searchRow.dy));
+  });
+
   testWidgets(
       'streaming assistant line before tool call remains visible when incomplete',
       (tester) async {
