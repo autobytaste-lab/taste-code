@@ -3703,7 +3703,6 @@ const _providerConversationDisplayOptions = [
   'auto',
   'codex',
   'lmstudio',
-  'vllm',
 ];
 
 _ProviderSettingsDrafts _providerDraftsFromSettings(
@@ -4391,14 +4390,11 @@ String _providerString(Object? value, {String fallback = ''}) {
 }
 
 String _normalizeProviderConversationDisplay(String value) {
-  switch (
-      conversationDisplayModeValue(normalizeConversationDisplayMode(value))) {
+  switch (conversationDisplayModeValue(autoFixConversationDisplayMode(value))) {
     case 'codex':
       return 'codex';
     case 'lmstudio':
       return 'lmstudio';
-    case 'vllm':
-      return 'codex';
     default:
       return 'auto';
   }

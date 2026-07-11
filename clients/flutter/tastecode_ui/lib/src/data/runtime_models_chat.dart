@@ -24,6 +24,20 @@ ConversationDisplayMode normalizeConversationDisplayMode(String value) {
   }
 }
 
+ConversationDisplayMode autoFixConversationDisplayMode(String value) {
+  final mode = normalizeConversationDisplayMode(value);
+  return mode == ConversationDisplayMode.vllm
+      ? ConversationDisplayMode.codex
+      : mode;
+}
+
+String autoFixConversationDisplayValue(String value) {
+  if (value.trim().isEmpty) {
+    return '';
+  }
+  return conversationDisplayModeValue(autoFixConversationDisplayMode(value));
+}
+
 String conversationDisplayModeValue(ConversationDisplayMode mode) {
   switch (mode) {
     case ConversationDisplayMode.lmstudio:

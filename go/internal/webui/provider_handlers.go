@@ -825,7 +825,7 @@ func providerChoiceFromWorkspaceSettings(id string, raw any, base ProviderChoice
 	choice.BaseURL = firstNonEmpty(providerSettingsString(provider, "baseURL", "baseUrl", "base_url"), choice.BaseURL)
 	choice.OpenAIAPI = firstNonEmpty(providerSettingsString(provider, "openAIAPI", "openaiAPI", "openai_api", "api"), choice.OpenAIAPI)
 	choice.Auth = firstNonEmpty(providerSettingsString(provider, "auth", "authMode", "auth_mode"), choice.Auth)
-	choice.ConversationDisplay = firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay)
+	choice.ConversationDisplay = normalizeProviderConversationDisplay(firstNonEmpty(providerSettingsString(provider, "conversationDisplay", "conversation_display"), choice.ConversationDisplay))
 	choice.Local = choice.Local || providerSettingsBool(provider["local"])
 	choice.Enabled = enabled
 	choice.Available = enabled
@@ -1013,6 +1013,8 @@ func (s *Server) applyProviderResult(result ProviderSwitchResult) {
 	if provider := strings.TrimSpace(firstNonEmpty(result.Provider, result.ID, result.Label)); provider != "" {
 		s.cfg.Provider = provider
 	}
+	s.cfg.ProviderHealth = ""
+	s.cfg.ProviderError = ""
 	if result.ContextMax > 0 {
 		s.cfg.ContextMax = result.ContextMax
 	}

@@ -1091,7 +1091,7 @@ func (m *webChatManager) clientForRoute(route webui.ChatModelRoute) (*api.Client
 			nextFeature.OAuthTokenPath = endpoint.OAuthTokenPath
 		}
 		if endpoint.ConversationDisplay != "" {
-			nextFeature.ConversationDisplay = endpoint.ConversationDisplay
+			nextFeature.ConversationDisplay = normalizeProviderConversationDisplay(endpoint.ConversationDisplay)
 		}
 		endpoint.Enabled = boolPtr(true)
 		nextFeature.Providers[providerID] = endpoint

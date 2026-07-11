@@ -1177,7 +1177,7 @@ func conversationDisplayModeFromSession(sess *sessionpkg.Session) string {
 	}
 	for _, value := range values {
 		if strings.Contains(strings.ToLower(strings.TrimSpace(value)), "vllm") {
-			return "vllm"
+			return "codex"
 		}
 	}
 	return ""

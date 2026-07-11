@@ -10,6 +10,7 @@ Future<void> _uiLogWriteQueue = Future<void>.value();
 
 /// Ensures the UI log directory and file exist, opening the file for append.
 Future<void> _ensureUiLogFile() async {
+  if (kIsWeb) return;
   if (_uiLogFile != null) return;
 
   final home =
@@ -67,7 +68,9 @@ String _pad(int value) => value.toString().padLeft(2, '0');
 Future<void> _installTasteCodeUILogging({
   required TasteCodeApi api,
 }) async {
-  await _ensureUiLogFile();
+  if (!kIsWeb) {
+    await _ensureUiLogFile();
+  }
 
   // Log the bootstrap start.
   unawaited(_writeUiLog('TasteCode UI starting — base=$defaultApiBaseUrl'));

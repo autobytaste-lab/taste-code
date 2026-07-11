@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -554,14 +555,12 @@ func (t *toolExecutor) handleReadFile(input string) (string, error) {
 	}
 
 	var offset *int
-	if o, ok := params["offset"].(float64); ok {
-		v := int(o)
-		offset = &v
+	if v, ok := intPointerFromToolNumber(params["offset"]); ok {
+		offset = v
 	}
 	var limit *int
-	if l, ok := params["limit"].(float64); ok {
-		v := int(l)
-		limit = &v
+	if v, ok := intPointerFromToolNumber(params["limit"]); ok {
+		limit = v
 	}
 
 	output, err := t.fileOps.ReadFile(path, offset, limit)
@@ -673,7 +672,15 @@ func (t *toolExecutor) handleGlobSearch(input string) (string, error) {
 func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (string, error) {
 	_ = ctx
 	var grepInput tools.GrepSearchInput
-	if err := json.Unmarshal([]byte(input), &grepInput); err != nil {
+	normalizedInput := input
+	var params map[string]interface{}
+	if err := json.Unmarshal([]byte(input), &params); err == nil {
+		coerceToolUintFields(params, "-B", "-A", "-C", "context", "head_limit", "offset", "before", "after")
+		if data, err := json.Marshal(params); err == nil {
+			normalizedInput = string(data)
+		}
+	}
+	if err := json.Unmarshal([]byte(normalizedInput), &grepInput); err != nil {
 		parts := strings.SplitN(input, "\n", 3)
 		if len(parts) < 2 {
 			return "", fmt.Errorf("grep_search requires pattern and glob")
@@ -694,18 +701,15 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 	} else {
 		// Accept legacy friendly aliases in addition to the ripgrep-style -A/-B
 		// JSON keys exposed in the schema.
-		var params map[string]interface{}
-		if err := json.Unmarshal([]byte(input), &params); err == nil {
+		if params != nil {
 			if grepInput.Before == nil {
-				if b, ok := params["before"].(float64); ok && b >= 0 {
-					v := uint(b)
-					grepInput.Before = &v
+				if v, ok := uintPointerFromToolNumber(params["before"]); ok {
+					grepInput.Before = v
 				}
 			}
 			if grepInput.After == nil {
-				if a, ok := params["after"].(float64); ok && a >= 0 {
-					v := uint(a)
-					grepInput.After = &v
+				if v, ok := uintPointerFromToolNumber(params["after"]); ok {
+					grepInput.After = v
 				}
 			}
 		}
@@ -723,6 +727,56 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 	applySearchPolicyToGrepOutput(policy, output)
 	result, _ := toJSON(output)
 	return result, nil
+}
+
+func intPointerFromToolNumber(value interface{}) (*int, bool) {
+	switch v := value.(type) {
+	case float64:
+		n := int(v)
+		return &n, true
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return nil, false
+		}
+		return &parsed, true
+	default:
+		return nil, false
+	}
+}
+
+func uintPointerFromToolNumber(value interface{}) (*uint, bool) {
+	switch v := value.(type) {
+	case float64:
+		if v < 0 {
+			return nil, false
+		}
+		n := uint(v)
+		return &n, true
+	case string:
+		parsed, err := strconv.ParseUint(strings.TrimSpace(v), 10, 0)
+		if err != nil {
+			return nil, false
+		}
+		n := uint(parsed)
+		return &n, true
+	default:
+		return nil, false
+	}
+}
+
+func coerceToolUintFields(params map[string]interface{}, fields ...string) {
+	for _, field := range fields {
+		value, ok := params[field]
+		if !ok {
+			continue
+		}
+		parsed, ok := uintPointerFromToolNumber(value)
+		if !ok {
+			continue
+		}
+		params[field] = *parsed
+	}
 }
 
 // toolExecutor.handleBash implements the handle bash operation for the toolExecutor receiver.

@@ -35,9 +35,9 @@ class RuntimeProviderChoice {
       openAIAPI: _string(json['openAIAPI'] ?? json['openaiAPI']),
       auth: _string(json['auth']),
       local: _bool(json['local']),
-      conversationDisplay: _string(
+      conversationDisplay: autoFixConversationDisplayValue(_string(
         json['conversationDisplay'] ?? json['conversation_display'],
-      ),
+      )),
       enabled: json.containsKey('enabled') ? _bool(json['enabled']) : true,
       available:
           json.containsKey('available') ? _bool(json['available']) : true,
@@ -1844,7 +1844,7 @@ class ProjectChatMessage {
         attachments = List<ChatAttachment>.unmodifiable(attachments);
 
   factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
-    final mode = normalizeConversationDisplayMode(
+    final mode = autoFixConversationDisplayMode(
       _string(json['conversationDisplayMode'] ??
           json['conversation_display_mode'] ??
           json['displayMode'] ??

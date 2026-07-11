@@ -1462,9 +1462,11 @@ func TestSettingsEndpointRejectsInvalidPermissionMode(t *testing.T) {
 func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	active := "local"
 	handler := NewHandler(Config{
-		Submit:   noopSubmit,
-		Model:    "qwopus",
-		Provider: "local",
+		Submit:         noopSubmit,
+		Model:          "qwopus",
+		Provider:       "local",
+		ProviderHealth: "unavailable",
+		ProviderError:  "old provider failed",
 		ProviderChoices: func() []ProviderChoice {
 			return []ProviderChoice{
 				{ID: "local", Label: "local", Provider: "openai-compatible", Model: "qwopus", Enabled: true, Available: true, Active: active == "local"},
@@ -1726,6 +1728,9 @@ func TestProvidersEndpointListsAndSwitchesActiveProvider(t *testing.T) {
 	}
 	if session.Provider != "codex" || session.Model != "gpt-5.5" || session.ContextMax != 256000 {
 		t.Fatalf("session not updated after provider switch: %+v", session)
+	}
+	if session.ProviderHealth != "" || session.ProviderError != "" {
+		t.Fatalf("session kept stale provider health after switch: %+v", session)
 	}
 }
 
@@ -5875,8 +5880,8 @@ func TestChatMessagesFromSessionPreservesReasoningAndToolElements(t *testing.T) 
 	if message.Reasoning != "I will inspect the file first." {
 		t.Fatalf("reasoning = %q", message.Reasoning)
 	}
-	if message.ConversationDisplayMode != "vllm" {
-		t.Fatalf("display mode = %q, want vllm", message.ConversationDisplayMode)
+	if message.ConversationDisplayMode != "codex" {
+		t.Fatalf("display mode = %q, want codex", message.ConversationDisplayMode)
 	}
 	if len(message.Tools) != 1 || message.Tools[0].Name != "read_file" || message.Tools[0].Input != `{"path":"README.md"}` {
 		t.Fatalf("tools = %#v", message.Tools)

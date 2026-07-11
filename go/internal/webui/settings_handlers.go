@@ -169,7 +169,7 @@ func mergeActiveRuntimeSettingsForUser(settings map[string]interface{}, active c
 	setOrDeleteUserString(settings, "model", active.Model)
 	setOrDeleteUserString(settings, "baseURL", firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url"))
 	setOrDeleteUserString(settings, "openAIAPI", firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api"))
-	setOrDeleteUserString(settings, "conversationDisplay", firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"))
+	setOrDeleteUserString(settings, "conversationDisplay", normalizeProviderConversationDisplay(firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")))
 	setOrDeleteUserString(settings, "auth", firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode"))
 	setOrDeleteUserString(settings, "oauthProvider", firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider"))
 	setOrDeleteUserString(settings, "oauthTokenEnv", firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env"))
@@ -517,7 +517,7 @@ func providerEndpointConfigFromSettings(active config.ActiveRuntimeSettingsView,
 		BaseURL:             firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url"),
 		OpenAIAPI:           firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api"),
 		APIKey:              firstUserSettingsString(provider, "", "apiKey", "api_key"),
-		ConversationDisplay: firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"),
+		ConversationDisplay: normalizeProviderConversationDisplay(firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")),
 		Auth:                firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode"),
 		OAuthProvider:       firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider"),
 		OAuthTokenEnv:       firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env"),
@@ -548,7 +548,7 @@ func activeRuntimeWithProviderDefaults(active config.ActiveRuntimeSettingsView, 
 	active.Model = firstUserSettingsString(provider, active.Model, "model")
 	active.BaseURL = firstUserSettingsString(provider, active.BaseURL, "baseURL", "baseUrl", "base_url")
 	active.OpenAIAPI = firstUserSettingsString(provider, active.OpenAIAPI, "openAIAPI", "openaiAPI", "openai_api", "api")
-	active.ConversationDisplay = firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
+	active.ConversationDisplay = normalizeProviderConversationDisplay(firstUserSettingsString(provider, active.ConversationDisplay, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display"))
 	active.Auth = firstUserSettingsString(provider, active.Auth, "auth", "authMode", "auth_mode")
 	active.OAuthProvider = firstUserSettingsString(provider, active.OAuthProvider, "oauthProvider", "oauth_provider")
 	active.OAuthTokenEnv = firstUserSettingsString(provider, active.OAuthTokenEnv, "oauthTokenEnv", "oauth_token_env")

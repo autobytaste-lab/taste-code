@@ -214,7 +214,7 @@ func providerChoiceEnabled(cfg *config.RuntimeConfig, id string) bool {
 // endpoint operation.
 func providerConversationDisplayForEndpoint(id string, endpoint config.ProviderEndpointConfig) string {
 	if display := strings.TrimSpace(endpoint.ConversationDisplay); display != "" {
-		return display
+		return normalizeProviderConversationDisplay(display)
 	}
 	if endpoint.Local || normalizeProviderChoiceID(id) == "local" || normalizeProviderChoiceID(id) == "vmlx" || valueLooksVMLXProvider(endpoint.Type) || baseURLLooksLocal(endpoint.BaseURL) {
 		return "lmstudio"

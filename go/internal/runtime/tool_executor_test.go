@@ -310,6 +310,57 @@ func TestToolExecutorRgSearchBuiltin(t *testing.T) {
 	}
 }
 
+func TestToolExecutorReadFileAcceptsStringOffsetAndLimit(t *testing.T) {
+	baseDir := t.TempDir()
+	path := filepath.Join(baseDir, "range.txt")
+	if err := os.WriteFile(path, []byte("zero\none\ntwo\nthree\nfour\n"), 0o644); err != nil {
+		t.Fatalf("write range file: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	input := fmt.Sprintf(`{"path":%q,"offset":"2","limit":"2"}`, path)
+	out, err := exec.Execute(context.Background(), "read_file", input)
+	if err != nil {
+		t.Fatalf("read_file execution failed: %v; output=%s", err, out)
+	}
+	var parsed tools.ReadFileOutput
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("read_file output is not JSON: %v; output=%s", err, out)
+	}
+	if parsed.File.StartLine != 3 || parsed.File.NumLines != 2 || parsed.File.Content != "two\nthree" {
+		t.Fatalf("read_file string range output unexpected: %+v", parsed.File)
+	}
+}
+
+func TestToolExecutorGrepSearchAcceptsStringRangeFields(t *testing.T) {
+	baseDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(baseDir, "first.txt"), []byte("needle first\n"), 0o644); err != nil {
+		t.Fatalf("write first: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(baseDir, "second.txt"), []byte("needle second\n"), 0o644); err != nil {
+		t.Fatalf("write second: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(baseDir, "third.txt"), []byte("needle third\n"), 0o644); err != nil {
+		t.Fatalf("write third: %v", err)
+	}
+
+	exec := NewToolExecutor(baseDir)
+	out, err := exec.Execute(context.Background(), "grep_search", `{"pattern":"needle","glob":"*.txt","output_mode":"content","head_limit":"1","offset":"1"}`)
+	if err != nil {
+		t.Fatalf("grep_search execution failed: %v; output=%s", err, out)
+	}
+	var parsed tools.GrepSearchOutput
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("grep_search output is not JSON: %v; output=%s", err, out)
+	}
+	if parsed.AppliedLimit == nil || *parsed.AppliedLimit != 1 {
+		t.Fatalf("applied limit = %v, want 1", parsed.AppliedLimit)
+	}
+	if parsed.AppliedOffset == nil || *parsed.AppliedOffset != 1 {
+		t.Fatalf("applied offset = %v, want 1", parsed.AppliedOffset)
+	}
+}
+
 func TestToolExecutorRgImplementationMode(t *testing.T) {
 	baseDir := t.TempDir()
 	source := `package main

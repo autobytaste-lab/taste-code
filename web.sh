@@ -33,6 +33,10 @@ APP_DIR="$TASTECODE_FLUTTER_APP_DIR"
 RUNTIME_DIR="$TASTECODE_RUNTIME_DIR"
 RUNTIME_BIN="${TASTECODE_RUNTIME_BIN:-$TASTECODE_STATE_DIR/tastecode-web}"
 
+# Mirror the runtime environment before deriving web/admin settings so the
+# printed local credentials match what the Go API process actually accepts.
+load_env_file "$RUNTIME_DIR/.env"
+
 # --- Configuration ---
 # Bind to 127.0.0.1 by default (tunnel-accessible, LAN-blocked).
 # Override with TASTECODE_WEB_HOST=0.0.0.0 for full LAN access.
@@ -46,11 +50,13 @@ WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
 # if it doesn't already exist. Use `cat $TASTECODE_CONFIG_DIR/admin-password`
 # to retrieve the current password after each restart.
 mkdir -p "$TASTECODE_CONFIG_DIR"
-if [[ ! -f "$TASTECODE_CONFIG_DIR/admin-password" ]]; then
-  openssl rand -base64 24 > "$TASTECODE_CONFIG_DIR/admin-password"
+if [[ -z "${TASTECODE_ADMIN_PASSWORD:-}" ]]; then
+  if [[ ! -f "$TASTECODE_CONFIG_DIR/admin-password" ]]; then
+    openssl rand -base64 24 > "$TASTECODE_CONFIG_DIR/admin-password"
+  fi
+  export TASTECODE_ADMIN_PASSWORD="$(cat "$TASTECODE_CONFIG_DIR/admin-password")"
 fi
 export TASTECODE_ADMIN_USER="admin"
-export TASTECODE_ADMIN_PASSWORD="$(cat "$TASTECODE_CONFIG_DIR/admin-password")"
 echo "Admin login: TASTECODE_ADMIN_USER=$TASTECODE_ADMIN_USER, TASTECODE_ADMIN_PASSWORD=$TASTECODE_ADMIN_PASSWORD"
 
 # Shared secret header for tunnel-level authentication.
@@ -180,6 +186,16 @@ finally:
 PY
 }
 
+runtime_needs_build() {
+  if [[ ! -f "$RUNTIME_BIN" ]]; then
+    return 0
+  fi
+  if [[ "$RUNTIME_DIR/go.mod" -nt "$RUNTIME_BIN" ]] || [[ "$RUNTIME_DIR/go.sum" -nt "$RUNTIME_BIN" ]]; then
+    return 0
+  fi
+  [[ -n "$(find "$RUNTIME_DIR/cmd" "$RUNTIME_DIR/internal" "$RUNTIME_DIR/plugins" -type f -name '*.go' -newer "$RUNTIME_BIN" -print -quit)" ]]
+}
+
 # --- Cleanup ---
 
 API_PID=""
@@ -259,8 +275,8 @@ echo "  Port: ${API_PORT}"
 
 mkdir -p "$TASTECODE_STATE_DIR"
 
-# Build the Go runtime if needed or always rebuild for safety
-if [[ ! -f "$RUNTIME_BIN" ]] || [[ "$RUNTIME_DIR/cmd/tastecode/main.go" -nt "$RUNTIME_BIN" ]]; then
+# Build the Go runtime when source files are newer than the cached binary.
+if runtime_needs_build; then
   echo "Building TasteCode runtime..."
   (
     cd "$RUNTIME_DIR"
@@ -391,17 +407,11 @@ if [[ "$TUNNEL_MODE" == "off" ]]; then
   echo "To access from other devices on your LAN, use your machine's IP address."
   echo "Press Ctrl+C to stop all services."
   
-  # Wait for both processes
-  wait "$API_PID" &
-  WAIT_PID=$!
-  trap 'kill $WAIT_PID > /dev/null 2>&1 || true; wait' INT TERM
-  
-  # Monitor until user interrupts
-  while kill -0 "$API_PID" > /dev/null 2>&1 || kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1; do
+  # Monitor both local services; cleanup is handled by the global trap.
+  while kill -0 "$API_PID" > /dev/null 2>&1 &&
+    kill -0 "$FLUTTER_STATIC_PID" > /dev/null 2>&1; do
     sleep 1
   done
-  
-  wait $WAIT_PID > /dev/null 2>&1 || true
 else
   # Domain-published tunnel mode
   if ! command -v cloudflared > /dev/null 2>&1; then

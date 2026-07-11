@@ -4,7 +4,9 @@ TasteCodeApi? _uiErrorReportingApi;
 
 Future<void> bootstrapTasteCodeApp() async {
   var appStarted = false;
+  Zone? flutterZone;
   await runZonedGuarded<Future<void>>(() async {
+    flutterZone = Zone.current;
     WidgetsFlutterBinding.ensureInitialized();
     await _configureMacOSWindow();
     final runtimePairing = await _loadRuntimePairingFromPreferences();
@@ -12,9 +14,8 @@ Future<void> bootstrapTasteCodeApp() async {
     final pairedToken = runtimePairing.token;
     // Validate the stored pairing URL — if corrupted (e.g. "https://host:- http://..."),
     // treat it as empty so we fall back to bundled runtime or backend domain.
-    final _validPairedUrl = Uri.tryParse(pairedUrl.trim()) != null
-        ? pairedUrl.trim()
-        : '';
+    final _validPairedUrl =
+        Uri.tryParse(pairedUrl.trim()) != null ? pairedUrl.trim() : '';
     final bundledUrl = _validPairedUrl.isEmpty
         ? await _startBundledRuntimeIfAvailable()
         : null;
@@ -23,17 +24,18 @@ Future<void> bootstrapTasteCodeApp() async {
     // from the browser (it points to the server's machine, not the client's).
     // Fall back to the backend domain so API calls route through Cloudflare.
     final _pairedUrlTrimmed = _validPairedUrl.trim();
-    final _isLocalPairing = kIsWeb && _pairedUrlTrimmed.isNotEmpty && (
-      _pairedUrlTrimmed.startsWith('http://127.') ||
-      _pairedUrlTrimmed.startsWith('http://localhost') ||
-      _pairedUrlTrimmed.startsWith('http://0.0.0.0') ||
-      _pairedUrlTrimmed.startsWith('http://[::1]') ||
-      _pairedUrlTrimmed.startsWith('http://192.168.') ||
-      _pairedUrlTrimmed.startsWith('http://10.')
-    );
+    final _isLocalPairing = kIsWeb &&
+        _pairedUrlTrimmed.isNotEmpty &&
+        (_pairedUrlTrimmed.startsWith('http://127.') ||
+            _pairedUrlTrimmed.startsWith('http://localhost') ||
+            _pairedUrlTrimmed.startsWith('http://0.0.0.0') ||
+            _pairedUrlTrimmed.startsWith('http://[::1]') ||
+            _pairedUrlTrimmed.startsWith('http://192.168.') ||
+            _pairedUrlTrimmed.startsWith('http://10.'));
     // Forget stale trycloudflare tunnel URLs — they are one-shot ephemeral
     // tunnels that don't persist across restarts.
-    final _isStaleTunnel = kIsWeb && _pairedUrlTrimmed.contains('trycloudflare.com');
+    final _isStaleTunnel =
+        kIsWeb && _pairedUrlTrimmed.contains('trycloudflare.com');
     if (_isLocalPairing || _isStaleTunnel) {
       baseUrl = 'https://backends.autobytaste.uk';
     } else if (_validPairedUrl.trim().isNotEmpty) {
@@ -70,10 +72,16 @@ Future<void> bootstrapTasteCodeApp() async {
     );
     if (!appStarted) {
       appStarted = true;
-      runApp(_TasteCodeStartupErrorApp(
-        message: error.toString(),
-        stack: stackTrace.toString(),
-      ));
+      final zone = flutterZone;
+      final showStartupError = () => runApp(_TasteCodeStartupErrorApp(
+            message: error.toString(),
+            stack: stackTrace.toString(),
+          ));
+      if (zone == null) {
+        showStartupError();
+      } else {
+        zone.run(showStartupError);
+      }
     }
   });
 }
@@ -233,10 +241,11 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
         await api.fetchAuthProviders().timeout(const Duration(seconds: 3));
 
     // Check for admin-password provider first (username/password auth).
-    final adminPasswordProvider = providers.cast<RuntimeAuthProvider?>().firstWhere(
-      (p) => p?.id == 'admin-password' && p!.enabled,
-      orElse: () => null,
-    );
+    final adminPasswordProvider =
+        providers.cast<RuntimeAuthProvider?>().firstWhere(
+              (p) => p?.id == 'admin-password' && p!.enabled,
+              orElse: () => null,
+            );
     if (adminPasswordProvider != null) {
       return TasteCodeAuthController(
         clerk: const UnconfiguredClerkAuthClient(),
@@ -245,8 +254,9 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
           TasteCodeApi(
             baseUrl: baseUrl,
             pairingToken: pairingToken,
-            runtimeAuthToken:
-                runtimeToken?.trim().isEmpty == true ? null : runtimeToken?.trim(),
+            runtimeAuthToken: runtimeToken?.trim().isEmpty == true
+                ? null
+                : runtimeToken?.trim(),
           ),
         ),
         authMode: AuthMode.password,

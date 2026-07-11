@@ -4697,7 +4697,8 @@ Selected browser element context:
     final chat = project.toChatConversation(workspacePath: '/repo');
     final assistant = chat.messages.single;
 
-    expect(assistant.usesVLLMConversationDisplay, isTrue);
+    expect(assistant.usesVLLMConversationDisplay, isFalse);
+    expect(assistant.conversationDisplayMode, ConversationDisplayMode.codex);
     expect(
       assistant.displayElements.map((element) => element.kind).toList(),
       [
@@ -4712,6 +4713,78 @@ Selected browser element context:
     expect(assistant.displayElements[2].tool?.name, 'read_file');
     expect(formatChatMessageCopyText(assistant),
         'I will read README.\n\nREADME is clear.');
+  });
+
+  test('Project chat hydration auto-fixes persisted vLLM display to Codex', () {
+    final vllmProject = ProjectChatConversation.fromJson({
+      'chatId': 'chat-vllm-auto-fix',
+      'title': 'vLLM chat',
+      'modelRoute': {
+        'providerId': 'vllm',
+        'providerLabel': 'vLLM',
+        'model': 'qwen3',
+      },
+      'messages': [
+        {
+          'role': 'assistant',
+          'conversationDisplayMode': 'vllm',
+          'elements': [
+            {'kind': 'reasoning', 'text': 'Plan.'},
+            {'kind': 'text', 'text': 'I will inspect.'},
+            {
+              'kind': 'tool',
+              'tool': {
+                'id': 'tool-1',
+                'name': 'read_file',
+                'input': '{"path":"README.md"}',
+              },
+            },
+            {'kind': 'text', 'text': 'Done.'},
+          ],
+        },
+      ],
+    }).toChatConversation();
+    final codexProject = ProjectChatConversation.fromJson({
+      'chatId': 'chat-codex-reference',
+      'title': 'Codex chat',
+      'modelRoute': {
+        'providerId': 'codex',
+        'providerLabel': 'Codex',
+        'model': 'gpt-5.5',
+      },
+      'messages': [
+        {
+          'role': 'assistant',
+          'conversationDisplayMode': 'codex',
+          'elements': [
+            {'kind': 'reasoning', 'text': 'Plan.'},
+            {'kind': 'text', 'text': 'I will inspect.'},
+            {
+              'kind': 'tool',
+              'tool': {
+                'id': 'tool-1',
+                'name': 'read_file',
+                'input': '{"path":"README.md"}',
+              },
+            },
+            {'kind': 'text', 'text': 'Done.'},
+          ],
+        },
+      ],
+    }).toChatConversation();
+
+    final vllmAssistant = vllmProject.messages.single;
+    final codexAssistant = codexProject.messages.single;
+
+    expect(
+        vllmAssistant.conversationDisplayMode, ConversationDisplayMode.codex);
+    expect(vllmAssistant.usesVLLMConversationDisplay, isFalse);
+    expect(
+      vllmAssistant.displayElements.map((element) => element.kind).toList(),
+      codexAssistant.displayElements.map((element) => element.kind).toList(),
+    );
+    expect(formatChatMessageCopyText(vllmAssistant),
+        formatChatMessageCopyText(codexAssistant));
   });
 
   test(
@@ -9612,6 +9685,7 @@ diff --git a/README.md b/README.md
       'local': true,
       'conversationDisplay': 'vllm',
     });
+    expect(explicitVllmDisplay.conversationDisplay, 'codex');
     expect(resolveConversationDisplayMode(explicitVllmDisplay),
         ConversationDisplayMode.codex);
     final localRoute = chatModelRouteForProviderSelection(
