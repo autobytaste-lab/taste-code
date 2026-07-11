@@ -115,11 +115,7 @@ class _ArtifactLinkChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             child: Row(
               children: [
-                Icon(
-                  Icons.insert_drive_file_outlined,
-                  size: 13,
-                  color: context.tcPalette.text,
-                ),
+                getFileIcon(link.displayPath).toIcon(size: 13),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -162,6 +158,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fileIcon = getFileIcon(link.displayPath);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onShowArtifactInReview(link.reviewPath),
@@ -173,16 +170,28 @@ class _InlineArtifactFileLink extends StatelessWidget {
       ),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: Text(
-          link.displayPath,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: color ?? context.tcPalette.text,
-            fontSize: fontSize,
-            fontWeight: tcAppFontWeight,
-            decoration: TextDecoration.underline,
-            decorationColor: color ?? context.tcPalette.text,
+        child: Tooltip(
+          message: link.reviewPath,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              fileIcon.toIcon(size: fontSize),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  link.displayPath,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color ?? context.tcPalette.text,
+                    fontSize: fontSize,
+                    fontWeight: tcAppFontWeight,
+                    decoration: TextDecoration.underline,
+                    decorationColor: color ?? context.tcPalette.text,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

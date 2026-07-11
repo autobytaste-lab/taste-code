@@ -3155,7 +3155,7 @@ String _normaliseAssistantTextForDisplay(String text) {
           caseSensitive: false),
       (match) => match.group(1) ?? '');
 
-  result = _collapseAdjacentRepeatedAssistantSentences(result);
+  result = _collapseAdjacentRepeatedAssistantText(result);
 
   // Strip trailing whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,
@@ -3176,11 +3176,64 @@ String _normaliseAssistantTextForDisplay(String text) {
   return result;
 }
 
+String _collapseAdjacentRepeatedAssistantText(String text) {
+  var value = text;
+  while (true) {
+    final collapsed = _collapseWholeAdjacentRepeatedAssistantText(value);
+    if (collapsed == value) {
+      break;
+    }
+    value = collapsed;
+  }
+  return _collapseAdjacentRepeatedAssistantSentences(value);
+}
+
+String _collapseWholeAdjacentRepeatedAssistantText(String text) {
+  final core = text.trim();
+  if (lmStudioRepeatedAssistantTextKey(core).isEmpty) {
+    return text;
+  }
+  final leading = RegExp(r'^\s*').firstMatch(text)?.group(0) ?? '';
+  final trailing = RegExp(r'\s*$').firstMatch(text)?.group(0) ?? '';
+  for (var i = 1; i < core.length; i++) {
+    if (!_assistantRepeatedTextSplitBoundary(core, i)) {
+      continue;
+    }
+    final left = core.substring(0, i).trim();
+    final right = core.substring(i).trim();
+    final key = lmStudioRepeatedAssistantTextKey(left);
+    if (key.isNotEmpty && key == lmStudioRepeatedAssistantTextKey(right)) {
+      return '$leading$left$trailing';
+    }
+  }
+  return text;
+}
+
+bool _assistantRepeatedTextSplitBoundary(String text, int index) {
+  if (index <= 0 || index >= text.length) {
+    return false;
+  }
+  final previous = text.codeUnitAt(index - 1);
+  final next = text.codeUnitAt(index);
+  return previous == 0x20 ||
+      previous == 0x09 ||
+      previous == 0x0A ||
+      previous == 0x0D ||
+      previous == 0x2E ||
+      previous == 0x21 ||
+      previous == 0x3F ||
+      previous == 0x3A ||
+      next == 0x20 ||
+      next == 0x09 ||
+      next == 0x0A ||
+      next == 0x0D;
+}
+
 String _collapseAdjacentRepeatedAssistantSentences(String text) {
   if (text.trim().isEmpty) {
     return text;
   }
-  final pattern = RegExp(r'(\s*[^.!?\n][^.!?\n]*[.!?])(\s*)');
+  final pattern = RegExp(r'(\s*[^.!?:\n][^.!?:\n]*[.!?:])(\s*)');
   final buffer = StringBuffer();
   var cursor = 0;
   var lastKey = '';

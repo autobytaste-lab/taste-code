@@ -347,6 +347,55 @@ void main() {
           'Let me search for how assistant messages are displayed in the chat UI.');
     });
 
+    test('deduplicates repeated vLLM assistant text block', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText(
+        'Good, I updated `_ArtifactLinkChip`. '
+        'Now let me update `_InlineArtifactFileLink` to include a file icon. '
+        'Good, I updated `_ArtifactLinkChip`. '
+        'Now let me update `_InlineArtifactFileLink` to include a file icon.',
+      );
+
+      final text = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('');
+
+      expect(
+        text,
+        'Good, I updated `_ArtifactLinkChip`. '
+        'Now let me update `_InlineArtifactFileLink` to include a file icon.',
+      );
+    });
+
+    test('deduplicates repeated vLLM assistant colon preamble', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText(
+        'Now let me update `_ToolDiffFilePreview` in `conversation_tool_details.dart`: '
+        'Now let me update `_ToolDiffFilePreview` in `conversation_tool_details.dart`:',
+      );
+
+      final text = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .join('');
+
+      expect(
+        text,
+        'Now let me update `_ToolDiffFilePreview` in `conversation_tool_details.dart`:',
+      );
+    });
+
     test('preserves suffix from longer cumulative text segment', () {
       final message = ChatMessage.assistant(
         '',

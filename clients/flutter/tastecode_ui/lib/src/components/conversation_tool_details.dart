@@ -369,6 +369,8 @@ class _ToolDiffFilePreview extends StatelessWidget {
       children: [
         Row(
           children: [
+            getFileIcon(file.path).toIcon(size: 14),
+            const SizedBox(width: 4),
             Expanded(
               child: Text(
                 file.path,

@@ -152,6 +152,41 @@ func TestOpenAICompatStreamDeduplicatesCumulativeTextSnapshots(t *testing.T) {
 	}
 }
 
+func TestOpenAICompatStreamDeduplicatesRepeatedAssistantText(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Good, I updated the artifact link chip. Now let me update the inline artifact file link. Good, I updated the artifact link chip. Now let me update the inline artifact file link."}}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      server.URL,
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL(server.URL)
+
+	events, err := client.StreamMessage([]types.ConversationMessage{types.NewUserText("hi")}, SendOptions{Model: "local-model", MaxTokens: 32})
+	if err != nil {
+		t.Fatalf("StreamMessage returned error: %v", err)
+	}
+
+	var text strings.Builder
+	for event := range events {
+		if event.Type == "error" {
+			t.Fatalf("unexpected stream error event: %s", event.TextDelta)
+		}
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	want := "Good, I updated the artifact link chip. Now let me update the inline artifact file link."
+	if got := strings.Join(strings.Fields(text.String()), " "); got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
 func TestOpenAICompatStreamForwardsIncrementalToolArgumentDeltas(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

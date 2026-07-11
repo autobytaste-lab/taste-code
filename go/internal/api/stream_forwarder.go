@@ -23,6 +23,7 @@ func (f *streamDeltaForwarder) delta(text string) string {
 	if text == "" {
 		return ""
 	}
+	text = collapseAdjacentRepeatedAssistantText(text)
 	if f.accumulated == "" {
 		f.accumulated = text
 		return text
@@ -32,6 +33,65 @@ func (f *streamDeltaForwarder) delta(text string) string {
 		f.accumulated = text
 		return delta
 	}
+	if assistantRepeatedTextKey(text) != "" &&
+		strings.HasSuffix(assistantRepeatedTextKey(f.accumulated), assistantRepeatedTextKey(text)) {
+		return ""
+	}
 	f.accumulated += text
 	return text
+}
+
+func collapseAdjacentRepeatedAssistantText(text string) string {
+	for {
+		collapsed, changed := collapseWholeAdjacentRepeatedAssistantText(text)
+		if !changed {
+			return text
+		}
+		text = collapsed
+	}
+}
+
+func collapseWholeAdjacentRepeatedAssistantText(text string) (string, bool) {
+	core := strings.TrimSpace(text)
+	if assistantRepeatedTextKey(core) == "" {
+		return text, false
+	}
+	leadingLen := len(text) - len(strings.TrimLeft(text, " \t\r\n"))
+	trailingLen := len(text) - len(strings.TrimRight(text, " \t\r\n"))
+	leading := text[:leadingLen]
+	trailing := ""
+	if trailingLen > 0 {
+		trailing = text[len(text)-trailingLen:]
+	}
+	for i := 1; i < len(core); i++ {
+		if !assistantRepeatedTextSplitBoundary(core, i) {
+			continue
+		}
+		left := strings.TrimSpace(core[:i])
+		right := strings.TrimSpace(core[i:])
+		key := assistantRepeatedTextKey(left)
+		if key != "" && key == assistantRepeatedTextKey(right) {
+			return leading + left + trailing, true
+		}
+	}
+	return text, false
+}
+
+func assistantRepeatedTextSplitBoundary(text string, i int) bool {
+	if i <= 0 || i >= len(text) {
+		return false
+	}
+	prev := text[i-1]
+	next := text[i]
+	return prev == ' ' || prev == '\t' || prev == '\n' || prev == '\r' ||
+		prev == '.' || prev == '!' || prev == '?' || prev == ':' ||
+		next == ' ' || next == '\t' || next == '\n' || next == '\r'
+}
+
+func assistantRepeatedTextKey(text string) string {
+	compact := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	if len(compact) < 24 {
+		return ""
+	}
+	return compact
 }

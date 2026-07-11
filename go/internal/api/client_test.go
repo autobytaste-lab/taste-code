@@ -4901,6 +4901,44 @@ func TestProcessOpenAICompatibleChunkDeduplicatesCumulativeTextSnapshots(t *test
 	}
 }
 
+func TestProcessOpenAICompatibleChunkDeduplicatesRepeatedAssistantText(t *testing.T) {
+	client := &Client{}
+	events := make(chan types.AssistantEvent, 16)
+	var currentText strings.Builder
+	var promptTokens, completionTokens int
+	var stopReasonEmitted bool
+	qwenState := &qwenReasoningTagStreamState{}
+	toolCalls := map[uint32]*openAICompatibleToolCallState{}
+	emitted := map[string]struct{}{}
+	var textForwarder streamDeltaForwarder
+	var reasoningForwarder streamDeltaForwarder
+
+	chunks := []string{
+		`{"choices":[{"delta":{"content":"Let me look at the file icon mapping domain and how icons are rendered in the UI for tool calls. Let me look at the file icon mapping domain and how icons are rendered in the UI for tool calls."}}]}`,
+		`{"choices":[{"delta":{"content":" Now let me update the inline artifact file link to include an icon: Now let me update the inline artifact file link to include an icon:"},"finish_reason":"stop"}]}`,
+	}
+	for _, chunk := range chunks {
+		if err := client.processOpenAICompatibleChunk(chunk, "", events, &currentText, &promptTokens, &completionTokens, &stopReasonEmitted, qwenState, toolCalls, emitted, &textForwarder, &reasoningForwarder); err != nil {
+			t.Fatalf("processOpenAICompatibleChunk(%s): %v", chunk, err)
+		}
+	}
+	close(events)
+
+	var text strings.Builder
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			text.WriteString(event.TextDelta)
+		}
+	}
+	want := "Let me look at the file icon mapping domain and how icons are rendered in the UI for tool calls. Now let me update the inline artifact file link to include an icon:"
+	if got := strings.Join(strings.Fields(text.String()), " "); got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	if got := strings.Join(strings.Fields(currentText.String()), " "); got != want {
+		t.Fatalf("currentText = %q, want %q", got, want)
+	}
+}
+
 // TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas verifies the
 // forwarder does not corrupt streams that already send true incremental deltas.
 func TestProcessOpenAICompatibleChunkPreservesTrueReasoningDeltas(t *testing.T) {
