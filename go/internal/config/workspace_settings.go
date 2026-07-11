@@ -155,13 +155,14 @@ func DefaultAudioInferenceSettingsView() AudioInferenceSettingsView {
 func DefaultWorkspaceProviders() map[string]any {
 	return map[string]any{
 		"vllm": map[string]any{
-			"type":      "vllm",
-			"label":     "vLLM",
-			"baseURL":   "http://localhost:8000/v1",
-			"auth":      "none",
-			"openAIAPI": "chat_completions",
-			"enabled":   true,
-			"local":     true,
+			"type":                "vllm",
+			"label":               "vLLM",
+			"baseURL":             "http://localhost:8000/v1",
+			"auth":                "none",
+			"openAIAPI":           "chat_completions",
+			"conversationDisplay": "codex",
+			"enabled":             true,
+			"local":               true,
 		},
 	}
 }

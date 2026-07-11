@@ -98,6 +98,8 @@ class _ArtifactLinkChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fileIcon = getFileIcon(link.displayPath);
+    final language = getLanguageForExtension(link.displayPath);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onShowArtifactInReview(link.reviewPath),
@@ -115,8 +117,13 @@ class _ArtifactLinkChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             child: Row(
               children: [
-                getFileIcon(link.displayPath).toIcon(size: 13),
-                const SizedBox(width: 8),
+                fileIcon.toIconWithLanguage(
+                  size: 13,
+                  language: language,
+                  languageColor: context.tcPalette.muted,
+                  fontSize: 10,
+                ),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     link.displayPath,
@@ -159,6 +166,7 @@ class _InlineArtifactFileLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fileIcon = getFileIcon(link.displayPath);
+    final language = getLanguageForExtension(link.displayPath);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => onShowArtifactInReview(link.reviewPath),
@@ -175,7 +183,12 @@ class _InlineArtifactFileLink extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              fileIcon.toIcon(size: fontSize),
+              fileIcon.toIconWithLanguage(
+                size: fontSize,
+                language: language,
+                languageColor: color ?? context.tcPalette.muted,
+                fontSize: fontSize - 1,
+              ),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(

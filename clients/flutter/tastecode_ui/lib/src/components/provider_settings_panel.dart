@@ -4398,7 +4398,7 @@ String _normalizeProviderConversationDisplay(String value) {
     case 'lmstudio':
       return 'lmstudio';
     case 'vllm':
-      return 'vllm';
+      return 'codex';
     default:
       return 'auto';
   }
@@ -4410,8 +4410,6 @@ String _providerConversationDisplayLabel(String value) {
       return 'Codex';
     case 'lmstudio':
       return 'LM Studio';
-    case 'vllm':
-      return 'vLLM';
     default:
       return 'Auto';
   }

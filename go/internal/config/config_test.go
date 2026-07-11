@@ -71,6 +71,9 @@ func TestDefaultSettingsJSONRegistersVLLMProvider(t *testing.T) {
 	if provider["type"] != "vllm" || provider["baseURL"] != "http://localhost:8000/v1" || provider["openAIAPI"] != "chat_completions" {
 		t.Fatalf("unexpected vllm provider defaults: %#v", provider)
 	}
+	if provider["conversationDisplay"] != "codex" {
+		t.Fatalf("vllm provider should use codex conversation display by default: %#v", provider)
+	}
 	if provider["enabled"] != true || provider["local"] != true {
 		t.Fatalf("vllm provider should be enabled local provider by default: %#v", provider)
 	}

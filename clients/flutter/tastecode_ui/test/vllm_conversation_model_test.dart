@@ -110,6 +110,129 @@ void main() {
       expect(message.tools, isNot(contains('chatcmpl-tool-a79402277007788a')));
     });
 
+    test('appends later same-input tool call after completed prior call', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('First check.');
+      message.upsertTool(RuntimeTool(
+        id: 'call_1',
+        name: 'bash',
+        input: '{"command":"git status --short"}',
+        output: '{"stdout":"","stderr":""}',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('Checking again.');
+      message.upsertTool(RuntimeTool(
+        id: 'call_2',
+        name: 'bash',
+        input: '{ "command" : "git status --short" }',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ],
+      );
+      expect(message.displayElements[1].tool?.id, 'call_1');
+      expect(message.displayElements[3].tool?.id, 'call_2');
+      expect(message.tools, hasLength(2));
+    });
+
+    test('appends id-backed tool after completed name-keyed prior call', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: 'first',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('Need another read.');
+      message.upsertTool(RuntimeTool(
+        id: 'call_2',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ],
+      );
+      expect(message.displayElements.first.tool?.id, isEmpty);
+      expect(message.displayElements.last.tool?.id, 'call_2');
+      expect(message.tools, hasLength(2));
+    });
+
+    test('hides empty vLLM tool placeholder until input arrives', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('I will inspect.');
+      message.upsertTool(RuntimeTool(
+        id: 'call_1',
+        name: 'read_file',
+        input: '',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.appendText('Then summarize.');
+
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [ConversationElementKind.text],
+      );
+      expect(message.displayElements.single.text,
+          'I will inspect.Then summarize.');
+
+      message.upsertTool(RuntimeTool(
+        id: 'call_1',
+        name: 'read_file',
+        input: '{"path":"README.md"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(message.displayElements[0].text, 'I will inspect.');
+      expect(message.displayElements[1].tool?.input, '{"path":"README.md"}');
+      expect(message.displayElements[2].text, 'Then summarize.');
+    });
+
     test(
         'does not duplicate explicit reasoning when text also contains think XML',
         () {

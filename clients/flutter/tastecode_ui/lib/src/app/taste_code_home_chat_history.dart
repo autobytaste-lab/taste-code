@@ -158,14 +158,22 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
     final detail = _conversationStore.detailFor(id);
     final chat = detail?.chat;
-    if (chat == null ||
-        !sameWorkspacePath(chat.workspacePath, _workspacePath)) {
+    if (chat == null) {
       debugPrint(
-          '[TasteCode ChatHistory] _cachedHistoryChat no cached detail for: $id (detail=${detail != null}, workspaceMatch=${chat != null ? sameWorkspacePath(chat.workspacePath, _workspacePath) : "N/A"})');
+          '[TasteCode ChatHistory] _cachedHistoryChat no cached detail for: $id (detail=${detail != null}, chat is null)');
+      return null;
+    }
+    final workspaceMatch = sameWorkspacePath(
+      normalizeWorkspacePath(chat.workspacePath),
+      normalizeWorkspacePath(_workspacePath),
+    );
+    if (!workspaceMatch) {
+      debugPrint(
+          '[TasteCode ChatHistory] _cachedHistoryChat workspace mismatch for: $id (stored=${chat.workspacePath}, current=$_workspacePath, match=$workspaceMatch)');
       return null;
     }
     debugPrint(
-        '[TasteCode ChatHistory] _cachedHistoryChat found in store: $id');
+        '[TasteCode ChatHistory] _cachedHistoryChat found in store: $id (messages=${chat.messages.length})');
     return chat;
   }
 
@@ -175,7 +183,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory called: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
       final cached = _cachedHistoryChat(chatId);
-      if (cached != null) {
+      if (cached != null && cached.hasLiveWork) {
         debugPrint(
             '[TasteCode ChatHistory] _openProjectHistory using cached chat: $chatId (${cached.messages.length} messages)');
         _setHomeState(() {
@@ -207,8 +215,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
             '[TasteCode ChatHistory] _openProjectHistory completed (cached path): $chatId');
         return;
       }
-      debugPrint(
-          '[TasteCode ChatHistory] _openProjectHistory no cached chat, hydrating: $chatId');
+      debugPrint(cached == null
+          ? '[TasteCode ChatHistory] _openProjectHistory no cached chat, hydrating: $chatId'
+          : '[TasteCode ChatHistory] _openProjectHistory cached chat is idle, refreshing before display: $chatId');
       unawaited(_hydrateProjectChat(item));
       _focusNode.requestFocus();
       return;

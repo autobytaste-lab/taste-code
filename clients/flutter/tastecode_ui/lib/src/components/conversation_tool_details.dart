@@ -364,12 +364,19 @@ class _ToolDiffFilePreview extends StatelessWidget {
     final lines = file.lines.take(18).toList();
     final isEdited = file.added > 0 && file.removed > 0;
     final fileNameColor = isEdited ? tcYellow : tcChatAccentBlue;
+    final fileIcon = getFileIcon(file.path);
+    final language = getLanguageForExtension(file.path);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            getFileIcon(file.path).toIcon(size: 14),
+            fileIcon.toIconWithLanguage(
+              size: 14,
+              language: language,
+              languageColor: fileNameColor.withValues(alpha: 0.85),
+              fontSize: 10,
+            ),
             const SizedBox(width: 4),
             Expanded(
               child: Text(

@@ -72,6 +72,7 @@ RuntimeApiClientBundle runtimeApiClientsFor(
       endpoint: grpcEndpoint.trim().isEmpty
           ? runtimeGrpcEndpointFromEnvironment(httpBaseUrl: api.baseUrl)
           : grpcEndpoint.trim(),
+      httpBaseUrl: api.baseUrl,
       pairingToken: api.pairingToken,
       runtimeAuthToken: api.runtimeAuthToken,
     );
@@ -102,6 +103,7 @@ RuntimeChatApiClient runtimeChatApiClientFor(
       endpoint: grpcEndpoint.trim().isEmpty
           ? runtimeGrpcEndpointFromEnvironment(httpBaseUrl: api.baseUrl)
           : grpcEndpoint.trim(),
+      httpBaseUrl: api.baseUrl,
       pairingToken: api.pairingToken,
       runtimeAuthToken: api.runtimeAuthToken,
     );
@@ -120,6 +122,7 @@ RuntimeBrainConfigApiClient runtimeBrainConfigApiClientFor(
       endpoint: grpcEndpoint.trim().isEmpty
           ? runtimeGrpcEndpointFromEnvironment(httpBaseUrl: api.baseUrl)
           : grpcEndpoint.trim(),
+      httpBaseUrl: api.baseUrl,
       pairingToken: api.pairingToken,
       runtimeAuthToken: api.runtimeAuthToken,
     );
@@ -146,6 +149,7 @@ RuntimeTurnApiClient runtimeTurnApiClientFor(
       endpoint: grpcEndpoint.trim().isEmpty
           ? runtimeGrpcEndpointFromEnvironment(httpBaseUrl: api.baseUrl)
           : grpcEndpoint.trim(),
+      httpBaseUrl: api.baseUrl,
       pairingToken: api.pairingToken,
       runtimeAuthToken: api.runtimeAuthToken,
     );
@@ -242,6 +246,7 @@ abstract interface class RuntimeApiClient
 class TasteCodeGrpcApi implements RuntimeApiClient {
   TasteCodeGrpcApi({
     required this.endpoint,
+    this.httpBaseUrl = '',
     this.pairingToken = '',
     this.runtimeAuthToken = '',
     grpc.ClientChannel? channel,
@@ -253,6 +258,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
   }
 
   final String endpoint;
+  final String httpBaseUrl;
   final String pairingToken;
   final String runtimeAuthToken;
   final grpc.ClientChannel _channel;
@@ -366,9 +372,20 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
     String chatId, {
     String? cwd,
   }) {
-    throw UnsupportedError(
-      'Chat display state is currently available over the HTTP runtime API only.',
+    final baseUrl = httpBaseUrl.trim();
+    if (baseUrl.isEmpty) {
+      throw UnsupportedError(
+        'Chat display state is currently available over the HTTP runtime API only.',
+      );
+    }
+    final httpApi = TasteCodeApi(
+      baseUrl: baseUrl,
+      pairingToken: pairingToken,
+      runtimeAuthToken: runtimeAuthToken,
     );
+    return httpApi
+        .fetchChatDisplayState(chatId, cwd: cwd)
+        .whenComplete(httpApi.dispose);
   }
 
   @override

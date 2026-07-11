@@ -14,11 +14,13 @@ class FileIconData {
   const FileIconData({
     required this.icon,
     required this.color,
+    this.language,
     this.size = 16.0,
   });
 
   final IconData icon;
   final Color color;
+  final String? language;
   final double size;
 
   Widget toIcon({Color? overrideColor, double? size}) {
@@ -26,6 +28,35 @@ class FileIconData {
       icon,
       size: size ?? this.size,
       color: overrideColor ?? color,
+    );
+  }
+
+  /// Returns a row widget with the icon and an optional language prefix label.
+  Widget toIconWithLanguage({
+    Color? overrideColor,
+    double? size,
+    String? language,
+    Color? languageColor,
+    double fontSize = 10.0,
+  }) {
+    final displayLanguage = language ?? this.language;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        toIcon(overrideColor: overrideColor, size: size),
+        if (displayLanguage != null) ...[
+          const SizedBox(width: 6),
+          Text(
+            '$displayLanguage:',
+            style: TextStyle(
+              color: languageColor ?? color,
+              fontSize: fontSize,
+              fontWeight: FontWeight.w500,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -66,6 +97,236 @@ FileIconData getFileIcon(String fileName) {
     color: Colors.grey,
   );
 }
+
+/// Returns the programming language name for a given file extension.
+String? getLanguageForExtension(String fileName) {
+  final dotIndex = fileName.lastIndexOf('.');
+  if (dotIndex > 0) {
+    final ext = fileName.substring(dotIndex + 1).toLowerCase();
+    return _languageMap[ext];
+  }
+  return null;
+}
+
+/// Maps file extensions to human-readable language names.
+const Map<String, String> _languageMap = {
+  // JavaScript
+  'js': 'JavaScript',
+  'jsx': 'JavaScript',
+  'mjs': 'JavaScript',
+  'cjs': 'JavaScript',
+  
+  // TypeScript
+  'ts': 'TypeScript',
+  'tsx': 'TypeScript',
+  'd.ts': 'TypeScript',
+  
+  // Python
+  'py': 'Python',
+  'pyi': 'Python',
+  'pyw': 'Python',
+  'pyx': 'Python',
+  
+  // Go
+  'go': 'Go',
+  
+  // Rust
+  'rs': 'Rust',
+  
+  // Java
+  'java': 'Java',
+  
+  // Kotlin
+  'kt': 'Kotlin',
+  'kts': 'Kotlin',
+  
+  // Swift
+  'swift': 'Swift',
+  
+  // C/C++
+  'c': 'C',
+  'h': 'C',
+  'cpp': 'C++',
+  'cxx': 'C++',
+  'cc': 'C++',
+  'hpp': 'C++',
+  'hxx': 'C++',
+  
+  // C#
+  'cs': 'C#',
+  
+  // Ruby
+  'rb': 'Ruby',
+  'rbw': 'Ruby',
+  'erb': 'Ruby',
+  
+  // PHP
+  'php': 'PHP',
+  
+  // Scala
+  'scala': 'Scala',
+  'sbt': 'Scala',
+  
+  // Dart
+  'dart': 'Dart',
+  
+  // Elixir
+  'ex': 'Elixir',
+  'exs': 'Elixir',
+  
+  // Elixir
+  'heex': 'HTML+HEEx',
+  
+  // Clojure
+  'clj': 'Clojure',
+  'cljs': 'Clojure',
+  'cljc': 'Clojure',
+  
+  // Haskell
+  'hs': 'Haskell',
+  
+  // OCaml
+  'ml': 'OCaml',
+  'mli': 'OCaml',
+  
+  // F#
+  'fs': 'F#',
+  'fsx': 'F#',
+  
+  // Lua
+  'lua': 'Lua',
+  
+  // Perl
+  'pl': 'Perl',
+  'pm': 'Perl',
+  'perl': 'Perl',
+  
+  // R
+  'r': 'R',
+  'rdata': 'R',
+  'rds': 'R',
+  
+  // Matlab
+  'm': 'MATLAB',
+  
+  // Julia
+  'jl': 'Julia',
+  
+  // Zig
+  'zig': 'Zig',
+  
+  // Nim
+  'nim': 'Nim',
+  
+  // Crystal
+  'cr': 'Crystal',
+  
+  // Racket
+  'rkt': 'Racket',
+  
+  // Scheme
+  'scm': 'Scheme',
+  'ss': 'Scheme',
+  
+  // VHDL
+  'vhd': 'VHDL',
+  'vhdl': 'VHDL',
+  
+  // Verilog
+  'v': 'Verilog',
+  'sv': 'SystemVerilog',
+  
+  // Shell scripts
+  'sh': 'Shell',
+  'bash': 'Bash',
+  'zsh': 'Zsh',
+  'fish': 'Fish',
+  'csh': 'Csh',
+  'ksh': 'Ksh',
+  'ps1': 'PowerShell',
+  'psm1': 'PowerShell',
+  'psd1': 'PowerShell',
+  'pwsh': 'PowerShell',
+  
+  // Web technologies
+  'vue': 'Vue',
+  'svelte': 'Svelte',
+  
+  // SQL
+  'sql': 'SQL',
+  
+  // YAML/YML
+  'yml': 'YAML',
+  'yaml': 'YAML',
+  
+  // TOML
+  'toml': 'TOML',
+  
+  // JSON
+  'json': 'JSON',
+  'jsonc': 'JSON',
+  'json5': 'JSON',
+  
+  // XML
+  'xml': 'XML',
+  
+  // HTML
+  'html': 'HTML',
+  'htm': 'HTML',
+  'xhtml': 'HTML',
+  
+  // CSS
+  'css': 'CSS',
+  'scss': 'SCSS',
+  'sass': 'Sass',
+  'less': 'Less',
+  
+  // GraphQL
+  'graphql': 'GraphQL',
+  'gql': 'GraphQL',
+  
+  // Markdown
+  'md': 'Markdown',
+  'mdx': 'Markdown',
+  'mdwn': 'Markdown',
+  'markdown': 'Markdown',
+  
+  // Plain text
+  'txt': 'Text',
+  'text': 'Text',
+  'log': 'Log',
+  
+  // Shell scripts (continued)
+  'cmd': 'Batch',
+  'bat': 'Batch',
+  'vbs': 'VBScript',
+  'vbscript': 'VBScript',
+  
+  // Config files
+  'ini': 'INI',
+  'cfg': 'INI',
+  'conf': 'Config',
+  'config': 'Config',
+  'properties': 'Properties',
+  
+  // Protobuf
+  'proto': 'Protobuf',
+  
+  // Docker
+  'dockerfile': 'Dockerfile',
+  
+  // Terraform
+  'tf': 'Terraform',
+  
+  // Make
+  'makefile': 'Makefile',
+  
+  // Helm
+  'helm': 'Helm',
+  
+  // Pulumi
+  'pulumi': 'Pulumi',
+};
 
 /// Returns true if the name is a known folder.
 bool _isFolderIcon(String name) {
@@ -645,10 +906,6 @@ FileIconData? _getExtensionIcon(String ext) {
     'cs': const FileIconData(icon: Icons.code, color: Color(0xFF68217A)),
     'csx': const FileIconData(icon: Icons.code, color: Color(0xFF68217A)),
 
-    // F#
-    'fs': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
-    'fsx': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
-
     // VB.NET
     'vb': const FileIconData(icon: Icons.code, color: Color(0xFF9C64B2)),
 
@@ -720,9 +977,6 @@ FileIconData? _getExtensionIcon(String ext) {
     'rmd': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EB9)),
     'rproj': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EB9)),
 
-    // MATLAB
-    'm': const FileIconData(icon: Icons.code, color: Color(0xFF6D59C3)),
-
     // VHDL
     'vhd': const FileIconData(icon: Icons.code, color: Color(0xFFED8E2F)),
     'vhdl': const FileIconData(icon: Icons.code, color: Color(0xFFED8E2F)),
@@ -735,16 +989,8 @@ FileIconData? _getExtensionIcon(String ext) {
     // Zig
     'zig': const FileIconData(icon: Icons.code, color: Color(0xFFEC915C)),
 
-    // V
-    'v': const FileIconData(icon: Icons.code, color: Color(0xFF6F83F0)),
-    'vsh': const FileIconData(icon: Icons.code, color: Color(0xFF6F83F0)),
-
     // Nix
     'nix': const FileIconData(icon: Icons.code, color: Color(0xFF7EBAE4)),
-
-    // Prolog
-    'pl': const FileIconData(icon: Icons.code, color: Color(0xFF74283C)),
-    'pro': const FileIconData(icon: Icons.code, color: Color(0xFF74283C)),
 
     // Elm
     'elm': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
@@ -772,17 +1018,8 @@ FileIconData? _getExtensionIcon(String ext) {
     'cmake': const FileIconData(icon: Icons.code, color: Color(0xFF0064CD)),
     'cmake.in': const FileIconData(icon: Icons.code, color: Color(0xFF0064CD)),
 
-    // SASS
-    'sass': const FileIconData(icon: Icons.style, color: Color(0xFFCF649A)),
-
-    // STYLUS
-    'stylus': const FileIconData(icon: Icons.style, color: Color(0xFF9AC255)),
-
     // PostCSS
     'pcss': const FileIconData(icon: Icons.style, color: Color(0xFFDD3A0A)),
-
-    // LESS
-    'less': const FileIconData(icon: Icons.style, color: Color(0xFF1D365D)),
 
     // Svelte
     'svelte': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFFFF3E00)),
@@ -871,13 +1108,6 @@ FileIconData? _getExtensionIcon(String ext) {
     // GraphQL
     'graphql': const FileIconData(icon: Icons.graphic_eq, color: Color(0xFFE10098)),
     'gql': const FileIconData(icon: Icons.graphic_eq, color: Color(0xFFE10098)),
-
-    // Dart
-    'dart': const FileIconData(icon: Icons.code, color: Color(0xFF0175C2)),
-
-    // Elixir
-    'ex': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
-    'exs': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
 
     // --- MEDIA FILES ---
 

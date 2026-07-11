@@ -1169,7 +1169,7 @@ class ConversationStore {
     final chat = detail?.chat;
     final summary = summaries[canonical];
     if (chat != null) {
-      if (chat.busy || chat.queuedInputs.isNotEmpty) {
+      if (chat.hasLiveWork) {
         return true;
       }
       if (_isWaitingStatus(chat.status)) {

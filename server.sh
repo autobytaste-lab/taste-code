@@ -561,10 +561,19 @@ fi
 
 mkdir -p "$(dirname "$SERVER_LOG")" "$(dirname "$MONITOR_STORE")"
 echo "Building TasteCode runtime"
-(
+RUNTIME_BIN_DIR="$(dirname "$RUNTIME_BIN")"
+mkdir -p "$RUNTIME_BIN_DIR"
+RUNTIME_BIN_TMP="${RUNTIME_BIN_DIR}/.$(basename "$RUNTIME_BIN").tmp.$$"
+rm -f "$RUNTIME_BIN_TMP"
+if ! (
   cd "$RUNTIME_DIR"
-  go build -o "$RUNTIME_BIN" ./cmd/tastecode
-)
+  go build -o "$RUNTIME_BIN_TMP" ./cmd/tastecode
+); then
+  rm -f "$RUNTIME_BIN_TMP"
+  exit 1
+fi
+chmod +x "$RUNTIME_BIN_TMP"
+mv -f "$RUNTIME_BIN_TMP" "$RUNTIME_BIN"
 
 start_monitor_if_enabled
 start_firecrawl_if_enabled

@@ -113,6 +113,8 @@ type ConversationRuntime struct {
 	sessionHandle            persist.SessionHandle
 	turnEconomyPolicy        TurnEconomyPolicy
 	teamMonitorPublisher     TeamMonitorPublisher
+	streamedToolUseIDs       map[string]struct{}
+	streamedToolUseKeys      map[string]struct{}
 }
 
 type ToolErrorDiagnostics interface {
@@ -1645,6 +1647,8 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 	var promptCacheEvents []types.PromptCacheEvent
 	var usage *types.TokenUsage
 	var hasStop bool
+	r.streamedToolUseIDs = make(map[string]struct{})
+	r.streamedToolUseKeys = make(map[string]struct{})
 
 	// Accumulate tool call arguments by ToolUseID so that multiple streaming
 	// deltas from the same tool call are merged into a single block. Without
@@ -1695,6 +1699,7 @@ func (r *ConversationRuntime) buildAssistantMessage(eventsChan <-chan types.Assi
 					blocks = append(blocks, types.ContentBlock{Type: "text", Text: textBuilder.String()})
 					textBuilder.Reset()
 				}
+				r.emitProviderToolUsePlaceholder(streamCallback, event)
 				blocks = append(blocks, types.ContentBlock{
 					Type:      "tool_use",
 					ToolUseID: event.ToolUseID,
@@ -2099,7 +2104,7 @@ func (r *ConversationRuntime) executeToolUses(ctx context.Context, toolUses []ty
 	results := make([]types.ConversationMessage, 0, len(toolUses))
 	for i := 0; i < len(toolUses); {
 		if !r.canExecuteToolUseInParallel(toolUses[i]) {
-			emitToolUseStart(streamCallback, toolUses[i])
+			r.emitToolUseStart(streamCallback, toolUses[i])
 			result, err := r.executeTool(ctx, toolUses[i], abortSignal)
 			if err != nil {
 				return nil, fmt.Errorf("execute tool %s: %w", toolUses[i].ToolName, err)
@@ -2157,7 +2162,7 @@ func (r *ConversationRuntime) dedupeAssistantToolUseEvents(toolUses []types.Assi
 // parallel operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, toolUses []types.AssistantEvent, abortSignal *HookAbortSignal, streamCallback func(types.AssistantEvent)) ([]types.ConversationMessage, error) {
 	if len(toolUses) == 1 {
-		emitToolUseStart(streamCallback, toolUses[0])
+		r.emitToolUseStart(streamCallback, toolUses[0])
 		result, err := r.executeTool(ctx, toolUses[0], abortSignal)
 		if err != nil {
 			return nil, fmt.Errorf("execute tool %s: %w", toolUses[0].ToolName, err)
@@ -2170,7 +2175,7 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 	if limit <= 1 {
 		results := make([]types.ConversationMessage, 0, len(toolUses))
 		for _, toolUse := range toolUses {
-			emitToolUseStart(streamCallback, toolUse)
+			r.emitToolUseStart(streamCallback, toolUse)
 			result, err := r.executeTool(ctx, toolUse, abortSignal)
 			if err != nil {
 				return nil, fmt.Errorf("execute tool %s: %w", toolUse.ToolName, err)
@@ -2193,7 +2198,7 @@ func (r *ConversationRuntime) executeToolUseBatchParallel(ctx context.Context, t
 	out := make(chan toolResult, len(toolUses))
 	var wg sync.WaitGroup
 	for _, toolUse := range toolUses {
-		emitToolUseStart(streamCallback, toolUse)
+		r.emitToolUseStart(streamCallback, toolUse)
 	}
 	for i, toolUse := range toolUses {
 		i, toolUse := i, toolUse
@@ -2267,6 +2272,34 @@ func emitToolUseStart(streamCallback func(types.AssistantEvent), toolUse types.A
 		return
 	}
 	streamCallback(types.NewToolUseEvent(toolUse.ToolUseID, toolUse.ToolName, toolUse.ToolInput))
+}
+
+func (r *ConversationRuntime) emitProviderToolUsePlaceholder(streamCallback func(types.AssistantEvent), toolUse types.AssistantEvent) {
+	if streamCallback == nil {
+		return
+	}
+	if strings.TrimSpace(toolUse.ToolUseID) == "" || strings.TrimSpace(toolUse.ToolName) == "" {
+		return
+	}
+	if _, ok := r.streamedToolUseIDs[toolUse.ToolUseID]; ok {
+		return
+	}
+	key := assistantToolUseDedupeKey(toolUse.ToolName, toolUse.ToolInput)
+	if key != "" {
+		if _, ok := r.streamedToolUseKeys[key]; ok {
+			return
+		}
+		r.streamedToolUseKeys[key] = struct{}{}
+	}
+	r.streamedToolUseIDs[toolUse.ToolUseID] = struct{}{}
+	emitToolUseStart(streamCallback, toolUse)
+}
+
+func (r *ConversationRuntime) emitToolUseStart(streamCallback func(types.AssistantEvent), toolUse types.AssistantEvent) {
+	if _, ok := r.streamedToolUseIDs[toolUse.ToolUseID]; ok {
+		return
+	}
+	emitToolUseStart(streamCallback, toolUse)
 }
 
 // emitToolResult implements the emit tool result operation.

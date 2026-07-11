@@ -256,6 +256,11 @@ class ChatConversation {
     if (busy || queuedInputs.isNotEmpty) {
       return true;
     }
+    if (activeTurnSubscription != null ||
+        activeTurnDone?.isCompleted == false ||
+        activeAssistant?.turnDone == false) {
+      return true;
+    }
     final workforce = activeAssistant?.workforce;
     return workforce != null && workforce.hasActiveAgents;
   }
@@ -1244,7 +1249,8 @@ class ChatMessage {
     final elementByKey = existing != null;
     if (!elementByKey && newKey != merged.name) {
       final nameKeyPrevious = tools[merged.name];
-      if (nameKeyPrevious != null) {
+      if (nameKeyPrevious != null &&
+          _runtimeToolCanMergeEquivalent(nameKeyPrevious, tool)) {
         // The tool was previously stored under its name only.  Migrate the
         // entry to the new ID-based key and find the existing element so we
         // can update it in place.
@@ -1272,7 +1278,9 @@ class ChatMessage {
       if (element.kind == ConversationElementKind.tool &&
           (element.toolKey == newKey ||
               element.toolKey == previousKey ||
-              (newKey != merged.name && element.toolKey == merged.name))) {
+              (previous != null &&
+                  newKey != merged.name &&
+                  element.toolKey == merged.name))) {
         final replacement = ConversationElement.tool(
           merged,
           startedAt: element.startedAt,
@@ -1307,11 +1315,37 @@ String? _findEquivalentRuntimeToolKey(
     if (existing.name.trim() != incoming.name.trim()) {
       continue;
     }
+    if (!_runtimeToolCanMergeEquivalent(existing, incoming)) {
+      continue;
+    }
     if (_runtimeToolInputIdentity(existing) == incomingIdentity) {
       return entry.key;
     }
   }
   return null;
+}
+
+bool _runtimeToolCanMergeEquivalent(
+    RuntimeTool existing, RuntimeTool incoming) {
+  if (existing.id.trim().isNotEmpty &&
+      incoming.id.trim().isNotEmpty &&
+      existing.id.trim() == incoming.id.trim()) {
+    return true;
+  }
+  return existing.running;
+}
+
+bool _runtimeToolHasDisplayData(RuntimeTool? tool) {
+  if (tool == null) {
+    return false;
+  }
+  return !tool.running ||
+      tool.input.trim().isNotEmpty ||
+      tool.output.trim().isNotEmpty ||
+      tool.imagePaths.isNotEmpty ||
+      tool.imageUrls.isNotEmpty ||
+      tool.displayMetadata != null ||
+      tool.isError;
 }
 
 String _runtimeToolInputIdentity(RuntimeTool tool) {
@@ -1336,6 +1370,11 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
   final textRun = StringBuffer();
 
   void addDisplayElement(ConversationElement element) {
+    if (element.kind == ConversationElementKind.tool &&
+        !_runtimeToolHasDisplayData(element.tool)) {
+      changed = true;
+      return;
+    }
     // Global dedup: skip reasoning or text that already appears in out
     // with matching content.  vLLM can emit the same reasoning content
     // both as an explicit reasoning event and embedded in text via
@@ -1474,7 +1513,8 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
       ...textElements,
-      for (final tool in message.tools.values) ConversationElement.tool(tool),
+      for (final tool in message.tools.values)
+        if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
       for (final ask in message.asks) ConversationElement.ask(ask),
     ]);
   }
@@ -1491,7 +1531,8 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
       ConversationElement.text(
         _normaliseAssistantTextForDisplay(message.text),
       ),
-    for (final tool in message.tools.values) ConversationElement.tool(tool),
+    for (final tool in message.tools.values)
+      if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
     for (final ask in message.asks) ConversationElement.ask(ask),
   ]);
 }
@@ -1926,7 +1967,7 @@ String finalAssistantOutputToInsert(
     return _finalOutputDeltaForStreamedAssistantText(
       _vLLMTextForFinalOutputDedupe(existing),
       _vLLMTextForFinalOutputDedupe(output),
-    );
+    ).trimLeft();
   }
   if (!assistant.usesLMStudioConversationDisplay) {
     final normalizedExisting =
@@ -2021,7 +2062,7 @@ String _finalOutputDeltaForStreamedAssistantText(
   }
 
   if (normalizedOutput.startsWith(normalizedExisting)) {
-    return normalizedOutput.substring(normalizedExisting.length).trimLeft();
+    return normalizedOutput.substring(normalizedExisting.length);
   }
   if (compactOutput.startsWith(compactExisting)) {
     final overlap = _longestWhitespaceInsensitivePrefixOverlap(
@@ -2029,7 +2070,7 @@ String _finalOutputDeltaForStreamedAssistantText(
       normalizedOutput,
     );
     if (overlap >= 0 && overlap < normalizedOutput.length) {
-      return normalizedOutput.substring(overlap).trimLeft();
+      return normalizedOutput.substring(overlap);
     }
     return '';
   }

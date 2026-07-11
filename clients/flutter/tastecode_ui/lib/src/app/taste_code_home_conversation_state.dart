@@ -18,10 +18,10 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     // The active id is set but its chat isn't loaded yet (e.g. hydration is in
     // flight). Previously this fallback silently rewrote _activeChatId to an
     // arbitrary workspace chat, which made the UI display the wrong
-    // conversation after switching. Prefer a non-activating local chat so the
-    // user's selection is preserved until the real chat arrives.
+    // conversation after switching. Keep a placeholder under the selected id so
+    // the surface stays keyed to the row the user clicked until hydration lands.
     if (activeId.isNotEmpty) {
-      return _ensureLocalChat(activate: false);
+      return _ensureSelectedChatPlaceholder(activeId);
     }
     for (final chat in _chats) {
       if (_chatBelongsToActiveWorkspace(chat)) {
@@ -91,6 +91,32 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       return reusable;
     }
     return _createFreshLocalChat(activate: activate);
+  }
+
+  ChatConversation _ensureSelectedChatPlaceholder(String activeId) {
+    for (final chat in _chats) {
+      if (canonicalChatHistoryId(chat.id) == activeId) {
+        return chat;
+      }
+    }
+    final summary = _conversationStore.summaryFor(activeId);
+    final workspacePath =
+        summary == null || normalizeWorkspacePath(summary.workspacePath).isEmpty
+            ? _workspacePath
+            : summary.workspacePath;
+    final chat = ChatConversation(
+      id: activeId,
+      title: summary?.title.trim().isNotEmpty == true
+          ? summary!.title
+          : 'Chat history',
+      workspacePath: workspacePath,
+      status: 'loading chat',
+      createdAt: summary?.createdAt,
+      context: freshChatRuntimeContext(_session),
+      modelRoute: summary?.modelRoute ?? ChatModelRoute.empty,
+    );
+    _chats.add(chat);
+    return chat;
   }
 
   ChatModelRoute _currentGlobalModelRoute() {

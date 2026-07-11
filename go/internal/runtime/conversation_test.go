@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"strings"
 	"sync/atomic"
@@ -45,6 +46,51 @@ func TestBuildAssistantMessagePersistsReasoningBlock(t *testing.T) {
 	}
 	if message.Blocks[1].Type != "text" || message.Blocks[1].Text != "final" {
 		t.Fatalf("text block = %#v", message.Blocks[1])
+	}
+}
+
+func TestBuildAssistantMessageStreamsToolPlaceholderInOrder(t *testing.T) {
+	events := make(chan types.AssistantEvent, 8)
+	events <- types.NewMessageStartEvent()
+	events <- types.NewReasoningDeltaEvent("thinking")
+	events <- types.NewTextDeltaEvent("I will inspect.")
+	events <- types.NewToolUseEvent("toolu_1", "read_file", `{"path":"README.md"}`)
+	events <- types.NewTextDeltaEvent("Then I will summarize.")
+	events <- types.NewMessageStopEvent()
+	close(events)
+
+	runtime := &ConversationRuntime{}
+	var streamed []types.AssistantEvent
+	message, _, _, err := runtime.buildAssistantMessage(events, func(event types.AssistantEvent) {
+		switch event.Type {
+		case types.EventReasoningDelta, types.EventTextDelta, types.EventToolUse:
+			streamed = append(streamed, event)
+		}
+	})
+	if err != nil {
+		t.Fatalf("build assistant message: %v", err)
+	}
+	var gotOrder []types.EventType
+	for _, event := range streamed {
+		gotOrder = append(gotOrder, event.Type)
+	}
+	wantOrder := []types.EventType{
+		types.EventReasoningDelta,
+		types.EventTextDelta,
+		types.EventToolUse,
+		types.EventTextDelta,
+	}
+	if !reflect.DeepEqual(gotOrder, wantOrder) {
+		t.Fatalf("stream order = %#v, want %#v", gotOrder, wantOrder)
+	}
+	if len(message.Blocks) != 4 {
+		t.Fatalf("blocks = %#v, want reasoning/text/tool/text", message.Blocks)
+	}
+	if message.Blocks[0].Type != "reasoning" ||
+		message.Blocks[1].Type != "text" ||
+		message.Blocks[2].Type != "tool_use" ||
+		message.Blocks[3].Type != "text" {
+		t.Fatalf("block order = %#v, want reasoning/text/tool/text", message.Blocks)
 	}
 }
 

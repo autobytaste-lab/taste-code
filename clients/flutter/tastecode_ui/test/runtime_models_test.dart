@@ -7183,6 +7183,17 @@ Selected browser element context:
     await subscription.cancel();
   });
 
+  test('ChatConversation treats unfinished assistant as live background work',
+      () {
+    final chat = ChatConversation(id: 'local-1', title: 'New chat')
+      ..activeAssistant = ChatMessage.assistant(
+        'Still running',
+        turnDone: false,
+      );
+
+    expect(chat.hasLiveWork, isTrue);
+  });
+
   test('findReusableEmptyChat only reuses untouched chats', () {
     final used = ChatConversation(id: 'local-1', title: 'New chat')
       ..messages.add(ChatMessage.user('hello'));
@@ -9590,6 +9601,19 @@ diff --git a/README.md b/README.md
     expect(
         normalizeConversationDisplayMode('vllm'), ConversationDisplayMode.vllm);
     expect(conversationDisplayModeValue(ConversationDisplayMode.vllm), 'vllm');
+    final explicitVllmDisplay = RuntimeProviderChoice.fromJson({
+      'id': 'vllm',
+      'label': 'vLLM',
+      'type': 'vllm',
+      'provider': 'openai-compatible',
+      'model': 'qwen',
+      'baseUrl': 'http://localhost:8000/v1',
+      'openAIAPI': 'chat_completions',
+      'local': true,
+      'conversationDisplay': 'vllm',
+    });
+    expect(resolveConversationDisplayMode(explicitVllmDisplay),
+        ConversationDisplayMode.codex);
     final localRoute = chatModelRouteForProviderSelection(
       session: session,
       choice: local.copyWith(active: true),

@@ -212,9 +212,12 @@ class _WorkspaceFileNode extends StatelessWidget {
                           color: palette.text,
                         )
                       : getFileIcon(entry.name))
-                  .toIcon(
+                  .toIconWithLanguage(
                 overrideColor: entry.isDir ? palette.text : null,
                 size: 16,
+                language: entry.isDir ? null : getLanguageForExtension(entry.name),
+                languageColor: entry.isDir ? palette.muted : null,
+                fontSize: 9,
               ),
               const SizedBox(width: 7),
               Expanded(
