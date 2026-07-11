@@ -107,7 +107,7 @@ bool _isFolderIcon(String name) {
 /// Returns the folder icon for a given folder name.
 FileIconData _getFolderIcon(String name) {
   // Exact folder matches with specific colors
-  if (name == 'lib' || name == 'src' || name == 'app') {
+  if (name == 'lib' || name == 'src' || name == 'app' || name == 'source') {
     return const FileIconData(
       icon: Icons.folder_outlined,
       color: Color(0xFF90B8E0), // Blue
@@ -119,7 +119,7 @@ FileIconData _getFolderIcon(String name) {
       color: Color(0xFF3AA8E5), // Light Blue
     );
   }
-  if (name == 'docs' || name == 'doc') {
+  if (name == 'docs' || name == 'doc' || name == 'documentations') {
     return const FileIconData(
       icon: Icons.folder_outlined,
       color: Color(0xFFE49E73), // Peach/Orange
@@ -131,7 +131,7 @@ FileIconData _getFolderIcon(String name) {
       color: Color(0xFFFFF5BA), // Yellow
     );
   }
-  if (name == 'assets' || name == 'media' || name == 'images') {
+  if (name == 'assets' || name == 'media' || name == 'images' || name == 'img') {
     return const FileIconData(
       icon: Icons.folder_outlined,
       color: Color(0xFFFFCC80), // Amber
@@ -329,6 +329,228 @@ FileIconData? _getSpecialFileIcon(String name) {
         const FileIconData(icon: Icons.cloud, color: Color(0xFF326CE5)),
     'Pulumi.dev.yaml':
         const FileIconData(icon: Icons.cloud, color: Color(0xFF326CE5)),
+
+    // Swift Package Manager
+    'package.resolved':
+        const FileIconData(icon: Icons.extension, color: Color(0xFFF05138)),
+
+    // Scala
+    'build.sbt': const FileIconData(icon: Icons.code, color: Color(0xFFE77E00)),
+    'build.sc': const FileIconData(icon: Icons.code, color: Color(0xFFE77E00)),
+
+    // Lua
+    'luarc.json':
+        const FileIconData(icon: Icons.code, color: Color(0xFF000080)),
+
+    // GraphQL
+    'schema.graphql':
+        const FileIconData(icon: Icons.graphic_eq, color: Color(0xFFE10098)),
+
+    // Vue
+    'nuxt.config.js':
+        const FileIconData(icon: Icons.web, color: Color(0xFF41B883)),
+    'nuxt.config.ts':
+        const FileIconData(icon: Icons.web, color: Color(0xFF41B883)),
+
+    // Angular
+    '.angular-cli.json':
+        const FileIconData(icon: Icons.code, color: Color(0xFF1898DF)),
+
+    // Elm
+    'elm.json': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
+
+    // Clojure
+    'project.clj': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
+
+    // Crystal
+    'shard.yml': const FileIconData(icon: Icons.code, color: Color(0xFF7F2C2A)),
+
+    // Perl
+    'cpanfile': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
+
+    // Raku (Perl 6)
+    'raku': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
+
+    // Nim
+    'nimble': const FileIconData(icon: Icons.code, color: Color(0xFFFFE953)),
+
+    // Julia
+    'project.jl':
+        const FileIconData(icon: Icons.code, color: Color(0xFF9558B2)),
+
+    // Dart
+    'pubspec.yaml':
+        const FileIconData(icon: Icons.code, color: Color(0xFF0175C2)),
+
+    // Elixir
+    'mix.exs': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
+    'mix.lock': const FileIconData(icon: Icons.lock, color: Color(0xFF6E3A82)),
+
+    // PHP
+    'composer.json':
+        const FileIconData(icon: Icons.code, color: Color(0xFF889BBA)),
+    'composer.lock':
+        const FileIconData(icon: Icons.lock, color: Color(0xFF889BBA)),
+
+    // Ruby
+    'rails': const FileIconData(icon: Icons.code, color: Color(0xFFCC0000)),
+
+    // Laravel
+    'artisan': const FileIconData(icon: Icons.code, color: Color(0xFFCC0000)),
+
+    // CakePHP
+    'cakefile':
+        const FileIconData(icon: Icons.code, color: Color(0xFFCA422C)),
+
+    // Symfony
+    '.symfony':
+        const FileIconData(icon: Icons.code, color: Color(0xFF1A1C1E)),
+
+    // Django
+    'manage.py': const FileIconData(icon: Icons.code, color: Color(0xFF0C4B33)),
+
+    // Flask
+    'flask': const FileIconData(icon: Icons.code, color: Color(0xFF000000)),
+
+    // Spring
+    'application.properties':
+        const FileIconData(icon: Icons.code, color: Color(0xFF6DB33F)),
+    'application.yml':
+        const FileIconData(icon: Icons.code, color: Color(0xFF6DB33F)),
+    'application.yaml':
+        const FileIconData(icon: Icons.code, color: Color(0xFF6DB33F)),
+
+    // Spring Boot
+    'pom.xml': const FileIconData(icon: Icons.code, color: Color(0xFF6DB33F)),
+    'build.gradle':
+        const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+    'build.gradle.kts':
+        const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+
+    // Gradle
+    'gradle-wrapper.properties':
+        const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+    'settings.gradle':
+        const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+
+    // Maven
+    'mvnw': const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+    'maven-wrapper.properties':
+        const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+
+    // .NET
+    'global.json': const FileIconData(icon: Icons.code, color: Color(0xFF512BD4)),
+    'web.config':
+        const FileIconData(icon: Icons.code, color: Color(0xFF512BD4)),
+
+    // Webpack
+    'webpack.config.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF8DD6F9)),
+    'webpack.config.ts':
+        const FileIconData(icon: Icons.code, color: Color(0xFF8DD6F9)),
+    'webpack.dev.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF8DD6F9)),
+    'webpack.prod.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF8DD6F9)),
+
+    // Vite
+    'vite.config.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF646CFF)),
+    'vite.config.ts':
+        const FileIconData(icon: Icons.code, color: Color(0xFF646CFF)),
+
+    // Rollup
+    'rollup.config.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFFEF3335)),
+
+    // Babel
+    '.babelrc':
+        const FileIconData(icon: Icons.code, color: Color(0xFFDE0123)),
+    'babel.config.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFFDE0123)),
+
+    // Jest
+    'jest.config.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF99425B)),
+    'jest.config.ts':
+        const FileIconData(icon: Icons.code, color: Color(0xFF99425B)),
+
+    // Caddyfile
+    'caddyfile': const FileIconData(icon: Icons.code, color: Color(0xFF000000)),
+
+    // Plop
+    'plopfile.js': const FileIconData(icon: Icons.code, color: Color(0xFF1CBEFF)),
+
+    // PostCSS
+    'postcss.config.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFFDD3A0A)),
+
+    // Stylelint
+    '.stylelintrc':
+        const FileIconData(icon: Icons.code, color: Color(0xFF263238)),
+
+    // Flow
+    '.flowconfig': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
+
+    // Yarn
+    '.yarnrc.yml': const FileIconData(icon: Icons.code, color: Color(0xFF2C8EBB)),
+
+    // Codeowners
+    'codeowners':
+        const FileIconData(icon: Icons.account_tree, color: Color(0xFFF1502F)),
+
+    // Procfile
+    'procfile': const FileIconData(icon: Icons.code, color: Color(0xFF3C2E97)),
+
+    // Nodemon
+    '.nodemonignore':
+        const FileIconData(icon: Icons.code, color: Color(0xFF4D6184)),
+
+    // Commitlint
+    '.commitlintrc':
+        const FileIconData(icon: Icons.code, color: Color(0xFF3352A5)),
+
+    // Renovate
+    '.renovaterc':
+        const FileIconData(icon: Icons.code, color: Color(0xFF1389B3)),
+
+    // Snyk
+    '.snyk': const FileIconData(icon: Icons.code, color: Color(0xFF000000)),
+
+    // TSLint
+    '.tslint.json':
+        const FileIconData(icon: Icons.code, color: Color(0xFF9C183A)),
+
+    // ESLint
+    '.eslintrc.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF4B32C3)),
+    '.eslintrc.json':
+        const FileIconData(icon: Icons.code, color: Color(0xFF4B32C3)),
+    '.eslintrc.cjs':
+        const FileIconData(icon: Icons.code, color: Color(0xFF4B32C3)),
+
+    // Prettier
+    '.prettierrc.yaml':
+        const FileIconData(icon: Icons.format_paint, color: Color(0xFF4285F4)),
+    '.prettierrc.toml':
+        const FileIconData(icon: Icons.format_paint, color: Color(0xFF4285F4)),
+
+    // Husky
+    '.huskyrc': const FileIconData(icon: Icons.code, color: Color(0xFF42A5F5)),
+    '.huskyrc.js':
+        const FileIconData(icon: Icons.code, color: Color(0xFF42A5F5)),
+    '.huskyrc.json':
+        const FileIconData(icon: Icons.code, color: Color(0xFF42A5F5)),
+    '.huskyrc.cjs':
+        const FileIconData(icon: Icons.code, color: Color(0xFF42A5F5)),
+
+    // Lint-staged
+    '.lintstagedrc':
+        const FileIconData(icon: Icons.code, color: Color(0xFF4D6184)),
+
+    // Commitizen
+    '.commitizen':
+        const FileIconData(icon: Icons.code, color: Color(0xFFF6E0FF)),
   };
 
   return map[name];
@@ -347,25 +569,35 @@ FileIconData? _getExtensionIcon(String ext) {
     'sass': const FileIconData(icon: Icons.style, color: Color(0xFFCF649A)),
     'less': const FileIconData(icon: Icons.style, color: Color(0xFF1D365D)),
     'styl': const FileIconData(icon: Icons.style, color: Color(0xFF9AC255)),
-    'pug':
-        const FileIconData(icon: Icons.auto_awesome, color: Color(0xFFA86454)),
+    'pug': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFFA86454)),
+    'hbs': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFFE04B34)),
 
     // JavaScript
     'js': const FileIconData(icon: Icons.javascript, color: Color(0xFFF7DF1E)),
     'jsx': const FileIconData(icon: Icons.javascript, color: Color(0xFFF7DF1E)),
     'mjs': const FileIconData(icon: Icons.javascript, color: Color(0xFFF7DF1E)),
     'cjs': const FileIconData(icon: Icons.javascript, color: Color(0xFFF7DF1E)),
+    'ejs': const FileIconData(icon: Icons.code, color: Color(0xFFF7DF1E)),
 
     // TypeScript
     'ts': const FileIconData(icon: Icons.code, color: Color(0xFF3178C6)),
     'tsx': const FileIconData(icon: Icons.code, color: Color(0xFF3178C6)),
     'd.ts': const FileIconData(icon: Icons.code, color: Color(0xFF3178C6)),
 
+    // CoffeeScript
+    'coffee': const FileIconData(icon: Icons.code, color: Color(0xFF2F363D)),
+    'cson': const FileIconData(icon: Icons.code, color: Color(0xFF2F363D)),
+    'litcoffee': const FileIconData(icon: Icons.code, color: Color(0xFF2F363D)),
+
+    // Dart
+    'dart': const FileIconData(icon: Icons.code, color: Color(0xFF0175C2)),
+
     // Python
     'py': const FileIconData(icon: Icons.code, color: Color(0xFF3572A5)),
     'pyc': const FileIconData(icon: Icons.code, color: Color(0xFF3572A5)),
     'pyw': const FileIconData(icon: Icons.code, color: Color(0xFF3572A5)),
     'pyi': const FileIconData(icon: Icons.code, color: Color(0xFF3572A5)),
+    'pyt': const FileIconData(icon: Icons.code, color: Color(0xFF3572A5)),
 
     // Java
     'java': const FileIconData(icon: Icons.code, color: Color(0xFFB07219)),
@@ -399,174 +631,359 @@ FileIconData? _getExtensionIcon(String ext) {
     'h++': const FileIconData(icon: Icons.code, color: Color(0xFF00599C)),
 
     // C#
-    'cs': const FileIconData(icon: Icons.code, color: Color(0xFF178600)),
+    'cs': const FileIconData(icon: Icons.code, color: Color(0xFF68217A)),
+    'csx': const FileIconData(icon: Icons.code, color: Color(0xFF68217A)),
 
     // F#
-    'fs': const FileIconData(icon: Icons.code, color: Color(0xFF373ECF)),
-    'fsx': const FileIconData(icon: Icons.code, color: Color(0xFF373ECF)),
-    'fsi': const FileIconData(icon: Icons.code, color: Color(0xFF373ECF)),
+    'fs': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
+    'fsx': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
 
-    // Scala
-    'scala': const FileIconData(icon: Icons.code, color: Color(0xFFC22D40)),
+    // VB.NET
+    'vb': const FileIconData(icon: Icons.code, color: Color(0xFF9C64B2)),
 
     // PHP
-    'php': const FileIconData(icon: Icons.code, color: Color(0xFF4F5D95)),
-    'phtml': const FileIconData(icon: Icons.code, color: Color(0xFF4F5D95)),
+    'php': const FileIconData(icon: Icons.code, color: Color(0xFF889BBA)),
+    'phtml': const FileIconData(icon: Icons.code, color: Color(0xFF889BBA)),
+    'php3': const FileIconData(icon: Icons.code, color: Color(0xFF889BBA)),
+    'php4': const FileIconData(icon: Icons.code, color: Color(0xFF889BBA)),
+    'php5': const FileIconData(icon: Icons.code, color: Color(0xFF889BBA)),
 
     // Ruby
-    'rb': const FileIconData(icon: Icons.code, color: Color(0xFF701516)),
-    'rbw': const FileIconData(icon: Icons.code, color: Color(0xFF701516)),
-    'erb': const FileIconData(icon: Icons.code, color: Color(0xFF701516)),
+    'rb': const FileIconData(icon: Icons.code, color: Color(0xFFCC0000)),
+    'erb': const FileIconData(icon: Icons.code, color: Color(0xFFCC0000)),
+    'gemspec': const FileIconData(icon: Icons.code, color: Color(0xFFCC0000)),
 
     // Perl
     'pl': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
     'pm': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
-    'p6': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
-    'pod': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
     't': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
-    'cgi': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
+    'pod': const FileIconData(icon: Icons.code, color: Color(0xFF0298C3)),
 
     // Lua
     'lua': const FileIconData(icon: Icons.code, color: Color(0xFF000080)),
-
-    // Shell
-    'sh': const FileIconData(icon: Icons.terminal, color: Color(0xFF89E051)),
-    'bash': const FileIconData(icon: Icons.terminal, color: Color(0xFF4EAA25)),
-    'zsh': const FileIconData(icon: Icons.terminal, color: Color(0xFF4EAA25)),
-    'fish': const FileIconData(icon: Icons.terminal, color: Color(0xFF4EAA25)),
-    'bat': const FileIconData(icon: Icons.terminal, color: Color(0xFFC1F12E)),
-    'cmd': const FileIconData(icon: Icons.terminal, color: Color(0xFFC1F12E)),
-    'ps1': const FileIconData(icon: Icons.terminal, color: Color(0xFF012456)),
-    'psm1': const FileIconData(icon: Icons.terminal, color: Color(0xFF012456)),
-    'psd1': const FileIconData(icon: Icons.terminal, color: Color(0xFF012456)),
-
-    // Dart
-    'dart': const FileIconData(icon: Icons.code, color: Color(0xFF00B4AB)),
+    'luac': const FileIconData(icon: Icons.code, color: Color(0xFF000080)),
 
     // Elixir
-    'ex': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A75)),
-    'exs': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A75)),
-    'eex': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A75)),
-    'leex': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A75)),
+    'ex': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
+    'exs': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
 
     // Erlang
     'erl': const FileIconData(icon: Icons.code, color: Color(0xFFB83998)),
     'hrl': const FileIconData(icon: Icons.code, color: Color(0xFFB83998)),
 
-    // Haskell
-    'hs': const FileIconData(icon: Icons.code, color: Color(0xFF5E5086)),
-    'lhs': const FileIconData(icon: Icons.code, color: Color(0xFF5E5086)),
-
-    // Elm
-    'elm': const FileIconData(icon: Icons.code, color: Color(0xFF60B5CC)),
+    // Scala
+    'scala': const FileIconData(icon: Icons.code, color: Color(0xFFE77E00)),
+    'sc': const FileIconData(icon: Icons.code, color: Color(0xFFE77E00)),
 
     // Clojure
-    'clj': const FileIconData(icon: Icons.code, color: Color(0xFFDB5855)),
-    'cljs': const FileIconData(icon: Icons.code, color: Color(0xFFDB5855)),
-    'cljc': const FileIconData(icon: Icons.code, color: Color(0xFFDB5855)),
-    'cljx': const FileIconData(icon: Icons.code, color: Color(0xFFDB5855)),
+    'clj': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
+    'cljs': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
+    'cljc': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
 
-    // R
-    'r': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EAD)),
-    'R': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EAD)),
-
-    // MATLAB
-    'm': const FileIconData(icon: Icons.code, color: Color(0xFF5C81D0)),
-
-    // Julia
-    'jl': const FileIconData(icon: Icons.code, color: Color(0xFFA270BA)),
-
-    // Zig
-    'zig': const FileIconData(icon: Icons.code, color: Color(0xFFEC7131)),
-
-    // V
-    'v': const FileIconData(icon: Icons.code, color: Color(0xFF4F91EB)),
-
-    // Nim
-    'nim': const FileIconData(icon: Icons.code, color: Color(0xFFFFE974)),
+    // Haskell
+    'hs': const FileIconData(icon: Icons.code, color: Color(0xFF5D508A)),
+    'lhs': const FileIconData(icon: Icons.code, color: Color(0xFF5D508A)),
 
     // OCaml
-    'ml': const FileIconData(icon: Icons.code, color: Color(0xFF3BE0B5)),
-    'mli': const FileIconData(icon: Icons.code, color: Color(0xFF3BE0B5)),
+    'ml': const FileIconData(icon: Icons.code, color: Color(0xFF3BE5BE)),
+    'mli': const FileIconData(icon: Icons.code, color: Color(0xFF3BE5BE)),
 
-    // Reason
-    're': const FileIconData(icon: Icons.code, color: Color(0xFFFF5A5F)),
-    'rei': const FileIconData(icon: Icons.code, color: Color(0xFFFF5A5F)),
+    // F#
+    'fs': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
+    'fsi': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
+    'fsx': const FileIconData(icon: Icons.code, color: Color(0xFFF4C400)),
 
-    // Vue
-    'vue': const FileIconData(icon: Icons.web_asset, color: Color(0xFF42B883)),
+    // Crystal
+    'cr': const FileIconData(icon: Icons.code, color: Color(0xFF7F2C2A)),
+
+    // Nim
+    'nim': const FileIconData(icon: Icons.code, color: Color(0xFFFFE953)),
+    'nims': const FileIconData(icon: Icons.code, color: Color(0xFFFFE953)),
+    'nimble': const FileIconData(icon: Icons.code, color: Color(0xFFFFE953)),
+
+    // Julia
+    'jl': const FileIconData(icon: Icons.code, color: Color(0xFF9558B2)),
+
+    // R
+    'r': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EB9)),
+    'rmd': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EB9)),
+    'rproj': const FileIconData(icon: Icons.code, color: Color(0xFF2C6EB9)),
+
+    // MATLAB
+    'm': const FileIconData(icon: Icons.code, color: Color(0xFF6D59C3)),
+
+    // VHDL
+    'vhd': const FileIconData(icon: Icons.code, color: Color(0xFFED8E2F)),
+    'vhdl': const FileIconData(icon: Icons.code, color: Color(0xFFED8E2F)),
+
+    // Verilog
+    'v': const FileIconData(icon: Icons.code, color: Color(0xFFDDBA73)),
+    'sv': const FileIconData(icon: Icons.code, color: Color(0xFFDDBA73)),
+    'svh': const FileIconData(icon: Icons.code, color: Color(0xFFDDBA73)),
+
+    // Zig
+    'zig': const FileIconData(icon: Icons.code, color: Color(0xFFEC915C)),
+
+    // V
+    'v': const FileIconData(icon: Icons.code, color: Color(0xFF6F83F0)),
+    'vsh': const FileIconData(icon: Icons.code, color: Color(0xFF6F83F0)),
+
+    // Nix
+    'nix': const FileIconData(icon: Icons.code, color: Color(0xFF7EBAE4)),
+
+    // Prolog
+    'pl': const FileIconData(icon: Icons.code, color: Color(0xFF74283C)),
+    'pro': const FileIconData(icon: Icons.code, color: Color(0xFF74283C)),
+
+    // Elm
+    'elm': const FileIconData(icon: Icons.code, color: Color(0xFF8C6821)),
+
+    // LiveScript
+    'ls': const FileIconData(icon: Icons.code, color: Color(0xFF499886)),
+
+    // Pascal
+    'pas': const FileIconData(icon: Icons.code, color: Color(0xFFE3D46C)),
+    'p': const FileIconData(icon: Icons.code, color: Color(0xFFE3D46C)),
+
+    // Fortran
+    'f90': const FileIconData(icon: Icons.code, color: Color(0xFF734F96)),
+    'f': const FileIconData(icon: Icons.code, color: Color(0xFF734F96)),
+
+    // D
+    'd': const FileIconData(icon: Icons.code, color: Color(0xFFB03936)),
+    'di': const FileIconData(icon: Icons.code, color: Color(0xFFB03936)),
+
+    // Groovy
+    'groovy': const FileIconData(icon: Icons.code, color: Color(0xFF4298B8)),
+    'gvy': const FileIconData(icon: Icons.code, color: Color(0xFF4298B8)),
+
+    // CMake
+    'cmake': const FileIconData(icon: Icons.code, color: Color(0xFF0064CD)),
+    'cmake.in': const FileIconData(icon: Icons.code, color: Color(0xFF0064CD)),
+
+    // SASS
+    'sass': const FileIconData(icon: Icons.style, color: Color(0xFFCF649A)),
+
+    // STYLUS
+    'stylus': const FileIconData(icon: Icons.style, color: Color(0xFF9AC255)),
+
+    // PostCSS
+    'pcss': const FileIconData(icon: Icons.style, color: Color(0xFFDD3A0A)),
+
+    // LESS
+    'less': const FileIconData(icon: Icons.style, color: Color(0xFF1D365D)),
 
     // Svelte
-    'svelte': const FileIconData(icon: Icons.speaker, color: Color(0xFFFF3E00)),
+    'svelte': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFFFF3E00)),
+
+    // Vue
+    'vue': const FileIconData(icon: Icons.code, color: Color(0xFF41B883)),
 
     // Angular
-    'component.ts':
-        const FileIconData(icon: Icons.code, color: Color(0xFFDD0031)),
+    'ng': const FileIconData(icon: Icons.code, color: Color(0xFF1898DF)),
+    'ng-template': const FileIconData(icon: Icons.code, color: Color(0xFF1898DF)),
 
-    // React
-    'component.jsx':
-        const FileIconData(icon: Icons.javascript, color: Color(0xFFF7DF1E)),
+    // Astro
+    'astro': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFFB6242C)),
 
-    // Flutter/Dart widget
-    'widget.dart':
-        const FileIconData(icon: Icons.code, color: Color(0xFF00B4AB)),
+    // Qwik
+    'qwik': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFF17B4FF)),
+
+    // Ember
+    'gjs': const FileIconData(icon: Icons.code, color: Color(0xFF000000)),
+    'gts': const FileIconData(icon: Icons.code, color: Color(0xFF000000)),
+
+    // Solid
+    'solid': const FileIconData(icon: Icons.auto_awesome, color: Color(0xFF4B4B51)),
+
+    // Deno
+    'deno': const FileIconData(icon: Icons.code, color: Color(0xFF3178C6)),
+
+    // Bun
+    'bun': const FileIconData(icon: Icons.code, color: Color(0xFFEA5900)),
+
+    // HCL
+    'hcl': const FileIconData(icon: Icons.code, color: Color(0xFF5C6DC2)),
+    'tf': const FileIconData(icon: Icons.code, color: Color(0xFF5C6DC2)),
+
+    // Puppet
+    'pp': const FileIconData(icon: Icons.code, color: Color(0xFFFBBD02)),
+
+    // Ansible
+    'ansible': const FileIconData(icon: Icons.code, color: Color(0xFFEE0000)),
+
+    // SaltStack
+    'sls': const FileIconData(icon: Icons.code, color: Color(0xFF98BDBF)),
+
+    // Terraform
+    'tfvars': const FileIconData(icon: Icons.tune, color: Color(0xFF9575CD)),
+
+    // YAML
+    'yml': const FileIconData(icon: Icons.code, color: Color(0xFFCB171E)),
+    'yaml': const FileIconData(icon: Icons.code, color: Color(0xFFCB171E)),
+
+    // JSON
+    'json': const FileIconData(icon: Icons.code, color: Color(0xFFF0563C)),
+    'jsonc': const FileIconData(icon: Icons.code, color: Color(0xFFF0563C)),
+    'json5': const FileIconData(icon: Icons.code, color: Color(0xFFF0563C)),
+    'jsonl': const FileIconData(icon: Icons.code, color: Color(0xFFF0563C)),
+    'topojson': const FileIconData(icon: Icons.code, color: Color(0xFFF0563C)),
+
+    // TOML
+    'toml': const FileIconData(icon: Icons.code, color: Color(0xFF9C4F32)),
+
+    // INI
+    'ini': const FileIconData(icon: Icons.code, color: Color(0xFFA9C1CD)),
+    'cfg': const FileIconData(icon: Icons.code, color: Color(0xFFA9C1CD)),
+
+    // CSV
+    'csv': const FileIconData(icon: Icons.table_chart, color: Color(0xFF217346)),
+
+    // XML
+    'xml': const FileIconData(icon: Icons.code, color: Color(0xFFEF6D3E)),
+    'xsd': const FileIconData(icon: Icons.code, color: Color(0xFFEF6D3E)),
+    'xsl': const FileIconData(icon: Icons.code, color: Color(0xFFEF6D3E)),
+    'xslt': const FileIconData(icon: Icons.code, color: Color(0xFFEF6D3E)),
+
+    // Properties
+    'properties': const FileIconData(icon: Icons.code, color: Color(0xFF000000)),
+
+    // Gradle
+    'gradle': const FileIconData(icon: Icons.code, color: Color(0xFF02303A)),
+
+    // SQL
+    'sql': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+    'psql': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+    'sqlite': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+    'sqlite3': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+
+    // GraphQL
+    'graphql': const FileIconData(icon: Icons.graphic_eq, color: Color(0xFFE10098)),
+    'gql': const FileIconData(icon: Icons.graphic_eq, color: Color(0xFFE10098)),
+
+    // Dart
+    'dart': const FileIconData(icon: Icons.code, color: Color(0xFF0175C2)),
+
+    // Elixir
+    'ex': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
+    'exs': const FileIconData(icon: Icons.code, color: Color(0xFF6E3A82)),
+
+    // --- MEDIA FILES ---
+
+    // Images
+    'png': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'jpeg': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'jpg': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'gif': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'svg': const FileIconData(icon: Icons.image, color: Color(0xFFFFB13B)),
+    'ico': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'webp': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'tiff': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'bmp': const FileIconData(icon: Icons.image, color: Color(0xFFA8D8FF)),
+    'psd': const FileIconData(icon: Icons.image, color: Color(0xFF330066)),
+    'ai': const FileIconData(icon: Icons.image, color: Color(0xFF330066)),
+    'eps': const FileIconData(icon: Icons.image, color: Color(0xFF330066)),
+
+    // Audio
+    'mp3': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+    'wav': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+    'flac': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+    'aac': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+    'ogg': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+    'oga': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+    'm4a': const FileIconData(icon: Icons.music_note, color: Color(0xFFE54C4A)),
+
+    // Video
+    'mp4': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+    'webm': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+    'avi': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+    'mkv': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+    'mov': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+    'wmv': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+    'flv': const FileIconData(icon: Icons.play_circle, color: Color(0xFFE54C4A)),
+
+    // Fonts
+    'ttf': const FileIconData(icon: Icons.font_download, color: Color(0xFFA074C4)),
+    'otf': const FileIconData(icon: Icons.font_download, color: Color(0xFFA074C4)),
+    'woff': const FileIconData(icon: Icons.font_download, color: Color(0xFFA074C4)),
+    'woff2': const FileIconData(icon: Icons.font_download, color: Color(0xFFA074C4)),
+    'eot': const FileIconData(icon: Icons.font_download, color: Color(0xFFA074C4)),
+
+    // --- ARCHIVE FILES ---
+    'zip': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+    'rar': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+    '7z': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+    'tar': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+    'gz': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+    'bz2': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+    'xz': const FileIconData(icon: Icons.folder_zip, color: Color(0xFFFF8F60)),
+
+    // --- DATABASE FILES ---
+    'db': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+    'db-journal': const FileIconData(icon: Icons.database, color: Color(0xFF00758F)),
+
+    // --- CERTIFICATE FILES ---
+    'pem': const FileIconData(icon: Icons.security, color: Color(0xFF388E3C)),
+    'key': const FileIconData(icon: Icons.security, color: Color(0xFF388E3C)),
+    'crt': const FileIconData(icon: Icons.security, color: Color(0xFF388E3C)),
+    'cer': const FileIconData(icon: Icons.security, color: Color(0xFF388E3C)),
+
+    // --- LICENSE FILES ---
+    'license': const FileIconData(icon: Icons.description, color: Color(0xFF90A4AE)),
+    'licence': const FileIconData(icon: Icons.description, color: Color(0xFF90A4AE)),
+
+    // --- BINARY FILES ---
+    'bin': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'exe': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'dll': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'so': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'dylib': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'o': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'a': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+    'lib': const FileIconData(icon: Icons.compact_disc, color: Color(0xFF607D8B)),
+
+    // --- LOG FILES ---
+    'log': const FileIconData(icon: Icons.subject, color: Color(0xFF607D8B)),
+
+    // --- TEMP FILES ---
+    'tmp': const FileIconData(icon: Icons.delete_sweep, color: Color(0xFF9E9E9E)),
+    'temp': const FileIconData(icon: Icons.delete_sweep, color: Color(0xFF9E9E9E)),
+
+    // --- BACKUP FILES ---
+    'bak': const FileIconData(icon: Icons.save, color: Color(0xFF9E9E9E)),
+
+    // --- CACHE FILES ---
+    'cache': const FileIconData(icon: Icons.cached, color: Color(0xFF9E9E9E)),
+
+    // --- SWAP FILES ---
+    'swp': const FileIconData(icon: Icons.delete_sweep, color: Color(0xFF9E9E9E)),
+
+    // --- MAKE FILES ---
+    'makefile': const FileIconData(icon: Icons.build, color: Color(0xFF326CE5)),
+
+    // --- SHELL SCRIPTS ---
+    'sh': const FileIconData(icon: Icons.terminal, color: Color(0xFF4CAF50)),
+    'bash': const FileIconData(icon: Icons.terminal, color: Color(0xFF4CAF50)),
+    'zsh': const FileIconData(icon: Icons.terminal, color: Color(0xFF4CAF50)),
+    'fish': const FileIconData(icon: Icons.terminal, color: Color(0xFF4CAF50)),
+    'csh': const FileIconData(icon: Icons.terminal, color: Color(0xFF4CAF50)),
+    'ksh': const FileIconData(icon: Icons.terminal, color: Color(0xFF4CAF50)),
+
+    // --- POWER SHELL ---
+    'ps1': const FileIconData(icon: Icons.terminal, color: Color(0xFF539FC0)),
+    'psm1': const FileIconData(icon: Icons.terminal, color: Color(0xFF539FC0)),
+    'psd1': const FileIconData(icon: Icons.terminal, color: Color(0xFF539FC0)),
+    'pwsh': const FileIconData(icon: Icons.terminal, color: Color(0xFF539FC0)),
+
+    // --- COMMAND SCRIPTS ---
+    'cmd': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
+    'bat': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
+    'com': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
+    'vbs': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
+    'vbscript': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
+    'wsf': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
+    'wsh': const FileIconData(icon: Icons.terminal, color: Color(0xFF607D8B)),
   };
 
-  if (langMap.containsKey(ext)) {
-    return langMap[ext];
-  }
-
-  // --- CONFIGURATION FILES ---
-  final configMap = <String, FileIconData>{
-    'json':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFFDE857)),
-    'jsonc':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFFDE857)),
-    'json5':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFFDE857)),
-    'yaml':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFCB171E)),
-    'yml':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFCB171E)),
-    'toml':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFF9C4138)),
-    'ini':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFA5C261)),
-    'xml':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFF75E6DA)),
-    'plist':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFF75E6DA)),
-    'properties':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFF75E6DA)),
-    'proto':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFF2A6259)),
-    'env':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFFDE857)),
-    'conf':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFA5C261)),
-    'cfg':
-        const FileIconData(icon: Icons.data_object, color: Color(0xFFA5C261)),
-  };
-
-  if (configMap.containsKey(ext)) {
-    return configMap[ext];
-  }
-
-  // --- DATA & DATABASE ---
-  final dataMap = <String, FileIconData>{
-    'csv':
-        const FileIconData(icon: Icons.table_chart, color: Color(0xFF217346)),
-    'tsv':
-        const FileIconData(icon: Icons.table_chart, color: Color(0xFF217346)),
-    'sql': const FileIconData(icon: Icons.storage, color: Color(0xFF3C599C)),
-    'sqlite': const FileIconData(icon: Icons.storage, color: Color(0xFF3C599C)),
-    'sqlite3':
-        const FileIconData(icon: Icons.storage, color: Color(0xFF3C599C)),
-    'db': const FileIconData(icon: Icons.storage, color: Color(0xFF3C599C)),
-    'rdb': const FileIconData(icon: Icons.storage, color: Color(0xFF3C599C)),
-    'redis': const FileIconData(icon: Icons.storage, color: Color(0xFFDC382D)),
-    'rds': const FileIconData(icon: Icons.storage, color: Color(0xFFDC382D)),
-  };
-
-  return dataMap[ext];
+  return langMap[ext];
 }
