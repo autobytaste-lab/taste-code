@@ -299,6 +299,33 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         fallbackContext: existing?.context ?? freshChatRuntimeContext(_session),
         fallbackWorkspacePath: existing?.workspacePath ?? _workspacePath,
       );
+      final existingDetail = _conversationStore.detailFor(id);
+      if (existingDetail != null &&
+          _displayStateWouldDowngradeHydratedChat(
+            existingDetail.chat,
+            displayState,
+            refreshed,
+          )) {
+        _setHomeState(() {
+          final wasActive = canonicalChatHistoryId(_activeChatId) == id;
+          existingDetail.chat
+            ..busy = displayState.running
+            ..status = displayState.running ? displayState.status : 'ready';
+          if (!displayState.running) {
+            existingDetail.chat.activeAssistant = null;
+          }
+          if (wasActive) {
+            _activeChatId = id;
+            _status = existingDetail.chat.status;
+          }
+          _chatHydrationErrors.remove(id);
+        });
+        _notifyConversationSummariesChanged();
+        if (canonicalChatHistoryId(_activeChatId) == id) {
+          _notifyActiveConversationChanged();
+        }
+        return;
+      }
       final detail = ConversationDetail(
         chat: refreshed,
         hydratedThroughSeq: displayState.loadedThroughSeq,
@@ -337,6 +364,40 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       // authoritative and the full hydration path is still available when the
       // user explicitly opens a history item.
     }
+  }
+
+  bool _displayStateWouldDowngradeHydratedChat(
+    ChatConversation existing,
+    ChatDisplayState displayState,
+    ChatConversation refreshed,
+  ) {
+    if (existing.messages.isEmpty || refreshed.messages.isEmpty) {
+      return false;
+    }
+    if (existing.hasLiveWork || displayState.running) {
+      return false;
+    }
+    if (displayState.truncated || displayState.omittedMessages > 0) {
+      return existing.messages.length >= refreshed.messages.length;
+    }
+    if (existing.messages.length > refreshed.messages.length) {
+      return true;
+    }
+    final existingTextChars = _conversationDisplayTextChars(existing);
+    final refreshedTextChars = _conversationDisplayTextChars(refreshed);
+    return existingTextChars > refreshedTextChars + 256;
+  }
+
+  int _conversationDisplayTextChars(ChatConversation chat) {
+    return chat.messages.fold<int>(0, (total, message) {
+      return total +
+          message.text.length +
+          message.reasoningText.length +
+          message.displayElements.fold<int>(
+            0,
+            (elementTotal, element) => elementTotal + element.text.length,
+          );
+    });
   }
 
   Future<void> _hydrateProjectChat(

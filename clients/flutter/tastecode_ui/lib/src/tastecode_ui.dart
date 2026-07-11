@@ -15,6 +15,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -82,6 +83,7 @@ export 'domain/right_panel_protocol.dart';
 export 'domain/workflow_modes.dart';
 
 part 'audio/synthesized_audio_playback.dart';
+part 'app/tastecode_logging.dart';
 part 'app/bootstrap.dart';
 part 'app/bundled_runtime.dart';
 part 'app/taste_code_app.dart';

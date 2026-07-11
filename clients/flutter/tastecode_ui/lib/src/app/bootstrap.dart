@@ -51,7 +51,7 @@ Future<void> bootstrapTasteCodeApp() async {
       baseUrl: baseUrl,
       pairingToken: pairedToken.trim().isEmpty ? null : pairedToken,
     );
-    _installTasteCodeUIErrorTracking(api);
+    _installTasteCodeUILogging(api: api);
     final authController = await _buildAuthControllerIfRequired(
       api: api,
       baseUrl: baseUrl,
@@ -199,28 +199,6 @@ Future<void> _configureMacOSWindow() async {
     await windowManager.show();
     await windowManager.focus();
   });
-}
-
-void _installTasteCodeUIErrorTracking(TasteCodeApi api) {
-  _uiErrorReportingApi = api;
-  FlutterError.onError = (details) {
-    FlutterError.presentError(details);
-    _reportTasteCodeUIError(
-      kind: 'flutter',
-      message: details.exceptionAsString(),
-      stack: details.stack?.toString() ?? '',
-      library: details.library ?? '',
-      context: details.context?.toDescription() ?? '',
-    );
-  };
-  ui.PlatformDispatcher.instance.onError = (error, stackTrace) {
-    _reportTasteCodeUIError(
-      kind: 'platform',
-      message: error.toString(),
-      stack: stackTrace.toString(),
-    );
-    return true;
-  };
 }
 
 void _reportTasteCodeUIError({

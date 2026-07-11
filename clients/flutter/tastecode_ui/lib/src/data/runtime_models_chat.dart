@@ -1854,18 +1854,10 @@ String finalAssistantOutputToInsert(
     return '';
   }
   if (assistant.usesVLLMConversationDisplay) {
-    final normalizedExisting = _normaliseAssistantTextForDisplay(existing).trim();
-    final normalizedOutput = _normaliseAssistantTextForDisplay(output).trim();
-    if (normalizedOutput.isEmpty || normalizedOutput == normalizedExisting) {
-      return '';
-    }
-    if (normalizedExisting.isEmpty) {
-      return normalizedOutput;
-    }
-    if (normalizedOutput.startsWith(normalizedExisting)) {
-      return normalizedOutput.substring(normalizedExisting.length).trim();
-    }
-    return '';
+    return _finalOutputDeltaForStreamedAssistantText(
+      _vLLMTextForFinalOutputDedupe(existing),
+      _vLLMTextForFinalOutputDedupe(output),
+    );
   }
   if (!assistant.usesLMStudioConversationDisplay) {
     final normalizedExisting =
@@ -1876,30 +1868,29 @@ String finalAssistantOutputToInsert(
     }
     final visibleExisting = _normalisedAssistantVisibleText(assistant);
     if (visibleExisting.isNotEmpty) {
-      if (normalizedOutput == visibleExisting) {
+      final visibleDelta = _finalOutputDeltaForStreamedAssistantText(
+        visibleExisting,
+        normalizedOutput,
+      );
+      if (visibleDelta.trim().isEmpty) {
         return '';
       }
-      if (normalizedOutput.startsWith(visibleExisting)) {
-        final rawVisibleExisting = assistant.text.trim();
-        if (rawVisibleExisting.isNotEmpty &&
-            output.startsWith(rawVisibleExisting)) {
-          return _normaliseAssistantTextForDisplay(
-            output.substring(rawVisibleExisting.length),
-          ).trim();
-        }
-        return _normaliseAssistantTextForDisplay(
-          normalizedOutput.substring(visibleExisting.length),
-        ).trim();
+      if (visibleDelta != normalizedOutput) {
+        return visibleDelta;
       }
     }
-    if (normalizedExisting.isEmpty) {
-      return normalizedOutput;
+    final normalizedDelta = _finalOutputDeltaForStreamedAssistantText(
+      normalizedExisting,
+      normalizedOutput,
+    );
+    if (normalizedDelta.trim().isEmpty) {
+      return '';
     }
-    if (normalizedOutput.startsWith(normalizedExisting)) {
+    if (normalizedDelta != normalizedOutput) {
       if (output.startsWith(existing)) {
         return output.substring(existing.length);
       }
-      return normalizedOutput.substring(normalizedExisting.length);
+      return normalizedDelta;
     }
     return '';
   }
@@ -1937,6 +1928,109 @@ String finalAssistantOutputToInsert(
     lmStudioAssistantTextDedupeBlocks(assistant.displayElements),
   );
   return deduped.trim();
+}
+
+String _finalOutputDeltaForStreamedAssistantText(
+  String existingText,
+  String finalOutput,
+) {
+  final normalizedExisting =
+      _normaliseAssistantTextForDisplay(existingText).trim();
+  final normalizedOutput =
+      _normaliseAssistantTextForDisplay(finalOutput).trim();
+  if (normalizedOutput.isEmpty || normalizedExisting == normalizedOutput) {
+    return '';
+  }
+  if (normalizedExisting.isEmpty) {
+    return normalizedOutput;
+  }
+
+  final compactExisting = _assistantTextDedupeKey(normalizedExisting);
+  final compactOutput = _assistantTextDedupeKey(normalizedOutput);
+  if (compactOutput.isEmpty || compactOutput == compactExisting) {
+    return '';
+  }
+
+  if (normalizedOutput.startsWith(normalizedExisting)) {
+    return normalizedOutput.substring(normalizedExisting.length).trimLeft();
+  }
+  if (compactOutput.startsWith(compactExisting)) {
+    final overlap = _longestWhitespaceInsensitivePrefixOverlap(
+      normalizedExisting,
+      normalizedOutput,
+    );
+    if (overlap >= 0 && overlap < normalizedOutput.length) {
+      return normalizedOutput.substring(overlap).trimLeft();
+    }
+    return '';
+  }
+
+  // Some OpenAI-compatible/vLLM runtimes send the full assistant output again
+  // in the terminal result after all token deltas have already been streamed.
+  // Avoid appending that payload when the visible text is already present in
+  // the active assistant message, even if display/tool-call normalization or
+  // whitespace chunking means the raw strings are not byte-for-byte equal.
+  if (compactExisting.endsWith(compactOutput) ||
+      compactExisting.contains(compactOutput)) {
+    return '';
+  }
+  return normalizedOutput;
+}
+
+String _vLLMTextForFinalOutputDedupe(String value) {
+  return _vLLMConversationElementsForText(value)
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => element.text.trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n')
+      .trim();
+}
+
+String _assistantTextDedupeKey(String value) {
+  return _normaliseAssistantTextForDisplay(value)
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+}
+
+int _longestWhitespaceInsensitivePrefixOverlap(
+  String existingText,
+  String finalOutput,
+) {
+  var existingIndex = 0;
+  var outputIndex = 0;
+  var lastOutputIndex = -1;
+
+  bool isWhitespace(String char) => char.trim().isEmpty;
+
+  while (
+      existingIndex < existingText.length && outputIndex < finalOutput.length) {
+    final existingChar = existingText[existingIndex];
+    final outputChar = finalOutput[outputIndex];
+    if (isWhitespace(existingChar) && isWhitespace(outputChar)) {
+      while (existingIndex < existingText.length &&
+          isWhitespace(existingText[existingIndex])) {
+        existingIndex++;
+      }
+      while (outputIndex < finalOutput.length &&
+          isWhitespace(finalOutput[outputIndex])) {
+        outputIndex++;
+      }
+      lastOutputIndex = outputIndex;
+      continue;
+    }
+    if (existingChar != outputChar) {
+      return -1;
+    }
+    existingIndex++;
+    outputIndex++;
+    lastOutputIndex = outputIndex;
+  }
+
+  while (existingIndex < existingText.length &&
+      isWhitespace(existingText[existingIndex])) {
+    existingIndex++;
+  }
+  return existingIndex == existingText.length ? lastOutputIndex : -1;
 }
 
 String _normalisedAssistantVisibleText(ChatMessage assistant) {
