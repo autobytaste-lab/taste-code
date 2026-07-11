@@ -323,6 +323,30 @@ void main() {
       expect(texts, ['Hello']);
     });
 
+    test('deduplicates adjacent repeated vLLM assistant sentence', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText(
+        'Let me search for how assistant messages are displayed in the chat UI. '
+        'Let me search for how assistant messages are displayed in the chat UI.',
+      );
+
+      final texts = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.text)
+          .map((e) => e.text)
+          .toList();
+
+      expect(texts, [
+        'Let me search for how assistant messages are displayed in the chat UI.',
+      ]);
+      expect(message.copyText,
+          'Let me search for how assistant messages are displayed in the chat UI.');
+    });
+
     test('vLLM route metadata round trips through JSON aliases', () {
       final route = ChatModelRoute.fromJson({
         'provider_id': 'vllm',

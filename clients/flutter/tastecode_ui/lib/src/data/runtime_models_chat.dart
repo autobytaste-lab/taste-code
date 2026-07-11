@@ -3145,6 +3145,8 @@ String _normaliseAssistantTextForDisplay(String text) {
           caseSensitive: false),
       (match) => match.group(1) ?? '');
 
+  result = _collapseAdjacentRepeatedAssistantSentences(result);
+
   // Strip trailing whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,
   // which appear between the assistant text block and the next tool call
@@ -3162,4 +3164,44 @@ String _normaliseAssistantTextForDisplay(String text) {
   //   if (toolCallParser == 'mistral') { ... }
 
   return result;
+}
+
+String _collapseAdjacentRepeatedAssistantSentences(String text) {
+  if (text.trim().isEmpty) {
+    return text;
+  }
+  final pattern = RegExp(r'(\s*[^.!?\n][^.!?\n]*[.!?])(\s*)');
+  final buffer = StringBuffer();
+  var cursor = 0;
+  var lastKey = '';
+  var changed = false;
+
+  for (final match in pattern.allMatches(text)) {
+    final gap = text.substring(cursor, match.start);
+    if (gap.isNotEmpty) {
+      buffer.write(gap);
+      if (gap.trim().isNotEmpty) {
+        lastKey = '';
+      }
+    }
+
+    final sentence = match.group(1) ?? '';
+    final trailing = match.group(2) ?? '';
+    final key = lmStudioRepeatedAssistantTextKey(sentence);
+    if (key.isNotEmpty && key == lastKey) {
+      buffer.write(trailing);
+      changed = true;
+    } else {
+      buffer.write(sentence);
+      buffer.write(trailing);
+      lastKey = key;
+    }
+    cursor = match.end;
+  }
+
+  if (cursor == 0) {
+    return text;
+  }
+  buffer.write(text.substring(cursor));
+  return changed ? buffer.toString() : text;
 }
