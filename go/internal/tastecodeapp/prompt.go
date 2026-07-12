@@ -85,10 +85,14 @@ func runPrompt(a *cli.Prompt) {
 		temp = cfg.FeatureConfig.Temperature
 	}
 	events, err := client.SendMessage(nil, sess.Messages, api.SendOptions{
-		Model:        a.Model,
-		SystemPrompt: sysPrompt,
-		Temperature:  temp,
-		MaxTokens:    4096,
+		Model:            a.Model,
+		SystemPrompt:     sysPrompt,
+		Temperature:      temp,
+		TopP:             cfg.FeatureConfig.TopP,
+		FrequencyPenalty: cfg.FeatureConfig.FrequencyPenalty,
+		PresencePenalty:  cfg.FeatureConfig.PresencePenalty,
+		StopSequences:    cfg.FeatureConfig.StopSequences,
+		MaxTokens:        4096,
 	})
 	if err != nil {
 		logger.Default().Error("prompt.send_failed", err, "model", client.Model(), "provider", client.Provider().String())

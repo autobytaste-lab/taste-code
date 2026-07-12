@@ -64,6 +64,22 @@ New handwritten source directories or additional Dart files directly under
 `lib/src` are rejected until their architectural role is documented and added
 to the policy.
 
+### Domain subfolders within a layer
+
+The layer is the first path segment under `lib/src`. Subfolders beneath a
+layer are an organizational convenience only and carry no dependency-rule
+meaning: a file in `components/conversation/` is still in the `components`
+layer and follows the `components` row of the table above.
+
+`components/` is grouped by feature domain:
+
+`composer/`, `conversation/`, `plugin/`, `provider/`, `review_panel/`,
+`right_sidebar/`, `runtime/`, `settings/`, `sidebar/`, `skills/`,
+`superpower/`, `terminal/`, `workforce/`.
+
+No `components/*.dart` file sits directly at the layer root; every file
+belongs to one of these subfolders.
+
 ### Ratcheted dependency exceptions
 
 The following existing upward edges are allowed only as exact source/target

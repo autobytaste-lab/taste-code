@@ -1,0 +1,1073 @@
+// Extracted from main.dart to keep UI components and runtime models maintainable.
+part of '../../tastecode_ui.dart';
+
+class _ReviewPanel extends StatelessWidget {
+  const _ReviewPanel({
+    required this.diff,
+    required this.todos,
+    required this.latestTurnSummary,
+    required this.latestTurnChangeControls,
+    required this.selectedArtifactPath,
+    required this.selectedMarkdownArtifactPath,
+    required this.markdownTabs,
+    required this.browserTabs,
+    required this.selectedBrowserTabId,
+    required this.plugins,
+    required this.openPluginTabIds,
+    required this.selectedPluginTabId,
+    required this.mode,
+    required this.reviewDiffScope,
+    required this.todosTabOpen,
+    required this.reviewTabOpen,
+    required this.filesTabOpen,
+    required this.workforce,
+    required this.workforceTabOpen,
+    required this.onStopTeam,
+    required this.settingsTabOpen,
+    required this.tailscaleTabOpen,
+    required this.monitorTabOpen,
+    required this.diagnosticsTabOpen,
+    required this.diagnosticsProbe,
+    required this.runtimeSession,
+    required this.runtimeServerOnline,
+    required this.runtimeServerStatusDetail,
+    required this.runtimeActiveContext,
+    required this.runtimePerformanceCounters,
+    required this.gsdTabAvailable,
+    required this.gsdTabOpen,
+    required this.projectName,
+    required this.workspacePath,
+    required this.projectRoot,
+    required this.settings,
+    required this.onboardingStatus,
+    required this.onboardingLoading,
+    required this.onboardingError,
+    required this.permissionMode,
+    required this.showProviderAndModel,
+    required this.onReloadSettings,
+    required this.onRefreshOnboarding,
+    required this.onOpenProviderSetup,
+    required this.onFetchTailnetStatus,
+    required this.onFetchTailnetDevices,
+    required this.onFetchTailnetUsers,
+    required this.onFetchTailnetPolicyPreview,
+    required this.onFetchSessionPersistence,
+    required this.onRunSessionPersistenceAction,
+    required this.onValidateRawSettings,
+    required this.onSaveRawSettings,
+    required this.onSaveWorkspaceSettings,
+    required this.onFetchProviderModelsForConfig,
+    required this.onFetchVLLMMonitorStatus,
+    required this.onShowProviderAndModelChanged,
+    required this.onInsertGsdPrompt,
+    required this.onRunGsdPrompt,
+    required this.AutoByTastetate,
+    required this.AutoByTasteConnected,
+    required this.AutoByTasteBusy,
+    required this.AutoByTasteTabAvailable,
+    required this.AutoByTasteTabOpen,
+    required this.onModeChanged,
+    required this.onReviewDiffScopeChanged,
+    required this.onSelectMarkdown,
+    required this.onSelectBrowserTab,
+    required this.onOpenBrowserTarget,
+    required this.onSelectPluginTab,
+    required this.onCloseBrowserTab,
+    required this.onClosePluginTab,
+    required this.onRestorePluginTab,
+    required this.onOpenBrowserTabExternally,
+    required this.onSubmitBrowserElementPrompt,
+    required this.onCloseMode,
+    required this.onRestoreMode,
+    required this.onStartAutoByTaste,
+    required this.onStartTransformerAutoByTaste,
+    required this.onRequestAutoByTasteMilestone,
+    required this.onApproveAutoByTaste,
+    required this.onRefreshAutoByTaste,
+    required this.onRunPluginAction,
+    required this.onCloseMarkdown,
+    required this.onRefresh,
+    required this.onCollapseRightPanel,
+    required this.rightPanelExpanded,
+    required this.rightPanelExpandable,
+    required this.onToggleRightPanelExpanded,
+    required this.onReadMarkdownArtifact,
+    required this.onRefreshWorkspaceFiles,
+    required this.onOpenWorkspaceFile,
+    this.performanceProbe,
+    this.onSignOut,
+  });
+
+  final RuntimeDiff? diff;
+  final List<TodoListItem> todos;
+  final TurnToolSummary? latestTurnSummary;
+  final TurnChangeSummaryControls? latestTurnChangeControls;
+  final String selectedArtifactPath;
+  final String selectedMarkdownArtifactPath;
+  final List<_MarkdownArtifactTab> markdownTabs;
+  final List<_BrowserPanelTab> browserTabs;
+  final String selectedBrowserTabId;
+  final List<PluginSummaryItem> plugins;
+  final Set<String> openPluginTabIds;
+  final String selectedPluginTabId;
+  final ReviewPanelMode mode;
+  final ReviewDiffScope reviewDiffScope;
+  final bool todosTabOpen;
+  final bool reviewTabOpen;
+  final bool filesTabOpen;
+  final RuntimeWorkforce? workforce;
+  final bool workforceTabOpen;
+  final ValueChanged<String> onStopTeam;
+  final bool settingsTabOpen;
+  final bool tailscaleTabOpen;
+  final bool monitorTabOpen;
+  final bool diagnosticsTabOpen;
+  final DiagnosticsProbe diagnosticsProbe;
+  final RuntimeSession? runtimeSession;
+  final bool runtimeServerOnline;
+  final String runtimeServerStatusDetail;
+  final RuntimeContext? runtimeActiveContext;
+  final ChatPerformanceCounters? runtimePerformanceCounters;
+  final bool gsdTabAvailable;
+  final bool gsdTabOpen;
+  final String projectName;
+  final String workspacePath;
+  final FileEntry? projectRoot;
+  final RuntimeSettings? settings;
+  final RuntimeOnboardingStatus? onboardingStatus;
+  final bool onboardingLoading;
+  final String onboardingError;
+  final String permissionMode;
+  final bool showProviderAndModel;
+  final Future<RuntimeSettings?> Function() onReloadSettings;
+  final Future<void> Function() onRefreshOnboarding;
+  final VoidCallback onOpenProviderSetup;
+  final Future<TailnetRuntimeStatus> Function() onFetchTailnetStatus;
+  final Future<List<TailnetDevice>> Function() onFetchTailnetDevices;
+  final Future<List<TailnetUser>> Function() onFetchTailnetUsers;
+  final Future<TailnetPolicyPreview> Function() onFetchTailnetPolicyPreview;
+  final Future<SessionPersistenceStatus> Function() onFetchSessionPersistence;
+  final Future<SessionPersistenceActionResult> Function(String)
+      onRunSessionPersistenceAction;
+  final Future<RuntimeSettingsValidationResult> Function(
+    String scope,
+    String rawJson,
+  ) onValidateRawSettings;
+  final Future<void> Function(String scope, String rawJson) onSaveRawSettings;
+  final Future<void> Function(WorkspaceSettingsPatch) onSaveWorkspaceSettings;
+  final Future<List<String>> Function(RuntimeProviderModelFetchRequest)
+      onFetchProviderModelsForConfig;
+  final Future<VLLMMonitorMetrics> Function() onFetchVLLMMonitorStatus;
+  final ValueChanged<bool> onShowProviderAndModelChanged;
+  final ValueChanged<String> onInsertGsdPrompt;
+  final Future<void> Function(String) onRunGsdPrompt;
+  final ProjectAutoByTastetate AutoByTastetate;
+  final bool AutoByTasteConnected;
+  final bool AutoByTasteBusy;
+  final bool AutoByTasteTabAvailable;
+  final bool AutoByTasteTabOpen;
+  final ValueChanged<ReviewPanelMode> onModeChanged;
+  final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
+  final ValueChanged<String> onSelectMarkdown;
+  final ValueChanged<String> onSelectBrowserTab;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final ValueChanged<String> onSelectPluginTab;
+  final ValueChanged<String> onCloseBrowserTab;
+  final ValueChanged<String> onClosePluginTab;
+  final ValueChanged<String> onRestorePluginTab;
+  final ValueChanged<_BrowserPanelTab> onOpenBrowserTabExternally;
+  final Future<void> Function(
+    String prompt,
+    BrowserElementContext context,
+    BrowserSourceTraceContext sourceTrace,
+  ) onSubmitBrowserElementPrompt;
+  final ValueChanged<ReviewPanelMode> onCloseMode;
+  final ValueChanged<ReviewPanelMode> onRestoreMode;
+  final Future<void> Function(String requirement) onStartAutoByTaste;
+  final Future<void> Function(String requirement) onStartTransformerAutoByTaste;
+  final Future<void> Function(String milestone) onRequestAutoByTasteMilestone;
+  final Future<void> Function() onApproveAutoByTaste;
+  final Future<void> Function() onRefreshAutoByTaste;
+  final Future<void> Function(
+    PluginSummaryItem plugin,
+    PluginRightSidebarTabItem tab,
+    PluginRightSidebarActionItem action,
+    String input,
+  ) onRunPluginAction;
+  final ValueChanged<String> onCloseMarkdown;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onCollapseRightPanel;
+  final bool rightPanelExpanded;
+  final bool rightPanelExpandable;
+  final VoidCallback onToggleRightPanelExpanded;
+  final Future<String> Function(_MarkdownArtifactTab tab)
+      onReadMarkdownArtifact;
+  final Future<FileEntry> Function() onRefreshWorkspaceFiles;
+  final Future<void> Function(String path, String app) onOpenWorkspaceFile;
+  final ChatPerformanceProbe? performanceProbe;
+  final VoidCallback? onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final totals = _diffTotals(diff);
+    final reviewSummary = latestTurnSummary;
+    final reviewTotals = reviewSummary == null
+        ? const _DiffTotals(files: 0, added: 0, removed: 0)
+        : _DiffTotals(
+            files: reviewSummary.changedFiles.length,
+            added: reviewSummary.totalAdded,
+            removed: reviewSummary.totalRemoved,
+          );
+    final selectedMarkdownTab = _selectedMarkdownTab(
+      markdownTabs,
+      selectedMarkdownArtifactPath,
+    );
+    final selectedBrowserTab = _selectedBrowserTab(
+      browserTabs,
+      selectedBrowserTabId,
+    );
+    final pluginTabs = pluginRightSidebarTabs(plugins);
+    final visiblePluginTabs = pluginTabs
+        .where((item) => openPluginTabIds.contains(item.key))
+        .toList();
+    final selectedPluginTab = _selectedPluginTab(
+      visiblePluginTabs,
+      selectedPluginTabId,
+    );
+    final effectiveMode = effectiveReviewPanelMode(
+      mode: mode,
+      todosTabOpen: todosTabOpen,
+      reviewTabOpen: reviewTabOpen,
+      filesTabOpen: filesTabOpen,
+      workforceTabOpen: workforceTabOpen,
+      settingsTabOpen: settingsTabOpen,
+      tailscaleTabOpen: tailscaleTabOpen,
+      monitorTabOpen: monitorTabOpen,
+      diagnosticsTabOpen: diagnosticsTabOpen,
+      gsdTabAvailable: gsdTabAvailable,
+      gsdTabOpen: gsdTabOpen,
+      hasPluginTabs: visiblePluginTabs.isNotEmpty,
+      hasMarkdownTabs: markdownTabs.isNotEmpty,
+      hasBrowserTabs: browserTabs.isNotEmpty || mode == ReviewPanelMode.browser,
+      AutoByTasteTabAvailable: AutoByTasteTabAvailable,
+      AutoByTasteTabOpen: AutoByTasteTabOpen,
+    );
+    final headerTotals = effectiveMode == ReviewPanelMode.review
+        ? (reviewDiffScope == ReviewDiffScope.latestTurn
+            ? reviewTotals
+            : totals)
+        : totals;
+    final todoProgress = buildTodoProgress(todos);
+    final rightSidebarTabs = <RightSidebarTabDescriptor<ReviewPanelMode>>[
+      RightSidebarTabDescriptor(
+        id: 'todos',
+        mode: ReviewPanelMode.todos,
+        label: 'Todos',
+        icon: Icons.task_alt,
+        open: todosTabOpen,
+        selected: effectiveMode == ReviewPanelMode.todos,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Task checklist',
+        useCase: 'Track what the agent is doing and what still needs review.',
+        guide:
+            'Use Todos to follow the active plan. Completed items stay visible so you can understand progress without reading the full chat.',
+        pinned: true,
+        onTap: () => onModeChanged(ReviewPanelMode.todos),
+        onClose: () => onCloseMode(ReviewPanelMode.todos),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'review',
+        mode: ReviewPanelMode.review,
+        label: 'Review',
+        icon: Icons.fact_check_outlined,
+        open: reviewTabOpen,
+        selected: effectiveMode == ReviewPanelMode.review,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Diff and tool review',
+        useCase: 'Review changed files, tool activity, and latest-turn impact.',
+        guide:
+            'Switch scope between latest-turn and workspace review. Use this tab before approving changes, committing, or asking the agent to fix a specific file.',
+        pinned: true,
+        onTap: () => onModeChanged(ReviewPanelMode.review),
+        onClose: () => onCloseMode(ReviewPanelMode.review),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'files',
+        mode: ReviewPanelMode.files,
+        label: 'Files',
+        icon: Icons.folder_open_outlined,
+        open: filesTabOpen,
+        selected: effectiveMode == ReviewPanelMode.files,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Workspace file browser',
+        useCase:
+            'Browse project files and open them with VS Code or your OS default app.',
+        guide:
+            'Click a file to open it with the system default app. Use the row actions to reveal it, open in VS Code, or open a terminal in its folder.',
+        pinned: true,
+        onTap: () => onModeChanged(ReviewPanelMode.files),
+        onClose: () => onCloseMode(ReviewPanelMode.files),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'workforce',
+        mode: ReviewPanelMode.workforce,
+        label: 'Workforce',
+        icon: Icons.groups_2_outlined,
+        open: workforceTabOpen,
+        selected: effectiveMode == ReviewPanelMode.workforce,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Live team monitor',
+        useCase: 'Monitor child-agent teams independently from chat messages.',
+        guide:
+            'Use Workforce to watch running team agents, current activity, waiting states, and completion status without scrolling the conversation.',
+        pinned: true,
+        onTap: () => onModeChanged(ReviewPanelMode.workforce),
+        onClose: () => onCloseMode(ReviewPanelMode.workforce),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'settings',
+        mode: ReviewPanelMode.settings,
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        open: settingsTabOpen,
+        selected: effectiveMode == ReviewPanelMode.settings,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Runtime and workspace settings',
+        useCase:
+            'Tune runtime, permissions, workspace behavior, and network settings.',
+        guide:
+            'Settings is for real configuration. It is separate from guides so help text only appears when you press an info icon.',
+        onTap: () => onModeChanged(ReviewPanelMode.settings),
+        onClose: () => onCloseMode(ReviewPanelMode.settings),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'tailscale',
+        mode: ReviewPanelMode.tailscale,
+        label: 'Tailscale',
+        icon: Icons.vpn_lock_outlined,
+        open: tailscaleTabOpen,
+        selected: effectiveMode == ReviewPanelMode.tailscale,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Remote access configuration',
+        useCase:
+            'Configure tailnet access, device inventory, and policy preview.',
+        guide:
+            'Use Tailscale to make this runtime reachable over a private tailnet. Enable runtime serving, configure tags/admin API, then refresh status and policy preview.',
+        onTap: () => onModeChanged(ReviewPanelMode.tailscale),
+        onClose: () => onCloseMode(ReviewPanelMode.tailscale),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'monitor',
+        mode: ReviewPanelMode.monitor,
+        label: 'Monitor',
+        icon: Icons.monitor_heart_outlined,
+        open: monitorTabOpen,
+        selected: effectiveMode == ReviewPanelMode.monitor,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'vLLM host metrics',
+        useCase:
+            'Watch CPU, memory, temperature, and NVIDIA GPU load on the remote vLLM host.',
+        guide:
+            'Monitor polls 192.168.100.103 over SSH as dev and refreshes every few seconds. Use it to see whether vLLM is CPU, memory, or GPU bound.',
+        onTap: () => onModeChanged(ReviewPanelMode.monitor),
+        onClose: () => onCloseMode(ReviewPanelMode.monitor),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'diagnostics',
+        mode: ReviewPanelMode.diagnostics,
+        label: 'Diagnostics',
+        icon: Icons.bug_report_outlined,
+        open: diagnosticsTabOpen,
+        selected: effectiveMode == ReviewPanelMode.diagnostics,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Streaming pipeline & session',
+        useCase:
+            'Watch the live LLM provider → Go runtime → client event stream, connection health, token speed, and render counters.',
+        guide:
+            'Diagnostics captures runtime events as they arrive over SSE so you can spot where streaming stalls or errors. Session fields, context usage, token throughput and compaction events are shown alongside render-performance counters.',
+        onTap: () => onModeChanged(ReviewPanelMode.diagnostics),
+        onClose: () => onCloseMode(ReviewPanelMode.diagnostics),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'gsd',
+        mode: ReviewPanelMode.gsd,
+        label: 'GSD',
+        icon: Icons.route_outlined,
+        available: gsdTabAvailable,
+        open: gsdTabOpen,
+        selected: effectiveMode == ReviewPanelMode.gsd,
+        restorable: true,
+        group: RightSidebarTabGroup.workflow,
+        subtitle: 'Product builder workflow',
+        useCase:
+            'Turn product ideas into scoped plans, prompts, and build steps.',
+        guide:
+            'Use GSD when you want a guided product-builder flow: describe the goal, insert a prompt, or run a structured builder prompt.',
+        onTap: () => onModeChanged(ReviewPanelMode.gsd),
+        onClose: () => onCloseMode(ReviewPanelMode.gsd),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'AutoByTaste',
+        mode: ReviewPanelMode.AutoByTaste,
+        label: 'AutoByTaste',
+        icon: Icons.bolt,
+        available: AutoByTasteTabAvailable,
+        open: AutoByTasteTabOpen,
+        selected: effectiveMode == ReviewPanelMode.AutoByTaste,
+        restorable: true,
+        group: RightSidebarTabGroup.workflow,
+        subtitle: 'AutoByTaste workflow',
+        useCase: 'Run skill-driven workflows with milestones and approvals.',
+        guide:
+            'Start a AutoByTaste when you want a disciplined workflow. Use milestones for checkpoints and approve when the planned step is ready.',
+        onTap: () => onModeChanged(ReviewPanelMode.AutoByTaste),
+        onClose: () => onCloseMode(ReviewPanelMode.AutoByTaste),
+      ),
+      for (final item in pluginTabs)
+        RightSidebarTabDescriptor(
+          id: item.key,
+          mode: ReviewPanelMode.plugin,
+          label: item.tab.title,
+          icon: pluginSidebarIcon(item.tab.icon),
+          available: item.plugin.enabled,
+          open: openPluginTabIds.contains(item.key),
+          group: RightSidebarTabGroup.plugin,
+          subtitle: item.plugin.name,
+          useCase: pluginTabUseCase(item),
+          guide: pluginTabGuide(item),
+          selected: effectiveMode == ReviewPanelMode.plugin &&
+              item.key == selectedPluginTab?.key,
+          restorable: true,
+          onTap: () => onSelectPluginTab(item.key),
+          onClose: () => onClosePluginTab(item.key),
+          onRestore: () => onRestorePluginTab(item.key),
+        ),
+      for (final tab in markdownTabs)
+        RightSidebarTabDescriptor(
+          id: 'markdown:${tab.reviewPath}',
+          mode: ReviewPanelMode.markdown,
+          label: tab.title,
+          icon: Icons.description_outlined,
+          group: RightSidebarTabGroup.artifact,
+          subtitle: tab.reviewPath,
+          useCase:
+              'Read generated markdown artifacts without leaving the chat.',
+          guide:
+              'Artifact tabs open when the agent creates or references markdown. Close previews you no longer need from the tab manager.',
+          selected: effectiveMode == ReviewPanelMode.markdown &&
+              tab.reviewPath == selectedMarkdownTab?.reviewPath,
+          restorable: false,
+          onTap: () => onSelectMarkdown(tab.reviewPath),
+          onClose: () => onCloseMarkdown(tab.reviewPath),
+        ),
+      if (browserTabs.isEmpty || mode == ReviewPanelMode.browser)
+        RightSidebarTabDescriptor(
+          id: 'browser',
+          mode: ReviewPanelMode.browser,
+          label: 'Browser',
+          icon: Icons.web_asset_outlined,
+          group: RightSidebarTabGroup.browser,
+          subtitle: 'Open a URL',
+          useCase: 'Open a web page in the right panel.',
+          guide:
+              'Enter an http:// or https:// URL. Localhost defaults to http://; other bare domains default to https://.',
+          selected: effectiveMode == ReviewPanelMode.browser &&
+              selectedBrowserTab == null,
+          restorable: mode != ReviewPanelMode.browser,
+          open: mode == ReviewPanelMode.browser || browserTabs.isEmpty,
+          onTap: () => onModeChanged(ReviewPanelMode.browser),
+          onRestore: () => onModeChanged(ReviewPanelMode.browser),
+        ),
+      for (final tab in browserTabs)
+        RightSidebarTabDescriptor(
+          id: 'browser:${tab.id}',
+          mode: ReviewPanelMode.browser,
+          label: tab.title,
+          icon: Icons.web_asset_outlined,
+          group: RightSidebarTabGroup.browser,
+          subtitle: tab.uri.toString(),
+          useCase: 'Preview local web apps or external pages inside TasteCode.',
+          guide:
+              'Use Browser tabs to inspect running previews. Open externally when you need full browser tools, or close stale previews from the tab manager.',
+          selected: effectiveMode == ReviewPanelMode.browser &&
+              tab.id == selectedBrowserTab?.id,
+          restorable: false,
+          onTap: () => onSelectBrowserTab(tab.id),
+          onClose: () => onCloseBrowserTab(tab.id),
+        ),
+    ];
+    final hasOpenTabs = hasOpenRightSidebarTabs(rightSidebarTabs);
+    final activeTab = _activeRightSidebarTab(rightSidebarTabs, effectiveMode);
+    performanceProbe?.recordRightPanelBuild(
+      tabCount: visibleRightSidebarTabs(rightSidebarTabs).length,
+      selectedMode: effectiveMode.name,
+    );
+    final palette = context.tcPalette;
+    return Container(
+      key: const ValueKey('right-panel'),
+      color: palette.sidebarBackground,
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontSize: tcRightPanelBaseFontSize,
+          height: 1.25,
+        ),
+        child: IconTheme.merge(
+          data: const IconThemeData(size: tcRightPanelIconSize),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 7, 8, 6),
+                child: Column(
+                  children: [
+                    _RightSidebarTabStrip<ReviewPanelMode>(
+                      tabs: rightSidebarTabs,
+                      expanded: rightPanelExpanded && rightPanelExpandable,
+                      onRestore: onRestoreMode,
+                      onToggleExpanded: rightPanelExpandable
+                          ? onToggleRightPanelExpanded
+                          : null,
+                      onCollapse: onCollapseRightPanel,
+                    ),
+                    const SizedBox(height: 4),
+                    if (activeTab != null)
+                      _RightSidebarUseCaseHeader<ReviewPanelMode>(
+                        tab: activeTab,
+                      ),
+                    const SizedBox(height: 6),
+                    if (effectiveMode == ReviewPanelMode.todos)
+                      _TodoProgressHeader(progress: todoProgress)
+                    else if (effectiveMode == ReviewPanelMode.review)
+                      Row(
+                        children: [
+                          _ReviewDiffScopeSelector(
+                            value: reviewDiffScope,
+                            onChanged: onReviewDiffScopeChanged,
+                          ),
+                          if (reviewDiffScope == ReviewDiffScope.latestTurn &&
+                              latestTurnChangeControls != null) ...[
+                            const SizedBox(width: 6),
+                            _TurnChangeSummaryButton(
+                              controls: latestTurnChangeControls!,
+                            ),
+                          ],
+                          const Spacer(),
+                          Icon(
+                            Icons.more_horiz,
+                            size: 15,
+                            color: context.tcPalette.muted,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'File Changes · ${headerTotals.files} files',
+                            style: TextStyle(
+                              color: context.tcPalette.muted,
+                              fontSize: tcRightPanelSmallFontSize,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          _RightPanelIconButton(
+                            tooltip: 'Refresh diff',
+                            onPressed: onRefresh,
+                            icon: Icons.refresh,
+                          ),
+                          Text(
+                            '+${headerTotals.added}',
+                            style: const TextStyle(
+                              color: tcGreen,
+                              fontSize: tcRightPanelSmallFontSize,
+                              fontWeight: tcAppFontWeight,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '-${headerTotals.removed}',
+                            style: const TextStyle(
+                              color: tcRed,
+                              fontSize: tcRightPanelSmallFontSize,
+                              fontWeight: tcAppFontWeight,
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.gsd)
+                      Row(
+                        children: [
+                          Icon(Icons.route_outlined,
+                              size: 14, color: context.tcPalette.text),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'GSD Product Builder',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'plan • build • ship',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.files)
+                      Row(
+                        children: [
+                          Icon(Icons.folder_open_outlined,
+                              size: 14, color: context.tcPalette.text),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Workspace files',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              projectRoot?.path.isEmpty ?? true
+                                  ? workspacePath
+                                  : projectRoot!.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.workforce)
+                      _WorkforceMonitorHeader(workforce: workforce)
+                    else if (effectiveMode == ReviewPanelMode.settings)
+                      Row(
+                        children: [
+                          Icon(Icons.settings_outlined,
+                              size: 14, color: context.tcPalette.text),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Settings',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'user • project',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.tailscale)
+                      const SizedBox.shrink()
+                    else if (effectiveMode == ReviewPanelMode.monitor)
+                      Row(
+                        children: [
+                          Icon(Icons.monitor_heart_outlined,
+                              size: 14, color: context.tcPalette.text),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'vLLM monitor',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'dev@192.168.100.103',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.diagnostics)
+                      Row(
+                        children: [
+                          Icon(
+                            runtimeServerOnline
+                                ? Icons.sensors
+                                : Icons.sensors_off,
+                            size: 14,
+                            color: runtimeServerOnline ? tcGreen : tcRed,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Diagnostics',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              runtimeSession?.provider.isEmpty ?? true
+                                  ? (runtimeSession?.model.isNotEmpty ?? false
+                                      ? runtimeSession!.model
+                                      : 'runtime')
+                                  : '${runtimeSession!.provider} · ${runtimeSession?.model ?? "runtime"}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.AutoByTaste)
+                      Row(
+                        children: [
+                          Icon(Icons.bolt,
+                              size: 14, color: context.tcPalette.text),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'AutoByTaste workflow',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.tcPalette.text,
+                                fontWeight: tcAppFontWeight,
+                                fontSize: tcRightPanelBaseFontSize,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              AutoByTastetate.active
+                                  ? AutoByTastetate.status
+                                  : 'inactive',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: context.tcPalette.muted,
+                                fontSize: tcRightPanelSmallFontSize,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else if (effectiveMode == ReviewPanelMode.plugin &&
+                        selectedPluginTab != null)
+                      PluginSidebarHeader(item: selectedPluginTab)
+                    else if (effectiveMode == ReviewPanelMode.browser)
+                      selectedBrowserTab == null
+                          ? const _BrowserLauncherHeader()
+                          : _BrowserPanelHeader(
+                              tab: selectedBrowserTab,
+                              onOpenExternal: () => onOpenBrowserTabExternally(
+                                  selectedBrowserTab),
+                            )
+                    else if (selectedMarkdownTab != null)
+                      _MarkdownArtifactHeader(tab: selectedMarkdownTab)
+                    else
+                      const SizedBox.shrink(),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: palette.line),
+              Expanded(
+                child: !hasOpenTabs
+                    ? const _EmptyRightPanelTabsView()
+                    : effectiveMode == ReviewPanelMode.todos
+                        ? _TodoSidebarView(todos: todos, progress: todoProgress)
+                        : effectiveMode == ReviewPanelMode.review
+                            ? _ReviewDiffView(
+                                scope: reviewDiffScope,
+                                summary: reviewSummary,
+                                diff: diff,
+                                selectedArtifactPath: selectedArtifactPath,
+                                onRefresh: onRefresh,
+                              )
+                            : effectiveMode == ReviewPanelMode.files
+                                ? _WorkspaceFilesPanel(
+                                    root: projectRoot,
+                                    workspacePath: workspacePath,
+                                    onRefresh: onRefreshWorkspaceFiles,
+                                    onOpenFile: onOpenWorkspaceFile,
+                                  )
+                                : effectiveMode == ReviewPanelMode.workforce
+                                    ? _WorkforceMonitorView(
+                                        workforce: workforce,
+                                        onStopTeam: onStopTeam,
+                                      )
+                                    : effectiveMode == ReviewPanelMode.gsd
+                                        ? SingleChildScrollView(
+                                            key: const ValueKey(
+                                                'gsd-sidebar-body'),
+                                            padding: const EdgeInsets.all(12),
+                                            child: _GSDProductBuilderLanding(
+                                              projectName: projectName,
+                                              workspacePath: workspacePath,
+                                              projectRoot: projectRoot,
+                                              onInsertPrompt: onInsertGsdPrompt,
+                                              onRunPrompt: onRunGsdPrompt,
+                                              compact: true,
+                                            ),
+                                          )
+                                        : effectiveMode ==
+                                                ReviewPanelMode.settings
+                                            ? _SettingsDialogStyle(
+                                                child: _SettingsDialog(
+                                                  settings: settings,
+                                                  onboardingStatus:
+                                                      onboardingStatus,
+                                                  onboardingLoading:
+                                                      onboardingLoading,
+                                                  onboardingError:
+                                                      onboardingError,
+                                                  permissionMode:
+                                                      permissionMode,
+                                                  showProviderAndModel:
+                                                      showProviderAndModel,
+                                                  onReload: onReloadSettings,
+                                                  onRefreshOnboarding:
+                                                      onRefreshOnboarding,
+                                                  onOpenProviderSetup:
+                                                      onOpenProviderSetup,
+                                                  onFetchTailnetStatus:
+                                                      onFetchTailnetStatus,
+                                                  onFetchTailnetDevices:
+                                                      onFetchTailnetDevices,
+                                                  onFetchTailnetUsers:
+                                                      onFetchTailnetUsers,
+                                                  onFetchTailnetPolicyPreview:
+                                                      onFetchTailnetPolicyPreview,
+                                                  onFetchSessionPersistence:
+                                                      onFetchSessionPersistence,
+                                                  onRunSessionPersistenceAction:
+                                                      onRunSessionPersistenceAction,
+                                                  onValidateRawSettings:
+                                                      onValidateRawSettings,
+                                                  onSaveRawSettings:
+                                                      onSaveRawSettings,
+                                                  onSaveWorkspaceSettings:
+                                                      onSaveWorkspaceSettings,
+                                                  onFetchProviderModelsForConfig:
+                                                      onFetchProviderModelsForConfig,
+                                                  onShowProviderAndModelChanged:
+                                                      onShowProviderAndModelChanged,
+                                                  embedded: true,
+                                                  onSignOut: onSignOut,
+                                                ),
+                                              )
+                                            : effectiveMode ==
+                                                    ReviewPanelMode.monitor
+                                                ? _VLLMMonitorPanel(
+                                                    onFetchStatus:
+                                                        onFetchVLLMMonitorStatus,
+                                                  )
+                                                : effectiveMode ==
+                                                        ReviewPanelMode
+                                                            .diagnostics
+                                                    ? ListenableBuilder(
+                                                        listenable:
+                                                            diagnosticsProbe,
+                                                        builder: (context, _) =>
+                                                            _DiagnosticsPanel(
+                                                          probe:
+                                                              diagnosticsProbe,
+                                                          session:
+                                                              runtimeSession,
+                                                          serverOnline:
+                                                              runtimeServerOnline,
+                                                          serverStatusDetail:
+                                                              runtimeServerStatusDetail,
+                                                          activeContext:
+                                                              runtimeActiveContext,
+                                                          performanceCounters:
+                                                              runtimePerformanceCounters,
+                                                        ),
+                                                      )
+                                                    : effectiveMode ==
+                                                            ReviewPanelMode
+                                                                .tailscale
+                                                        ? _SettingsDialogStyle(
+                                                            child:
+                                                                _SettingsDialog(
+                                                              settings:
+                                                                  settings,
+                                                              onboardingStatus:
+                                                                  onboardingStatus,
+                                                              onboardingLoading:
+                                                                  onboardingLoading,
+                                                              onboardingError:
+                                                                  onboardingError,
+                                                              permissionMode:
+                                                                  permissionMode,
+                                                              showProviderAndModel:
+                                                                  showProviderAndModel,
+                                                              onReload:
+                                                                  onReloadSettings,
+                                                              onRefreshOnboarding:
+                                                                  onRefreshOnboarding,
+                                                              onOpenProviderSetup:
+                                                                  onOpenProviderSetup,
+                                                              onFetchTailnetStatus:
+                                                                  onFetchTailnetStatus,
+                                                              onFetchTailnetDevices:
+                                                                  onFetchTailnetDevices,
+                                                              onFetchTailnetUsers:
+                                                                  onFetchTailnetUsers,
+                                                              onFetchTailnetPolicyPreview:
+                                                                  onFetchTailnetPolicyPreview,
+                                                              onFetchSessionPersistence:
+                                                                  onFetchSessionPersistence,
+                                                              onRunSessionPersistenceAction:
+                                                                  onRunSessionPersistenceAction,
+                                                              onValidateRawSettings:
+                                                                  onValidateRawSettings,
+                                                              onSaveRawSettings:
+                                                                  onSaveRawSettings,
+                                                              onSaveWorkspaceSettings:
+                                                                  onSaveWorkspaceSettings,
+                                                              onFetchProviderModelsForConfig:
+                                                                  onFetchProviderModelsForConfig,
+                                                              onShowProviderAndModelChanged:
+                                                                  onShowProviderAndModelChanged,
+                                                              embedded: true,
+                                                              initialSection:
+                                                                  _SettingsDialogSection
+                                                                      .tailscale,
+                                                              onSignOut:
+                                                                  onSignOut,
+                                                            ),
+                                                          )
+                                                        : effectiveMode ==
+                                                                ReviewPanelMode
+                                                                    .AutoByTaste
+                                                            ? AutoByTastePanel(
+                                                                state:
+                                                                    AutoByTastetate,
+                                                                connected:
+                                                                    AutoByTasteConnected,
+                                                                busy:
+                                                                    AutoByTasteBusy,
+                                                                onStart:
+                                                                    onStartAutoByTaste,
+                                                                onStartTransformer:
+                                                                    onStartTransformerAutoByTaste,
+                                                                onRequestMilestone:
+                                                                    onRequestAutoByTasteMilestone,
+                                                                onApprove:
+                                                                    onApproveAutoByTaste,
+                                                                onRefresh:
+                                                                    onRefreshAutoByTaste,
+                                                              )
+                                                            : effectiveMode ==
+                                                                    ReviewPanelMode
+                                                                        .plugin
+                                                                ? selectedPluginTab ==
+                                                                        null
+                                                                    ? const _EmptyRightPanelTabsView()
+                                                                    : PluginWorkflowPanel(
+                                                                        item:
+                                                                            selectedPluginTab,
+                                                                        onRunAction:
+                                                                            onRunPluginAction,
+                                                                      )
+                                                                : effectiveMode ==
+                                                                        ReviewPanelMode
+                                                                            .browser
+                                                                    ? selectedBrowserTab ==
+                                                                            null
+                                                                        ? _BrowserLauncherView(
+                                                                            onOpen:
+                                                                                onOpenBrowserTarget,
+                                                                          )
+                                                                        : _BrowserPanelView(
+                                                                            tab:
+                                                                                selectedBrowserTab,
+                                                                            onOpenExternalUri: (uri) =>
+                                                                                onOpenBrowserTabExternally(
+                                                                              _BrowserPanelTab(
+                                                                                id: uri.toString(),
+                                                                                uri: uri,
+                                                                                title: uri.host.isEmpty ? 'Browser' : uri.host,
+                                                                              ),
+                                                                            ),
+                                                                            onSubmitElementPrompt:
+                                                                                onSubmitBrowserElementPrompt,
+                                                                          )
+                                                                    : selectedMarkdownTab ==
+                                                                            null
+                                                                        ? const _EmptyRightPanelTabsView()
+                                                                        : _MarkdownArtifactView(
+                                                                            tab:
+                                                                                selectedMarkdownTab,
+                                                                            onRead:
+                                                                                onReadMarkdownArtifact,
+                                                                          ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

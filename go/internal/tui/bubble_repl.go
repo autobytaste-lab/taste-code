@@ -1316,6 +1316,10 @@ type bubbleStreamEmitter struct {
 	lastFlush time.Time
 	closed    bool
 	textSent  bool
+	// cumulative tracks the full text received so far (for detecting
+	// cumulative-snapshot streams like vLLM, where each delta contains the
+	// entire response up to that point rather than just the new token).
+	cumulative string
 }
 
 func newBubbleStreamEmitter(ctx context.Context, streamCh chan<- tea.Msg, started time.Time) *bubbleStreamEmitter {
@@ -1327,7 +1331,20 @@ func (e *bubbleStreamEmitter) Emit(event BubbleREPLStreamEvent) {
 		return
 	}
 	if event.Text != "" {
-		e.textBuf.WriteString(event.Text)
+		// Detect cumulative-snapshot streams (vLLM, some local providers):
+		// if the incoming text starts with everything we've seen so far,
+		// this delta is a cumulative snapshot, not a true delta. In that
+		// case only the new suffix is emitted.
+		if e.cumulative != "" && strings.HasPrefix(event.Text, e.cumulative) {
+			// Cumulative snapshot — only keep the delta portion.
+			delta := event.Text[len(e.cumulative):]
+			e.textBuf.WriteString(delta)
+			e.cumulative = event.Text
+		} else {
+			// True delta — append it.
+			e.textBuf.WriteString(event.Text)
+			e.cumulative += event.Text
+		}
 		if !e.textSent || e.textBuf.Len() >= 256 || time.Since(e.lastFlush) >= 30*time.Millisecond {
 			e.FlushText()
 		}

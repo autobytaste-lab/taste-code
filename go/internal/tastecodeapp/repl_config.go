@@ -91,4 +91,41 @@ func runtimeParallelismConfig(cfg *config.RuntimeFeatureConfig) runtimepkg.Paral
 	}
 }
 
+// runtimeSamplingOptions translates the parsed feature-config sampling
+// parameters (temperature, top_p, frequency/presence penalty, stop sequences)
+// and the loop-breaker settings into runtime Options. Returns nil when cfg is
+// nil so callers can spread the result unconditionally.
+func runtimeSamplingOptions(cfg *config.RuntimeFeatureConfig) []runtimepkg.Option {
+	if cfg == nil {
+		return nil
+	}
+	opts := make([]runtimepkg.Option, 0, 7)
+	if cfg.Temperature != nil {
+		opts = append(opts, runtimepkg.WithTemperature(cfg.Temperature))
+	}
+	if cfg.TopP != nil {
+		opts = append(opts, runtimepkg.WithTopP(cfg.TopP))
+	}
+	if cfg.FrequencyPenalty != nil {
+		opts = append(opts, runtimepkg.WithFrequencyPenalty(cfg.FrequencyPenalty))
+	}
+	if cfg.PresencePenalty != nil {
+		opts = append(opts, runtimepkg.WithPresencePenalty(cfg.PresencePenalty))
+	}
+	if len(cfg.StopSequences) > 0 {
+		opts = append(opts, runtimepkg.WithStopSequences(cfg.StopSequences))
+	}
+	if cfg.LoopBreaker.Enabled {
+		lbCfg := runtimepkg.LoopBreakerConfig{
+			Enabled:          true,
+			RepeatThreshold:  cfg.LoopBreaker.RepeatThreshold,
+			MaxInterventions: cfg.LoopBreaker.MaxInterventions,
+			TempBump:         cfg.LoopBreaker.TempBump,
+			TopPBump:         cfg.LoopBreaker.TopPBump,
+		}
+		opts = append(opts, runtimepkg.WithLoopBreakerConfig(lbCfg))
+	}
+	return opts
+}
+
 const defaultMCPShutdownTimeout = 2 * time.Second

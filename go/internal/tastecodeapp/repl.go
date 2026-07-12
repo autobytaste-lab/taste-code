@@ -131,7 +131,7 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		}
 	}
 	teamMonitorBroker := runtimepkg.NewTeamMonitorBroker(1000)
-	runtimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, monitor, reasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), cfg.FeatureConfig.Performance.TurnEconomy, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+	runtimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, monitor, reasoningEffort, runtimeMaxIterations(&cfg.FeatureConfig), runtimeAutoCompactionThreshold(&cfg.FeatureConfig), runtimeParallelismConfig(&cfg.FeatureConfig), cfg.FeatureConfig.Performance.TurnEconomy, &cfg.FeatureConfig, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 	runtimeOptions = append(runtimeOptions, runtimepkg.WithTeamMonitorPublisher(teamMonitorBroker))
 	runtimeOptions = append(runtimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, sess, monitor))
 	runtimeOptions = append(runtimeOptions, refreshMainTelemetry(sess, monitor)...)

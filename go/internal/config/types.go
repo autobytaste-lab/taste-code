@@ -1268,6 +1268,17 @@ func (c *CompactionConfig) IsEmpty() bool {
 	return c.InputTokenThreshold == 0 && c.OutputTokenThreshold == 0 && c.MaxTokens == 0
 }
 
+// RuntimeLoopBreakerConfig configures the agent-loop circuit breaker that
+// detects repeated actions and intervenes (steering prompt + sampling nudge)
+// before hard-stopping a stuck turn. A zero value leaves the breaker disabled.
+type RuntimeLoopBreakerConfig struct {
+	Enabled          bool    `json:"enabled,omitempty"`
+	RepeatThreshold  int     `json:"repeat_threshold,omitempty"`
+	MaxInterventions int     `json:"max_interventions,omitempty"`
+	TempBump         float64 `json:"temp_bump,omitempty"`
+	TopPBump         float64 `json:"top_p_bump,omitempty"`
+}
+
 // HTTPClientConfig holds process-wide API HTTP client settings.
 type HTTPClientConfig struct {
 	// TimeoutMS maps to net/http Client.Timeout. A value <= 0 leaves streaming requests uncapped.
@@ -1527,6 +1538,11 @@ type RuntimeFeatureConfig struct {
 	Model               *string
 	SystemPrompt        *string
 	Temperature         *float64
+	TopP                *float64
+	FrequencyPenalty    *float64
+	PresencePenalty     *float64
+	StopSequences       []string
+	LoopBreaker         RuntimeLoopBreakerConfig
 	BaseURL             *string
 	DefaultProvider     *string
 	OpenAIAPI           string
@@ -1776,6 +1792,41 @@ func (l *ConfigLoader) Load() (*RuntimeConfig, error) {
 	if tempRaw, ok := merged["temperature"]; ok {
 		if f, ok := tempRaw.(float64); ok {
 			featureConfig.Temperature = &f
+		}
+	}
+
+	// Parse sampling parameters that counteract repetition.
+	if topPRaw, ok := merged["top_p"]; ok {
+		if f, ok := topPRaw.(float64); ok {
+			featureConfig.TopP = &f
+		}
+	}
+	if freqRaw, ok := merged["frequency_penalty"]; ok {
+		if f, ok := freqRaw.(float64); ok {
+			featureConfig.FrequencyPenalty = &f
+		}
+	}
+	if presRaw, ok := merged["presence_penalty"]; ok {
+		if f, ok := presRaw.(float64); ok {
+			featureConfig.PresencePenalty = &f
+		}
+	}
+	if stopRaw, ok := merged["stop_sequences"]; ok {
+		if arr, ok := stopRaw.([]interface{}); ok {
+			seqs := make([]string, 0, len(arr))
+			for _, v := range arr {
+				if s, ok := v.(string); ok && s != "" {
+					seqs = append(seqs, s)
+				}
+			}
+			if len(seqs) > 0 {
+				featureConfig.StopSequences = seqs
+			}
+		}
+	}
+	if lbRaw, ok := merged["loop_breaker"]; ok {
+		if lbMap, ok := lbRaw.(map[string]interface{}); ok {
+			featureConfig.LoopBreaker = parseRuntimeLoopBreakerConfig(lbMap)
 		}
 	}
 
@@ -2430,6 +2481,27 @@ func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGra
 	}
 	if n, ok := raw["dimensions"].(float64); ok {
 		cfg.Dimensions = int(n)
+	}
+	return cfg
+}
+
+// parseRuntimeLoopBreakerConfig implements the parse runtime loop breaker config operation.
+func parseRuntimeLoopBreakerConfig(raw map[string]interface{}) RuntimeLoopBreakerConfig {
+	var cfg RuntimeLoopBreakerConfig
+	if enabled, ok := raw["enabled"].(bool); ok {
+		cfg.Enabled = enabled
+	}
+	if n, ok := raw["repeat_threshold"].(float64); ok {
+		cfg.RepeatThreshold = int(n)
+	}
+	if n, ok := raw["max_interventions"].(float64); ok {
+		cfg.MaxInterventions = int(n)
+	}
+	if f, ok := raw["temp_bump"].(float64); ok {
+		cfg.TempBump = f
+	}
+	if f, ok := raw["top_p_bump"].(float64); ok {
+		cfg.TopPBump = f
 	}
 	return cfg
 }

@@ -253,7 +253,8 @@ void main() {
 
   test('terminal panel source keeps chrome simple', () {
     final source =
-        io.File('lib/src/components/terminal_panel.dart').readAsStringSync();
+        io.File('lib/src/components/terminal/terminal_panel.dart')
+            .readAsStringSync();
 
     expect(source, isNot(contains('_TerminalPaneHeader(')));
     expect(source, isNot(contains('class _TerminalPaneHeader')));
@@ -262,7 +263,7 @@ void main() {
 
   test('sidebar exposes Brain navigation instead of Provider Manager', () {
     final source =
-        io.File('lib/src/components/sidebar.dart').readAsStringSync();
+        io.File('lib/src/components/sidebar/sidebar.dart').readAsStringSync();
 
     expect(source, contains("label: 'Brain'"));
     expect(source, isNot(contains("label: 'Provider Manager'")));
@@ -278,7 +279,7 @@ void main() {
 
   test('provider settings source defines Brain tabs', () {
     final source = readComponentFeatureSource(
-      'provider_settings_panel.dart',
+      'provider/provider_settings_panel.dart',
       'provider',
     );
 
@@ -289,7 +290,7 @@ void main() {
 
   test('brain provider tab omits active runtime brain config', () {
     final providerSource = readComponentFeatureSource(
-      'provider_settings_panel.dart',
+      'provider/provider_settings_panel.dart',
       'provider',
     );
 
@@ -301,7 +302,7 @@ void main() {
 
   test('provider settings source reframes Agent Roles as Agent Brains', () {
     final source = readComponentFeatureSource(
-      'provider_settings_panel.dart',
+      'provider/provider_settings_panel.dart',
       'provider',
     );
 
@@ -324,7 +325,7 @@ void main() {
   test('provider settings keeps existing agentModelRouting persistence helpers',
       () {
     final source = readComponentFeatureSource(
-      'provider_settings_panel.dart',
+      'provider/provider_settings_panel.dart',
       'provider',
     );
 
@@ -546,7 +547,7 @@ void main() {
 
   test('settings source defines user-friendly IA categories', () {
     final source = readComponentFeatureSource(
-      'sidebar_settings.dart',
+      'settings/sidebar_settings.dart',
       'settings',
     );
 
@@ -566,7 +567,7 @@ void main() {
 
   test('settings source defines progressive disclosure helper widgets', () {
     final source = readComponentFeatureSource(
-      'sidebar_settings.dart',
+      'settings/sidebar_settings.dart',
       'settings',
     );
 

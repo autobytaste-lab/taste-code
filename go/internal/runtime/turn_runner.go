@@ -247,6 +247,9 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	}
 	baseRunSystemPrompt := runOpts.SystemPrompt
 	runOpts.SystemPrompt = appendTurnEconomyPrompt(baseRunSystemPrompt, turnEconomyPolicy.InitialGuidance())
+	if r.loopBreaker != nil {
+		r.loopBreaker.Reset()
+	}
 	attachCurrentAutoCompaction := func() {
 		r.mu.Lock()
 		preflight := cloneAutoCompactionEvent(r.preflightAutoCompaction)
@@ -327,6 +330,10 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		eventsChan, err := r.sendStreamMessage(ctx, runOpts.SystemPrompt, runOpts.StreamCallback, transientProviderMessages, forceRequiredToolChoice, runOpts.ProviderNoContentRecoveryHandler)
 		transientProviderMessages = nil
 		forceRequiredToolChoice = false
+		// Sampling overrides (set by the loop breaker) apply to a single
+		// provider request — clear them so the next iteration uses the
+		// configured defaults unless the breaker intervenes again.
+		r.clearSamplingOverrides()
 		if err != nil {
 			errMsg := fmt.Sprintf("send stream message: %s", err)
 			r.recordTurnFailed("send_stream", r.currentIteration, errMsg)
@@ -440,6 +447,57 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		}
 		progressOnlyContinuations = 0
 		pendingToolUses = r.dedupeAssistantToolUseEvents(pendingToolUses)
+
+		// Circuit breaker: detect repeated actions across iterations and
+		// intervene before executing the tools again.
+		if intervention := r.observeLoopBreaker(pendingToolUses); intervention != nil {
+			r.recordTurnLoopTrace("loop_breaker_intervention", map[string]interface{}{
+				"iteration":          r.currentIteration,
+				"repeat_tool_name":   intervention.RepeatToolName,
+				"repeat_count":       intervention.RepeatCount,
+				"hard_stop":          intervention.HardStop,
+				"intervention_index": r.loopBreaker.Interventions(),
+			})
+			if intervention.HardStop {
+				err := fmt.Errorf(
+					"agent loop breaker: action %q repeated %d times across iterations after %d interventions; aborting turn to avoid a stuck loop",
+					intervention.RepeatToolName, intervention.RepeatCount, r.loopBreaker.Interventions(),
+				)
+				r.recordTurnFailed("loop_breaker_hard_stop", r.currentIteration, err.Error())
+				r.logError("turn.loop_breaker_hard_stop", err,
+					"session_id", r.session.SessionID,
+					"iteration", r.currentIteration,
+					"repeat_tool_name", intervention.RepeatToolName,
+					"repeat_count", intervention.RepeatCount,
+				)
+				turnEconomyState.TerminalOutcome = "loop_breaker"
+				attachCurrentAutoCompaction()
+				return &summary, err
+			}
+			// Soft intervention: the assistant's tool_use blocks are already
+			// in the session, so synthesize "skipped" tool_result messages to
+			// keep the transcript well-formed (a tool_use without a matching
+			// tool_result is rejected by provider APIs). Then inject a steering
+			// user message and bump sampling params for the next request.
+			skipNote := fmt.Sprintf("Loop breaker: this action was repeated %d times. The call was skipped — do not repeat it. %s", intervention.RepeatCount, intervention.InjectMessage)
+			for _, tu := range pendingToolUses {
+				skipped := types.NewToolResult(tu.ToolUseID, tu.ToolName, skipNote, true)
+				if err := r.pushSessionMessage(ctx, skipped); err != nil {
+					turnEconomyState.TerminalOutcome = "error"
+					attachCurrentAutoCompaction()
+					return &summary, fmt.Errorf("push loop-breaker skipped result: %w", err)
+				}
+			}
+			r.setSamplingOverrides(intervention.NewTemp, intervention.NewTopP)
+			transientProviderMessages = []types.ConversationMessage{types.NewUserText(intervention.InjectMessage)}
+			r.logInfo("turn.loop_breaker_intervention",
+				"session_id", r.session.SessionID,
+				"iteration", r.currentIteration,
+				"repeat_tool_name", intervention.RepeatToolName,
+				"repeat_count", intervention.RepeatCount,
+			)
+			continue
+		}
 
 		r.recordTurnLoopTrace("tool_round_start", map[string]interface{}{
 			"iteration":          r.currentIteration,
@@ -597,4 +655,20 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	)
 
 	return &summary, nil
+}
+
+// observeLoopBreaker feeds pending tool uses into the circuit breaker and
+// returns the first intervention emitted, if any. Within a single assistant
+// message, identical tool calls are already collapsed by the in-batch dedupe,
+// so each remaining tool use is distinct and observed in turn.
+func (r *ConversationRuntime) observeLoopBreaker(pendingToolUses []types.AssistantEvent) *Intervention {
+	if r.loopBreaker == nil || len(pendingToolUses) == 0 {
+		return nil
+	}
+	for _, tu := range pendingToolUses {
+		if intervention := r.loopBreaker.Observe(tu.ToolName, tu.ToolInput); intervention != nil {
+			return intervention
+		}
+	}
+	return nil
 }

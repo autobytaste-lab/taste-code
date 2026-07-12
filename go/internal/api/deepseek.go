@@ -29,18 +29,20 @@ type DeepSeekClient struct {
 }
 
 type deepSeekChatCompletionRequest struct {
-	Model          string                   `json:"model"`
-	Messages       []map[string]interface{} `json:"messages"`
-	MaxTokens      int                      `json:"max_tokens,omitempty"`
-	Stream         bool                     `json:"stream"`
-	StreamOptions  map[string]bool          `json:"stream_options,omitempty"`
-	Temperature    *float64                 `json:"temperature,omitempty"`
-	TopP           *float64                 `json:"top_p,omitempty"`
-	Stop           []string                 `json:"stop,omitempty"`
-	Thinking       map[string]string        `json:"thinking,omitempty"`
-	ResponseFormat map[string]string        `json:"response_format,omitempty"`
-	Tools          []map[string]interface{} `json:"tools,omitempty"`
-	ToolChoice     interface{}              `json:"tool_choice,omitempty"`
+	Model           string                   `json:"model"`
+	Messages        []map[string]interface{} `json:"messages"`
+	MaxTokens       int                      `json:"max_tokens,omitempty"`
+	Stream          bool                     `json:"stream"`
+	StreamOptions   map[string]bool          `json:"stream_options,omitempty"`
+	Temperature     *float64                 `json:"temperature,omitempty"`
+	TopP            *float64                 `json:"top_p,omitempty"`
+	FrequencyPenalty *float64                `json:"frequency_penalty,omitempty"`
+	PresencePenalty  *float64                `json:"presence_penalty,omitempty"`
+	Stop            []string                 `json:"stop,omitempty"`
+	Thinking        map[string]string        `json:"thinking,omitempty"`
+	ResponseFormat  map[string]string        `json:"response_format,omitempty"`
+	Tools           []map[string]interface{} `json:"tools,omitempty"`
+	ToolChoice      interface{}              `json:"tool_choice,omitempty"`
 }
 
 func NewDeepSeekClient(apiKey string) *DeepSeekClient {
@@ -155,6 +157,12 @@ func (c *DeepSeekClient) buildChatCompletionRequest(messages []types.Conversatio
 	}
 	if opts.TopP != nil {
 		payload.TopP = opts.TopP
+	}
+	if opts.FrequencyPenalty != nil {
+		payload.FrequencyPenalty = opts.FrequencyPenalty
+	}
+	if opts.PresencePenalty != nil {
+		payload.PresencePenalty = opts.PresencePenalty
 	}
 	if len(opts.StopSequences) > 0 {
 		payload.Stop = opts.StopSequences

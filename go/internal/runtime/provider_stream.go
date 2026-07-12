@@ -28,7 +28,10 @@ func (r *ConversationRuntime) sendStreamMessage(ctx context.Context, systemPromp
 	opts := api.SendOptions{
 		SystemPrompt:           r.enrichedSystemPrompt(systemPrompt, latestUserText(sessionMessages)),
 		Tools:                  tools,
-		Temperature:            r.temperature,
+		Temperature:            r.effectiveTemperature(),
+		TopP:                   r.effectiveTopP(),
+		FrequencyPenalty:       r.frequencyPenalty,
+		PresencePenalty:        r.presencePenalty,
 		ReasoningEffort:        r.reasoningEffort,
 		MaxTokens:              r.maxTokens,
 		EffectiveContextWindow: r.provider.EffectiveContextWindow(),

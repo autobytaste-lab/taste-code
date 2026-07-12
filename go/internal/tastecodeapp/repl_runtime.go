@@ -64,6 +64,7 @@ func replRuntimeOptions(
 	autoCompactionThreshold uint32,
 	parallelism runtimepkg.ParallelismConfig,
 	turnEconomy config.TurnEconomyConfig,
+	featureConfig *config.RuntimeFeatureConfig,
 	askHandler runtimepkg.AskUserQuestionHandler,
 	permissionPrompter runtimepkg.PermissionPrompter,
 	mcpManager *mcppkg.McpServerManager,
@@ -84,6 +85,7 @@ func replRuntimeOptions(
 		runtimepkg.WithTurnEconomyConfig(turnEconomy),
 		runtimepkg.WithWorkspacePromptContext(cwd),
 	}
+	options = append(options, runtimeSamplingOptions(featureConfig)...)
 	if strings.TrimSpace(reasoningEffort) != "" {
 		options = append(options, runtimepkg.WithReasoningEffort(reasoningEffort))
 	}

@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('Scrollbars wrapping ListViews use explicit controllers', () {
     final files = [
-      File('lib/src/components/sidebar.dart'),
-      File('lib/src/components/review_panel.dart'),
-      File('lib/src/components/composer.dart'),
+      File('lib/src/components/sidebar/sidebar.dart'),
+      File('lib/src/components/review_panel/review_panel.dart'),
+      File('lib/src/components/composer/composer.dart'),
     ];
 
     for (final file in files) {
@@ -27,8 +27,8 @@ void main() {
 
   test('composer todo popup does not truncate the task list', () {
     final source = [
-      File('lib/src/components/composer.dart'),
-      File('lib/src/components/composer_attachments.dart'),
+      File('lib/src/components/composer/composer.dart'),
+      File('lib/src/components/composer/composer_attachments.dart'),
     ].map((file) => file.readAsStringSync()).join('\n');
 
     expect(

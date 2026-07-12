@@ -136,7 +136,7 @@ void main() {
     );
   });
 
-  testWidgets('consecutive Codex tool calls render as stacked activity rows',
+  testWidgets('consecutive Codex tool calls group into one chip line',
       (tester) async {
     final firstTool = RuntimeTool(
       id: 'tool-read',
@@ -166,16 +166,13 @@ void main() {
     );
     await tester.pump();
 
+    // Consecutive tools collapse into a single grouped chip line.
     expect(
       find.byKey(const ValueKey('turn-activity-summary')),
-      findsNWidgets(2),
+      findsOneWidget,
     );
-    expect(find.textContaining('2 tools', findRichText: true), findsNothing);
-
-    final readRow = tester.getTopLeft(find.textContaining('read README.md'));
-    final searchRow =
-        tester.getTopLeft(find.textContaining('search TurnActivitySummary'));
-    expect(readRow.dy, lessThan(searchRow.dy));
+    expect(find.byKey(const ValueKey('turn-activity-chips')), findsOneWidget);
+    expect(find.textContaining('2 tools'), findsOneWidget);
   });
 
   testWidgets('tool call after reasoning starts below the reasoning block',

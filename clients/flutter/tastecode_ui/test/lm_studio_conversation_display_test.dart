@@ -463,8 +463,7 @@ void main() {
     ));
 
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-    expect(find.byKey(const ValueKey('turn-activity-summary-row')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-chips')), findsOneWidget);
     expect(find.textContaining('I will inspect the workspace'), findsNothing);
     expect(find.textContaining('I will run one more command.'), findsNothing);
     expect(find.textContaining('The commands finished.'), findsOneWidget);
@@ -502,8 +501,7 @@ void main() {
     expect(find.text('Reasoning'), findsNothing);
     expect(reasoningFinder, findsOneWidget);
     expect(summaryFinder, findsOneWidget);
-    expect(find.byKey(const ValueKey('turn-activity-summary-row')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-chips')), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
     expect(tester.getTopLeft(reasoningFinder).dy,
         lessThan(tester.getTopLeft(summaryFinder).dy));
@@ -545,7 +543,7 @@ void main() {
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
   });
 
-  testWidgets('consecutive tools render as one compact expandable row',
+  testWidgets('consecutive tools render as one grouped chip line',
       (tester) async {
     final elements = <ConversationElement>[
       ConversationElement.text('I will inspect files.'),
@@ -560,14 +558,17 @@ void main() {
       dedupeRepeatedText: true,
     ));
 
+    // Both tools collapse into a single grouped block rendered as inline
+    // chips on one wrapping line, rather than stacked per-tool rows.
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
-    expect(find.byKey(const ValueKey('turn-activity-summary-row')),
-        findsOneWidget);
+    expect(find.byKey(const ValueKey('turn-activity-chips')), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('2 tools'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pumpAndSettle();
 
+    // With dedupe mode, expanded details stay suppressed.
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
   });
 

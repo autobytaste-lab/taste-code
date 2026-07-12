@@ -70,10 +70,14 @@ func runChat() {
 			temp = cfg.FeatureConfig.Temperature
 		}
 		events, err := client.SendMessage(nil, sess.Messages, api.SendOptions{
-			Model:        client.Model(),
-			SystemPrompt: sysPrompt,
-			Temperature:  temp,
-			MaxTokens:    4096,
+			Model:            client.Model(),
+			SystemPrompt:     sysPrompt,
+			Temperature:      temp,
+			TopP:             cfg.FeatureConfig.TopP,
+			FrequencyPenalty: cfg.FeatureConfig.FrequencyPenalty,
+			PresencePenalty:  cfg.FeatureConfig.PresencePenalty,
+			StopSequences:    cfg.FeatureConfig.StopSequences,
+			MaxTokens:        4096,
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error sending message: %v\n", err)

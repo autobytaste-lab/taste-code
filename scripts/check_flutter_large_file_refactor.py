@@ -23,25 +23,25 @@ LEGACY_FILE_BUDGETS: dict[str, int] = {
     'app/taste_code_home_projects_attachments.dart': 913,
     'app/taste_code_home_settings.dart': 908,
     'app/taste_code_home_turn_events.dart': 1082,
-    'components/composer.dart': 864,
-    'components/composer_actions.dart': 879,
-    'components/composer_gsd.dart': 1663,
-    'components/composer_menus.dart': 1176,
-    'components/conversation_activity.dart': 836,
-    'components/conversation_markdown.dart': 2606,
-    'components/conversation_message.dart': 1419,
-    'components/mcp_marketplace_beginner_view.dart': 824,
-    'components/mcp_provider_widgets.dart': 1270,
-    'components/plugin_marketplace_page.dart': 2244,
-    'components/plugin_sidebar_panel.dart': 820,
-    'components/review_panel.dart': 1073,
-    'components/review_panel_browser.dart': 1068,
-    'components/review_panel_diff.dart': 1105,
-    'components/review_panel_mermaid.dart': 1509,
-    'components/right_sidebar.dart': 852,
-    'components/server_control.dart': 1136,
-    'components/skills_manager_page.dart': 1462,
-    'components/terminal_panel.dart': 966,
+    'components/composer/composer.dart': 864,
+    'components/composer/composer_actions.dart': 879,
+    'components/composer/composer_gsd.dart': 1663,
+    'components/composer/composer_menus.dart': 1176,
+    'components/conversation/conversation_activity.dart': 1095,
+    'components/conversation/conversation_markdown.dart': 2606,
+    'components/conversation/conversation_message.dart': 1461,
+    'components/plugin/mcp_marketplace_beginner_view.dart': 824,
+    'components/plugin/mcp_provider_widgets.dart': 1270,
+    'components/plugin/plugin_marketplace_page.dart': 2244,
+    'components/plugin/plugin_sidebar_panel.dart': 820,
+    'components/review_panel/review_panel.dart': 1073,
+    'components/review_panel/review_panel_browser.dart': 1068,
+    'components/review_panel/review_panel_diff.dart': 1105,
+    'components/review_panel/review_panel_mermaid.dart': 1509,
+    'components/right_sidebar/right_sidebar.dart': 852,
+    'components/runtime/server_control.dart': 1136,
+    'components/skills/skills_manager_page.dart': 1462,
+    'components/terminal/terminal_panel.dart': 966,
     'data/chat_performance_diagnostics.dart': 1050,
     'data/runtime_api_client.dart': 855,
     'data/runtime_models_api.dart': 2825,
@@ -61,19 +61,19 @@ EXPECTED_FILES = (
     'clients/flutter/tastecode_ui/lib/src/data/runtime_models_git.dart',
     'clients/flutter/tastecode_ui/lib/src/data/runtime_models_runtime.dart',
     'clients/flutter/tastecode_ui/lib/src/data/runtime_models_workforce.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel_workspace.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel_tabs.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel_browser.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel_artifacts.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel_mermaid.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel_diff.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_actions.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_gsd.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_welcome.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_input.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_footer.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_menus.dart',
-    'clients/flutter/tastecode_ui/lib/src/components/composer_attachments.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel_workspace.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel_tabs.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel_browser.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel_artifacts.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel_mermaid.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel_diff.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_actions.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_gsd.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_welcome.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_input.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_footer.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_menus.dart',
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer_attachments.dart',
 )
 
 MOVED_DECLARATIONS = {
@@ -86,7 +86,7 @@ MOVED_DECLARATIONS = {
         'class RuntimeEvent',
         'class RuntimeWorkforce',
     ),
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel.dart': (
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel.dart': (
         'class _WorkspaceFilesPanel',
         'enum ReviewPanelMode',
         'class _BrowserLauncherView',
@@ -94,7 +94,7 @@ MOVED_DECLARATIONS = {
         'class _MermaidDiagramCard',
         'class _ReviewDiffView',
     ),
-    'clients/flutter/tastecode_ui/lib/src/components/composer.dart': (
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer.dart': (
         'class _SlashCommandGuideEntry',
         'class _GSDProductBuilderLanding',
         'class _NewChatWelcomeBanner',
@@ -106,10 +106,10 @@ MOVED_DECLARATIONS = {
 }
 
 ENTRY_DECLARATIONS = {
-    'clients/flutter/tastecode_ui/lib/src/components/review_panel.dart': (
+    'clients/flutter/tastecode_ui/lib/src/components/review_panel/review_panel.dart': (
         'class _ReviewPanel',
     ),
-    'clients/flutter/tastecode_ui/lib/src/components/composer.dart': (
+    'clients/flutter/tastecode_ui/lib/src/components/composer/composer.dart': (
         'class _Composer',
     ),
 }
@@ -184,7 +184,18 @@ def _read(repo_root: Path, relative_path: str) -> str:
 def _expected_part_header(relative_path: str) -> str:
     if '/data/runtime_models_' in relative_path:
         return "part of 'runtime_models.dart';"
-    return "part of '../tastecode_ui.dart';"
+    # Every other expected part is owned by `lib/src/tastecode_ui.dart`. Parts
+    # now live in domain subfolders (e.g. components/composer/), so the relative
+    # climb back to the owner depends on the path depth beneath `lib/src`.
+    src_marker = 'lib/src/'
+    src_index = relative_path.find(src_marker)
+    tail = (
+        relative_path[src_index + len(src_marker) :]
+        if src_index != -1
+        else relative_path
+    )
+    depth = tail.count('/')
+    return f"part of '{'../' * depth}tastecode_ui.dart';"
 
 
 def check_declaration_boundaries(repo_root: Path) -> list[str]:

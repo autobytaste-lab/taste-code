@@ -1671,6 +1671,11 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if opts.ToolChoice != nil {
 			reqBody["tool_choice"] = opts.ToolChoice
 		}
+		// Anthropic supports top_p. Frequency/presence penalty are not part
+		// of the Anthropic Messages API and are intentionally not emitted.
+		if opts.TopP != nil {
+			reqBody["top_p"] = *opts.TopP
+		}
 	default:
 		// OpenAI-compatible APIs expect chat-completions messages, not the
 		// internal session shape.
@@ -1721,6 +1726,19 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		}
 		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
 			reqBody["reasoning_effort"] = effort
+		}
+		// Sampling parameters that reduce repetition. top_p is gated on
+		// non-reasoning models (matching temperature above); frequency and
+		// presence penalty are safe on reasoning models and directly
+		// counteract the token/phrase repetition the loop breaker guards.
+		if opts.TopP != nil && !isReasoningModel(wireModel) {
+			reqBody["top_p"] = *opts.TopP
+		}
+		if opts.FrequencyPenalty != nil {
+			reqBody["frequency_penalty"] = *opts.FrequencyPenalty
+		}
+		if opts.PresencePenalty != nil {
+			reqBody["presence_penalty"] = *opts.PresencePenalty
 		}
 		if stream && c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
@@ -1878,6 +1896,16 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	}
 	if opts.Temperature != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
 		payload["temperature"] = *opts.Temperature
+	}
+	if opts.TopP != nil && !isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
+		payload["top_p"] = *opts.TopP
+	}
+	// Penalties are safe on reasoning models and help break repetition loops.
+	if opts.FrequencyPenalty != nil && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
+		payload["frequency_penalty"] = *opts.FrequencyPenalty
+	}
+	if opts.PresencePenalty != nil && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
+		payload["presence_penalty"] = *opts.PresencePenalty
 	}
 	if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) && !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
 		payload["reasoning"] = map[string]interface{}{"effort": effort}
@@ -5826,6 +5854,12 @@ type SendOptions struct {
 	EffectiveContextWindow uint32
 	StopSequences          []string
 	ResponseFormat         string
+	// FrequencyPenalty and PresencePenalty penalize tokens proportional to
+	// how often they have appeared (frequency) or simply whether they have
+	// appeared (presence), reducing repetition. Applied to OpenAI-compatible
+	// chat-completions requests; ignored by Anthropic (unsupported on that API).
+	FrequencyPenalty *float64
+	PresencePenalty  *float64
 }
 
 // normalizeReasoningEffort implements the normalize reasoning effort operation.

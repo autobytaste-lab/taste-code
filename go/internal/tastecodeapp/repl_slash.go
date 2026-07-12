@@ -96,7 +96,7 @@ func handleReplSlashCommand(
 			*sess = next
 			*handle = nextHandle
 			*repoHandle = nextRepoHandle
-			nextRuntimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, nextMonitor, reasoningEffort, maxIterations, autoCompactionThreshold, parallelism, turnEconomy, askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
+			nextRuntimeOptions := replRuntimeOptions(cwd, agentDefaultRouteFromClient(client), mode, allowedTools, nextMonitor, reasoningEffort, maxIterations, autoCompactionThreshold, parallelism, turnEconomy, (*config.RuntimeFeatureConfig)(nil), askHandler, permissionPrompter, mcpManager, pluginTools, pluginToolProvider, hookConfigs)
 			nextRuntimeOptions = append(nextRuntimeOptions, runtimepkg.WithTeamMonitorPublisher(teamMonitorPublisher))
 			nextRuntimeOptions = append(nextRuntimeOptions, toolErrorDiagnosticsRuntimeOption(cwd, next, nextMonitor))
 			nextRuntimeOptions = append(nextRuntimeOptions, telemetryOptionsForSession(telemetryOptions, next, nextMonitor, cwd)...)

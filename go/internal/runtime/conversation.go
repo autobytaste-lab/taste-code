@@ -84,9 +84,19 @@ type ConversationRuntime struct {
 	systemPrompt             string
 	promptContextProvider    promptpkg.ContextProvider
 	temperature              *float64
+	topP                     *float64
+	frequencyPenalty         *float64
+	presencePenalty          *float64
 	reasoningEffort          string
 	maxTokens                int
 	stopSequences            []string
+	// Per-iteration overrides used by the loop breaker to nudge sampling
+	// parameters when the agent is stuck repeating an action. When non-nil
+	// these take precedence over the configured defaults above. They are
+	// cleared at the start of each iteration by the turn loop.
+	tempOverride             *float64
+	topPOverride             *float64
+	loopBreaker              *LoopBreaker
 	allowedTools             []string
 	pluginTools              []PluginTool
 	pluginToolProvider       func() []PluginTool
@@ -175,6 +185,65 @@ func WithReasoningEffort(effort string) Option {
 	}
 }
 
+// WithTemperature sets the sampling temperature sent to the provider.
+func WithTemperature(t *float64) Option {
+	return func(r *ConversationRuntime) {
+		r.temperature = t
+	}
+}
+
+// WithTopP sets the nucleus sampling probability sent to the provider.
+func WithTopP(p *float64) Option {
+	return func(r *ConversationRuntime) {
+		r.topP = p
+	}
+}
+
+// WithFrequencyPenalty sets the frequency penalty used to discourage the model
+// from repeating tokens it has already produced. Values typically range from
+// 0.0 to 2.0; 0.1–0.6 is a useful range for reducing repetition.
+func WithFrequencyPenalty(p *float64) Option {
+	return func(r *ConversationRuntime) {
+		r.frequencyPenalty = p
+	}
+}
+
+// WithPresencePenalty sets the presence penalty used to encourage the model to
+// emit tokens that have not yet appeared. Values typically range from 0.0 to
+// 2.0; 0.1–0.6 is a useful range for reducing repetition.
+func WithPresencePenalty(p *float64) Option {
+	return func(r *ConversationRuntime) {
+		r.presencePenalty = p
+	}
+}
+
+// WithStopSequences configures hard stop sequences forwarded to the provider
+// API. The model stops generating as soon as any sequence is produced.
+func WithStopSequences(seqs []string) Option {
+	return func(r *ConversationRuntime) {
+		if len(seqs) == 0 {
+			r.stopSequences = nil
+			return
+		}
+		r.stopSequences = append([]string(nil), seqs...)
+	}
+}
+
+// WithLoopBreakerConfig configures the agent-loop circuit breaker that detects
+// when the agent repeats the same action across iterations and intervenes by
+// injecting a steering prompt and temporarily nudging sampling parameters.
+// Passing Enabled=false disables the breaker entirely.
+func WithLoopBreakerConfig(cfg LoopBreakerConfig) Option {
+	return func(r *ConversationRuntime) {
+		cfg = cfg.withDefaults()
+		if !cfg.Enabled {
+			r.loopBreaker = nil
+			return
+		}
+		r.loopBreaker = NewLoopBreaker(cfg, r.temperature, r.topP)
+	}
+}
+
 // AutoCompactionThreshold returns the active input-token threshold.
 func (r *ConversationRuntime) AutoCompactionThreshold() uint32 {
 	if r == nil {
@@ -230,6 +299,60 @@ func (r *ConversationRuntime) currentTurnEconomyPolicy() TurnEconomyPolicy {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.turnEconomyPolicy
+}
+
+// effectiveTemperature returns the temperature to send to the provider for the
+// current iteration: the per-iteration override if set (used by the loop
+// breaker), otherwise the configured default.
+func (r *ConversationRuntime) effectiveTemperature() *float64 {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.tempOverride != nil {
+		return r.tempOverride
+	}
+	return r.temperature
+}
+
+// effectiveTopP returns the top_p to send to the provider for the current
+// iteration: the per-iteration override if set, otherwise the configured default.
+func (r *ConversationRuntime) effectiveTopP() *float64 {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.topPOverride != nil {
+		return r.topPOverride
+	}
+	return r.topP
+}
+
+// setSamplingOverrides sets the per-iteration temperature/top_p overrides used
+// to nudge the model out of a repetition loop. A nil argument clears the
+// corresponding override so the configured default is used again.
+func (r *ConversationRuntime) setSamplingOverrides(temp, topP *float64) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tempOverride = temp
+	r.topPOverride = topP
+}
+
+// clearSamplingOverrides resets per-iteration sampling overrides back to the
+// configured defaults. Called by the turn loop after each provider request.
+func (r *ConversationRuntime) clearSamplingOverrides() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tempOverride = nil
+	r.topPOverride = nil
 }
 
 // WithTeamMonitorPublisher sets the live team monitor event publisher used by team tools.

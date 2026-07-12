@@ -116,6 +116,15 @@ func (c *Client) buildLMStudioChatRequest(messages []types.ConversationMessage, 
 	if opts.Temperature != nil {
 		payload["temperature"] = *opts.Temperature
 	}
+	if opts.TopP != nil {
+		payload["top_p"] = *opts.TopP
+	}
+	if opts.FrequencyPenalty != nil {
+		payload["frequency_penalty"] = *opts.FrequencyPenalty
+	}
+	if opts.PresencePenalty != nil {
+		payload["presence_penalty"] = *opts.PresencePenalty
+	}
 	if opts.EffectiveContextWindow > 0 {
 		payload["context_length"] = opts.EffectiveContextWindow
 	}

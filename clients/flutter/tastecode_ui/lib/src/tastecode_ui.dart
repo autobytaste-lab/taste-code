@@ -110,90 +110,118 @@ part 'design/button_styles.dart';
 part 'features/server/pair_runtime_dialog.dart';
 part 'domain/chat_update_classification.dart';
 part 'domain/chat_thinking_mode_visibility.dart';
-part 'components/conversation_activity.dart';
-part 'components/conversation_artifacts.dart';
-part 'components/conversation_ask.dart';
-part 'components/conversation_header.dart';
-part 'components/conversation_layout.dart';
-part 'components/conversation_markdown.dart';
-part 'components/conversation_message.dart';
-part 'components/conversation_plugin_rich_media.dart';
-part 'components/conversation_motion.dart';
-part 'components/conversation_tool_assets.dart';
-part 'components/conversation_tool_details.dart';
-part 'components/conversation_tool_rows.dart';
-part 'components/conversation_workforce.dart';
-part 'components/workforce/workforce_friendly_summary.dart';
-part 'components/workforce/workforce_friendly_details.dart';
-part 'components/workforce/workforce_monitor_table.dart';
-part 'components/workforce/workforce_agent_surface.dart';
-part 'components/workforce/workforce_agent_detail.dart';
-part 'components/sidebar.dart';
-part 'components/sidebar_controls.dart';
-part 'components/sidebar_history.dart';
-part 'components/sidebar_projects.dart';
-part 'components/sidebar_settings.dart';
-part 'components/settings/settings_modal.dart';
-part 'components/settings/settings_navigation.dart';
-part 'components/settings/settings_form_state.dart';
-part 'components/settings/settings_remote_actions.dart';
-part 'components/settings/settings_structure_actions.dart';
-part 'components/settings/settings_layout.dart';
-part 'components/settings/settings_category_views.dart';
-part 'components/settings/settings_session_persistence.dart';
-part 'components/settings/settings_tailscale_configuration.dart';
-part 'components/settings/settings_tailscale_status.dart';
-part 'components/settings/settings_dynamic_form.dart';
-part 'components/settings/settings_form_widgets.dart';
-part 'components/settings/settings_value_helpers.dart';
-part 'components/mcp_provider_widgets.dart';
-part 'components/mcp_marketplace_models.dart';
-part 'components/mcp_marketplace_connect_dialog.dart';
-part 'components/mcp_marketplace_beginner_view.dart';
-part 'components/plugin_marketplace_page.dart';
-part 'components/plugin_marketplace_widgets.dart';
-part 'components/plugin/mcp_guide_dialog.dart';
+// Components are grouped by domain subfolder. Subfolders carry no dependency-
+// rule meaning — the layer is still `components` (see ARCHITECTURE.md).
+
+// composer/
+part 'components/composer/composer.dart';
+part 'components/composer/composer_actions.dart';
+part 'components/composer/composer_attachments.dart';
+part 'components/composer/composer_footer.dart';
+part 'components/composer/composer_gsd.dart';
+part 'components/composer/composer_input.dart';
+part 'components/composer/composer_menus.dart';
+part 'components/composer/composer_welcome.dart';
+
+// conversation/
+part 'components/conversation/conversation_activity.dart';
+part 'components/conversation/conversation_artifacts.dart';
+part 'components/conversation/conversation_ask.dart';
+part 'components/conversation/conversation_header.dart';
+part 'components/conversation/conversation_layout.dart';
+part 'components/conversation/conversation_markdown.dart';
+part 'components/conversation/conversation_message.dart';
+part 'components/conversation/conversation_motion.dart';
+part 'components/conversation/conversation_plugin_rich_media.dart';
+part 'components/conversation/conversation_tool_assets.dart';
+part 'components/conversation/conversation_tool_details.dart';
+part 'components/conversation/conversation_tool_rows.dart';
+part 'components/conversation/conversation_workforce.dart';
+
+// plugin/ — MCP/plugin marketplace, provider detail, and sidebar panel.
 part 'components/plugin/mcp_catalog_dialog.dart';
 part 'components/plugin/mcp_custom_remote_dialog.dart';
-part 'components/plugin/tiktok_mcp_dialogs.dart';
+part 'components/plugin/mcp_guide_dialog.dart';
 part 'components/plugin/mcp_install_dialog.dart';
+part 'components/plugin/mcp_marketplace_beginner_view.dart';
+part 'components/plugin/mcp_marketplace_connect_dialog.dart';
+part 'components/plugin/mcp_marketplace_models.dart';
+part 'components/plugin/mcp_provider_widgets.dart';
 part 'components/plugin/plugin_controls.dart';
 part 'components/plugin/plugin_detail.dart';
 part 'components/plugin/plugin_detail_meta.dart';
 part 'components/plugin/plugin_discovery.dart';
-part 'components/provider_settings_panel.dart';
-part 'components/provider/provider_settings_state.dart';
+part 'components/plugin/plugin_marketplace_page.dart';
+part 'components/plugin/plugin_marketplace_widgets.dart';
+part 'components/plugin/plugin_sidebar_panel.dart';
+part 'components/plugin/tiktok_mcp_dialogs.dart';
+
+// provider/ — LLM provider, model, and agent-brain configuration.
 part 'components/provider/provider_agent_brain_actions.dart';
+part 'components/provider/provider_agent_brain_view.dart';
+part 'components/provider/provider_brain_widgets.dart';
+part 'components/provider/provider_drafts.dart';
 part 'components/provider/provider_model_actions.dart';
+part 'components/provider/provider_models_view.dart';
 part 'components/provider/provider_settings_dialogs.dart';
 part 'components/provider/provider_settings_layout.dart';
-part 'components/provider/provider_agent_brain_view.dart';
-part 'components/provider/provider_models_view.dart';
-part 'components/provider/provider_brain_widgets.dart';
-part 'components/provider/provider_widgets.dart';
-part 'components/provider/provider_drafts.dart';
 part 'components/provider/provider_settings_mapper.dart';
-part 'components/right_sidebar.dart';
-part 'components/plugin_sidebar_panel.dart';
-part 'components/skill_badges.dart';
-part 'components/skills_manager_page.dart';
-part 'components/review_panel.dart';
-part 'components/diagnostics_panel.dart';
-part 'components/vllm_monitor_panel.dart';
-part 'components/review_panel_workspace.dart';
-part 'components/review_panel_tabs.dart';
-part 'components/review_panel_browser.dart';
-part 'components/review_panel_artifacts.dart';
-part 'components/review_panel_mermaid.dart';
-part 'components/review_panel_diff.dart';
-part 'components/terminal_panel.dart';
-part 'components/composer.dart';
-part 'components/composer_actions.dart';
-part 'components/composer_gsd.dart';
-part 'components/composer_welcome.dart';
-part 'components/composer_input.dart';
-part 'components/composer_footer.dart';
-part 'components/composer_menus.dart';
-part 'components/composer_attachments.dart';
-part 'components/server_control.dart';
-part 'components/superpower_panel.dart';
+part 'components/provider/provider_settings_panel.dart';
+part 'components/provider/provider_settings_state.dart';
+part 'components/provider/provider_widgets.dart';
+
+// review_panel/ — right-panel review surface (diff, browser, mermaid, artifact).
+part 'components/review_panel/review_panel.dart';
+part 'components/review_panel/review_panel_artifacts.dart';
+part 'components/review_panel/review_panel_browser.dart';
+part 'components/review_panel/review_panel_diff.dart';
+part 'components/review_panel/review_panel_mermaid.dart';
+part 'components/review_panel/review_panel_tabs.dart';
+part 'components/review_panel/review_panel_workspace.dart';
+
+// right_sidebar/ — shared right-sidebar tab-strip infra.
+part 'components/right_sidebar/right_sidebar.dart';
+
+// runtime/ — server-control, diagnostics, and vLLM monitor panels.
+part 'components/runtime/diagnostics_panel.dart';
+part 'components/runtime/server_control.dart';
+part 'components/runtime/vllm_monitor_panel.dart';
+
+// settings/ — settings dialog (incl. the sidebar_settings entry).
+part 'components/settings/settings_category_views.dart';
+part 'components/settings/settings_dynamic_form.dart';
+part 'components/settings/settings_form_state.dart';
+part 'components/settings/settings_form_widgets.dart';
+part 'components/settings/settings_layout.dart';
+part 'components/settings/settings_modal.dart';
+part 'components/settings/settings_navigation.dart';
+part 'components/settings/settings_remote_actions.dart';
+part 'components/settings/settings_session_persistence.dart';
+part 'components/settings/settings_structure_actions.dart';
+part 'components/settings/settings_tailscale_configuration.dart';
+part 'components/settings/settings_tailscale_status.dart';
+part 'components/settings/settings_value_helpers.dart';
+part 'components/settings/sidebar_settings.dart';
+
+// sidebar/ — project sidebar (chat history, projects, controls).
+part 'components/sidebar/sidebar.dart';
+part 'components/sidebar/sidebar_controls.dart';
+part 'components/sidebar/sidebar_history.dart';
+part 'components/sidebar/sidebar_projects.dart';
+
+// skills/ — skill badges and manager page.
+part 'components/skills/skill_badges.dart';
+part 'components/skills/skills_manager_page.dart';
+
+// superpower/ — AutoByTaste feature surface.
+part 'components/superpower/superpower_panel.dart';
+
+// terminal/ — embedded terminal and developer logs.
+part 'components/terminal/terminal_panel.dart';
+
+// workforce/ — agent workforce monitor UI.
+part 'components/workforce/workforce_agent_detail.dart';
+part 'components/workforce/workforce_agent_surface.dart';
+part 'components/workforce/workforce_friendly_details.dart';
+part 'components/workforce/workforce_friendly_summary.dart';
+part 'components/workforce/workforce_monitor_table.dart';

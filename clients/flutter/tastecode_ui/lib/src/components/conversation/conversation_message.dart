@@ -1,0 +1,1461 @@
+// Extracted from conversation.dart to keep conversation UI maintainable.
+part of '../../tastecode_ui.dart';
+
+@visibleForTesting
+class ConversationMessageTestHarness extends StatelessWidget {
+  const ConversationMessageTestHarness({
+    super.key,
+    required this.message,
+    this.workspacePath = '',
+    this.turnChangeControls,
+  });
+
+  final ChatMessage message;
+  final String workspacePath;
+  final TurnChangeSummaryControls? turnChangeControls;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: _MessageView(
+          message: message,
+          messageIndex: 0,
+          onAnswerAsk: (_, __) async {},
+          onStopTurn: () {},
+          workspacePath: workspacePath,
+          runtimeBaseUrl: '',
+          onShowArtifactInReview: (_) {},
+          onOpenBrowserTarget: (_) {},
+          onOpenArtifact: (_, __) async {},
+          turnChangeControls: turnChangeControls,
+          isLatestAssistant: true,
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageView extends StatelessWidget {
+  const _MessageView({
+    required this.message,
+    required this.messageIndex,
+    required this.onAnswerAsk,
+    required this.onStopTurn,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+    this.performanceProbe,
+    this.turnChangeControls,
+    this.isLatestAssistant = false,
+    this.deferLatestAssistantRichContent = false,
+  });
+
+  final ChatMessage message;
+  final int messageIndex;
+  final ChatPerformanceProbe? performanceProbe;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final TurnChangeSummaryControls? turnChangeControls;
+  final bool isLatestAssistant;
+  final bool deferLatestAssistantRichContent;
+
+  @override
+  Widget build(BuildContext context) {
+    performanceProbe?.recordMessageBuild(
+      role: message.role,
+      index: messageIndex,
+      visible: true,
+    );
+    final isUser = message.role == MessageRole.user;
+    final now = DateTime.now();
+    final displayElements = message.displayElements;
+    final hasToolActivity = displayElements.any(
+      (element) => element.kind == ConversationElementKind.tool,
+    );
+    TurnToolSummary? turnSummary;
+    if (message.turnDone) {
+      turnSummary = message.turnSummary;
+      if (turnSummary == null && message.tools.isNotEmpty) {
+        turnSummary = buildTurnToolSummary(
+          message.tools.values.toList(),
+          workspacePath: workspacePath,
+        );
+        message.turnSummary = turnSummary;
+      }
+    }
+    final completedFinalOutputElements =
+        _completedFinalOutputElementsAfterLastTool(
+      displayElements,
+      finalText: message.text,
+    );
+    final clearOldActivityForFinalOutput = !isUser &&
+        message.turnDone &&
+        hasToolActivity &&
+        completedFinalOutputElements.isNotEmpty;
+    final copyText = formatChatMessageCopyText(message);
+    if (isUser) {
+      final steerPromptText = displayElements
+          .where((element) =>
+              element.kind == ConversationElementKind.steerPrompt &&
+              element.text.trim().isNotEmpty)
+          .map((element) => element.text.trim())
+          .join('\n\n')
+          .trim();
+      final userTextImageLinks = message.attachments.isEmpty
+          ? extractArtifactFileLinks(message.text, workspacePath)
+              .where(_artifactLinkIsImage)
+              .toList(growable: false)
+          : const <ArtifactFileLink>[];
+      return _MessageTimestampOnHover(
+        message: message,
+        alignment: CrossAxisAlignment.end,
+        timestampPadding: const EdgeInsets.only(top: 4, right: 4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final copyButtonWidth = copyText.trim().isNotEmpty ? 34.0 : 0.0;
+              final maxBubbleWidth = math.min(
+                640.0,
+                math.max(180.0, constraints.maxWidth - copyButtonWidth),
+              );
+              return Align(
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (copyText.trim().isNotEmpty) ...[
+                      _MessageCopyButton(
+                        tooltip: 'Copy prompt',
+                        onPressed: () => copyChatMessageText(context, message),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 15, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: context.tcPalette.userPromptBackground,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: context.tcPalette.line.withValues(
+                              alpha: context.tcPalette.darkPanels ? 0.48 : 0,
+                            ),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (message.text.trim().isNotEmpty)
+                              SelectableText(
+                                message.text,
+                                style: TextStyle(
+                                  color: context.tcPalette.conversationText,
+                                  fontWeight: tcConversationFontWeight,
+                                  height: 1.35,
+                                ),
+                              ),
+                            if (steerPromptText.isNotEmpty) ...[
+                              if (message.text.trim().isNotEmpty)
+                                const SizedBox(height: 10),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: context.tcPalette.surface.withValues(
+                                    alpha: context.tcPalette.darkPanels
+                                        ? 0.28
+                                        : 0.55,
+                                  ),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: context.tcPalette.line
+                                        .withValues(alpha: 0.55),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Steering',
+                                      style: TextStyle(
+                                        color: context.tcPalette.muted,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    SelectableText(
+                                      steerPromptText,
+                                      style: TextStyle(
+                                        color: context
+                                            .tcPalette.conversationText
+                                            .withValues(alpha: 0.84),
+                                        fontSize: 12.5,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            if (message.attachments.isNotEmpty) ...[
+                              if (message.text.trim().isNotEmpty)
+                                const SizedBox(height: 10),
+                              _UserMessageAttachmentsPreview(
+                                attachments: message.attachments,
+                                onOpenArtifact: onOpenArtifact,
+                              ),
+                            ],
+                            if (userTextImageLinks.isNotEmpty) ...[
+                              if (message.text.trim().isNotEmpty)
+                                const SizedBox(height: 10),
+                              _ArtifactLinkWrap(
+                                links: userTextImageLinks,
+                                onShowArtifactInReview: onShowArtifactInReview,
+                                onOpenBrowserTarget: onOpenBrowserTarget,
+                                onOpenArtifact: onOpenArtifact,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    }
+    final visibleDisplayElements = clearOldActivityForFinalOutput
+        ? completedFinalOutputElements
+        : displayElements;
+    final hasVisibleReasoning = visibleDisplayElements.any((element) =>
+        element.kind == ConversationElementKind.reasoning &&
+        element.text.trim().isNotEmpty);
+    final shouldShowFinalChangeSummary = !isUser &&
+        message.turnDone &&
+        (turnSummary?.hasChanges ?? false) &&
+        (clearOldActivityForFinalOutput || !hasToolActivity);
+    final suppressedFinalSummaryArtifactPathKeys = shouldShowFinalChangeSummary
+        ? _turnSummaryArtifactPathKeys(turnSummary, workspacePath)
+        : const <String>{};
+    final renderedElementWidgets = visibleDisplayElements.isEmpty
+        ? <Widget>[]
+        : _buildConversationElementWidgets(
+            visibleDisplayElements,
+            messageRevealKey: message,
+            onAnswerAsk: onAnswerAsk,
+            onStopTurn: onStopTurn,
+            selectableText: message.turnDone,
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+            isLatestAssistant: isLatestAssistant,
+            assistantText: message.text,
+            assistantSummaryText: copyText,
+            // Pass null when the separate final-change-summary widget will render,
+            // ensuring mutual exclusivity between inline tool-activity rendering
+            // and the standalone summary shown below the message.
+            turnSummary: shouldShowFinalChangeSummary ? null : turnSummary,
+            turnChangeControls: turnChangeControls,
+            dedupeRepeatedText: message.usesLMStudioConversationDisplay,
+            suppressAssistantText: false,
+            renderReasoningBlocks:
+                message.reasoningText.trim().isNotEmpty || hasVisibleReasoning,
+            reasoningDuration: message.elapsed(now),
+            showAssistantTextInTurnSummary: false,
+            allowExpandedToolDetails:
+                !message.usesLMStudioConversationDisplay &&
+                    !clearOldActivityForFinalOutput,
+            deferRichContent: isLatestAssistant &&
+                !message.turnDone &&
+                deferLatestAssistantRichContent,
+            hideStreamingAssistantText:
+                isLatestAssistant && !message.turnDone && !hasToolActivity,
+            suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
+          );
+    final finalChangeSummaryWidget = shouldShowFinalChangeSummary
+        ? _TurnActivitySummary(
+            display: buildTurnActivitySummaryDisplay(
+              tools: const <RuntimeTool>[],
+              summary: turnSummary,
+              workspacePath: workspacePath,
+            ),
+            turnChangeControls: turnChangeControls,
+            allowExpandedDetails: true,
+            workspacePath: workspacePath,
+            runtimeBaseUrl: runtimeBaseUrl,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenBrowserTarget: onOpenBrowserTarget,
+            onOpenArtifact: onOpenArtifact,
+          )
+        : null;
+    return _MessageTimestampOnHover(
+      message: message,
+      alignment: CrossAxisAlignment.start,
+      timestampPadding: const EdgeInsets.only(top: 6),
+      child: RepaintBoundary(
+        child: AnimatedSize(
+          duration: message.turnDone
+              ? const Duration(milliseconds: 220)
+              : const Duration(milliseconds: 120),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child:
+                          _AssistantTurnStatusLine(message: message, now: now),
+                    ),
+                    if (copyText.trim().isNotEmpty) ...[
+                      _MessageCopyButton(
+                        tooltip: 'Copy response',
+                        onPressed: () => copyChatMessageText(context, message),
+                      ),
+                      const SizedBox(width: 4),
+                      _MessageSpeakButton(
+                        text: copyText,
+                        runtimeBaseUrl: runtimeBaseUrl,
+                      ),
+                    ],
+                  ],
+                ),
+                if (renderedElementWidgets.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ...renderedElementWidgets,
+                ] else if (!message.turnDone &&
+                    _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
+                  const SizedBox(height: 12),
+                  const _AssistantThinkingLine(),
+                ],
+                if (finalChangeSummaryWidget != null) ...[
+                  SizedBox(height: renderedElementWidgets.isNotEmpty ? 10 : 12),
+                  finalChangeSummaryWidget,
+                ],
+                if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const _StreamingCursorLine(),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Whether a streaming turn has not yet produced any visible content.
+///
+/// The animated "Thinking" line stays on screen while this is true: it covers
+/// the empty-element case (turn just started) as well as the placeholder case
+/// where an element exists but its text is still empty/whitespace.
+bool _turnIsAwaitingFirstContent(List<ConversationElement> elements) {
+  if (elements.isEmpty) {
+    return true;
+  }
+  for (final element in elements) {
+    switch (element.kind) {
+      case ConversationElementKind.steerPrompt:
+      case ConversationElementKind.text:
+        if (element.text.trim().isNotEmpty) {
+          return false;
+        }
+        break;
+      case ConversationElementKind.reasoning:
+        if (element.text.trim().isNotEmpty) {
+          return false;
+        }
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool != null) {
+          return false;
+        }
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask != null) {
+          return false;
+        }
+        break;
+    }
+  }
+  return true;
+}
+
+List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
+  List<ConversationElement> elements, {
+  String finalText = '',
+}) {
+  var lastToolIndex = -1;
+  for (var index = 0; index < elements.length; index++) {
+    final element = elements[index];
+    if (element.kind == ConversationElementKind.tool && element.tool != null) {
+      lastToolIndex = index;
+    }
+  }
+  if (lastToolIndex < 0) {
+    return const <ConversationElement>[];
+  }
+  final postToolElements = elements.skip(lastToolIndex + 1).toList();
+  // Deduplicate consecutive text elements after the last tool that contain the
+  // same normalized text. vLLM can emit the same final output text in both
+  // the text stream and the done-event result, creating duplicate text blocks.
+  final deduped = <ConversationElement>[];
+  var lastText = '';
+  var hasFinalTextElement = false;
+  for (final element in postToolElements) {
+    if (element.kind == ConversationElementKind.text) {
+      if (element.text.trim().isNotEmpty) {
+        final current = element.text.trim();
+        if (current == lastText) {
+          continue;
+        }
+        lastText = current;
+        hasFinalTextElement = true;
+      } else {
+        continue;
+      }
+    }
+    deduped.add(element);
+  }
+  if (hasFinalTextElement) {
+    return deduped;
+  }
+  final fallbackFinalText = finalText.trim();
+  if (fallbackFinalText.isNotEmpty) {
+    return <ConversationElement>[
+      ConversationElement.text(fallbackFinalText),
+    ];
+  }
+  return deduped;
+}
+
+Set<String> _turnSummaryArtifactPathKeys(
+  TurnToolSummary? summary,
+  String workspacePath,
+) {
+  final files = summary?.changedFiles ?? const <DiffFileSummary>[];
+  if (files.isEmpty) {
+    return const <String>{};
+  }
+  return files
+      .map((file) => ArtifactFileLink.fromPath(file.path, workspacePath))
+      .map((link) => normalizeArtifactComparePath(link.reviewPath))
+      .where((path) => path.isNotEmpty)
+      .toSet();
+}
+
+class _MessageTimestampOnHover extends StatefulWidget {
+  const _MessageTimestampOnHover({
+    required this.message,
+    required this.child,
+    required this.alignment,
+    required this.timestampPadding,
+  });
+
+  final ChatMessage message;
+  final Widget child;
+  final CrossAxisAlignment alignment;
+  final EdgeInsetsGeometry timestampPadding;
+
+  @override
+  State<_MessageTimestampOnHover> createState() =>
+      _MessageTimestampOnHoverState();
+}
+
+class _MessageTimestampOnHoverState extends State<_MessageTimestampOnHover> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final timestamp = formatConversationMessageTimestamp(widget.message);
+    return MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: Column(
+        crossAxisAlignment: widget.alignment,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          widget.child,
+          Padding(
+            padding: widget.timestampPadding,
+            child: AnimatedOpacity(
+              key: ValueKey(
+                'message-timestamp-${widget.message.role.name}-'
+                '${widget.message.startedAt.microsecondsSinceEpoch}',
+              ),
+              opacity: _hovered ? 1 : 0,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              child: Text(
+                timestamp,
+                style: TextStyle(
+                  color: context.tcPalette.muted,
+                  fontSize: 11,
+                  fontWeight: tcAppFontWeight,
+                  height: 1.15,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _setHovered(bool value) {
+    if (_hovered == value) {
+      return;
+    }
+    setState(() {
+      _hovered = value;
+    });
+  }
+}
+
+class _UserMessageAttachmentsPreview extends StatelessWidget {
+  const _UserMessageAttachmentsPreview({
+    required this.attachments,
+    required this.onOpenArtifact,
+  });
+
+  final List<ChatAttachment> attachments;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = attachments
+        .where((attachment) => attachment.path.trim().isNotEmpty)
+        .toList(growable: false);
+    if (visible.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final attachment in visible)
+          attachment.isImage
+              ? _UserMessageImageAttachmentCard(
+                  attachment: attachment,
+                  onOpenArtifact: onOpenArtifact,
+                )
+              : _UserMessageFileAttachmentChip(
+                  attachment: attachment,
+                  onOpenArtifact: onOpenArtifact,
+                ),
+      ],
+    );
+  }
+}
+
+class _UserMessageImageAttachmentCard extends StatelessWidget {
+  const _UserMessageImageAttachmentCard({
+    required this.attachment,
+    required this.onOpenArtifact,
+  });
+
+  final ChatAttachment attachment;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = attachment.path.trim();
+    final previewPath = attachment.previewPath.trim();
+    final displayPath = path.isNotEmpty ? path : previewPath;
+    final primaryFile = !kIsWeb && path.isNotEmpty ? io.File(path) : null;
+    final primaryExists = primaryFile?.existsSync() ?? false;
+    final fallbackFile = !kIsWeb &&
+            !primaryExists &&
+            previewPath.isNotEmpty &&
+            previewPath != path
+        ? io.File(previewPath)
+        : null;
+    final fallbackExists = fallbackFile?.existsSync() ?? false;
+    final file =
+        primaryExists ? primaryFile! : (fallbackExists ? fallbackFile! : null);
+    final exists = file != null;
+    final openPath =
+        primaryExists ? path : (fallbackExists ? previewPath : displayPath);
+    final label =
+        attachment.name.trim().isEmpty ? displayPath : attachment.name.trim();
+    return Container(
+      width: 190,
+      decoration: BoxDecoration(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border:
+            Border.all(color: context.tcPalette.line.withValues(alpha: 0.72)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: exists
+                ? () => onOpenArtifact(openPath, ArtifactOpenAction.finder)
+                : null,
+            child: SizedBox(
+              width: double.infinity,
+              height: 128,
+              child: exists
+                  ? Image.file(
+                      file,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          _UserMessageAttachmentFallback(
+                        icon: Icons.broken_image_outlined,
+                        label: label,
+                      ),
+                    )
+                  : _UserMessageAttachmentFallback(
+                      icon: Icons.image_not_supported_outlined,
+                      label: label,
+                    ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            child: Row(
+              children: [
+                Icon(Icons.image_outlined,
+                    size: 14, color: context.tcPalette.text),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: 11,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UserMessageFileAttachmentChip extends StatelessWidget {
+  const _UserMessageFileAttachmentChip({
+    required this.attachment,
+    required this.onOpenArtifact,
+  });
+
+  final ChatAttachment attachment;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = attachment.path.trim();
+    final label =
+        attachment.name.trim().isEmpty ? path : attachment.name.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: path.isEmpty
+          ? null
+          : () => onOpenArtifact(path, ArtifactOpenAction.finder),
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 260),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          border:
+              Border.all(color: context.tcPalette.line.withValues(alpha: 0.72)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.attach_file, size: 14, color: context.tcPalette.text),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.tcPalette.conversationText,
+                  fontSize: 11,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UserMessageAttachmentFallback extends StatelessWidget {
+  const _UserMessageAttachmentFallback({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: Colors.transparent,
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: context.tcPalette.muted, size: 24),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: context.tcPalette.muted,
+              fontSize: 10,
+              fontWeight: tcAppFontWeight,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageCopyButton extends StatelessWidget {
+  const _MessageCopyButton({
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onPressed,
+        child: Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(
+            Icons.content_copy,
+            size: 11,
+            color: context.tcPalette.muted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageSpeakButton extends StatefulWidget {
+  const _MessageSpeakButton({
+    required this.text,
+    required this.runtimeBaseUrl,
+  });
+
+  final String text;
+  final String runtimeBaseUrl;
+
+  @override
+  State<_MessageSpeakButton> createState() => _MessageSpeakButtonState();
+}
+
+class _MessageSpeakButtonState extends State<_MessageSpeakButton>
+    with SingleTickerProviderStateMixin {
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  bool _isPlaying = false;
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _audioPlayer.onPlayerComplete.listen((_) {
+      if (mounted) {
+        setState(() => _isPlaying = false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _audioPlayer.dispose();
+    super.dispose();
+  }
+
+  Uri _speakUri() {
+    final baseUrl = widget.runtimeBaseUrl.trim();
+    if (baseUrl.isEmpty) {
+      return Uri.parse('/api/inference/audio/speak');
+    }
+    final base = Uri.parse(baseUrl);
+    return base.replace(path: '/api/inference/audio/speak', query: '');
+  }
+
+  Future<void> _stopSpeaking() async {
+    await _audioPlayer.stop();
+    if (mounted) {
+      setState(() => _isPlaying = false);
+    }
+  }
+
+  Future<void> _speak() async {
+    if (_isPlaying || _isLoading) return;
+
+    final text = widget.text.trim();
+    if (text.isEmpty) return;
+
+    setState(() => _isLoading = true);
+
+    try {
+      final response = await http.post(
+        _speakUri(),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'text': text}),
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        await _audioPlayer.stop();
+        await playSynthesizedWavBytes(_audioPlayer, response.bodyBytes);
+        setState(() => _isPlaying = true);
+      } else if (response.statusCode == 404 ||
+          response.statusCode == 502 ||
+          response.statusCode == 503) {
+        if (mounted) {
+          showTasteCodeToast(context, 'Audio inference is not available',
+              error: true);
+        }
+      } else {
+        if (mounted) {
+          showTasteCodeToast(context, 'Speech synthesis failed', error: true);
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showTasteCodeToast(context, 'Failed to synthesize speech', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Widget _buttonIcon(BuildContext context) {
+    if (_isPlaying) {
+      return Icon(
+        Icons.stop_circle_outlined,
+        size: 11,
+        color: context.tcPalette.muted,
+      );
+    }
+    if (_isLoading) {
+      return SizedBox(
+        width: 11,
+        height: 11,
+        child: CircularProgressIndicator(
+          strokeWidth: 1.5,
+          valueColor: AlwaysStoppedAnimation<Color>(context.tcPalette.muted),
+        ),
+      );
+    }
+    return Icon(
+      Icons.volume_up_outlined,
+      size: 11,
+      color: context.tcPalette.muted,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: _isPlaying
+          ? 'Stop speaking'
+          : (_isLoading ? 'Synthesizing speech...' : 'Speak response'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: _isLoading
+            ? null
+            : () async {
+                if (_isPlaying) {
+                  await _stopSpeaking();
+                } else {
+                  await _speak();
+                }
+              },
+        child: Container(
+          width: 22,
+          height: 22,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: _buttonIcon(context),
+        ),
+      ),
+    );
+  }
+}
+
+class _AssistantTurnStatusLine extends StatelessWidget {
+  const _AssistantTurnStatusLine({
+    required this.message,
+    required this.now,
+  });
+
+  final ChatMessage message;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = assistantTurnStatusLabel(message, now);
+    final active = !message.turnDone;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOutCubic,
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            ...previousChildren,
+            if (currentChild != null) currentChild,
+          ],
+        );
+      },
+      child: Row(
+        key: ValueKey(label),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (active) ...[
+            const _WorkingPulse(size: 10, color: tcBlue),
+            const SizedBox(width: 6),
+          ] else ...[
+            Icon(Icons.check_circle_outline,
+                size: 11, color: context.tcPalette.muted),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 12,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AssistantThinkingLine extends StatelessWidget {
+  const _AssistantThinkingLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const _WorkingPulse(size: 8, color: tcBlue),
+        const SizedBox(width: 6),
+        Text(
+          'Thinking',
+          style: TextStyle(
+            color: context.tcPalette.muted,
+            fontSize: 12,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+        const SizedBox(width: 4),
+        _AnimatedDots(color: context.tcPalette.muted),
+      ],
+    );
+  }
+}
+
+class _LMStudioAssistantSummaryBlock extends StatelessWidget {
+  const _LMStudioAssistantSummaryBlock({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = text.trim();
+    if (summary.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      key: const ValueKey('turn-activity-assistant-summary'),
+      constraints: const BoxConstraints(maxWidth: 760),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Text(
+        previewText(summary, max: 220),
+        maxLines: 2,
+        softWrap: true,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: context.tcPalette.text,
+          fontSize: responsiveToolCallFontSize(context),
+          height: 1.35,
+          fontWeight: tcAppFontWeight,
+        ),
+      ),
+    );
+  }
+}
+
+class _LMStudioReasoningBlock extends StatefulWidget {
+  const _LMStudioReasoningBlock({
+    required this.text,
+    required this.streaming,
+    this.duration,
+  });
+
+  final String text;
+  final bool streaming;
+  final Duration? duration;
+
+  @override
+  State<_LMStudioReasoningBlock> createState() =>
+      _LMStudioReasoningBlockState();
+}
+
+class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
+    with SingleTickerProviderStateMixin {
+  bool _expanded = false;
+  late AnimationController _controller;
+  late Animation<double> _dotScale;
+  late Animation<double> _ringOpacity;
+  late Animation<double> _ringScale;
+
+  // Per-thought timing: each reasoning block tracks its own duration
+  // independently. The timer starts when streaming begins and freezes when
+  // the thought completes, so we measure a single thought — not the whole
+  // turn loop (which includes tool execution and other reasoning blocks).
+  Timer? _elapsedTimer;
+  DateTime? _streamingStartedAt;
+  Duration? _frozenDuration;
+
+  @override
+  void initState() {
+    super.initState();
+    // Auto-fold when not streaming (thinking is complete)
+    if (!widget.streaming) {
+      _expanded = false;
+    }
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 1800),
+      vsync: this,
+    )..repeat();
+
+    // Pulsing dot animation (scale 0.85-1.1)
+    _dotScale = Tween<double>(begin: 0.85, end: 1.1).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+    );
+
+    // Ring opacity: fades from 0.6 to 0
+    _ringOpacity = Tween<double>(begin: 0.6, end: 0.0).animate(
+      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
+    );
+
+    // Ring scale: expands from 0.5 to 1.2 while fading out
+    _ringScale = Tween<double>(begin: 0.5, end: 1.2).animate(
+      CurvedAnimation(parent: _controller, curve: const Interval(0.0, 1.0)),
+    );
+
+    // Start the per-thought timer when this reasoning block is live.
+    if (widget.streaming) {
+      _startThoughtTimer();
+    }
+  }
+
+  /// Begin counting elapsed seconds for the current thought from zero.
+  void _startThoughtTimer() {
+    _streamingStartedAt = DateTime.now();
+    _frozenDuration = null;
+    _elapsedTimer?.cancel();
+    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_streamingStartedAt != null && mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  /// Freeze the elapsed duration when the thought finishes streaming.
+  void _stopThoughtTimer() {
+    if (_streamingStartedAt != null) {
+      _frozenDuration = DateTime.now().difference(_streamingStartedAt!);
+      if (_frozenDuration!.isNegative) {
+        _frozenDuration = Duration.zero;
+      }
+    }
+    _elapsedTimer?.cancel();
+    _elapsedTimer = null;
+    _streamingStartedAt = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _LMStudioReasoningBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.streaming && !widget.streaming) {
+      // Thought completed — freeze the timer at its final value and keep
+      // the thinking block collapsed (auto-compact) so it stays tidy.
+      _stopThoughtTimer();
+      _expanded = false;
+    } else if (!oldWidget.streaming && widget.streaming) {
+      // A new thought started streaming — restart from zero and expand.
+      _startThoughtTimer();
+      _expanded = true;
+    }
+  }
+
+  /// The duration of *this* thought, not the whole turn.
+  /// Falls back to the externally-provided duration (e.g. for messages
+  /// restored from chat history that never streamed live).
+  Duration get _thoughtDuration {
+    if (_frozenDuration != null) {
+      return _frozenDuration!;
+    }
+    if (_streamingStartedAt != null) {
+      final d = DateTime.now().difference(_streamingStartedAt!);
+      return d.isNegative ? Duration.zero : d;
+    }
+    return widget.duration ?? Duration.zero;
+  }
+
+  @override
+  void dispose() {
+    _elapsedTimer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _normalizeLMStudioReasoningText(widget.text);
+    if (text.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final toolCallFontSize = responsiveToolCallFontSize(context);
+
+    // Muted reasoning accent colors; keep the card background transparent.
+    const brandGreen = Color(0xFF07C05F);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accentGreen = isDark
+        ? brandGreen.withValues(alpha: 0.75)
+        : const Color(0xFF064E3B).withValues(alpha: 0.62);
+    const cardBgColor = Colors.transparent;
+    const darkCardBgColor = Colors.transparent;
+
+    return Container(
+      key: const ValueKey('reasoning-block'),
+      constraints: const BoxConstraints(maxWidth: 760),
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      decoration: BoxDecoration(
+        color: isDark ? darkCardBgColor : cardBgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: widget.streaming
+            ? Border.all(
+                color: isDark
+                    ? const Color(0xFF3A3F47).withAlpha(128)
+                    : const Color(0xFFE5E7EB).withAlpha(128),
+                width: 0.5,
+              )
+            : null,
+        boxShadow: const [],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header - clickable to toggle expand/collapse
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () {
+              if (!widget.streaming) {
+                setState(() {
+                  _expanded = !_expanded;
+                });
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(
+                children: [
+                  // Status indicator area
+                  if (widget.streaming) ...[
+                    // Animated pulsing dot + ring (WeKnora style)
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Pulsing dot
+                          ScaleTransition(
+                            scale: _dotScale,
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: accentGreen,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                          // Expanding ring that fades out
+                          ScaleTransition(
+                            scale: _ringScale,
+                            child: FadeTransition(
+                              opacity: _ringOpacity,
+                              child: Container(
+                                width: 16,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: accentGreen,
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // "Thinking..." text while streaming (no live timer)
+                    const Text(
+                      'Thinking...',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF374151),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ] else ...[
+                    // Completed state - lightbulb icon + "Deep Thought Completed"
+                    Icon(
+                      Icons.lightbulb,
+                      size: 16,
+                      color: accentGreen,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Completed ${math.max(0, _thoughtDuration.inMilliseconds)}ms thought',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color:
+                            isDark ? Colors.white70 : const Color(0xFF374151),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  // Toggle chevron (only show when not streaming)
+                  if (!widget.streaming) ...[
+                    const SizedBox(width: 6),
+                    Icon(
+                      _expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 14,
+                      color: accentGreen,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          // Expandable content area
+          AnimatedSize(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _expanded || widget.streaming
+                ? Container(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        top: BorderSide(
+                          color: isDark
+                              ? const Color(0xFF3A3F47)
+                              : const Color(0xFFE5E7EB),
+                        ),
+                      ),
+                    ),
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                      child: SelectableText(
+                        text,
+                        style: TextStyle(
+                          fontSize: toolCallFontSize,
+                          height: 1.6,
+                          color:
+                              isDark ? Colors.white70 : const Color(0xFF6B7280),
+                        ),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LMStudioReasoningShimmerText extends StatefulWidget {
+  const _LMStudioReasoningShimmerText({
+    required this.text,
+    required this.style,
+  });
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_LMStudioReasoningShimmerText> createState() =>
+      _LMStudioReasoningShimmerTextState();
+}
+
+class _LMStudioReasoningShimmerTextState
+    extends State<_LMStudioReasoningShimmerText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: Text(widget.text, style: widget.style),
+      builder: (context, child) {
+        return ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) {
+            final width = math.max(bounds.width, 1.0);
+            final shimmerWidth = width * 2;
+            final left = -shimmerWidth + (shimmerWidth * 2 * _controller.value);
+            return const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xffaeb9c2),
+                Color(0xffaeb9c2),
+                Color(0xffd7dde4),
+                Color(0xfff2f4f8),
+                Color(0xffd7dde4),
+                Color(0xffaeb9c2),
+                Color(0xffaeb9c2),
+              ],
+              stops: [0.0, 0.32, 0.44, 0.5, 0.56, 0.68, 1.0],
+            ).createShader(
+              Rect.fromLTWH(left, 0, shimmerWidth, bounds.height),
+            );
+          },
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+String _normalizeLMStudioReasoningText(String value) {
+  return value
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll(RegExp(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]'), '')
+      .replaceAll(RegExp(r'[\u200B\u200C\u200D\uFEFF]'), '')
+      .replaceAll(RegExp(r'[^\S\n]+'), ' ')
+      .replaceAll(RegExp(r' *\n *'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
+class _StreamingCursorLine extends StatelessWidget {
+  const _StreamingCursorLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const _WorkingPulse(size: 5, color: tcYellow),
+        const SizedBox(width: 5),
+        _AnimatedDots(color: context.tcPalette.muted),
+      ],
+    );
+  }
+}

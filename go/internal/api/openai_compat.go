@@ -439,6 +439,14 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	// already-translated message maps in future extensions.
 	msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 
+	// DEBUG: Print the first message role before sending
+	if len(msgArray) > 0 {
+		firstRole, _ := msgArray[0]["role"].(string)
+		if strings.ToLower(strings.TrimSpace(c.config.ProviderName)) == "vllm" {
+			log.Printf("[openai_compat] vLLM buildChatCompletionRequest: first message role=%q, total messages=%d", firstRole, len(msgArray))
+		}
+	}
+
 	// Sanitize: drop orphaned tool messages
 	msgArray = sanitizeToolMessagePairing(msgArray)
 	if strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") || isLocalOpenAICompatibleBaseURL(c.baseURL) {

@@ -29,7 +29,7 @@ HOST_EXPLICIT=0
 PORT_EXPLICIT=0
 CLIENT="${TASTECODE_START_CLIENT:-macos}"
 TUNNEL_MODE="${TASTECODE_TUNNEL_MODE:-off}"
-GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-auto}"
+GRAFANA_MODE="${TASTECODE_GRAFANA_MODE:-off}"
 REUSE_SERVER="${TASTECODE_REUSE_SERVER:-false}"
 SHOW_LOG="${TASTECODE_SERVER_LOG_ENABLED:-yes}"
 SERVER_LOG="${TASTECODE_SERVER_LOG:-}"
@@ -57,12 +57,12 @@ Options:
   --port PORT          Runtime port. Default: 8765
   --client macos       Start macOS Flutter client. Default.
   --client web         Start Flutter web client instead.
-  --tunnel             Enable server.sh Cloudflare tunnel mode.
-  --no-tunnel          Disable server.sh tunnel mode. Default.
+  --tunnel             Enable server.sh Cloudflare tunnel mode. Default: off.
+  --no-tunnel          Disable server.sh tunnel mode.
   --log                Tail server log to stdout. Default: yes.
   --no-log             Do not tail server log to stdout.
-  --grafana            Start Grafana + Prometheus via Docker Compose.
-  --no-grafana         Skip Grafana + Prometheus.
+  --grafana            Start Grafana + Prometheus via Docker Compose. Default: off.
+  --no-grafana         Skip Grafana + Prometheus. Default.
   --reuse-server       Reuse an already-running API instead of rebuilding.
   --rebuild-server     Stop a managed running API and rebuild it. Default.
   -h, --help           Show this help.
@@ -285,6 +285,39 @@ handle_signal() {
 trap cleanup EXIT
 trap handle_signal HUP INT TERM
 
+kill_old_tastecode_runtime() {
+  # Kill any existing tastecode-web processes (especially on the target port) before starting a new one.
+  local port="$1"
+  local pids
+  pids="$(pgrep -f '[t]astecode-web' 2>/dev/null || true)"
+  if [[ -z "$pids" ]]; then
+    return 0
+  fi
+
+  for pid in $pids; do
+    if kill -0 "$pid" >/dev/null 2>&1; then
+      local cmd
+      cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+      local msg="Stopping old TasteCode runtime process $pid ($cmd)"
+      echo "$msg"
+      kill "$pid" >/dev/null 2>&1 || true
+      for _ in {1..50}; do
+        if ! kill -0 "$pid" >/dev/null 2>&1; then
+          break
+        fi
+        sleep 0.1
+      done
+      if kill -0 "$pid" >/dev/null 2>&1; then
+        kill -KILL "$pid" >/dev/null 2>&1 || true
+        wait "$pid" >/dev/null 2>&1 || true
+      fi
+    fi
+  done
+
+  # Wait a moment for the port to free up.
+  sleep 1
+}
+
 find_tastecode_web_pid() {
   local pid
   local command
@@ -318,6 +351,20 @@ wait_for_api() {
     fi
     sleep 1
   done
+}
+
+wait_for_docker_socket() {
+  local timeout_seconds="${1:-30}"
+  local deadline=$((SECONDS + timeout_seconds))
+
+  while (( SECONDS < deadline )); do
+    if docker info >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  return 1
 }
 
 port_open() {
@@ -392,6 +439,15 @@ start_grafana() {
     return 0
   fi
 
+  if ! wait_for_docker_socket 30; then
+    if [[ "$GRAFANA_MODE" == "on" ]]; then
+      echo "start.sh: Docker is not ready for --grafana, but it is required." >&2
+      exit 1
+    fi
+    echo "start.sh: Docker not ready after 30s; skipping Grafana + Prometheus."
+    return 0
+  fi
+
   if [[ ! -f "$COMPOSE_FILE" ]]; then
     if [[ "$GRAFANA_MODE" == "on" ]]; then
       echo "start.sh: compose file not found: $COMPOSE_FILE" >&2
@@ -421,6 +477,9 @@ start_grafana() {
 
 echo "Starting Grafana + Prometheus for monitoring..."
 start_grafana
+
+echo "Killing any existing TasteCode runtime processes..."
+kill_old_tastecode_runtime "$PORT"
 
 echo "Starting TasteCode server on ${HOST}:${PORT} ..."
 START_SERVER=1
