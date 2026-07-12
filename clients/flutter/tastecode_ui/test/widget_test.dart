@@ -72,6 +72,12 @@ Future<void> openProjectHistoryTree(WidgetTester tester) async {
   expect(find.text('Chat history'), findsWidgets);
 }
 
+Future<void> tapHistoryTitle(WidgetTester tester, String title) async {
+  await tester.ensureVisible(find.text(title).first);
+  await tester.tap(find.text(title).first);
+  await pumpUiTick(tester);
+}
+
 Finder projectHistoryRow(String chatId) {
   return find.byKey(
     ValueKey('project-history-${canonicalProjectChatHistoryId(chatId)}'),
@@ -1391,7 +1397,7 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Build dashboard');
     await pumpUiTick(tester);
 
     expect(find.text('Please build the dashboard'), findsWidgets);
@@ -1408,16 +1414,16 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Build dashboard');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
 
-    await tapProjectHistoryChat(tester, 'chat-2');
+    await tapHistoryTitle(tester, 'Fix auth flow');
     await pumpUiTick(tester);
     expect(find.text('Auth redirect patch is ready.'), findsWidgets);
     expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
 
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Please build the dashboard');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
     expect(
@@ -1438,8 +1444,8 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapProjectHistoryChat(tester, 'chat-1');
-    await tapProjectHistoryChat(tester, 'chat-2');
+    await tapHistoryTitle(tester, 'Build dashboard');
+    await tapHistoryTitle(tester, 'Fix auth flow');
 
     chat2.complete(client.completeDetail(
       'chat-2',
@@ -1461,7 +1467,7 @@ void main() {
     expect(find.text('Auth redirect patch is ready.'), findsWidgets);
     expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
 
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Please build the dashboard');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
   });
@@ -1508,7 +1514,7 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Build dashboard');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
 
@@ -1686,6 +1692,21 @@ void main() {
     }
     expect(projectHistoryRunningIndicator(chatId), findsOneWidget);
 
+    await tapProjectHistoryChat(tester, 'chat-2');
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+
+    await tapProjectHistoryChat(tester, chatId);
+    for (var i = 0;
+        i < 4 && !client.chatStateRequests.contains(chatId);
+        i += 1) {
+      await tester.pump();
+    }
+    expect(client.chatStateRequests, contains(chatId));
+    expect(projectHistoryRunningIndicator(chatId), findsOneWidget);
+
+    await tapProjectHistoryChat(tester, 'chat-2');
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+
     client.addTurnEvent({
       'type': 'done',
       'result': {'output': 'Completed before transport EOF.'},
@@ -1701,9 +1722,9 @@ void main() {
 
     expect(client.turnStreamOpen, isTrue);
     expect(projectHistoryRunningIndicator(chatId), findsNothing);
-
-    await tapProjectHistoryChat(tester, 'chat-2');
     expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+    expect(conversationMessageText('Completed before transport EOF.'),
+        findsNothing);
     expect(projectHistoryRunningIndicator(chatId), findsNothing);
     expect(client.turnStreamOpen, isTrue);
 
@@ -1824,16 +1845,16 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Build dashboard');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
 
-    await tapProjectHistoryChat(tester, 'chat-fail');
+    await tapHistoryTitle(tester, 'Broken history');
     await pumpUiTick(tester);
     expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
     expect(find.textContaining('chat load failed'), findsWidgets);
 
-    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapHistoryTitle(tester, 'Please build the dashboard');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
     expect(client.detailRequests.where((id) => id == 'chat-1').length, 1);
@@ -2855,6 +2876,7 @@ class _StreamingTurnClient extends _ChatHistoryClient {
   final List<Map<String, Object?>> events;
   final bool keepTurnStreamOpen;
   final turnRequests = <Map<String, dynamic>>[];
+  final chatStateRequests = <String>[];
   final askAnswers = <String, String>{};
   StreamController<List<int>>? _turnStreamController;
 
@@ -2879,6 +2901,48 @@ class _StreamingTurnClient extends _ChatHistoryClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.url.path.startsWith('/api/chat-state/')) {
+      final chatId = Uri.decodeComponent(
+        request.url.path.substring('/api/chat-state/'.length),
+      );
+      chatStateRequests.add(chatId);
+      return _jsonResponse({
+        'chatId': chatId,
+        'workspaceRoot': '/repo',
+        'status': 'using tools',
+        'running': true,
+        'loadedThroughSeq': 2,
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'Finish before transport EOF',
+          },
+        ],
+        'activeTurn': {
+          'turnId': 1,
+          'seq': 2,
+          'status': 'using tools',
+          'tools': [
+            {
+              'id': 'tool-open-stream',
+              'name': 'terminal',
+              'input': '{"command":"flutter test"}',
+              'output': '',
+              'isError': false,
+              'running': true,
+            },
+          ],
+        },
+        'metrics': {
+          'messageCount': 2,
+          'renderedMessages': 2,
+          'retainedEventCount': 2,
+          'textChars': 27,
+          'reasoningChars': 0,
+          'toolCount': 1,
+        },
+      });
+    }
     if (request.url.path == '/api/turn') {
       if (request is http.Request) {
         turnRequests.add(
