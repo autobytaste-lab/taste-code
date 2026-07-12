@@ -206,6 +206,53 @@ void main() {
     expect(toolRect.top, greaterThanOrEqualTo(reasoningRect.bottom + 6));
   });
 
+  // Regression: a tool group buffered before a newer reasoning block must stay
+  // below the thinking block that preceded it, not jump under the newer one.
+  testWidgets(
+      'tool group before a new reasoning block stays below its thinking block',
+      (tester) async {
+    final firstTool = RuntimeTool(
+      id: 'tool-before-second-reasoning',
+      name: 'grep_search',
+      input: '{"pattern":"ordering"}',
+      output: '{"numMatches":1,"numFiles":1}',
+      isError: false,
+      running: false,
+    );
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [
+          ConversationElement.reasoning('First I will plan my approach.'),
+          ConversationElement.tool(firstTool),
+          ConversationElement.reasoning('Now I have the results to review.'),
+        ],
+        selectableText: true,
+        renderReasoningBlocks: true,
+      ),
+    );
+    await tester.pump();
+
+    // Both reasoning blocks share ValueKey('reasoning-block'); collect them in
+    // layout order (top-to-bottom) so we can compare positions to the tool chip.
+    final reasoningRects = tester
+        .widgetList<Widget>(find.byKey(const ValueKey('reasoning-block')))
+        .map((w) => tester.getRect(find.byWidgetPredicate((other) => identical(other, w))))
+        .toList()
+      ..sort((a, b) => a.top.compareTo(b.top));
+    expect(reasoningRects.length, 2);
+    final firstReasoningRect = reasoningRects[0];
+    final secondReasoningRect = reasoningRects[1];
+
+    final toolRect =
+        tester.getRect(find.byKey(const ValueKey('turn-activity-summary')));
+
+    // The tool group must sit between the two reasoning blocks: below the
+    // first, above the second.
+    expect(toolRect.top, greaterThanOrEqualTo(firstReasoningRect.bottom + 6));
+    expect(toolRect.bottom, lessThanOrEqualTo(secondReasoningRect.top - 6));
+  });
+
   testWidgets(
       'streaming assistant line before tool call remains visible when incomplete',
       (tester) async {

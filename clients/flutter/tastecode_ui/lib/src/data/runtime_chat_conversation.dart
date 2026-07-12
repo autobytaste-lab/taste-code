@@ -202,9 +202,43 @@ ChatConversation reconcileRefreshedChatInPlace(
     refreshed,
     backendRunning: backendRunning,
   );
+  // Capture local-only user messages before the wipe below. A user prompt is
+  // added to chat.messages the moment a turn starts streaming, but the backend
+  // only assigns it a seq/id once it has persisted the turn. Switching chats
+  // (or a turn ending) triggers a display-state refresh whose projection may
+  // not contain that prompt yet. Without this, the un-acked prompt disappears
+  // from the conversation until the next full hydration — which is the
+  // "switching chats loses the user prompt" bug. We mirror the existing
+  // assistant-message preservation done by replaceRefreshedActiveAssistantMessage.
+  final localOnlyUserMessages = <ChatMessage>[];
+  for (final message in existing.messages) {
+    if (message.role == MessageRole.user &&
+        message.id.isEmpty &&
+        message.seq == 0 &&
+        message.text.trim().isNotEmpty) {
+      localOnlyUserMessages.add(message);
+    }
+  }
   existing.messages
     ..clear()
     ..addAll(refreshed.messages);
+  for (final message in localOnlyUserMessages) {
+    if (existing.messages.any((item) => identical(item, message))) {
+      continue;
+    }
+    // If the refresh already persisted this prompt, keep the persisted copy so
+    // we don't duplicate it; only re-insert when the backend still lacks it.
+    final alreadyPersisted = existing.messages.any(
+      (item) =>
+          item.role == MessageRole.user &&
+          (item.id.isNotEmpty || item.seq > 0) &&
+          item.text.trim() == message.text.trim(),
+    );
+    if (alreadyPersisted) {
+      continue;
+    }
+    insertChatMessageInDisplayOrder(existing.messages, message);
+  }
   existing.toolFeed
     ..clear()
     ..addAll(refreshed.toolFeed);

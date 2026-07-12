@@ -335,6 +335,77 @@ void main() {
       expect(assistant.tools.values.every((tool) => !tool.running), isTrue);
       expect(reconciled.toolFeed.every((tool) => !tool.running), isTrue);
     });
+
+    test(
+        'reconcile preserves a local-only user prompt that the backend '
+        'projection has not persisted yet', () {
+      // Reproduces the "switching chats loses the user prompt" race: a user
+      // prompt is added to chat.messages the instant a turn starts streaming,
+      // before the backend assigns it a seq/id. A display-state refresh fired
+      // by switching away and back (or by a turn ending) must not wipe it while
+      // the backend projection still lacks it.
+      final live = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+      )..busy = true;
+      final userPrompt = ChatMessage.user('refactor the parser');
+      final assistant = ChatMessage.assistant('Working on it', turnDone: false);
+      live.messages
+        ..add(userPrompt)
+        ..add(assistant);
+      live.activeAssistant = assistant;
+
+      // Backend projection that has NOT yet persisted the user prompt — it only
+      // knows about an earlier assistant message.
+      final fetched = ChatConversation(id: 'chat-running', title: 'Running chat')
+        ..messages.add(ChatMessage.assistant('earlier reply', seq: 1));
+
+      final reconciled = reconcileRefreshedChatInPlace(
+        live,
+        fetched,
+        backendRunning: true,
+      );
+
+      expect(reconciled, same(live));
+      // The un-acked user prompt must survive the wipe-and-replace.
+      expect(
+        reconciled.messages.any((m) =>
+            m.role == MessageRole.user && m.text == 'refactor the parser'),
+        isTrue,
+      );
+      // The live assistant message must still be present too.
+      expect(reconciled.messages, contains(same(assistant)));
+    });
+
+    test(
+        'reconcile does not duplicate a user prompt once the backend has '
+        'persisted it', () {
+      final live = ChatConversation(id: 'chat-running', title: 'Running chat')
+        ..busy = true;
+      // Local-only prompt still un-acked in the live chat.
+      final localPrompt = ChatMessage.user('ship the feature');
+      live.messages.add(localPrompt);
+      live.activeAssistant = ChatMessage.assistant('streaming', turnDone: false);
+
+      // Backend now returns the same prompt with a seq assigned.
+      final persistedPrompt = ChatMessage.user('ship the feature', seq: 2);
+      final fetched = ChatConversation(id: 'chat-running', title: 'Running chat')
+        ..messages.add(persistedPrompt);
+
+      final reconciled = reconcileRefreshedChatInPlace(
+        live,
+        fetched,
+        backendRunning: true,
+      );
+
+      final userMessages = reconciled.messages
+          .where((m) => m.role == MessageRole.user && m.text == 'ship the feature')
+          .toList();
+      expect(userMessages.length, 1);
+      // The persisted (seq-bearing) copy wins; the local-only one is dropped.
+      expect(userMessages.single.seq, 2);
+    });
   });
 
   group('chat thinking metadata', () {

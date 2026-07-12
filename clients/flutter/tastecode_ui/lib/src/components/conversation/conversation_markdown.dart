@@ -234,6 +234,11 @@ List<Widget> _buildConversationElementWidgets(
           break;
         }
         flushPendingStreamingText();
+        // Flush any pending tool group before emitting the reasoning block so
+        // it stays below the thinking block that preceded it — mirroring the
+        // text/ask branches. Flushing after would push the previous tool group
+        // below this (newer) reasoning block.
+        flushTools();
         addGap();
         addAnimatedBlock(
           _LMStudioReasoningBlock(
@@ -248,7 +253,6 @@ List<Widget> _buildConversationElementWidgets(
           ),
           'reasoning',
         );
-        flushTools();
         break;
       case ConversationElementKind.tool:
         flushPendingStreamingText();
