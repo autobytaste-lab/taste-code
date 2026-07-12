@@ -72,6 +72,16 @@ class ChatMessage {
   List<ConversationElement>? _displayElementsCache;
   String? _copyTextCache;
   bool turnDone;
+
+  /// When true, the inline streamed text should be hidden from the UI.
+  /// The raw text is preserved in memory for backend sync and history.
+  bool _hideInlineText = false;
+
+  /// Whether inline streaming text should be hidden from the UI.
+  /// Returns true when the turn has completed and the final summary
+  /// widget should take precedence.
+  bool get hideInlineText => _hideInlineText;
+
   DateTime? completedAt;
   DateTime? _reasoningEndedAt;
   final tools = <String, RuntimeTool>{};
@@ -207,6 +217,25 @@ class ChatMessage {
     }
     finishReason = normalized;
     _markRenderDirty();
+  }
+
+  /// Hides the streamed text from inline display while preserving it in memory.
+  /// Called when a turn completes and the final summary widget takes over.
+  void collapseInlineText() {
+    if (_hideInlineText) {
+      return; // Already collapsed
+    }
+    _hideInlineText = true;
+    _markRenderDirty();
+  }
+
+  /// Resets the hide flag if the message content is updated after collapse.
+  /// This prevents stale UI state if the message is modified later.
+  void resetHideInlineText() {
+    if (_hideInlineText) {
+      _hideInlineText = false;
+      _markRenderDirty();
+    }
   }
 
   void _finishActiveReasoning([DateTime? at]) {
