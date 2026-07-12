@@ -1479,9 +1479,11 @@ class ChatDisplayState {
     );
     conversation.status = status;
     conversation.busy = running;
-    final active = activeTurn?.toChatMessage(
-      fallbackDisplayMode: _conversationDisplayModeForRoute(modelRoute),
-    );
+    final active = running
+        ? activeTurn?.toChatMessage(
+            fallbackDisplayMode: _conversationDisplayModeForRoute(modelRoute),
+          )
+        : null;
     if (active != null &&
         (active.text.trim().isNotEmpty ||
             active.reasoningText.trim().isNotEmpty ||

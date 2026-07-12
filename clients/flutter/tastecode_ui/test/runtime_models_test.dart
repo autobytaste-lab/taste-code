@@ -9,6 +9,44 @@ import 'package:tastecode_ui/main.dart';
 
 void main() {
   _toolParserDisplayAdapterTests();
+
+  group('tool call display formatting', () {
+    test('prettyPrintCompactToolCallText expands compact JSON', () {
+      final pretty = prettyPrintCompactToolCallText(
+        '{"cmd":"echo ok","args":{"cwd":"/tmp","timeout":5}}',
+      );
+
+      expect(pretty, contains('\n'));
+      expect(pretty, contains('  "cmd": "echo ok"'));
+      expect(pretty, contains('  "args": {'));
+      expect(pretty, contains('    "cwd": "/tmp"'));
+    });
+
+    test('prettyPrintCompactToolCallText expands compact XML tool call', () {
+      final pretty = prettyPrintCompactToolCallText(
+        '<tool_call><name>bash</name><arguments>{"cmd":"echo ok"}</arguments></tool_call>',
+      );
+
+      expect(pretty, contains('\n'));
+      expect(pretty, contains('<tool_call>\n'));
+      expect(pretty, contains('  <name>bash</name>'));
+      expect(pretty, contains('  <arguments>\n'));
+      expect(pretty, contains('    {"cmd":"echo ok"}'));
+      expect(pretty, contains('  </arguments>'));
+    });
+
+    test('previewText preserves formatting inserted for compact tool calls',
+        () {
+      final preview = previewText(
+        '{"cmd":"echo ok","args":{"cwd":"/tmp","timeout":5}}',
+        max: 500,
+      );
+
+      expect(preview, contains('\n'));
+      expect(preview, contains('    "timeout": 5'));
+    });
+  });
+
   group('chat conversation restore ordering', () {
     test('ProjectChatConversation preserves backend/live message order', () {
       final userTime = DateTime.parse('2026-01-01T00:00:03Z');
@@ -123,6 +161,133 @@ void main() {
         ],
       );
       expect(conversation.activeAssistant?.text, 'active background response');
+    });
+
+    test('ChatDisplayState ignores stale active turn when backend is idle', () {
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'ready',
+        running: false,
+        messages: [
+          ProjectChatMessage(role: 'user', text: 'hello'),
+          ProjectChatMessage(role: 'assistant', text: 'done'),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          text: 'stale running projection',
+          status: 'running',
+        ),
+      ).toChatConversation();
+
+      expect(conversation.busy, isFalse);
+      expect(conversation.status, 'ready');
+      expect(conversation.activeAssistant, isNull);
+      expect(conversation.hasLiveWork, isFalse);
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['hello', 'done'],
+      );
+    });
+
+    test('refresh does not preserve stale live state when backend is idle', () {
+      final stale = ChatConversation(
+        id: 'chat-1',
+        title: 'Chat',
+        status: 'running',
+      )..busy = true;
+      final staleAssistant = ChatMessage.assistant(
+        'stale text',
+        turnDone: false,
+      );
+      stale.messages.add(staleAssistant);
+      stale.activeAssistant = staleAssistant;
+      stale.activeTurnDone = Completer<void>();
+
+      final refreshed = ChatConversation(
+        id: 'chat-1',
+        title: 'Chat',
+        status: 'ready',
+      );
+      final refreshedAssistant = ChatMessage.assistant(
+        'completed text',
+        turnDone: false,
+      );
+      refreshed.messages.add(refreshedAssistant);
+      refreshed.activeAssistant = refreshedAssistant;
+
+      preserveLiveRuntimeStateForRefreshedChat(
+        stale,
+        refreshed,
+        backendRunning: false,
+      );
+
+      expect(refreshed.busy, isFalse);
+      expect(refreshed.status, 'ready');
+      expect(refreshed.activeAssistant, isNull);
+      expect(refreshed.activeTurnDone, isNull);
+      expect(refreshed.hasLiveWork, isFalse);
+      expect(refreshed.messages.single.turnDone, isTrue);
+      expect(refreshed.messages.single.text, 'completed text');
+    });
+
+    test('refresh preserves live assistant state for running chats', () {
+      final activeStartedAt = DateTime.parse('2026-01-01T00:00:04Z');
+      final live = ChatConversation(
+        id: 'chat-1',
+        title: 'Build dashboard',
+        status: 'using tools',
+      )
+        ..busy = true
+        ..activeInput = 'Continue live dashboard work'
+        ..activeTurnDone = Completer<void>();
+      live.messages.add(ChatMessage.user('Please build the dashboard'));
+      live.messages.add(ChatMessage.assistant('Dashboard plan is ready.'));
+      final liveAssistant = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: activeStartedAt,
+      )..appendText('Live response still streaming.');
+      live.messages.add(liveAssistant);
+      live.activeAssistant = liveAssistant;
+      live.toolFeed.add(RuntimeTool(
+        id: 'tool-live',
+        name: 'bash',
+        input: '{"command":"date"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+
+      final refreshed = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'Please build the dashboard',
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'Dashboard plan is ready.',
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: activeStartedAt,
+          status: 'running',
+        ),
+      ).toChatConversation(title: 'Build dashboard');
+      final refreshedPlaceholder = refreshed.activeAssistant;
+
+      preserveLiveRuntimeStateForRefreshedChat(live, refreshed);
+
+      expect(refreshed.busy, isTrue);
+      expect(refreshed.status, 'using tools');
+      expect(refreshed.activeInput, 'Continue live dashboard work');
+      expect(refreshed.activeAssistant, same(liveAssistant));
+      expect(refreshed.messages, contains(same(liveAssistant)));
+      expect(refreshed.messages, isNot(contains(same(refreshedPlaceholder))));
+      expect(refreshed.activeAssistant?.text, 'Live response still streaming.');
+      expect(refreshed.toolFeed.single.id, 'tool-live');
     });
   });
 
@@ -2031,7 +2196,7 @@ Selected browser element context:
         ConversationElementKind.tool,
         ConversationElementKind.text,
       ]);
-      expect(elements[0].text, 'before');
+      expect(elements[0].text, 'before ');
       expect(elements[1].tool?.name, 'execute_command');
       expect(jsonDecode(elements[1].tool?.input ?? ''), {'command': 'ls -la'});
       expect(elements[2].text, 'after');
@@ -2069,7 +2234,7 @@ Selected browser element context:
       expect(assistant.displayElements, hasLength(1));
       expect(
           assistant.displayElements.single.kind, ConversationElementKind.text);
-      expect(assistant.displayElements.single.text, 'visible text');
+      expect(assistant.displayElements.single.text, 'visible text ');
     });
   });
 

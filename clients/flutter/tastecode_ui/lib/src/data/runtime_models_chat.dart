@@ -52,11 +52,76 @@ String conversationDisplayModeValue(ConversationDisplayMode mode) {
 }
 
 String previewText(String raw, {int max = 120}) {
-  final compact = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final display = prettyPrintCompactToolCallText(raw);
+  final compact = display.contains('\n')
+      ? display.trim()
+      : display.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (compact.length <= max) {
     return compact;
   }
   return '${compact.substring(0, max).trim()}...';
+}
+
+@visibleForTesting
+String prettyPrintCompactToolCallText(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty || trimmed.contains('\n')) {
+    return trimmed;
+  }
+  final prettyJson = _prettyPrintCompactJson(trimmed);
+  if (prettyJson.isNotEmpty) {
+    return prettyJson;
+  }
+  return _prettyPrintCompactToolXml(trimmed);
+}
+
+String _prettyPrintCompactJson(String trimmed) {
+  final startsJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+  if (!startsJson) {
+    return '';
+  }
+  try {
+    final decoded = jsonDecode(trimmed);
+    return const JsonEncoder.withIndent('  ').convert(decoded);
+  } catch (_) {
+    return '';
+  }
+}
+
+String _prettyPrintCompactToolXml(String trimmed) {
+  if (!RegExp(r'<\s*/?\s*(tool_call|function|arguments|tool|name)\b')
+      .hasMatch(trimmed)) {
+    return trimmed;
+  }
+  var formatted = trimmed
+      .replaceAllMapped(RegExp(r'>\s*<'), (_) => '>\n<')
+      .replaceAllMapped(RegExp(r'(<arguments[^>]*>)\s*({)'), (match) {
+    return '${match.group(1)}\n${match.group(2)}';
+  }).replaceAllMapped(RegExp(r'(})\s*(</arguments>)'), (match) {
+    return '${match.group(1)}\n${match.group(2)}';
+  });
+
+  final lines = formatted.split('\n');
+  var indent = 0;
+  final output = <String>[];
+  for (final rawLine in lines) {
+    final line = rawLine.trim();
+    if (line.isEmpty) {
+      continue;
+    }
+    final closes = RegExp(r'^</').hasMatch(line);
+    if (closes) {
+      indent = math.max(0, indent - 1);
+    }
+    output.add('${''.padLeft(indent * 2)}$line');
+    final opens = RegExp(r'^<[^!?/][^>]*>$').hasMatch(line) &&
+        !RegExp(r'/\s*>$').hasMatch(line) &&
+        !RegExp(r'</[^>]+>$').hasMatch(line);
+    if (opens) {
+      indent += 1;
+    }
+  }
+  return output.join('\n');
 }
 
 int displayContextUsed({required int used, required int max}) {
@@ -305,6 +370,96 @@ void insertChatMessageInDisplayOrder(
     insertAt = index;
   }
   messages.insert(insertAt, message);
+}
+
+void preserveLiveRuntimeStateForRefreshedChat(
+  ChatConversation source,
+  ChatConversation target, {
+  bool backendRunning = true,
+}) {
+  if (!backendRunning) {
+    target
+      ..busy = false
+      ..status = 'ready'
+      ..activeTurnSubscription = null
+      ..activeTurnDone = null
+      ..activeAssistant = null
+      ..activeInput = ''
+      ..stopRequested = false;
+    _markIncompleteAssistantMessagesDone(target);
+    for (var i = 0; i < target.toolFeed.length; i += 1) {
+      final tool = target.toolFeed[i];
+      if (tool.running) {
+        target.toolFeed[i] = tool.copyWith(running: false);
+      }
+    }
+    return;
+  }
+  if (!source.hasLiveWork) {
+    return;
+  }
+  target
+    ..activeSkills = source.activeSkills
+    ..busy = source.busy
+    ..stopRequested = source.stopRequested
+    ..activeInput = source.activeInput
+    ..status = source.status.trim().isEmpty ? target.status : source.status
+    ..queuedInputs = source.queuedInputs
+    ..activeTurnSubscription = source.activeTurnSubscription
+    ..activeTurnDone = source.activeTurnDone
+    ..activeAssistant = source.activeAssistant
+    ..inactiveStreamTextCompacted = source.inactiveStreamTextCompacted
+    ..AutoByTasteBootstrapped =
+        source.AutoByTasteBootstrapped || target.AutoByTasteBootstrapped
+    ..contextOverLimitNoticeShown = source.contextOverLimitNoticeShown;
+  target.compactionNoticeKeys
+    ..clear()
+    ..addAll(source.compactionNoticeKeys);
+  target.toolFeed
+    ..clear()
+    ..addAll(source.toolFeed);
+
+  final activeAssistant = source.activeAssistant;
+  if (activeAssistant != null) {
+    replaceRefreshedActiveAssistantMessage(target, activeAssistant);
+  }
+}
+
+void _markIncompleteAssistantMessagesDone(ChatConversation chat,
+    {DateTime? at}) {
+  final completedAt = at ?? DateTime.now();
+  for (final message in chat.messages) {
+    if (message.role == MessageRole.assistant && !message.turnDone) {
+      message.markTurnDone(completedAt);
+    }
+  }
+}
+
+void replaceRefreshedActiveAssistantMessage(
+  ChatConversation chat,
+  ChatMessage activeAssistant,
+) {
+  if (chat.messages.any((message) => identical(message, activeAssistant))) {
+    return;
+  }
+  final refreshedActive = chat.activeAssistant;
+  if (refreshedActive != null) {
+    final refreshedIndex = chat.messages.indexWhere(
+      (message) => identical(message, refreshedActive),
+    );
+    if (refreshedIndex >= 0) {
+      chat.messages[refreshedIndex] = activeAssistant;
+      return;
+    }
+  }
+  for (var index = chat.messages.length - 1; index >= 0; index--) {
+    final message = chat.messages[index];
+    if (message.role == MessageRole.assistant && !message.turnDone) {
+      chat.messages[index] = activeAssistant;
+      return;
+    }
+  }
+  insertChatMessageInDisplayOrder(chat.messages, activeAssistant);
 }
 
 String chatMessagePreviewSource(ChatMessage message) {
@@ -1059,13 +1214,13 @@ class ChatMessage {
       } else {
         seenLMStudioText.add(copySegment);
       }
-      segments.add(copySegment);
+      segments.add(copySegment.trim());
     }
-    final value = segments.join('\n\n');
-    if (value.trim().isNotEmpty) {
+    final value = segments.join('\n\n').trim();
+    if (value.isNotEmpty) {
       return _copyTextCache = value;
     }
-    return _copyTextCache = usesLMStudioConversationDisplay ? '' : text;
+    return _copyTextCache = usesLMStudioConversationDisplay ? '' : text.trim();
   }
 
   Duration elapsed([DateTime? now]) {
@@ -1162,13 +1317,15 @@ class ChatMessage {
         text.trim().isNotEmpty &&
         !text.endsWith('\n') &&
         !value.startsWith('\n');
-    if (needsTurnBreak) {
-      _textBuffer.write('\n');
-    }
-    _textBuffer.write(value);
+    final bufferValue = needsTurnBreak ? '\n$value' : value;
+    _textBuffer.write(bufferValue);
     _textCache = null;
     if (target != null && target.kind == ConversationElementKind.text) {
-      target.appendText(value);
+      var textToAppend = value;
+      if (usesVLLMConversationDisplay && value.startsWith(target.text)) {
+        textToAppend = value.substring(target.text.length);
+      }
+      target.appendText(textToAppend);
       _markRenderDirty();
       return;
     }
@@ -1188,7 +1345,24 @@ class ChatMessage {
       _markRenderDirty();
       return;
     }
-    elements.add(ConversationElement.reasoning(value));
+    final reasoningElement = ConversationElement.reasoning(value);
+    if (usesVLLMConversationDisplay &&
+        !elements.any(
+          (element) => element.kind == ConversationElementKind.reasoning,
+        )) {
+      final firstNonInitialTextIndex = elements.indexWhere(
+        (element) => element.kind != ConversationElementKind.text,
+      );
+      final insertIndex = firstNonInitialTextIndex == -1
+          ? elements.length
+          : firstNonInitialTextIndex;
+      if (insertIndex > 0) {
+        elements.insert(0, reasoningElement);
+        _markRenderDirty();
+        return;
+      }
+    }
+    elements.add(reasoningElement);
     _markRenderDirty();
   }
 
@@ -1768,16 +1942,199 @@ List<ConversationElement> _vLLMConversationElementsForText(String raw) {
   }
 
   for (final segment in _splitVLLMThinkSegments(raw)) {
-    addElement(segment.kind, segment.text);
+    if (segment.kind == ConversationElementKind.reasoning) {
+      addElement(segment.kind, segment.text);
+      continue;
+    }
+    for (final element in _vLLMToolCallElementsForText(segment.text)) {
+      if (element.kind == ConversationElementKind.text) {
+        addElement(ConversationElementKind.text, element.text);
+      } else {
+        elements.add(element);
+      }
+    }
   }
   return elements;
+}
+
+List<ConversationElement> _vLLMToolCallElementsForText(String raw) {
+  if (raw.isEmpty) {
+    return const [];
+  }
+  final elements = <ConversationElement>[];
+  var cursor = 0;
+  var toolIndex = 0;
+
+  void addText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.text) {
+      last.appendText(value);
+    } else {
+      elements.add(ConversationElement.text(value));
+    }
+  }
+
+  void addTool(RuntimeTool tool) {
+    elements.add(ConversationElement.tool(
+      tool.copyWith(
+        id: tool.id.trim().isNotEmpty
+            ? tool.id
+            : 'display_vllm_tool_${toolIndex++}',
+      ),
+    ));
+  }
+
+  final blockPattern = RegExp(
+    r'''<\s*tool_calls?\b[^>]*>[\s\S]*?<\s*/\s*tool_calls?\s*>|<\s*function\s*=\s*["']?[^>"']+["']?\s*>[\s\S]*?<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>''',
+    caseSensitive: false,
+  );
+
+  for (final match in blockPattern.allMatches(raw)) {
+    addText(raw.substring(cursor, match.start));
+    final block = match.group(0) ?? '';
+    final tools = _runtimeToolsFromVLLMToolCallBlock(block);
+    if (tools.isEmpty) {
+      addText(block);
+    } else {
+      for (final tool in tools) {
+        addTool(tool);
+      }
+    }
+    cursor = match.end;
+  }
+  addText(raw.substring(cursor));
+  return List<ConversationElement>.unmodifiable(elements);
+}
+
+List<RuntimeTool> _runtimeToolsFromVLLMToolCallBlock(String block) {
+  final tools = <RuntimeTool>[];
+
+  RuntimeTool? toolFromJson(dynamic decoded) {
+    final map = _jsonMap(decoded);
+    if (map.isEmpty) {
+      return null;
+    }
+    final function = _jsonMap(map['function']);
+    final source = function.isNotEmpty ? function : map;
+    final name = firstNonEmpty([
+      _string(source['name']),
+      _string(source['tool_name'] ?? source['toolName']),
+    ]);
+    if (name.isEmpty) {
+      return null;
+    }
+    final rawArguments = source.containsKey('arguments')
+        ? source['arguments']
+        : source.containsKey('parameters')
+            ? source['parameters']
+            : source['input'];
+    final input = rawArguments is String
+        ? _normaliseVLLMToolArguments(rawArguments)
+        : jsonEncode(rawArguments ?? const <String, dynamic>{});
+    return RuntimeTool(
+      id: _string(map['id']),
+      name: name,
+      input: input,
+      output: '',
+      isError: false,
+      running: false,
+    );
+  }
+
+  final body = block
+      .replaceFirst(
+          RegExp(r'^\s*<\s*tool_calls?\b[^>]*>\s*', caseSensitive: false), '')
+      .replaceFirst(
+          RegExp(r'\s*<\s*/\s*tool_calls?\s*>\s*$', caseSensitive: false), '')
+      .trim();
+
+  if (body.startsWith('{') || body.startsWith('[')) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is List) {
+        for (final item in decoded) {
+          final tool = toolFromJson(item);
+          if (tool != null) {
+            tools.add(tool);
+          }
+        }
+      } else {
+        final tool = toolFromJson(decoded);
+        if (tool != null) {
+          tools.add(tool);
+        }
+      }
+    } catch (_) {
+      // Fall through to XML parsing below; some vLLM wrappers contain XML.
+    }
+  }
+
+  final functionPattern = RegExp(
+    r'''<\s*function\s*=\s*["']?([^>"']+)["']?\s*>([\s\S]*?)<\s*/\s*function(?:\s*=\s*[^>]*)?\s*>''',
+    caseSensitive: false,
+  );
+  for (final match in functionPattern.allMatches(body)) {
+    final name = (match.group(1) ?? '').trim();
+    if (name.isEmpty) {
+      continue;
+    }
+    final params = <String, dynamic>{};
+    final functionBody = match.group(2) ?? '';
+    final parameterPattern = RegExp(
+      r'''<\s*parameter\s*=\s*["']?([^>"']+)["']?\s*>([\s\S]*?)<\s*/\s*parameter(?:\s*=\s*[^>]*)?\s*>''',
+      caseSensitive: false,
+    );
+    for (final param in parameterPattern.allMatches(functionBody)) {
+      final key = (param.group(1) ?? '').trim();
+      if (key.isEmpty) {
+        continue;
+      }
+      params[key] = _decodeHtmlEntities((param.group(2) ?? '').trim());
+    }
+    tools.add(RuntimeTool(
+      id: '',
+      name: name,
+      input: jsonEncode(params),
+      output: '',
+      isError: false,
+      running: false,
+    ));
+  }
+
+  return List<RuntimeTool>.unmodifiable(tools);
+}
+
+String _normaliseVLLMToolArguments(String raw) {
+  final value = raw.trim();
+  if (value.isEmpty) {
+    return '{}';
+  }
+  try {
+    return jsonEncode(jsonDecode(value));
+  } catch (_) {
+    return value;
+  }
+}
+
+String _decodeHtmlEntities(String value) {
+  return value
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#34;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&#39;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&');
 }
 
 String _normaliseVLLMDisplaySegment(String text) {
   final clean = _normaliseAssistantTextForDisplay(
     _stripDanglingVLLMThinkFragments(text),
   );
-  var display = clean.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
+  var display = clean.replaceFirst(RegExp(r'^\s+'), '');
   // Also strip trailing blank lines to prevent empty visual gaps between
   // text segments and subsequent tool/activity elements.
   while (display.isNotEmpty && RegExp(r'[\r\n]\s*$').hasMatch(display)) {
@@ -3212,17 +3569,12 @@ String _normaliseAssistantTextForDisplay(String text) {
 
   result = _collapseAdjacentRepeatedAssistantText(result);
 
-  // Strip trailing whitespace/newlines that always create visual gaps.
+  // Strip trailing line whitespace/newlines that always create visual gaps.
   // The markdown/text renderers treat trailing \n\n as extra blank lines,
   // which appear between the assistant text block and the next tool call
-  // or activity summary.
-  while (result.isNotEmpty &&
-      (result.endsWith('\n') ||
-          result.endsWith('\r') ||
-          result.endsWith(' ') ||
-          result.endsWith('\t'))) {
-    result = result.substring(0, result.length - 1);
-  }
+  // or activity summary. Preserve ordinary trailing spaces because live
+  // token streams can split prose at word boundaries before a tool event.
+  result = result.replaceFirst(RegExp(r'[\t ]*[\r\n]+[\t \r\n]*$'), '');
 
   // Parser-specific optimisations can be added here in the future:
   //   if (toolCallParser == 'hermes') { ... }

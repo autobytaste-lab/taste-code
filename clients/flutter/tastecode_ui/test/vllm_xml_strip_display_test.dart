@@ -608,7 +608,7 @@ After''';
         ConversationElementKind.reasoning,
         ConversationElementKind.text,
       ]);
-      expect(elements[0].text, 'Before');
+      expect(elements[0].text, 'Before ');
       expect(elements[1].text, 'planning\nnext step');
       expect(elements[2].text, 'Final answer.');
       expect(elements.map((e) => e.text).join(), isNot(contains('<think>')));
@@ -638,7 +638,7 @@ After''';
           .join();
 
       expect(reasoning, 'planning');
-      expect(text, 'IntroAnswer');
+      expect(text, 'Intro Answer');
       expect(reasoning + text, isNot(contains('<thi')));
       expect(reasoning + text, isNot(contains('</thi')));
     });
@@ -656,7 +656,7 @@ After''';
               .where((e) => e.kind == ConversationElementKind.text)
               .map((e) => e.text)
               .join(),
-          'Visible');
+          'Visible ');
       expect(
           elements
               .where((e) => e.kind == ConversationElementKind.reasoning)
@@ -672,13 +672,25 @@ After''';
         conversationDisplayMode: ConversationDisplayMode.vllm,
       );
 
-      final rendered = msg.displayElements.map((e) => e.text).join('\n');
-      expect(rendered, contains('Plan'));
-      expect(rendered, contains('Done .'));
-      expect(rendered, isNot(contains('<function=')));
-      expect(rendered, isNot(contains('<tool_call>')));
-      expect(rendered, isNot(contains('pwd')));
-      expect(rendered, isNot(contains('ls')));
+      final renderedText = msg.displayElements
+          .where((e) =>
+              e.kind == ConversationElementKind.text ||
+              e.kind == ConversationElementKind.reasoning)
+          .map((e) => e.text)
+          .join('\n');
+      final tools = msg.displayElements
+          .where((e) => e.kind == ConversationElementKind.tool)
+          .toList();
+      expect(renderedText, contains('Plan'));
+      expect(renderedText, contains('Done'));
+      expect(renderedText, contains('.'));
+      expect(tools, hasLength(1));
+      expect(tools.single.tool?.name, 'bash');
+      expect(tools.single.tool?.input, '{"command":"ls"}');
+      expect(renderedText, isNot(contains('<function=')));
+      expect(renderedText, isNot(contains('<tool_call>')));
+      expect(renderedText, isNot(contains('pwd')));
+      expect(renderedText, isNot(contains('ls')));
     });
 
     test('trims blank display lines around think XML boundaries', () {

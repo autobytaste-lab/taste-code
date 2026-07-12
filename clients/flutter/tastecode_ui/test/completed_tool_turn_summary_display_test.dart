@@ -97,6 +97,34 @@ void main() {
     );
   });
 
+  testWidgets(
+      'completed assistant tool turn falls back to canonical final text',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
+    message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
+    message.text = 'FINAL ASSISTANT OUTPUT should be clear';
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+  });
+
   testWidgets('completed assistant tool turn keeps long final answer visible', (
     tester,
   ) async {
@@ -470,7 +498,7 @@ void main() {
     expect(textElements.first.text, 'I will inspect the files and ');
     expect(textElements.last.text, 'summarize the issue.');
     expect(formatChatMessageCopyText(message),
-        'I will inspect the files and \n\nsummarize the issue.');
+        'I will inspect the files and\n\nsummarize the issue.');
   });
 
   test('new assistant sentence after tool remains a separate text element', () {
@@ -499,7 +527,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.textContaining('I will inspect the files and '),
+      find.textContaining('I will inspect the files and'),
       findsOneWidget,
     );
     expect(find.textContaining('summarize the issue.'), findsOneWidget);

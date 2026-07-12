@@ -41,6 +41,32 @@ void main() {
       expect(message.tools.values.single.running, isFalse);
     });
 
+    test('keeps first vLLM reasoning block above already-flushed answer text',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      // The active conversation path can force-flush pending text before
+      // applying a later reasoning event. vLLM reasoning should still render as
+      // the turn's thinking block before the visible assistant answer.
+      message.appendText('Here is the answer.');
+      message.appendReasoning('I should explain how I got there.');
+
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(
+          message.displayElements[0].text, 'I should explain how I got there.');
+      expect(message.displayElements[1].text, 'Here is the answer.');
+    });
+
     test('updates a streamed name-keyed tool in place when vLLM later sends id',
         () {
       final message = ChatMessage.assistant(
@@ -184,6 +210,76 @@ void main() {
       expect(message.displayElements.first.tool?.id, isEmpty);
       expect(message.displayElements.last.tool?.id, 'call_2');
       expect(message.tools, hasLength(2));
+    });
+
+    test('splits inline vLLM XML tool calls into separate display tools', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('''I will inspect.
+<tool_call>
+<function=read_file>
+<parameter=path>README.md</parameter>
+</function>
+</tool_call>
+Then search.
+<tool_call>
+<function=grep_search>
+<parameter=pattern>TODO</parameter>
+<parameter=path>lib</parameter>
+</function>
+</tool_call>
+Done.''');
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(elements[0].text, 'I will inspect.');
+      expect(elements[1].tool?.name, 'read_file');
+      expect(elements[1].tool?.input, '{"path":"README.md"}');
+      expect(elements[2].text, 'Then search.');
+      expect(elements[3].tool?.name, 'grep_search');
+      expect(elements[3].tool?.input, '{"pattern":"TODO","path":"lib"}');
+      expect(elements[4].text, 'Done.');
+    });
+
+    test('splits inline vLLM JSON tool call list into separate display tools',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText(
+        'Before <tool_calls>[{"name":"read_file","arguments":{"path":"README.md"}},{"function":{"name":"bash","arguments":"{\\"command\\":\\"pwd\\"}"}}]</tool_calls> after',
+      );
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(elements[0].text, 'Before ');
+      expect(elements[1].tool?.name, 'read_file');
+      expect(elements[1].tool?.input, '{"path":"README.md"}');
+      expect(elements[2].tool?.name, 'bash');
+      expect(elements[2].tool?.input, '{"command":"pwd"}');
+      expect(elements[3].text, 'after');
     });
 
     test('hides empty vLLM tool placeholder until input arrives', () {

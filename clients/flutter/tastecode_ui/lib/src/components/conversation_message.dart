@@ -93,7 +93,10 @@ class _MessageView extends StatelessWidget {
       }
     }
     final completedFinalOutputElements =
-        _completedFinalOutputElementsAfterLastTool(displayElements);
+        _completedFinalOutputElementsAfterLastTool(
+      displayElements,
+      finalText: message.text,
+    );
     final clearOldActivityForFinalOutput = !isUser &&
         message.turnDone &&
         hasToolActivity &&
@@ -368,8 +371,9 @@ class _MessageView extends StatelessWidget {
 }
 
 List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
-  List<ConversationElement> elements,
-) {
+  List<ConversationElement> elements, {
+  String finalText = '',
+}) {
   var lastToolIndex = -1;
   for (var index = 0; index < elements.length; index++) {
     final element = elements[index];
@@ -381,14 +385,12 @@ List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
     return const <ConversationElement>[];
   }
   final postToolElements = elements.skip(lastToolIndex + 1).toList();
-  if (postToolElements.isEmpty) {
-    return const <ConversationElement>[];
-  }
   // Deduplicate consecutive text elements after the last tool that contain the
   // same normalized text. vLLM can emit the same final output text in both
   // the text stream and the done-event result, creating duplicate text blocks.
   final deduped = <ConversationElement>[];
   var lastText = '';
+  var hasFinalTextElement = false;
   for (final element in postToolElements) {
     if (element.kind == ConversationElementKind.text) {
       if (element.text.trim().isNotEmpty) {
@@ -397,11 +399,21 @@ List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
           continue;
         }
         lastText = current;
+        hasFinalTextElement = true;
       } else {
         continue;
       }
     }
     deduped.add(element);
+  }
+  if (hasFinalTextElement) {
+    return deduped;
+  }
+  final fallbackFinalText = finalText.trim();
+  if (fallbackFinalText.isNotEmpty) {
+    return <ConversationElement>[
+      ConversationElement.text(fallbackFinalText),
+    ];
   }
   return deduped;
 }
@@ -1099,11 +1111,14 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
   void didUpdateWidget(covariant _LMStudioReasoningBlock oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.streaming && !widget.streaming) {
-      // Thought completed — freeze the timer at its final value.
+      // Thought completed — freeze the timer at its final value and keep
+      // the thinking block collapsed (auto-compact) so it stays tidy.
       _stopThoughtTimer();
+      _expanded = false;
     } else if (!oldWidget.streaming && widget.streaming) {
-      // A new thought started streaming — restart from zero.
+      // A new thought started streaming — restart from zero and expand.
       _startThoughtTimer();
+      _expanded = true;
     }
   }
 
@@ -1153,12 +1168,14 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
       decoration: BoxDecoration(
         color: isDark ? darkCardBgColor : cardBgColor,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isDark
-              ? const Color(0xFF3A3F47).withAlpha(128)
-              : const Color(0xFFE5E7EB).withAlpha(128),
-          width: 0.5,
-        ),
+        border: widget.streaming
+            ? Border.all(
+                color: isDark
+                    ? const Color(0xFF3A3F47).withAlpha(128)
+                    : const Color(0xFFE5E7EB).withAlpha(128),
+                width: 0.5,
+              )
+            : null,
         boxShadow: const [],
       ),
       child: Column(

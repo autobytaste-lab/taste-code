@@ -328,6 +328,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         fallbackContext: existing?.context ?? freshChatRuntimeContext(_session),
         fallbackWorkspacePath: existing?.workspacePath ?? _workspacePath,
       );
+      if (existing != null) {
+        preserveLiveRuntimeStateForRefreshedChat(
+          existing,
+          refreshed,
+          backendRunning: displayState.running,
+        );
+      }
       final existingDetail = _conversationStore.detailFor(id);
       if (existingDetail != null &&
           _displayStateWouldDowngradeHydratedChat(
@@ -342,6 +349,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
             ..status = displayState.running ? displayState.status : 'ready';
           if (!displayState.running) {
             existingDetail.chat.activeAssistant = null;
+            for (final message in existingDetail.chat.messages) {
+              if (message.role == MessageRole.assistant && !message.turnDone) {
+                message.markTurnDone();
+              }
+            }
           }
           if (wasActive) {
             _activeChatId = id;
@@ -479,6 +491,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         workspacePath: _workspacePath,
         context: freshChatRuntimeContext(_session),
       );
+      final existingLiveChat = _chatByIdAnyScope(chatId);
+      if (existingLiveChat != null) {
+        preserveLiveRuntimeStateForRefreshedChat(
+          existingLiveChat,
+          detail.chat,
+        );
+      }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat ConversationDetail created: hydratedThroughSeq=${detail.hydratedThroughSeq}, messageCount=${detail.chat.messages.length}');
       final retainedTextChars = detail.chat.messages.fold<int>(
@@ -509,7 +528,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _conversationStore.hydrate(detail);
           _activeChatId = chatId;
           _workspaceTodos = const [];
-          _status = 'ready';
+          _status = detail.chat.busy ? detail.chat.status : 'ready';
         } else {
           _conversationStore.cacheHydratedDetail(detail);
         }

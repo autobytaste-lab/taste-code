@@ -84,10 +84,12 @@ List<Widget> _buildConversationElementWidgets(
       return;
     }
     addGap(
-        height: (lastContentBlockKind == 'text' ||
-                lastContentBlockKind == 'reasoning')
-            ? 0
-            : 12);
+      height: lastContentBlockKind == 'reasoning'
+          ? 8
+          : lastContentBlockKind == 'text'
+              ? 0
+              : 12,
+    );
     addAnimatedBlock(
       _TurnActivitySummary(
         display: display,

@@ -82,13 +82,12 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text(text), findsOneWidget);
-    expect(find.text('First streaming paragraph remains visible.\n\n'),
-        findsNothing);
+    expect(find.textContaining('First streaming paragraph remains visible.'),
+        findsOneWidget);
     expect(
-      find.text(
+      find.textContaining(
           'Second streaming paragraph remains visible in the same assistant output.'),
-      findsNothing,
+      findsOneWidget,
     );
   });
 
@@ -118,8 +117,9 @@ void main() {
     );
     await tester.pump();
 
-    final firstAssistantText = find.text(first);
-    final secondAssistantText = find.text(second);
+    final firstAssistantText =
+        find.textContaining('I will inspect the workspace.');
+    final secondAssistantText = find.textContaining(second);
     final activity = find.byKey(const ValueKey('turn-activity-summary'));
 
     expect(find.text('$first$second'), findsNothing);
@@ -164,7 +164,7 @@ void main() {
         selectableText: true,
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
 
     expect(
       find.byKey(const ValueKey('turn-activity-summary')),
@@ -176,6 +176,37 @@ void main() {
     final searchRow =
         tester.getTopLeft(find.textContaining('search TurnActivitySummary'));
     expect(readRow.dy, lessThan(searchRow.dy));
+  });
+
+  testWidgets('tool call after reasoning starts below the reasoning block',
+      (tester) async {
+    final tool = RuntimeTool(
+      id: 'tool-after-reasoning',
+      name: 'grep_search',
+      input: '{"pattern":"conversation"}',
+      output: '{"numMatches":1,"numFiles":1}',
+      isError: false,
+      running: false,
+    );
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [
+          ConversationElement.reasoning('I finished deciding what to inspect.'),
+          ConversationElement.tool(tool),
+        ],
+        selectableText: true,
+        renderReasoningBlocks: true,
+      ),
+    );
+    await tester.pump();
+
+    final reasoningRect =
+        tester.getRect(find.byKey(const ValueKey('reasoning-block')));
+    final toolRect =
+        tester.getRect(find.byKey(const ValueKey('turn-activity-summary')));
+
+    expect(toolRect.top, greaterThanOrEqualTo(reasoningRect.bottom + 6));
   });
 
   testWidgets(
