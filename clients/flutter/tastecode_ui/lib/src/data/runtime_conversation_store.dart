@@ -1,0 +1,280 @@
+part of 'runtime_models.dart';
+
+class ConversationStore {
+  ConversationStore({
+    this.cachePolicy = const ConversationDetailCachePolicy(
+      maxHydratedInactive: 1,
+    ),
+  });
+
+  final ConversationDetailCachePolicy cachePolicy;
+  final summaries = <String, ConversationSummary>{};
+  final _details = <String, ConversationDetail>{};
+  String activeChatId = '';
+  int _detailEvictionCount = 0;
+  int _inactiveStreamTextCharsReceived = 0;
+  int _inactiveStreamTextCharsRetained = 0;
+  final _protectedDetailIds = <String>{};
+
+  int get cachedSummaryCount => summaries.length;
+
+  int get hydratedDetailCount => _details.length;
+
+  int get detailEvictionCount => _detailEvictionCount;
+
+  int get inactiveStreamTextCharsReceived => _inactiveStreamTextCharsReceived;
+
+  int get inactiveStreamTextCharsRetained => _inactiveStreamTextCharsRetained;
+
+  Set<String> get protectedDetailIds => Set.unmodifiable(_protectedDetailIds);
+
+  ConversationDetail? detailFor(String chatId) =>
+      _details[canonicalChatHistoryId(chatId)];
+
+  ConversationSummary? summaryFor(String chatId) =>
+      summaries[canonicalChatHistoryId(chatId)];
+
+  void upsertSummary(ConversationSummary summary) {
+    final canonical = canonicalChatHistoryId(summary.chatId);
+    if (canonical.isEmpty) {
+      return;
+    }
+    summaries[canonical] = summary.copyWith(chatId: canonical);
+  }
+
+  ConversationSummary _summaryForHydratedChat(
+    ChatConversation chat, {
+    required bool active,
+    required bool hydrated,
+    int originalMessageCount = 0,
+  }) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    final previous = summaries[chatId];
+    return ConversationSummary.fromChat(chat, active: active).copyWith(
+      chatId: chatId,
+      hydrated: hydrated,
+      messageCount: originalMessageCount > chat.messages.length
+          ? originalMessageCount
+          : chat.messages.length,
+      // Hydrating/selecting a saved history item is a read action, not new chat
+      // activity. Keep the summary timestamps that came from the history index
+      // so sidebar ordering stays stable when the user clicks a chat.
+      createdAt: previous?.createdAt,
+      updatedAt: previous?.updatedAt,
+    );
+  }
+
+  void activateHydrated(ChatConversation chat) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    activeChatId = chatId;
+    _details[chatId] = ConversationDetail(chat: chat);
+    summaries[chatId] = _summaryForHydratedChat(
+      chat,
+      active: true,
+      hydrated: true,
+    );
+    _markInactiveSummaries();
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void hydrate(ConversationDetail detail) {
+    final chatId = canonicalChatHistoryId(detail.chat.id);
+    activeChatId = chatId;
+    _details[chatId] = detail.markAccessed();
+    summaries[chatId] = _summaryForHydratedChat(
+      detail.chat,
+      active: true,
+      hydrated: true,
+      originalMessageCount: detail.originalMessageCount,
+    );
+    _markInactiveSummaries();
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void cacheHydratedDetail(ConversationDetail detail) {
+    final chatId = canonicalChatHistoryId(detail.chat.id);
+    _details[chatId] = detail.markAccessed();
+    summaries[chatId] = _summaryForHydratedChat(
+      detail.chat,
+      active: chatId == canonicalChatHistoryId(activeChatId),
+      hydrated: true,
+      originalMessageCount: detail.originalMessageCount,
+    );
+    _markInactiveSummaries();
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void enforceCachePressure({
+    required String activeChatId,
+    required bool highPressure,
+    Set<String> protectedChatIds = const {},
+  }) {
+    setProtectedDetails(protectedChatIds);
+    if (!highPressure) {
+      return;
+    }
+    this.activeChatId = canonicalChatHistoryId(activeChatId);
+    _compactInactiveDetailsIfNeeded();
+  }
+
+  void setProtectedDetails(Set<String> chatIds) {
+    _protectedDetailIds
+      ..clear()
+      ..addAll(chatIds.map(canonicalChatHistoryId).where(
+            (chatId) => chatId.isNotEmpty,
+          ));
+  }
+
+  void applyBackgroundText(
+    String chatId,
+    String text, {
+    bool? running,
+    bool? waiting,
+    String? status,
+    bool? active,
+    bool? hydrated,
+  }) {
+    final canonical = canonicalChatHistoryId(chatId);
+    final current = summaries[canonical] ??
+        ConversationSummary(chatId: canonical, title: 'Chat history');
+    summaries[canonical] = current.applyBackgroundText(text).copyWith(
+          chatId: canonical,
+          running: running ?? true,
+          waiting: waiting ?? current.waiting,
+          status: status ?? current.status,
+          active: active ?? canonical == canonicalChatHistoryId(activeChatId),
+          hydrated: hydrated ?? _details.containsKey(canonical),
+        );
+  }
+
+  void recordInactiveStreamTextRetention({
+    required int receivedChars,
+    required int retainedChars,
+  }) {
+    if (receivedChars <= 0 && retainedChars <= 0) {
+      return;
+    }
+    _inactiveStreamTextCharsReceived += receivedChars < 0 ? 0 : receivedChars;
+    _inactiveStreamTextCharsRetained += retainedChars < 0 ? 0 : retainedChars;
+  }
+
+  void compact(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical == canonicalChatHistoryId(activeChatId) ||
+        _isProtectedDetail(canonical)) {
+      return;
+    }
+    final removed = _details.remove(canonical) != null;
+    if (removed) {
+      _detailEvictionCount += 1;
+    }
+    final summary = summaries[canonical];
+    if (summary != null) {
+      summaries[canonical] = summary.copyWith(hydrated: false, active: false);
+    }
+  }
+
+  void remove(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    _details.remove(canonical);
+    summaries.remove(canonical);
+    if (canonicalChatHistoryId(activeChatId) == canonical) {
+      activeChatId = '';
+    }
+  }
+
+  void clear() {
+    _details.clear();
+    summaries.clear();
+    activeChatId = '';
+    _detailEvictionCount = 0;
+    _inactiveStreamTextCharsReceived = 0;
+    _inactiveStreamTextCharsRetained = 0;
+    _protectedDetailIds.clear();
+  }
+
+  void _markInactiveSummaries() {
+    final active = canonicalChatHistoryId(activeChatId);
+    for (final entry in summaries.entries.toList()) {
+      if (entry.key != active && entry.value.active) {
+        summaries[entry.key] = entry.value.copyWith(active: false);
+      }
+    }
+  }
+
+  void _compactInactiveDetailsIfNeeded() {
+    final evictableInactive = _details.values
+        .where((detail) =>
+            canonicalChatHistoryId(detail.chat.id) !=
+                canonicalChatHistoryId(activeChatId) &&
+            !_isProtectedDetail(detail.chat.id))
+        .toList()
+      ..sort((a, b) => _compareEvictionPriority(a, b));
+    final excess = evictableInactive.length - cachePolicy.maxHydratedInactive;
+    if (excess <= 0) {
+      return;
+    }
+    for (final detail in evictableInactive.take(excess)) {
+      compact(detail.chat.id);
+    }
+  }
+
+  bool _isProtectedDetail(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (_protectedDetailIds.contains(canonical)) {
+      return true;
+    }
+    final detail = _details[canonical];
+    final chat = detail?.chat;
+    final summary = summaries[canonical];
+    if (chat != null) {
+      if (chat.hasLiveWork) {
+        return true;
+      }
+      if (_isWaitingStatus(chat.status)) {
+        return true;
+      }
+      if (chat.activeAssistant?.asks.isNotEmpty == true) {
+        return true;
+      }
+    }
+    return summary?.running == true ||
+        summary?.waiting == true ||
+        _isWaitingStatus(summary?.status ?? '');
+  }
+
+  int _compareEvictionPriority(ConversationDetail a, ConversationDetail b) {
+    final byCompletion = _evictionCompletionRank(a.chat)
+        .compareTo(_evictionCompletionRank(b.chat));
+    if (byCompletion != 0) {
+      return byCompletion;
+    }
+    final bySize =
+        _retainedTextChars(b.chat).compareTo(_retainedTextChars(a.chat));
+    if (bySize != 0) {
+      return bySize;
+    }
+    return a.lastAccessedAt.compareTo(b.lastAccessedAt);
+  }
+
+  int _retainedTextChars(ChatConversation chat) {
+    var total = 0;
+    for (final message in chat.messages) {
+      total += message.text.length + message.reasoningText.length;
+    }
+    return total;
+  }
+
+  int _evictionCompletionRank(ChatConversation chat) {
+    return isTerminalConversationStatus(chat.status) ? 0 : 1;
+  }
+
+  bool _isWaitingStatus(String status) {
+    final normalized = status.trim().toLowerCase();
+    return normalized == 'waiting' ||
+        normalized == 'waiting for answer' ||
+        normalized == 'waiting for approval' ||
+        normalized == 'waiting for permission' ||
+        normalized.contains('waiting');
+  }
+}

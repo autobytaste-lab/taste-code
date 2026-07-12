@@ -1,0 +1,85 @@
+part of 'runtime_models.dart';
+
+class ConversationElement {
+  ConversationElement.text(String text, {DateTime? startedAt})
+      : kind = ConversationElementKind.text,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null,
+        startedAt = startedAt ?? DateTime.now();
+
+  ConversationElement.reasoning(String text, {DateTime? startedAt})
+      : kind = ConversationElementKind.reasoning,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null,
+        startedAt = startedAt ?? DateTime.now();
+
+  ConversationElement.steerPrompt(String text, {DateTime? startedAt})
+      : kind = ConversationElementKind.steerPrompt,
+        toolKey = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        tool = null,
+        ask = null,
+        startedAt = startedAt ?? DateTime.now();
+
+  ConversationElement.tool(RuntimeTool value, {DateTime? startedAt})
+      : kind = ConversationElementKind.tool,
+        toolKey = value.key,
+        _textBuffer = StringBuffer(),
+        _textCache = '',
+        tool = value,
+        ask = null,
+        startedAt = startedAt ?? value.createdAt ?? DateTime.now();
+
+  ConversationElement.ask(RuntimeAsk value, {DateTime? startedAt})
+      : kind = ConversationElementKind.ask,
+        toolKey = '',
+        _textBuffer = StringBuffer(),
+        _textCache = '',
+        tool = null,
+        ask = value,
+        startedAt = startedAt ?? DateTime.now();
+
+  final ConversationElementKind kind;
+  final String toolKey;
+  final DateTime startedAt;
+  DateTime? completedAt;
+  StringBuffer _textBuffer;
+  String? _textCache;
+  RuntimeTool? tool;
+  RuntimeAsk? ask;
+
+  String get text => _textCache ??= _textBuffer.toString();
+
+  Duration? get completedDuration {
+    final end = completedAt;
+    if (end == null) {
+      return null;
+    }
+    final duration = end.difference(startedAt);
+    return duration.isNegative ? Duration.zero : duration;
+  }
+
+  void markCompleted([DateTime? at]) {
+    completedAt ??= at ?? DateTime.now();
+  }
+
+  set text(String value) {
+    _textBuffer = StringBuffer(value);
+    _textCache = value;
+  }
+
+  void appendText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    _textBuffer.write(value);
+    _textCache = null;
+  }
+}

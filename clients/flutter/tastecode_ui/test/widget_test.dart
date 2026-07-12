@@ -85,6 +85,17 @@ Future<void> openFreshNewChat(WidgetTester tester) async {
   }
 }
 
+String readComponentFeatureSource(String entryFile, String featureDirectory) {
+  final files = <io.File>[
+    io.File('lib/src/components/$entryFile'),
+    ...io.Directory('lib/src/components/$featureDirectory')
+        .listSync()
+        .whereType<io.File>()
+        .where((file) => file.path.endsWith('.dart')),
+  ]..sort((left, right) => left.path.compareTo(right.path));
+  return files.map((file) => file.readAsStringSync()).join('\n');
+}
+
 void main() {
   test('composeSkillPrompt prefixes skills in stack order', () {
     final prompt = composeSkillPrompt(
@@ -266,8 +277,10 @@ void main() {
   });
 
   test('provider settings source defines Brain tabs', () {
-    final source = io.File('lib/src/components/provider_settings_panel.dart')
-        .readAsStringSync();
+    final source = readComponentFeatureSource(
+      'provider_settings_panel.dart',
+      'provider',
+    );
 
     expect(source, contains("'Providers'"));
     expect(source, contains("'Agent Brains'"));
@@ -275,9 +288,10 @@ void main() {
   });
 
   test('brain provider tab omits active runtime brain config', () {
-    final providerSource =
-        io.File('lib/src/components/provider_settings_panel.dart')
-            .readAsStringSync();
+    final providerSource = readComponentFeatureSource(
+      'provider_settings_panel.dart',
+      'provider',
+    );
 
     expect(providerSource, isNot(contains('Active Runtime Brain')));
     expect(providerSource, isNot(contains('_buildActiveRuntimeBrainSection')));
@@ -286,14 +300,16 @@ void main() {
   });
 
   test('provider settings source reframes Agent Roles as Agent Brains', () {
-    final source = io.File('lib/src/components/provider_settings_panel.dart')
-        .readAsStringSync();
+    final source = readComponentFeatureSource(
+      'provider_settings_panel.dart',
+      'provider',
+    );
 
     expect(source, contains("'Agent Brains'"));
     expect(
       source,
       contains(
-        'Choose a simple fallback order for every kind of work.',
+        'Route each kind of work to a primary model and ordered fallbacks.',
       ),
     );
     expect(source, isNot(contains("'Agent Roles'")));
@@ -307,8 +323,10 @@ void main() {
 
   test('provider settings keeps existing agentModelRouting persistence helpers',
       () {
-    final source = io.File('lib/src/components/provider_settings_panel.dart')
-        .readAsStringSync();
+    final source = readComponentFeatureSource(
+      'provider_settings_panel.dart',
+      'provider',
+    );
 
     expect(source, contains('_mergeAgentModelRouting'));
     expect(source, contains("merged['enabled'] = true"));
@@ -527,8 +545,10 @@ void main() {
   });
 
   test('settings source defines user-friendly IA categories', () {
-    final source =
-        io.File('lib/src/components/sidebar_settings.dart').readAsStringSync();
+    final source = readComponentFeatureSource(
+      'sidebar_settings.dart',
+      'settings',
+    );
 
     expect(source, contains('enum _SettingsCategory'));
     for (final label in [
@@ -545,8 +565,10 @@ void main() {
   });
 
   test('settings source defines progressive disclosure helper widgets', () {
-    final source =
-        io.File('lib/src/components/sidebar_settings.dart').readAsStringSync();
+    final source = readComponentFeatureSource(
+      'sidebar_settings.dart',
+      'settings',
+    );
 
     for (final symbol in [
       'class _SettingsCategoryHero',

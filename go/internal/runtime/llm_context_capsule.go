@@ -25,7 +25,7 @@ const (
 // ConversationRuntime.generateLLMContextCapsule implements the generate llm context capsule
 // operation for the ConversationRuntime receiver.
 func (r *ConversationRuntime) generateLLMContextCapsule(ctx context.Context, signal ContextTaskSignal, decision ContextCompactionDecision, ledgerSummary string, compactedMessages []types.ConversationMessage) string {
-	if r == nil || r.apiClient == nil || !llmContextCapsulesEnabled() || len(compactedMessages) == 0 {
+	if r == nil || r.provider == nil || !llmContextCapsulesEnabled() || len(compactedMessages) == 0 {
 		return ""
 	}
 	if ctx == nil {
@@ -40,7 +40,7 @@ func (r *ConversationRuntime) generateLLMContextCapsule(ctx context.Context, sig
 		Temperature:  &temperature,
 		MaxTokens:    llmContextCapsuleMaxTokens,
 	}
-	text, err := r.apiClient.GenerateText(capsuleCtx, []types.ConversationMessage{
+	text, err := r.provider.GenerateText(capsuleCtx, []types.ConversationMessage{
 		types.NewUserText(buildLLMContextCapsulePrompt(signal, decision, ledgerSummary, compactedMessages)),
 	}, opts)
 	if err != nil {

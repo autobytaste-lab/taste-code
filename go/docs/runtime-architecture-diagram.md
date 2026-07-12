@@ -126,8 +126,10 @@ flowchart TB
         ACPXPkg["internal/acpx\nACP passthrough"]
     end
 
-    subgraph Core["Conversation core"]
-        Runtime["internal/runtime\nConversationRuntime"]
+    subgraph Core["Conversation application"]
+        Runtime["internal/runtime\nTurnRunner + ConversationRuntime"]
+        Ports["internal/runtime/ports\nprovider + tool contracts"]
+        TeamMonitor["internal/teammonitor\nevents + replay broker"]
         Session["internal/session\nmessages + JSONL persistence"]
         Types["internal/types\nmessages, events, usage"]
         Config["internal/config\nsettings cascade"]
@@ -193,11 +195,12 @@ flowchart TB
     Runtime --> Types
     Runtime --> Config
     Runtime --> PromptCtx
+    Runtime --> Ports
+    Runtime --> TeamMonitor
     Runtime --> Registry
     Runtime --> Executor
     Runtime --> Compact
     Runtime --> Routing
-    Runtime --> API
 
     Executor --> Perms
     Executor --> Sandbox
@@ -208,6 +211,8 @@ flowchart TB
     Executor --> Agents
     Executor --> Git
     Executor --> Telemetry
+    API -. implements provider port .-> Ports
+    Executor -. implements tool port .-> Ports
 
     Tools --> LSP
     Agents --> RegistryState
@@ -235,7 +240,7 @@ sequenceDiagram
     participant RT as ConversationRuntime
     participant S as session.Session
     participant C as prompt/config context
-    participant API as api.Client
+    participant API as Provider port (api.Client adapter)
     participant Exec as ToolExecutor
     participant Cap as Tool capability
     participant Store as local stores
@@ -439,9 +444,9 @@ sequenceDiagram
 
 - `cmd/tastecode` wires the process together; it should stay thin and delegate
   turn behavior to `internal/runtime`.
-- `internal/runtime` is the control plane for turns, tool advertisement,
-  tool execution, permission decisions, compaction, agents, teams, automation,
-  and telemetry.
+- `internal/runtime` is the turn application layer and compatibility facade.
+  Provider/tool contracts live in `internal/runtime/ports`, and independent
+  transport-neutral state such as team monitoring lives in domain packages.
 - `internal/webui` is an adapter over the same runtime used by the TUI. Flutter
   clients do not embed a separate conversation engine.
 - Tool execution is intentionally split from provider tool definitions. The

@@ -22,7 +22,8 @@ const _vllmResponsesEofVisibleError =
 
 /// Regex patterns duplicated from the source code for white-box unit testing
 /// of the stripping logic. These match the patterns in:
-///   - _normaliseAssistantTextForDisplay in runtime_models_chat.dart
+///   - _normaliseAssistantTextForDisplay in
+///     runtime_assistant_text_normalization.dart
 final _toolCallBlockPattern = RegExp(
   r'<\s*tool_calls?\b[^>]*>.*?(?:<\s*/\s*tool_calls?\s*>|$)',
   dotAll: true,

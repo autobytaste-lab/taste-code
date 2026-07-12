@@ -1,62 +1,32 @@
 package runtime
 
-import "time"
+import "github.com/autobytaste-lab/tastecode-go/internal/teammonitor"
 
 const (
-	TeamMonitorEventTeamCreated        = "team.created"
-	TeamMonitorEventTeamStarted        = "team.started"
-	TeamMonitorEventTeamStatusChanged  = "team.status_changed"
-	TeamMonitorEventTeamCompleted      = "team.completed"
-	TeamMonitorEventTeamFailed         = "team.failed"
-	TeamMonitorEventTeamCancelled      = "team.cancelled"
-	TeamMonitorEventTeamSummaryUpdated = "team.summary_updated"
+	TeamMonitorEventTeamCreated        = teammonitor.EventTeamCreated
+	TeamMonitorEventTeamStarted        = teammonitor.EventTeamStarted
+	TeamMonitorEventTeamStatusChanged  = teammonitor.EventTeamStatusChanged
+	TeamMonitorEventTeamCompleted      = teammonitor.EventTeamCompleted
+	TeamMonitorEventTeamFailed         = teammonitor.EventTeamFailed
+	TeamMonitorEventTeamCancelled      = teammonitor.EventTeamCancelled
+	TeamMonitorEventTeamSummaryUpdated = teammonitor.EventTeamSummaryUpdated
 
-	TeamMonitorEventAgentCreated         = "agent.created"
-	TeamMonitorEventAgentStarted         = "agent.started"
-	TeamMonitorEventAgentStatusChanged   = "agent.status_changed"
-	TeamMonitorEventAgentActivityChanged = "agent.activity_changed"
-	TeamMonitorEventAgentToolStarted     = "agent.tool_started"
-	TeamMonitorEventAgentToolFinished    = "agent.tool_finished"
-	TeamMonitorEventAgentMessage         = "agent.message"
-	TeamMonitorEventAgentCompleted       = "agent.completed"
-	TeamMonitorEventAgentFailed          = "agent.failed"
-	TeamMonitorEventAgentRetrying        = "agent.retrying"
+	TeamMonitorEventAgentCreated         = teammonitor.EventAgentCreated
+	TeamMonitorEventAgentStarted         = teammonitor.EventAgentStarted
+	TeamMonitorEventAgentStatusChanged   = teammonitor.EventAgentStatusChanged
+	TeamMonitorEventAgentActivityChanged = teammonitor.EventAgentActivityChanged
+	TeamMonitorEventAgentToolStarted     = teammonitor.EventAgentToolStarted
+	TeamMonitorEventAgentToolFinished    = teammonitor.EventAgentToolFinished
+	TeamMonitorEventAgentMessage         = teammonitor.EventAgentMessage
+	TeamMonitorEventAgentCompleted       = teammonitor.EventAgentCompleted
+	TeamMonitorEventAgentFailed          = teammonitor.EventAgentFailed
+	TeamMonitorEventAgentRetrying        = teammonitor.EventAgentRetrying
 
-	TeamMonitorEventSnapshotRequired = "monitor.snapshot_required"
-	TeamMonitorEventHeartbeat        = "monitor.heartbeat"
-	TeamMonitorEventError            = "monitor.error"
+	TeamMonitorEventSnapshotRequired = teammonitor.EventSnapshotRequired
+	TeamMonitorEventHeartbeat        = teammonitor.EventHeartbeat
+	TeamMonitorEventError            = teammonitor.EventError
 )
 
-type TeamMonitorEvent struct {
-	ID        string         `json:"id"`
-	Sequence  int64          `json:"sequence"`
-	Type      string         `json:"type"`
-	TeamID    string         `json:"team_id,omitempty"`
-	AgentID   string         `json:"agent_id,omitempty"`
-	LaneID    string         `json:"lane_id,omitempty"`
-	Timestamp time.Time      `json:"timestamp"`
-	Payload   map[string]any `json:"payload,omitempty"`
-}
-
-type TeamMonitorFilter struct {
-	TeamID  string
-	AgentID string
-	LaneID  string
-}
-
-type TeamMonitorPublisher interface {
-	Publish(TeamMonitorEvent) TeamMonitorEvent
-}
-
-func (f TeamMonitorFilter) Matches(event TeamMonitorEvent) bool {
-	if f.TeamID != "" && event.TeamID != f.TeamID {
-		return false
-	}
-	if f.AgentID != "" && event.AgentID != f.AgentID {
-		return false
-	}
-	if f.LaneID != "" && event.LaneID != f.LaneID {
-		return false
-	}
-	return true
-}
+type TeamMonitorEvent = teammonitor.Event
+type TeamMonitorFilter = teammonitor.Filter
+type TeamMonitorPublisher = teammonitor.Publisher

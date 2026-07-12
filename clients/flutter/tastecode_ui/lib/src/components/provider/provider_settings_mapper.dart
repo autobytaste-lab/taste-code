@@ -1,0 +1,426 @@
+part of '../../tastecode_ui.dart';
+
+_ProviderSettingsDrafts _providerDraftsFromSettings(
+  WorkspaceSettingsBody settings,
+  Map<String, SettingsSecretState> secrets,
+) {
+  final providerMap = settings.providers;
+  final providers = <String, _ProviderDraft>{};
+  void addTemplate(_ProviderDraft draft) {
+    providers[draft.id] = draft;
+  }
+
+  addTemplate(_ProviderDraft(
+    id: 'anthropic',
+    label: 'Anthropic',
+    type: 'anthropic',
+    baseUrl: 'https://api.anthropic.com',
+    openAIAPI: '',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 90,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'openai',
+    label: 'OpenAI',
+    type: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    openAIAPI: 'responses',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 80,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'codex',
+    label: 'Codex OAuth',
+    type: 'openai',
+    baseUrl: 'https://chatgpt.com/backend-api/codex',
+    openAIAPI: 'responses',
+    conversationDisplay: 'codex',
+    auth: 'oauth',
+    apiKey: '',
+    oauthProvider: 'codex',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 75,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'local',
+    label: 'Local OpenAI',
+    type: 'openai-compatible',
+    baseUrl: 'http://localhost:1234/v1',
+    openAIAPI: 'responses',
+    conversationDisplay: 'codex',
+    auth: 'none',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: true,
+    priority: 70,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'vllm',
+    label: 'vLLM',
+    type: 'vllm',
+    baseUrl: 'http://localhost:8000/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'none',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: true,
+    priority: 68,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'vmlx',
+    label: 'vMLX',
+    type: 'vmlx',
+    baseUrl: 'http://localhost:8000/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'none',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: true,
+    priority: 65,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'xai',
+    label: 'xAI',
+    type: 'xai',
+    baseUrl: 'https://api.x.ai/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 60,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'dashscope',
+    label: 'DashScope',
+    type: 'dashscope',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 55,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'deepseek',
+    label: 'DeepSeek',
+    type: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 50,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+  addTemplate(_ProviderDraft(
+    id: 'zai',
+    label: 'Z.ai',
+    type: 'zai',
+    baseUrl: 'https://api.z.ai/api/paas/v4',
+    openAIAPI: 'chat_completions',
+    conversationDisplay: 'codex',
+    auth: 'api_key',
+    apiKey: '',
+    oauthProvider: '',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: false,
+    priority: 45,
+    secretConfigured: false,
+    secretSource: '',
+  ));
+
+  for (final entry in providerMap.entries) {
+    final id = entry.key.trim();
+    if (id.isEmpty) {
+      continue;
+    }
+    final raw = _providerJsonMap(entry.value);
+    final existing = providers[id];
+    final secret = secrets['providers.$id.apiKey'];
+    providers[id] = _ProviderDraft(
+      id: id,
+      label: existing?.label ?? _titleFromProviderId(id),
+      type: _providerString(
+        raw['type'],
+        fallback: existing?.type ?? 'openai-compatible',
+      ),
+      baseUrl: _providerString(
+        raw['baseURL'] ?? raw['baseUrl'] ?? raw['base_url'],
+        fallback: existing?.baseUrl ?? '',
+      ),
+      openAIAPI: _providerString(
+        raw['openAIAPI'] ?? raw['openaiAPI'] ?? raw['openai_api'] ?? raw['api'],
+        fallback: existing?.openAIAPI ?? '',
+      ),
+      conversationDisplay: _normalizeProviderConversationDisplay(
+        _providerString(
+          raw['conversationDisplay'] ??
+              raw['conversation_display'] ??
+              raw['chatDisplay'] ??
+              raw['chat_display'],
+          fallback: existing?.conversationDisplay ?? 'auto',
+        ),
+      ),
+      auth: _providerString(raw['auth'], fallback: existing?.auth ?? 'api_key'),
+      apiKey: '',
+      oauthProvider: _providerString(
+        raw['oauthProvider'] ?? raw['oauth_provider'],
+        fallback: existing?.oauthProvider ?? '',
+      ),
+      oauthTokenEnv: _providerString(
+        raw['oauthTokenEnv'] ?? raw['oauth_token_env'],
+        fallback: existing?.oauthTokenEnv ?? '',
+      ),
+      oauthTokenPath: _providerString(
+        raw['oauthTokenPath'] ?? raw['oauth_token_path'],
+        fallback: existing?.oauthTokenPath ?? '',
+      ),
+      enabled:
+          raw.containsKey('enabled') ? _providerBool(raw['enabled']) : true,
+      configured: true,
+      local: raw.containsKey('local')
+          ? _providerBool(raw['local'])
+          : (existing?.local ?? false),
+      priority:
+          _providerInt(raw['priority'], fallback: existing?.priority ?? 0),
+      secretConfigured: secret?.configured ?? false,
+      secretSource: secret?.source ?? '',
+    );
+  }
+
+  final models = <_ProviderModelDraft>[];
+  for (final entry in settings.models.entries) {
+    final id = entry.key.trim();
+    final raw = _providerJsonMap(entry.value);
+    final model = _providerString(raw['model']);
+    final provider = _providerString(raw['provider']);
+    if (id.isEmpty || model.isEmpty || provider.isEmpty) {
+      continue;
+    }
+    models.add(_ProviderModelDraft(
+      id: id,
+      providerId: provider,
+      model: model,
+      enabled:
+          raw.containsKey('enabled') ? _providerBool(raw['enabled']) : true,
+      capabilities: _providerStringList(raw['capabilities']),
+      responsibilities: _providerStringList(raw['responsibilities']),
+      contextWindow: _providerFirstInt(raw, const [
+        'contextWindow',
+        'context_window',
+        'maxContextWindow',
+        'max_context_window',
+        'maximumContextWindow',
+        'maximum_context_window',
+        'maximumContextSize',
+        'maximum_context_size',
+      ]),
+      compactContextWindow: _providerFirstInt(raw, const [
+        'compactContextWindow',
+        'compact_context_window',
+        'effectiveContextWindow',
+        'effective_context_window',
+      ]),
+      supportedInferenceParameters: supportedInferenceParametersFromJsonValue(
+        raw['supportedInferenceParameters'] ??
+            raw['supported_inference_parameters'] ??
+            raw['inferenceParameters'] ??
+            raw['inference_parameters'],
+      ),
+    ));
+  }
+
+  final providerList = providers.values.toList()
+    ..sort((a, b) {
+      if (a.enabled != b.enabled) {
+        return a.enabled ? -1 : 1;
+      }
+      final priority = b.priority.compareTo(a.priority);
+      if (priority != 0) {
+        return priority;
+      }
+      return a.label.compareTo(b.label);
+    });
+  models.sort((a, b) => a.model.compareTo(b.model));
+  return _ProviderSettingsDrafts(providers: providerList, models: models);
+}
+
+List<_AgentRoleDraft> _agentRoleDraftsFromRouting(
+  Map<String, dynamic> routing, {
+  List<_ProviderModelDraft> models = const [],
+}) {
+  final responsibilities = _providerJsonMap(routing['responsibilities']);
+  final legacyRoles = _providerJsonMap(routing['roles']);
+  return _curatedAgentRoles
+      .map(
+        (role) => _AgentRoleDraft(
+          role: role,
+          modelEntryIds: _agentRoleModelEntryIdsForRoutingRole(
+            role: role,
+            responsibilities: responsibilities,
+            legacyRoles: legacyRoles,
+            models: models,
+          ),
+        ),
+      )
+      .toList();
+}
+
+List<String> _agentRoleModelEntryIdsForRoutingRole({
+  required String role,
+  required Map<String, dynamic> responsibilities,
+  required Map<String, dynamic> legacyRoles,
+  required List<_ProviderModelDraft> models,
+}) {
+  final values = _providerStringList(responsibilities[role]);
+  if (values.isNotEmpty) {
+    return values;
+  }
+  final legacy = _providerJsonMap(legacyRoles[role]);
+  if (legacy.isEmpty) {
+    return const [];
+  }
+  final providerId = _providerString(legacy['provider']);
+  final modelName = _providerString(legacy['model']);
+  if (providerId.isEmpty || modelName.isEmpty) {
+    return const [];
+  }
+  final model = _modelEntryForProviderModel(models, providerId, modelName);
+  return [model?.id ?? _stableModelEntryId(providerId, modelName)];
+}
+
+_ProviderModelDraft? _modelEntryForProviderModel(
+  List<_ProviderModelDraft> models,
+  String providerId,
+  String modelName,
+) {
+  final provider = providerId.trim();
+  final model = modelName.trim();
+  for (final entry in models) {
+    if (entry.providerId == provider && entry.model == model) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+Map<String, dynamic> _mergeAgentModelRouting({
+  required Map<String, dynamic> existing,
+  required List<_AgentRoleDraft> drafts,
+}) {
+  final merged = Map<String, dynamic>.from(existing);
+  final existingResponsibilities =
+      _providerJsonMap(existing['responsibilities']);
+  final responsibilities = <String, dynamic>{};
+
+  for (final entry in existingResponsibilities.entries) {
+    if (!_curatedAgentRoles.contains(entry.key)) {
+      final values = _providerStringList(entry.value);
+      if (values.isNotEmpty) {
+        responsibilities[entry.key] = values;
+      }
+    }
+  }
+
+  var hasManaged = false;
+  for (final draft in drafts) {
+    final seen = <String>{};
+    final values = <String>[];
+    for (final id in draft.modelEntryIds) {
+      final trimmed = id.trim();
+      if (trimmed.isEmpty || !seen.add(trimmed)) {
+        continue;
+      }
+      values.add(trimmed);
+    }
+    if (values.isNotEmpty) {
+      hasManaged = true;
+      responsibilities[draft.role] = values;
+    }
+  }
+
+  if (responsibilities.isEmpty) {
+    merged.remove('responsibilities');
+  } else {
+    merged['responsibilities'] = responsibilities;
+  }
+
+  if (hasManaged) {
+    merged['enabled'] = true;
+  } else if (responsibilities.isEmpty) {
+    merged['enabled'] = false;
+  }
+  return merged;
+}

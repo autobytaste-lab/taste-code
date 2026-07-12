@@ -1,13 +1,13 @@
 # Runtime Package Implementation
 
-This document describes the current implementation of `go/internal/runtime`. The runtime package is the orchestration layer between the CLI/TUI, session state, provider API client, built-in tools, plugins, MCP tools, agents, teams, cron automation, and telemetry.
+This document describes the current implementation of `go/internal/runtime`. The package is the turn application layer between inbound clients, session state, provider and tool ports, and runtime policies. See [runtime-clean-architecture.md](runtime-clean-architecture.md) for dependency rules and extraction strategy.
 
 ## Runtime Role
 
 `ConversationRuntime` is the main turn engine. It owns:
 
 - The active `session.Session`.
-- The configured `api.Client`.
+- A configured `runtime/ports.Provider` (implemented by `api.Client`).
 - Tool execution policy and the active `ToolExecutor`.
 - Plugin and MCP tool exposure.
 - Streaming callbacks used by the TUI.
@@ -18,13 +18,13 @@ The REPL in `go/cmd/tastecode` constructs this runtime with `replRuntimeOptions`
 
 ## Turn Lifecycle
 
-The core loop is implemented in `conversation.go`.
+The core loop is implemented in `turn_runner.go`; `conversation.go` retains facade state, construction, and compatibility options.
 
 1. The runtime appends the user input to the active session unless the session already ends with pending user or tool work from a failed prior turn.
 2. Oversized first inputs may be truncated through `session.HandleOversizedFirstInput`.
 3. The runtime checks estimated tokens and compacts the session if the active threshold is exceeded.
-4. The runtime sends a streaming request through `api.Client.SendMessage`.
-5. Stream events are assembled into an assistant message by `buildAssistantMessage`.
+4. The runtime sends a streaming request through the configured provider port in `provider_stream.go`.
+5. Stream events are assembled into an assistant message in `assistant_stream.go`.
 6. Text deltas are emitted to the TUI callback immediately.
 7. Tool-use events are executed, results are appended to the session, and the loop continues.
 8. Usage events update cumulative token accounting.
@@ -58,7 +58,8 @@ These are used by the REPL to temporarily remove TasteCode's local GSD autonomou
 
 Compaction behavior is split across:
 
-- `conversation.go`: pre-flight and post-turn compaction triggers.
+- `turn_context.go`: pre-flight, relevance-aware, and post-turn compaction triggers.
+- `context_planner.go`, `context_scoring.go`, and `context_compaction_planner.go`: proactive planning, scoring, backups, and compaction execution.
 - `compact.go`: runtime-level compaction helpers.
 - `summary_compression.go`: target summary budgets.
 - `threshold_engine.go`: dynamic threshold calculations.
@@ -66,9 +67,9 @@ Compaction behavior is split across:
 
 ## Tool Execution
 
-`tool_executor.go` is the main built-in tool dispatcher. It canonicalizes tool names, enforces permissions, runs hooks, dispatches to handlers, and returns string output for the model.
+`tool_executor.go` owns construction and top-level dispatch. Focused `tool_executor_*.go` adapters handle workspace/shell, web/LSP, MCP, todos, sessions, REPLs, agents, and workers. Per-turn permission, hook, diagnostic, and result ordering lives in `tool_execution.go`.
 
-Tool metadata is declared in `mvp_tool_specs.go`. The runtime exposes the specs through the global tool registry in `tool_registry.go`.
+Tool metadata is assembled in order by `mvp_tool_specs.go` from capability-focused `mvp_tool_specs_*.go` catalogs. The runtime exposes the specs through the global tool registry in `tool_registry.go`.
 
 The current built-in surfaces include:
 
@@ -89,7 +90,7 @@ Tool aliases preserve compatibility with Rust/PascalCase names, for example `Tea
 
 ## Parallel Tool Execution
 
-Read-only tool calls can execute concurrently in batches. The logic is in `conversation.go` and `parallelism.go`.
+Read-only tool calls can execute concurrently in batches. The logic is in `tool_execution.go` and `parallelism.go`.
 
 The runtime checks each pending tool use with `canExecuteToolUseInParallel`. Consecutive read-only tools are grouped into a batch. Results are streamed to the TUI as each tool completes, while the final tool-result messages are still returned in the original assistant-requested order.
 
@@ -123,7 +124,7 @@ The runtime has several related execution surfaces:
 
 - `agent_runner.go` launches sub-agent work and records output manifests.
 - `handler_worker.go` manages worker boot lifecycle and prompt delivery.
-- `worker_boot.go` models trust gates, readiness, and prompt delivery state.
+- `worker_boot.go`, `worker_lifecycle.go`, and `worker_detection.go` separate registry/state, lifecycle actions, and terminal-state detection.
 - `team_cron_registry.go` stores in-memory team and cron lifecycle records.
 - `team_status.go` aggregates agent manifests into team status snapshots.
 - `team_cleanup.go` removes managed git worktrees and branches on team deletion.
@@ -163,7 +164,7 @@ Plugin integration is handled through:
 
 - `plugin_tools.go`: runtime tool representation and provider integration.
 - `plugin_registry.go`: local instruction/context file loading.
-- `tool_executor.go`: dispatch for plugin tool calls supplied by `PluginToolProvider`.
+- `tool_executor.go`: top-level dispatch for plugin tool calls supplied by `PluginToolProvider`.
 
 The GSD plugin is not implemented in `go/internal/runtime`, but the REPL routes `/gsd` command output into runtime assistant turns for live autonomous execution when appropriate.
 
@@ -184,7 +185,7 @@ The runtime exposes LSP through the `lsp` tool. The command layer and `cmd/taste
 
 Runtime LSP handling is split across:
 
-- `tool_executor.go`: dispatch.
+- `tool_executor_web_lsp_static.go`: LSP dispatch and live-client management.
 - `tool_executor_lsp_test.go`: runtime behavior tests.
 - `internal/lsp`: stdio client implementation.
 - `cmd/tastecode`: default server discovery and registration.
@@ -214,7 +215,7 @@ Runtime recovery helpers include:
 
 - `recovery_recipes.go`: maps known error strings to recovery categories.
 - `health_probe.go`: verifies tool executor health after compaction.
-- Empty-stream retry support in `conversation.go`.
+- Empty-stream retry and watchdog support in `provider_stream.go`.
 - Oversized first-input handling before provider requests are built.
 - Worker trust prompt detection in `trust_resolver.go`.
 

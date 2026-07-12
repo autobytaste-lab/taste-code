@@ -81,17 +81,21 @@ Foundational types shared across the codebase:
 - Bridges external events into the same runtime/session model rather than introducing a separate execution path.
 - Complements the web runtime API's Tailscale/public URL support: remote entry points authenticate at the webui/gateway boundary before reaching runtime turns, project state, or tool execution.
 
-### `internal/runtime/` — Core Engine (~95 files)
-The largest and most important package. Contains the **ConversationRuntime** struct and all supporting infrastructure:
+### `internal/runtime/` — Turn Application Layer
+Contains the **ConversationRuntime** compatibility facade and the application services that coordinate a turn. Independent contracts and domain services are being kept in focused packages rather than added to this root package.
 
 See [`runtime-package.md`](runtime-package.md) for a current implementation-level document covering turn orchestration, tools, parallel execution, teams, automation, MCP/plugins, macOS tools, compaction, and testing.
+
+See [`runtime-clean-architecture.md`](runtime-clean-architecture.md) for dependency direction, package ownership, compatibility rules, and the source-file budget.
 
 See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persistent code knowledge graph implementation, REPL data flow, GSD/automation integration, and remaining roadmap.
 
 | Sub-module | Purpose |
 |---|---|
-| `conversation.go` | `ConversationRuntime.RunTurn()` — the main loop: LLM request → stream events → tool execution → iteration |
-| `tool_executor.go` | Executes built-in tools (`bash`, `read_file`, `write_file`, `edit_file`, `glob_search`, `grep_search`, etc.) with permission checks and hooks |
+| `conversation.go` / `turn_runner.go` | Runtime facade plus the main loop: model request → stream events → tool round → iteration |
+| `provider_stream.go` / `assistant_stream.go` | Provider retry/watchdog behavior and deterministic stream assembly |
+| `tool_execution.go` / `tool_executor_*.go` | Per-turn policy/order plus focused built-in tool adapters |
+| `runtime/ports/` | Provider and tool contracts consumed by the application layer |
 | `permissions.go` / `permission_enforcer.go` | Permission policy engine: `readOnly` → `workspaceWrite` → `dangerFullAccess` escalation model |
 | `sandbox.go` + `internal/tools/sandbox.go` | Resolves sandbox capability/status and builds Linux namespace launchers used by bash execution and `tastecode sandbox` |
 | `compact.go` / `summary_compression.go` | Auto-compaction when token count exceeds threshold; LLM-driven summary compression |
@@ -101,9 +105,9 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 | `knowledge_graph_tools.go` | Runtime adapters for local code graph indexing, search, impact analysis, review context, export, and MCP manifest tools |
 | `modelrouting_tools.go` / `modelrouting/` | Model registry, routing previews, provider health, responsibility profiles, and fallback selection |
 | `video_tool.go` / `macos_tools.go` / `browser_tool_executor.go` | Specialized local workflow tools for video planning/reframing, macOS automation, and browser control |
-| `automation.go` / `autonomous.go` | Roadmap-driven automation and autonomous cowork-team execution |
-| `worker_boot.go` / `handler_worker.go` | Worker boot session management (trust gates, prompt delivery guards) |
-| `agent_runner.go` | Sub-agent orchestration for parallel tasks |
+| `automation*.go` / `autonomous.go` | Roadmap-driven automation and autonomous cowork-team execution |
+| `worker_*.go` / `handler_worker.go` | Worker state, detection, and lifecycle management |
+| `agent_runner*.go` | Sub-agent orchestration, events, and route selection |
 | `team_status.go` / `lane_completion.go` | Team-based multi-agent lane management |
 | `cron*.go` / `remote/proxy.go` | Cron scheduling and remote webhook triggers |
 | `telemetry.go` | JSONL telemetry tracing per session |
@@ -112,12 +116,12 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 
 #### Go runtime internals
 
-The Go runtime package is intentionally broader than a single chat loop: it is the process-local control plane for turns, tools, permissions, orchestration, and recovery. `ConversationRuntime` owns only the mutable per-session execution state, while concrete dependencies are injected from `cmd/tastecode` so CLI, TUI, runtime API, and one-shot prompts all exercise the same path.
+The Go runtime root is the turn application layer and compatibility facade. It coordinates tools, permissions, orchestration, and recovery, while independent contracts and transport-neutral models move into inner packages such as `runtime/ports` and `teammonitor`. Concrete adapters are assembled by `internal/tastecodeapp` so CLI, TUI, runtime API, and one-shot prompts exercise the same path.
 
 **`ConversationRuntime` state and construction**
-- Constructed by `runtime.New(sess, apiClient, opts...)` with functional options such as `WithPermissionPolicy`, `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithHookRunner`, `WithParallelismConfig`, `WithSessionTracer`, `WithToolErrorDiagnostics`, and `WithLogger`.
-- Holds the active `session.Session`, provider-agnostic `api.Client`, `ToolExecutor`, permission policy/prompters, system prompt override, prompt-context provider, model generation options, allowed-tool filter, plugin/runtime tool providers, hook runner, parallelism settings, usage tracker, telemetry tracer, diagnostics recorder, and a cached API tool-definition list.
-- Protects turn execution and mutable runtime settings with a mutex. This is important for the runtime API, where multiple HTTP requests can reach the same session-backed runtime but chat turns must serialize to preserve valid message/tool ordering.
+- Constructed by `runtime.New(sess, provider, opts...)` with functional options such as `WithPermissionPolicy`, `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithHookRunner`, `WithParallelismConfig`, `WithSessionTracer`, `WithToolErrorDiagnostics`, and `WithLogger`.
+- Holds the active `session.Session`, a `runtime/ports.Provider`, `ToolExecutor`, permission policy/prompters, system prompt override, prompt-context provider, model generation options, allowed-tool filter, plugin/runtime tool providers, hook runner, parallelism settings, usage tracker, telemetry tracer, diagnostics recorder, and a cached API tool-definition list.
+- Protects mutable runtime settings with a mutex. Inbound adapters serialize calls for a shared session so message/tool ordering remains valid.
 - Keeps provider-facing tool definitions separate from execution. The model sees a filtered/cached manifest; actual execution still goes through the executor, permission enforcer, hooks, sandbox validation, and diagnostics path.
 
 **Turn execution flow**
@@ -317,7 +321,7 @@ The core loop lives in `ConversationRuntime.RunTurn()`:
 **Step by step:**
 1. **User Input**: The TUI, runtime API, prompt command, or Flutter client captures user text and passes it to `RunTurn(ctx, input)`. Flutter attachment prompts include only temporary upload paths.
 2. **Build Prompt**: System prompt is constructed from config + workspace context (CLAUDE.md, git status). Conversation history is assembled from the session's message list.
-3. **API Request**: Messages are sent via `api.Client.SendMessage()`, which returns a channel of stream events.
+3. **Provider Request**: Messages are sent through the configured `runtime/ports.Provider`, which returns a channel of stream events.
 4. **Stream Events**: Each event is handled:
    - `text_delta`: Emitted to TUI for live rendering, accumulated into assistant message text.
    - `tool_use`: Permission check → tool execution (via `ToolExecutor.Execute()`) → tool result appended as a message.

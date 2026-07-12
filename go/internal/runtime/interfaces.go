@@ -3,12 +3,39 @@ package runtime
 
 import (
 	"context"
+	"reflect"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/runtime/ports"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-// ToolExecutor handles tool execution with permission checks and hooks.
-type ToolExecutor interface {
-	Execute(ctx context.Context, toolName string, input string) (string, error)
+// Provider is the model-provider port consumed by ConversationRuntime.
+type Provider = ports.Provider
+
+func normalizeProvider(provider Provider) Provider {
+	if provider == nil {
+		return nil
+	}
+	value := reflect.ValueOf(provider)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		if value.IsNil() {
+			return nil
+		}
+	}
+	return provider
 }
+
+// ToolExecutor handles tool execution with permission checks and hooks.
+type ToolExecutor = ports.ToolExecutor
+
+// TurnRunner is the inbound application contract used by adapters that only
+// need to submit turns and observe their results.
+type TurnRunner interface {
+	RunTurn(ctx context.Context, userInput string, opts ...RunOption) (*types.TurnSummary, error)
+}
+
+var _ TurnRunner = (*ConversationRuntime)(nil)
 
 // RuntimeToolDefinitionProvider can be implemented by ToolExecutor implementations
 // that expose dynamic tools discovered at runtime, such as configured MCP

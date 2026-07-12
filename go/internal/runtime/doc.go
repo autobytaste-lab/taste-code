@@ -5,9 +5,10 @@
 //
 // # Architecture overview
 //
-// The ConversationRuntime is the central struct that ties together:
+// ConversationRuntime is the compatibility facade for the turn application
+// service. Concrete capabilities enter through ports:
 //   - Session state (messages, token estimates)
-//   - API client (provider dispatch, streaming)
+//   - Provider (model dispatch, streaming, token estimation)
 //   - ToolExecutor (permission-gated tool invocation with hooks)
 //   - Telemetry (session tracing and JSONL event logging)
 //
@@ -20,20 +21,33 @@
 //
 // --- Core conversation loop ---
 //
-//	conversation.go          — ConversationRuntime: RunTurn, auto-compaction, stream orchestration, token tracking
-//	interfaces.go            — ToolExecutor / PermissionPolicy / SessionStore interfaces the runtime depends on
-//	usage.go                 — ModelPricing and cost estimation helpers
+//	conversation.go          — facade state, construction, and compatibility options
+//	turn_runner.go           — turn application loop
+//	provider_stream.go       — provider request/retry/watchdog handling
+//	assistant_stream.go      — streamed assistant message assembly
+//	tool_execution.go        — per-turn tool ordering, hooks, and result projection
+//	turn_context.go          — prompt, context-window, and compaction coordination
+//	turn_observability.go    — turn/provider/tool trace projection
+//	session_persistence.go  — replay repair and session snapshot persistence
+//	interfaces.go            — compatibility aliases and application interfaces
+//	ports/                   — provider and tool dependency contracts
 //
 // --- Tool execution & registry ---
 //
-//	tool_executor.go         — ToolExecutor: permission checks → hooks → built-in handler dispatch → result capture
+//	tool_executor.go         — executor construction and top-level dispatch
+//	tool_executor_*.go       — focused workspace, shell, MCP, todo, LSP, REPL, and worker adapters
 //	tool_registry.go         — GlobalToolRegistry, SearchableToolSpec, ToolManifestEntry: declarative tool catalog with search indexing
-//	mvp_tool_specs.go        — mvpToolSpecs: returns all built-in MVP tool definitions
+//	mvp_tool_specs.go        — ordered built-in tool catalog aggregator
+//	mvp_tool_specs_*.go      — tool definitions grouped by capability
 //	subagent_tool_executor.go— SubagentToolExecutor: restricted allowlist executor for spawned sub-agents
 //
 // --- Built-in tool handlers (delegate from ToolExecutor) ---
 //
-//	handler_builtins.go      — handleBashBuiltin, handleReadFile, handleWriteFile, handleEditFile, glob/grep/search, agent/team/cron/task tools
+//	handler_builtins.go      — core IO, search, web, and plan handlers
+//	handler_tasks.go         — task lifecycle and task-packet routing
+//	handler_team_*.go        — team launch, planning, routing, and lifecycle
+//	handler_user_config.go   — skills, config, shell, and user interaction
+//	handler_integrations.go  — work ledger, MCP, and remote handlers
 //	handler_worker.go        — worker_create / worker_get / worker_observe / worker_restart / worker_terminate / worker_send_prompt etc.
 //
 // --- Permission system ---
@@ -51,7 +65,9 @@
 //
 // --- Worker boot & trust gates ---
 //
-//	worker_boot.go           — WorkerStatus, WorkerBootState: boot lifecycle (trust gate → ready handshake → prompt delivery)
+//	worker_boot.go           — worker state, registry, creation, and observation
+//	worker_lifecycle.go      — trust, prompt delivery, restart, and completion
+//	worker_detection.go      — terminal detection and state persistence
 //	trust_resolver.go        — TrustPromptCues / TrustPolicy: detects trust prompts in terminal output and resolves them
 //
 // --- Git workflow & lane isolation ---

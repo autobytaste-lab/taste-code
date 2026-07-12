@@ -1,0 +1,620 @@
+part of '../../tastecode_ui.dart';
+
+extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
+  Widget _buildAgentBrainsSection() {
+    final disabled = widget.disabled || widget.saving;
+    final configured =
+        _roleDrafts.where((draft) => draft.modelEntryIds.isNotEmpty).length;
+    final totalFallbacks = _roleDrafts.fold<int>(
+      0,
+      (count, draft) => count + draft.modelEntryIds.length,
+    );
+    final hasModels = _models.isNotEmpty;
+    final canAutoFill = !disabled &&
+        hasModels &&
+        configured < _roleDrafts.length &&
+        _hasAssignableAgentBrainModel;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 760;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                compact ? 12 : 16,
+                12,
+                compact ? 12 : 16,
+                12,
+              ),
+              decoration: BoxDecoration(
+                color: context.tcPalette.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: context.tcPalette.line.withValues(alpha: 0.58),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Agent Brains',
+                          style: TextStyle(
+                            color: context.tcPalette.text,
+                            fontSize: 14,
+                            fontWeight: context.tcPalette.strongFontWeight,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Route each kind of work to a primary model and ordered fallbacks.',
+                          maxLines: compact ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.tcPalette.muted,
+                            fontSize: 11.5,
+                            height: 1.25,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  if (!compact) ...[
+                    _AgentBrainSummaryPill(
+                      label: '$configured/${_roleDrafts.length} ready',
+                      icon: Icons.task_alt_rounded,
+                    ),
+                    const SizedBox(width: 6),
+                    _AgentBrainSummaryPill(
+                      label: '$totalFallbacks assigned',
+                      icon: Icons.layers_rounded,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  _ProviderActionButton(
+                    tooltip: 'Choose recommended models for empty agents',
+                    icon: Icons.auto_fix_high_rounded,
+                    label: compact ? '' : 'Auto fill',
+                    onPressed: canAutoFill ? _autoFillAgentBrains : null,
+                  ),
+                  const SizedBox(width: 6),
+                  _ProviderActionButton(
+                    tooltip: 'Clear all agent brain assignments',
+                    icon: Icons.cleaning_services_rounded,
+                    label: compact ? '' : 'Clear',
+                    onPressed: !disabled && totalFallbacks > 0
+                        ? _clearAgentBrains
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+            if (compact) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _AgentBrainSummaryPill(
+                    label: '$configured/${_roleDrafts.length} ready',
+                    icon: Icons.task_alt_rounded,
+                  ),
+                  _AgentBrainSummaryPill(
+                    label: '$totalFallbacks assigned',
+                    icon: Icons.layers_rounded,
+                  ),
+                ],
+              ),
+            ],
+            if (!hasModels) ...[
+              const SizedBox(height: 10),
+              _AgentBrainEmptyState(
+                onProvidersTap: () =>
+                    _setProviderState(() => _selectedBrainTab = 'provider'),
+              ),
+            ] else ...[
+              const SizedBox(height: 10),
+              Container(
+                decoration: BoxDecoration(
+                  color: context.tcPalette.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: context.tcPalette.line.withValues(alpha: 0.58),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    for (var index = 0; index < _roleDrafts.length; index++)
+                      _buildAgentRoleRow(
+                        _roleDrafts[index],
+                        disabled: disabled,
+                        showDivider: index != _roleDrafts.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildAgentRoleRow(
+    _AgentRoleDraft draft, {
+    required bool disabled,
+    required bool showDivider,
+  }) {
+    final options = _agentRoleOptionsFor(draft);
+    final byId = {for (final option in options) option.id: option};
+    final configured = draft.modelEntryIds.isNotEmpty;
+    final primary = configured ? byId[draft.modelEntryIds.first] : null;
+    final recommended = configured ? null : _recommendedAgentBrainOption(draft);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: showDivider
+            ? Border(
+                bottom: BorderSide(
+                  color: context.tcPalette.line.withValues(alpha: 0.46),
+                ),
+              )
+            : null,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 760;
+          final content = compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildAgentRoleHeader(draft, configured: configured),
+                    const SizedBox(height: 10),
+                    _buildAgentPrimarySelector(
+                      draft,
+                      options: options,
+                      primary: primary,
+                      disabled: disabled,
+                    ),
+                    if (recommended != null) ...[
+                      const SizedBox(height: 7),
+                      _AgentBrainSuggestion(
+                        label: recommended.label,
+                        onTap: disabled
+                            ? null
+                            : () => _setRolePrimaryModel(
+                                  draft.role,
+                                  recommended.id,
+                                ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    _buildAgentFallbackPriorityList(
+                      draft,
+                      byId,
+                      options: options,
+                      disabled: disabled,
+                    ),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 220,
+                      child:
+                          _buildAgentRoleHeader(draft, configured: configured),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildAgentPrimarySelector(
+                            draft,
+                            options: options,
+                            primary: primary,
+                            disabled: disabled,
+                          ),
+                          if (recommended != null) ...[
+                            const SizedBox(height: 7),
+                            _AgentBrainSuggestion(
+                              label: recommended.label,
+                              onTap: disabled
+                                  ? null
+                                  : () => _setRolePrimaryModel(
+                                        draft.role,
+                                        recommended.id,
+                                      ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      flex: 6,
+                      child: _buildAgentFallbackPriorityList(
+                        draft,
+                        byId,
+                        options: options,
+                        disabled: disabled,
+                      ),
+                    ),
+                  ],
+                );
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: EdgeInsets.fromLTRB(
+              compact ? 12 : 16,
+              compact ? 12 : 14,
+              compact ? 12 : 16,
+              compact ? 12 : 14,
+            ),
+            color: configured
+                ? context.tcPalette.selectedFill.withValues(alpha: 0.18)
+                : Colors.transparent,
+            child: content,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAgentRoleHeader(
+    _AgentRoleDraft draft, {
+    required bool configured,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: configured
+                ? context.tcPalette.selectedFill.withValues(alpha: 0.82)
+                : context.tcPalette.softGrey.withValues(alpha: 0.48),
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Icon(
+            _roleIcon(draft),
+            size: 15,
+            color: configured
+                ? context.tcPalette.rightPanelTabSelectedForeground
+                : context.tcPalette.muted,
+          ),
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      draft.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 13,
+                        fontWeight: context.tcPalette.strongFontWeight,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  _AgentBrainCountBadge(count: draft.modelEntryIds.length),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _roleHint(draft),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: configured
+                      ? context.tcPalette.text
+                      : context.tcPalette.muted,
+                  fontSize: 10.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAgentPrimarySelector(
+    _AgentRoleDraft draft, {
+    required List<_AgentRoleModelOption> options,
+    required _AgentRoleModelOption? primary,
+    required bool disabled,
+  }) {
+    final enabled = !disabled && options.any((option) => !option.missing);
+    return PopupMenuButton<String>(
+      enabled: enabled,
+      tooltip: enabled ? 'Choose primary model' : 'No model available',
+      color: context.tcPalette.surface,
+      position: PopupMenuPosition.under,
+      onSelected: (modelId) => _setRolePrimaryModel(draft.role, modelId),
+      itemBuilder: (context) => [
+        for (final option in options)
+          PopupMenuItem<String>(
+            value: option.id,
+            enabled: !disabled && !option.missing,
+            child: _AgentBrainModelMenuItem(
+              option: option,
+              selected: primary?.id == option.id,
+              badge: _modelSupportsRole(option.id, draft.role)
+                  ? 'fit'
+                  : option.enabled
+                      ? ''
+                      : option.disabledReason,
+            ),
+          ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+        decoration: BoxDecoration(
+          color: context.tcPalette.softGrey.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: primary == null
+                ? context.tcPalette.line.withValues(alpha: 0.44)
+                : context.tcPalette.selectedBorder.withValues(alpha: 0.34),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              primary == null
+                  ? Icons.add_circle_outline_rounded
+                  : Icons.smart_toy_rounded,
+              size: 17,
+              color: primary == null
+                  ? context.tcPalette.muted
+                  : context.tcPalette.rightPanelTabSelectedForeground,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    primary?.label ?? 'Choose primary model',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: primary == null
+                          ? context.tcPalette.muted
+                          : context.tcPalette.text,
+                      fontSize: 12,
+                      fontWeight: context.tcPalette.strongFontWeight,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    primary == null
+                        ? 'Starts here when this agent is selected.'
+                        : 'Primary model for this agent.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.expand_more_rounded,
+              color: context.tcPalette.muted,
+              size: 16,
+            ),
+            if (primary != null) ...[
+              if (!primary.enabled || primary.missing) ...[
+                const SizedBox(width: 6),
+                Text(
+                  primary.missing
+                      ? 'missing'
+                      : primary.disabledReason.isEmpty
+                          ? 'off'
+                          : primary.disabledReason,
+                  style: TextStyle(
+                    color: primary.missing ? tcRed : context.tcPalette.muted,
+                    fontSize: 9,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 2),
+              _AgentBrainMiniIconButton(
+                key: ValueKey(
+                  'agent-role-remove-${draft.role}-${primary.id}',
+                ),
+                tooltip: 'Clear ${primary.label}',
+                icon: Icons.close_rounded,
+                onPressed: disabled
+                    ? null
+                    : () => _removeModelFromRole(draft.role, primary.id),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAgentFallbackPriorityList(
+    _AgentRoleDraft draft,
+    Map<String, _AgentRoleModelOption> byId, {
+    required List<_AgentRoleModelOption> options,
+    required bool disabled,
+  }) {
+    final fallbackIds = draft.modelEntryIds.skip(1).toList();
+    final availableFallbacks = options
+        .where(
+          (option) =>
+              !option.missing && !draft.modelEntryIds.contains(option.id),
+        )
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.low_priority_rounded,
+                size: 13, color: context.tcPalette.muted),
+            const SizedBox(width: 5),
+            Text(
+              'Fallbacks',
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 10.5,
+                fontWeight: tcAppFontWeight,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                fallbackIds.isEmpty
+                    ? 'optional backup models'
+                    : 'used in order if needed',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
+              ),
+            ),
+            _AgentBrainAddFallbackButton(
+              key: ValueKey('agent-role-add-${draft.role}'),
+              options: availableFallbacks,
+              disabled: disabled || availableFallbacks.isEmpty,
+              onSelected: (modelId) =>
+                  _addRoleFallbackModel(draft.role, modelId),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (fallbackIds.isEmpty)
+          const _AgentBrainPlaceholder()
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var index = 1; index < draft.modelEntryIds.length; index++)
+                _buildAgentRoleModelChip(
+                  draft,
+                  index,
+                  byId[draft.modelEntryIds[index]] ??
+                      _AgentRoleModelOption(
+                        id: draft.modelEntryIds[index],
+                        label: 'Missing model: ${draft.modelEntryIds[index]}',
+                        enabled: false,
+                        missing: true,
+                      ),
+                  disabled: disabled,
+                  canMoveUp: index > 0,
+                  canMoveDown: index < draft.modelEntryIds.length - 1,
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAgentRoleModelChip(
+    _AgentRoleDraft draft,
+    int index,
+    _AgentRoleModelOption option, {
+    required bool disabled,
+    required bool canMoveUp,
+    required bool canMoveDown,
+  }) {
+    final textColor = option.missing
+        ? tcRed
+        : option.enabled
+            ? context.tcPalette.text
+            : context.tcPalette.muted;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.fromLTRB(6, 2, 1, 2),
+      decoration: BoxDecoration(
+        color: option.missing
+            ? tcRed.withValues(alpha: 0.10)
+            : context.tcPalette.softGrey.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: context.tcPalette.line.withValues(alpha: 0.24),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 14,
+            height: 14,
+            decoration: BoxDecoration(
+              color: context.tcPalette.elevatedPanel,
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Text(
+                '${index + 1}',
+                style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              option.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: textColor, fontSize: 10),
+            ),
+          ),
+          if (!option.enabled && !option.missing) ...[
+            const SizedBox(width: 4),
+            Text(
+              option.disabledReason.isEmpty ? 'off' : option.disabledReason,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
+            ),
+          ],
+          _AgentBrainMiniIconButton(
+            key: ValueKey('agent-role-move-up-${draft.role}-${option.id}'),
+            tooltip: 'Move ${option.label} up',
+            icon: Icons.keyboard_arrow_up_rounded,
+            onPressed: disabled || !canMoveUp
+                ? null
+                : () => _moveRoleModel(draft.role, index, index - 1),
+          ),
+          _AgentBrainMiniIconButton(
+            key: ValueKey('agent-role-move-down-${draft.role}-${option.id}'),
+            tooltip: 'Move ${option.label} down',
+            icon: Icons.keyboard_arrow_down_rounded,
+            onPressed: disabled || !canMoveDown
+                ? null
+                : () => _moveRoleModel(draft.role, index, index + 1),
+          ),
+          _AgentBrainMiniIconButton(
+            key: ValueKey('agent-role-remove-${draft.role}-${option.id}'),
+            tooltip: 'Remove ${option.label}',
+            icon: Icons.close_rounded,
+            onPressed: disabled
+                ? null
+                : () => _removeModelFromRole(draft.role, option.id),
+          ),
+        ],
+      ),
+    );
+  }
+}

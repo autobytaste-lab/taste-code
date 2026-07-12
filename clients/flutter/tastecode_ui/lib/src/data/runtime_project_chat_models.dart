@@ -1,0 +1,315 @@
+part of 'runtime_models.dart';
+
+class ProjectChatConversation {
+  ProjectChatConversation({
+    required String chatId,
+    String? sessionGroupId,
+    required this.title,
+    required List<ProjectChatMessage> messages,
+    this.activeSkills = const [],
+    this.modelRoute = ChatModelRoute.empty,
+    this.loadedThrough = '',
+    this.loadedThroughSeq = 0,
+    this.displayWindowFrom = 0,
+    this.displayWindowTo = 0,
+    this.totalMessages = 0,
+    this.hasMoreBefore = false,
+  })  : chatId = canonicalChatHistoryId(chatId),
+        sessionGroupId = canonicalChatHistoryId(
+          sessionGroupId?.trim().isNotEmpty == true ? sessionGroupId! : chatId,
+        ),
+        messages = orderProjectChatMessagesForDisplay(messages);
+
+  factory ProjectChatConversation.fromJson(Map<String, dynamic> json) {
+    final chatId = canonicalChatHistoryId(_string(json['chatId']));
+    final sessionGroupId = canonicalChatHistoryId(
+      _string(
+        json['sessionGroupId'] ??
+            json['session_group_id'] ??
+            json['groupId'] ??
+            json['group_id'],
+        fallback: chatId,
+      ),
+    );
+    final messages = _list(json['messages'])
+        .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+        .where((message) => message.hasDisplayContent)
+        .toList();
+    final rawTitle = _string(json['title'], fallback: 'Chat history');
+    final fallbackTitle = messages
+        .firstWhere(
+          (message) => message.role.trim().toLowerCase() == 'user',
+          orElse: () => messages.isEmpty
+              ? ProjectChatMessage(role: '', text: '')
+              : messages.first,
+        )
+        .text;
+    return ProjectChatConversation(
+      chatId: chatId,
+      sessionGroupId: sessionGroupId,
+      title: chatHistoryDisplayTitle(
+        _isIdentifierHistoryTitle(rawTitle, chatId) ? '' : rawTitle,
+        fallback: fallbackTitle,
+      ),
+      messages: messages,
+      activeSkills: _list(json['activeSkills'] ?? json['active_skills'])
+          .map((item) => ActiveSkillRef.fromJson(_jsonMap(item)))
+          .where((skill) => skill.id.trim().isNotEmpty)
+          .toList(),
+      modelRoute: ChatModelRoute.fromJson(json),
+      loadedThrough: _string(json['loadedThrough']),
+      loadedThroughSeq:
+          _int(json['loadedThroughSeq'] ?? json['loaded_through_seq']),
+      displayWindowFrom:
+          _int(json['displayWindowFrom'] ?? json['display_window_from']),
+      displayWindowTo: _int(
+        json['displayWindowTo'] ?? json['display_window_to'],
+        fallback: messages.length,
+      ),
+      totalMessages: _int(
+        json['totalMessages'] ?? json['total_messages'] ?? json['messageCount'],
+        fallback: messages.length,
+      ),
+      hasMoreBefore: _bool(json['hasMoreBefore'] ?? json['has_more_before']),
+    );
+  }
+
+  final String chatId;
+  final String sessionGroupId;
+  final String title;
+  final List<ProjectChatMessage> messages;
+  final List<ActiveSkillRef> activeSkills;
+  final ChatModelRoute modelRoute;
+  final String loadedThrough;
+  final int loadedThroughSeq;
+  final int displayWindowFrom;
+  final int displayWindowTo;
+  final int totalMessages;
+  final bool hasMoreBefore;
+
+  ChatConversation toChatConversation({
+    RuntimeContext? context,
+    String workspacePath = '',
+  }) {
+    final chat = ChatConversation(
+      id: chatId,
+      title: title.trim().isEmpty ? 'Chat history' : title.trim(),
+      workspacePath: workspacePath,
+      context: context,
+      modelRoute: modelRoute,
+      activeSkills: activeSkills,
+      createdAt: messages.isEmpty ? null : messages.first.createdAt,
+    );
+    var AutoByTasteBootstrapped = false;
+    final displayMode = _conversationDisplayModeForRoute(modelRoute);
+    for (final message in messages) {
+      chat.messages.add(message.toChatMessage(
+        fallbackDisplayMode: displayMode,
+      ));
+      if (_messageBootstrapsAutoByTaste(message)) {
+        AutoByTasteBootstrapped = true;
+      }
+    }
+    chat.AutoByTasteBootstrapped = AutoByTasteBootstrapped;
+    chat.hasMoreBefore = hasMoreBefore;
+    chat.totalBackendMessages = totalMessages;
+    return chat;
+  }
+}
+
+ConversationDisplayMode _conversationDisplayModeForRoute(ChatModelRoute route) {
+  // Historical/project chat turns are rendered with the same provider-independent
+  // conversation contract as live turns. Provider-specific stream normalization
+  // happens before elements reach the UI.
+  return ConversationDisplayMode.codex;
+}
+
+bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
+  if (message.role.trim().toLowerCase() != 'user') {
+    return false;
+  }
+  final text = message.text.trim();
+  return isAutoByTastelashPrompt(text) || text.startsWith('AutoByTaste: "');
+}
+
+List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
+  Iterable<ProjectChatMessage> messages,
+) {
+  // The backend already returns persisted history in the same sequence the live
+  // conversation used: user prompt, assistant reasoning/text/tool elements, then
+  // follow-up messages.  Many saved history DTOs do not carry reliable
+  // per-message createdAt values, so timestamp sorting can scramble hydrated
+  // chats when parsed messages receive near-identical client-side timestamps.
+  // Preserve the backend array order to keep history display aligned with live
+  // conversation display.
+  return List<ProjectChatMessage>.unmodifiable(messages);
+}
+
+class ProjectChatMessage {
+  ProjectChatMessage({
+    required this.role,
+    required this.text,
+    this.reasoningText = '',
+    List<ConversationElement> elements = const [],
+    List<RuntimeTool> tools = const [],
+    this.conversationDisplayMode = ConversationDisplayMode.auto,
+    DateTime? createdAt,
+    List<ChatAttachment> attachments = const [],
+  })  : createdAt = createdAt ?? DateTime.now(),
+        elements = List<ConversationElement>.unmodifiable(elements),
+        tools = List<RuntimeTool>.unmodifiable(tools),
+        attachments = List<ChatAttachment>.unmodifiable(attachments);
+
+  factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
+    final mode = autoFixConversationDisplayMode(
+      _string(json['conversationDisplayMode'] ??
+          json['conversation_display_mode'] ??
+          json['displayMode'] ??
+          json['display_mode']),
+    );
+    return ProjectChatMessage(
+      role: _string(json['role'], fallback: 'assistant'),
+      text: _string(json['text']),
+      reasoningText: _string(json['reasoning'] ?? json['reasoningText']),
+      elements: _list(json['elements'])
+          .map((item) => _projectConversationElementFromJson(_jsonMap(item)))
+          .whereType<ConversationElement>()
+          .toList(),
+      tools: _list(json['tools'])
+          .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
+          .toList(),
+      conversationDisplayMode: mode,
+      createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
+      attachments: _list(json['attachments'])
+          .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
+          .where((attachment) =>
+              attachment.isPlugin || attachment.path.trim().isNotEmpty)
+          .toList(),
+    );
+  }
+
+  final String role;
+  final String text;
+  final String reasoningText;
+  final List<ConversationElement> elements;
+  final List<RuntimeTool> tools;
+  final ConversationDisplayMode conversationDisplayMode;
+  final DateTime createdAt;
+  final List<ChatAttachment> attachments;
+
+  bool get hasDisplayContent =>
+      text.trim().isNotEmpty ||
+      reasoningText.trim().isNotEmpty ||
+      elements.isNotEmpty ||
+      tools.isNotEmpty ||
+      attachments.isNotEmpty;
+
+  ChatMessage toChatMessage({
+    ConversationDisplayMode fallbackDisplayMode = ConversationDisplayMode.codex,
+  }) {
+    if (role.trim().toLowerCase() == 'user') {
+      final user = ChatMessage.user(
+        text,
+        startedAt: createdAt,
+        attachments: attachments,
+      );
+      for (final element in elements) {
+        if (element.kind == ConversationElementKind.steerPrompt) {
+          user.appendSteerPrompt(element.text);
+        }
+      }
+      return user;
+    }
+    final displayMode = conversationDisplayMode == ConversationDisplayMode.auto
+        ? fallbackDisplayMode
+        : conversationDisplayMode;
+    if (elements.isEmpty) {
+      final assistant = ChatMessage.assistant(
+        text,
+        startedAt: createdAt,
+        reasoningText: reasoningText,
+        conversationDisplayMode: displayMode,
+      );
+      for (final tool in tools) {
+        assistant.upsertTool(tool);
+      }
+      return assistant;
+    }
+    final assistant = ChatMessage.assistant(
+      '',
+      startedAt: createdAt,
+      conversationDisplayMode: displayMode,
+    );
+    for (final element in elements) {
+      switch (element.kind) {
+        case ConversationElementKind.text:
+          assistant.appendText(element.text);
+          break;
+        case ConversationElementKind.reasoning:
+          assistant.appendReasoning(element.text);
+          break;
+        case ConversationElementKind.tool:
+          final tool = element.tool;
+          if (tool != null) {
+            assistant.upsertTool(tool);
+          }
+          break;
+        case ConversationElementKind.steerPrompt:
+          break;
+        case ConversationElementKind.ask:
+          final ask = element.ask;
+          if (ask != null) {
+            assistant.appendAsk(ask);
+          }
+          break;
+      }
+    }
+    if (assistant.text.trim().isEmpty && text.trim().isNotEmpty) {
+      assistant.insertTextBeforeToolsWhenEmpty(text);
+    }
+    if (assistant.reasoningText.trim().isEmpty &&
+        reasoningText.trim().isNotEmpty) {
+      assistant.appendReasoning(reasoningText);
+    }
+    for (final tool in tools) {
+      assistant.upsertTool(tool);
+    }
+    return assistant;
+  }
+}
+
+ConversationElement? _projectConversationElementFromJson(
+  Map<String, dynamic> json,
+) {
+  final startedAt = _dateTime(json['createdAt'] ?? json['created_at']);
+  switch (_string(json['kind'] ?? json['type']).trim().toLowerCase()) {
+    case 'text':
+      return ConversationElement.text(
+        _string(json['text']),
+        startedAt: startedAt,
+      );
+    case 'reasoning':
+      return ConversationElement.reasoning(
+        _string(json['text']),
+        startedAt: startedAt,
+      );
+    case 'steer_prompt':
+    case 'steerprompt':
+    case 'steer-prompt':
+      return ConversationElement.steerPrompt(
+        _string(json['text']),
+        startedAt: startedAt,
+      );
+    case 'tool':
+      final rawTool = json['tool'];
+      if (rawTool == null) {
+        return null;
+      }
+      return ConversationElement.tool(
+        RuntimeTool.fromJson(_jsonMap(rawTool)),
+        startedAt: startedAt,
+      );
+    default:
+      return null;
+  }
+}

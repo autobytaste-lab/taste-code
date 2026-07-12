@@ -228,6 +228,9 @@ func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatD
 }
 
 func upsertDisplayTool(state *chatDisplayTurnState, tool toolDTO, byKey map[string]int) {
+	if displayToolIsEmptyExtractedXML(tool) {
+		return
+	}
 	key := strings.TrimSpace(firstNonEmpty(tool.ID, tool.Name))
 	if key == "" {
 		key = tool.Name
@@ -238,6 +241,13 @@ func upsertDisplayTool(state *chatDisplayTurnState, tool toolDTO, byKey map[stri
 	}
 	byKey[key] = len(state.Tools)
 	state.Tools = append(state.Tools, tool)
+}
+
+func displayToolIsEmptyExtractedXML(tool toolDTO) bool {
+	if !strings.HasPrefix(strings.TrimSpace(tool.ID), "extracted_xml_") {
+		return false
+	}
+	return strings.TrimSpace(tool.Input) == ""
 }
 
 func boundedDisplayText(value string, limit int) (full string, preview string, truncated bool) {

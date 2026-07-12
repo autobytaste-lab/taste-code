@@ -17,6 +17,8 @@ on:
       - clients/flutter/tastecode_ui/**
       - clients/flutter/tastecode_ios/**
       - landing/tastecode/**
+      - scripts/check_flutter_large_file_refactor.py
+      - scripts/test_check_flutter_large_file_refactor.py
       - server.sh
       - client.sh
       - simulator.sh
@@ -34,6 +36,8 @@ on:
       - clients/flutter/tastecode_ui/**
       - clients/flutter/tastecode_ios/**
       - landing/tastecode/**
+      - scripts/check_flutter_large_file_refactor.py
+      - scripts/test_check_flutter_large_file_refactor.py
       - server.sh
       - client.sh
       - simulator.sh
@@ -87,7 +91,7 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Test and analyze Flutter UI
+      - name: Check architecture, test, and analyze Flutter UI
         run: make check-flutter
       - name: Build macOS app
         run: make build-flutter-macos

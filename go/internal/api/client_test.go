@@ -4550,6 +4550,14 @@ func TestParseTextToolCallsVLLMXMLParserSupportsQwen3XML(t *testing.T) {
 	}
 }
 
+func TestParseTextToolCallsVLLMXMLParserSkipsEmptyFunctionBlock(t *testing.T) {
+	text := `<tool_call><function=read_file></function></tool_call>`
+	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3xml_tool_parser"))
+	if len(got) != 0 {
+		t.Fatalf("got %+v; want no tool calls for empty XML function block", got)
+	}
+}
+
 func TestParseTextToolCallsVLLMXMLParserSupportsLegacyNamedClosers(t *testing.T) {
 	text := `<tool_call><function=search><parameter=query>weather</parameter=query><parameter=limit>3</parameter=limit></function=search></tool_call>`
 	got := parseTextToolCalls(text, ParseToolCallParserKind("qwen3_xml"))

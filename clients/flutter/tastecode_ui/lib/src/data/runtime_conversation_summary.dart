@@ -1,0 +1,241 @@
+part of 'runtime_models.dart';
+
+class ConversationSummary {
+  ConversationSummary({
+    required String chatId,
+    required this.title,
+    this.workspacePath = '',
+    this.preview = '',
+    this.turnCount = 0,
+    this.userCount = 0,
+    this.assistantCount = 0,
+    this.messageCount = 0,
+    this.toolCount = 0,
+    this.active = false,
+    this.running = false,
+    this.waiting = false,
+    this.status = '',
+    this.modelRoute = ChatModelRoute.empty,
+    this.hydrated = false,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  })  : chatId = canonicalChatHistoryId(chatId),
+        createdAt = createdAt ?? updatedAt ?? DateTime.now(),
+        updatedAt = updatedAt ?? DateTime.now();
+
+  factory ConversationSummary.fromChat(
+    ChatConversation chat, {
+    required bool active,
+  }) {
+    var toolCount = chat.toolFeed.length;
+    var hasRunningTool = chat.toolFeed.any((tool) => tool.running);
+    final countMessageTools = toolCount == 0;
+    var title = chat.title;
+    var titleResolved = false;
+    var preview = chat.busy ? chat.status : 'No messages yet';
+    var userCount = 0;
+    var assistantCount = 0;
+    for (final message in chat.messages) {
+      final rawText = message.text;
+      final text = chatMessagePreviewSource(message);
+      final hasText = text.trim().isNotEmpty;
+      if (message.role == MessageRole.user) {
+        userCount += 1;
+        if (!titleResolved && rawText.trim().isNotEmpty) {
+          title = previewText(rawText, max: 72);
+          titleResolved = true;
+        }
+      } else if (message.role == MessageRole.assistant) {
+        assistantCount += 1;
+      }
+      if (hasText) {
+        preview = previewText(text, max: 140);
+      }
+      if (countMessageTools) {
+        toolCount += message.tools.length;
+      }
+      if (!hasRunningTool) {
+        if (message.tools.values.any((tool) => tool.running)) {
+          hasRunningTool = true;
+        }
+      }
+    }
+    return ConversationSummary(
+      chatId: canonicalChatHistoryId(chat.id),
+      title: title,
+      workspacePath: chat.workspacePath,
+      preview: preview,
+      turnCount: userCount,
+      userCount: userCount,
+      assistantCount: assistantCount,
+      messageCount: userCount + assistantCount,
+      toolCount: toolCount,
+      active: active,
+      running: chat.hasLiveWork ||
+          (hasRunningTool && !isTerminalConversationStatus(chat.status)),
+      waiting: chat.status == 'waiting',
+      status: chat.status,
+      modelRoute: chat.modelRoute,
+      hydrated: active,
+      createdAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
+    );
+  }
+
+  final String chatId;
+  final String title;
+  final String workspacePath;
+  final String preview;
+  final int turnCount;
+  final int userCount;
+  final int assistantCount;
+  final int messageCount;
+  final int toolCount;
+  final bool active;
+  final bool running;
+  final bool waiting;
+  final String status;
+  final ChatModelRoute modelRoute;
+  final bool hydrated;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  ConversationSummary copyWith({
+    String? chatId,
+    String? title,
+    String? workspacePath,
+    String? preview,
+    int? turnCount,
+    int? userCount,
+    int? assistantCount,
+    int? messageCount,
+    int? toolCount,
+    bool? active,
+    bool? running,
+    bool? waiting,
+    String? status,
+    ChatModelRoute? modelRoute,
+    bool? hydrated,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return ConversationSummary(
+      chatId: chatId ?? this.chatId,
+      title: title ?? this.title,
+      workspacePath: workspacePath ?? this.workspacePath,
+      preview: preview ?? this.preview,
+      turnCount: turnCount ?? this.turnCount,
+      userCount: userCount ?? this.userCount,
+      assistantCount: assistantCount ?? this.assistantCount,
+      messageCount: messageCount ?? this.messageCount,
+      toolCount: toolCount ?? this.toolCount,
+      active: active ?? this.active,
+      running: running ?? this.running,
+      waiting: waiting ?? this.waiting,
+      status: status ?? this.status,
+      modelRoute: modelRoute ?? this.modelRoute,
+      hydrated: hydrated ?? this.hydrated,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  ConversationSummary applyBackgroundText(String text) {
+    if (text.isEmpty) {
+      return this;
+    }
+    final separator = preview.isEmpty || preview.endsWith(' ') ? '' : ' ';
+    final nextPreview = previewText('$preview$separator$text', max: 140);
+    return copyWith(preview: nextPreview, updatedAt: DateTime.now());
+  }
+}
+
+bool conversationSummaryVisibleFieldsChanged(
+  ConversationSummary before,
+  ConversationSummary after,
+) {
+  return before.title != after.title ||
+      before.preview != after.preview ||
+      before.status != after.status ||
+      before.running != after.running ||
+      before.waiting != after.waiting ||
+      before.active != after.active ||
+      before.hydrated != after.hydrated ||
+      before.toolCount != after.toolCount;
+}
+
+class ConversationDetailCachePolicy {
+  const ConversationDetailCachePolicy({required this.maxHydratedInactive});
+
+  final int maxHydratedInactive;
+
+  static ConversationDetailCachePolicy forMobile() {
+    return const ConversationDetailCachePolicy(maxHydratedInactive: 1);
+  }
+
+  static ConversationDetailCachePolicy forDesktop() {
+    return const ConversationDetailCachePolicy(maxHydratedInactive: 3);
+  }
+}
+
+class ConversationDetail {
+  ConversationDetail({
+    required this.chat,
+    String? hydratedThrough,
+    this.hydratedThroughSeq = 0,
+    this.originalMessageCount = 0,
+    this.isFullyLoaded = false,
+    DateTime? lastAccessedAt,
+  })  : hydratedThrough = hydratedThrough ?? DateTime.now().toIso8601String(),
+        lastAccessedAt = lastAccessedAt ?? DateTime.now();
+
+  factory ConversationDetail.fromProjectConversation(
+    ProjectChatConversation conversation, {
+    String workspacePath = '',
+    RuntimeContext? context,
+    String? hydratedThrough,
+  }) {
+    return ConversationDetail(
+      chat: conversation.toChatConversation(
+        workspacePath: workspacePath,
+        context: context,
+      ),
+      hydratedThrough: hydratedThrough ??
+          (conversation.loadedThrough.trim().isEmpty
+              ? null
+              : conversation.loadedThrough),
+      hydratedThroughSeq: conversation.loadedThroughSeq,
+      originalMessageCount: conversation.totalMessages,
+      isFullyLoaded: !conversation.hasMoreBefore,
+    );
+  }
+
+  final ChatConversation chat;
+  final String hydratedThrough;
+  final int hydratedThroughSeq;
+  final int originalMessageCount;
+  final bool isFullyLoaded;
+  final DateTime lastAccessedAt;
+
+  ConversationDetail markAccessed() {
+    return ConversationDetail(
+      chat: chat,
+      hydratedThrough: hydratedThrough,
+      hydratedThroughSeq: hydratedThroughSeq,
+      originalMessageCount: originalMessageCount,
+      isFullyLoaded: isFullyLoaded,
+      lastAccessedAt: DateTime.now(),
+    );
+  }
+
+  ConversationDetail markFullyLoaded() {
+    return ConversationDetail(
+      chat: chat,
+      hydratedThrough: hydratedThrough,
+      hydratedThroughSeq: hydratedThroughSeq,
+      originalMessageCount: originalMessageCount,
+      isFullyLoaded: true,
+      lastAccessedAt: lastAccessedAt,
+    );
+  }
+}

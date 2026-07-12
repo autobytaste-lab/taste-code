@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: check check-scripts check-release-scripts check-go check-flutter check-landing test build build-go build-flutter-macos build-flutter-ios build-flutter-macos-dmg proto-tools proto-generate monitor-stack-up monitor-stack-down monitor-infra-restart monitor-grafana-restart monitor-prometheus-up monitor-prometheus-down
+.PHONY: check check-scripts check-release-scripts check-go check-flutter check-flutter-architecture check-landing test build build-go build-flutter-macos build-flutter-ios build-flutter-macos-dmg proto-tools proto-generate monitor-stack-up monitor-stack-down monitor-infra-restart monitor-grafana-restart monitor-prometheus-up monitor-prometheus-down
 
 check: check-scripts check-release-scripts check-go check-flutter check-landing
 
@@ -17,7 +17,11 @@ check-release-scripts:
 check-go:
 	cd go && go test ./... && go vet ./...
 
-check-flutter:
+check-flutter-architecture:
+	python3 -m unittest scripts/test_check_flutter_large_file_refactor.py
+	python3 scripts/check_flutter_large_file_refactor.py
+
+check-flutter: check-flutter-architecture
 	cd clients/flutter/tastecode_ui && flutter test && flutter analyze
 	cd clients/flutter/tastecode_ios && flutter test && flutter analyze
 

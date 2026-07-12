@@ -1,0 +1,214 @@
+part of '../../tastecode_ui.dart';
+
+class _AgentRoleDraft {
+  _AgentRoleDraft({required this.role, required List<String> modelEntryIds})
+      : modelEntryIds = List<String>.from(modelEntryIds);
+
+  final String role;
+  final List<String> modelEntryIds;
+
+  String get label =>
+      _curatedAgentRoleLabels[role] ?? _titleFromProviderId(role);
+}
+
+class _AgentRoleModelOption {
+  const _AgentRoleModelOption({
+    required this.id,
+    required this.label,
+    required this.enabled,
+    required this.missing,
+    this.disabledReason = '',
+  });
+
+  final String id;
+  final String label;
+  final bool enabled;
+  final bool missing;
+  final String disabledReason;
+}
+
+class _ProviderSettingsDrafts {
+  _ProviderSettingsDrafts({required this.providers, required this.models});
+
+  final List<_ProviderDraft> providers;
+  final List<_ProviderModelDraft> models;
+}
+
+class _ProviderDraft {
+  _ProviderDraft({
+    required this.id,
+    required this.label,
+    required this.type,
+    required this.baseUrl,
+    required this.openAIAPI,
+    required this.conversationDisplay,
+    required this.auth,
+    required this.apiKey,
+    required this.oauthProvider,
+    required this.oauthTokenEnv,
+    required this.oauthTokenPath,
+    required this.enabled,
+    required this.configured,
+    required this.local,
+    required this.priority,
+    required this.secretConfigured,
+    required this.secretSource,
+  });
+
+  final String id;
+  String label;
+  String type;
+  String baseUrl;
+  String openAIAPI;
+  String conversationDisplay;
+  String auth;
+  String apiKey;
+  String oauthProvider;
+  String oauthTokenEnv;
+  String oauthTokenPath;
+  bool enabled;
+  bool configured;
+  bool local;
+  int priority;
+  bool secretConfigured;
+  String secretSource;
+
+  bool get shouldPersist =>
+      configured || enabled || _defaultProviderTemplateIds.contains(id);
+
+  Color get statusColor {
+    if (!enabled) {
+      return tcMuted;
+    }
+    if (auth == 'none' || auth == 'oauth' || secretConfigured) {
+      return tcGreen;
+    }
+    return tcYellow;
+  }
+
+  Map<String, dynamic> toJson() {
+    final out = <String, dynamic>{
+      'type': type,
+      'enabled': enabled,
+    };
+    if (baseUrl.trim().isNotEmpty) {
+      out['baseURL'] = baseUrl.trim();
+    }
+    if (openAIAPI.trim().isNotEmpty) {
+      out['openAIAPI'] = openAIAPI.trim();
+    }
+    final display = _normalizeProviderConversationDisplay(conversationDisplay);
+    if (display.isNotEmpty) {
+      out['conversationDisplay'] = display;
+    }
+    if (auth.trim().isNotEmpty) {
+      out['auth'] = auth.trim();
+    }
+    if (apiKey.trim().isNotEmpty) {
+      out['apiKey'] = apiKey.trim();
+    }
+    if (oauthProvider.trim().isNotEmpty) {
+      out['oauthProvider'] = oauthProvider.trim();
+    }
+    if (oauthTokenEnv.trim().isNotEmpty) {
+      out['oauthTokenEnv'] = oauthTokenEnv.trim();
+    }
+    if (oauthTokenPath.trim().isNotEmpty) {
+      out['oauthTokenPath'] = oauthTokenPath.trim();
+    }
+    if (local) {
+      out['local'] = true;
+    }
+    if (priority != 0) {
+      out['priority'] = priority;
+    }
+    return out;
+  }
+}
+
+class _ProviderModelDraft {
+  _ProviderModelDraft({
+    required this.id,
+    required this.providerId,
+    required this.model,
+    required this.enabled,
+    required this.capabilities,
+    required this.responsibilities,
+    required this.contextWindow,
+    required this.compactContextWindow,
+    this.supportedInferenceParameters = const <String>[],
+  });
+
+  final String id;
+  final String providerId;
+  final String model;
+  bool enabled;
+  final List<String> capabilities;
+  final List<String> responsibilities;
+  final int contextWindow;
+  final int compactContextWindow;
+  final List<String> supportedInferenceParameters;
+
+  Map<String, dynamic> toJson() {
+    final out = <String, dynamic>{
+      'provider': providerId,
+      'model': model,
+      'enabled': enabled,
+    };
+    if (capabilities.isNotEmpty) {
+      out['capabilities'] = capabilities;
+    }
+    if (responsibilities.isNotEmpty) {
+      out['responsibilities'] = responsibilities;
+    }
+    if (contextWindow > 0) {
+      out['contextWindow'] = contextWindow;
+    }
+    if (compactContextWindow > 0) {
+      out['compactContextWindow'] = compactContextWindow;
+    }
+    if (supportedInferenceParameters.isNotEmpty) {
+      out['supportedInferenceParameters'] = supportedInferenceParameters;
+    }
+    return out;
+  }
+}
+
+const _providerTypeOptions = [
+  'anthropic',
+  'openai',
+  'openai-compatible',
+  'vllm',
+  'vmlx',
+  'codex',
+  'xai',
+  'dashscope',
+  'deepseek',
+  'zai',
+];
+
+const _defaultProviderTemplateIds = {
+  'anthropic',
+  'openai',
+  'codex',
+  'local',
+  'vllm',
+  'vmlx',
+  'xai',
+  'dashscope',
+  'deepseek',
+  'zai',
+};
+
+const _providerAuthOptions = [
+  'api_key',
+  'none',
+  'oauth',
+  'default',
+];
+
+const _providerConversationDisplayOptions = [
+  'auto',
+  'codex',
+  'lmstudio',
+];

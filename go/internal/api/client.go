@@ -5272,6 +5272,9 @@ func parseXMLAttributeToolCallContent(content string, index int) (extractedToolC
 		}
 		paramSearch = nextSearch
 	}
+	if len(params) == 0 {
+		return extractedToolCall{}, false
+	}
 
 	argsJSON, _ := json.Marshal(params)
 	return extractedToolCall{

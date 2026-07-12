@@ -16,7 +16,8 @@ import (
 // ConversationRuntimeBridge is a production RuntimeBridge backed by
 // ConversationRuntime.RunTurn. Unlike MemoryRuntimeBridge (which is a no-op
 // stand-in), this bridge actually drives the agent loop: each session owns a
-// fresh *session.Session + *api.Client + *runtime.ConversationRuntime, and
+// fresh *session.Session + *api.Client + runtime.TurnRunner (backed by
+// *runtime.ConversationRuntime), and
 // SendMessage runs a full turn whose streamed events (text deltas, tool calls,
 // tool results) are published to subscribers as RuntimeEvents.
 //
@@ -38,7 +39,7 @@ type ConversationRuntimeBridge struct {
 
 type bridgeSession struct {
 	view    RuntimeSessionView
-	runtime *runtime.ConversationRuntime
+	runtime runtime.TurnRunner
 	sess    *session.Session
 	// turnMu serializes turns within one session: the runtime mutates
 	// sess.Messages and is not safe for concurrent turns on the same session.
@@ -53,11 +54,11 @@ func NewConversationRuntimeBridge(cfg *config.RuntimeConfig, repo Repository, cl
 		clock = time.Now
 	}
 	return &ConversationRuntimeBridge{
-		clock:        clock,
-		cfg:          cfg,
-		repo:         repo,
-		sessions:     map[SessionID]*bridgeSession{},
-		subscribers:  map[SessionID]map[chan RuntimeEvent]struct{}{},
+		clock:         clock,
+		cfg:           cfg,
+		repo:          repo,
+		sessions:      map[SessionID]*bridgeSession{},
+		subscribers:   map[SessionID]map[chan RuntimeEvent]struct{}{},
 		maxIterations: 50,
 	}
 }

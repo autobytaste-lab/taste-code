@@ -1,0 +1,636 @@
+part of 'runtime_models.dart';
+
+class ChatMessage {
+  ChatMessage.user(
+    String text, {
+    DateTime? startedAt,
+    List<ChatAttachment> attachments = const [],
+    this.thinkingMode = ChatThinkingMode.general,
+    this.hasExplicitThinkingMode = false,
+    this.finishReason = '',
+  })  : role = MessageRole.user,
+        attachments = List<ChatAttachment>.unmodifiable(attachments),
+        conversationDisplayMode = ConversationDisplayMode.codex,
+        toolCallParser = '',
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        _reasoningBuffer = StringBuffer(),
+        _reasoningCache = '',
+        turnDone = true,
+        startedAt = startedAt ?? DateTime.now() {
+    completedAt = this.startedAt;
+  }
+
+  ChatMessage.assistant(String text,
+      {this.turnDone = true,
+      DateTime? startedAt,
+      this.conversationDisplayMode = ConversationDisplayMode.codex,
+      this.toolCallParser = '',
+      String reasoningText = '',
+      this.finishReason = ''})
+      : role = MessageRole.assistant,
+        attachments = const [],
+        _textBuffer = StringBuffer(text),
+        _textCache = text,
+        _reasoningBuffer = StringBuffer(reasoningText),
+        _reasoningCache = reasoningText,
+        thinkingMode = ChatThinkingMode.general,
+        hasExplicitThinkingMode = false,
+        startedAt = startedAt ?? DateTime.now() {
+    if (turnDone) {
+      completedAt = this.startedAt;
+    }
+  }
+
+  final MessageRole role;
+  final DateTime startedAt;
+  final List<ChatAttachment> attachments;
+  final ConversationDisplayMode conversationDisplayMode;
+  final String toolCallParser;
+  final ChatThinkingMode thinkingMode;
+  final bool hasExplicitThinkingMode;
+  StringBuffer _textBuffer;
+  String? _textCache;
+  final StringBuffer _reasoningBuffer;
+  String? _reasoningCache;
+  int _renderRevision = 0;
+  List<ConversationElement>? _displayElementsCache;
+  String? _copyTextCache;
+  bool turnDone;
+  DateTime? completedAt;
+  DateTime? _reasoningEndedAt;
+  final tools = <String, RuntimeTool>{};
+  final asks = <RuntimeAsk>[];
+  final elements = <ConversationElement>[];
+  RuntimeWorkforce? workforce;
+  TurnToolSummary? turnSummary;
+  bool turnChangesReverted = false;
+  bool turnChangeActionRunning = false;
+  String turnChangeActionError = '';
+  String finishReason;
+  String activity = '';
+  int ttftMs = 0;
+  double tokensPerSecond = 0.0;
+
+  String get text => _textCache ??= _textBuffer.toString();
+
+  String get reasoningText => _reasoningCache ??= _reasoningBuffer.toString();
+
+  bool get usesLMStudioConversationDisplay =>
+      conversationDisplayMode == ConversationDisplayMode.lmstudio;
+
+  bool get usesVLLMConversationDisplay =>
+      conversationDisplayMode == ConversationDisplayMode.vllm;
+
+  set text(String value) {
+    _textBuffer = StringBuffer(value);
+    _textCache = value;
+    _markRenderDirty();
+  }
+
+  int get renderRevision => _renderRevision;
+
+  void _markRenderDirty() {
+    _renderRevision++;
+    _displayElementsCache = null;
+    _copyTextCache = null;
+  }
+
+  String get copyText {
+    final cached = _copyTextCache;
+    if (cached != null) {
+      return cached;
+    }
+    final seenLMStudioText = <String>[];
+    final segments = <String>[];
+    final elementsForCopy = displayElements;
+    for (var index = 0; index < elementsForCopy.length; index++) {
+      final element = elementsForCopy[index];
+      if (element.kind != ConversationElementKind.text) {
+        continue;
+      }
+      final segment = element.text;
+      if (segment.trim().isEmpty) {
+        continue;
+      }
+      var copySegment = segment;
+      if (usesLMStudioConversationDisplay) {
+        copySegment =
+            dedupeLMStudioRepeatedAssistantText(segment, seenLMStudioText);
+        rememberLMStudioRepeatedAssistantText(segment, seenLMStudioText);
+        if (copySegment.trim().isEmpty) {
+          continue;
+        }
+      } else {
+        seenLMStudioText.add(copySegment);
+      }
+      segments.add(copySegment.trim());
+    }
+    final value = segments.join('\n\n').trim();
+    if (value.isNotEmpty) {
+      return _copyTextCache = value;
+    }
+    return _copyTextCache = usesLMStudioConversationDisplay ? '' : text.trim();
+  }
+
+  Duration elapsed([DateTime? now]) {
+    if (_reasoningEndedAt != null && reasoningText.trim().isNotEmpty) {
+      final duration = _reasoningEndedAt!.difference(startedAt);
+      return duration.isNegative ? Duration.zero : duration;
+    }
+    final end = completedAt ?? now ?? DateTime.now();
+    final duration = end.difference(startedAt);
+    return duration.isNegative ? Duration.zero : duration;
+  }
+
+  void markTurnDone([DateTime? at]) {
+    turnDone = true;
+    completedAt ??= at ?? DateTime.now();
+    _finishActiveReasoning(completedAt);
+    if (_reasoningEndedAt == null && reasoningText.trim().isNotEmpty) {
+      _reasoningEndedAt = completedAt;
+    }
+    activity = '';
+    finishRunningTools();
+  }
+
+  void setActivity(String value) {
+    final compact = value.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (activity == compact) {
+      return;
+    }
+    activity = compact;
+    _markRenderDirty();
+  }
+
+  void finishRunningTools() {
+    var changed = false;
+    for (final entry in tools.entries.toList()) {
+      final tool = entry.value;
+      if (!tool.running) {
+        continue;
+      }
+      final finished = tool.copyWith(running: false);
+      tools[entry.key] = finished;
+      for (final element in elements) {
+        if (element.kind == ConversationElementKind.tool &&
+            element.toolKey == entry.key) {
+          element.tool = finished;
+        }
+      }
+      changed = true;
+    }
+    if (changed) {
+      _markRenderDirty();
+    }
+  }
+
+  void setFinishReason(String value) {
+    final normalized = value.trim();
+    if (normalized.isEmpty || normalized == finishReason) {
+      return;
+    }
+    finishReason = normalized;
+    _markRenderDirty();
+  }
+
+  void _finishActiveReasoning([DateTime? at]) {
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.reasoning) {
+      last.markCompleted(at);
+    }
+  }
+
+  List<ConversationElement> get displayElements {
+    final cached = _displayElementsCache;
+    if (cached != null) {
+      return cached;
+    }
+    final value = elements.isNotEmpty
+        ? _normalisedConversationElementsForDisplay(
+            elements,
+            conversationDisplayMode,
+            toolCallParser,
+          )
+        : _fallbackConversationElementsForDisplay(this);
+    return _displayElementsCache = value;
+  }
+
+  void appendText(String value) {
+    if (value.isEmpty) {
+      return;
+    }
+    _finishActiveReasoning();
+    final target = elements.isEmpty ? null : elements.last;
+    final needsTurnBreak = target != null &&
+        target.kind != ConversationElementKind.text &&
+        text.trim().isNotEmpty &&
+        !text.endsWith('\n') &&
+        !value.startsWith('\n');
+    final bufferValue = needsTurnBreak ? '\n$value' : value;
+    _textBuffer.write(bufferValue);
+    _textCache = null;
+    if (target != null && target.kind == ConversationElementKind.text) {
+      var textToAppend = value;
+      if (usesVLLMConversationDisplay && value.startsWith(target.text)) {
+        textToAppend = value.substring(target.text.length);
+      }
+      target.appendText(textToAppend);
+      _markRenderDirty();
+      return;
+    }
+    elements.add(ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
+  void appendReasoning(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    _reasoningBuffer.write(value);
+    _reasoningCache = null;
+    final last = elements.isEmpty ? null : elements.last;
+    if (last != null && last.kind == ConversationElementKind.reasoning) {
+      last.appendText(value);
+      _markRenderDirty();
+      return;
+    }
+    final reasoningElement = ConversationElement.reasoning(value);
+    if (usesVLLMConversationDisplay &&
+        !elements.any(
+          (element) => element.kind == ConversationElementKind.reasoning,
+        )) {
+      final firstNonInitialTextIndex = elements.indexWhere(
+        (element) => element.kind != ConversationElementKind.text,
+      );
+      final insertIndex = firstNonInitialTextIndex == -1
+          ? elements.length
+          : firstNonInitialTextIndex;
+      if (insertIndex > 0) {
+        elements.insert(0, reasoningElement);
+        _markRenderDirty();
+        return;
+      }
+    }
+    elements.add(reasoningElement);
+    _markRenderDirty();
+  }
+
+  void appendSteerPrompt(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    _finishActiveReasoning();
+    elements.add(ConversationElement.steerPrompt(value));
+    _markRenderDirty();
+  }
+
+  void setText(String value) {
+    text = value;
+    if (value.trim().isEmpty) {
+      return;
+    }
+    _finishActiveReasoning();
+    elements.add(ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
+  void insertTextBeforeToolsWhenEmpty(String value) {
+    if (value.trim().isEmpty) {
+      return;
+    }
+    _finishActiveReasoning();
+    if (text.trim().isNotEmpty) {
+      appendText(value);
+      return;
+    }
+    text = value;
+    var insertIndex = 0;
+    while (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.reasoning) {
+      insertIndex++;
+    }
+    if (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.text) {
+      elements[insertIndex].text = value + elements[insertIndex].text;
+      _markRenderDirty();
+      return;
+    }
+    elements.insert(insertIndex, ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
+  void upsertTool(RuntimeTool tool) {
+    var previousKey = tool.key;
+    var previous = tools[previousKey];
+    if (previous == null) {
+      final equivalentKey = _findEquivalentRuntimeToolKey(tools, tool);
+      if (equivalentKey != null) {
+        previousKey = equivalentKey;
+        previous = tools[equivalentKey];
+        if (previous != null && previous.id.trim().isNotEmpty) {
+          tool = tool.copyWith(id: previous.id);
+        }
+      }
+    }
+    final merged = mergeRuntimeTool(previous, tool);
+    final newKey = merged.key;
+    if (previousKey != newKey && previous != null) {
+      tools.remove(previousKey);
+    }
+    // If the tool now has an ID (key differs from name), check for an existing
+    // element by name.  In-stream tool events often arrive without an id, so
+    // the element is created under the name key; when the done event later
+    // provides the same tool with an id, we want to update in place rather than
+    // add a duplicate element.
+    final existing = tools[newKey];
+    final elementByKey = existing != null;
+    if (!elementByKey && newKey != merged.name) {
+      final nameKeyPrevious = tools[merged.name];
+      if (nameKeyPrevious != null &&
+          _runtimeToolCanMergeEquivalent(nameKeyPrevious, tool)) {
+        // The tool was previously stored under its name only.  Migrate the
+        // entry to the new ID-based key and find the existing element so we
+        // can update it in place.
+        tools.remove(merged.name);
+        tools[newKey] = merged;
+        for (var i = 0; i < elements.length; i += 1) {
+          final element = elements[i];
+          if (element.kind == ConversationElementKind.tool &&
+              element.toolKey == merged.name) {
+            final replacement = ConversationElement.tool(
+              merged,
+              startedAt: element.startedAt,
+            )..completedAt = element.completedAt;
+            elements[i] = replacement;
+            _markRenderDirty();
+            return;
+          }
+        }
+      }
+    }
+    tools[newKey] = merged;
+    _finishActiveReasoning();
+    for (var i = 0; i < elements.length; i += 1) {
+      final element = elements[i];
+      if (element.kind == ConversationElementKind.tool &&
+          (element.toolKey == newKey ||
+              element.toolKey == previousKey ||
+              (previous != null &&
+                  newKey != merged.name &&
+                  element.toolKey == merged.name))) {
+        final replacement = ConversationElement.tool(
+          merged,
+          startedAt: element.startedAt,
+        )..completedAt = element.completedAt;
+        elements[i] = replacement;
+        _markRenderDirty();
+        return;
+      }
+    }
+    elements.add(ConversationElement.tool(merged));
+    _markRenderDirty();
+  }
+
+  void appendAsk(RuntimeAsk ask) {
+    asks.add(ask);
+    _finishActiveReasoning();
+    elements.add(ConversationElement.ask(ask));
+    _markRenderDirty();
+  }
+}
+
+String? _findEquivalentRuntimeToolKey(
+  Map<String, RuntimeTool> tools,
+  RuntimeTool incoming,
+) {
+  final incomingIdentity = _runtimeToolInputIdentity(incoming);
+  if (incomingIdentity.isEmpty) {
+    return null;
+  }
+  for (final entry in tools.entries) {
+    final existing = entry.value;
+    if (existing.name.trim() != incoming.name.trim()) {
+      continue;
+    }
+    if (!_runtimeToolCanMergeEquivalent(existing, incoming)) {
+      continue;
+    }
+    if (_runtimeToolInputIdentity(existing) == incomingIdentity) {
+      return entry.key;
+    }
+  }
+  return null;
+}
+
+bool _runtimeToolCanMergeEquivalent(
+    RuntimeTool existing, RuntimeTool incoming) {
+  if (existing.id.trim().isNotEmpty &&
+      incoming.id.trim().isNotEmpty &&
+      existing.id.trim() == incoming.id.trim()) {
+    return true;
+  }
+  return existing.running;
+}
+
+bool _runtimeToolHasDisplayData(RuntimeTool? tool) {
+  if (tool == null) {
+    return false;
+  }
+  return !tool.running ||
+      tool.input.trim().isNotEmpty ||
+      tool.output.trim().isNotEmpty ||
+      tool.imagePaths.isNotEmpty ||
+      tool.imageUrls.isNotEmpty ||
+      tool.displayMetadata != null ||
+      tool.isError;
+}
+
+String _runtimeToolInputIdentity(RuntimeTool tool) {
+  final input = tool.input.trim();
+  if (input.isEmpty) {
+    return '';
+  }
+  try {
+    return jsonEncode(jsonDecode(input));
+  } catch (_) {
+    return input.replaceAll(RegExp(r'\s+'), ' ');
+  }
+}
+
+List<ConversationElement> _normalisedConversationElementsForDisplay(
+  List<ConversationElement> source,
+  ConversationDisplayMode displayMode,
+  String toolCallParser,
+) {
+  var changed = false;
+  final out = <ConversationElement>[];
+  final textRun = StringBuffer();
+
+  void addDisplayElement(ConversationElement element) {
+    if (element.kind == ConversationElementKind.tool &&
+        !_runtimeToolHasDisplayData(element.tool)) {
+      changed = true;
+      return;
+    }
+    // Global dedup: skip reasoning or text that already appears in out
+    // with matching content.  vLLM can emit the same reasoning content
+    // both as an explicit reasoning event and embedded in text via
+    // <think> tags, and identically worded text can appear on both
+    // sides of a <think> block when the model restates itself after
+    // internal reasoning.
+    //
+    // Reasoning is scanned across the entire out list (vLLM sends
+    // reasoning at the start of a turn and should never repeat it).
+    // Text scanning also walks back through reasoning elements but
+    // stops at tool boundaries so that legitimate text repetition
+    // after a tool is preserved.
+    if (element.text.trim().isNotEmpty) {
+      final newText = element.text.trim();
+      final scanAll = element.kind == ConversationElementKind.reasoning;
+      for (var i = out.length - 1; i >= 0; i--) {
+        final existing = out[i];
+        if (existing.kind == ConversationElementKind.tool) {
+          break;
+        }
+        if (existing.kind != element.kind) {
+          continue;
+        }
+        final existingText = existing.text.trim();
+        if (existingText == newText || existingText.contains(newText)) {
+          changed = true;
+          return;
+        }
+        if (newText.startsWith(existingText)) {
+          if (element.kind == ConversationElementKind.text) {
+            out[i].appendText(newText.substring(existingText.length));
+          }
+          changed = true;
+          return;
+        }
+        if (element.kind == ConversationElementKind.reasoning &&
+            newText.contains(existingText)) {
+          changed = true;
+          return;
+        }
+        if (!scanAll) {
+          break;
+        }
+      }
+    }
+    if (element.text.trim().isNotEmpty &&
+        out.isNotEmpty &&
+        out.last.kind == element.kind) {
+      if (element.kind == ConversationElementKind.reasoning) {
+        final existingText = out.last.text.trim();
+        final newText = element.text.trim();
+        if (existingText != newText &&
+            !existingText.contains(newText) &&
+            !newText.contains(existingText)) {
+          out.last.appendText('\n${element.text}');
+        }
+        changed = true;
+        return;
+      }
+      if (element.kind == ConversationElementKind.text) {
+        out.last.appendText(element.text);
+        changed = true;
+        return;
+      }
+    }
+    out.add(element);
+  }
+
+  void flushTextRun() {
+    if (textRun.isEmpty) {
+      return;
+    }
+    final raw = textRun.toString();
+    final toolParserParsed = _conversationToolParserElementsForText(
+      raw,
+      toolCallParser,
+    );
+    final parserElements = toolParserParsed.changed
+        ? toolParserParsed.elements
+        : displayMode == ConversationDisplayMode.vllm
+            ? _vLLMConversationElementsForText(raw)
+            : <ConversationElement>[
+                ConversationElement.text(
+                    _normaliseAssistantTextForDisplay(raw)),
+              ];
+    if (toolParserParsed.changed ||
+        parserElements.length != 1 ||
+        parserElements.single.kind != ConversationElementKind.text ||
+        parserElements.single.text != raw) {
+      changed = true;
+    }
+    for (final element in parserElements) {
+      addDisplayElement(element);
+    }
+    textRun.clear();
+  }
+
+  for (final element in source) {
+    if (element.kind == ConversationElementKind.text) {
+      textRun.write(element.text);
+    } else {
+      flushTextRun();
+      addDisplayElement(element);
+    }
+  }
+  flushTextRun();
+  if (out.length != source.length) {
+    changed = true;
+  }
+  if (!changed) {
+    return List<ConversationElement>.unmodifiable(source);
+  }
+  return List<ConversationElement>.unmodifiable(out);
+}
+
+List<ConversationElement> _fallbackConversationElementsForDisplay(
+  ChatMessage message,
+) {
+  if (message.usesVLLMConversationDisplay) {
+    // When the text already starts with a <think> tag, _vLLMConversationElementsForText
+    // will extract the reasoning content from it. Skip the explicit reasoningText
+    // element to prevent duplicating the same reasoning content.
+    final textContainsThinkTag =
+        RegExp(r'\u003c\s*think\b', caseSensitive: false)
+            .hasMatch(message.text);
+    final toolParserParsed = _conversationToolParserElementsForText(
+      message.text,
+      message.toolCallParser,
+    );
+    final textElements = toolParserParsed.changed
+        ? toolParserParsed.elements
+        : _vLLMConversationElementsForText(message.text);
+    return List<ConversationElement>.unmodifiable([
+      if (message.reasoningText.trim().isNotEmpty && !textContainsThinkTag)
+        ConversationElement.reasoning(
+          _normaliseVLLMDisplaySegment(message.reasoningText),
+        ),
+      ...textElements,
+      for (final tool in message.tools.values)
+        if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
+      for (final ask in message.asks) ConversationElement.ask(ask),
+    ]);
+  }
+  final toolParserParsed = _conversationToolParserElementsForText(
+    message.text,
+    message.toolCallParser,
+  );
+  return List<ConversationElement>.unmodifiable([
+    if (message.reasoningText.trim().isNotEmpty)
+      ConversationElement.reasoning(message.reasoningText),
+    if (toolParserParsed.changed)
+      ...toolParserParsed.elements
+    else if (message.text.trim().isNotEmpty)
+      ConversationElement.text(
+        _normaliseAssistantTextForDisplay(message.text),
+      ),
+    for (final tool in message.tools.values)
+      if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
+    for (final ask in message.asks) ConversationElement.ask(ask),
+  ]);
+}

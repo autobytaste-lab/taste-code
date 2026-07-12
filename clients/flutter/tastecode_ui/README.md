@@ -9,6 +9,11 @@ The desktop layout includes a project/session sidebar, central chat, right-side
 diff review panel, AutoByTaste workflow panel, and a bottom terminal drawer with
 multiple command sessions.
 
+## Architecture
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for layer direction, feature-file
+boundaries, the 800-line policy, and the refactor verification workflow.
+
 ## Run
 
 Start the TasteCode runtime API:
