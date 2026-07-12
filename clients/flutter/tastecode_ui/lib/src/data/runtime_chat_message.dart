@@ -87,6 +87,10 @@ class ChatMessage {
   final tools = <String, RuntimeTool>{};
   final asks = <RuntimeAsk>[];
   final elements = <ConversationElement>[];
+  // Monotonic counter for synthetic keys assigned to distinct same-name
+  // invocations that arrive while a previous call is still in flight (see
+  // upsertTool). Keeps each invocation addressable as its own element.
+  int _syntheticToolInvocations = 0;
   RuntimeWorkforce? workforce;
   TurnToolSummary? turnSummary;
   bool turnChangesReverted = false;
@@ -367,7 +371,27 @@ class ChatMessage {
   void upsertTool(RuntimeTool tool) {
     var previousKey = tool.key;
     var previous = tools[previousKey];
-    if (previous == null) {
+    // A name-keyed (id-less) tool that arrives while a previous tool with the
+    // same name is still a fresh in-flight start (running, no output yet) is a
+    // *new* invocation — e.g. the model calls Bash twice with the same input in
+    // one turn. Without this guard the second call would overwrite the first
+    // tool's element (both share the name key) and the two distinct tool groups
+    // would collapse into one. Give the new invocation a unique synthetic key so
+    // it appends as its own element instead of merging in place.
+    var forkedFreshInvocation = false;
+    if (previous != null &&
+        tool.id.trim().isEmpty &&
+        previous.id.trim().isEmpty &&
+        previous.running &&
+        previous.output.trim().isEmpty &&
+        _runtimeToolIsFreshStart(tool)) {
+      final syntheticKey = '${tool.name}#${_nextSyntheticToolInvocationId()}';
+      tool = tool.copyWith(id: syntheticKey);
+      previousKey = tool.key;
+      previous = null;
+      forkedFreshInvocation = true;
+    }
+    if (!forkedFreshInvocation && previous == null) {
       final equivalentKey = _findEquivalentRuntimeToolKey(tools, tool);
       if (equivalentKey != null) {
         previousKey = equivalentKey;
@@ -389,9 +413,17 @@ class ChatMessage {
     // add a duplicate element.
     final existing = tools[newKey];
     final elementByKey = existing != null;
-    if (!elementByKey && newKey != merged.name) {
+    if (!forkedFreshInvocation &&
+        !elementByKey &&
+        newKey != merged.name) {
       final nameKeyPrevious = tools[merged.name];
+      // Only migrate a name-keyed entry onto an id-keyed one when this is the
+      // same invocation completing (incoming carries an id/output, i.e. it is
+      // not itself a fresh in-flight start). Two fresh starts are distinct
+      // invocations and must remain separate elements. See upsertTool's
+      // fresh-start guard.
       if (nameKeyPrevious != null &&
+          !_runtimeToolIsFreshStart(tool) &&
           _runtimeToolCanMergeEquivalent(nameKeyPrevious, tool)) {
         // The tool was previously stored under its name only.  Migrate the
         // entry to the new ID-based key and find the existing element so we
@@ -436,6 +468,8 @@ class ChatMessage {
     _markRenderDirty();
   }
 
+  int _nextSyntheticToolInvocationId() => ++_syntheticToolInvocations;
+
   void appendAsk(RuntimeAsk ask) {
     asks.add(ask);
     _finishActiveReasoning();
@@ -457,6 +491,12 @@ String? _findEquivalentRuntimeToolKey(
     if (existing.name.trim() != incoming.name.trim()) {
       continue;
     }
+    // Two fresh in-flight starts with the same name/input are distinct
+    // invocations (e.g. the model calls Bash twice in one turn). Don't merge
+    // them — let the caller append the incoming tool as its own element.
+    if (_runtimeToolIsFreshStart(existing) && _runtimeToolIsFreshStart(incoming)) {
+      continue;
+    }
     if (!_runtimeToolCanMergeEquivalent(existing, incoming)) {
       continue;
     }
@@ -475,6 +515,20 @@ bool _runtimeToolCanMergeEquivalent(
     return true;
   }
   return existing.running;
+}
+
+/// A tool event that only carries its name/input and no result yet — the
+/// opening "tool started" frame of a brand-new *anonymous* invocation (no id,
+/// no output). Once an id arrives the tool is addressable and is treated as the
+/// same invocation being enriched/completed, not a fresh start.
+bool _runtimeToolIsFreshStart(RuntimeTool tool) {
+  return tool.id.trim().isEmpty &&
+      tool.running &&
+      tool.output.trim().isEmpty &&
+      !tool.isError &&
+      tool.imagePaths.isEmpty &&
+      tool.imageUrls.isEmpty &&
+      tool.displayMetadata == null;
 }
 
 bool _runtimeToolHasDisplayData(RuntimeTool? tool) {

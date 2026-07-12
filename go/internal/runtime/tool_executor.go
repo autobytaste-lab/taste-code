@@ -401,6 +401,8 @@ func (t *toolExecutor) Execute(ctx context.Context, toolName string, input strin
 			return t.handleMcpTool(ctx, input)
 		}
 		return executeBuiltinTool(canonicalName, input)
+	case "insertions", "deletions":
+		return "The names \"insertions\" and \"deletions\" are diff-stat fields, not executable tools. Use read_file, edit_file, write_file, or bash/git diff to inspect or change files.", nil
 	case "worker_create":
 		return handleWorkerCreate(input)
 	case "worker_get":

@@ -86,6 +86,31 @@ func TestAgentManifestIncrementalUpdatesPreserveLatestDiskFields(t *testing.T) {
 	}
 }
 
+func isolateAgentRunnerConfigHome(t *testing.T, tmp string) {
+	t.Helper()
+	home := filepath.Join(tmp, "home")
+	configHome := filepath.Join(home, ".tastecode")
+	t.Setenv("HOME", home)
+	t.Setenv("TASTECODE_CONFIG_HOME", configHome)
+	for _, key := range []string{
+		"TASTECODE_AGENT_MODEL_ROUTING_ENABLED",
+		"TASTECODE_AGENT_MODEL_ROUTING_DEFAULT_PROFILE",
+		"TASTECODE_AGENT_MODEL_ROUTING_LOCAL_FIRST",
+		"TASTECODE_AGENT_MODEL_ROUTING_FALLBACK_POLICY",
+		"TASTECODE_AGENT_MODEL_ROUTING_MAX_FALLBACKS",
+		"TASTECODE_AGENT_MODEL_ROUTING_HEALTH_CACHE_TTL_SECONDS",
+		"TASTECODE_AGENT_MODEL_ROUTING_RESPONSIBILITIES",
+	} {
+		t.Setenv(key, "")
+	}
+	if err := os.MkdirAll(configHome, 0o755); err != nil {
+		t.Fatalf("mkdir config home: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("write isolated user settings: %v", err)
+	}
+}
+
 func TestAgentActivityUpdatePublishesTeamMonitorEvent(t *testing.T) {
 	tmp := t.TempDir()
 	manifestFile := filepath.Join(tmp, "agents", "agent-live.json")
@@ -130,7 +155,7 @@ func TestAgentActivityUpdatePublishesTeamMonitorEvent(t *testing.T) {
 // runtime backed agent runner runs conversation and writes result.
 func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	isolateAgentRunnerConfigHome(t, tmp)
 
 	var requestBody string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -341,7 +366,7 @@ func TestAgentRunAttemptsRepairGenericOpenAIProviderFromModelEntry(t *testing.T)
 // runtime backed agent runner falls back before work starts.
 func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	isolateAgentRunnerConfigHome(t, tmp)
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 
@@ -432,7 +457,7 @@ func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 // covered by runtime backed agent runner finds configured fallback when chain missing.
 func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	isolateAgentRunnerConfigHome(t, tmp)
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 
@@ -525,7 +550,7 @@ func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *test
 // exhausted.
 func TestRuntimeBackedAgentRunnerAsksForModelConfirmationWhenFallbacksExhausted(t *testing.T) {
 	tmp := t.TempDir()
-	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	isolateAgentRunnerConfigHome(t, tmp)
 	t.Setenv("OPENAI_BASE_URL", "")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 
@@ -784,5 +809,38 @@ func TestAgentSessionRepositoryOptionUsesConfiguredBadgerPath(t *testing.T) {
 
 	if _, err := os.Stat(badgerPath); err != nil {
 		t.Fatalf("expected badger repository at %s: %v", badgerPath, err)
+	}
+}
+
+// TestAgentRunAttemptsSkipsFallbacksMissingRequiredCapabilities verifies explicit fallback
+// chains do not retry models that cannot run agent tools.
+func TestAgentRunAttemptsSkipsFallbacksMissingRequiredCapabilities(t *testing.T) {
+	cfg := &config.RuntimeConfig{}
+	cfg.FeatureConfig.Providers = map[string]config.ProviderEndpointConfig{
+		"local": {Type: "openai", BaseURL: "http://localhost:1234/v1", Local: true, Enabled: boolPtr(true)},
+	}
+	cfg.FeatureConfig.Models = map[string]config.ModelRegistryEntryConfig{
+		"local-no-tools": {Provider: "local", Model: "local", Enabled: boolPtr(true), Capabilities: []string{"text_input", "text_output"}},
+		"local-tools":    {Provider: "local", Model: "local-tools", Enabled: boolPtr(true), Capabilities: []string{"text_input", "text_output", "tool_call"}},
+	}
+	cfg.FeatureConfig.AgentModelRouting = config.AgentModelRoutingConfig{Enabled: true, DefaultProfile: "local-no-tools"}
+	modelID := "local-no-tools"
+	provider := "openai"
+	model := "local"
+	baseURL := "http://localhost:1234/v1"
+	manifest := tools.AgentOutput{
+		ModelEntryID:         &modelID,
+		Provider:             &provider,
+		Model:                &model,
+		BaseURL:              &baseURL,
+		RequiredCapabilities: []string{"text_input", "text_output", "tool_call"},
+		FallbackChain:        []string{"local-no-tools", "local-tools"},
+	}
+	attempts := agentRunAttempts(cfg, manifest)
+	if len(attempts) != 2 {
+		t.Fatalf("attempt count = %d, want primary plus one supported fallback: %#v", len(attempts), attempts)
+	}
+	if attempts[1].ModelEntryID != "local-tools" {
+		t.Fatalf("fallback = %q, want local-tools; attempts=%#v", attempts[1].ModelEntryID, attempts)
 	}
 }

@@ -75,7 +75,7 @@ class _WorkforceSubscriptionScope {
 }
 
 class _TasteCodeHomeState extends State<TasteCodeHome>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _inputController = _SkillMentionTextEditingController();
   final _steerPromptController = TextEditingController();
@@ -148,6 +148,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   int _nextQueuedInputId = 1;
   int _nextEmbeddedTerminalId = 1;
   bool _leftSidebarVisible = true;
+  double _sidebarAnimatedWidth = tcDefaultLeftSidebarWidth;
+  late final AnimationController _sidebarAnimationController;
   bool _rightPanelVisible = true;
   bool _rightPanelExpanded = false;
   bool _terminalVisible = false;
@@ -237,6 +239,19 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _sidebarAnimationController = AnimationController(
+      duration: const Duration(milliseconds: 250),
+      reverseDuration: const Duration(milliseconds: 250),
+      vsync: this,
+    );
+    _sidebarAnimationController.addListener(() {
+      if (mounted) {
+        setState(() {
+          _sidebarAnimatedWidth = tcDefaultLeftSidebarWidth * 
+              _sidebarAnimationController.value;
+        });
+      }
+    });
     _installRuntimeApi(widget.api);
     _conversationStore = ConversationStore(
       cachePolicy: defaultTargetPlatform == TargetPlatform.iOS
@@ -388,6 +403,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _inputController.dispose();
     _steerPromptController.dispose();
     _sidebarSearchController.dispose();
+    _sidebarAnimationController.dispose();
     _scrollController.removeListener(_handleConversationScroll);
     _scrollController.dispose();
     _focusNode.dispose();
@@ -507,6 +523,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
         developerLogsVisible: _developerLogsVisible,
         developerLogsLoading: _developerLogsLoading,
         leftSidebarWidth: _leftSidebarWidth,
+        leftSidebarAnimatedWidth: _sidebarAnimatedWidth,
         rightPanelWidth: _rightPanelWidth,
         terminalPanelHeight: _terminalPanelHeight,
         terminalPanelWidth: _terminalPanelWidth,
@@ -525,6 +542,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           }
           setState(() {
             _leftSidebarVisible = !_leftSidebarVisible;
+            
+            // Animate sidebar width change with smooth easing
+            if (_leftSidebarVisible) {
+              // Opening: animate from current value to full (1.0)
+              _sidebarAnimationController.forward();
+            } else {
+              // Closing: animate from current value to 0
+              _sidebarAnimationController.reverse();
+            }
           });
         },
         onToggleReviewPanel: () {

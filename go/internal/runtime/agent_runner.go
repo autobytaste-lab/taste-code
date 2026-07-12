@@ -363,6 +363,13 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 			return err
 		}
 	}
+	if strings.TrimSpace(agentSession.PersistencePath()) != "" {
+		if data, err := agentSession.RenderJSONL(); err == nil {
+			if err := os.MkdirAll(filepath.Dir(agentSession.PersistencePath()), 0o755); err == nil {
+				_ = os.WriteFile(agentSession.PersistencePath(), data, 0o644)
+			}
+		}
+	}
 	logger.Default().Debug("runtime agent wrote result", "agent_id", job.Manifest.AgentID, "output_file", job.Manifest.OutputFile, "result_chars", len(result))
 	return nil
 }

@@ -103,13 +103,13 @@ func (t *toolExecutor) handleEditFile(input string) (string, error) {
 	path, _ := params["path"].(string)
 	oldStr, _ := params["old_string"].(string)
 	newStr, _ := params["new_string"].(string)
-	replaceAll := false
-	if r, ok := params["replace_all"].(bool); ok {
-		replaceAll = r
+	if strings.TrimSpace(path) == "" {
+		return "", fmt.Errorf("edit_file requires path, old_string, and new_string")
 	}
+	replaceAll := boolFromToolValue(params["replace_all"])
 	output, err := t.fileOps.EditFile(path, oldStr, newStr, replaceAll)
 	if err != nil {
-		return "", err
+		return "", annotateEditFileError(err)
 	}
 	result, _ := toJSON(output)
 	return result, nil
@@ -156,6 +156,8 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 	normalizedInput := input
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err == nil {
+		coerceToolStringFields(params, "pattern", "path", "glob", "output_mode", "intent", "symbol", "type")
+		coerceToolBoolFields(params, "-n", "-i", "multiline")
 		coerceToolUintFields(params, "-B", "-A", "-C", "context", "head_limit", "offset", "before", "after")
 		if data, err := json.Marshal(params); err == nil {
 			normalizedInput = string(data)
@@ -164,20 +166,25 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 	if err := json.Unmarshal([]byte(normalizedInput), &grepInput); err != nil {
 		parts := strings.SplitN(input, "\n", 3)
 		if len(parts) < 2 {
-			return "", fmt.Errorf("grep_search requires pattern and glob")
-		}
-		pattern := strings.TrimSpace(parts[0])
-		globPattern := strings.TrimSpace(parts[1])
-		beforeCtx := uint(0)
-		afterCtx := uint(0)
-		if len(parts) >= 3 {
-			fmt.Sscanf(parts[2], "%d,%d", &beforeCtx, &afterCtx)
-		}
-		grepInput = tools.GrepSearchInput{
-			Pattern: pattern,
-			Glob:    &globPattern,
-			Before:  &beforeCtx,
-			After:   &afterCtx,
+			pattern := strings.TrimSpace(input)
+			if pattern == "" {
+				return "", fmt.Errorf("grep_search requires a pattern")
+			}
+			grepInput = tools.GrepSearchInput{Pattern: pattern}
+		} else {
+			pattern := strings.TrimSpace(parts[0])
+			globPattern := strings.TrimSpace(parts[1])
+			beforeCtx := uint(0)
+			afterCtx := uint(0)
+			if len(parts) >= 3 {
+				fmt.Sscanf(parts[2], "%d,%d", &beforeCtx, &afterCtx)
+			}
+			grepInput = tools.GrepSearchInput{
+				Pattern: pattern,
+				Glob:    &globPattern,
+				Before:  &beforeCtx,
+				After:   &afterCtx,
+			}
 		}
 	} else {
 		// Accept legacy friendly aliases in addition to the ripgrep-style -A/-B
@@ -244,6 +251,64 @@ func uintPointerFromToolNumber(value interface{}) (*uint, bool) {
 	default:
 		return nil, false
 	}
+}
+
+func coerceToolStringFields(params map[string]interface{}, fields ...string) {
+	for _, field := range fields {
+		value, ok := params[field]
+		if !ok || value == nil {
+			continue
+		}
+		if _, ok := value.(string); ok {
+			continue
+		}
+		params[field] = fmt.Sprint(value)
+	}
+}
+
+func coerceToolBoolFields(params map[string]interface{}, fields ...string) {
+	for _, field := range fields {
+		value, ok := params[field]
+		if !ok {
+			continue
+		}
+		parsed, ok := boolPointerFromToolValue(value)
+		if !ok {
+			continue
+		}
+		params[field] = *parsed
+	}
+}
+
+func boolFromToolValue(value interface{}) bool {
+	parsed, ok := boolPointerFromToolValue(value)
+	return ok && *parsed
+}
+
+func boolPointerFromToolValue(value interface{}) (*bool, bool) {
+	switch v := value.(type) {
+	case bool:
+		return &v, true
+	case string:
+		parsed, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			return nil, false
+		}
+		return &parsed, true
+	default:
+		return nil, false
+	}
+}
+
+func annotateEditFileError(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := err.Error()
+	if strings.Contains(strings.ToLower(message), "old_string not found") {
+		return fmt.Errorf("%s (file content may have changed since it was read; re-read the file and retry with an exact current snippet)", message)
+	}
+	return err
 }
 
 func coerceToolUintFields(params map[string]interface{}, fields ...string) {

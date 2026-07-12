@@ -779,3 +779,81 @@ func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 		t.Fatalf("bash builtin should not be interrupted by model timeout: %s", output)
 	}
 }
+
+// TestToolExecutorGrepSearchAcceptsJSONWithoutGlob verifies grep_search JSON calls do not
+// fall back to the legacy newline parser that required a glob argument.
+func TestToolExecutorGrepSearchAcceptsJSONWithoutGlob(t *testing.T) {
+	baseDir := t.TempDir()
+	path := filepath.Join(baseDir, "demo.go")
+	if err := os.WriteFile(path, []byte("package demo\n\nfunc Target() {}\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	exec := NewToolExecutor(baseDir)
+	input := fmt.Sprintf(`{"pattern":"Target","path":%q,"-n":"true","type":"go"}`, baseDir)
+	output, err := exec.Execute(context.Background(), "grep_search", input)
+	if err != nil {
+		t.Fatalf("grep_search failed: %v; output=%s", err, output)
+	}
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
+		t.Fatalf("grep_search output is not JSON: %v; output=%s", err, output)
+	}
+	if got, _ := parsed["numMatches"].(float64); got != 1 {
+		t.Fatalf("numMatches = %v, want 1; output=%s", parsed["numMatches"], output)
+	}
+	files, _ := parsed["filenames"].([]interface{})
+	if len(files) != 1 {
+		t.Fatalf("filenames = %#v, want one file; output=%s", parsed["filenames"], output)
+	}
+	gotFile, _ := files[0].(string)
+	gotEval, _ := filepath.EvalSymlinks(gotFile)
+	wantEval, _ := filepath.EvalSymlinks(path)
+	if gotEval != wantEval {
+		t.Fatalf("filenames = %#v, want %q; output=%s", parsed["filenames"], path, output)
+	}
+}
+
+// TestToolExecutorEditFileCoercesStringReplaceAllAndGuidesStaleSnippet verifies common model
+// serialization mistakes are tolerated and stale old_string errors carry recovery guidance.
+func TestToolExecutorEditFileCoercesStringReplaceAllAndGuidesStaleSnippet(t *testing.T) {
+	baseDir := t.TempDir()
+	path := filepath.Join(baseDir, "demo.txt")
+	if err := os.WriteFile(path, []byte("one one\n"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	exec := NewToolExecutor(baseDir)
+	input := fmt.Sprintf(`{"path":%q,"old_string":"one","new_string":"two","replace_all":"true"}`, path)
+	if _, err := exec.Execute(context.Background(), "edit_file", input); err != nil {
+		t.Fatalf("edit_file replace_all string failed: %v", err)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read file: %v", err)
+	}
+	if string(content) != "two two\n" {
+		t.Fatalf("content = %q, want both occurrences replaced", content)
+	}
+
+	_, err = exec.Execute(context.Background(), "edit_file", fmt.Sprintf(`{"path":%q,"old_string":"missing","new_string":"x"}`, path))
+	if err == nil {
+		t.Fatal("expected stale snippet error")
+	}
+	if !strings.Contains(err.Error(), "re-read the file") {
+		t.Fatalf("error missing recovery guidance: %v", err)
+	}
+}
+
+// TestToolExecutorDiffStatToolNamesAreNonFatal verifies models that accidentally emit diff
+// stat fields as tool names get actionable guidance rather than unknown-tool diagnostics.
+func TestToolExecutorDiffStatToolNamesAreNonFatal(t *testing.T) {
+	exec := NewToolExecutor(t.TempDir())
+	for _, name := range []string{"insertions", "deletions"} {
+		out, err := exec.Execute(context.Background(), name, `{}`)
+		if err != nil {
+			t.Fatalf("%s returned error: %v", name, err)
+		}
+		if !strings.Contains(out, "not executable tools") {
+			t.Fatalf("%s guidance missing from output: %s", name, out)
+		}
+	}
+}

@@ -62,13 +62,16 @@ func (c *Client) goaiVLLMPreflightUnsupported(messages []types.ConversationMessa
 }
 
 func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, opts SendOptions) (provider.GenerateParams, error) {
-	model := c.model
-	if strings.TrimSpace(opts.Model) != "" {
-		model = strings.TrimSpace(opts.Model)
-	}
+	// Build messages array with system content preserved inline, and
+	// combine all system content (runtime opts + compaction summaries)
+	// into a single system string.  The messages array is the critical
+	// path: many vLLM chat templates only look at the messages array
+	// and ignore the separate System field.
+	msgs, combinedSystem := goaiVLLMBuildMessagesAndSystem(messages, opts)
+
 	params := provider.GenerateParams{
-		Messages:        goaiVLLMMessages(messages),
-		System:          strings.TrimSpace(opts.SystemPrompt),
+		Messages:        msgs,
+		System:          combinedSystem,
 		MaxOutputTokens: effectiveMaxTokens(opts.MaxTokens),
 		Temperature:     opts.Temperature,
 		TopP:            opts.TopP,
@@ -76,26 +79,51 @@ func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, op
 		Tools:           goaiVLLMTools(opts.Tools),
 		ProviderOptions: map[string]any{"enable_thinking": true},
 	}
-	if historySystem := historySystemPromptFromMessages(messages); historySystem != "" {
-		params.System = mergeOpenAICompatibleSystemPrompts(params.System, historySystem)
-	}
-	if opts.ToolChoice != nil {
-		params.ToolChoice = goaiVLLMToolChoice(*opts.ToolChoice)
-	}
-	if strings.TrimSpace(opts.ReasoningEffort) != "" {
-		params.ProviderOptions["reasoning_effort"] = strings.TrimSpace(opts.ReasoningEffort)
-	}
-	if isNemotronModel(model) {
-		params.ProviderOptions["chat_template_kwargs"] = map[string]any{"enable_thinking": true, "force_nonempty_content": true}
-	}
-	if strings.TrimSpace(opts.ResponseFormat) != "" {
-		params.ProviderOptions["response_format"] = map[string]any{"type": strings.TrimSpace(opts.ResponseFormat)}
-	}
+	// legacy params.System merge is no longer needed because the
+	// combined system already includes historySystem from messages
+
 	return params, nil
 }
 
-func goaiVLLMMessages(messages []types.ConversationMessage) []provider.Message {
-	out := make([]provider.Message, 0, len(messages))
+// goaiVLLMBuildMessagesAndSystem constructs the messages array and combined
+// system prompt for a vLLM request.  System messages (including compaction
+// summaries) are placed at the front of the messages array so the vLLM chat
+// template can always find them, even when the separate System field is
+// ignored by some templates.
+func goaiVLLMBuildMessagesAndSystem(messages []types.ConversationMessage, opts SendOptions) ([]provider.Message, string) {
+	// Collect all system content: runtime opts.SystemPrompt + any system
+	// messages from the conversation (compaction summaries, etc.).
+	systemParts := make([]provider.Part, 0)
+	if opts.SystemPrompt != "" {
+		systemParts = append(systemParts, provider.Part{Type: provider.PartText, Text: opts.SystemPrompt})
+	}
+
+	// Also extract system messages from the conversation history (compaction)
+	for _, msg := range messages {
+		if msg.Role == types.MessageRoleSystem {
+			for _, block := range msg.Blocks {
+				if (block.Type == "text" || block.Type == "steer_prompt") && block.Text != "" {
+					systemParts = append(systemParts, provider.Part{Type: provider.PartText, Text: block.Text})
+				}
+			}
+		}
+	}
+
+	combinedSystem := ""
+	if len(systemParts) > 0 {
+		// Merge all system content
+		var sb strings.Builder
+		for i, part := range systemParts {
+			if i > 0 {
+				sb.WriteString("\n\n")
+			}
+			sb.WriteString(part.Text)
+		}
+		combinedSystem = sb.String()
+	}
+
+	// Build messages array, stripping system messages (they're in systemParts now)
+	msgs := make([]provider.Message, 0, len(messages))
 	for _, msg := range messages {
 		if msg.Role == types.MessageRoleSystem {
 			continue
@@ -120,9 +148,27 @@ func goaiVLLMMessages(messages []types.ConversationMessage) []provider.Message {
 		if len(parts) == 0 {
 			continue
 		}
-		out = append(out, provider.Message{Role: goaiVLLMRole(msg.Role), Content: parts})
+		msgs = append(msgs, provider.Message{Role: goaiVLLMRole(msg.Role), Content: parts})
 	}
-	return goaiVLLMEnsureUserQuery(out)
+
+	msgs = goaiVLLMEnsureUserQuery(msgs)
+
+	// Re-insert the combined system content as a system message at the front
+	// of the messages array.  Many vLLM chat templates only inspect the
+	// messages array and completely ignore the separate System field, so
+	// putting system content in both places guarantees it reaches the model.
+	if combinedSystem != "" {
+		// Only insert if the first message isn't already a system message
+		// (e.g. after some provider-level projection).
+		if len(msgs) == 0 || msgs[0].Role != provider.RoleSystem {
+			msgs = append([]provider.Message{{
+				Role:    provider.RoleSystem,
+				Content: []provider.Part{{Type: provider.PartText, Text: combinedSystem}},
+			}}, msgs...)
+		}
+	}
+
+	return msgs, combinedSystem
 }
 
 func goaiVLLMEnsureUserQuery(messages []provider.Message) []provider.Message {

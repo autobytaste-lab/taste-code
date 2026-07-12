@@ -24,6 +24,7 @@ class _TasteCodeHomeShellState {
     required this.developerLogsVisible,
     required this.developerLogsLoading,
     required this.leftSidebarWidth,
+    required this.leftSidebarAnimatedWidth,
     required this.rightPanelWidth,
     required this.terminalPanelHeight,
     required this.terminalPanelWidth,
@@ -56,6 +57,7 @@ class _TasteCodeHomeShellState {
   final bool developerLogsVisible;
   final bool developerLogsLoading;
   final double leftSidebarWidth;
+  final double leftSidebarAnimatedWidth;
   final double rightPanelWidth;
   final double terminalPanelHeight;
   final double terminalPanelWidth;
@@ -363,8 +365,10 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                 child: Row(
                   children: [
                     if (showLeft)
-                      SizedBox(
-                        width: sidebarWidth,
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeInOutCubic,
+                        width: state.leftSidebarAnimatedWidth,
                         child: Column(
                           children: [
                             _DesktopSidebarHeader(
@@ -377,16 +381,23 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                         ),
                       ),
                     if (showLeft)
-                      _SidebarResizeHandle(
-                        showInactiveLine: false,
-                        onDragDelta: (delta) {
-                          actions.onLeftSidebarDrag(
-                            (state.leftSidebarWidth + delta)
-                                .clamp(tcMinLeftSidebarWidth, maxSidebarWidth)
-                                .toDouble(),
-                          );
-                        },
-                        onReset: actions.onLeftSidebarReset,
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeInOutCubic,
+                        width: state.leftSidebarAnimatedWidth > tcMinLeftSidebarWidth ? 8.0 : 0.0,
+                        child: state.leftSidebarAnimatedWidth > tcMinLeftSidebarWidth
+                            ? _SidebarResizeHandle(
+                                showInactiveLine: false,
+                                onDragDelta: (delta) {
+                                  actions.onLeftSidebarDrag(
+                                    (state.leftSidebarWidth + delta)
+                                        .clamp(tcMinLeftSidebarWidth, maxSidebarWidth)
+                                        .toDouble(),
+                                  );
+                                },
+                                onReset: actions.onLeftSidebarReset,
+                              )
+                            : null,
                       ),
                     if (!rightPanelExpanded)
                       Expanded(

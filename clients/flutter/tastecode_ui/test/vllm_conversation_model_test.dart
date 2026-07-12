@@ -175,6 +175,54 @@ void main() {
       expect(message.tools, hasLength(2));
     });
 
+    test(
+        'keeps two in-flight same-name same-input tool calls as distinct elements',
+        () {
+      // Regression: when the model invokes the same tool twice with identical
+      // input during a single turn (e.g. Bash "ls" then reasoning then Bash
+      // "ls" again), both calls must render as separate tool groups. Previously
+      // the second fresh start collided on the name key with the still-running
+      // first call and overwrote its element, collapsing both into one group.
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.appendReasoning('Reviewing the first listing before re-running.');
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+
+      final toolElements = message.displayElements
+          .where((e) => e.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, hasLength(2));
+      expect(message.tools, hasLength(2));
+      // Both invocations survive as their own elements, with the reasoning
+      // block sitting between them in arrival order.
+      expect(
+        message.displayElements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.tool,
+          ConversationElementKind.reasoning,
+          ConversationElementKind.tool,
+        ],
+      );
+    });
+
     test('appends id-backed tool after completed name-keyed prior call', () {
       final message = ChatMessage.assistant(
         '',

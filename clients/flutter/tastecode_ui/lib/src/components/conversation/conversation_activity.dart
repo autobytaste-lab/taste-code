@@ -481,10 +481,10 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
         decoration: BoxDecoration(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -646,15 +646,17 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
     );
 
     final chips = <Widget>[
-      for (final toolDisplay in display.tools)
+      for (final toolDisplay in display.tools) ...[
         _toolChipForDisplay(toolDisplay, context),
+        const SizedBox(width: 6),
+      ],
     ];
 
     final groupSummary = _toolGroupSummaryLabel(display);
     if (groupSummary.isNotEmpty) {
       chips.add(
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
           child: Text(
             groupSummary,
             maxLines: 1,
@@ -674,13 +676,23 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
     } else if (controls != null) {
       chips.add(_TurnChangeSummaryButton(controls: controls));
     }
+    // Drop any trailing spacer so the row doesn't carry extra width at the end.
+    if (chips.isNotEmpty && chips.last is SizedBox) {
+      chips.removeLast();
+    }
 
-    final wrappedChips = Wrap(
+    // Tool chips render on a single line inside a horizontally scrollable row
+    // — they never wrap/break to a second line, so a tool group always reads as
+    // one compact line (overflow is reached by scrolling, not by stacking).
+    final wrappedChips = SingleChildScrollView(
       key: const ValueKey('turn-activity-chips'),
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: chips,
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.zero,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: chips,
+      ),
     );
     final collapsedRow = toolLoopActive
         ? wrappedChips
@@ -711,10 +723,10 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
         decoration: BoxDecoration(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

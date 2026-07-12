@@ -31,7 +31,8 @@ func TestGoAIVLLMMessagesAppendsUserQueryAfterToolResult(t *testing.T) {
 		},
 	}
 
-	got := goaiVLLMMessages(messages)
+	msgs, _ := goaiVLLMBuildMessagesAndSystem(messages, SendOptions{})
+	got := msgs
 	if len(got) != 4 {
 		t.Fatalf("messages = %#v; want user, assistant, tool, continue user", got)
 	}
@@ -58,7 +59,8 @@ func TestGoAIVLLMMessagesDoesNotAppendAfterUserOrAssistant(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := goaiVLLMMessages(tt.messages)
+			msgs, _ := goaiVLLMBuildMessagesAndSystem(tt.messages, SendOptions{})
+			got := msgs
 			if len(got) != 1 {
 				t.Fatalf("messages = %#v; want no synthetic continuation", got)
 			}

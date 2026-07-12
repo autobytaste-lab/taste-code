@@ -86,6 +86,14 @@ func agentRunAttempts(cfg *config.RuntimeConfig, manifest tools.AgentOutput) []a
 		if !ok || !provider.Enabled {
 			continue
 		}
+		required := parseRouteCapabilities(manifest.RequiredCapabilities)
+		if len(missingEntryCapabilities(entry.Capabilities, required)) > 0 {
+			continue
+		}
+		privacy := modelrouting.NormalizePrivacyHint(stringPtrTrim(manifest.Privacy))
+		if privacy == modelrouting.PrivacyLocalOnly && !provider.Local {
+			continue
+		}
 		attempts = append(attempts, agentRunAttempt{
 			ModelEntryID:   entry.ID,
 			Provider:       modelrouting.ProviderConfigName(provider),
@@ -131,6 +139,9 @@ func implicitAgentFallbackAttempts(reg modelrouting.Registry, manifest tools.Age
 	attempts := make([]agentRunAttempt, 0, maxFallbacks)
 	for _, id := range ids {
 		entry := reg.Models[id]
+		if id == "default" && entry.ProviderID == "default" {
+			continue
+		}
 		if !entry.Enabled || strings.TrimSpace(entry.Model) == "" {
 			continue
 		}
@@ -302,6 +313,25 @@ func applyAgentRunAttempt(cfg *config.RuntimeConfig, attempt agentRunAttempt) *c
 	if strings.TrimSpace(attempt.BaseURL) != "" {
 		baseURL := strings.TrimSpace(attempt.BaseURL)
 		copyFeature.BaseURL = &baseURL
+	}
+	if strings.TrimSpace(attempt.Provider) != "" {
+		providerID := strings.TrimSpace(attempt.Provider)
+		if reg, _ := modelrouting.LoadRegistry(cfg); reg.Providers != nil {
+			for id, endpoint := range reg.Providers {
+				if strings.EqualFold(id, providerID) || strings.EqualFold(modelrouting.ProviderConfigName(endpoint), providerID) {
+					providerID = id
+					break
+				}
+			}
+		}
+		if providerCfg, ok := copyFeature.Providers[providerID]; ok {
+			typeName := strings.TrimSpace(providerCfg.Type)
+			if typeName == "" {
+				typeName = strings.TrimSpace(attempt.Provider)
+			}
+			provider := strings.TrimSpace(typeName)
+			copyFeature.DefaultProvider = &provider
+		}
 	}
 	copyFeature.OpenAIAPI = strings.TrimSpace(attempt.OpenAIAPI)
 	copyFeature.Auth = strings.TrimSpace(attempt.Auth)
