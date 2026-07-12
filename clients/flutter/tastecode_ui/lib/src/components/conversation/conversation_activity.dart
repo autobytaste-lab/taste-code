@@ -684,14 +684,20 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
     // Tool chips render on a single line inside a horizontally scrollable row
     // — they never wrap/break to a second line, so a tool group always reads as
     // one compact line (overflow is reached by scrolling, not by stacking).
-    final wrappedChips = SingleChildScrollView(
-      key: const ValueKey('turn-activity-chips'),
-      scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.zero,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: chips,
+    // SizedBox(width: double.infinity) stretches the scroll track to the full
+    // conversation width (capped by the chat's max width upstream) so a short
+    // tool group still spans the whole line instead of hugging its content.
+    final wrappedChips = SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        key: const ValueKey('turn-activity-chips'),
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.zero,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: chips,
+        ),
       ),
     );
     final collapsedRow = toolLoopActive

@@ -142,6 +142,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
   String _activeChatId = '';
+  String _compactHistoryChatId = '';
   String _activeWorkspacePath = '';
   String? _activeEmbeddedTerminalId;
   int _nextChatId = 1;
@@ -247,8 +248,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _sidebarAnimationController.addListener(() {
       if (mounted) {
         setState(() {
-          _sidebarAnimatedWidth = tcDefaultLeftSidebarWidth * 
-              _sidebarAnimationController.value;
+          _sidebarAnimatedWidth =
+              tcDefaultLeftSidebarWidth * _sidebarAnimationController.value;
         });
       }
     });
@@ -542,7 +543,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
           }
           setState(() {
             _leftSidebarVisible = !_leftSidebarVisible;
-            
+
             // Animate sidebar width change with smooth easing
             if (_leftSidebarVisible) {
               // Opening: animate from current value to full (1.0)

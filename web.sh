@@ -44,6 +44,7 @@ API_HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 API_PORT="${TASTECODE_WEB_PORT:-8765}"
 WEB_APP_HOST="${TASTECODE_FLUTTER_WEB_HOST:-127.0.0.1}"
 WEB_APP_PORT="${TASTECODE_FLUTTER_WEB_PORT:-8780}"
+API_BASE="${TASTECODE_API_BASE:-}"
 
 # Admin password auth (required for public/tunnel access).
 # The password is generated and stored in $TASTECODE_CONFIG_DIR/admin-password
@@ -56,7 +57,7 @@ if [[ -z "${TASTECODE_ADMIN_PASSWORD:-}" ]]; then
   fi
   export TASTECODE_ADMIN_PASSWORD="$(cat "$TASTECODE_CONFIG_DIR/admin-password")"
 fi
-export TASTECODE_ADMIN_USER="admin"
+export TASTECODE_ADMIN_USER="${TASTECODE_ADMIN_USER:-admin}"
 echo "Admin login: TASTECODE_ADMIN_USER=$TASTECODE_ADMIN_USER, TASTECODE_ADMIN_PASSWORD=$TASTECODE_ADMIN_PASSWORD"
 
 # Shared secret header for tunnel-level authentication.
@@ -106,8 +107,7 @@ while [[ $# -gt 0 ]]; do
         echo "error: --api-base requires a URL" >&2
         exit 1
       fi
-      # For domain-published tunnels, the API base is the backend domain
-      API_BASE="https://${BACKEND_DOMAIN}"
+      API_BASE="$2"
       shift 2
       ;;
     --api-base=*)
@@ -341,7 +341,9 @@ flutter pub get
 
 # Build for production
 echo "Building Flutter web release..."
-if [[ "$TUNNEL_MODE" != "off" ]]; then
+if [[ -n "$API_BASE" ]]; then
+  _api_base="$API_BASE"
+elif [[ "$TUNNEL_MODE" != "off" ]]; then
   _api_base="https://${BACKEND_DOMAIN}"
 else
   _api_base="http://127.0.0.1:${API_PORT}"

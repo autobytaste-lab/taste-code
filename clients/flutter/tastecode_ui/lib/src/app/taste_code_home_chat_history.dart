@@ -8,6 +8,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _providerManagerPageVisible = false;
       _selectedSkill = null;
       _createFreshLocalChat(activate: true);
+      _compactHistoryChatId = '';
       _workspaceTodos = const [];
     });
     unawaited(_refreshTodos());
@@ -19,6 +20,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
       _createFreshStandaloneChat(activate: true);
+      _compactHistoryChatId = '';
       _workspaceTodos = const [];
     });
     _focusNode.requestFocus();
@@ -206,6 +208,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
                 '[TasteCode ChatHistory] _openProjectHistory added new chat to _chats: $chatId');
           }
           _activeChatId = chatId;
+          _compactHistoryChatId = cached.hasLiveWork ? '' : chatId;
           _conversationStore.activateHydrated(cached);
           _flushPendingAssistantText(chat: cached, force: true);
           _workspaceTodos = const [];
@@ -276,6 +279,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         _chats.add(selectedChat);
       }
       _activeChatId = chatId;
+      _compactHistoryChatId = selectedChat.hasLiveWork ? '' : chatId;
       _conversationStore.activateHydrated(selectedChat);
       _flushPendingAssistantText(chat: selectedChat, force: true);
       _workspaceTodos = const [];
@@ -405,6 +409,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         if (wasActive) {
           _conversationStore.hydrate(detail);
           _activeChatId = id;
+          _compactHistoryChatId = resolved.hasLiveWork ? '' : id;
           _status = resolved.busy ? resolved.status : 'ready';
         } else {
           _conversationStore.cacheHydratedDetail(detail);

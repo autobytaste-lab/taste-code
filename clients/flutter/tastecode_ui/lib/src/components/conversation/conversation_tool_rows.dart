@@ -36,9 +36,9 @@ class _ToolRowState extends State<_ToolRow> {
     final compactStatusText = _compactToolStatusText(statusText);
     final secondaryMeta = toolLineSecondaryMeta(tool, summary);
     final changeFilePath = summary.filePath.trim();
-    final showChangeFileTitle =
-        changeFilePath.isNotEmpty && isFileChangeTool(tool);
-    final changeArtifactLink = showChangeFileTitle && !tool.running
+    final showFileOperationTitle =
+        changeFilePath.isNotEmpty && isFileOperationTool(tool);
+    final changeArtifactLink = showFileOperationTitle && !tool.running
         ? ArtifactFileLink.fromPath(changeFilePath, widget.workspacePath)
         : null;
     final palette = context.tcPalette;
@@ -92,7 +92,7 @@ class _ToolRowState extends State<_ToolRow> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: showChangeFileTitle
+                  child: showFileOperationTitle
                       ? _ToolChangeTitle(
                           title: summary.title,
                           link: changeArtifactLink,
@@ -244,8 +244,12 @@ class _ToolChangeTitle extends StatelessWidget {
             ? trimmedTitle.length - displayBasename.length
             : -1;
     final prefix = splitIndex <= 0 ? '' : trimmedTitle.substring(0, splitIndex);
-    final fileTitle = displayName.isEmpty ? trimmedTitle : displayName;
+    final fileTitle = _stripFileLanguagePrefix(
+      displayName.isEmpty ? trimmedTitle : displayName,
+    );
     final fileLink = link;
+    final fileIcon = getFileIcon(fileTitle);
+    final iconWidget = fileIcon.toIcon(size: fontSize);
     final fileWidget = fileLink == null
         ? Text(
             fileTitle,
@@ -259,17 +263,26 @@ class _ToolChangeTitle extends StatelessWidget {
               letterSpacing: 0,
             ),
           )
-        : _InlineArtifactFileLink(
+        : _ToolChangeFileLinkText(
             link: fileLink,
-            onShowArtifactInReview: onShowArtifactInReview,
-            onOpenBrowserTarget: onOpenBrowserTarget,
-            onOpenArtifact: onOpenArtifact,
+            displayText: fileTitle,
             color: fileColor,
             fontSize: fontSize,
+            onShowArtifactInReview: onShowArtifactInReview,
+            onOpenArtifact: onOpenArtifact,
           );
 
+    final iconAndFile = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        iconWidget,
+        const SizedBox(width: 4),
+        Flexible(child: fileWidget),
+      ],
+    );
+
     if (prefix.isEmpty) {
-      return fileWidget;
+      return iconAndFile;
     }
 
     return Row(
@@ -291,11 +304,75 @@ class _ToolChangeTitle extends StatelessWidget {
           ),
         ),
         Flexible(
-          child: fileWidget,
+          child: iconAndFile,
         ),
       ],
     );
   }
+}
+
+class _ToolChangeFileLinkText extends StatelessWidget {
+  const _ToolChangeFileLinkText({
+    required this.link,
+    required this.displayText,
+    required this.color,
+    required this.fontSize,
+    required this.onShowArtifactInReview,
+    required this.onOpenArtifact,
+  });
+
+  final ArtifactFileLink link;
+  final String displayText;
+  final Color color;
+  final double fontSize;
+  final ValueChanged<String> onShowArtifactInReview;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => onShowArtifactInReview(link.reviewPath),
+      onSecondaryTapDown: (details) => showArtifactLinkMenu(
+        context,
+        details.globalPosition,
+        link,
+        onOpenArtifact,
+      ),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Tooltip(
+          message: link.reviewPath,
+          child: Text(
+            displayText,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: color,
+              fontSize: fontSize,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+              decoration: TextDecoration.underline,
+              decorationColor: color,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _stripFileLanguagePrefix(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) {
+    return trimmed;
+  }
+  return trimmed.replaceFirst(
+    RegExp(r'^[A-Za-z][A-Za-z0-9+#.+-]*:\s+(?=\S)'),
+    '',
+  );
 }
 
 class _ToolIcon extends StatelessWidget {

@@ -281,6 +281,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.hydrationError,
     required this.hydrating,
     required this.messages,
+    this.compactAssistantHistory = false,
     required this.revision,
     required this.activeTurnRevision,
     required this.scrollController,
@@ -304,6 +305,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final String? hydrationError;
   final bool hydrating;
   final List<ChatMessage> messages;
+  final bool compactAssistantHistory;
   final ValueListenable<int> revision;
   final ValueListenable<int> activeTurnRevision;
   final ScrollController scrollController;
@@ -401,38 +403,71 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _MessageView(
-                                      message: message,
-                                      messageIndex: index,
-                                      performanceProbe: performanceProbe,
-                                      onAnswerAsk: onAnswerAsk,
-                                      onStopTurn: onStopTurn,
-                                      workspacePath: workspacePath,
-                                      runtimeBaseUrl: runtimeBaseUrl,
-                                      onShowArtifactInReview: (path) =>
-                                          onRightPanelCommand(
-                                        RightPanelCommand.openArtifact(
-                                            path: path),
+                                    if (compactAssistantHistory &&
+                                        message.role == MessageRole.assistant &&
+                                        message.turnDone)
+                                      _CompactHistoryAssistantTurn(
+                                        message: message,
+                                        messageIndex: index,
+                                        performanceProbe: performanceProbe,
+                                        onAnswerAsk: onAnswerAsk,
+                                        onStopTurn: onStopTurn,
+                                        workspacePath: workspacePath,
+                                        runtimeBaseUrl: runtimeBaseUrl,
+                                        onShowArtifactInReview: (path) =>
+                                            onRightPanelCommand(
+                                          RightPanelCommand.openArtifact(
+                                              path: path),
+                                        ),
+                                        onOpenBrowserTarget: (target) =>
+                                            onRightPanelCommand(
+                                          isHttpUrl(target)
+                                              ? RightPanelCommand.openUrl(
+                                                  url: target)
+                                              : RightPanelCommand.openArtifact(
+                                                  path: target,
+                                                  preferredSurface: 'browser',
+                                                ),
+                                        ),
+                                        onOpenArtifact: onOpenArtifact,
+                                        turnChangeControls:
+                                            turnChangeControlsForMessage(
+                                                message),
+                                      )
+                                    else
+                                      _MessageView(
+                                        message: message,
+                                        messageIndex: index,
+                                        performanceProbe: performanceProbe,
+                                        onAnswerAsk: onAnswerAsk,
+                                        onStopTurn: onStopTurn,
+                                        workspacePath: workspacePath,
+                                        runtimeBaseUrl: runtimeBaseUrl,
+                                        onShowArtifactInReview: (path) =>
+                                            onRightPanelCommand(
+                                          RightPanelCommand.openArtifact(
+                                              path: path),
+                                        ),
+                                        onOpenBrowserTarget: (target) =>
+                                            onRightPanelCommand(
+                                          isHttpUrl(target)
+                                              ? RightPanelCommand.openUrl(
+                                                  url: target)
+                                              : RightPanelCommand.openArtifact(
+                                                  path: target,
+                                                  preferredSurface: 'browser',
+                                                ),
+                                        ),
+                                        onOpenArtifact: onOpenArtifact,
+                                        turnChangeControls:
+                                            turnChangeControlsForMessage(
+                                                message),
+                                        isLatestAssistant: isLatestAssistant,
+                                        deferLatestAssistantRichContent:
+                                            deferLatestAssistantRichContent &&
+                                                isLatestAssistant &&
+                                                !message.turnDone,
                                       ),
-                                      onOpenBrowserTarget: (target) =>
-                                          onRightPanelCommand(
-                                        isHttpUrl(target)
-                                            ? RightPanelCommand.openUrl(
-                                                url: target)
-                                            : RightPanelCommand.openArtifact(
-                                                path: target,
-                                                preferredSurface: 'browser',
-                                              ),
-                                      ),
-                                      onOpenArtifact: onOpenArtifact,
-                                      turnChangeControls:
-                                          turnChangeControlsForMessage(message),
-                                      isLatestAssistant: isLatestAssistant,
-                                      deferLatestAssistantRichContent:
-                                          deferLatestAssistantRichContent &&
-                                              isLatestAssistant &&
-                                              !message.turnDone,
-                                    ),
                                   ],
                                 ),
                               ),
@@ -486,6 +521,139 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CompactHistoryAssistantTurn extends StatefulWidget {
+  const _CompactHistoryAssistantTurn({
+    required this.message,
+    required this.messageIndex,
+    required this.onAnswerAsk,
+    required this.onStopTurn,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+    this.performanceProbe,
+    this.turnChangeControls,
+  });
+
+  final ChatMessage message;
+  final int messageIndex;
+  final ChatPerformanceProbe? performanceProbe;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final TurnChangeSummaryControls? turnChangeControls;
+
+  @override
+  State<_CompactHistoryAssistantTurn> createState() =>
+      _CompactHistoryAssistantTurnState();
+}
+
+class _CompactHistoryAssistantTurnState
+    extends State<_CompactHistoryAssistantTurn> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_expanded) {
+      return _MessageView(
+        message: widget.message,
+        messageIndex: widget.messageIndex,
+        performanceProbe: widget.performanceProbe,
+        onAnswerAsk: widget.onAnswerAsk,
+        onStopTurn: widget.onStopTurn,
+        workspacePath: widget.workspacePath,
+        runtimeBaseUrl: widget.runtimeBaseUrl,
+        onShowArtifactInReview: widget.onShowArtifactInReview,
+        onOpenBrowserTarget: widget.onOpenBrowserTarget,
+        onOpenArtifact: widget.onOpenArtifact,
+        turnChangeControls: widget.turnChangeControls,
+      );
+    }
+    final summary =
+        _historyTurnSummaryFor(widget.message, widget.workspacePath);
+    return _MessageTimestampOnHover(
+      message: widget.message,
+      alignment: CrossAxisAlignment.start,
+      timestampPadding: const EdgeInsets.only(top: 6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+        child: InkWell(
+          key: const ValueKey('compact-history-assistant-turn'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => setState(() => _expanded = true),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.task_alt_rounded,
+                        size: 13, color: context.tcPalette.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Worked · tap to expand full history',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 12,
+                          fontWeight: tcAppFontWeight,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (summary != null) ...[
+                  const SizedBox(height: 8),
+                  _TurnActivitySummary(
+                    display: summary,
+                    turnChangeControls: widget.turnChangeControls,
+                    allowExpandedDetails: false,
+                    workspacePath: widget.workspacePath,
+                    runtimeBaseUrl: widget.runtimeBaseUrl,
+                    onShowArtifactInReview: widget.onShowArtifactInReview,
+                    onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                    onOpenArtifact: widget.onOpenArtifact,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+TurnActivitySummaryDisplay? _historyTurnSummaryFor(
+  ChatMessage message,
+  String workspacePath,
+) {
+  var summary = message.turnSummary;
+  if (summary == null && message.tools.isNotEmpty) {
+    summary = buildTurnToolSummary(
+      message.tools.values.toList(),
+      workspacePath: workspacePath,
+    );
+    message.turnSummary = summary;
+  }
+  final display = buildTurnActivitySummaryDisplay(
+    tools: message.tools.values.toList(),
+    summary: summary,
+    workspacePath: workspacePath,
+  );
+  return display.hasActivity ? display : null;
 }
 
 /// A banner shown at the top of a windowed conversation list when there are

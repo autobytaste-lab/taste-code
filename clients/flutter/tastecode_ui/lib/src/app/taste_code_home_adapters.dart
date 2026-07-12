@@ -516,6 +516,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
       messages: _messages,
+      compactAssistantHistory:
+          _compactHistoryChatId == canonicalChatHistoryId(_activeChat.id),
       revision: _activeConversationRevision,
       activeTurnRevision: _activeTurnRevision,
       scrollController: _scrollController,

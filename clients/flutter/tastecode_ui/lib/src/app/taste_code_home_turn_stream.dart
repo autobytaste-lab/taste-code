@@ -183,6 +183,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
+    _compactHistoryChatId = '';
     final mentionedSkills = _skillsMentionedInInput(typedInput);
     final promptInput = _inputWithoutRecognizedSkillMentions(
       typedInput,

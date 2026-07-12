@@ -347,6 +347,15 @@ bool isBashToolCall(RuntimeTool tool) {
       name.contains('bash_tool');
 }
 
+bool isFileOperationTool(RuntimeTool tool) {
+  final simple = simplifyToolName(tool.name);
+  return simple == 'read' ||
+      simple == 'edit' ||
+      simple == 'write' ||
+      simple == 'create' ||
+      simple == 'update';
+}
+
 bool isFileChangeTool(RuntimeTool tool) {
   final simple = simplifyToolName(tool.name);
   if (simple == 'edit' ||

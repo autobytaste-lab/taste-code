@@ -96,7 +96,7 @@ Widget _buildFileLink({
     ),
   );
   final isEdited = linkedFile.added > 0 && linkedFile.removed > 0;
-  final linkColor = isEdited ? tcYellow : tcChatAccentBlue;
+  final linkColor = tcChatAccentBlue;
   return _InlineArtifactFileLink(
     link: ArtifactFileLink.fromPath(filePath, workspacePath),
     onShowArtifactInReview: onShowArtifactInReview,
@@ -363,7 +363,7 @@ class _ToolDiffFilePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final lines = file.lines.take(18).toList();
     final isEdited = file.added > 0 && file.removed > 0;
-    final fileNameColor = isEdited ? tcYellow : tcChatAccentBlue;
+    final fileNameColor = tcChatAccentBlue;
     final fileIcon = getFileIcon(file.path);
     final language = getLanguageForExtension(file.path);
     return Column(
