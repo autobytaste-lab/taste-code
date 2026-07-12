@@ -202,6 +202,7 @@ class ChatDisplayTurnState {
       startedAt: startedAt,
       conversationDisplayMode: fallbackDisplayMode,
       finishReason: finishReason,
+      seq: seq,
     );
     final reasoningText = displayReasoning;
     if (reasoningText.trim().isNotEmpty) {

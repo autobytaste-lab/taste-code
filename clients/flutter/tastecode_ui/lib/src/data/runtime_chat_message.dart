@@ -8,6 +8,8 @@ class ChatMessage {
     this.thinkingMode = ChatThinkingMode.general,
     this.hasExplicitThinkingMode = false,
     this.finishReason = '',
+    this.id = '',
+    this.seq = 0,
   })  : role = MessageRole.user,
         attachments = List<ChatAttachment>.unmodifiable(attachments),
         conversationDisplayMode = ConversationDisplayMode.codex,
@@ -27,7 +29,9 @@ class ChatMessage {
       this.conversationDisplayMode = ConversationDisplayMode.codex,
       this.toolCallParser = '',
       String reasoningText = '',
-      this.finishReason = ''})
+      this.finishReason = '',
+      this.id = '',
+      this.seq = 0})
       : role = MessageRole.assistant,
         attachments = const [],
         _textBuffer = StringBuffer(text),
@@ -49,6 +53,17 @@ class ChatMessage {
   final String toolCallParser;
   final ChatThinkingMode thinkingMode;
   final bool hasExplicitThinkingMode;
+
+  /// Stable backend-assigned identifier for this message (e.g. "msg-..."). Empty
+  /// for transient UI status messages and live messages before the backend has
+  /// assigned an id. Used as a stable React/list key and for dedup on refresh.
+  final String id;
+
+  /// Monotonic sequence number assigned by the backend based on message position
+  /// within the session. Zero for transient UI messages and live messages before
+  /// the first backend event arrives. Used as the canonical display-order key by
+  /// [insertChatMessageInDisplayOrder]; falls back to [startedAt] when zero.
+  final int seq;
   StringBuffer _textBuffer;
   String? _textCache;
   final StringBuffer _reasoningBuffer;

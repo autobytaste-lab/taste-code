@@ -32,6 +32,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onNewChat: _startNewLocalChat,
       onNewStandaloneChat: _startNewStandaloneChat,
       onAddProject: _openAddProjectDialog,
+      onOpenProjectFolder: _openProjectFolderDialog,
       onOpenProject: _openSidebarProject,
       onRevealProject: _revealSidebarProject,
       onCloseProject: _closeSidebarProject,

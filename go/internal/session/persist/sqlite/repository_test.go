@@ -438,3 +438,134 @@ func hasSummaryStatus(summaries []persist.SessionSummary, id string, status stri
 	}
 	return false
 }
+
+// TestRepositoryMessageIdentityRoundTrip verifies that the ID, Seq, and CreatedAt fields on
+// types.ConversationMessage survive a save → load cycle through the SQLite backend. These are
+// the canonical display-ordering and dedup keys used by the web UI.
+func TestRepositoryMessageIdentityRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	repo := mustRepository(t, t.TempDir())
+	defer repo.Close()
+
+	created, err := repo.Create(ctx, persist.CreateSessionRequest{Title: "identity", Model: "m"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	userMsg := types.NewUserText("first")
+	// Simulate the runtime minting Seq/CreatedAt centrally (pushSessionMessage does this).
+	userMsg.Seq = 0
+	if userMsg.ID == "" || userMsg.CreatedAt == 0 {
+		t.Fatalf("constructor did not mint ID/CreatedAt: %#v", userMsg)
+	}
+	if err := repo.AppendMessage(ctx, created.Handle, userMsg); err != nil {
+		t.Fatalf("AppendMessage user: %v", err)
+	}
+
+	asstMsg := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("reply")})
+	if err := repo.AppendMessage(ctx, created.Handle, asstMsg); err != nil {
+		t.Fatalf("AppendMessage assistant: %v", err)
+	}
+
+	loaded, err := repo.Load(ctx, persist.SessionRef{ID: created.Handle.ID})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := len(loaded.Session.Messages); got != 2 {
+		t.Fatalf("message count = %d, want 2", got)
+	}
+
+	gotUser := loaded.Session.Messages[0]
+	if gotUser.ID != userMsg.ID {
+		t.Errorf("user ID = %q, want %q", gotUser.ID, userMsg.ID)
+	}
+	if gotUser.CreatedAt != userMsg.CreatedAt {
+		t.Errorf("user CreatedAt = %d, want %d", gotUser.CreatedAt, userMsg.CreatedAt)
+	}
+
+	gotAsst := loaded.Session.Messages[1]
+	if gotAsst.ID != asstMsg.ID {
+		t.Errorf("assistant ID = %q, want %q", gotAsst.ID, asstMsg.ID)
+	}
+	if gotAsst.CreatedAt != asstMsg.CreatedAt {
+		t.Errorf("assistant CreatedAt = %d, want %d", gotAsst.CreatedAt, asstMsg.CreatedAt)
+	}
+
+	// Schema should report version 2 (the migration that added id/seq columns).
+	version, err := repo.SchemaVersion(ctx)
+	if err != nil {
+		t.Fatalf("SchemaVersion: %v", err)
+	}
+	if version < 2 {
+		t.Fatalf("schema version = %d, want >= 2", version)
+	}
+}
+
+// TestRepositorySchemaV2MigrationIsIdempotent verifies that opening a repository on an existing
+// v1 database upgrades it to v2 (adding id/seq columns) and that re-opening is a no-op.
+func TestRepositorySchemaV2MigrationIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "sessions.sqlite")
+	workspace := t.TempDir()
+
+	first, err := Open(dbPath, workspace)
+	if err != nil {
+		t.Fatalf("Open first: %v", err)
+	}
+	created, err := first.Create(ctx, persist.CreateSessionRequest{Title: "migrate", Model: "m"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := first.AppendMessage(ctx, created.Handle, types.NewUserText("pre-migration")); err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	// Also append a "legacy" message with explicitly empty ID/CreatedAt/Seq to simulate a record
+	// written by a pre-A1 binary. The backend must store and reload it without error.
+	legacyMsg := types.ConversationMessage{
+		Role:   types.MessageRoleAssistant,
+		Blocks: []types.ContentBlock{types.NewTextBlock("legacy-no-id")},
+	}
+	if err := first.AppendMessage(ctx, created.Handle, legacyMsg); err != nil {
+		t.Fatalf("AppendMessage legacy: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("Close first: %v", err)
+	}
+
+	// Re-open: applySchema should run the v2 migration (idempotent ALTERs).
+	second, err := Open(dbPath, workspace)
+	if err != nil {
+		t.Fatalf("Open second: %v", err)
+	}
+	defer second.Close()
+	loaded, err := second.Load(ctx, persist.SessionRef{ID: created.Handle.ID})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := len(loaded.Session.Messages); got != 2 {
+		t.Fatalf("message count after migration = %d, want 2", got)
+	}
+	// The legacy message (empty ID at write time) reloads with an empty ID; backfill happens at
+	// the session layer (backfillLegacyMessageIDs), not in the persist backend.
+	legacyReloaded := loaded.Session.Messages[1]
+	if legacyReloaded.ID != "" {
+		t.Errorf("legacy message ID = %q, want empty (legacy)", legacyReloaded.ID)
+	}
+
+	// A fresh message appended post-migration must round-trip its identity.
+	newMsg := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("post-migration")})
+	if err := second.AppendMessage(ctx, created.Handle, newMsg); err != nil {
+		t.Fatalf("AppendMessage post-migration: %v", err)
+	}
+	reloaded, err := second.Load(ctx, persist.SessionRef{ID: created.Handle.ID})
+	if err != nil {
+		t.Fatalf("reLoad: %v", err)
+	}
+	if got := len(reloaded.Session.Messages); got != 3 {
+		t.Fatalf("message count after post-migration append = %d, want 3", got)
+	}
+	post := reloaded.Session.Messages[2]
+	if post.ID != newMsg.ID {
+		t.Errorf("post-migration ID = %q, want %q", post.ID, newMsg.ID)
+	}
+}

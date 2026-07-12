@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 )
 
 const (
@@ -129,6 +131,16 @@ func (s *Server) chatDisplayState(chatID string, workspaceRoot string) chatDispl
 		response.Metrics.ReasoningChars += len(response.ActiveTurn.Reasoning)
 		response.Metrics.ToolCount += len(response.ActiveTurn.Tools)
 	}
+	logger.Default().Debug("webui.display_state_projected",
+		"chat_id", response.ChatID,
+		"status", response.Status,
+		"message_count", response.Metrics.MessageCount,
+		"rendered_messages", response.Metrics.RenderedMessages,
+		"truncated", response.Truncated,
+		"omitted_messages", response.OmittedMessages,
+		"loaded_through_seq", response.LoadedThroughSeq,
+		"running", response.Running,
+	)
 	return response
 }
 

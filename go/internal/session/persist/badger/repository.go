@@ -85,6 +85,8 @@ type messageRecord struct {
 	Blocks      []types.ContentBlock `json:"blocks"`
 	Usage       *types.TokenUsage    `json:"usage,omitempty"`
 	CreatedAtMS uint64               `json:"created_at_ms,omitempty"`
+	ID          string               `json:"id,omitempty"`
+	Seq         int64                `json:"seq,omitempty"`
 }
 
 type promptRecord struct {
@@ -330,7 +332,7 @@ func (r *Repository) SaveSnapshot(ctx context.Context, handle persist.SessionHan
 		return err
 	}
 	for i, msg := range sess.Messages {
-		rec := messageRecord{Role: string(msg.Role), Blocks: msg.Blocks, Usage: msg.Usage, CreatedAtMS: meta.UpdatedAtMS}
+		rec := messageRecord{Role: string(msg.Role), Blocks: msg.Blocks, Usage: msg.Usage, CreatedAtMS: meta.UpdatedAtMS, ID: msg.ID, Seq: msg.Seq}
 		if err := r.putJSON(r.namespace("messages"), ordinalKey(id, i), rec); err != nil {
 			return err
 		}
@@ -367,7 +369,7 @@ func (r *Repository) AppendMessage(ctx context.Context, handle persist.SessionHa
 		return err
 	}
 	now := nowMS()
-	rec := messageRecord{Role: string(msg.Role), Blocks: msg.Blocks, Usage: msg.Usage, CreatedAtMS: now}
+	rec := messageRecord{Role: string(msg.Role), Blocks: msg.Blocks, Usage: msg.Usage, CreatedAtMS: now, ID: msg.ID, Seq: msg.Seq}
 	if err := r.putJSON(r.namespace("messages"), ordinalKey(id, meta.MessageCount), rec); err != nil {
 		return err
 	}
@@ -646,7 +648,7 @@ func (r *Repository) loadMessages(id string) ([]types.ConversationMessage, error
 		if err := json.Unmarshal(entry.Value, &rec); err != nil {
 			return nil, err
 		}
-		msg := types.ConversationMessage{Role: types.MessageRole(rec.Role), Blocks: rec.Blocks, Usage: rec.Usage}
+		msg := types.ConversationMessage{ID: rec.ID, Seq: rec.Seq, CreatedAt: int64(rec.CreatedAtMS), Role: types.MessageRole(rec.Role), Blocks: rec.Blocks, Usage: rec.Usage}
 		messages = append(messages, msg)
 	}
 	return messages, nil

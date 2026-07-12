@@ -430,6 +430,17 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       chat.activeAssistant = assistant;
       chat.toolFeed.clear();
     });
+    _recordMessageTrace(
+      chat: chat,
+      phase: 'turn_user_appended',
+      message: user,
+      note: 'inputChars=${visibleInput.length}',
+    );
+    _recordMessageTrace(
+      chat: chat,
+      phase: 'turn_assistant_created',
+      message: assistant,
+    );
     _syncTurnElapsedTimer();
     _startWorkforceSubscription(chat);
     if (_chatIsActive(chat)) {
@@ -632,6 +643,14 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           resume: resume,
           afterSeq: lastSeq,
         )) {
+          if (!receivedEvent) {
+            _recordMessageTrace(
+              chat: chat,
+              phase: 'stream_first_event',
+              event: event,
+              note: 'resume=$resume afterSeq=$lastSeq',
+            );
+          }
           receivedEvent = true;
           final seq = event.seq;
           if (seq > 0) {
@@ -642,6 +661,13 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           }
           if (event.type == 'done' || event.type == 'error') {
             receivedTerminalEvent = true;
+            _recordMessageTrace(
+              chat: chat,
+              phase: 'stream_terminal_event',
+              event: event,
+              message: chat.activeAssistant,
+              note: 'type=${event.type} lastSeq=$lastSeq',
+            );
           }
           if (!_serverOnline) {
             _markServerOnline();

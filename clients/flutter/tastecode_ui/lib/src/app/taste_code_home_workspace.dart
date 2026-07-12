@@ -681,6 +681,18 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     return normalized.contains(_standaloneChatWorkspaceMarker);
   }
 
+  /// True for any chat that belongs to the standalone (no-project) scope.
+  ///
+  /// Desktop standalone chats get a real on-disk workspace path containing
+  /// [_standaloneChatWorkspaceMarker], while web standalone chats use an empty
+  /// path. Treat both as the same scope so a chat created on one platform can
+  /// still be reselected on the other, and so switching to a standalone chat
+  /// finds it regardless of how its workspace was represented at creation time.
+  bool _chatIsStandaloneScope(String workspacePath) {
+    final normalized = normalizeWorkspacePath(workspacePath);
+    return normalized.isEmpty || _isStandaloneChatWorkspacePath(normalized);
+  }
+
   String _standaloneChatWorkspacePath() {
     if (kIsWeb) {
       return '';

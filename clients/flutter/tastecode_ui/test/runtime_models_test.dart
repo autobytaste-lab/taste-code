@@ -1692,6 +1692,35 @@ void main() {
       expect(summary.updatedAt, latest);
     });
 
+    test(
+        'standalone chat with on-disk marker workspace keeps prompt and scope '
+        'when projected to sidebar item', () {
+      // Regression: desktop standalone chats get a real on-disk workspace path
+      // containing the standalone marker (not an empty path). Switching to such
+      // a chat previously lost the user prompt display and dropped the row from
+      // the sidebar because the scope check required an empty workspace path.
+      final created = DateTime.utc(2026, 7, 12);
+      const standaloneWorkspace =
+          '/home/dev/.tastecode/standalone-chat/chat-12345-1';
+      final chat = ChatConversation(
+        id: 'local-standalone-1',
+        title: 'Standalone chat',
+        workspacePath: standaloneWorkspace,
+        createdAt: created,
+      )..messages.add(ChatMessage.user('refactor the parser', startedAt: created));
+
+      final summary = ConversationSummary.fromChat(chat, active: true);
+      final item = ProjectChatHistoryItem.fromSummary(summary);
+
+      // The summary must carry the standalone workspace so the scope check
+      // (empty OR marker) can re-find the chat when it is reselected.
+      expect(summary.workspacePath, standaloneWorkspace);
+      // The user prompt must survive the projection so the sidebar row keeps
+      // showing it instead of falling back to 'Chat history'.
+      expect(item.promptSummary, 'refactor the parser');
+      expect(item.active, isTrue);
+    });
+
     test('history sorting keeps newest-created chats first', () {
       final olderCreatedNewerActivity = historyItem(
         'older-created-newer-activity',

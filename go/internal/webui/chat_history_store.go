@@ -1053,8 +1053,12 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 	}
 	displayMode := conversationDisplayModeFromSession(sess)
 	visibleMessages := chatHistoryVisibleMessages(sess.Messages)
+	// Synthesized times are only a fallback for legacy messages that lack a real CreatedAt
+	// (older session files written before the createdAtMs field existed).
 	messageTimes := syntheticChatMessageTimes(len(visibleMessages), createdAtMS, updatedAtMS)
 	messages := make([]chatMessageDTO, 0, len(visibleMessages))
+	legacyCount := 0
+	minSeq, maxSeq := int64(-1), int64(-1)
 	for index, message := range visibleMessages {
 		role := string(message.Role)
 		if role != "user" && role != "assistant" {
@@ -1062,7 +1066,11 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 		}
 		attachments := chatAttachmentsFromMessage(message)
 		dto := chatMessageDTOFromConversationMessage(message, displayMode)
-		if index < len(messageTimes) {
+		// Prefer the message's authoritative creation time; synthesize only when missing.
+		if message.CreatedAt != 0 {
+			applyChatMessageTimestamp(&dto, time.UnixMilli(message.CreatedAt).UTC())
+		} else if index < len(messageTimes) {
+			legacyCount++
 			applyChatMessageTimestamp(&dto, messageTimes[index])
 		}
 		dto.Attachments = attachments
@@ -1073,8 +1081,28 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 			len(attachments) == 0 {
 			continue
 		}
+		if dto.Seq > 0 {
+			if minSeq < 0 || dto.Seq < minSeq {
+				minSeq = dto.Seq
+			}
+			if dto.Seq > maxSeq {
+				maxSeq = dto.Seq
+			}
+		}
 		messages = append(messages, dto)
 	}
+	// Stable sort by Seq so windowed/rotated families render in canonical order regardless of
+	// file load order. Messages with Seq==0 (legacy/live) keep their relative insertion order
+	// via sort.Slice stability.
+	sort.SliceStable(messages, func(i, j int) bool { return messages[i].Seq < messages[j].Seq })
+	logger.Default().Debug("webui.chat_messages_built",
+		"chat_id", sess.SessionID,
+		"visible_count", len(visibleMessages),
+		"returned_count", len(messages),
+		"min_seq", minSeq,
+		"max_seq", maxSeq,
+		"legacy_count", legacyCount,
+	)
 	return messages
 }
 
@@ -1130,6 +1158,8 @@ func applyChatMessageTimestamp(dto *chatMessageDTO, at time.Time) {
 
 func chatMessageDTOFromConversationMessage(message types.ConversationMessage, displayMode string) chatMessageDTO {
 	dto := chatMessageDTO{
+		ID:                      message.ID,
+		Seq:                     message.Seq,
 		Role:                    string(message.Role),
 		Text:                    strings.TrimSpace(message.TextContent()),
 		ConversationDisplayMode: displayMode,

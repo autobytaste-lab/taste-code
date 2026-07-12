@@ -135,14 +135,17 @@ bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
 List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   Iterable<ProjectChatMessage> messages,
 ) {
-  // The backend already returns persisted history in the same sequence the live
-  // conversation used: user prompt, assistant reasoning/text/tool elements, then
-  // follow-up messages.  Many saved history DTOs do not carry reliable
-  // per-message createdAt values, so timestamp sorting can scramble hydrated
-  // chats when parsed messages receive near-identical client-side timestamps.
-  // Preserve the backend array order to keep history display aligned with live
-  // conversation display.
-  return List<ProjectChatMessage>.unmodifiable(messages);
+  // The backend returns persisted history in session/seq order. When every message carries a
+  // non-zero seq (the common case for newly-written sessions), sort stably by seq ascending so
+  // the display order is canonical regardless of how rotated files were concatenated on load.
+  // When any message lacks a seq (legacy sessions predating the field, or live messages),
+  // preserve the backend array order — timestamp sorting would scramble hydrated chats because
+  // legacy messages receive near-identical client-side timestamps.
+  final list = List<ProjectChatMessage>.of(messages);
+  if (list.isEmpty || list.every((m) => m.seq > 0)) {
+    list.sort((a, b) => a.seq.compareTo(b.seq));
+  }
+  return List<ProjectChatMessage>.unmodifiable(list);
 }
 
 class ProjectChatMessage {
@@ -155,6 +158,8 @@ class ProjectChatMessage {
     this.conversationDisplayMode = ConversationDisplayMode.auto,
     DateTime? createdAt,
     List<ChatAttachment> attachments = const [],
+    this.id = '',
+    this.seq = 0,
   })  : createdAt = createdAt ?? DateTime.now(),
         elements = List<ConversationElement>.unmodifiable(elements),
         tools = List<RuntimeTool>.unmodifiable(tools),
@@ -185,6 +190,8 @@ class ProjectChatMessage {
           .where((attachment) =>
               attachment.isPlugin || attachment.path.trim().isNotEmpty)
           .toList(),
+      id: _string(json['id']),
+      seq: _int(json['seq']),
     );
   }
 
@@ -196,6 +203,14 @@ class ProjectChatMessage {
   final ConversationDisplayMode conversationDisplayMode;
   final DateTime createdAt;
   final List<ChatAttachment> attachments;
+
+  /// Stable backend-assigned message id (e.g. "msg-..."). Empty for legacy
+  /// sessions that predate the id field.
+  final String id;
+
+  /// Backend-assigned monotonic sequence number used for display ordering.
+  /// Zero for legacy messages; falls back to insertion order in that case.
+  final int seq;
 
   bool get hasDisplayContent =>
       text.trim().isNotEmpty ||
@@ -212,6 +227,8 @@ class ProjectChatMessage {
         text,
         startedAt: createdAt,
         attachments: attachments,
+        id: id,
+        seq: seq,
       );
       for (final element in elements) {
         if (element.kind == ConversationElementKind.steerPrompt) {
@@ -229,6 +246,8 @@ class ProjectChatMessage {
         startedAt: createdAt,
         reasoningText: reasoningText,
         conversationDisplayMode: displayMode,
+        id: id,
+        seq: seq,
       );
       for (final tool in tools) {
         assistant.upsertTool(tool);
@@ -239,6 +258,8 @@ class ProjectChatMessage {
       '',
       startedAt: createdAt,
       conversationDisplayMode: displayMode,
+      id: id,
+      seq: seq,
     );
     for (final element in elements) {
       switch (element.kind) {

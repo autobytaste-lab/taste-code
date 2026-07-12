@@ -237,10 +237,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (chatId.isEmpty) {
       return;
     }
+    // A standalone chat's workspace path is either empty (web) or carries the
+    // standalone marker (desktop on-disk path). Match on the scope, not on an
+    // empty path, so desktop standalone chats can be reselected after they have
+    // been hydrated. Without this, the lookup silently missed every desktop
+    // standalone chat and the click did nothing while the row fell out of the
+    // derived sidebar list.
     ChatConversation? chat;
     for (final candidate in _chats) {
       if (canonicalChatHistoryId(candidate.id) == chatId &&
-          normalizeWorkspacePath(candidate.workspacePath).isEmpty) {
+          _chatIsStandaloneScope(candidate.workspacePath)) {
         chat = candidate;
         break;
       }
@@ -248,13 +254,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     final cached = _conversationStore.detailFor(chatId)?.chat;
     if (chat == null &&
         cached != null &&
-        normalizeWorkspacePath(cached.workspacePath).isEmpty) {
+        _chatIsStandaloneScope(cached.workspacePath)) {
       chat = cached;
     }
-    final selectedChat = chat;
-    if (selectedChat == null) {
-      return;
-    }
+    // If the chat isn't materialized yet (e.g. it only exists as a saved history
+    // row and hydration hasn't run), keep a placeholder under the selected id so
+    // the surface stays keyed to the row the user clicked. Previously we bailed
+    // out here, which left _activeChatId pointing at the previous chat (so the
+    // prompt looked "lost") and let the clicked chat fall out of the sidebar
+    // because its summary stayed inactive with no messages.
+    final selectedChat = chat ?? _ensureSelectedChatPlaceholder(chatId);
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
@@ -531,6 +540,25 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat ConversationDetail created: hydratedThroughSeq=${detail.hydratedThroughSeq}, messageCount=${detail.chat.messages.length}');
+      // Structured trace of the hydrated message seq range for display-order diagnostics.
+      var hydrateMinSeq = 0;
+      var hydrateMaxSeq = 0;
+      for (final m in detail.chat.messages) {
+        if (m.seq > 0) {
+          if (hydrateMinSeq == 0 || m.seq < hydrateMinSeq) {
+            hydrateMinSeq = m.seq;
+          }
+          if (m.seq > hydrateMaxSeq) {
+            hydrateMaxSeq = m.seq;
+          }
+        }
+      }
+      unawaited(_writeUiLog(
+        'message-trace phase=hydrated chat=$chatId '
+        'messages=${detail.chat.messages.length} '
+        'minSeq=$hydrateMinSeq maxSeq=$hydrateMaxSeq '
+        'loadedThroughSeq=${detail.hydratedThroughSeq}',
+      ));
       final retainedTextChars = detail.chat.messages.fold<int>(
         0,
         (total, message) => total + message.text.length,

@@ -121,13 +121,44 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		full := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("full"))) == "true"
 		view, err := s.chatHistoryConversationViewFull(chatID, workspaceRoot, full)
 		if err != nil {
+			logger.Default().Error("webui.chat_history_detail_failed", err,
+				"chat_id", chatID,
+				"workspace_root", workspaceRoot,
+				"full", full,
+			)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 		if !view.Found {
+			logger.Default().Debug("webui.chat_history_detail_not_found",
+				"chat_id", chatID,
+				"workspace_root", workspaceRoot,
+				"full", full,
+			)
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "chat history not found"})
 			return
 		}
+		messageCount := len(view.Conversation.Messages)
+		var minSeq, maxSeq int64
+		for _, msg := range view.Conversation.Messages {
+			if msg.Seq > 0 {
+				if minSeq == 0 || msg.Seq < minSeq {
+					minSeq = msg.Seq
+				}
+				if msg.Seq > maxSeq {
+					maxSeq = msg.Seq
+				}
+			}
+		}
+		logger.Default().Info("webui.chat_history_detail_success",
+			"chat_id", chatID,
+			"workspace_root", workspaceRoot,
+			"full", full,
+			"message_count", messageCount,
+			"min_seq", minSeq,
+			"max_seq", maxSeq,
+			"loaded_through_seq", view.Conversation.LoadedThroughSeq,
+		)
 		writeJSON(w, http.StatusOK, view.Conversation)
 		return
 	}

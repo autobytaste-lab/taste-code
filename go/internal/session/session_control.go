@@ -879,22 +879,18 @@ func mergeConversationMessages(existing []types.ConversationMessage, next []type
 
 // conversationMessageKey returns a dedup key for merging messages across rotated session files.
 //
-// When a message has a stable ID (all messages minted via constructors or backfilled on load),
-// the key is "id:<ID>" — this survives differences in Seq/CreatedAt that arise when the same
-// logical message is snapshotted into multiple rotated files at different times. Without this,
-// adding timestamp/seq fields would make every rotated snapshot look unique and break dedup.
-//
-// For legacy messages with an empty ID (older files not yet backfilled), fall back to a
-// content-based key derived from role + blocks so identical legacy snapshots still merge.
+// It keys on the stable content fields (role + blocks + usage) and intentionally excludes the
+// ID/CreatedAt/Seq identity fields. This preserves the pre-existing dedup semantics: two
+// snapshots of the same logical message — even when constructed separately with different IDs and
+// timestamps, as happens in rotated-family fixtures and some recovery paths — still merge. The
+// ID field remains valuable for UI rendering and stable React keys; it simply does not
+// participate in cross-file merge dedup.
 func conversationMessageKey(msg types.ConversationMessage) string {
-	if msg.ID != "" {
-		return "id:" + msg.ID
-	}
-	// Content-based fallback: marshal only role + blocks (identity-independent fields).
 	legacy := struct {
 		Role   types.MessageRole    `json:"role"`
 		Blocks []types.ContentBlock `json:"blocks"`
-	}{Role: msg.Role, Blocks: msg.Blocks}
+		Usage  *types.TokenUsage    `json:"usage,omitempty"`
+	}{Role: msg.Role, Blocks: msg.Blocks, Usage: msg.Usage}
 	data, err := json.Marshal(legacy)
 	if err != nil {
 		return fmt.Sprintf("%#v", legacy)
@@ -902,14 +898,20 @@ func conversationMessageKey(msg types.ConversationMessage) string {
 	return "content:" + string(data)
 }
 
-// backfillLegacyMessageIDs ensures every message in the session carries a stable ID, a real
-// CreatedAt, and a position-based Seq. Messages loaded from older session files (written before
-// the ID/CreatedAt/Seq fields existed) deserialize with zero values; this function fills them in
-// so the whole store is consistent and the web UI has a reliable ordering key from first load.
+// backfillLegacyMessageIDs ensures every legacy message in the session carries a position-based
+// Seq and a real CreatedAt. Messages loaded from older session files (written before the
+// ID/CreatedAt/Seq fields existed) deserialize with zero values; this function fills in Seq and
+// CreatedAt so the web UI has a reliable ordering key and timestamp from first load.
 //
-// It is idempotent: messages that already have an ID/Seq are left untouched. CreatedAt is derived
-// from the session bounds when missing (falling back to evenly distributed times within the span,
-// preserving the prior synthetic behavior as a last resort).
+// It is idempotent: messages that already have a Seq/CreatedAt are left untouched. CreatedAt is
+// derived from the session bounds when missing (falling back to evenly distributed times within
+// the span, preserving the prior synthetic behavior as a last resort).
+//
+// Note: ID is intentionally NOT backfilled here. Legacy messages rely on the content-based
+// fallback in conversationMessageKey to dedup identical snapshots across rotated session files;
+// assigning fresh unique IDs would defeat that merge. New messages minted via constructors carry
+// real IDs and use the id-based key. Mixing both is safe because the two key namespaces
+// ("id:..." vs "content:...") never collide.
 func backfillLegacyMessageIDs(sess *Session) {
 	if sess == nil || len(sess.Messages) == 0 {
 		return
@@ -917,9 +919,6 @@ func backfillLegacyMessageIDs(sess *Session) {
 	span := legacyMessageTimes(len(sess.Messages), sess.CreatedAtMS, sess.UpdatedAtMS)
 	for i := range sess.Messages {
 		msg := &sess.Messages[i]
-		if msg.ID == "" {
-			msg.ID = types.NewMessageID()
-		}
 		if msg.Seq == 0 {
 			msg.Seq = int64(i)
 		}

@@ -182,11 +182,13 @@ class _SidebarSectionHeader extends StatelessWidget {
     required this.title,
     this.onRefresh,
     this.onAdd,
+    this.onOpenProjectFolder,
   });
 
   final String title;
   final Future<void> Function()? onRefresh;
   final VoidCallback? onAdd;
+  final VoidCallback? onOpenProjectFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +214,17 @@ class _SidebarSectionHeader extends StatelessWidget {
               tooltip: 'Refresh project',
               onPressed: onRefresh,
               icon: Icon(Icons.filter_list,
+                  size: 16, color: context.tcPalette.muted),
+            ),
+          ],
+          if (onOpenProjectFolder != null) ...[
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              padding: EdgeInsets.zero,
+              tooltip: 'Open folder',
+              onPressed: onOpenProjectFolder,
+              icon: Icon(Icons.folder_open_outlined,
                   size: 16, color: context.tcPalette.muted),
             ),
           ],

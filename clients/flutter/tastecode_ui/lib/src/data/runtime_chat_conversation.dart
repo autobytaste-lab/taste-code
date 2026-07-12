@@ -110,6 +110,15 @@ class ChatConversation {
   }
 }
 
+/// Inserts [message] into [messages] at the correct display position.
+///
+/// Ordering priority:
+/// 1. When both [ChatMessage.seq] values are non-zero, order by seq ascending. This is the
+///    backend-authoritative key and is stable across reloads, refreshes, and rotated history.
+/// 2. Otherwise fall back to [ChatMessage.startedAt] comparison (the previous behavior), which
+///    covers transient UI messages and live messages before the first backend event arrives.
+///
+/// The walk is back-to-front so the common append case (newest message) is O(1).
 void insertChatMessageInDisplayOrder(
   List<ChatMessage> messages,
   ChatMessage message,
@@ -117,12 +126,21 @@ void insertChatMessageInDisplayOrder(
   var insertAt = messages.length;
   for (var index = messages.length - 1; index >= 0; index--) {
     final existing = messages[index];
-    if (!existing.startedAt.isAfter(message.startedAt)) {
+    if (_chatMessageShouldComeBefore(existing, message)) {
       break;
     }
     insertAt = index;
   }
   messages.insert(insertAt, message);
+}
+
+/// Returns true when [a] should be displayed at or before [b] (i.e. [b] is not strictly
+/// greater than [a]). Uses seq when both are non-zero, else falls back to startedAt.
+bool _chatMessageShouldComeBefore(ChatMessage a, ChatMessage b) {
+  if (a.seq > 0 && b.seq > 0) {
+    return a.seq <= b.seq;
+  }
+  return !a.startedAt.isAfter(b.startedAt);
 }
 
 void preserveLiveRuntimeStateForRefreshedChat(

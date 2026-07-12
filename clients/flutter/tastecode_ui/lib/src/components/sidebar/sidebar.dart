@@ -16,6 +16,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.onNewChat,
     required this.onNewStandaloneChat,
     required this.onAddProject,
+    required this.onOpenProjectFolder,
     required this.onOpenProject,
     required this.onRevealProject,
     required this.onCloseProject,
@@ -47,6 +48,7 @@ class _ProjectSidebar extends StatelessWidget {
   final VoidCallback onNewChat;
   final VoidCallback onNewStandaloneChat;
   final VoidCallback onAddProject;
+  final VoidCallback onOpenProjectFolder;
   final ValueChanged<SidebarProject> onOpenProject;
   final ValueChanged<SidebarProject> onRevealProject;
   final ValueChanged<SidebarProject> onCloseProject;
@@ -168,6 +170,7 @@ class _ProjectSidebar extends StatelessWidget {
                   title: 'Projects',
                   onRefresh: onRefresh,
                   onAdd: onAddProject,
+                  onOpenProjectFolder: onOpenProjectFolder,
                 ),
                 for (final project in projects) ...[
                   Builder(builder: (context) {

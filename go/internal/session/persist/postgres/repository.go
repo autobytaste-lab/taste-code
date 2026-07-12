@@ -20,7 +20,7 @@ import (
 var _ persist.Repository = (*Repository)(nil)
 
 const (
-	schemaVersion            = 1
+	schemaVersion            = 2
 	defaultOperationDeadline = 30 * time.Second
 )
 
@@ -113,6 +113,8 @@ func (r *Repository) applySchema(ctx context.Context) error {
 			usage_json TEXT NOT NULL DEFAULT '',
 			content_hash TEXT NOT NULL DEFAULT '',
 			created_at_ms BIGINT NOT NULL DEFAULT 0,
+			id TEXT NOT NULL DEFAULT '',
+			seq BIGINT NOT NULL DEFAULT 0,
 			PRIMARY KEY(workspace_root, session_id, ordinal)
 		)`,
 		`CREATE TABLE IF NOT EXISTS session_prompt_history(
@@ -136,6 +138,17 @@ func (r *Repository) applySchema(ctx context.Context) error {
 	}
 	for _, stmt := range stmts {
 		if _, err := r.db.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	// v2 migration: add `id` and `seq` columns to session_messages for pre-existing databases
+	// (fresh DBs already have them from the CREATE TABLE above). Postgres supports ADD COLUMN IF
+	// NOT EXISTS, so this is idempotent. Existing rows get the column defaults.
+	for _, col := range []string{
+		`ALTER TABLE session_messages ADD COLUMN IF NOT EXISTS id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE session_messages ADD COLUMN IF NOT EXISTS seq BIGINT NOT NULL DEFAULT 0`,
+	} {
+		if _, err := r.db.ExecContext(ctx, col); err != nil {
 			return err
 		}
 	}
@@ -746,7 +759,7 @@ func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id stri
 
 // Repository.loadMessages implements the load messages operation for the Repository receiver.
 func (r *Repository) loadMessages(ctx context.Context, workspaceRoot string, id string) ([]types.ConversationMessage, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT role, blocks_json, usage_json FROM session_messages WHERE workspace_root = $1 AND session_id = $2 ORDER BY ordinal ASC`, workspaceRoot, id)
+	rows, err := r.db.QueryContext(ctx, `SELECT role, blocks_json, usage_json, id, seq, created_at_ms FROM session_messages WHERE workspace_root = $1 AND session_id = $2 ORDER BY ordinal ASC`, workspaceRoot, id)
 	if err != nil {
 		return nil, err
 	}
@@ -756,14 +769,17 @@ func (r *Repository) loadMessages(ctx context.Context, workspaceRoot string, id 
 		var role string
 		var blocksJSON string
 		var usageJSON string
-		if err := rows.Scan(&role, &blocksJSON, &usageJSON); err != nil {
+		var msgID string
+		var seq int64
+		var createdAtMS int64
+		if err := rows.Scan(&role, &blocksJSON, &usageJSON, &msgID, &seq, &createdAtMS); err != nil {
 			return nil, err
 		}
 		var blocks []types.ContentBlock
 		if err := json.Unmarshal([]byte(blocksJSON), &blocks); err != nil {
 			return nil, err
 		}
-		msg := types.ConversationMessage{Role: types.MessageRole(role), Blocks: blocks}
+		msg := types.ConversationMessage{ID: msgID, Seq: seq, CreatedAt: createdAtMS, Role: types.MessageRole(role), Blocks: blocks}
 		if usageJSON != "" {
 			var usage types.TokenUsage
 			if err := json.Unmarshal([]byte(usageJSON), &usage); err != nil {
@@ -823,7 +839,15 @@ func insertMessage(ctx context.Context, exec execer, workspaceRoot string, id st
 		}
 		usageJSON = string(data)
 	}
-	_, err = exec.ExecContext(ctx, `INSERT INTO session_messages(workspace_root, session_id, ordinal, role, blocks_json, usage_json, created_at_ms) VALUES($1, $2, $3, $4, $5, $6, $7)`, workspaceRoot, id, ordinal, string(msg.Role), string(blocksJSON), usageJSON, createdAt)
+	// Prefer the message's real CreatedAt when available; fall back to the caller-supplied
+	// session-level timestamp for legacy messages without one.
+	createdMS := int64(msg.CreatedAt)
+	if createdMS == 0 {
+		createdMS = int64(createdAt)
+	}
+	// Persist the message's stable ID and Seq so the web UI gets a durable ordering key and
+	// identity on reload.
+	_, err = exec.ExecContext(ctx, `INSERT INTO session_messages(workspace_root, session_id, ordinal, role, blocks_json, usage_json, created_at_ms, id, seq) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`, workspaceRoot, id, ordinal, string(msg.Role), string(blocksJSON), usageJSON, createdMS, msg.ID, msg.Seq)
 	return err
 }
 

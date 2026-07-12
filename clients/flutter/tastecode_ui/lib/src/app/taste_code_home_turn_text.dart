@@ -437,6 +437,33 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     ));
   }
 
+  /// Emits a structured `message-trace` line to the UI log file (~/.tastecode/ui/logs.log),
+  /// mirroring the existing `tool-trace` format. Carries the backend message id/seq (when known),
+  /// the chat id, role, and a free-form phase so the full message display pipeline is observable
+  /// end-to-end alongside tool traces.
+  void _recordMessageTrace({
+    required ChatConversation chat,
+    required String phase,
+    ChatMessage? message,
+    RuntimeEvent? event,
+    String note = '',
+  }) {
+    final msg = message;
+    unawaited(_writeUiLog(
+      'message-trace phase=$phase '
+      'seq=${msg?.seq ?? event?.seq ?? 0} '
+      'chat=${chat.id} '
+      'active=${_chatIsActive(chat)} '
+      'role=${msg?.role.name ?? 'unknown'} '
+      'id=${msg?.id ?? ''} '
+      'eventSeq=${event?.seq ?? 0} '
+      'turnDone=${msg?.turnDone ?? false} '
+      'textChars=${msg?.text.length ?? 0} '
+      'toolCount=${msg?.tools.length ?? 0}'
+      '${note.isEmpty ? '' : ' note=$note'}',
+    ));
+  }
+
   _ToolTraceSnapshot _toolTraceSnapshot(
     ChatConversation chat,
     RuntimeTool tool, {

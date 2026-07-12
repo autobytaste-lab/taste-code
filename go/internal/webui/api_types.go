@@ -677,6 +677,8 @@ type chatConversationResponse struct {
 }
 
 type chatMessageDTO struct {
+	ID                      string                  `json:"id,omitempty"`
+	Seq                     int64                   `json:"seq,omitempty"`
 	Role                    string                  `json:"role"`
 	Text                    string                  `json:"text"`
 	Reasoning               string                  `json:"reasoning,omitempty"`

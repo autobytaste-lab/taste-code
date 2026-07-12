@@ -111,6 +111,129 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     _focusNode.requestFocus();
   }
 
+  Future<void> _openProjectFolderDialog() async {
+    if (kIsWeb) {
+      _setHomeState(() {
+        _status = 'folder picker unavailable on web';
+        _messages.add(ChatMessage.assistant(
+          'Selecting folders is unavailable in the web app.',
+        ));
+      });
+      return;
+    }
+
+    _setHomeState(() {
+      _status = 'selecting folder';
+    });
+
+    try {
+      final path = await getDirectoryPath(confirmButtonText: 'Open Project');
+      if (!mounted || path == null || path.trim().isEmpty) {
+        _setHomeState(() {
+          _status = _busy ? 'running' : 'ready';
+        });
+        return;
+      }
+
+      final normalizedProject = SidebarProject(
+        name: projectNameFromPath(path),
+        path: normalizeWorkspacePath(path),
+      );
+
+      _setHomeState(() {
+        _status = 'saving project';
+      });
+
+      RuntimeWorkspaceList workspaceList;
+      try {
+        workspaceList = await _api.addWorkspace(
+          name: normalizedProject.name,
+          path: normalizedProject.path,
+        );
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+        if (!isWorkspaceRegistryUnavailable(error)) {
+          _setHomeState(() {
+            _status = 'project add failed';
+            _messages.add(
+              ChatMessage.assistant('Add project failed: $error'),
+            );
+          });
+          return;
+        }
+        final fallbackWorkspace = RuntimeWorkspaceEntry(
+          name: normalizedProject.name,
+          path: normalizedProject.path,
+        );
+        workspaceList = RuntimeWorkspaceList(
+          workspace: fallbackWorkspace,
+          workspaces: [
+            fallbackWorkspace,
+            for (final item in _extraProjects)
+              if (!sameWorkspacePath(item.path, normalizedProject.path))
+                RuntimeWorkspaceEntry(name: item.name, path: item.path),
+          ],
+        );
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      final savedProjects = sidebarProjectsFromRuntimeWorkspaces(
+        workspaceList.workspaces,
+      );
+      final mergedSavedProjects = _mergeSidebarProjectLists(
+        savedProjects,
+        _extraProjects,
+      );
+      final selectedProject = workspaceList.workspace == null
+          ? normalizedProject
+          : SidebarProject(
+              name: workspaceList.workspace!.name,
+              path: normalizeWorkspacePath(workspaceList.workspace!.path),
+            );
+
+      _setHomeState(() {
+        _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
+        _extraProjects = mergedSavedProjects;
+        _activeWorkspacePath = selectedProject.path;
+        _expandedProjectPaths
+          ..clear()
+          ..add(normalizeWorkspacePath(selectedProject.path));
+        _workspaceTodos = const [];
+        _resetRightPanelTabsForWorkspace();
+        _diff = null;
+        _gitStatus = null;
+        _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+        _AutoByTasteTabOpen = false;
+        if (_reviewMode == ReviewPanelMode.AutoByTaste) {
+          _selectFirstOpenRightPanelTab();
+        }
+        _AutoByTasteConnected = false;
+        _status = 'project opened';
+        _ensureLocalChat(activate: true);
+      });
+      unawaited(_persistSidebarProjects(mergedSavedProjects));
+      unawaited(_loadWorkspacePanels());
+      unawaited(_hydrateWorkforceSnapshotForWorkspace(selectedProject.path));
+      _focusNode.requestFocus();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _status = 'folder picker failed';
+        _messages.add(
+          ChatMessage.assistant('Select folder failed: $error'),
+        );
+      });
+    }
+  }
+
   void _closeSidebarProject(SidebarProject project) {
     final path = normalizeWorkspacePath(project.path);
     if (path.isEmpty) {

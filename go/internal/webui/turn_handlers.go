@@ -156,16 +156,37 @@ func (s *Server) handleChatTurnStream(r *http.Request, req turnRequest, writer *
 	}
 	events, unsubscribe := hub.Subscribe(req.AfterSeq)
 	defer unsubscribe()
+	logger.Default().Debug("webui.stream_subscribed",
+		"chat_id", chatID,
+		"cwd", workspaceRoot,
+		"after_seq", req.AfterSeq,
+		"resume", req.Resume,
+	)
 	for {
 		select {
 		case event, ok := <-events:
 			if !ok {
 				writer.Flush()
+				logger.Default().Debug("webui.stream_closed",
+					"chat_id", chatID,
+					"cwd", workspaceRoot,
+					"last_seq", hub.LastSeq(),
+				)
 				return
 			}
+			logger.Default().Debug("webui.stream_event_emitted",
+				"chat_id", chatID,
+				"seq", event.Seq,
+				"type", event.Type,
+			)
 			writer.Write(event)
 		case <-r.Context().Done():
 			writer.Flush()
+			logger.Default().Debug("webui.stream_client_disconnected",
+				"chat_id", chatID,
+				"cwd", workspaceRoot,
+				"last_seq", hub.LastSeq(),
+			)
 			return
 		}
 	}
@@ -198,6 +219,8 @@ func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot strin
 		"turn_id", turnID,
 		"cwd", workspaceRoot,
 		"resume", req.Resume,
+		"after_seq", req.AfterSeq,
+		"input_chars", len(req.Input),
 	)
 
 	go s.runChatTurn(turnCtx, cancel, turnID, chatID, workspaceRoot, req, hub, start)
@@ -260,6 +283,8 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 		"result_output_preview", turnLogTextPreview(result.Output, 240),
 		"result_tool_count", len(result.Tools),
 		"empty_output_after_tools", strings.TrimSpace(result.Output) == "" && len(result.Tools) > 0,
+		"final_event_seq", hub.LastSeq(),
+		"event_count", hub.EventCount(),
 	)
 	stopHeartbeat()
 	if summary := s.drainUIErrorSummary(); summary != nil {
