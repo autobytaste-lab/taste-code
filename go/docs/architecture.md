@@ -56,7 +56,7 @@ Foundational types shared across the codebase:
 
 ### `internal/api/` — LLM API Abstraction
 - `Client` — unified API client that abstracts over Anthropic Messages and OpenAI-compatible chat/completions providers, including configured compatible endpoints such as xAI, DashScope, local endpoints, and OAuth-backed Codex/OpenAI flows where available.
-- **Provider routing**: combines explicit provider/base URL settings, model-name conventions, saved OAuth credentials, environment variables, and model registry choices. Agent routing policy lives in `internal/runtime/modelrouting`, while `internal/api` converts the chosen route into provider-specific HTTP/SSE requests.
+- **Provider routing**: combines explicit provider/base URL settings, model-name conventions, saved OAuth credentials, environment variables, and model registry choices. Agent routing policy lives in `internal/modelrouting`, while `internal/api` converts the chosen route into provider-specific HTTP/SSE requests.
 - Streaming via SSE (`SSEParser`) with event dispatching.
 - Handles prompt caching headers and token limits per model.
 
@@ -103,24 +103,26 @@ See [`knowledge-graph-plan.md`](knowledge-graph-plan.md) for the current persist
 | `mcp*.go` | MCP tool bridging — routes tool calls to external MCP servers |
 | `plugin*.go` | Plugin tool registration and execution |
 | `knowledge_graph_tools.go` | Runtime adapters for local code graph indexing, search, impact analysis, review context, export, and MCP manifest tools |
-| `modelrouting_tools.go` / `modelrouting/` | Model registry, routing previews, provider health, responsibility profiles, and fallback selection |
+| `modelrouting_tools.go` / `internal/modelrouting/` | Runtime-facing routing tools plus the independent model registry, responsibility profiles, and fallback selection domain |
 | `video_tool.go` / `macos_tools.go` / `browser_tool_executor.go` | Specialized local workflow tools for video planning/reframing, macOS automation, and browser control |
 | `automation*.go` / `autonomous.go` | Roadmap-driven automation and autonomous cowork-team execution |
 | `worker_*.go` / `handler_worker.go` | Worker state, detection, and lifecycle management |
 | `agent_runner*.go` | Sub-agent orchestration, events, and route selection |
 | `team_status.go` / `lane_completion.go` | Team-based multi-agent lane management |
 | `cron*.go` / `remote/proxy.go` | Cron scheduling and remote webhook triggers |
-| `telemetry.go` | JSONL telemetry tracing per session |
-| `tool_error_diagnostics.go` | Best-effort failed-tool recorder, grouped issue summaries, threshold notifications, and local bug-report generation |
+| `telemetry.go` / `internal/telemetry/` | Runtime-aware session tracing plus independent event contracts and memory/JSONL sinks |
+| `tool_error_diagnostics.go` / `internal/diagnostics/toolerrors/` | Runtime compatibility shim plus failed-tool events, grouping, notifications, and reports |
+| `sqlite_store.go` / `internal/runtimestore/` | Runtime compatibility shim plus SQLite/Badger values and UI-error infrastructure |
 | `git_workflow.go` / `branch_lock.go` | Git integration (branch locking, stale branch detection) |
 
 #### Go runtime internals
 
-The Go runtime root is the turn application layer and compatibility facade. It coordinates tools, permissions, orchestration, and recovery, while independent contracts and transport-neutral models move into inner packages such as `runtime/ports` and `teammonitor`. Concrete adapters are assembled by `internal/tastecodeapp` so CLI, TUI, runtime API, and one-shot prompts exercise the same path.
+The Go runtime root is the turn application layer and compatibility facade. It coordinates tools, permissions, orchestration, and recovery, while independent contracts and transport-neutral models live in focused packages such as `runtime/ports`, `modelrouting`, and `teammonitor`. Concrete adapters are assembled by `internal/tastecodeapp` so CLI, TUI, runtime API, and one-shot prompts exercise the same path.
 
 **`ConversationRuntime` state and construction**
-- Constructed by `runtime.New(sess, provider, opts...)` with functional options such as `WithPermissionPolicy`, `WithToolExecutor`, `WithAllowedTools`, `WithPluginTools`, `WithHookRunner`, `WithParallelismConfig`, `WithSessionTracer`, `WithToolErrorDiagnostics`, and `WithLogger`.
-- Holds the active `session.Session`, a `runtime/ports.Provider`, `ToolExecutor`, permission policy/prompters, system prompt override, prompt-context provider, model generation options, allowed-tool filter, plugin/runtime tool providers, hook runner, parallelism settings, usage tracker, telemetry tracer, diagnostics recorder, and a cached API tool-definition list.
+- Composition adapters use `runtime.NewWithDependencies(...)` to inject the session, provider, tool executor, workspace, and operational logger. Legacy `runtime.New(sess, provider, opts...)` preserves cwd/default-executor/default-logger behavior.
+- Functional options include `WithPermissionPolicy`, `WithAllowedTools`, `WithPluginTools`, `WithHookRunner`, `WithParallelismConfig`, `WithSessionTracer`, and `WithToolErrorDiagnostics`.
+- Holds the active `session.Session`, a `runtime/ports.Provider`, `ToolExecutor`, `OperationalLogger`, permission policy/prompters, prompt context, model generation options, plugin/runtime tool providers, hooks, parallelism settings, usage tracker, telemetry tracer, diagnostics recorder, and a cached API tool-definition list.
 - Protects mutable runtime settings with a mutex. Inbound adapters serialize calls for a shared session so message/tool ordering remains valid.
 - Keeps provider-facing tool definitions separate from execution. The model sees a filtered/cached manifest; actual execution still goes through the executor, permission enforcer, hooks, sandbox validation, and diagnostics path.
 
@@ -225,7 +227,7 @@ Shell command execution returns structured stdout/stderr/exit metadata. Non-zero
 - Runtime tools expose graph operations such as status/update/build, symbol/file search, relationship queries, impact analysis, review context generation, architecture summaries, export, multi-root search, MCP manifests, and optional local/compatible embeddings for semantic search.
 - GSD and automation workflows use this package to seed codebase context and keep architecture/review tasks bounded.
 
-### `internal/runtime/modelrouting/` — Model Registry and Routing
+### `internal/modelrouting/` — Model Registry and Routing
 - Maintains model entries, provider metadata, capability tags, responsibility profiles, privacy hints, and fallback chains.
 - Chooses model/provider routes for agent lanes and tool-using responsibilities, with preview/status tools for diagnostics.
 - Keeps routing policy separate from API request conversion so `internal/api` remains focused on provider protocol details.
@@ -278,7 +280,8 @@ Shell command execution returns structured stdout/stderr/exit metadata. Non-zero
 
 ### `internal/tracing/` / `internal/telemetry/` — Telemetry
 - OpenTelemetry-compatible tracing via the logger's trace sink (JSONL).
-- Tracks token usage, tool execution times, and API call latency.
+- Owns telemetry event contracts plus memory and JSONL sink adapters.
+- Runtime `SessionTracer` tracks token usage, tool execution times, and API call latency through the sink port.
 
 ---
 
@@ -614,6 +617,7 @@ go/
 │   ├── logger/               # Structured JSON logging
 │   ├── lsp/                  # Language Server Protocol client
 │   ├── mcp/                  # Model Context Protocol integration
+│   ├── modelrouting/         # Model registry, responsibility routing, fallbacks
 │   ├── oauth/                # OAuth authentication for remote MCP
 │   ├── plugin/               # Plugin manager & tool system
 │   ├── plugins/              # Plugin interface definitions (legacy)
@@ -622,8 +626,7 @@ go/
 │   ├── recovery/             # Session repair recipes
 │   ├── registry/             # Task/team/cron registries
 │   ├── remote/               # Remote proxy & session context
-│   ├── runtime/              # Core conversation engine (~95 files)
-│   │   └── modelrouting/     # Model registry, responsibility routing, fallbacks
+│   ├── runtime/              # Core conversation engine and application facade
 │   ├── session/              # Session persistence (JSONL)
 │   ├── telemetry/            # Telemetry collector
 │   ├── tools/                # Built-in tool implementations

@@ -289,6 +289,40 @@ void main() {
       expect(refreshed.activeAssistant?.text, 'Live response still streaming.');
       expect(refreshed.toolFeed.single.id, 'tool-live');
     });
+
+    test('refresh reconciles a live chat without replacing stream owner', () {
+      final turnDone = Completer<void>();
+      final live = ChatConversation(
+        id: 'chat-identity',
+        title: 'Live chat',
+        status: 'running',
+      )
+        ..busy = true
+        ..activeTurnDone = turnDone;
+      final assistant = ChatMessage.assistant('Streaming', turnDone: false);
+      live.messages.add(assistant);
+      live.activeAssistant = assistant;
+
+      final fetched = ChatConversation(
+        id: 'chat-identity',
+        title: 'Live chat',
+        status: 'running',
+      )..messages.add(ChatMessage.user('Persisted prompt'));
+
+      final reconciled = reconcileRefreshedChatInPlace(live, fetched);
+
+      expect(reconciled, same(live));
+      expect(reconciled.busy, isTrue);
+      expect(reconciled.activeTurnDone, same(turnDone));
+      expect(reconciled.activeAssistant, same(assistant));
+      expect(reconciled.messages, contains(same(assistant)));
+
+      markConversationRuntimeIdle(live);
+      expect(reconciled.hasLiveWork, isFalse);
+      expect(reconciled.status, 'ready');
+      expect(reconciled.activeAssistant, isNull);
+      expect(assistant.turnDone, isTrue);
+    });
   });
 
   group('chat thinking metadata', () {
@@ -3076,6 +3110,37 @@ Selected browser element context:
     expect(merged.single.status, 'running');
   });
 
+  test('chat history keeps completed local state over stale running snapshot',
+      () {
+    final localComplete = historyItem(
+      'chat-complete',
+      title: 'finished work',
+      preview: 'done',
+      createdAt: DateTime.utc(2026, 5, 12, 12),
+      running: false,
+      assistantCount: 2,
+    );
+    final staleSaved = historyItem(
+      'chat-complete.r0001',
+      title: 'finished work',
+      preview: 'still running',
+      createdAt: DateTime.utc(2026, 5, 12, 12),
+      running: true,
+      assistantCount: 1,
+    );
+
+    final merged = mergeProjectChatHistory(
+      local: [localComplete],
+      saved: [staleSaved],
+    );
+
+    expect(merged, hasLength(1));
+    expect(merged.single.chatId, 'chat-complete');
+    expect(merged.single.running, isFalse);
+    expect(merged.single.status, 'ready');
+    expect(merged.single.preview, 'done');
+  });
+
   test('project chat history filters archived ids from local and saved lists',
       () {
     final visibleLocal = historyItem(
@@ -5009,6 +5074,27 @@ Selected browser element context:
     expect(store.summaryFor('chat-inactive')?.hydrated, isTrue);
     expect(store.summaryFor('chat-inactive')?.active, isFalse);
     expect(store.summaryFor('chat-active')?.active, isTrue);
+  });
+
+  test('ConversationStore activates loading summary without hydrating it', () {
+    final store = ConversationStore();
+    store.upsertSummary(ConversationSummary(
+      chatId: 'chat-a',
+      title: 'A',
+      active: true,
+    ));
+    store.upsertSummary(ConversationSummary(
+      chatId: 'chat-b',
+      title: 'B',
+    ));
+
+    store.activate('chat-b.r0001');
+
+    expect(store.activeChatId, 'chat-b');
+    expect(store.summaryFor('chat-a')?.active, isFalse);
+    expect(store.summaryFor('chat-b')?.active, isTrue);
+    expect(store.summaryFor('chat-b')?.hydrated, isFalse);
+    expect(store.detailFor('chat-b'), isNull);
   });
 
   test('ConversationStore compacts least recently used inactive detail', () {

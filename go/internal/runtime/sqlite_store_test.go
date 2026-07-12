@@ -120,18 +120,18 @@ func TestRuntimeSQLiteStoreUsesBadgerForValuesWhenAvailable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	if store.kv == nil {
+	if !store.BadgerAvailable() {
 		t.Fatal("expected runtime store to open badger kv")
 	}
 	if err := store.PutValue("web_chat_sessions", "/repo\x00chat-a", "session-1"); err != nil {
 		t.Fatalf("put value: %v", err)
 	}
-	namespace := store.kvNamespace
+	namespace := runtimeValuesNamespace(path)
 	key := runtimeValueKey("web_chat_sessions", "/repo\x00chat-a")
-	if _, found, err := store.getSQLiteValue("web_chat_sessions", "/repo\x00chat-a"); err != nil {
-		t.Fatalf("get sqlite value: %v", err)
-	} else if found {
-		t.Fatal("runtime value was written to SQLite while Badger was available")
+	if count, err := store.CountLegacyRuntimeValues(); err != nil {
+		t.Fatalf("count sqlite values: %v", err)
+	} else if count != 0 {
+		t.Fatalf("runtime values written to SQLite while Badger was available: %d", count)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatalf("close store: %v", err)
@@ -172,7 +172,7 @@ func TestRuntimeSQLiteStoreMigratesLegacySQLiteValueOnRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open migrated store: %v", err)
 	}
-	namespace := store.kvNamespace
+	namespace := runtimeValuesNamespace(path)
 	key := runtimeValueKey("webui", "active_chat")
 	got, found, err := store.GetValue("webui", "active_chat")
 	if err != nil {
@@ -217,7 +217,7 @@ func TestRuntimeSQLiteStoreBadgerDisableUsesSQLiteOnly(t *testing.T) {
 		t.Fatalf("open store: %v", err)
 	}
 	defer store.Close()
-	if store.kv != nil {
+	if store.BadgerAvailable() {
 		t.Fatal("kv store opened despite badger disable env")
 	}
 	if err := store.PutValue("scope", "key", "value"); err != nil {
@@ -260,7 +260,7 @@ func TestRuntimeSQLiteStoreBulkMigratesRuntimeValuesToBadger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	namespace := store.kvNamespace
+	namespace := runtimeValuesNamespace(path)
 	migrated, err := store.MigrateRuntimeValuesToBadger()
 	if err != nil {
 		t.Fatalf("MigrateRuntimeValuesToBadger returned error: %v", err)

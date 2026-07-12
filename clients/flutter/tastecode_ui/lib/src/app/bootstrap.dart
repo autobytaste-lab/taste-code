@@ -20,32 +20,26 @@ Future<void> bootstrapTasteCodeApp() async {
         ? await _startBundledRuntimeIfAvailable()
         : null;
     String baseUrl;
-    // On web, a remembered localhost/Tailscale pairing URL is unreachable
-    // from the browser (it points to the server's machine, not the client's).
-    // Fall back to the backend domain so API calls route through Cloudflare.
+    // NOTE: endpoint paths in TasteCodeApi already include the `/api` prefix
+    // (e.g. `/api/session`), and `_uri` is plain concatenation
+    // (`Uri.parse('$baseUrl$path')`). So the base must NEVER itself be `/api` —
+    // that doubles the prefix and yields host-less URIs like `/api/api/session`.
     final _pairedUrlTrimmed = _validPairedUrl.trim();
-    final _isLocalPairing = kIsWeb &&
-        _pairedUrlTrimmed.isNotEmpty &&
-        (_pairedUrlTrimmed.startsWith('http://127.') ||
-            _pairedUrlTrimmed.startsWith('http://localhost') ||
-            _pairedUrlTrimmed.startsWith('http://0.0.0.0') ||
-            _pairedUrlTrimmed.startsWith('http://[::1]') ||
-            _pairedUrlTrimmed.startsWith('http://192.168.') ||
-            _pairedUrlTrimmed.startsWith('http://10.'));
     // Forget stale trycloudflare tunnel URLs — they are one-shot ephemeral
     // tunnels that don't persist across restarts.
-    final _isStaleTunnel =
-        kIsWeb && _pairedUrlTrimmed.contains('trycloudflare.com');
-    if (_isLocalPairing || _isStaleTunnel) {
-      baseUrl = 'https://backends.autobytaste.uk';
-    } else if (_validPairedUrl.trim().isNotEmpty) {
+    final _isStaleTunnel = _pairedUrlTrimmed.contains('trycloudflare.com');
+    if (kIsWeb) {
+      // Browser: route API calls through the same-origin reverse proxy, which
+      // serves /api/* internally. Use an empty base so requests stay relative
+      // (the browser resolves `/api/session` against the page origin). An
+      // explicit TASTECODE_API_BASE override still wins, e.g. for local dev.
+      baseUrl = defaultApiBaseUrl.isEmpty ? '' : defaultApiBaseUrl;
+    } else if (_validPairedUrl.trim().isNotEmpty && !_isStaleTunnel) {
+      // Native: no browser CORS limits, so hit the paired runtime directly
+      // (works for both local 127.0.0.1 and remote pairings).
       baseUrl = _validPairedUrl;
     } else if (bundledUrl != null) {
       baseUrl = bundledUrl;
-    } else if (kIsWeb && defaultApiBaseUrl.isEmpty) {
-      // When running in a browser with no explicit API base, use the
-      // backends domain so API calls go via backends.autobytaste.uk.
-      baseUrl = 'https://backends.autobytaste.uk';
     } else {
       baseUrl = defaultApiBaseUrl;
     }

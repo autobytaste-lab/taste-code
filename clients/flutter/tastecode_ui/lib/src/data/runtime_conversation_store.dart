@@ -77,6 +77,23 @@ class ConversationStore {
     _compactInactiveDetailsIfNeeded();
   }
 
+  /// Selects a conversation summary while its detail is still hydrating.
+  /// This keeps active flags consistent without incorrectly caching a loading
+  /// placeholder as a fully hydrated conversation.
+  void activate(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical.isEmpty) {
+      return;
+    }
+    activeChatId = canonical;
+    for (final entry in summaries.entries.toList()) {
+      final active = entry.key == canonical;
+      if (entry.value.active != active) {
+        summaries[entry.key] = entry.value.copyWith(active: active);
+      }
+    }
+  }
+
   void hydrate(ConversationDetail detail) {
     final chatId = canonicalChatHistoryId(detail.chat.id);
     activeChatId = chatId;

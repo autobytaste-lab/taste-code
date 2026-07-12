@@ -234,7 +234,6 @@ List<Widget> _buildConversationElementWidgets(
           break;
         }
         flushPendingStreamingText();
-        flushTools();
         addGap();
         addAnimatedBlock(
           _LMStudioReasoningBlock(
@@ -249,6 +248,7 @@ List<Widget> _buildConversationElementWidgets(
           ),
           'reasoning',
         );
+        flushTools();
         break;
       case ConversationElementKind.tool:
         flushPendingStreamingText();

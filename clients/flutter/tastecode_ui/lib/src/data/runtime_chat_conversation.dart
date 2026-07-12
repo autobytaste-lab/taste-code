@@ -131,21 +131,7 @@ void preserveLiveRuntimeStateForRefreshedChat(
   bool backendRunning = true,
 }) {
   if (!backendRunning) {
-    target
-      ..busy = false
-      ..status = 'ready'
-      ..activeTurnSubscription = null
-      ..activeTurnDone = null
-      ..activeAssistant = null
-      ..activeInput = ''
-      ..stopRequested = false;
-    _markIncompleteAssistantMessagesDone(target);
-    for (var i = 0; i < target.toolFeed.length; i += 1) {
-      final tool = target.toolFeed[i];
-      if (tool.running) {
-        target.toolFeed[i] = tool.copyWith(running: false);
-      }
-    }
+    markConversationRuntimeIdle(target);
     return;
   }
   if (!source.hasLiveWork) {
@@ -176,6 +162,76 @@ void preserveLiveRuntimeStateForRefreshedChat(
   if (activeAssistant != null) {
     replaceRefreshedActiveAssistantMessage(target, activeAssistant);
   }
+}
+
+/// Reconciles a fetched projection without replacing the object owned by a
+/// live stream callback. Turn listeners close over [existing], so swapping it
+/// for a shallow copy would leave later events and final cleanup on a detached
+/// object while the UI remained stuck on the copy's running state.
+ChatConversation reconcileRefreshedChatInPlace(
+  ChatConversation existing,
+  ChatConversation refreshed, {
+  bool backendRunning = true,
+}) {
+  if (identical(existing, refreshed)) {
+    if (!backendRunning) {
+      markConversationRuntimeIdle(existing);
+    }
+    return existing;
+  }
+  preserveLiveRuntimeStateForRefreshedChat(
+    existing,
+    refreshed,
+    backendRunning: backendRunning,
+  );
+  existing.messages
+    ..clear()
+    ..addAll(refreshed.messages);
+  existing.toolFeed
+    ..clear()
+    ..addAll(refreshed.toolFeed);
+  existing
+    ..activeSkills = List<ActiveSkillRef>.from(refreshed.activeSkills)
+    ..queuedInputs = List<QueuedChatInput>.from(refreshed.queuedInputs)
+    ..activeTurnSubscription = refreshed.activeTurnSubscription
+    ..activeTurnDone = refreshed.activeTurnDone
+    ..activeAssistant = refreshed.activeAssistant
+    ..context = refreshed.context
+    ..modelRoute = refreshed.modelRoute
+    ..busy = refreshed.busy
+    ..stopRequested = refreshed.stopRequested
+    ..inactiveStreamTextCompacted = refreshed.inactiveStreamTextCompacted
+    ..AutoByTasteBootstrapped = refreshed.AutoByTasteBootstrapped
+    ..contextOverLimitNoticeShown = refreshed.contextOverLimitNoticeShown
+    ..activeInput = refreshed.activeInput
+    ..status = refreshed.status
+    ..hasMoreBefore = refreshed.hasMoreBefore
+    ..totalBackendMessages = refreshed.totalBackendMessages;
+  existing.compactionNoticeKeys
+    ..clear()
+    ..addAll(refreshed.compactionNoticeKeys);
+  return existing;
+}
+
+void markConversationRuntimeIdle(
+  ChatConversation chat, {
+  String status = 'ready',
+}) {
+  chat
+    ..busy = false
+    ..status = status
+    ..activeTurnSubscription = null
+    ..activeTurnDone = null
+    ..activeInput = ''
+    ..stopRequested = false;
+  _markIncompleteAssistantMessagesDone(chat);
+  for (var i = 0; i < chat.toolFeed.length; i += 1) {
+    final tool = chat.toolFeed[i];
+    if (tool.running) {
+      chat.toolFeed[i] = tool.copyWith(running: false);
+    }
+  }
+  chat.activeAssistant = null;
 }
 
 void _markIncompleteAssistantMessagesDone(ChatConversation chat,

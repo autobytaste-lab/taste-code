@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
-	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
+	"github.com/autobytaste-lab/tastecode-go/internal/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )

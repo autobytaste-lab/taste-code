@@ -205,7 +205,7 @@ The context provider injects workspace information such as git status, file tree
 
 ## Telemetry and Usage
 
-Usage is tracked inside the runtime with `UsageTracker` and `types.CumulativeUsage`. `telemetry.go` and `telemetry_types.go` implement JSONL session tracing for tool calls, API usage, and runtime events.
+Usage is tracked inside the runtime with `UsageTracker` and `types.CumulativeUsage`. `telemetry.go` owns the session tracer, while `internal/telemetry` owns event contracts and memory/JSONL sinks; `telemetry_types.go` is the compatibility facade.
 
 The TUI receives context window updates from `cmd/tastecode` by combining runtime-estimated session tokens with streamed generated text/tool output estimates during a turn.
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
@@ -98,7 +99,13 @@ func (b *ConversationRuntimeBridge) StartSession(ctx context.Context, projectID 
 	if workspaceRoot != "" {
 		opts = append(opts, runtime.WithWorkspacePromptContext(workspaceRoot))
 	}
-	rt := runtime.New(sess, client, opts...)
+	rt := runtime.NewWithDependencies(runtime.ConversationRuntimeDependencies{
+		Session:       sess,
+		Provider:      client,
+		ToolExecutor:  runtime.NewToolExecutor(workspaceRoot),
+		Logger:        logger.Default(),
+		WorkspaceRoot: workspaceRoot,
+	}, opts...)
 
 	now := b.clock().UTC()
 	view := RuntimeSessionView{

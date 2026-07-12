@@ -161,11 +161,17 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
   final visibleLocal =
       _filterArchivedChatHistoryEntries(local, archivedIds).toList();
   final dedupedLocal = dedupeProjectChatHistory(visibleLocal);
+  final localIds = dedupedLocal
+      .map((item) => canonicalChatHistoryId(item.chatId))
+      .where((id) => id.isNotEmpty)
+      .toSet();
   final visibleSaved =
       _filterArchivedChatHistoryEntries(saved, archivedIds).toList();
   final savedWithoutLocalMirrors = <ProjectChatHistoryItem>[
     for (final item in visibleSaved)
-      if (!_savedHistoryMirrorsLiveLocalChat(item, dedupedLocal)) item,
+      if (!localIds.contains(canonicalChatHistoryId(item.chatId)) &&
+          !_savedHistoryMirrorsLiveLocalChat(item, dedupedLocal))
+        item,
   ];
   return sortProjectChatHistoryByCreatedDesc(
     dedupeProjectChatHistory([

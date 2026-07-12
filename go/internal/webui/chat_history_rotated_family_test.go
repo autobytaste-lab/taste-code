@@ -222,12 +222,12 @@ func TestChatHistoryAPIActiveRotatedFamilyAppearsOnce(t *testing.T) {
 		t.Fatalf("history length = %d, want 1: %#v", len(body.History), body.History)
 	}
 	item := body.History[0]
-	if item.ChatID != logicalID || !item.Active || !item.Running || item.Status != "active" {
-		t.Fatalf("active history item = %#v, want one active canonical row", item)
+	if item.ChatID != logicalID || !item.Active || item.Running || item.Status != "ready" {
+		t.Fatalf("active history item = %#v, want one selected idle canonical row", item)
 	}
 }
 
-func TestChatHistoryAPIArchiveAllSkipsActiveRunningChat(t *testing.T) {
+func TestChatHistoryAPIArchiveAllSkipsActiveSelectedChat(t *testing.T) {
 	workspace := t.TempDir()
 	repo := mustWebUIJSONLRepository(t, workspace)
 	activeID := "chat-active-archive-all"
@@ -276,8 +276,8 @@ func TestChatHistoryAPIArchiveAllSkipsActiveRunningChat(t *testing.T) {
 		t.Fatalf("history length after archive all = %d, want only active chat: %#v", len(body.History), body.History)
 	}
 	item := findHistoryItem(t, body.History, activeID)
-	if !item.Active || !item.Running || item.Status != "active" {
-		t.Fatalf("active history item after archive all = %#v, want active/running", item)
+	if !item.Active || item.Running || item.Status != "ready" {
+		t.Fatalf("active history item after archive all = %#v, want selected/idle/ready", item)
 	}
 }
 

@@ -93,8 +93,8 @@ func RuntimeStorageStatusForWorkspace(opts RuntimeStorageStatusOptions) (Runtime
 		return status, err
 	}
 	status.RuntimeValuesLegacyCount = legacyCount
-	status.BadgerAvailable = store.kv != nil
-	if store.kv == nil {
+	status.BadgerAvailable = store.BadgerAvailable()
+	if !status.BadgerAvailable {
 		status.FallbackMode = "sqlite_file"
 		if status.BadgerError == "" {
 			status.BadgerError = "runtime badger kv store is unavailable"
@@ -115,21 +115,17 @@ func RuntimeStorageStatusForWorkspace(opts RuntimeStorageStatusOptions) (Runtime
 		return status, err
 	}
 	status.RuntimeValuesBadgerCount = badgerValues
-	marked, err := store.runtimeValuesMigrationMarkerExists()
+	marked, err := store.RuntimeValuesMigrationMarked()
 	if err != nil {
 		return status, err
 	}
 	status.RuntimeValuesMigrationMarked = marked
-	if entries, err := store.kv.List(status.TodosNamespace); err == nil {
-		status.TodosBadgerSessionCount = len(entries)
+	if count, err := store.CountBadgerEntries(status.TodosNamespace, ""); err == nil {
+		status.TodosBadgerSessionCount = count
 	}
-	if markers, err := store.kv.List(runtimeMigrationNamespace); err == nil {
-		prefix := "session-todos/" + kvstore.WorkspaceID(workspaceRoot) + "/"
-		for _, marker := range markers {
-			if strings.HasPrefix(marker.Key, prefix) {
-				status.TodosMigrationMarkerCount++
-			}
-		}
+	prefix := "session-todos/" + kvstore.WorkspaceID(workspaceRoot) + "/"
+	if count, err := store.CountBadgerEntries(runtimeMigrationNamespace, prefix); err == nil {
+		status.TodosMigrationMarkerCount = count
 	}
 	status.finalizeDiagnostics()
 	return status, nil

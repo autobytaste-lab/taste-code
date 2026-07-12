@@ -17,7 +17,7 @@ CLI / TUI / Web / Gateway
        |                 |
        v                 v
  runtime/ports      domain packages
-       ^            (for example teammonitor)
+       ^            (teammonitor, modelrouting)
        |
  API / tools / MCP / persistence adapters
 ```
@@ -35,6 +35,7 @@ Concrete construction belongs at composition boundaries, primarily
 The compatibility facade and turn application layer. It owns:
 
 - `ConversationRuntime` lifecycle and functional options;
+- `NewWithDependencies` for explicit composition and legacy `New` defaults;
 - the narrow `TurnRunner` inbound contract used by turn-only adapters;
 - turn preparation, provider iteration, and completion;
 - ordering between assistant messages and tool results;
@@ -56,8 +57,11 @@ DTO; moving that DTO to a neutral contract package is a later migration step.
 
 Transport-neutral rules and state machines live outside the runtime facade.
 `internal/teammonitor` owns team-monitor events, filters, publishing, and replay.
-These packages may depend on the standard library and shared value types, but
-not on HTTP, SQL, CLI, or UI packages.
+`internal/modelrouting` owns model/provider selection, capability inference,
+responsibility classification, privacy rules, and fallback policy.
+`teammonitor` depends only on the standard library. For compatibility,
+`modelrouting` currently reuses API/config value types but performs no transport
+calls; moving those capability DTOs to a neutral contract is a later seam.
 
 ### Outbound adapters
 
@@ -66,10 +70,21 @@ not on HTTP, SQL, CLI, or UI packages.
 Adapters are assembled at process/bridge composition boundaries; the runtime
 coordinates them.
 
+Runtime-adjacent infrastructure has dedicated ownership:
+
+- `internal/runtimestore`: SQLite/Badger runtime values and UI-error records;
+- `internal/diagnostics/toolerrors`: failed-tool events, grouping, and reports;
+- `internal/telemetry`: event contracts plus memory and JSONL sinks.
+
+The runtime retains small aliases and forwarding functions where callers still
+need a compatibility window. New production consumers should import the owning
+package directly.
+
 ## Source layout rules
 
 Runtime files are grouped by one reason to change:
 
+- `constructor.go`: explicit dependency assembly and legacy defaults;
 - `turn_runner.go`: the application loop;
 - `provider_stream.go` and `assistant_stream.go`: provider stream handling;
 - `tool_execution.go`: per-turn tool-call policy and ordering;
@@ -100,8 +115,9 @@ Refactoring follows these rules:
 
 ## Next extractions
 
-The next low-risk boundaries are runtime storage, tool-error diagnostics, and
-telemetry sinks. Workforce orchestration and context policy can follow after
-their filesystem/process adapters are expressed as ports. A public embedding
-API should be designed only after the internal application contract stabilizes;
-it should expose public DTOs rather than aliases of `internal` types.
+The next boundaries are workforce orchestration, context policy, and legacy
+session control after their filesystem/process adapters are expressed as
+ports. Provider request DTOs should move to a neutral contract package so the
+provider port no longer imports API-layer DTOs. A public embedding API should
+be designed only after the internal application contract stabilizes; it should
+expose public DTOs rather than aliases of `internal` types.

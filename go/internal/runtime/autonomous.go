@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
-	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
+	"github.com/autobytaste-lab/tastecode-go/internal/modelrouting"
 )
 
 type autonomousInput struct {

@@ -310,10 +310,14 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (id.isEmpty || _hydratingChatIds.contains(id)) {
       return;
     }
+    final requestedChat = _chatByIdAnyScope(id);
+    final workspacePath = requestedChat?.workspacePath.trim().isNotEmpty == true
+        ? requestedChat!.workspacePath
+        : _workspacePath;
     try {
       final displayState = await _chatApi.fetchChatDisplayState(
         id,
-        cwd: _workspacePath,
+        cwd: workspacePath,
       );
       if (!mounted || canonicalChatHistoryId(displayState.chatId) != id) {
         return;
@@ -326,7 +330,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         title: title,
         activeSkills: existing?.activeSkills ?? const [],
         fallbackContext: existing?.context ?? freshChatRuntimeContext(_session),
-        fallbackWorkspacePath: existing?.workspacePath ?? _workspacePath,
+        fallbackWorkspacePath: existing?.workspacePath ?? workspacePath,
       );
       if (existing != null) {
         preserveLiveRuntimeStateForRefreshedChat(
@@ -344,16 +348,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           )) {
         _setHomeState(() {
           final wasActive = canonicalChatHistoryId(_activeChatId) == id;
-          existingDetail.chat
-            ..busy = displayState.running
-            ..status = displayState.running ? displayState.status : 'ready';
-          if (!displayState.running) {
-            existingDetail.chat.activeAssistant = null;
-            for (final message in existingDetail.chat.messages) {
-              if (message.role == MessageRole.assistant && !message.turnDone) {
-                message.markTurnDone();
-              }
-            }
+          if (displayState.running) {
+            existingDetail.chat
+              ..busy = true
+              ..status = displayState.status;
+          } else {
+            markConversationRuntimeIdle(existingDetail.chat);
           }
           if (wasActive) {
             _activeChatId = id;
@@ -361,14 +361,22 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           }
           _chatHydrationErrors.remove(id);
         });
+        _upsertSummaryForChat(existingDetail.chat);
         _notifyConversationSummariesChanged();
         if (canonicalChatHistoryId(_activeChatId) == id) {
           _notifyActiveConversationChanged();
         }
         return;
       }
+      final resolved = existing == null
+          ? refreshed
+          : reconcileRefreshedChatInPlace(
+              existing,
+              refreshed,
+              backendRunning: displayState.running,
+            );
       final detail = ConversationDetail(
-        chat: refreshed,
+        chat: resolved,
         hydratedThroughSeq: displayState.loadedThroughSeq,
         originalMessageCount: displayState.metrics.messageCount,
       );
@@ -378,14 +386,14 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           (chat) => canonicalChatHistoryId(chat.id) == id,
         );
         if (existingIndex >= 0) {
-          _chats[existingIndex] = refreshed;
+          _chats[existingIndex] = resolved;
         } else {
-          _chats.add(refreshed);
+          _chats.add(resolved);
         }
         if (wasActive) {
           _conversationStore.hydrate(detail);
           _activeChatId = id;
-          _status = refreshed.busy ? refreshed.status : 'ready';
+          _status = resolved.busy ? resolved.status : 'ready';
         } else {
           _conversationStore.cacheHydratedDetail(detail);
         }
@@ -448,34 +456,46 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     final chatId = canonicalChatHistoryId(item.chatId);
     debugPrint(
         '[TasteCode ChatHistory] _hydrateProjectChat called: chatId=$chatId, item.chatId=${item.chatId}, item.title=${item.title}');
-    if (chatId.isEmpty || _hydratingChatIds.contains(chatId)) {
+    if (chatId.isEmpty) {
       debugPrint(
-          '[TasteCode ChatHistory] _hydrateProjectChat skipped: chatId=$chatId, isEmpty=${chatId.isEmpty}, alreadyHydrating=${_hydratingChatIds.contains(chatId)}');
+          '[TasteCode ChatHistory] _hydrateProjectChat skipped: chat id is empty');
+      return;
+    }
+    final workspacePath = _workspacePath;
+    final alreadyHydrating = _hydratingChatIds.contains(chatId);
+    _setHomeState(() {
+      _pluginsPageVisible = false;
+      _providerManagerPageVisible = false;
+      final selected = _ensureHistoryPlaceholder(item);
+      _activeChatId = chatId;
+      _conversationStore.activate(chatId);
+      _chatHydrationErrors.remove(chatId);
+      if (!alreadyHydrating) {
+        _hydratingChatIds.add(chatId);
+        _hydrationBufferedEvents.remove(chatId);
+      }
+      if (showLoading && selected.messages.isEmpty) {
+        selected.status = currentHydrationStatus;
+      }
+      _workspaceTodos = const [];
+    });
+    _notifyConversationSummariesChanged();
+    _notifyActiveConversationChanged();
+    if (alreadyHydrating) {
+      debugPrint(
+          '[TasteCode ChatHistory] _hydrateProjectChat reselected while hydration is in flight: $chatId');
+      _focusNode.requestFocus();
       return;
     }
     debugPrint(
         '[TasteCode ChatHistory] _hydrateProjectChat starting hydration for: $chatId');
     final hydrationStartedAt = DateTime.now();
-    _setHomeState(() {
-      _pluginsPageVisible = false;
-      _providerManagerPageVisible = false;
-      _ensureHistoryPlaceholder(item);
-      _hydratingChatIds.add(chatId);
-      _hydrationBufferedEvents.remove(chatId);
-      _chatHydrationErrors.remove(chatId);
-      _activeChatId = chatId;
-      _conversationStore.activeChatId = chatId;
-      if (showLoading) {
-        _status = 'loading chat';
-      }
-      _workspaceTodos = const [];
-    });
     debugPrint(
-        '[TasteCode ChatHistory] _hydrateProjectChat calling API: fetchProjectChatConversation(chatId=$chatId, cwd=$_workspacePath)');
+        '[TasteCode ChatHistory] _hydrateProjectChat calling API: fetchProjectChatConversation(chatId=$chatId, cwd=$workspacePath)');
     try {
       final conversation = await _chatApi.fetchProjectChatConversation(
         chatId,
-        cwd: _workspacePath,
+        cwd: workspacePath,
       );
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat API response received: chatId=$chatId, messageCount=${conversation.messages.length}');
@@ -486,16 +506,24 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat creating ConversationDetail...');
-      final detail = ConversationDetail.fromProjectConversation(
+      var detail = ConversationDetail.fromProjectConversation(
         conversation,
-        workspacePath: _workspacePath,
+        workspacePath: workspacePath,
         context: freshChatRuntimeContext(_session),
       );
       final existingLiveChat = _chatByIdAnyScope(chatId);
       if (existingLiveChat != null) {
-        preserveLiveRuntimeStateForRefreshedChat(
+        final resolved = reconcileRefreshedChatInPlace(
           existingLiveChat,
           detail.chat,
+        );
+        detail = ConversationDetail(
+          chat: resolved,
+          hydratedThrough: detail.hydratedThrough,
+          hydratedThroughSeq: detail.hydratedThroughSeq,
+          originalMessageCount: detail.originalMessageCount,
+          isFullyLoaded: detail.isFullyLoaded,
+          lastAccessedAt: detail.lastAccessedAt,
         );
       }
       debugPrint(

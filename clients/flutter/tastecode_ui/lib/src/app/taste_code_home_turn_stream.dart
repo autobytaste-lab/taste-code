@@ -446,10 +446,17 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           if (!mounted) {
             return;
           }
-          if (event.type == 'done' || event.type == 'error') {
+          final terminal = event.type == 'done' || event.type == 'error';
+          if (terminal) {
             receivedTerminalEvent = true;
           }
           _applyEventToChat(chat, event);
+          // Protocol completion is authoritative. Some HTTP proxies and gRPC
+          // transports keep the response open after the terminal frame, so do
+          // not leave the conversation busy while waiting for transport EOF.
+          if (terminal && !done.isCompleted) {
+            done.complete();
+          }
         },
         onError: (Object error, StackTrace stackTrace) {
           if (!done.isCompleted) {
@@ -496,6 +503,12 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       });
       _scrollToBottomIfActive(chat);
     } finally {
+      final subscriptionToCancel = subscription;
+      if (subscriptionToCancel != null) {
+        // Start transport teardown, but do not make visible completion wait on
+        // a proxy/client whose cancellation future may itself wait for EOF.
+        unawaited(subscriptionToCancel.cancel().catchError((_) {}));
+      }
       if (mounted) {
         QueuedChatInput? nextQueued;
         _flushPendingAssistantText(chat: chat, force: true);
@@ -634,6 +647,11 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
             _markServerOnline();
           }
           yield event;
+          if (event.type == 'done' || event.type == 'error') {
+            // A terminal protocol frame ends this logical turn even if the
+            // underlying response stream never sends EOF.
+            return;
+          }
         }
         if (receivedTerminalEvent || chat.stopRequested) {
           return;

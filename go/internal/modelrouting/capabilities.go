@@ -1,3 +1,5 @@
+// Package modelrouting selects provider and model routes from runtime
+// configuration, task responsibility, capabilities, and privacy policy.
 package modelrouting
 
 import (

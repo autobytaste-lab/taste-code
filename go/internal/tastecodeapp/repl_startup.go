@@ -19,6 +19,7 @@ import (
 	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
@@ -237,7 +238,7 @@ func newReplTailnetAdmin(cfg *config.RuntimeConfig, monitor *logger.Logger) tail
 }
 
 type replWebResources struct {
-	RuntimeStore      *runtimepkg.RuntimeSQLiteStore
+	RuntimeStore      *runtimestore.Store
 	GatewayRepository *gatewaypkg.SQLiteRepository
 	GatewayAuth       *gatewaypkg.AuthService
 }
@@ -256,7 +257,7 @@ func openReplWebResources(ctx context.Context, cwd string, webMode bool, monitor
 			_ = resources.RuntimeStore.Close()
 		}
 	}
-	if runtimeStore, runtimeStoreErr := runtimepkg.OpenRuntimeSQLiteStore(runtimepkg.DefaultRuntimeSQLitePath(cwd)); runtimeStoreErr != nil {
+	if runtimeStore, runtimeStoreErr := runtimestore.Open(runtimestore.DefaultPath(cwd)); runtimeStoreErr != nil {
 		if monitor != nil {
 			monitor.Error("webui.runtime_sqlite_open_failed", runtimeStoreErr, "cwd", cwd)
 		}

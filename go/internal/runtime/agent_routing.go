@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
-	"github.com/autobytaste-lab/tastecode-go/internal/runtime/modelrouting"
+	"github.com/autobytaste-lab/tastecode-go/internal/modelrouting"
 	"github.com/autobytaste-lab/tastecode-go/internal/tools"
 )
 

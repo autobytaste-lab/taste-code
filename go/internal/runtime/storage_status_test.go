@@ -32,17 +32,17 @@ func TestOpenRuntimeSQLiteStoreAutomaticallyMigratesRuntimeValues(t *testing.T) 
 		t.Fatalf("open migrating store: %v", err)
 	}
 	defer store.Close()
-	if store.kv == nil {
+	if !store.BadgerAvailable() {
 		t.Fatal("badger store not opened")
 	}
-	got, found, err := store.kv.GetString(runtimeValuesNamespace(sqlitePath), runtimeValueKey("scope", "key"))
+	got, found, err := store.GetValue("scope", "key")
 	if err != nil {
 		t.Fatalf("read badger value: %v", err)
 	}
 	if !found || got != "legacy-value" {
 		t.Fatalf("badger value = %q found=%v, want legacy-value true", got, found)
 	}
-	marked, err := store.runtimeValuesMigrationMarkerExists()
+	marked, err := store.RuntimeValuesMigrationMarked()
 	if err != nil {
 		t.Fatalf("read migration marker: %v", err)
 	}

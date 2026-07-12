@@ -21,7 +21,8 @@
 //
 // --- Core conversation loop ---
 //
-//	conversation.go          — facade state, construction, and compatibility options
+//	conversation.go          — facade state and compatibility options
+//	constructor.go           — explicit dependencies plus legacy process defaults
 //	turn_runner.go           — turn application loop
 //	provider_stream.go       — provider request/retry/watchdog handling
 //	assistant_stream.go      — streamed assistant message assembly
@@ -30,7 +31,7 @@
 //	turn_observability.go    — turn/provider/tool trace projection
 //	session_persistence.go  — replay repair and session snapshot persistence
 //	interfaces.go            — compatibility aliases and application interfaces
-//	ports/                   — provider and tool dependency contracts
+//	ports/                   — provider, tool, and observability dependency contracts
 //
 // --- Tool execution & registry ---
 //
@@ -100,8 +101,10 @@
 //	hooks.go                 — HookConfig / executeHooks: pre/post tool-use shell hooks with abort-on-output matching
 //	plugin_registry.go       — ProjectContext: loads .tastecode/skills/*.md and CLAUDE.md as context files for injection
 //	policy_engine.go         — Policy integration point (wraps internal/policy)
-//	telemetry.go             — SessionTracer, JsonlTelemetrySink: writes per-session JSONL trace of tool calls and LLM usage
-//	telemetry_types.go       — Telemetry constants matching Rust defaults
+//	telemetry.go             — runtime-aware SessionTracer
+//	telemetry_types.go       — compatibility aliases over internal/telemetry contracts and sinks
+//	tool_error_diagnostics.go— compatibility aliases over internal/diagnostics/toolerrors
+//	sqlite_store.go         — compatibility aliases over internal/runtimestore
 //
 // --- Configuration & validation ---
 //

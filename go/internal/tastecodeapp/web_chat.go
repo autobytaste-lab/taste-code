@@ -17,6 +17,7 @@ import (
 	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
@@ -49,7 +50,7 @@ type webChatManagerOptions struct {
 	BaseCWD                    string
 	RootStore                  *session.SessionStore
 	RootSessionID              func() string
-	RuntimeStore               *runtimepkg.RuntimeSQLiteStore
+	RuntimeStore               *runtimestore.Store
 	SessionResolver            *configured.Resolver
 	FallbackRepository         persist.Repository
 	Config                     *config.RuntimeConfig

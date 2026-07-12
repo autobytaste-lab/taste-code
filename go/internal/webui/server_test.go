@@ -4255,8 +4255,8 @@ func TestChatHistoryDTOFromSummaryUsesPersistedProjection(t *testing.T) {
 	if dto.ChatID != "session-1778593658340-1" || dto.SessionGroupID != "session-1778593658340-1" || dto.Title != "Build a useful chat title" || dto.Preview != "Latest user follow-up prompt" {
 		t.Fatalf("dto = %+v", dto)
 	}
-	if !dto.Active || !dto.Running || dto.Status != "active" || dto.MessageCount != 8 || dto.UserCount != 4 || dto.AssistantCount != 4 {
-		t.Fatalf("live summary fields = %+v", dto)
+	if !dto.Active || dto.Running || dto.Status != "active" || dto.MessageCount != 8 || dto.UserCount != 4 || dto.AssistantCount != 4 {
+		t.Fatalf("persisted summary fields = %+v", dto)
 	}
 
 	if _, ok := chatHistoryDTOFromSummary(persist.SessionSummary{ID: "empty"}); ok {
@@ -4936,8 +4936,8 @@ func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 		switch item.ChatID {
 		case "active-chat":
 			foundActive = true
-			if !item.Active || !item.Running || item.Status != "active" {
-				t.Fatalf("active summary missing live fields: %+v", item)
+			if !item.Active || item.Running || item.Status != "ready" {
+				t.Fatalf("active idle summary has wrong turn fields: %+v", item)
 			}
 			if strings.TrimSpace(item.CreatedAt) == "" {
 				t.Fatalf("active summary missing createdAt: %+v", item)

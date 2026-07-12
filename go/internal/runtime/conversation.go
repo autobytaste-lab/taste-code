@@ -4,7 +4,6 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -73,23 +72,23 @@ func DefaultAutoCompactionThreshold() uint32 {
 // ConversationRuntime is the core engine that manages conversation turns,
 // tool execution, streaming responses, and automatic compaction.
 type ConversationRuntime struct {
-	session                  *session.Session
-	provider                 Provider
-	toolExecutor             ToolExecutor
-	permissionPolicy         PermissionPolicy
-	prompter                 Prompter
-	permissionPrompter       PermissionPrompter // structured permission prompter (optional)
-	maxIterations            int
-	autoCompactionThreshold  uint32
-	systemPrompt             string
-	promptContextProvider    promptpkg.ContextProvider
-	temperature              *float64
-	topP                     *float64
-	frequencyPenalty         *float64
-	presencePenalty          *float64
-	reasoningEffort          string
-	maxTokens                int
-	stopSequences            []string
+	session                 *session.Session
+	provider                Provider
+	toolExecutor            ToolExecutor
+	permissionPolicy        PermissionPolicy
+	prompter                Prompter
+	permissionPrompter      PermissionPrompter // structured permission prompter (optional)
+	maxIterations           int
+	autoCompactionThreshold uint32
+	systemPrompt            string
+	promptContextProvider   promptpkg.ContextProvider
+	temperature             *float64
+	topP                    *float64
+	frequencyPenalty        *float64
+	presencePenalty         *float64
+	reasoningEffort         string
+	maxTokens               int
+	stopSequences           []string
 	// Per-iteration overrides used by the loop breaker to nudge sampling
 	// parameters when the agent is stuck repeating an action. When non-nil
 	// these take precedence over the configured defaults above. They are
@@ -113,7 +112,7 @@ type ConversationRuntime struct {
 	preflightAutoCompaction  *types.AutoCompactionEvent
 	sessionTracer            *SessionTracer // optional telemetry tracer
 	toolErrorDiagnostics     ToolErrorDiagnostics
-	logger                   *logger.Logger
+	logger                   OperationalLogger
 	toolDefinitionCacheKey   string
 	toolDefinitionCache      []api.ToolDef
 	sessionRepo              persist.Repository
@@ -122,10 +121,6 @@ type ConversationRuntime struct {
 	teamMonitorPublisher     TeamMonitorPublisher
 	streamedToolUseIDs       map[string]struct{}
 	streamedToolUseKeys      map[string]struct{}
-}
-
-type ToolErrorDiagnostics interface {
-	RecordToolFailure(ToolErrorDiagnosticEvent) error
 }
 
 type toolExecutionMetadata struct {
@@ -433,6 +428,12 @@ func WithLogger(l *logger.Logger) Option {
 	return func(r *ConversationRuntime) { r.logger = l }
 }
 
+// WithOperationalLogger overrides the observability port with a custom adapter.
+// WithLogger remains available for source compatibility with the concrete logger.
+func WithOperationalLogger(l OperationalLogger) Option {
+	return func(r *ConversationRuntime) { r.logger = l }
+}
+
 // WithToolExecutor overrides the default tool executor.
 func WithToolExecutor(exec ToolExecutor) Option {
 	return func(r *ConversationRuntime) {
@@ -486,40 +487,6 @@ func WithProjectContext(pc *ProjectContext) Option {
 // WithWorkspacePromptContext enriches system prompts with git and workspace context.
 func WithWorkspacePromptContext(rootDir string) Option {
 	return WithPromptContextProvider(promptpkg.NewExplorerContextProvider(rootDir))
-}
-
-// New creates a ConversationRuntime with the given session and provider port.
-func New(sess *session.Session, provider Provider, opts ...Option) *ConversationRuntime {
-	provider = normalizeProvider(provider)
-	threshold := autoCompactionThresholdFromEnv()
-	cwd, err := os.Getwd()
-	if err != nil {
-		cwd = "."
-	}
-
-	usageTracker := reconstructUsageTracker(sess)
-	r := &ConversationRuntime{
-		session:                  sess,
-		provider:                 provider,
-		toolExecutor:             NewToolExecutor(cwd),
-		maxIterations:            DefaultMaxIterations(),
-		maxTokens:                runtimeMaxTokensForProvider(provider),
-		autoCompactionThreshold:  threshold,
-		emptyStreamRetries:       maxEmptyStreamRetries,
-		providerNoContentTimeout: providerNoContentTimeoutFromEnv(),
-		parallelism:              DetectParallelism(),
-		usageTracker:             *usageTracker,
-		cumulativeUsage:          usageTracker.CumulativeUsage(),
-		logger:                   logger.Default(),
-		turnEconomyPolicy:        NewTurnEconomyPolicy(config.TurnEconomyConfig{}),
-	}
-
-	for _, opt := range opts {
-		opt(r)
-	}
-	r.bindSessionTodoStore()
-
-	return r
 }
 
 // ConversationRuntime.currentPluginTools implements the current plugin tools operation for the

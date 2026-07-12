@@ -17,6 +17,7 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -97,7 +98,7 @@ type Config struct {
 	SetPermissionMode       func(config.PermissionMode) error
 	TodoStorePath           func(chatID string, workspaceRoot string) (string, error)
 	LogSessionForChat       func(chatID string, workspaceRoot string) (string, error)
-	RuntimeStore            *runtimepkg.RuntimeSQLiteStore
+	RuntimeStore            *runtimestore.Store
 	MCPManager              *mcppkg.McpServerManager
 	PluginManager           *pluginpkg.PluginManager
 	FlutterWebBuildDir      string
@@ -150,9 +151,9 @@ func Serve(ctx context.Context, cfg Config) error {
 	}
 
 	settings := normalizeWebUISettings(cfg.Settings)
-	var runtimeStoreToClose *runtimepkg.RuntimeSQLiteStore
+	var runtimeStoreToClose *runtimestore.Store
 	if cfg.RuntimeStore == nil && strings.TrimSpace(cfg.CWD) != "" {
-		store, storeErr := runtimepkg.OpenRuntimeSQLiteStore(runtimepkg.DefaultRuntimeSQLitePath(cfg.CWD))
+		store, storeErr := runtimestore.Open(runtimestore.DefaultPath(cfg.CWD))
 		if storeErr != nil {
 			logger.Default().Error("webui.runtime_sqlite_open_failed", storeErr, "cwd", cfg.CWD)
 		} else {
@@ -416,7 +417,7 @@ type Server struct {
 	pushStatus      pushStatus
 	pushDeviceToken string
 
-	runtimeStore  *runtimepkg.RuntimeSQLiteStore
+	runtimeStore  *runtimestore.Store
 	uiErrorMu     sync.Mutex
 	nextUIErrorID uint64
 	uiErrors      []uiErrorDTO

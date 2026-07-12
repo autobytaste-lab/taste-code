@@ -293,7 +293,7 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 	history := make([]chatHistoryDTO, 0, len(summaries))
 	for _, summary := range summaries {
 		if item, ok := s.cachedChatHistoryDTO(workspaceRoot, summary); ok {
-			history = append(history, item)
+			history = append(history, s.chatHistoryDTOWithTurnState(workspaceRoot, item))
 			continue
 		}
 		item, ok := chatHistoryDTOFromSummary(summary)
@@ -302,7 +302,7 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 			if loadErr != nil {
 				if ok {
 					s.storeCachedChatHistoryDTO(workspaceRoot, summary, item)
-					history = append(history, item)
+					history = append(history, s.chatHistoryDTOWithTurnState(workspaceRoot, item))
 				}
 				continue
 			}
@@ -317,7 +317,7 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 			}
 		}
 		s.storeCachedChatHistoryDTO(workspaceRoot, summary, item)
-		history = append(history, item)
+		history = append(history, s.chatHistoryDTOWithTurnState(workspaceRoot, item))
 	}
 	s.retainChatSummaryCache(workspaceRoot, summaries)
 	sort.SliceStable(history, func(i, j int) bool {
@@ -334,6 +334,35 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 		return history[i].ChatID > history[j].ChatID
 	})
 	return history, nil
+}
+
+// chatHistoryDTOWithTurnState overlays the backend-owned live turn state onto
+// a persisted history summary. SessionSummary.Active means the session is the
+// selected/current session; it does not mean that the session is executing.
+func (s *Server) chatHistoryDTOWithTurnState(workspaceRoot string, item chatHistoryDTO) chatHistoryDTO {
+	item.Running = false
+	turn, ok := s.activeChatTurn(item.ChatID, workspaceRoot)
+	if ok && turn.Hub != nil {
+		state := chatDisplayTurnStateFromEvents(turn, turn.Hub.Snapshot())
+		item.Running = !state.Closed
+		if status := strings.TrimSpace(state.Status); status != "" {
+			item.Status = status
+		}
+		return item
+	}
+	if chatHistoryStatusIsLive(item.Status) {
+		item.Status = "ready"
+	}
+	return item
+}
+
+func chatHistoryStatusIsLive(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "active", "running", "in_progress", "in-progress", "streaming", "pending", "queued", "reasoning", "using tools", "waiting":
+		return true
+	default:
+		return false
+	}
 }
 
 // coalesceChatHistorySummaries enforces the /api/chat-history invariant that one logical
@@ -713,7 +742,7 @@ func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, 
 		AssistantCount: summary.AssistantMessageCount,
 		MessageCount:   summary.MessageCount,
 		Active:         summary.Active,
-		Running:        summary.Active,
+		Running:        false,
 		Status:         status,
 	}, true
 }
@@ -830,7 +859,7 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 		AssistantCount: assistantCount,
 		MessageCount:   userCount + assistantCount,
 		Active:         summary.Active,
-		Running:        summary.Active,
+		Running:        false,
 		Status:         status,
 	}, true
 }
@@ -926,15 +955,7 @@ func (s *Server) archiveProjectChatHistory(workspaceRoot string) (int, error) {
 }
 
 func chatHistorySummaryIsRunning(summary persist.SessionSummary) bool {
-	if summary.Active {
-		return true
-	}
-	switch strings.ToLower(strings.TrimSpace(summary.Status)) {
-	case "active", "running", "in_progress", "in-progress", "streaming", "pending", "queued":
-		return true
-	default:
-		return false
-	}
+	return !summary.Active && chatHistoryStatusIsLive(summary.Status)
 }
 
 // Server.archiveChatHistoryPath implements the archive chat history path operation for the

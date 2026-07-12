@@ -1,6 +1,6 @@
 # TasteCode Go Runtime Architecture Diagram
 
-Last updated: 2026-05-28
+Last updated: 2026-07-12
 
 This diagram shows the runtime process boundaries and the main data paths used
 by the TasteCode Go runtime. For the full package narrative, see
@@ -35,7 +35,7 @@ HTTP, NDJSON, SSE, WebSocket"]
 streamed terminal rendering"]
         Runtime["ConversationRuntime
 turn orchestration"]
-        Routing["Provider/model routing
+        Routing["internal/modelrouting
 per-chat and fallback policy"]
         Executor["ToolExecutor
 permissions, hooks, sandbox"]
@@ -142,7 +142,7 @@ flowchart TB
         Perms["Permissions\nreadOnly / workspaceWrite / dangerFullAccess"]
         Sandbox["Sandbox status\ncommand isolation"]
         Compact["Compaction\nthreshold + relevance + recovery"]
-        Routing["modelrouting\nprovider/model choice"]
+        Routing["internal/modelrouting\nprovider/model choice"]
     end
 
     subgraph Providers["External model providers"]
@@ -162,13 +162,15 @@ flowchart TB
         RegistryState["internal/registry\nteam, task, cron state"]
         Git["internal/git\nbranch and workspace state"]
         Gateway["internal/gateway + tailnet\npairing, auth, remote access"]
-        Telemetry["telemetry, tracing, doctor diagnostics"]
+        Telemetry["internal/telemetry\nevent contracts + sinks"]
+        ToolErrors["internal/diagnostics/toolerrors\nevents + grouped reports"]
     end
 
     subgraph Stores["Durable local state"]
         TastecodeDir[".tastecode/\nsessions, settings, diagnostics"]
         HomeTastecode["~/.tastecode/\nagents, teams, auth, doctor"]
         GraphStore[".tastecode/graph\nSQLite + exports"]
+        RuntimeStore["internal/runtimestore\nSQLite + Badger runtime state"]
     end
 
     Terminal --> Main
@@ -211,12 +213,14 @@ flowchart TB
     Executor --> Agents
     Executor --> Git
     Executor --> Telemetry
+    Executor --> ToolErrors
     API -. implements provider port .-> Ports
     Executor -. implements tool port .-> Ports
 
     Tools --> LSP
     Agents --> RegistryState
     WebUI --> Gateway
+    WebUI --> RuntimeStore
     Gateway --> HomeTastecode
 
     API --> Anthropic
@@ -226,6 +230,8 @@ flowchart TB
     Session --> TastecodeDir
     Config --> TastecodeDir
     Telemetry --> TastecodeDir
+    RuntimeStore --> TastecodeDir
+    ToolErrors --> HomeTastecode
     RegistryState --> HomeTastecode
     Agents --> HomeTastecode
     KG --> GraphStore
@@ -447,6 +453,9 @@ sequenceDiagram
 - `internal/runtime` is the turn application layer and compatibility facade.
   Provider/tool contracts live in `internal/runtime/ports`, and independent
   transport-neutral state such as team monitoring lives in domain packages.
+- Runtime state, tool-error artifacts, and telemetry sinks live in
+  `internal/runtimestore`, `internal/diagnostics/toolerrors`, and
+  `internal/telemetry` rather than the turn application package.
 - `internal/webui` is an adapter over the same runtime used by the TUI. Flutter
   clients do not embed a separate conversation engine.
 - Tool execution is intentionally split from provider tool definitions. The

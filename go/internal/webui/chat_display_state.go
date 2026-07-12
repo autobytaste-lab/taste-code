@@ -155,6 +155,7 @@ func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatD
 		StartedAt: turn.StartedAt.UTC().Format(time.RFC3339Nano),
 		Status:    "running",
 	}
+	terminal := false
 	var text strings.Builder
 	var reasoning strings.Builder
 	toolsByKey := map[string]int{}
@@ -193,6 +194,7 @@ func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatD
 		case "finish":
 			state.FinishReason = event.FinishReason
 		case "error":
+			terminal = true
 			state.Error = event.Error
 			state.Status = "error"
 			if event.Result != nil {
@@ -204,6 +206,7 @@ func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatD
 				}
 			}
 		case "done":
+			terminal = true
 			state.Status = "ready"
 			if event.Result != nil {
 				if strings.TrimSpace(event.Result.Output) != "" {
@@ -218,7 +221,12 @@ func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatD
 			}
 		}
 	}
-	state.Closed = turn.Cancel == nil
+	// A terminal protocol event is authoritative even during the short window
+	// before runChatTurn unwinds, clears Cancel, and closes the hub/transport.
+	// Otherwise display-state and chat-history requests can briefly (or, behind
+	// a transport that stays open, indefinitely) report a completed turn as
+	// running.
+	state.Closed = terminal || turn.Cancel == nil || (turn.Hub != nil && turn.Hub.Closed())
 	state.Text, state.TextPreview, state.OutputTruncated = boundedDisplayText(text.String(), backendChatDisplayPreviewChars)
 	state.Reasoning, state.ReasoningPreview, _ = boundedDisplayText(reasoning.String(), backendChatDisplayPreviewChars)
 	if state.Closed && state.Status == "running" {

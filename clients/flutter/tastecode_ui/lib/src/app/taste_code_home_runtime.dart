@@ -447,9 +447,12 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       return;
     }
     _adminLoginAttempted = false;
+    final endpointLabel = _api.baseUrl.isEmpty
+        ? 'browser proxy (/api)'
+        : _api.baseUrl;
     final detail = session == null
-        ? 'Runtime connected at ${_api.baseUrl}'
-        : 'Runtime connected at ${_api.baseUrl}\n${session.model} via ${session.provider}';
+        ? 'Runtime connected at $endpointLabel'
+        : 'Runtime connected at $endpointLabel\n${session.model} via ${session.provider}';
     _setHomeState(() {
       _serverOnline = true;
       _serverStatusDetail = detail;
@@ -475,7 +478,10 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _serverOnline = false;
-      _serverStatusDetail = 'Runtime unavailable at ${_api.baseUrl}\n$error';
+      final endpointLabel = _api.baseUrl.isEmpty
+          ? 'browser proxy (/api)'
+          : _api.baseUrl;
+      _serverStatusDetail = 'Runtime unavailable at $endpointLabel\n$error';
     });
     _diagnosticsProbe.setConnection(
       online: false,

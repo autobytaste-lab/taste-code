@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -51,5 +52,86 @@ func TestChatDisplayTurnStateSkipsEmptyExtractedXMLTools(t *testing.T) {
 	}
 	if got := state.Tools[0]; got.ID != "call_read" || got.Output != "real output" {
 		t.Fatalf("tool = %#v; want completed real tool", got)
+	}
+}
+
+func TestChatDisplayTurnStateTreatsTerminalEventAsClosedBeforeTeardown(t *testing.T) {
+	tests := []struct {
+		name       string
+		terminal   streamEvent
+		wantStatus string
+	}{
+		{name: "done", terminal: streamEvent{Type: "done"}, wantStatus: "ready"},
+		{name: "error", terminal: streamEvent{Type: "error", Error: "failed"}, wantStatus: "error"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			hub := newTurnEventHub()
+			turn := activeTurn{
+				ID:        1,
+				Cancel:    cancel,
+				Hub:       hub,
+				StartedAt: time.Unix(0, 0),
+			}
+			hub.Publish(streamEvent{Type: "start"})
+			hub.Publish(tt.terminal)
+
+			state := chatDisplayTurnStateFromEvents(turn, hub.Snapshot())
+			if !state.Closed {
+				t.Fatalf("state.Closed = false after %s event while teardown is pending", tt.terminal.Type)
+			}
+			if state.Status != tt.wantStatus {
+				t.Fatalf("state.Status = %q, want %q", state.Status, tt.wantStatus)
+			}
+			if hub.Closed() {
+				t.Fatal("test precondition failed: hub should still be open before teardown")
+			}
+		})
+	}
+}
+
+func TestChatHistoryTurnStateSeparatesActiveFromRunning(t *testing.T) {
+	server := &Server{activeTurns: make(map[string]activeTurn)}
+	workspace := "/repo"
+	item := chatHistoryDTO{
+		ChatID:  "chat-1",
+		Active:  true,
+		Running: true,
+		Status:  "active",
+	}
+
+	idle := server.chatHistoryDTOWithTurnState(workspace, item)
+	if !idle.Active || idle.Running || idle.Status != "ready" {
+		t.Fatalf("idle selected history item = %+v, want active/idle/ready", idle)
+	}
+
+	_, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	hub := newTurnEventHub()
+	hub.Publish(streamEvent{Type: "start"})
+	hub.Publish(streamEvent{Type: "status", Status: "reasoning"})
+	server.activeTurns[turnContextKey(item.ChatID, workspace)] = activeTurn{
+		ID:        1,
+		Cancel:    cancel,
+		Hub:       hub,
+		ChatID:    item.ChatID,
+		CWD:       workspace,
+		StartedAt: time.Unix(0, 0),
+	}
+
+	running := server.chatHistoryDTOWithTurnState(workspace, item)
+	if !running.Running || running.Status != "reasoning" {
+		t.Fatalf("open turn history item = %+v, want running/reasoning", running)
+	}
+
+	hub.Publish(streamEvent{Type: "done"})
+	terminal := server.chatHistoryDTOWithTurnState(workspace, item)
+	if terminal.Running || terminal.Status != "ready" {
+		t.Fatalf("terminal history item = %+v, want idle/ready before hub teardown", terminal)
+	}
+	if hub.Closed() {
+		t.Fatal("test precondition failed: terminal hub should still be retained and open")
 	}
 }

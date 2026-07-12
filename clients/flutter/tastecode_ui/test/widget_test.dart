@@ -58,14 +58,41 @@ Future<void> pumpDesktopTasteCodeApp(
 }
 
 Future<void> openProjectHistoryTree(WidgetTester tester) async {
-  final projectRow = find.text('taste-code').first;
-  await tester.tap(projectRow);
+  if (find.text('Chat history').evaluate().isNotEmpty) {
+    return;
+  }
+  final collapsedProject = find.byTooltip('Click to show chat history');
+  final inactiveProject =
+      find.byTooltip('Click to open project and show chat history');
+  final projectToggle = collapsedProject.evaluate().isNotEmpty
+      ? collapsedProject.first
+      : inactiveProject.first;
+  await tester.tap(projectToggle);
   await pumpUiTick(tester);
+  expect(find.text('Chat history'), findsWidgets);
 }
 
-Future<void> tapHistoryTitle(WidgetTester tester, String title) async {
-  await tester.ensureVisible(find.text(title).first);
-  await tester.tap(find.text(title).first);
+Finder projectHistoryRow(String chatId) {
+  return find.byKey(
+    ValueKey('project-history-${canonicalProjectChatHistoryId(chatId)}'),
+  );
+}
+
+Finder projectHistoryRunningIndicator(String chatId) {
+  return find.descendant(
+    of: projectHistoryRow(chatId),
+    matching: find.byType(CircularProgressIndicator),
+  );
+}
+
+Future<void> tapProjectHistoryChat(
+  WidgetTester tester,
+  String chatId,
+) async {
+  final row = projectHistoryRow(chatId);
+  expect(row, findsOneWidget);
+  await tester.ensureVisible(row);
+  await tester.tap(row);
   await pumpUiTick(tester);
 }
 
@@ -252,9 +279,8 @@ void main() {
   });
 
   test('terminal panel source keeps chrome simple', () {
-    final source =
-        io.File('lib/src/components/terminal/terminal_panel.dart')
-            .readAsStringSync();
+    final source = io.File('lib/src/components/terminal/terminal_panel.dart')
+        .readAsStringSync();
 
     expect(source, isNot(contains('_TerminalPaneHeader(')));
     expect(source, isNot(contains('class _TerminalPaneHeader')));
@@ -1365,7 +1391,7 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapHistoryTitle(tester, 'Build dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
 
     expect(find.text('Please build the dashboard'), findsWidgets);
@@ -1382,16 +1408,16 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapHistoryTitle(tester, 'Build dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
 
-    await tapHistoryTitle(tester, 'Fix auth flow');
+    await tapProjectHistoryChat(tester, 'chat-2');
     await pumpUiTick(tester);
     expect(find.text('Auth redirect patch is ready.'), findsWidgets);
     expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
 
-    await tapHistoryTitle(tester, 'Please build the dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
     expect(
@@ -1412,8 +1438,8 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapHistoryTitle(tester, 'Build dashboard');
-    await tapHistoryTitle(tester, 'Fix auth flow');
+    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapProjectHistoryChat(tester, 'chat-2');
 
     chat2.complete(client.completeDetail(
       'chat-2',
@@ -1435,9 +1461,42 @@ void main() {
     expect(find.text('Auth redirect patch is ready.'), findsWidgets);
     expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
 
-    await tapHistoryTitle(tester, 'Please build the dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
+  });
+
+  testWidgets(
+      'reselecting a chat while its history hydration is pending restores it',
+      (tester) async {
+    final chat1 = Completer<http.StreamedResponse>();
+    final client = _ChatHistoryClient(
+      pendingDetails: {'chat-1': chat1},
+    );
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(baseUrl: 'http://runtime.test', client: client),
+    );
+
+    await openProjectHistoryTree(tester);
+    await tapProjectHistoryChat(tester, 'chat-1');
+    await tapProjectHistoryChat(tester, 'chat-2');
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+
+    await tapProjectHistoryChat(tester, 'chat-1');
+    expect(client.detailRequests.where((id) => id == 'chat-1'), hasLength(1));
+
+    chat1.complete(client.completeDetail(
+      'chat-1',
+      title: 'Build dashboard',
+      userText: 'Please build the dashboard',
+      assistantText: 'Dashboard plan is ready.',
+    ));
+    await pumpUiTick(tester);
+
+    expect(find.text('Dashboard plan is ready.'), findsWidgets);
+    expect(
+        conversationMessageText('Auth redirect patch is ready.'), findsNothing);
   });
 
   testWidgets('new chat clears visible saved history conversation',
@@ -1449,7 +1508,7 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapHistoryTitle(tester, 'Build dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
 
@@ -1564,16 +1623,13 @@ void main() {
     await pumpUiTick(tester);
 
     final chatId = client.turnRequests.single['chatId'] as String;
-    final status = find.byKey(ValueKey('sidebar-conversation-status-$chatId'));
-    if (status.evaluate().isEmpty) {
+    final row = projectHistoryRow(chatId);
+    if (row.evaluate().isEmpty) {
       await openProjectHistoryTree(tester);
       await pumpUiTick(tester);
     }
-    expect(status, findsOneWidget);
-    expect(
-      find.descendant(of: status, matching: find.text('using tools')),
-      findsOneWidget,
-    );
+    expect(row, findsOneWidget);
+    expect(projectHistoryRunningIndicator(chatId), findsOneWidget);
 
     client.addTurnEvent({
       'type': 'done',
@@ -1581,6 +1637,77 @@ void main() {
     });
     await client.closeTurnStream();
     await pumpUiTick(tester);
+    expect(projectHistoryRunningIndicator(chatId), findsNothing);
+  });
+
+  testWidgets(
+      'done clears running state before stream close and after sidebar switch',
+      (tester) async {
+    final client = _StreamingTurnClient(
+      events: [
+        {'type': 'start'},
+        {
+          'type': 'tool',
+          'tool': {
+            'id': 'tool-open-stream',
+            'name': 'terminal',
+            'input': '{"command":"flutter test"}',
+            'output': '',
+            'isError': false,
+            'running': true,
+          },
+        },
+      ],
+      keepTurnStreamOpen: true,
+    );
+    addTearDown(client.closeTurnStream);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-workspace-chat')));
+    await pumpUiTick(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Finish before transport EOF');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    final chatId = client.turnRequests.single['chatId'] as String;
+    if (projectHistoryRow(chatId).evaluate().isEmpty) {
+      await openProjectHistoryTree(tester);
+      await pumpUiTick(tester);
+    }
+    expect(projectHistoryRunningIndicator(chatId), findsOneWidget);
+
+    client.addTurnEvent({
+      'type': 'done',
+      'result': {'output': 'Completed before transport EOF.'},
+    });
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    for (var i = 0;
+        i < 4 && projectHistoryRunningIndicator(chatId).evaluate().isNotEmpty;
+        i += 1) {
+      await tester.pump();
+    }
+
+    expect(client.turnStreamOpen, isTrue);
+    expect(projectHistoryRunningIndicator(chatId), findsNothing);
+
+    await tapProjectHistoryChat(tester, 'chat-2');
+    expect(find.text('Auth redirect patch is ready.'), findsWidgets);
+    expect(projectHistoryRunningIndicator(chatId), findsNothing);
+    expect(client.turnStreamOpen, isTrue);
+
+    await client.closeTurnStream();
   });
 
   testWidgets('answering ask prompt keeps active conversation live',
@@ -1697,16 +1824,16 @@ void main() {
     );
 
     await openProjectHistoryTree(tester);
-    await tapHistoryTitle(tester, 'Build dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
 
-    await tapHistoryTitle(tester, 'Broken history');
+    await tapProjectHistoryChat(tester, 'chat-fail');
     await pumpUiTick(tester);
     expect(conversationMessageText('Dashboard plan is ready.'), findsNothing);
     expect(find.textContaining('chat load failed'), findsWidgets);
 
-    await tapHistoryTitle(tester, 'Please build the dashboard');
+    await tapProjectHistoryChat(tester, 'chat-1');
     await pumpUiTick(tester);
     expect(find.text('Dashboard plan is ready.'), findsWidgets);
     expect(client.detailRequests.where((id) => id == 'chat-1').length, 1);
@@ -2731,6 +2858,9 @@ class _StreamingTurnClient extends _ChatHistoryClient {
   final askAnswers = <String, String>{};
   StreamController<List<int>>? _turnStreamController;
 
+  bool get turnStreamOpen =>
+      _turnStreamController != null && !_turnStreamController!.isClosed;
+
   void addTurnEvent(Map<String, Object?> event) {
     _turnStreamController?.add(utf8.encode('${jsonEncode(event)}\n'));
   }
@@ -2738,7 +2868,13 @@ class _StreamingTurnClient extends _ChatHistoryClient {
   Future<void> closeTurnStream() async {
     final controller = _turnStreamController;
     _turnStreamController = null;
-    await controller?.close();
+    if (controller == null || controller.isClosed) {
+      return;
+    }
+    // A canceled single-subscription controller can leave close()'s done
+    // future pending forever. Closing is synchronous; tests pump afterward to
+    // deliver any remaining callbacks without awaiting that future.
+    unawaited(controller.close());
   }
 
   @override

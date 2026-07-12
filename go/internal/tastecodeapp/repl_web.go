@@ -17,6 +17,7 @@ import (
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
+	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist/configured"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
@@ -30,7 +31,7 @@ type replWebUIOptions struct {
 	RuntimeConfig         *config.RuntimeConfig
 	SessionResolver       *configured.Resolver
 	WebChatManager        *webChatManager
-	RuntimeStore          *runtimepkg.RuntimeSQLiteStore
+	RuntimeStore          *runtimestore.Store
 	MCPManager            *mcppkg.McpServerManager
 	PluginManager         *pluginpkg.PluginManager
 	GatewayRepository     *gateway.SQLiteRepository

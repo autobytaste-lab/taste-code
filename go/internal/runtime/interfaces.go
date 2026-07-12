@@ -29,6 +29,9 @@ func normalizeProvider(provider Provider) Provider {
 // ToolExecutor handles tool execution with permission checks and hooks.
 type ToolExecutor = ports.ToolExecutor
 
+// OperationalLogger is the narrow observability port consumed by the runtime.
+type OperationalLogger = ports.OperationalLogger
+
 // TurnRunner is the inbound application contract used by adapters that only
 // need to submit turns and observe their results.
 type TurnRunner interface {
