@@ -500,11 +500,35 @@ func (r *ConversationRuntime) currentPluginTools() []PluginTool {
 
 // ConversationRuntime.pushSessionMessage implements the push session message operation for the
 // ConversationRuntime receiver.
+//
+// This is the single append funnel for the runtime: every message that enters the session and the
+// persistence layer goes through here. It is therefore the authoritative place to ensure each
+// message carries a stable ID, a real creation timestamp, and a monotonic Seq derived from its
+// position in the session message list (which matches the `ordinal` column in SQL backends).
 func (r *ConversationRuntime) pushSessionMessage(ctx context.Context, msg types.ConversationMessage) error {
 	if r == nil || r.session == nil {
 		return fmt.Errorf("session is nil")
 	}
+	// Backfill identity for messages constructed without it (e.g. raw struct literals) so
+	// every persisted message is uniquely identifiable and timestamped.
+	if msg.ID == "" {
+		msg.ID = types.NewMessageID()
+	}
+	if msg.CreatedAt == 0 {
+		msg.CreatedAt = time.Now().UTC().UnixMilli()
+	}
+	// Seq is position-derived: it equals the index the message will occupy once appended.
+	// This keeps the in-memory list, the JSONL file, and the SQL `ordinal` column in lockstep.
+	msg.Seq = int64(len(r.session.Messages))
 	before := len(r.session.Messages)
+	logger.FromContext(ctx).Debug("runtime.message_pushed",
+		"session_id", r.session.SessionID,
+		"message_id", msg.ID,
+		"seq", msg.Seq,
+		"role", string(msg.Role),
+		"blocks", len(msg.Blocks),
+		"created_at_ms", msg.CreatedAt,
+	)
 	if err := r.session.PushMessage(msg); err != nil {
 		return err
 	}

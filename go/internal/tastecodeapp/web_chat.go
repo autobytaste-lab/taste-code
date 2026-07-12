@@ -212,7 +212,10 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 			return
 		}
 		state.session.Messages[i] = types.ConversationMessage{
-			Role: types.MessageRoleAssistant,
+			ID:        types.NewMessageID(),
+			CreatedAt: time.Now().UTC().UnixMilli(),
+			Seq:       state.session.Messages[i].Seq,
+			Role:      types.MessageRoleAssistant,
 			Blocks: []types.ContentBlock{
 				types.NewTextBlock(nextText),
 			},
@@ -222,7 +225,10 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 	}
 	if !changed {
 		state.session.Messages = append(state.session.Messages, types.ConversationMessage{
-			Role: types.MessageRoleAssistant,
+			ID:        types.NewMessageID(),
+			CreatedAt: time.Now().UTC().UnixMilli(),
+			Seq:       int64(len(state.session.Messages)),
+			Role:      types.MessageRoleAssistant,
 			Blocks: []types.ContentBlock{
 				types.NewTextBlock(messageText + "\n\n" + marker),
 			},

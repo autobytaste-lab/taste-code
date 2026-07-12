@@ -183,7 +183,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory called: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
       final cached = _cachedHistoryChat(chatId);
-      if (cached != null && cached.hasLiveWork) {
+      // Reuse the canonical in-memory object on every revisit so stream
+      // callbacks, selection state, and the visible conversation cannot split
+      // across copies. The bounded display-state refresh below reconciles any
+      // newer backend projection in place.
+      if (cached != null) {
         debugPrint(
             '[TasteCode ChatHistory] _openProjectHistory using cached chat: $chatId (${cached.messages.length} messages)');
         _setHomeState(() {
@@ -215,9 +219,8 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
             '[TasteCode ChatHistory] _openProjectHistory completed (cached path): $chatId');
         return;
       }
-      debugPrint(cached == null
-          ? '[TasteCode ChatHistory] _openProjectHistory no cached chat, hydrating: $chatId'
-          : '[TasteCode ChatHistory] _openProjectHistory cached chat is idle, refreshing before display: $chatId');
+      debugPrint(
+          '[TasteCode ChatHistory] _openProjectHistory no cached chat, hydrating: $chatId');
       unawaited(_hydrateProjectChat(item));
       _focusNode.requestFocus();
       return;

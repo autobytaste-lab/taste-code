@@ -2905,6 +2905,12 @@ class _StreamingTurnClient extends _ChatHistoryClient {
       final chatId = Uri.decodeComponent(
         request.url.path.substring('/api/chat-state/'.length),
       );
+      final streamedChatId = turnRequests.isEmpty
+          ? ''
+          : (turnRequests.last['chatId'] as String? ?? '');
+      if (chatId != streamedChatId) {
+        return super.send(request);
+      }
       chatStateRequests.add(chatId);
       return _jsonResponse({
         'chatId': chatId,

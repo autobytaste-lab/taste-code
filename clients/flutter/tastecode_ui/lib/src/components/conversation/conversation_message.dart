@@ -430,17 +430,19 @@ List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
   var lastText = '';
   var hasFinalTextElement = false;
   for (final element in postToolElements) {
+    // Completed tool turns replace the live activity transcript with the
+    // final assistant output. Reasoning is part of that live transcript and
+    // must not survive beside the final answer as a stale thinking block.
+    if (element.kind == ConversationElementKind.reasoning) {
+      continue;
+    }
     if (element.kind == ConversationElementKind.text) {
-      if (element.text.trim().isNotEmpty) {
-        final current = element.text.trim();
-        if (current == lastText) {
-          continue;
-        }
-        lastText = current;
-        hasFinalTextElement = true;
-      } else {
+      final current = element.text.trim();
+      if (current.isEmpty || current == lastText) {
         continue;
       }
+      lastText = current;
+      hasFinalTextElement = true;
     }
     deduped.add(element);
   }

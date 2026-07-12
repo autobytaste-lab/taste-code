@@ -877,13 +877,98 @@ func mergeConversationMessages(existing []types.ConversationMessage, next []type
 	return out
 }
 
-// conversationMessageKey implements the conversation message key operation.
+// conversationMessageKey returns a dedup key for merging messages across rotated session files.
+//
+// When a message has a stable ID (all messages minted via constructors or backfilled on load),
+// the key is "id:<ID>" — this survives differences in Seq/CreatedAt that arise when the same
+// logical message is snapshotted into multiple rotated files at different times. Without this,
+// adding timestamp/seq fields would make every rotated snapshot look unique and break dedup.
+//
+// For legacy messages with an empty ID (older files not yet backfilled), fall back to a
+// content-based key derived from role + blocks so identical legacy snapshots still merge.
 func conversationMessageKey(msg types.ConversationMessage) string {
-	data, err := json.Marshal(msg)
-	if err != nil {
-		return fmt.Sprintf("%#v", msg)
+	if msg.ID != "" {
+		return "id:" + msg.ID
 	}
-	return string(data)
+	// Content-based fallback: marshal only role + blocks (identity-independent fields).
+	legacy := struct {
+		Role   types.MessageRole    `json:"role"`
+		Blocks []types.ContentBlock `json:"blocks"`
+	}{Role: msg.Role, Blocks: msg.Blocks}
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		return fmt.Sprintf("%#v", legacy)
+	}
+	return "content:" + string(data)
+}
+
+// backfillLegacyMessageIDs ensures every message in the session carries a stable ID, a real
+// CreatedAt, and a position-based Seq. Messages loaded from older session files (written before
+// the ID/CreatedAt/Seq fields existed) deserialize with zero values; this function fills them in
+// so the whole store is consistent and the web UI has a reliable ordering key from first load.
+//
+// It is idempotent: messages that already have an ID/Seq are left untouched. CreatedAt is derived
+// from the session bounds when missing (falling back to evenly distributed times within the span,
+// preserving the prior synthetic behavior as a last resort).
+func backfillLegacyMessageIDs(sess *Session) {
+	if sess == nil || len(sess.Messages) == 0 {
+		return
+	}
+	span := legacyMessageTimes(len(sess.Messages), sess.CreatedAtMS, sess.UpdatedAtMS)
+	for i := range sess.Messages {
+		msg := &sess.Messages[i]
+		if msg.ID == "" {
+			msg.ID = types.NewMessageID()
+		}
+		if msg.Seq == 0 {
+			msg.Seq = int64(i)
+		}
+		if msg.CreatedAt == 0 {
+			if i < len(span) {
+				msg.CreatedAt = span[i].UnixMilli()
+			} else {
+				msg.CreatedAt = time.Now().UTC().UnixMilli()
+			}
+		}
+	}
+}
+
+// legacyMessageTimes distributes count timestamps evenly across [startMS, endMS], mirroring the
+// synthetic interpolation historically used by the web UI for messages lacking a real CreatedAt.
+// Used only as a fallback when backfilling legacy sessions.
+func legacyMessageTimes(count int, createdAtMS, updatedAtMS uint64) []time.Time {
+	if count <= 0 {
+		return nil
+	}
+	startMS := createdAtMS
+	if startMS == 0 {
+		startMS = updatedAtMS
+	}
+	endMS := updatedAtMS
+	if endMS == 0 {
+		endMS = startMS
+	}
+	if startMS == 0 {
+		return nil
+	}
+	if endMS < startMS {
+		endMS = startMS
+	}
+	out := make([]time.Time, count)
+	if count == 1 || endMS == startMS {
+		base := time.UnixMilli(int64(startMS)).UTC()
+		for i := range out {
+			out[i] = base.Add(time.Duration(i) * time.Millisecond)
+		}
+		return out
+	}
+	span := endMS - startMS
+	denom := uint64(count - 1)
+	for i := range out {
+		millis := startMS + (span*uint64(i))/denom
+		out[i] = time.UnixMilli(int64(millis)).UTC()
+	}
+	return out
 }
 
 // mergePromptHistory implements the merge prompt history operation.

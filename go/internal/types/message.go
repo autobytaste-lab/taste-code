@@ -2,9 +2,12 @@
 package types
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // MessageRole represents the speaker role in a conversation message.
@@ -103,11 +106,44 @@ func NewToolResultBlock(toolUseID, toolName, output string, isError bool) Conten
 }
 
 // ConversationMessage represents one conversation message with optional token-usage metadata.
+//
+// Identity & ordering fields:
+//   - ID is a stable, unique identifier for this message (minted at construction
+//     via NewMessageID). It survives persistence and is used for dedup/merge across
+//     rotated session files. Legacy messages loaded from older files may have an
+//     empty ID until backfilled.
+//   - CreatedAt is the wall-clock creation time in Unix milliseconds (UTC). It is
+//     the authoritative timestamp shown in the web UI, replacing the previous
+//     synthetic interpolation between session start/end times.
+//   - Seq is a 1-based monotonic sequence assigned at the append funnel
+//     (ConversationRuntime.pushSessionMessage) based on position within the
+//     session message list. It is the canonical display-order key and matches the
+//     `ordinal` column in SQL backends. Legacy messages get a position-based Seq
+//     on load via backfillLegacyMessageIDs.
 type ConversationMessage struct {
-	Role   MessageRole    `json:"role"`
-	Blocks []ContentBlock `json:"blocks"`
-	Usage  *TokenUsage    `json:"usage,omitempty"`
+	ID        string         `json:"id,omitempty"`
+	Seq       int64          `json:"seq,omitempty"`
+	CreatedAt int64          `json:"createdAtMs,omitempty"`
+	Role      MessageRole    `json:"role"`
+	Blocks    []ContentBlock `json:"blocks"`
+	Usage     *TokenUsage    `json:"usage,omitempty"`
 }
+
+// NewMessageID returns a fresh, unique message identifier of the form "msg-<hex>".
+// It uses crypto/rand so IDs are unpredictable enough to avoid collisions without
+// a central counter. Mirrors the existing MakeToolCallID / gateway randomToken pattern.
+func NewMessageID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// rand.Read should never fail on supported platforms; fall back to time-based
+		// value so construction never returns an empty ID.
+		return "msg-" + hex.EncodeToString([]byte(time.Now().UTC().Format("20060102T150405.000")))
+	}
+	return "msg-" + hex.EncodeToString(b[:])
+}
+
+// nowMillis returns the current wall-clock time in Unix milliseconds (UTC).
+func nowMillis() int64 { return time.Now().UTC().UnixMilli() }
 
 // NewUserText creates a new user text message.
 func NewUserText(text string) ConversationMessage {
@@ -116,25 +152,31 @@ func NewUserText(text string) ConversationMessage {
 		blocks = []ContentBlock{{Type: "text", Text: text}}
 	}
 	return ConversationMessage{
-		Role:   MessageRoleUser,
-		Blocks: blocks,
+		ID:        NewMessageID(),
+		CreatedAt: nowMillis(),
+		Role:      MessageRoleUser,
+		Blocks:    blocks,
 	}
 }
 
 // NewAssistant creates a new assistant message with the given blocks.
 func NewAssistant(blocks []ContentBlock) ConversationMessage {
 	return ConversationMessage{
-		Role:   MessageRoleAssistant,
-		Blocks: blocks,
+		ID:        NewMessageID(),
+		CreatedAt: nowMillis(),
+		Role:      MessageRoleAssistant,
+		Blocks:    blocks,
 	}
 }
 
 // NewAssistantWithUsage creates a new assistant message with usage metadata.
 func NewAssistantWithUsage(blocks []ContentBlock, usage *TokenUsage) ConversationMessage {
 	return ConversationMessage{
-		Role:   MessageRoleAssistant,
-		Blocks: blocks,
-		Usage:  usage,
+		ID:        NewMessageID(),
+		CreatedAt: nowMillis(),
+		Role:      MessageRoleAssistant,
+		Blocks:    blocks,
+		Usage:     usage,
 	}
 }
 
@@ -156,8 +198,10 @@ func NewToolResultWithImages(toolUseID, toolName, output string, isError bool, i
 		}
 	}
 	return ConversationMessage{
-		Role:   MessageRoleTool,
-		Blocks: blocks,
+		ID:        NewMessageID(),
+		CreatedAt: nowMillis(),
+		Role:      MessageRoleTool,
+		Blocks:    blocks,
 	}
 }
 
@@ -184,8 +228,10 @@ func (m ConversationMessage) HasToolResult() bool {
 // NewSystem creates a new system message with the given blocks.
 func NewSystem(blocks []ContentBlock) ConversationMessage {
 	return ConversationMessage{
-		Role:   MessageRoleSystem,
-		Blocks: blocks,
+		ID:        NewMessageID(),
+		CreatedAt: nowMillis(),
+		Role:      MessageRoleSystem,
+		Blocks:    blocks,
 	}
 }
 

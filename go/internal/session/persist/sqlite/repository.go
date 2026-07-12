@@ -22,7 +22,7 @@ import (
 var _ persist.Repository = (*Repository)(nil)
 
 const (
-	schemaVersion            = 1
+	schemaVersion            = 2
 	defaultOperationDeadline = 30 * time.Second
 )
 
@@ -115,6 +115,8 @@ func (r *Repository) applySchema() error {
 			usage_json TEXT NOT NULL DEFAULT '',
 			content_hash TEXT NOT NULL DEFAULT '',
 			created_at_ms INTEGER NOT NULL DEFAULT 0,
+			id TEXT NOT NULL DEFAULT '',
+			seq INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY(workspace_root, session_id, ordinal)
 		)`,
 		`CREATE TABLE IF NOT EXISTS session_prompt_history(
@@ -141,10 +143,69 @@ func (r *Repository) applySchema() error {
 			return err
 		}
 	}
+	// v2 migration: add `id` and `seq` columns to session_messages for pre-existing databases
+	// (fresh DBs already have them from the CREATE TABLE above). SQLite has no ADD COLUMN IF NOT
+	// EXISTS, so guard each ALTER with a PRAGMA table_info check.
+	if err := migrateSessionMessagesV2(context.Background(), r.db); err != nil {
+		return err
+	}
 	if _, err := r.db.Exec(`INSERT INTO session_schema_migrations(version, applied_at_ms) VALUES(?, ?) ON CONFLICT(version) DO NOTHING`, schemaVersion, nowMS()); err != nil {
 		return err
 	}
 	return nil
+}
+
+// migrateSessionMessagesV2 adds the `id` and `seq` columns to session_messages when missing.
+// It is idempotent: columns already present are left untouched. Existing rows get the column
+// defaults (empty id, 0 seq); callers backfill real values via backfillLegacyMessageIDs on load.
+func migrateSessionMessagesV2(ctx context.Context, db *sql.DB) error {
+	cols, err := sqliteTableColumns(ctx, db, "session_messages")
+	if err != nil {
+		return err
+	}
+	hasID := false
+	hasSeq := false
+	for _, c := range cols {
+		if c == "id" {
+			hasID = true
+		}
+		if c == "seq" {
+			hasSeq = true
+		}
+	}
+	if !hasID {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE session_messages ADD COLUMN id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	if !hasSeq {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE session_messages ADD COLUMN seq INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sqliteTableColumns returns the column names of the given table via PRAGMA table_info.
+func sqliteTableColumns(ctx context.Context, db *sql.DB, table string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dfltValue sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
 }
 
 // Repository.applyPragmas implements the apply pragmas operation for the Repository receiver.
@@ -761,7 +822,7 @@ func (r *Repository) loadByID(ctx context.Context, workspaceRoot string, id stri
 
 // Repository.loadMessages implements the load messages operation for the Repository receiver.
 func (r *Repository) loadMessages(ctx context.Context, workspaceRoot string, id string) ([]types.ConversationMessage, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT role, blocks_json, usage_json FROM session_messages WHERE workspace_root = ? AND session_id = ? ORDER BY ordinal ASC`, workspaceRoot, id)
+	rows, err := r.db.QueryContext(ctx, `SELECT role, blocks_json, usage_json, id, seq, created_at_ms FROM session_messages WHERE workspace_root = ? AND session_id = ? ORDER BY ordinal ASC`, workspaceRoot, id)
 	if err != nil {
 		return nil, err
 	}
@@ -771,14 +832,17 @@ func (r *Repository) loadMessages(ctx context.Context, workspaceRoot string, id 
 		var role string
 		var blocksJSON string
 		var usageJSON string
-		if err := rows.Scan(&role, &blocksJSON, &usageJSON); err != nil {
+		var msgID string
+		var seq int64
+		var createdAtMS int64
+		if err := rows.Scan(&role, &blocksJSON, &usageJSON, &msgID, &seq, &createdAtMS); err != nil {
 			return nil, err
 		}
 		var blocks []types.ContentBlock
 		if err := json.Unmarshal([]byte(blocksJSON), &blocks); err != nil {
 			return nil, err
 		}
-		msg := types.ConversationMessage{Role: types.MessageRole(role), Blocks: blocks}
+		msg := types.ConversationMessage{ID: msgID, Seq: seq, CreatedAt: createdAtMS, Role: types.MessageRole(role), Blocks: blocks}
 		if usageJSON != "" {
 			var usage types.TokenUsage
 			if err := json.Unmarshal([]byte(usageJSON), &usage); err != nil {
@@ -831,7 +895,15 @@ func insertMessage(ctx context.Context, exec execer, workspaceRoot string, id st
 		}
 		usageJSON = string(data)
 	}
-	_, err = exec.ExecContext(ctx, `INSERT INTO session_messages(workspace_root, session_id, ordinal, role, blocks_json, usage_json, created_at_ms) VALUES(?, ?, ?, ?, ?, ?, ?)`, workspaceRoot, id, ordinal, string(msg.Role), string(blocksJSON), usageJSON, createdAt)
+	// Prefer the message's real CreatedAt when available; fall back to the caller-supplied
+	// session-level timestamp for legacy messages without one.
+	createdMS := int64(msg.CreatedAt)
+	if createdMS == 0 {
+		createdMS = int64(createdAt)
+	}
+	// Persist the message's stable ID and Seq alongside the existing ordinal/created_at_ms so the
+	// web UI gets a durable ordering key and identity on reload.
+	_, err = exec.ExecContext(ctx, `INSERT INTO session_messages(workspace_root, session_id, ordinal, role, blocks_json, usage_json, created_at_ms, id, seq) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`, workspaceRoot, id, ordinal, string(msg.Role), string(blocksJSON), usageJSON, createdMS, msg.ID, msg.Seq)
 	return err
 }
 

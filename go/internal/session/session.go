@@ -219,6 +219,10 @@ func LoadFromPath(path string) (*Session, error) {
 	}
 
 	sess.Messages = RepairMalformedMessages(sess.Messages)
+	// Ensure every loaded message carries a stable ID, real CreatedAt, and position-based Seq.
+	// Legacy files (written before these fields existed) load with zero values; backfilling here
+	// makes the store consistent and gives the web UI a reliable ordering key from first load.
+	backfillLegacyMessageIDs(sess)
 	sess.persistencePath = path
 	return sess, nil
 }

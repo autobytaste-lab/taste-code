@@ -98,6 +98,33 @@ void main() {
   });
 
   testWidgets(
+      'completed assistant tool turn clears post-tool reasoning when final output is visible',
+      (tester) async {
+    final message = ChatMessage.assistant('', turnDone: false);
+    message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
+    message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
+    message.appendReasoning(
+      'POST-TOOL THINKING BLOCK should be cleared before the final answer',
+    );
+    message.appendText('FINAL ASSISTANT OUTPUT should be clear');
+    message.markTurnDone();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('reasoning-block')), findsNothing);
+    expect(
+      find.textContaining('POST-TOOL THINKING BLOCK'),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+  });
+
+  testWidgets(
       'completed assistant tool turn falls back to canonical final text',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);
