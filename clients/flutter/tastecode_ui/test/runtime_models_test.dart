@@ -300,7 +300,17 @@ void main() {
         ..busy = true
         ..activeTurnDone = turnDone;
       final assistant = ChatMessage.assistant('Streaming', turnDone: false);
+      final runningTool = RuntimeTool(
+        id: 'tool-live',
+        name: 'terminal',
+        input: '{"command":"test"}',
+        output: '',
+        isError: false,
+        running: true,
+      );
+      assistant.upsertTool(runningTool);
       live.messages.add(assistant);
+      live.toolFeed.add(runningTool);
       live.activeAssistant = assistant;
 
       final fetched = ChatConversation(
@@ -322,6 +332,8 @@ void main() {
       expect(reconciled.status, 'ready');
       expect(reconciled.activeAssistant, isNull);
       expect(assistant.turnDone, isTrue);
+      expect(assistant.tools.values.every((tool) => !tool.running), isTrue);
+      expect(reconciled.toolFeed.every((tool) => !tool.running), isTrue);
     });
   });
 
