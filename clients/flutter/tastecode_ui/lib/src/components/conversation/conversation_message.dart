@@ -290,8 +290,10 @@ class _MessageView extends StatelessWidget {
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
-            hideStreamingAssistantText:
-                isLatestAssistant && !message.turnDone && !hasToolActivity,
+            hideStreamingAssistantText: isLatestAssistant &&
+                !message.turnDone &&
+                !hasToolActivity ||
+                message.hideInlineText,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
