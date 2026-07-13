@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
 extension _SettingsDialogLayout on _SettingsDialogState {
@@ -14,8 +17,8 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         activeThumbColor: Colors.white,
         activeTrackColor: context.tcPalette.blue,
-        inactiveThumbColor: const Color(0xff8a8a8f),
-        inactiveTrackColor: Colors.black.withValues(alpha: 0.18),
+        inactiveThumbColor: const Color(0xff5c5f6b),
+        inactiveTrackColor: const Color(0xff2a2d36),
         onChanged: onChanged,
       ),
     );
@@ -57,28 +60,36 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         );
         if (compact) {
           return Container(
-            color: palette.surface,
+            color: palette.sidebarBackground,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 nav,
                 const SizedBox(height: 12),
-                Expanded(child: content),
+                Expanded(
+                  child: Container(
+                    color: palette.surface,
+                    child: content,
+                  ),
+                ),
               ],
             ),
           );
         }
         return DecoratedBox(
-          decoration: BoxDecoration(color: palette.surface),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            border: Border.all(color: palette.lineSubtle, width: 0.5),
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 276, child: nav),
+              SizedBox(width: 260, child: nav),
               Expanded(
                 child: Container(
                   color: palette.surface,
-                  padding: const EdgeInsets.fromLTRB(0, 54, 0, 28),
+                  padding: const EdgeInsets.fromLTRB(28, 54, 28, 28),
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
@@ -188,27 +199,29 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                 Container(
                   height: 28,
                   decoration: BoxDecoration(
-                    color: palette.surface,
-                    borderRadius: BorderRadius.circular(8),
+                    color: palette.inputBackground,
+                    borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                      color: palette.line,
+                      color: palette.lineSubtle,
+                      width: 0.5,
                     ),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Row(
                     children: [
                       Icon(Icons.search,
-                          color: palette.text.withValues(alpha: 0.52),
-                          size: 15),
-                      const SizedBox(width: 8),
+                          color: palette.muted,
+                          size: 14),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           'Search settings...',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: palette.text.withValues(alpha: 0.52),
+                            color: palette.muted,
                             fontSize: 12,
+                            fontWeight: FontWeight.w300,
                           ),
                         ),
                       ),
@@ -229,9 +242,10 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                     child: Text(
                       group.label,
                       style: TextStyle(
-                        color: palette.text.withValues(alpha: 0.45),
-                        fontSize: 11,
+                        color: palette.muted,
+                        fontSize: 10,
                         fontWeight: FontWeight.w500,
+                        letterSpacing: 0.5,
                       ),
                     ),
                   ),
@@ -475,9 +489,9 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     final palette = context.tcPalette;
     return Container(
       decoration: BoxDecoration(
-        color: palette.surface,
+        color: palette.elevatedSurface,
         border: Border(
-          top: BorderSide(color: palette.line),
+          top: BorderSide(color: palette.lineSubtle, width: 0.5),
         ),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),

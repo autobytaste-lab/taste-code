@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -173,7 +176,8 @@ func targetWorker() string {
 		t.Fatalf("implementation content missing target body: %#v", out)
 	}
 	if strings.Contains(*out.Content, "func callTargetWorker()") {
-		t.Fatalf("implementation content included call site:\n%s", *out.Content)
+		t.Fatalf("implementation content included call site:
+%s", *out.Content)
 	}
 }
 
@@ -225,7 +229,8 @@ func newSearchPolicyFixture(t *testing.T) string {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", name, err)
 		}
-		if err := os.WriteFile(path, []byte("needle\n"), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte("needle
+"), 0o644); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}

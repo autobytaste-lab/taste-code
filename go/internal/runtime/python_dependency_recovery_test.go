@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -12,7 +15,9 @@ import (
 // dependency issue quartz.
 func TestDetectPythonDependencyIssueQuartz(t *testing.T) {
 	t.Parallel()
-	stderr := "Traceback (most recent call last):\n  File \"x.py\", line 1, in <module>\nModuleNotFoundError: No module named 'Quartz'"
+	stderr := "Traceback (most recent call last):
+  File \"x.py\", line 1, in <module>
+ModuleNotFoundError: No module named 'Quartz'"
 	issue := detectPythonDependencyIssue(stderr)
 	if issue == nil {
 		t.Fatal("expected dependency issue")

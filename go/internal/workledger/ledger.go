@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package workledger
 
 import (
@@ -116,7 +119,8 @@ func (l *Ledger) Append(event Event) (Event, error) {
 		return Event{}, fmt.Errorf("open work ledger: %w", err)
 	}
 	defer file.Close()
-	if _, err := file.Write(append(line, '\n')); err != nil {
+	if _, err := file.Write(append(line, '
+')); err != nil {
 		return Event{}, fmt.Errorf("append work ledger event: %w", err)
 	}
 	return event, nil
@@ -356,7 +360,8 @@ func (l *Ledger) Prune(opts PruneOptions) (PruneResult, error) {
 			_ = tmp.Close()
 			return PruneResult{}, fmt.Errorf("marshal retained work ledger event: %w", err)
 		}
-		line = append(line, '\n')
+		line = append(line, '
+')
 		if _, err := writer.Write(line); err != nil {
 			_ = tmp.Close()
 			return PruneResult{}, fmt.Errorf("write retained work ledger event: %w", err)

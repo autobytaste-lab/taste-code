@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package session
 
 import (
@@ -747,7 +750,8 @@ func TestLoadSessionSkipsCorruptRotatedBackup(t *testing.T) {
 	}
 
 	rotatedPath := rotatedFixturePath(handle, 1778559248735)
-	if err := os.WriteFile(rotatedPath, []byte("not valid jsonl\n"), 0600); err != nil {
+	if err := os.WriteFile(rotatedPath, []byte("not valid jsonl
+"), 0600); err != nil {
 		t.Fatalf("write corrupt rotated backup: %v", err)
 	}
 
@@ -841,7 +845,8 @@ func TestSessionStoreListSessionsSkipsRotatedFiles(t *testing.T) {
 		store.SessionsDir(),
 		"session-1778558774797-4.rot-1778558868060.jsonl",
 	)
-	if err := os.WriteFile(rotatedPath, []byte("not a primary session\n"), 0o600); err != nil {
+	if err := os.WriteFile(rotatedPath, []byte("not a primary session
+"), 0o600); err != nil {
 		t.Fatalf("write rotated session file: %v", err)
 	}
 

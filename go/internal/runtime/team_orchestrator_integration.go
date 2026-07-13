@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Team worktree integration, verification, and coordination reporting.
 package runtime
 
@@ -382,9 +385,13 @@ func writeTeamOrchestrationReport(registry *TeamRegistry, team Team, agents []*t
 	summary := buildTeamCoordinationSummary(team, agentResults, mergeResult, verification)
 	path := filepath.Join(registry.storeDir, team.TeamID+"-orchestration.md")
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Team Orchestration\n\n")
-	fmt.Fprintf(&b, "- team_id: %s\n", team.TeamID)
-	fmt.Fprintf(&b, "- name: %s\n", team.Name)
+	fmt.Fprintf(&b, "# Team Orchestration
+
+")
+	fmt.Fprintf(&b, "- team_id: %s
+", team.TeamID)
+	fmt.Fprintf(&b, "- name: %s
+", team.Name)
 	status := team.Status.String()
 	if team.Orchestration != nil {
 		orchestrationStatus := strings.TrimSpace(team.Orchestration.Status.String())
@@ -399,9 +406,17 @@ func writeTeamOrchestrationReport(registry *TeamRegistry, team Team, agents []*t
 			status = TeamOrchestrationCompleted.String()
 		}
 	}
-	fmt.Fprintf(&b, "- status: %s\n\n", status)
-	fmt.Fprintf(&b, "## Coordination Summary\n\n%s\n\n", summary)
-	fmt.Fprintf(&b, "## Lanes\n\n")
+	fmt.Fprintf(&b, "- status: %s
+
+", status)
+	fmt.Fprintf(&b, "## Coordination Summary
+
+%s
+
+", summary)
+	fmt.Fprintf(&b, "## Lanes
+
+")
 	for _, result := range agentResults {
 		fmt.Fprintf(&b, "- %s (%s): %s", result.AgentID, result.Name, result.Status)
 		if strings.TrimSpace(result.Branch) != "" {
@@ -413,34 +428,58 @@ func writeTeamOrchestrationReport(registry *TeamRegistry, team Team, agents []*t
 		if result.Blocker != "" {
 			fmt.Fprintf(&b, " blocker=%s", result.Blocker)
 		}
-		fmt.Fprintf(&b, "\n")
+		fmt.Fprintf(&b, "
+")
 	}
-	fmt.Fprintf(&b, "\n## Agent Results\n\n")
+	fmt.Fprintf(&b, "
+## Agent Results
+
+")
 	for _, result := range agentResults {
-		fmt.Fprintf(&b, "### %s\n\n", result.DisplayName())
+		fmt.Fprintf(&b, "### %s
+
+", result.DisplayName())
 		if result.Detail != "" {
-			fmt.Fprintf(&b, "%s\n\n", result.Detail)
+			fmt.Fprintf(&b, "%s
+
+", result.Detail)
 			continue
 		}
 		if result.Summary != "" {
-			fmt.Fprintf(&b, "%s\n\n", result.Summary)
+			fmt.Fprintf(&b, "%s
+
+", result.Summary)
 			continue
 		}
-		fmt.Fprintf(&b, "%s\n\n", result.Status)
+		fmt.Fprintf(&b, "%s
+
+", result.Status)
 	}
-	fmt.Fprintf(&b, "\n## Integration\n\n")
-	fmt.Fprintf(&b, "- merged_branches: %s\n", strings.Join(mergeResult.merged, ", "))
-	fmt.Fprintf(&b, "- skipped_branches: %s\n", strings.Join(mergeResult.skipped, ", "))
+	fmt.Fprintf(&b, "
+## Integration
+
+")
+	fmt.Fprintf(&b, "- merged_branches: %s
+", strings.Join(mergeResult.merged, ", "))
+	fmt.Fprintf(&b, "- skipped_branches: %s
+", strings.Join(mergeResult.skipped, ", "))
 	if verification != nil {
-		fmt.Fprintf(&b, "- verification: %s\n", verification.Status)
+		fmt.Fprintf(&b, "- verification: %s
+", verification.Status)
 		if verification.Command != "" {
-			fmt.Fprintf(&b, "- verification_command: %s\n", verification.Command)
+			fmt.Fprintf(&b, "- verification_command: %s
+", verification.Command)
 		}
 		if verification.Error != "" {
-			fmt.Fprintf(&b, "- verification_error: %s\n", verification.Error)
+			fmt.Fprintf(&b, "- verification_error: %s
+", verification.Error)
 		}
 	}
-	fmt.Fprintf(&b, "\n## Result\n\n%s\n", summary)
+	fmt.Fprintf(&b, "
+## Result
+
+%s
+", summary)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return "", "", err
 	}
@@ -525,22 +564,34 @@ func buildTeamCoordinationSummary(team Team, results []teamAgentResultDetail, me
 	} else {
 		fmt.Fprintf(&b, "Completed coordination for %s: %d/%d lane(s) finished and %d failed.", name, completed, len(results), failed)
 	}
-	fmt.Fprintf(&b, "\n\nSubagent results:\n")
+	fmt.Fprintf(&b, "
+
+Subagent results:
+")
 	for _, result := range results {
 		detail := firstNonEmptyTeamString(result.Detail, result.Summary, result.Status)
 		detail = normalizeTeamReportText(detail)
 		if detail == "" {
 			detail = result.Status
 		}
-		fmt.Fprintf(&b, "\n### %s\n\n%s", result.DisplayName(), detail)
+		fmt.Fprintf(&b, "
+### %s
+
+%s", result.DisplayName(), detail)
 		if result.Blocker != "" {
-			fmt.Fprintf(&b, "\n\nBlocker: %s", result.Blocker)
+			fmt.Fprintf(&b, "
+
+Blocker: %s", result.Blocker)
 		}
-		fmt.Fprintf(&b, "\n")
+		fmt.Fprintf(&b, "
+")
 	}
 	integration := teamIntegrationSummary(mergeResult, verification)
 	if integration != "" {
-		fmt.Fprintf(&b, "\nIntegration and verification:\n%s\n", integration)
+		fmt.Fprintf(&b, "
+Integration and verification:
+%s
+", integration)
 	}
 	return strings.TrimSpace(b.String())
 }
@@ -576,7 +627,8 @@ func teamIntegrationSummary(mergeResult teamMergeResult, verification *TeamVerif
 		}
 		parts = append(parts, line)
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "
+")
 }
 
 // loadAgentResultDetail implements the load agent result detail operation.
@@ -603,7 +655,8 @@ func extractAgentResultText(text string) string {
 	if idx >= 0 {
 		text = text[idx+len(marker):]
 	}
-	text = strings.TrimSpace(strings.TrimLeft(text, "#\r\n \t"))
+	text = strings.TrimSpace(strings.TrimLeft(text, "#\r
+ \t"))
 	return text
 }
 
@@ -613,7 +666,8 @@ func normalizeTeamReportText(text string) string {
 	if text == "" {
 		return ""
 	}
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(text, "
+")
 	cleaned := make([]string, 0, len(lines))
 	blank := false
 	for _, line := range lines {
@@ -628,7 +682,8 @@ func normalizeTeamReportText(text string) string {
 		cleaned = append(cleaned, line)
 		blank = false
 	}
-	text = strings.TrimSpace(strings.Join(cleaned, "\n"))
+	text = strings.TrimSpace(strings.Join(cleaned, "
+"))
 	return text
 }
 
@@ -778,7 +833,8 @@ func capLog(text string) string {
 	if len(text) <= teamOrchestratorLogLimit {
 		return text
 	}
-	return text[:teamOrchestratorLogLimit] + "\n...[truncated]"
+	return text[:teamOrchestratorLogLimit] + "
+...[truncated]"
 }
 
 // teamOrchestratorFileExists implements the team orchestrator file exists operation.

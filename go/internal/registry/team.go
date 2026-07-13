@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TeamStatus / MemberStatus enums and TeamManager: lifecycle of coordinated sub-agent teams including creation, member status tracking, pause/resume, completion, failure handling, and disk persistence.
 package registry
 

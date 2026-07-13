@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // FilesystemIsolationMode enum (Off → WorkspaceOnly → AllowList) controls filesystem access restrictions inside sandboxes, mapping to mount configurations for bash tool execution in restricted environments.
 package tools
 
@@ -426,7 +429,8 @@ func readFileFirstLine(path string) *string {
 		return nil
 	}
 	// Read only first line
-	idx := bytesIndexByte(data, '\n')
+	idx := bytesIndexByte(data, '
+')
 	if idx >= 0 {
 		data = data[:idx]
 	}

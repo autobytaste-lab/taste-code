@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Config struct and Logger implementation: initialization from env vars (TASTECODE_LOG_PATH/LEVEL), structured JSONL write to disk, session-scoped sub-loggers with per-session file routing, and trace path generation.
 package logger
 

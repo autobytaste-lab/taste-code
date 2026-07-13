@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package runtime provides REPL code execution matching the Rust tools crate.
 //
 // The REPL tool executes arbitrary code in a language-specific interpreter subprocess

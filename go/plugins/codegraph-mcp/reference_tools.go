@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -596,7 +599,8 @@ func (q *QueryCoordinator) readNodeCode(node GraphNodeResult, maxChars int) (str
 	if err != nil {
 		return "", err
 	}
-	lines := strings.Split(string(body), "\n")
+	lines := strings.Split(string(body), "
+")
 	start, end := node.LineStart, node.LineEnd
 	if start <= 0 {
 		start = 1
@@ -609,9 +613,11 @@ func (q *QueryCoordinator) readNodeCode(node GraphNodeResult, maxChars int) (str
 	}
 	var b strings.Builder
 	for i := start; i <= end && i <= len(lines); i++ {
-		fmt.Fprintf(&b, "%d\t%s\n", i, lines[i-1])
+		fmt.Fprintf(&b, "%d\t%s
+", i, lines[i-1])
 		if maxChars > 0 && b.Len() >= maxChars {
-			b.WriteString("...\n")
+			b.WriteString("...
+")
 			break
 		}
 	}
@@ -623,7 +629,9 @@ func formatSearchMarkdown(out SearchOutput) string {
 		return fmt.Sprintf("No results found for %q", out.Query)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Search results for %q\n\n", out.Query)
+	fmt.Fprintf(&b, "# Search results for %q
+
+", out.Query)
 	for i, hit := range out.Results {
 		fmt.Fprintf(&b, "%d. `%s` %s — `%s`", i+1, hit.Name, hit.Kind, hit.Path)
 		if hit.LineStart > 0 {
@@ -632,9 +640,12 @@ func formatSearchMarkdown(out SearchOutput) string {
 		if hit.RepoName != "" {
 			fmt.Fprintf(&b, " (%s)", hit.RepoName)
 		}
-		fmt.Fprintf(&b, "\n   qualified: `%s`\n", hit.QualifiedName)
+		fmt.Fprintf(&b, "
+   qualified: `%s`
+", hit.QualifiedName)
 		if hit.Excerpt != "" {
-			fmt.Fprintf(&b, "   %s\n", hit.Excerpt)
+			fmt.Fprintf(&b, "   %s
+", hit.Excerpt)
 		}
 	}
 	return truncateText(b.String(), maxTextOutputChars)
@@ -646,25 +657,37 @@ func formatNodeMarkdown(out NodeLookupOutput) string {
 	}
 	n := *out.Node
 	var b strings.Builder
-	fmt.Fprintf(&b, "# `%s`\n\n- kind: %s\n- file: `%s`", n.QualifiedName, n.Kind, n.Path)
+	fmt.Fprintf(&b, "# `%s`
+
+- kind: %s
+- file: `%s`", n.QualifiedName, n.Kind, n.Path)
 	if n.LineStart > 0 {
 		fmt.Fprintf(&b, ":%d", n.LineStart)
 	}
-	fmt.Fprintf(&b, "\n- repo: %s\n", n.RepoName)
+	fmt.Fprintf(&b, "
+- repo: %s
+", n.RepoName)
 	if n.Signature != "" {
-		fmt.Fprintf(&b, "- signature: `%s`\n", n.Signature)
+		fmt.Fprintf(&b, "- signature: `%s`
+", n.Signature)
 	}
 	if out.Code != "" {
-		fmt.Fprintf(&b, "\n```%s\n%s```\n", n.Language, out.Code)
+		fmt.Fprintf(&b, "
+```%s
+%s```
+", n.Language, out.Code)
 	}
 	if len(out.Matches) > 1 {
-		b.WriteString("\n## Other matches\n")
+		b.WriteString("
+## Other matches
+")
 		for _, m := range out.Matches[1:] {
 			fmt.Fprintf(&b, "- `%s` — `%s`", m.QualifiedName, m.Path)
 			if m.LineStart > 0 {
 				fmt.Fprintf(&b, ":%d", m.LineStart)
 			}
-			b.WriteByte('\n')
+			b.WriteByte('
+')
 		}
 	}
 	return truncateText(b.String(), maxTextOutputChars)
@@ -675,7 +698,9 @@ func formatRelationshipMarkdown(title, symbol string, rels []EdgeResult) string 
 		return fmt.Sprintf("No %s found for %q", strings.ToLower(title), symbol)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# %s for `%s`\n\n", title, symbol)
+	fmt.Fprintf(&b, "# %s for `%s`
+
+", title, symbol)
 	for _, rel := range rels {
 		left := rel.Source.QualifiedName
 		if left == "" {
@@ -693,26 +718,35 @@ func formatRelationshipMarkdown(title, symbol string, rels []EdgeResult) string 
 			}
 			b.WriteString(")")
 		}
-		b.WriteByte('\n')
+		b.WriteByte('
+')
 	}
 	return truncateText(b.String(), maxTextOutputChars)
 }
 
 func formatContextMarkdown(out ContextOutput) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# CodeGraph context\n\nTask: %s\n\n", out.Task)
+	fmt.Fprintf(&b, "# CodeGraph context
+
+Task: %s
+
+", out.Task)
 	if len(out.EntryPoints) > 0 {
-		b.WriteString("## Entry points\n")
+		b.WriteString("## Entry points
+")
 		for _, n := range out.EntryPoints {
 			fmt.Fprintf(&b, "- `%s` (%s) — `%s`", n.QualifiedName, n.Kind, n.Path)
 			if n.LineStart > 0 {
 				fmt.Fprintf(&b, ":%d", n.LineStart)
 			}
-			b.WriteByte('\n')
+			b.WriteByte('
+')
 		}
 	}
 	if len(out.RelatedEdges) > 0 {
-		b.WriteString("\n## Relationships\n")
+		b.WriteString("
+## Relationships
+")
 		b.WriteString(formatRelationshipMarkdown("Relationships", out.Task, out.RelatedEdges))
 	}
 	if len(out.Code) > 0 {
@@ -721,9 +755,15 @@ func formatContextMarkdown(out ContextOutput) string {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		b.WriteString("\n## Code\n")
+		b.WriteString("
+## Code
+")
 		for _, k := range keys {
-			fmt.Fprintf(&b, "\n### %s\n```\n%s```\n", k, out.Code[k])
+			fmt.Fprintf(&b, "
+### %s
+```
+%s```
+", k, out.Code[k])
 		}
 	}
 	return truncateText(b.String(), maxTextOutputChars)
@@ -733,34 +773,50 @@ func truncateText(s string, limit int) string {
 	if limit <= 0 || len(s) <= limit {
 		return s
 	}
-	return s[:limit] + "\n... truncated ..."
+	return s[:limit] + "
+... truncated ..."
 }
 
 func formatReferencesMarkdown(out ReferenceOutput) string {
 	var b strings.Builder
-	b.WriteString("# CodeGraph references for coding agent\n\n")
-	fmt.Fprintf(&b, "Task: %s\n\n", out.Task)
+	b.WriteString("# CodeGraph references for coding agent
+
+")
+	fmt.Fprintf(&b, "Task: %s
+
+", out.Task)
 	if out.WorkspacePath != "" {
-		fmt.Fprintf(&b, "Target workspace: `%s`\n\n", out.WorkspacePath)
+		fmt.Fprintf(&b, "Target workspace: `%s`
+
+", out.WorkspacePath)
 	}
 	if len(out.Guidance) > 0 {
-		b.WriteString("## How to use this\n")
+		b.WriteString("## How to use this
+")
 		for _, item := range out.Guidance {
-			fmt.Fprintf(&b, "- %s\n", item)
+			fmt.Fprintf(&b, "- %s
+", item)
 		}
 	}
 	if out.ProjectCreationPlan != nil {
 		plan := out.ProjectCreationPlan
-		b.WriteString("\n## Automatic production project creation plan\n")
-		fmt.Fprintf(&b, "- mode: `%s`\n", plan.Mode)
-		fmt.Fprintf(&b, "- no-clarification policy: %s\n", plan.NoClarificationPolicy)
+		b.WriteString("
+## Automatic production project creation plan
+")
+		fmt.Fprintf(&b, "- mode: `%s`
+", plan.Mode)
+		fmt.Fprintf(&b, "- no-clarification policy: %s
+", plan.NoClarificationPolicy)
 		writeStringList := func(title string, items []string) {
 			if len(items) == 0 {
 				return
 			}
-			fmt.Fprintf(&b, "\n### %s\n", title)
+			fmt.Fprintf(&b, "
+### %s
+", title)
 			for _, item := range items {
-				fmt.Fprintf(&b, "- %s\n", item)
+				fmt.Fprintf(&b, "- %s
+", item)
 			}
 		}
 		writeStringList("Assumptions", plan.Assumptions)
@@ -773,22 +829,28 @@ func formatReferencesMarkdown(out ReferenceOutput) string {
 		if len(nodes) == 0 {
 			return
 		}
-		fmt.Fprintf(&b, "\n## %s\n", title)
+		fmt.Fprintf(&b, "
+## %s
+", title)
 		for _, n := range nodes {
 			fmt.Fprintf(&b, "- `%s` (%s, %s) — `%s`", n.QualifiedName, n.Kind, n.RepoName, n.Path)
 			if n.LineStart > 0 {
 				fmt.Fprintf(&b, ":%d", n.LineStart)
 			}
 			if n.Signature != "" {
-				fmt.Fprintf(&b, "\n  - signature: `%s`", n.Signature)
+				fmt.Fprintf(&b, "
+  - signature: `%s`", n.Signature)
 			}
-			b.WriteByte('\n')
+			b.WriteByte('
+')
 		}
 	}
 	writeNodes("Reference patterns", out.Patterns)
 	writeNodes("API/service references", out.APIs)
 	if len(out.Relationships) > 0 {
-		b.WriteString("\n## Related calls/usages\n")
+		b.WriteString("
+## Related calls/usages
+")
 		for _, rel := range out.Relationships {
 			left := rel.Source.QualifiedName
 			if left == "" {
@@ -806,13 +868,17 @@ func formatReferencesMarkdown(out ReferenceOutput) string {
 				}
 				b.WriteString(")")
 			}
-			b.WriteByte('\n')
+			b.WriteByte('
+')
 		}
 	}
 	if len(out.Files) > 0 {
-		b.WriteString("\n## Files to inspect\n")
+		b.WriteString("
+## Files to inspect
+")
 		for _, f := range out.Files {
-			fmt.Fprintf(&b, "- `%s`\n", f)
+			fmt.Fprintf(&b, "- `%s`
+", f)
 		}
 	}
 	if len(out.Snippets) > 0 {
@@ -821,15 +887,24 @@ func formatReferencesMarkdown(out ReferenceOutput) string {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		b.WriteString("\n## Reference snippets\n")
+		b.WriteString("
+## Reference snippets
+")
 		for _, k := range keys {
-			fmt.Fprintf(&b, "\n### %s\n```\n%s```\n", k, out.Snippets[k])
+			fmt.Fprintf(&b, "
+### %s
+```
+%s```
+", k, out.Snippets[k])
 		}
 	}
 	if len(out.Warnings) > 0 {
-		b.WriteString("\n## Warnings\n")
+		b.WriteString("
+## Warnings
+")
 		for _, w := range out.Warnings {
-			fmt.Fprintf(&b, "- %s\n", w)
+			fmt.Fprintf(&b, "- %s
+", w)
 		}
 	}
 	return truncateText(b.String(), maxTextOutputChars)

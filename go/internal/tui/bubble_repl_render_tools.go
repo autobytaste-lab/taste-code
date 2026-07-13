@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -26,7 +29,8 @@ func renderCodeReviewDiffBlockWithFrame(entry bubbleEntry, width int, frame int)
 	} else {
 		lines = append(lines, assistantBullet(entry, frame)+responseStyle.Render(" Code changes"))
 	}
-	for _, raw := range strings.Split(entry.Content, "\n") {
+	for _, raw := range strings.Split(entry.Content, "
+") {
 		if strings.HasPrefix(strings.TrimSpace(raw), "```") {
 			continue
 		}
@@ -121,7 +125,8 @@ func looksLikeCodeReviewDiff(content string) bool {
 	}
 	hasAdd := false
 	hasRemove := false
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(content, "
+") {
 		if strings.HasPrefix(line, "diff --git ") || strings.HasPrefix(line, "@@") {
 			return true
 		}
@@ -607,7 +612,8 @@ func compactToolErrorReasonCandidates(content string) []string {
 
 func sanitizeCompactToolReason(reason string) string {
 	reason = strings.TrimSpace(reason)
-	if idx := strings.Index(reason, "\n"); idx >= 0 {
+	if idx := strings.Index(reason, "
+"); idx >= 0 {
 		reason = strings.TrimSpace(reason[:idx])
 	}
 	reason = compactWhitespace(reason)
@@ -1568,11 +1574,13 @@ func structuredPatchLineTotals(source map[string]interface{}) (int, int) {
 
 // countContentLines implements the count content lines operation.
 func countContentLines(content string) int {
-	content = strings.TrimRight(content, "\n")
+	content = strings.TrimRight(content, "
+")
 	if content == "" {
 		return 0
 	}
-	return len(strings.Split(content, "\n"))
+	return len(strings.Split(content, "
+"))
 }
 
 // normalizeChangedFileList implements the normalize changed file list operation.
@@ -2055,12 +2063,14 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 				return lines
 			}
 		}
-		return strings.Split(content, "\n")
+		return strings.Split(content, "
+")
 	}
 
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		return strings.Split(content, "\n")
+		return strings.Split(content, "
+")
 	}
 
 	switch strings.ToLower(entry.ToolName) {
@@ -2177,7 +2187,8 @@ func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []stri
 		return formatGenericToolOutput(parsed)
 	}
 	if content != "" {
-		return strings.Split(content, "\n")
+		return strings.Split(content, "
+")
 	}
 	return nil
 }

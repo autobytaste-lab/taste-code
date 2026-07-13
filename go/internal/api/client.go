@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Client abstraction: provider dispatch (Anthropic vs OpenAI-compatible), stream orchestration, model detection, and token tracking across requests.
 package api
 
@@ -1302,9 +1305,11 @@ func isSSEPayload(contentType string, body []byte) bool {
 func forEachStreamLine(r io.Reader, handle func(string) (bool, error)) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := reader.ReadString('
+')
 		if len(line) > 0 {
-			line = strings.TrimSuffix(line, "\n")
+			line = strings.TrimSuffix(line, "
+")
 			line = strings.TrimSuffix(line, "\r")
 			cont, handleErr := handle(line)
 			if handleErr != nil {
@@ -1355,7 +1360,8 @@ func textFromStreamingPayload(body []byte) (string, error) {
 		if len(dataLines) == 0 {
 			return nil
 		}
-		payload := strings.TrimSpace(strings.Join(dataLines, "\n"))
+		payload := strings.TrimSpace(strings.Join(dataLines, "
+"))
 		dataLines = nil
 		if payload == "" || payload == "[DONE]" {
 			return nil
@@ -1502,7 +1508,8 @@ func questionFromReasoningContent(value string) string {
 	if value == "" {
 		return ""
 	}
-	lines := strings.Split(value, "\n")
+	lines := strings.Split(value, "
+")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := cleanReasoningQuestionLine(lines[i])
 		if line != "" {
@@ -1820,7 +1827,10 @@ func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBa
 	if strings.TrimSpace(systemPrompt) == "" {
 		return toolPrompt
 	}
-	return strings.TrimRight(systemPrompt, "\n") + "\n\n" + toolPrompt
+	return strings.TrimRight(systemPrompt, "
+") + "
+
+" + toolPrompt
 }
 
 func promptBasedToolInstructions(tools []ToolDef) string {
@@ -1847,9 +1857,12 @@ func promptBasedToolInstructions(tools []ToolDef) string {
 	if err != nil {
 		data = []byte("[]")
 	}
-	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using vLLM's qwen3xml format:\n" +
-		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter></function></tool_call>\n" +
-		"Use only tool names and argument names from the schemas. Tool schemas:\n" + string(data)
+	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using vLLM's qwen3xml format:
+" +
+		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter></function></tool_call>
+" +
+		"Use only tool names and argument names from the schemas. Tool schemas:
+" + string(data)
 }
 
 func (c *Client) usesOpenAIChatCompletionsAPI() bool {
@@ -2045,7 +2058,9 @@ func normalizeOpenAIResponsesSystemMessageOrdering(input []map[string]interface{
 		return rest
 	}
 	normalized := make([]map[string]interface{}, 0, len(rest)+1)
-	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
+	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "
+
+")})
 	normalized = append(normalized, rest...)
 	return normalized
 }
@@ -2837,7 +2852,8 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		}
 		if !strings.HasPrefix(line, "data:") {
 			rawBody.WriteString(line)
-			rawBody.WriteByte('\n')
+			rawBody.WriteByte('
+')
 			return true, nil
 		}
 		sawDataFrame = true
@@ -3356,11 +3372,13 @@ func jsonStringFromUntypedProviderContent(value interface{}) string {
 
 // emitOpenAIResponsesCompletedText implements the emit open ai responses completed text operation.
 func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, currentText *strings.Builder, text string) {
-	text = strings.TrimRight(text, "\n")
+	text = strings.TrimRight(text, "
+")
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	emitted := strings.TrimRight(currentText.String(), "\n")
+	emitted := strings.TrimRight(currentText.String(), "
+")
 	if emitted == text {
 		return
 	}
@@ -4387,7 +4405,10 @@ func extractDeepSeekV3ToolCalls(text string) []extractedToolCall {
 	if !strings.Contains(text, "<｜tool▁calls▁begin｜>") {
 		return nil
 	}
-	re := regexp.MustCompile("(?s)<｜tool▁call▁begin｜>.*?<｜tool▁sep｜>(.*?)\\n```json\\n(.*?)\\n```<｜tool▁call▁end｜>")
+	re := regexp.MustCompile("(?s)<｜tool▁call▁begin｜>.*?<｜tool▁sep｜>(.*?)\
+```json\
+(.*?)\
+```<｜tool▁call▁end｜>")
 	matches := re.FindAllStringSubmatch(text, -1)
 	out := make([]extractedToolCall, 0, len(matches))
 	for _, m := range matches {
@@ -4452,7 +4473,8 @@ func extractFunctionGemmaTaggedToolCalls(text string) []extractedToolCall {
 
 func extractGigaChat3ToolCalls(text string) []extractedToolCall {
 	text = strings.TrimSuffix(strings.TrimSpace(text), "</s>")
-	re := regexp.MustCompile(`(?s)(?:function call<\|role_sep\|>\n|<\|function_call\|>)(.*)`)
+	re := regexp.MustCompile(`(?s)(?:function call<\|role_sep\|>
+|<\|function_call\|>)(.*)`)
 	m := re.FindStringSubmatch(text)
 	if len(m) < 2 {
 		return nil
@@ -4553,7 +4575,8 @@ func extractJSONArrayBetweenTags(text, startTag, endTag string) []extractedToolC
 func extractLineJSONObjectsBetweenTags(text, startTag, endTag string) []extractedToolCall {
 	var out []extractedToolCall
 	for _, content := range extractTaggedContent(text, startTag, endTag) {
-		for _, line := range strings.Split(content, "\n") {
+		for _, line := range strings.Split(content, "
+") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "{") && strings.HasSuffix(line, "}") {
 				out = append(out, parseJSONFunctionObject(line, len(out))...)
@@ -4630,7 +4653,8 @@ func functionGemmaArgsToJSON(body string) string {
 
 func nonEmptyLines(text string) []string {
 	var lines []string
-	for _, line := range strings.Split(text, "\n") {
+	for _, line := range strings.Split(text, "
+") {
 		if t := strings.TrimSpace(line); t != "" {
 			lines = append(lines, t)
 		}
@@ -4971,7 +4995,8 @@ func skipSpaceAndMaskedProtocolChannels(text string, start int) int {
 	for start < len(text) {
 		for start < len(text) {
 			switch text[start] {
-			case ' ', '\t', '\n', '\r':
+			case ' ', '\t', '
+', '\r':
 				start++
 			default:
 				goto spacesDone
@@ -5051,7 +5076,8 @@ func findPythonicCallCandidates(text string) []string {
 			i++
 		}
 		j := i
-		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '\n' || text[j] == '\r') {
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '
+' || text[j] == '\r') {
 			j++
 		}
 		if j >= len(text) || text[j] != '(' {

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package cli
 
 import (
@@ -29,7 +32,8 @@ func TestParseInput_EmptyInput(t *testing.T) {
 
 // TestParseInput_WhitespaceOnly verifies the behavior covered by parse input whitespace only.
 func TestParseInput_WhitespaceOnly(t *testing.T) {
-	_, err := ParseInput("   \n  ")
+	_, err := ParseInput("   
+  ")
 	if err == nil {
 		t.Error("expected error for whitespace-only input")
 	}

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -102,7 +105,11 @@ func permissionPromptQuestion(req *runtimepkg.PermissionRequest) string {
 	if reason == "" {
 		reason = "This tool requires approval."
 	}
-	return fmt.Sprintf("%s\n\nTool: %s\nCurrent mode: %s\nRequired mode: %s",
+	return fmt.Sprintf("%s
+
+Tool: %s
+Current mode: %s
+Required mode: %s",
 		reason,
 		req.ToolName,
 		runtimePermissionModeLabel(req.CurrentMode),

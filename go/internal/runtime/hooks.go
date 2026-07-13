@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // HookConfig / executeHooks: pre/post tool-use shell hooks with configurable timeout and abort-on-output matching (cancelOn string). HookAbortSignal provides atomic cancellation for hook execution.
 package runtime
 
@@ -360,7 +363,9 @@ func (h *shellHookRunner) executeHook(hook HookConfig, event string, toolName st
 	if outputStr != "" && outputStr != "OK" && outputStr != "ok" {
 		result.Messages = append(result.Messages, outputStr)
 		result.ModifyOutput = func(s string) string {
-			return fmt.Sprintf("%s\n---\n%s", s, outputStr)
+			return fmt.Sprintf("%s
+---
+%s", s, outputStr)
 		}
 	}
 

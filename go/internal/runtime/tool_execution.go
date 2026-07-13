@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -642,13 +645,21 @@ func repairableToolFailureOutput(output string, err error) string {
 	errText := fmt.Sprintf("Error: %v", err)
 	trimmedOutput := strings.TrimSpace(output)
 	if trimmedOutput == "" {
-		return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\n" + errText
+		return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.
+" + errText
 	}
 	if strings.Contains(trimmedOutput, errText) {
-		return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nOutput:\n" + strings.TrimRight(output, "\n")
+		return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.
+Output:
+" + strings.TrimRight(output, "
+")
 	}
-	return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.\nOutput:\n" +
-		strings.TrimRight(output, "\n") + "\n" + errText
+	return "Tool execution failed. Diagnose the failure and retry with a corrected tool call when possible.
+Output:
+" +
+		strings.TrimRight(output, "
+") + "
+" + errText
 }
 
 // ConversationRuntime.invalidatePromptContextIfMutating implements the invalidate prompt
@@ -691,6 +702,10 @@ func mergeHookFeedback(messages []string, output string, isError bool) string {
 	if !isError {
 		label = "Hook feedback"
 	}
-	sections = append(sections, fmt.Sprintf("%s:\n%s", label, strings.Join(messages, "\n")))
-	return strings.Join(sections, "\n\n")
+	sections = append(sections, fmt.Sprintf("%s:
+%s", label, strings.Join(messages, "
+")))
+	return strings.Join(sections, "
+
+")
 }

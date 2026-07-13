@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BaseCommitState compares worktree HEAD against expected base commit to detect if a lane's working branch has diverged from its intended starting point, triggering stale-branch recovery.
 package runtime
 

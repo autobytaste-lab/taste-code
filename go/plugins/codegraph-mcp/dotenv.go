@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -60,7 +63,9 @@ func trimDotEnvValue(value string) string {
 	}
 	value = value[1 : len(value)-1]
 	if quote == '"' {
-		value = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\\`, `\`, `\"`, `"`).Replace(value)
+		value = strings.NewReplacer(`
+`, "
+", `\r`, "\r", `\t`, "\t", `\\`, `\`, `\"`, `"`).Replace(value)
 	}
 	return value
 }

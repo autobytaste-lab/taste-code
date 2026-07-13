@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package railway implements Login with Railway and Public API helpers.
 package railway
 
@@ -499,7 +502,8 @@ func writeJSON0600(path string, v interface{}) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	return os.WriteFile(path, data, 0o600)
 }
 

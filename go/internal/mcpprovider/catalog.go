@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package mcpprovider
 
 import (
@@ -198,5 +201,6 @@ func writeMarketplaceCatalogCache(path string, catalog MarketplaceCatalog) error
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0644)
+	return os.WriteFile(path, append(data, '
+'), 0644)
 }

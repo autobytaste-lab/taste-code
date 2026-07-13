@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SSETransportConfig / SSETransport connects to remote MCP servers via Server-Sent Events over HTTP with configurable headers, message endpoint overrides, and shared HTTP client pool.
 package mcp
 
@@ -215,7 +218,8 @@ func (c *SSEClient) readSSEEvents(ctx context.Context) {
 		}
 
 		eventBuffer.WriteString(line)
-		eventBuffer.WriteString("\n")
+		eventBuffer.WriteString("
+")
 	}
 }
 

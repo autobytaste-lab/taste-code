@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // GitContext gathers branch, upstream branch, recent commits (last 5), and staged files from the current working directory for injection into system prompts. Returns nil when not in a git repo.
 package runtime
 
@@ -72,7 +75,8 @@ func (gc *GitContext) Render() string {
 		}
 	}
 
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // readBranch implements the read branch operation.
@@ -115,7 +119,8 @@ func readRecentCommits(cwd string) []GitCommitEntry {
 		return nil
 	}
 	var entries []GitCommitEntry
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(string(out), "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -141,7 +146,8 @@ func readStagedFiles(cwd string) []string {
 		return nil
 	}
 	var files []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(string(out), "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

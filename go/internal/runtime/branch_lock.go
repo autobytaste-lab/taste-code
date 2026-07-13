@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BranchLockIntent / BranchLockCollision detect module-level collisions between lane intents on the same branch, preventing multiple lanes from modifying overlapping modules concurrently.
 package runtime
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package mcpconnect
 
 import (
@@ -138,7 +141,8 @@ func shellQuote(value string) string {
 	if value == "" {
 		return "''"
 	}
-	if !strings.ContainsAny(value, " \t\n'\"\\$`!&|;()<>*?[]{}") {
+	if !strings.ContainsAny(value, " \t
+'\"\\$`!&|;()<>*?[]{}") {
 		return value
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Event struct and TelemetryCollector provides in-memory event buffer with configurable batching (batchSize), enable/disable toggle, JSONL disk flush at outputPath scoped to session IDs.
 package telemetry
 

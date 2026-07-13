@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Workspace file/search and Bash execution adapters used by toolExecutor.
 package runtime
 
@@ -57,7 +60,8 @@ func (t *toolExecutor) handleReadFile(input string) (string, error) {
 func (t *toolExecutor) handleWriteFile(input string) (string, error) {
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
-		parts := strings.SplitN(input, "\n", 2)
+		parts := strings.SplitN(input, "
+", 2)
 		if len(parts) < 2 {
 			return "", fmt.Errorf("write_file requires path and content")
 		}
@@ -85,7 +89,8 @@ func (t *toolExecutor) handleWriteFile(input string) (string, error) {
 func (t *toolExecutor) handleEditFile(input string) (string, error) {
 	var params map[string]interface{}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
-		parts := strings.SplitN(input, "\n", 3)
+		parts := strings.SplitN(input, "
+", 3)
 		if len(parts) < 3 {
 			return "", fmt.Errorf("edit_file requires path, old_string, and new_string")
 		}
@@ -164,7 +169,8 @@ func (t *toolExecutor) handleGrepSearch(ctx context.Context, input string) (stri
 		}
 	}
 	if err := json.Unmarshal([]byte(normalizedInput), &grepInput); err != nil {
-		parts := strings.SplitN(input, "\n", 3)
+		parts := strings.SplitN(input, "
+", 3)
 		if len(parts) < 2 {
 			pattern := strings.TrimSpace(input)
 			if pattern == "" {
@@ -383,8 +389,10 @@ func (t *toolExecutor) prepareInteractiveBashStdin(ctx context.Context, input *t
 		return false, err
 	}
 	stdin := extractAskUserAnswer(answerJSON)
-	if stdin != "" && !strings.HasSuffix(stdin, "\n") {
-		stdin += "\n"
+	if stdin != "" && !strings.HasSuffix(stdin, "
+") {
+		stdin += "
+"
 	}
 	input.Stdin = &stdin
 	input.Interactive = nil
@@ -434,7 +442,8 @@ func normalizeAssistantBashPathWord(word string, workspaceRoot string, gitRoot s
 	if trimmed == "" || filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "-") {
 		return word
 	}
-	if strings.ContainsAny(trimmed, "$`*?[]{};|&<>()\n\r") {
+	if strings.ContainsAny(trimmed, "$`*?[]{};|&<>()
+\r") {
 		return word
 	}
 	if trimmed == "." || trimmed == ".." || strings.HasPrefix(trimmed, "../") || strings.Contains(trimmed, "/../") {
@@ -540,7 +549,8 @@ func rewriteShellCommandWords(command string, rewrite func(string) string) strin
 				continue
 			}
 		}
-		if quote == 0 && (r == ' ' || r == '\t' || r == '\n' || r == '\r') {
+		if quote == 0 && (r == ' ' || r == '\t' || r == '
+' || r == '\r') {
 			flush()
 			out.WriteRune(r)
 			continue
@@ -637,7 +647,8 @@ func malformedJSONToolStringField(input string, key string) string {
 func skipJSONWhitespace(input string, index int) int {
 	for index < len(input) {
 		switch input[index] {
-		case ' ', '\n', '\r', '\t':
+		case ' ', '
+', '\r', '\t':
 			index++
 		default:
 			return index

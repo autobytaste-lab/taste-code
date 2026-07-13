@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Worker tool handlers: worker_create / worker_get / worker_observe / worker_restart / worker_terminate / worker_send_prompt / worker_observe_completion implementing the full coding worker lifecycle.
 package runtime
 

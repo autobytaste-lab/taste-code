@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -66,10 +69,12 @@ func TestWorkerRouteMetadataPersistsThroughPromptReceiptAndStateFile(t *testing.
 		Route *WorkerModelRoute `json:"route"`
 	}
 	if err := json.Unmarshal(stateBytes, &state); err != nil {
-		t.Fatalf("worker state file should decode: %v\n%s", err, stateBytes)
+		t.Fatalf("worker state file should decode: %v
+%s", err, stateBytes)
 	}
 	if state.Route == nil || stringPtrValue(state.Route.ModelEntryID) != "local-qwopus" {
-		t.Fatalf("worker state should expose route metadata: %+v\n%s", state.Route, stateBytes)
+		t.Fatalf("worker state should expose route metadata: %+v
+%s", state.Route, stateBytes)
 	}
 }
 

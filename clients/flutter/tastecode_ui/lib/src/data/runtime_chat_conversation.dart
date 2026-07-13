@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of 'runtime_models.dart';
 
 class ChatConversation {
@@ -108,6 +111,26 @@ class ChatConversation {
         !AutoByTasteBootstrapped &&
         !busy;
   }
+}
+
+bool chatConversationSatisfiesHistorySummary(
+  ChatConversation chat,
+  ProjectChatHistoryItem summary,
+) {
+  final expectedMessages = summary.messageCount;
+  final expectedUsers = summary.userCount;
+  final expectedAssistants = summary.assistantCount;
+  if (expectedMessages > 0 && chat.messageCount < expectedMessages) {
+    return false;
+  }
+  if (expectedUsers > 0 && chat.userCount < expectedUsers) {
+    return false;
+  }
+  if (expectedAssistants > 0 && chat.assistantCount < expectedAssistants) {
+    return false;
+  }
+  return chat.messages.isNotEmpty ||
+      expectedMessages == 0 && expectedUsers == 0 && expectedAssistants == 0;
 }
 
 /// Inserts [message] into [messages] at the correct display position.

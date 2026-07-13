@@ -24,12 +24,21 @@ fi
 
 stop_screen() {
   local name="$1"
-  if screen -ls | grep -q "[.]${name}[[:space:]]"; then
+  if (screen -ls 2>/dev/null || true) | grep -q "[.]${name}[[:space:]]"; then
     echo "Stopping screen session: $name"
     screen -S "$name" -X quit || true
   else
     echo "Screen session not running: $name"
   fi
+}
+
+stop_managed_processes() {
+  echo "Stopping managed TasteCode child processes"
+  pkill -TERM -f '/Users/dev/Library/Application Support/TasteCode/tastecode-web web .*--port 8765' || true
+  pkill -TERM -f 'bash ./web.sh --no-tunnel --api-base=https://codes.autobytaste.uk' || true
+  pkill -TERM -f 'cache-bust-server.py .*127[.]0[.]0[.]1 8780 ' || true
+  pkill -TERM -f 'cache-bust-server.py .*127[.]0[.]0[.]1 8782 ' || true
+  pkill -TERM -f 'cloudflared tunnel --config tmp/cloudflared-tastecode-codes.yml run' || true
 }
 
 wait_port_closed() {
@@ -63,6 +72,7 @@ wait_http() {
 stop_screen tastecode-codes-tunnel
 stop_screen tastecode-codes-web
 stop_screen tastecode-web-local
+stop_managed_processes
 
 # Give child processes a chance to exit and release ports.
 wait_port_closed 8782 30 || true
@@ -96,6 +106,6 @@ else
 fi
 
 echo "Active TasteCode screen sessions:"
-screen -ls | grep -E 'tastecode-(web-local|codes-web|codes-tunnel)' || true
+(screen -ls 2>/dev/null || true) | grep -E 'tastecode-(web-local|codes-web|codes-tunnel)' || true
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S %z')] restart complete"

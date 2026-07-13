@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -126,7 +129,8 @@ func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 	if err != nil {
 		return fmt.Errorf("marshal workspace registry: %w", err)
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		return fmt.Errorf("write workspace registry: %w", err)
 	}

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 /// File icon mapping backed by brand SVGs from simple-icons.
 ///
 /// Brand icons are sourced from https://github.com/simple-icons/simple-icons

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package skills
 
 import (
@@ -35,7 +38,8 @@ func TestMarketplaceCatalogScansClaudePluginManifestAndSkills(t *testing.T) {
 	if mcp.Name != "mcp-builder" || mcp.Bundle != "example-skills" || !mcp.HasScripts || !mcp.HasAssets {
 		t.Fatalf("mcp skill = %#v", mcp)
 	}
-	if !strings.Contains(strings.Join(mcp.Warnings, "\n"), "executable") {
+	if !strings.Contains(strings.Join(mcp.Warnings, "
+"), "executable") {
 		t.Fatalf("mcp warnings = %#v", mcp.Warnings)
 	}
 	simple := found["skills/simple"]
@@ -137,8 +141,10 @@ license: Complete terms in LICENSE.txt
 # MCP Builder
 `)
 	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "LICENSE.txt"), "Apache-2.0 fixture license")
-	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "scripts", "build.py"), "print('build')\n")
-	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "reference", "guide.md"), "# Guide\n")
+	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "scripts", "build.py"), "print('build')
+")
+	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "reference", "guide.md"), "# Guide
+")
 	writeFixtureFile(t, filepath.Join(root, "skills", "simple", "SKILL.md"), `---
 name: simple
 description: A simple skill

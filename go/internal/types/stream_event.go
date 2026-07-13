@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // StreamEvent: raw SSE events before type coercion into AssistantEvent, carrying provider-specific fields (delta text, tool input JSON, stop reason) parsed from LLM API responses.
 package types
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package config loads, merges, validates, and types the TasteCode configuration
 // hierarchy (global → project-local → local overrides). It reads settings.json,
 // .tastecode.json, and environment variables to produce a single RuntimeConfig.

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -12,10 +15,14 @@ func TestIndexerIndexesRepoIntoShardAndUpdatesRegistry(t *testing.T) {
 	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main\nfunc Serve() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main
+func Serve() {}
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoRoot, "README.md"), []byte("# Repo\nSee `main.go`.\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoRoot, "README.md"), []byte("# Repo
+See `main.go`.
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // CommandSource enum (Builtin/InternalOnly/FeatureGated) and SlashCommandSpec: declarative command metadata including name, description, aliases, help text, and source classification.
 package commands
 
@@ -318,7 +321,8 @@ func RenderSlashCommandHelpDetail(name string) string {
 	if spec == nil {
 		return ""
 	}
-	return strings.Join(slashCommandDetailLines(spec), "\n")
+	return strings.Join(slashCommandDetailLines(spec), "
+")
 }
 
 // formatSlashCommandHelpLine formats a single command for the help listing.
@@ -373,7 +377,8 @@ func RenderSlashCommandHelpFiltered(exclude []string) string {
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // RenderSlashCommandHelp renders the full help text for all commands.
@@ -408,7 +413,8 @@ func RenderSlashCommandHelp() string {
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 var defaultSlashCommandGuide = []string{"help", "status", "gsd", "video", "economy", "AutoByTaste", "voice", "provider", "models"}

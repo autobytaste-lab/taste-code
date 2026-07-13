@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -48,7 +51,8 @@ func jsonString(s string) string {
 			b = append(b, '\\', '\\')
 		case '"':
 			b = append(b, '\\', '"')
-		case '\n':
+		case '
+':
 			b = append(b, '\\', 'n')
 		case '\r':
 			b = append(b, '\\', 'r')

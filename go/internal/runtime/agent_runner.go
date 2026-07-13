@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -298,7 +301,9 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		runCtx = context.Background()
 	}
 	summary, err := rt.RunTurn(runCtx, job.Prompt,
-		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
+		WithSystemPrompt(strings.Join(job.SystemPrompt, "
+
+")),
 		WithStreamCallback(func(event types.AssistantEvent) {
 			updateAgentUsageFromEvent(&job.Manifest, &usage, event)
 			updateAgentActivityFromEvent(&job.Manifest, event)
@@ -617,7 +622,8 @@ func agentDoctorDiagnosticsOutput(job *tools.AgentJob) string {
 	if result := compactAgentConversationText(job.Result); result != "" {
 		parts = append(parts, "result="+result)
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "
+")
 }
 
 // writeAgentFailureConversationPreview implements the write agent failure conversation preview

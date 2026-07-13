@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Hardened lifecycle state machine for MCP server boot sequences with retry/timeout on each phase (ConfigLoad → SpawnConnect → InitializeHandshake → ToolDiscovery → Ready). Implements exponential backoff and phase-level error surfacing.
 package runtime
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -141,7 +144,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	if oversizedTokens, ok := session.CheckForOversizedFirstInput(
 		r.session, oversizedSingleMessageThreshold/4, // Lower threshold for single messages
 	); ok {
-		fmt.Printf("⚠️  Detected oversized user input (~%d tokens). Truncating to fit context window...\n", oversizedTokens)
+		fmt.Printf("⚠️  Detected oversized user input (~%d tokens). Truncating to fit context window...
+", oversizedTokens)
 
 		config := session.AggressiveCompactionConfig{
 			MaxTokensToPreserve: oversizedSingleMessageThreshold / 4,
@@ -583,7 +587,8 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		var toolContext strings.Builder
 		for _, tr := range toolResults {
 			toolContext.WriteString(tr.TextContent())
-			toolContext.WriteString("\n")
+			toolContext.WriteString("
+")
 		}
 		userInput = toolContext.String()
 		if nudge := turnEconomyPolicy.FinalAnswerNudgeForPrompt(turnEconomyState, initialUserInput); nudge != "" {

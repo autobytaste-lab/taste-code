@@ -1,4 +1,13 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of '../../tastecode_ui.dart';
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Mac Artisan Settings Form Widgets
+// • macOS-style input fields with refined borders and backgrounds
+// • Crisp typography and subtle elevation
+// ──────────────────────────────────────────────────────────────────────────────
 
 class _SettingsFormTextField extends StatelessWidget {
   const _SettingsFormTextField({
@@ -19,13 +28,17 @@ class _SettingsFormTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.62),
-        border: Border.all(color: context.tcPalette.line),
+        color: palette.inputBackground,
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
       ),
       child: Row(
         children: [
@@ -34,12 +47,22 @@ class _SettingsFormTextField extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label,
-                    style:
-                        TextStyle(color: context.tcPalette.text, fontSize: 13)),
-                Text(meta,
-                    style: TextStyle(
-                        color: context.tcPalette.muted, fontSize: 10)),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: palette.text,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  meta,
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 10,
+                  ),
+                ),
               ],
             ),
           ),
@@ -48,7 +71,11 @@ class _SettingsFormTextField extends StatelessWidget {
             child: TextField(
               controller: controller,
               keyboardType: keyboardType,
-              style: TextStyle(color: context.tcPalette.text, fontSize: 12),
+              style: TextStyle(
+                color: palette.text,
+                fontSize: 12,
+                fontWeight: FontWeight.w300,
+              ),
               decoration: const InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
@@ -59,7 +86,13 @@ class _SettingsFormTextField extends StatelessWidget {
             IconButton(
               tooltip: 'Remove setting',
               onPressed: onRemove,
-              icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
+              icon: Icon(
+                Icons.close,
+                color: palette.muted,
+                size: 15,
+              ),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
             ),
         ],
       ),
@@ -104,37 +137,55 @@ class _SettingsInlineMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 7),
-        Expanded(
-          child: SelectableText(
-            text,
-            style: TextStyle(color: color, fontSize: 11, height: 1.3),
-          ),
+    final palette = context.tcPalette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: color.withValues(alpha: 0.2),
+          width: 0.5,
         ),
-        if (copyable) ...[
-          const SizedBox(width: 6),
-          Tooltip(
-            message: 'Copy error',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: text));
-                if (context.mounted) {
-                  showTasteCodeToast(context, 'Error copied');
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Icon(Icons.copy, size: 13, color: color),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 7),
+          Expanded(
+            child: SelectableText(
+              text,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                height: 1.3,
+                fontWeight: FontWeight.w300,
               ),
             ),
           ),
+          if (copyable) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Copy error',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (context.mounted) {
+                    showTasteCodeToast(context, 'Error copied');
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child:
+                      Icon(Icons.copy, size: 13, color: palette.muted),
+                ),
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -149,13 +200,20 @@ class _SettingsMetaPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey,
+        color: context.tcPalette.inputBackground,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: context.tcPalette.line),
+        border: Border.all(
+          color: context.tcPalette.lineSubtle,
+          width: 0.5,
+        ),
       ),
       child: Text(
         label,
-        style: TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
+        style: TextStyle(
+          color: context.tcPalette.muted,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w400,
+        ),
       ),
     );
   }

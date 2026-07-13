@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Extracted from conversation.dart to keep conversation UI maintainable.
 part of '../../tastecode_ui.dart';
 
@@ -1202,8 +1205,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
     const brandGreen = Color(0xFF07C05F);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentGreen = isDark
-        ? brandGreen.withValues(alpha: 0.75)
-        : const Color(0xFF064E3B).withValues(alpha: 0.62);
+        ? brandGreen.withValues(alpha: 0.55)
+        : const Color(0xFF064E3B).withValues(alpha: 0.45);
     const cardBgColor = Colors.transparent;
     const darkCardBgColor = Colors.transparent;
 
@@ -1289,7 +1292,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                       'Thinking...',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF374151),
+                        color: Color(0xFF6B7280),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1302,11 +1305,10 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'Completed ${math.max(0, _thoughtDuration.inMilliseconds)}ms thought',
+                      'Thought ${math.max(0, _thoughtDuration.inMilliseconds)}ms',
                       style: TextStyle(
                         fontSize: 12,
-                        color:
-                            isDark ? Colors.white70 : const Color(0xFF374151),
+                        color: isDark ? Colors.white54 : const Color(0xFF6B7280),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1460,6 +1462,495 @@ class _StreamingCursorLine extends StatelessWidget {
         const SizedBox(width: 5),
         _AnimatedDots(color: context.tcPalette.muted),
       ],
+    );
+  }
+}
+
+/// A compact "worker" card for showing a completed assistant turn in chat history.
+///
+/// This widget renders a single assistant message with:
+/// - A collapsible thinking block (hidden by default, expandable)
+/// - The assistant's final text output (main content)
+/// - Tool call chips rendered as compact worker badges
+/// - File change summary if available
+///
+/// Unlike the full [_MessageView], this card is designed for scrolled-through
+/// history where each assistant turn is a single compact card. Users tap any
+/// part of the card to expand it into the full detailed view.
+class _CompactWorkerCard extends StatefulWidget {
+  const _CompactWorkerCard({
+    required this.message,
+    required this.messageIndex,
+    required this.onAnswerAsk,
+    required this.onStopTurn,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+    this.turnChangeControls,
+    this.isLatestAssistant = false,
+  });
+
+  final ChatMessage message;
+  final int messageIndex;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action) onOpenArtifact;
+  final TurnChangeSummaryControls? turnChangeControls;
+  final bool isLatestAssistant;
+
+  @override
+  State<_CompactWorkerCard> createState() => _CompactWorkerCardState();
+}
+
+class _CompactWorkerCardState extends State<_CompactWorkerCard> {
+  bool _expandedReasoning = false;
+
+  TurnToolSummary? _getTurnSummary() {
+    var summary = widget.message.turnSummary;
+    if (summary == null && widget.message.tools.isNotEmpty) {
+      summary = buildTurnToolSummary(
+        widget.message.tools.values.toList(),
+        workspacePath: widget.workspacePath,
+      );
+      widget.message.turnSummary = summary;
+    }
+    return summary;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final displayElements = widget.message.displayElements;
+    final reasoningElements = displayElements
+        .where((e) => e.kind == ConversationElementKind.reasoning && e.text.trim().isNotEmpty)
+        .toList();
+    final toolElements = displayElements
+        .where((e) => e.kind == ConversationElementKind.tool && e.tool != null)
+        .toList();
+    final textElements = displayElements
+        .where((e) => e.kind == ConversationElementKind.text && e.text.trim().isNotEmpty)
+        .toList();
+    final hasReasoning = reasoningElements.isNotEmpty;
+    final hasToolActivity = toolElements.isNotEmpty;
+    final turnSummary = _getTurnSummary();
+    final hasChangeSummary = turnSummary?.hasChanges ?? false;
+
+    return _MessageTimestampOnHover(
+      message: widget.message,
+      alignment: CrossAxisAlignment.start,
+      timestampPadding: const EdgeInsets.only(top: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => setState(() => _expandedReasoning = !_expandedReasoning),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Header row with status
+              Row(
+                children: [
+                  Icon(
+                    widget.message.turnDone ? Icons.check_circle_outline : Icons.task_alt_rounded,
+                    size: 13,
+                    color: context.tcPalette.muted,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      widget.message.turnDone ? 'Worker' : 'Working',
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: 12,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (widget.message.turnDone) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.message.elapsed().toString().split('.').first,
+                      style: TextStyle(
+                        color: context.tcPalette.muted.withValues(alpha: 0.6),
+                        fontSize: 10,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+
+              // Thinking block (collapsible)
+              if (hasReasoning && widget.message.turnDone) ...[
+                const SizedBox(height: 6),
+                _CompactThinkingBlock(
+                  elements: reasoningElements,
+                  duration: widget.message.elapsed(),
+                  expanded: _expandedReasoning,
+                  onToggle: () => setState(() => _expandedReasoning = !_expandedReasoning),
+                ),
+              ],
+
+              // Assistant text output
+              if (textElements.isNotEmpty || widget.message.text.trim().isNotEmpty) ...[
+                if (hasReasoning && widget.message.turnDone) const SizedBox(height: 6),
+                _CompactAssistantTextBlock(
+                  text: textElements.isNotEmpty
+                      ? textElements.map((e) => e.text).join('\n\n')
+                      : widget.message.text,
+                ),
+              ],
+
+              // Tool call chips as compact worker badges
+              if (hasToolActivity) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: toolElements.map((element) {
+                    final tool = element.tool!;
+                    return _CompactToolChip(tool: tool);
+                  }).toList(),
+                ),
+              ],
+
+              // Change summary badge
+              if (hasChangeSummary) ...[
+                const SizedBox(height: 6),
+                _CompactChangeSummaryBadge(
+                  summary: turnSummary!,
+                  workspacePath: widget.workspacePath,
+                  runtimeBaseUrl: widget.runtimeBaseUrl,
+                  onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                  onOpenArtifact: widget.onOpenArtifact,
+                ),
+              ],
+
+              // Final text summary (if available and separate from inline text)
+              if (widget.message.turnDone &&
+                  widget.message.copyText.trim().isNotEmpty &&
+                  (textElements.isEmpty && widget.message.text.trim().isEmpty)) ...[
+                const SizedBox(height: 6),
+                _CompactAssistantTextBlock(
+                  text: widget.message.copyText,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact collapsible thinking block for the worker card.
+class _CompactThinkingBlock extends StatelessWidget {
+  const _CompactThinkingBlock({
+    required this.elements,
+    required this.duration,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  final List<ConversationElement> elements;
+  final Duration duration;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final allReasoning = elements.map((e) => e.text).join('\n\n');
+    final trimmed = _normalizeLMStudioReasoningText(allReasoning);
+    if (trimmed.isEmpty) return const SizedBox.shrink();
+
+    final previewText = trimmed.length > 200
+        ? '${trimmed.substring(0, 200)}…'
+        : trimmed;
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const accentGreen = Color(0xFF07C05F);
+    final accent = isDark
+        ? accentGreen.withValues(alpha: 0.55)
+        : const Color(0xFF064E3B).withValues(alpha: 0.45);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onToggle,
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: expanded ? 300.0 : 40.0,
+        ),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E2328).withValues(alpha: 0.6) : const Color(0xFFF9F9F9),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: isDark
+                ? const Color(0xFF3A3F47).withAlpha(128)
+                : const Color(0xFFE5E7EB).withAlpha(128),
+            width: 0.5,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.lightbulb_outline,
+                    size: 12,
+                    color: accent,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '${_formatDuration(duration)} thought · ${elements.length} block${elements.length > 1 ? 's' : ''}',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: isDark ? Colors.white70 : const Color(0xFF6B7280),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                    size: 12,
+                    color: accent,
+                  ),
+                ],
+              ),
+            ),
+            if (!expanded) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: Text(
+                  previewText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: isDark ? Colors.white60 : const Color(0xFF6B7280),
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+            if (expanded) ...[
+              Container(
+                constraints: const BoxConstraints(maxHeight: 250),
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF3A3F47)
+                          : const Color(0xFFE5E7EB),
+                    ),
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                  child: SelectableText(
+                    trimmed,
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1.5,
+                      color: isDark ? Colors.white70 : const Color(0xFF6B7280),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatDuration(Duration duration) {
+    if (duration.inMilliseconds < 1000) {
+      return '${duration.inMilliseconds}ms';
+    }
+    final seconds = duration.inSeconds;
+    if (seconds < 60) return '${seconds}s';
+    final minutes = seconds ~/ 60;
+    final remainingSeconds = seconds % 60;
+    if (remainingSeconds == 0) return '${minutes}m';
+    return '${minutes}m ${remainingSeconds}s';
+  }
+}
+
+/// A compact text block for the assistant's main response in the worker card.
+class _CompactAssistantTextBlock extends StatelessWidget {
+  const _CompactAssistantTextBlock({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return const SizedBox.shrink();
+
+    final preview = trimmed.length > 500
+        ? '${trimmed.substring(0, 500)}…'
+        : trimmed;
+
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 760),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: SelectableText(
+        preview,
+        style: TextStyle(
+          color: context.tcPalette.conversationText,
+          fontSize: 12,
+          height: 1.4,
+          fontWeight: tcAppFontWeight,
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact tool call chip rendered as a worker badge.
+class _CompactToolChip extends StatelessWidget {
+  const _CompactToolChip({required this.tool});
+
+  final RuntimeTool tool;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final isError = tool.isError || tool.output.trim().isNotEmpty && !tool.running;
+    final isRunning = tool.running;
+    final chipColor = isError
+        ? Colors.red
+        : isRunning
+            ? palette.neutralActive
+            : const Color(0xFF0066CC);
+
+    return Material(
+      color: chipColor.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {},
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isRunning ? Icons.hourglass_empty : (isError ? Icons.error : Icons.play_arrow),
+                size: 10,
+                color: chipColor,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                tool.name,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: tcAppFontWeight,
+                  color: chipColor,
+                ),
+              ),
+              if (tool.input.isNotEmpty) ...[
+                const SizedBox(width: 3),
+                Text(
+                  _compactToolInput(tool.input),
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: chipColor.withValues(alpha: 0.7),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _compactToolInput(String input) {
+    if (input.length <= 30) return input;
+    return '${input.substring(0, 30)}…';
+  }
+}
+
+/// A compact badge for file change summaries.
+class _CompactChangeSummaryBadge extends StatelessWidget {
+  const _CompactChangeSummaryBadge({
+    required this.summary,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onShowArtifactInReview,
+    required this.onOpenBrowserTarget,
+    required this.onOpenArtifact,
+  });
+
+  final TurnToolSummary summary;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<String> onShowArtifactInReview;
+  final ValueChanged<String> onOpenBrowserTarget;
+  final Future<void> Function(String path, ArtifactOpenAction action) onOpenArtifact;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final display = buildTurnActivitySummaryDisplay(
+      tools: [],
+      summary: summary,
+      workspacePath: workspacePath,
+    );
+
+    if (!display.hasActivity && !summary.hasChanges) {
+      return const SizedBox.shrink();
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () {},
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: palette.surface.withValues(alpha: palette.darkPanels ? 0.2 : 0.5),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: palette.line.withValues(alpha: palette.darkPanels ? 0.3 : 0.5),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.edit_outlined, size: 12, color: palette.muted),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                display.hasActivity
+                    ? display.toolCount > 0
+                        ? '${summary.changedFiles.length} file(s) changed · ${summary.added > 0 ? '+${summary.added}' : ''}${summary.removed > 0 ? '-${summary.removed}' : ''} lines'
+                        : 'Turn complete'
+                    : 'Turn complete',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: palette.muted,
+                  fontWeight: tcAppFontWeight,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

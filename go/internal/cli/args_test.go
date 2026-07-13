@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package cli
 
 import (
@@ -2871,7 +2874,8 @@ func TestCommandRegistry_LaneCommand(t *testing.T) {
 			case "create":
 				return "Lane created: " + parts[1]
 			case "list":
-				return "Active lanes:\n- main"
+				return "Active lanes:
+- main"
 			case "switch":
 				return "Switched to: " + parts[1]
 			default:
@@ -2885,7 +2889,8 @@ func TestCommandRegistry_LaneCommand(t *testing.T) {
 		expected string
 	}{
 		{"/lane create feature-x", "Lane created: feature-x"},
-		{"/lane list", "Active lanes:\n- main"},
+		{"/lane list", "Active lanes:
+- main"},
 		{"/lane switch main", "Switched to: main"},
 		{"/lane", "Usage: /lane <create|list|switch> [name]"},
 	}

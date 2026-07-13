@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // mvpToolSpecs returns all built-in MVP tool definitions (bash, read/write/edit file, glob/grep search, web_fetch/search, agent, skill, etc.) as SearchableToolSpec entries for registration in the GlobalToolRegistry.
 package runtime
 

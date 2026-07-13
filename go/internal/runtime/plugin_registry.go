@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ProjectContext loads .tastecode/skills/*.md and CLAUDE.md as context files for injection into system prompts. ContextFile holds path and content of each loaded instruction file.
 package runtime
 

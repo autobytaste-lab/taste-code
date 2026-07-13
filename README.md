@@ -1,5 +1,10 @@
 # TasteCode
 
+Copyright © 2025 AutoByTaste Corporation. All rights reserved.
+
+This project is proprietary commercial software licensed under the TasteCode Commercial License - see the [LICENSE](LICENSE) file for details.
+Unauthorized copying, modification, distribution, hosting, resale, commercial use, or use of this software and its source code is strictly prohibited except as expressly authorized in writing by AutoByTaste Corporation.
+
 <p align="center">
   <a href="https://github.com/autobytaste-lab/taste-code">autobytaste-lab/taste-code</a>
   ·

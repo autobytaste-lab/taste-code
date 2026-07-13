@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package toolparser provides tool call extraction parsers.
 package toolparser
 
@@ -38,8 +41,12 @@ func (p *DeepSeekV3Parser) WithTools(tools []ToolDefinition) Parser {
 // stored as string constants so the regex build is reliable.
 
 var (
-	deepSeekV31CallRe = regexp.MustCompile(`(?s)<\|tool_call_begin\|>(.*?)<\|tool_sep\|>\s*\x60\x60\x60(?:json)?\s*\n(.*?)\n\x60\x60\x60\s*<\|tool_call_end\|>`)
-	deepSeekV3CallRe  = regexp.MustCompile(`(?s)<\|tool_v3_begin\|>(.*?)<\|param_sep\|>\s*\x60\x60\x60(?:json)?\s*\n(.*?)\n\x60\x60\x60\s*<\|tool_v3_end\|>`)
+	deepSeekV31CallRe = regexp.MustCompile(`(?s)<\|tool_call_begin\|>(.*?)<\|tool_sep\|>\s*\x60\x60\x60(?:json)?\s*
+(.*?)
+\x60\x60\x60\s*<\|tool_call_end\|>`)
+	deepSeekV3CallRe  = regexp.MustCompile(`(?s)<\|tool_v3_begin\|>(.*?)<\|param_sep\|>\s*\x60\x60\x60(?:json)?\s*
+(.*?)
+\x60\x60\x60\s*<\|tool_v3_end\|>`)
 	deepSeekWrapperRe = regexp.MustCompile(`(?s)<\|tool_calls_begin\|>(.*?)<\|tool_calls_end\|>`)
 )
 

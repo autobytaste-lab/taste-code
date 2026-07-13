@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package session
 
 import (
@@ -193,7 +196,8 @@ func TestRenamePersistsInJSONLMeta(t *testing.T) {
 		t.Fatalf("read saved file: %v", err)
 	}
 	if !strings.Contains(string(data), `"title":"Sprint planning"`) {
-		t.Fatalf("saved session missing title:\n%s", string(data))
+		t.Fatalf("saved session missing title:
+%s", string(data))
 	}
 
 	loaded, err := LoadFromPath(path)
@@ -293,7 +297,9 @@ func TestLoadRepairsMalformedToolFragments(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("create readme.md"))
 	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
-		{Type: "text", Text: "\n\n"},
+		{Type: "text", Text: "
+
+"},
 		types.NewToolUseBlock("call_ok", "bash", ""),
 		{Type: "tool_use", ToolInput: `{"`},
 		{Type: "tool_use", ToolInput: `command`},

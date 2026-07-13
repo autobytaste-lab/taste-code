@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package commands
 
 import (
@@ -52,7 +55,8 @@ func TestCommandRegistryStatusUsesActiveSession(t *testing.T) {
 	}
 	for _, want := range []string{sess.SessionID, "Messages: 1", "Model: test-model", "Provider: openai", "Autosave: /tmp/session.jsonl"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("status output missing %q:\n%s", want, out)
+			t.Fatalf("status output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -123,7 +127,8 @@ func TestCommandRegistryContextUsesProviderProjectedTokens(t *testing.T) {
 	sess := session.New()
 	sess.Messages = []types.ConversationMessage{
 		types.NewUserText("inspect the diff"),
-		types.NewToolResult("toolu_big", "bash", strings.Repeat("diff line\n", 20_000), false),
+		types.NewToolResult("toolu_big", "bash", strings.Repeat("diff line
+", 20_000), false),
 	}
 	rt := runtime.New(sess, client)
 	full := rt.EstimatedTokens()
@@ -144,10 +149,12 @@ func TestCommandRegistryContextUsesProviderProjectedTokens(t *testing.T) {
 		t.Fatalf("execute /context: %v", err)
 	}
 	if !strings.Contains(out, fmt.Sprintf("Used: %d / 10000", projected)) {
-		t.Fatalf("/context output should use projected tokens %d:\n%s", projected, out)
+		t.Fatalf("/context output should use projected tokens %d:
+%s", projected, out)
 	}
 	if strings.Contains(out, fmt.Sprintf("Used: %d /", full)) {
-		t.Fatalf("/context output leaked full transcript estimate %d:\n%s", full, out)
+		t.Fatalf("/context output leaked full transcript estimate %d:
+%s", full, out)
 	}
 }
 
@@ -191,7 +198,13 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(skillPath, []byte("---\nname: Reviewer\ndescription: Reviews code\n---\n\nReview instructions.\n"), 0o644); err != nil {
+	if err := os.WriteFile(skillPath, []byte("---
+name: Reviewer
+description: Reviews code
+---
+
+Review instructions.
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(workspace, ".claude", "skills", "README.md"), []byte("not a skill"), 0o644); err != nil {
@@ -204,7 +217,8 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 		t.Fatalf("execute /skills: %v", err)
 	}
 	if !strings.Contains(list, "Reviewer") || strings.Contains(list, "README.md") {
-		t.Fatalf("/skills should list valid skill directories only:\n%s", list)
+		t.Fatalf("/skills should list valid skill directories only:
+%s", list)
 	}
 
 	show, err := reg.Execute("/skills show reviewer")
@@ -212,7 +226,8 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 		t.Fatalf("execute /skills show: %v", err)
 	}
 	if !strings.Contains(show, "Skill") || !strings.Contains(show, "Reviews code") || !strings.Contains(show, skillPath) {
-		t.Fatalf("/skills show output missing metadata:\n%s", show)
+		t.Fatalf("/skills show output missing metadata:
+%s", show)
 	}
 
 	load, err := reg.Execute("/skill load Reviewer extra context")
@@ -220,7 +235,8 @@ func TestCommandRegistrySkillsManageProjectSkills(t *testing.T) {
 		t.Fatalf("execute /skill load: %v", err)
 	}
 	if !strings.Contains(load, "Skill loaded") || !strings.Contains(load, "Review instructions.") || !strings.Contains(load, "extra context") {
-		t.Fatalf("/skill load output missing prompt:\n%s", load)
+		t.Fatalf("/skill load output missing prompt:
+%s", load)
 	}
 }
 
@@ -295,7 +311,8 @@ func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	}
 	for _, want := range []string{"Model routing", "local-lmstudio", "local-qwopus"} {
 		if !strings.Contains(status, want) {
-			t.Fatalf("/models output missing %q:\n%s", want, status)
+			t.Fatalf("/models output missing %q:
+%s", want, status)
 		}
 	}
 	route, err := reg.Execute(`/models route implement "fix provider streaming"`)
@@ -304,7 +321,8 @@ func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	}
 	for _, want := range []string{"Model route preview", "implement", "local-qwopus", "qwopus3.6-27b-v1-preview"} {
 		if !strings.Contains(route, want) {
-			t.Fatalf("/models route output missing %q:\n%s", want, route)
+			t.Fatalf("/models route output missing %q:
+%s", want, route)
 		}
 	}
 	help, err := reg.Execute("/models help")
@@ -313,7 +331,8 @@ func TestCommandRegistryModelsStatusAndRoute(t *testing.T) {
 	}
 	for _, want := range []string{"Usage: /models", "docs/multi-provider-agent-routing-plan.md", "docs/multi-provider-agent-routing-migration.md"} {
 		if !strings.Contains(help, want) {
-			t.Fatalf("/models help output missing %q:\n%s", want, help)
+			t.Fatalf("/models help output missing %q:
+%s", want, help)
 		}
 	}
 }
@@ -350,7 +369,8 @@ func TestCommandRegistryProviderListAndSwitch(t *testing.T) {
 	}
 	for _, want := range []string{"Providers", "* local", "codex", "Usage: /provider use"} {
 		if !strings.Contains(list, want) {
-			t.Fatalf("provider list missing %q:\n%s", want, list)
+			t.Fatalf("provider list missing %q:
+%s", want, list)
 		}
 	}
 
@@ -363,7 +383,8 @@ func TestCommandRegistryProviderListAndSwitch(t *testing.T) {
 	}
 	for _, want := range []string{"Provider switched", "Profile", "codex", "Model", "gpt-5.5", "Auth", "oauth"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("provider switch output missing %q:\n%s", want, out)
+			t.Fatalf("provider switch output missing %q:
+%s", want, out)
 		}
 	}
 	if cfg.Model == nil || *cfg.Model != "gpt-5.5" {
@@ -379,13 +400,15 @@ func TestRenderTeamListAndDetail(t *testing.T) {
 	list := renderTeamList(`{"count":1,"teams":[{"team_id":"team_1","name":"ship","status":"running","task_count":2,"agent_count":2}]}`)
 	for _, want := range []string{"Teams (1):", "team_1", "running", "tasks:2", "agents:2", "ship"} {
 		if !strings.Contains(list, want) {
-			t.Fatalf("team list missing %q:\n%s", want, list)
+			t.Fatalf("team list missing %q:
+%s", want, list)
 		}
 	}
 	detail := renderTeamDetail("Team", `{"team_id":"team_1","name":"ship","status":"completed","task_count":2,"agent_count":2,"summary":{"running":0,"completed":2,"failed":0,"unknown":0}}`)
 	for _, want := range []string{"Team:", "ID:", "team_1", "Status:", "completed", "Summary:", "completed:2"} {
 		if !strings.Contains(detail, want) {
-			t.Fatalf("team detail missing %q:\n%s", want, detail)
+			t.Fatalf("team detail missing %q:
+%s", want, detail)
 		}
 	}
 
@@ -412,7 +435,8 @@ func TestRenderTeamListAndDetail(t *testing.T) {
 	}`)
 	for _, want := range []string{"role=implement", "privacy=local_only", "entry=local-qwopus", "model=qwopus3.6-27b-v1-preview", "provider=openai", "selected=model_router", "fallback: planner-opus"} {
 		if !strings.Contains(routeDetail, want) {
-			t.Fatalf("team route detail missing %q:\n%s", want, routeDetail)
+			t.Fatalf("team route detail missing %q:
+%s", want, routeDetail)
 		}
 	}
 }
@@ -479,7 +503,8 @@ func TestCommandRegistryRewindRelativeForms(t *testing.T) {
 		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("two")}),
 		types.NewUserText("three"),
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
-		types.NewToolResult("call-1", "bash", "/tmp\n", false),
+		types.NewToolResult("call-1", "bash", "/tmp
+", false),
 	}
 	saveCount := 0
 	reg := NewCommandRegistry(&CommandContext{
@@ -529,7 +554,8 @@ func TestCommandRegistryUndoAndRetryTrimAssistantResponse(t *testing.T) {
 		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first response")}),
 		types.NewUserText("run pwd"),
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
-		types.NewToolResult("call-1", "bash", "/tmp\n", false),
+		types.NewToolResult("call-1", "bash", "/tmp
+", false),
 	}
 	saveCount := 0
 	reg := NewCommandRegistry(&CommandContext{
@@ -582,7 +608,8 @@ func TestCommandRegistryCompactRendersSummaryAndPersists(t *testing.T) {
 		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first response")}),
 		types.NewUserText("second request"),
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
-		types.NewToolResult("call-1", "bash", "/tmp/project\n", false),
+		types.NewToolResult("call-1", "bash", "/tmp/project
+", false),
 		types.NewUserText("third request"),
 		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("third response")}),
 	}
@@ -606,7 +633,8 @@ func TestCommandRegistryCompactRendersSummaryAndPersists(t *testing.T) {
 	}
 	for _, want := range []string{"Compaction", "Result           compacted session", "Messages", "Removed", "Preserved", "Estimated tokens", "Summary preview", "Autosave"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("compact output missing %q:\n%s", want, out)
+			t.Fatalf("compact output missing %q:
+%s", want, out)
 		}
 	}
 	if saveCount != 1 {
@@ -677,7 +705,8 @@ func TestCommandRegistryCompactBackupsStatusAndRestore(t *testing.T) {
 		t.Fatalf("compact status: %v", err)
 	}
 	if !strings.Contains(statusOut, "Backups          1") || !strings.Contains(statusOut, "Latest backup") {
-		t.Fatalf("status output missing backup metadata:\n%s", statusOut)
+		t.Fatalf("status output missing backup metadata:
+%s", statusOut)
 	}
 
 	backupsOut, err := reg.Execute("/compact backups")
@@ -686,11 +715,13 @@ func TestCommandRegistryCompactBackupsStatusAndRestore(t *testing.T) {
 	}
 	for _, want := range []string{"Context backups", "reserve_compact", "debug", "messages=1", "tokens=9000"} {
 		if !strings.Contains(backupsOut, want) {
-			t.Fatalf("backups output missing %q:\n%s", want, backupsOut)
+			t.Fatalf("backups output missing %q:
+%s", want, backupsOut)
 		}
 	}
 	if strings.Contains(backupsOut, "restored secret transcript") {
-		t.Fatalf("backup list leaked transcript content:\n%s", backupsOut)
+		t.Fatalf("backup list leaked transcript content:
+%s", backupsOut)
 	}
 
 	restoreOut, err := reg.Execute("/compact restore 20260503T000000.000000000Z-reserve-compact")
@@ -748,7 +779,8 @@ func TestCommandRegistryRenameUpdatesAndPersistsActiveSession(t *testing.T) {
 		t.Fatalf("execute status: %v", err)
 	}
 	if !strings.Contains(status, "Title: Production parity") {
-		t.Fatalf("status missing title:\n%s", status)
+		t.Fatalf("status missing title:
+%s", status)
 	}
 }
 
@@ -761,7 +793,8 @@ func TestCommandRegistryExportActiveSession(t *testing.T) {
 	sess.Messages = []types.ConversationMessage{
 		types.NewUserText("hello"),
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
-		types.NewToolResult("call-1", "bash", "/tmp\n", false),
+		types.NewToolResult("call-1", "bash", "/tmp
+", false),
 	}
 	reg := NewCommandRegistry(&CommandContext{
 		ActiveSession: func() *session.Session {
@@ -783,7 +816,8 @@ func TestCommandRegistryExportActiveSession(t *testing.T) {
 	}
 	for _, want := range []string{"# Conversation Export", "hello", "**Tool call** `bash`", "**Tool result** `bash`"} {
 		if !strings.Contains(string(data), want) {
-			t.Fatalf("export missing %q:\n%s", want, string(data))
+			t.Fatalf("export missing %q:
+%s", want, string(data))
 		}
 	}
 }
@@ -809,7 +843,8 @@ func TestCommandRegistryExportActiveSessionFormats(t *testing.T) {
 		t.Fatalf("execute text export: %v", err)
 	}
 	if !strings.Contains(out, "Conversation Export") || !strings.Contains(out, "[1] User") || !strings.Contains(out, "hello formats") {
-		t.Fatalf("unexpected text export:\n%s", out)
+		t.Fatalf("unexpected text export:
+%s", out)
 	}
 
 	jsonPath := filepath.Join(tmp, "export.json")
@@ -826,7 +861,8 @@ func TestCommandRegistryExportActiveSessionFormats(t *testing.T) {
 	}
 	var payload map[string]interface{}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		t.Fatalf("json export invalid: %v\n%s", err, data)
+		t.Fatalf("json export invalid: %v
+%s", err, data)
 	}
 	if payload["session_id"] != sess.SessionID {
 		t.Fatalf("session_id = %v, want %s", payload["session_id"], sess.SessionID)
@@ -854,7 +890,8 @@ func TestCommandRegistryCopyWritesRequestedFile(t *testing.T) {
 		t.Fatalf("execute copy: %v", err)
 	}
 	if !strings.Contains(out, "Copied conversation export to file") || !strings.Contains(out, "session.txt") {
-		t.Fatalf("unexpected copy output:\n%s", out)
+		t.Fatalf("unexpected copy output:
+%s", out)
 	}
 	data, err := os.ReadFile(filepath.Join(tmp, "copies", "session.txt"))
 	if err != nil {
@@ -862,7 +899,8 @@ func TestCommandRegistryCopyWritesRequestedFile(t *testing.T) {
 	}
 	for _, want := range []string{"Conversation Export", "copy this transcript", "copied response"} {
 		if !strings.Contains(string(data), want) {
-			t.Fatalf("copy file missing %q:\n%s", want, string(data))
+			t.Fatalf("copy file missing %q:
+%s", want, string(data))
 		}
 	}
 }
@@ -887,19 +925,22 @@ func TestCommandRegistryFeedbackPersistsJSONL(t *testing.T) {
 		t.Fatalf("execute feedback: %v", err)
 	}
 	if !strings.Contains(out, "Feedback saved") || !strings.Contains(out, "feedback.jsonl") {
-		t.Fatalf("unexpected feedback output:\n%s", out)
+		t.Fatalf("unexpected feedback output:
+%s", out)
 	}
 	data, err := os.ReadFile(filepath.Join(tmp, ".tastecode", "feedback.jsonl"))
 	if err != nil {
 		t.Fatalf("read feedback jsonl: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	if len(lines) != 1 {
 		t.Fatalf("feedback line count = %d, want 1: %q", len(lines), data)
 	}
 	var entry map[string]interface{}
 	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
-		t.Fatalf("invalid feedback json: %v\n%s", err, lines[0])
+		t.Fatalf("invalid feedback json: %v
+%s", err, lines[0])
 	}
 	for key, want := range map[string]string{
 		"feedback":   "please persist this",
@@ -939,7 +980,8 @@ func TestCommandRegistryShareCreatesLocalMarkdownSnapshot(t *testing.T) {
 		t.Fatalf("execute share: %v", err)
 	}
 	if !strings.Contains(out, "Share created") || !strings.Contains(out, "report-name.md") {
-		t.Fatalf("unexpected share output:\n%s", out)
+		t.Fatalf("unexpected share output:
+%s", out)
 	}
 	path := filepath.Join(tmp, ".tastecode", "shares", "report-name.md")
 	data, err := os.ReadFile(path)
@@ -948,7 +990,8 @@ func TestCommandRegistryShareCreatesLocalMarkdownSnapshot(t *testing.T) {
 	}
 	for _, want := range []string{"# Conversation Export", "hello share", "shared response"} {
 		if !strings.Contains(string(data), want) {
-			t.Fatalf("share file missing %q:\n%s", want, string(data))
+			t.Fatalf("share file missing %q:
+%s", want, string(data))
 		}
 	}
 }
@@ -980,10 +1023,12 @@ func TestCommandRegistryMCPListUsesActiveManager(t *testing.T) {
 		t.Fatalf("execute /mcp list: %v", err)
 	}
 	if !strings.Contains(out, "MCP servers:") || !strings.Contains(out, "github") {
-		t.Fatalf("/mcp list should show configured servers:\n%s", out)
+		t.Fatalf("/mcp list should show configured servers:
+%s", out)
 	}
 	if strings.Contains(out, "requires runtime integration") {
-		t.Fatalf("/mcp list should not return placeholder text:\n%s", out)
+		t.Fatalf("/mcp list should not return placeholder text:
+%s", out)
 	}
 }
 
@@ -1012,7 +1057,8 @@ func TestCommandRegistryMCPStatusIncludesUnsupportedTransport(t *testing.T) {
 	}
 	for _, want := range []string{"MCP status:", "github", "stdio", "remote", "http", "auth_required", "auth_required=true"} {
 		if !strings.Contains(status, want) {
-			t.Fatalf("/mcp status missing %q:\n%s", want, status)
+			t.Fatalf("/mcp status missing %q:
+%s", want, status)
 		}
 	}
 
@@ -1022,7 +1068,8 @@ func TestCommandRegistryMCPStatusIncludesUnsupportedTransport(t *testing.T) {
 	}
 	for _, want := range []string{"MCP server: remote", "Status: auth_required", "Transport: http", "Auth required: true"} {
 		if !strings.Contains(show, want) {
-			t.Fatalf("/mcp show remote missing %q:\n%s", want, show)
+			t.Fatalf("/mcp show remote missing %q:
+%s", want, show)
 		}
 	}
 }
@@ -1042,7 +1089,8 @@ func TestCommandRegistryMCPShowResolvesAliasAndSurfacesDegradedFailure(t *testin
 	}
 	for _, want := range []string{"MCP server: github", "Alias: git -> github", "Status: degraded", "Failure:", "initialize"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/mcp show missing %q:\n%s", want, out)
+			t.Fatalf("/mcp show missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -1067,7 +1115,8 @@ func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 		t.Fatalf("execute /mcp tools: %v", err)
 	}
 	if !strings.Contains(tools, "MCP tools for github") || !strings.Contains(tools, "github::echo") {
-		t.Fatalf("/mcp tools should show discovered tools:\n%s", tools)
+		t.Fatalf("/mcp tools should show discovered tools:
+%s", tools)
 	}
 
 	resources, err := reg.Execute("/mcp resources github")
@@ -1075,7 +1124,8 @@ func TestCommandRegistryMCPToolsAndResources(t *testing.T) {
 		t.Fatalf("execute /mcp resources: %v", err)
 	}
 	if !strings.Contains(resources, "github://repo/example") {
-		t.Fatalf("/mcp resources should show discovered resources:\n%s", resources)
+		t.Fatalf("/mcp resources should show discovered resources:
+%s", resources)
 	}
 }
 
@@ -1099,14 +1149,16 @@ func TestCommandRegistryMCPRestartReconnectsServer(t *testing.T) {
 		t.Fatalf("execute /mcp restart: %v", err)
 	}
 	if !strings.Contains(out, "MCP restart") || !strings.Contains(out, "github") || !strings.Contains(out, "reconnected") {
-		t.Fatalf("/mcp restart should reconnect github alias:\n%s", out)
+		t.Fatalf("/mcp restart should reconnect github alias:
+%s", out)
 	}
 	status, err := reg.Execute("/mcp status")
 	if err != nil {
 		t.Fatalf("execute /mcp status: %v", err)
 	}
 	if !strings.Contains(status, "restarts=1") {
-		t.Fatalf("/mcp status should show restart count:\n%s", status)
+		t.Fatalf("/mcp status should show restart count:
+%s", status)
 	}
 }
 
@@ -1138,7 +1190,8 @@ func TestCommandRegistryMCPStatusShowsPersistedPreviousHealth(t *testing.T) {
 		t.Fatalf("execute /mcp status: %v", err)
 	}
 	if !strings.Contains(out, "previous=configured") {
-		t.Fatalf("/mcp status should show previous health:\n%s", out)
+		t.Fatalf("/mcp status should show previous health:
+%s", out)
 	}
 }
 
@@ -1172,14 +1225,16 @@ func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 		t.Fatalf("execute /plugins list: %v", err)
 	}
 	if !strings.Contains(list, "demo@external") || !strings.Contains(list, "disabled") {
-		t.Fatalf("unexpected plugin list:\n%s", list)
+		t.Fatalf("unexpected plugin list:
+%s", list)
 	}
 	enabled, err := reg.Execute("/plugin enable demo")
 	if err != nil {
 		t.Fatalf("execute /plugin enable: %v", err)
 	}
 	if !strings.Contains(enabled, "enabled demo@external") {
-		t.Fatalf("unexpected enable output:\n%s", enabled)
+		t.Fatalf("unexpected enable output:
+%s", enabled)
 	}
 	if !persisted["demo@external"] {
 		t.Fatalf("plugin enable should persist demo@external=true: %+v", persisted)
@@ -1189,21 +1244,24 @@ func TestCommandRegistryPluginListEnableDisable(t *testing.T) {
 		t.Fatalf("execute /marketplace tools: %v", err)
 	}
 	if !strings.Contains(tools, "demo_tool") {
-		t.Fatalf("plugin tools missing enabled tool:\n%s", tools)
+		t.Fatalf("plugin tools missing enabled tool:
+%s", tools)
 	}
 	status, err := reg.Execute("/plugin status")
 	if err != nil {
 		t.Fatalf("execute /plugin status: %v", err)
 	}
 	if !strings.Contains(status, "Plugin status") || !strings.Contains(status, "demo@external") || !strings.Contains(status, "validated") {
-		t.Fatalf("unexpected plugin status:\n%s", status)
+		t.Fatalf("unexpected plugin status:
+%s", status)
 	}
 	disabled, err := reg.Execute("/plugin disable demo@external")
 	if err != nil {
 		t.Fatalf("execute /plugin disable: %v", err)
 	}
 	if !strings.Contains(disabled, "disabled demo@external") {
-		t.Fatalf("unexpected disable output:\n%s", disabled)
+		t.Fatalf("unexpected disable output:
+%s", disabled)
 	}
 	if persisted["demo@external"] {
 		t.Fatalf("plugin disable should persist demo@external=false: %+v", persisted)
@@ -1222,7 +1280,8 @@ func TestCommandRegistryPluginRunExecutesEnabledToolWithWorkspace(t *testing.T) 
 		t.Fatalf("execute /plugin run: %v", err)
 	}
 	if !strings.Contains(out, "Plugin tool: demo_tool") || !strings.Contains(out, `"message": "hi"`) || !strings.Contains(out, tmp) {
-		t.Fatalf("unexpected plugin run output:\n%s", out)
+		t.Fatalf("unexpected plugin run output:
+%s", out)
 	}
 }
 
@@ -1234,7 +1293,10 @@ func TestCommandRegistryPluginRunBundledAutoByTasteUsesManagedBinRoot(t *testing
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh\nprintf 'source-tree binary should not run'\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh
+printf 'source-tree binary should not run'
+exit 1
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{
@@ -1255,7 +1317,11 @@ func TestCommandRegistryPluginRunBundledAutoByTasteUsesManagedBinRoot(t *testing
 	if err := os.MkdirAll(filepath.Dir(managedToolPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(managedToolPath, []byte("#!/bin/sh\nprintf '{\"ok\":true,\"command\":\"%s\",\"input\":' \"$0\"\ncat\nprintf '}'\n"), 0o755); err != nil {
+	if err := os.WriteFile(managedToolPath, []byte("#!/bin/sh
+printf '{\"ok\":true,\"command\":\"%s\",\"input\":' \"$0\"
+cat
+printf '}'
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	manager := pluginpkg.NewPluginManagerWithConfig(&pluginpkg.ManagerConfig{
@@ -1277,13 +1343,16 @@ func TestCommandRegistryPluginRunBundledAutoByTasteUsesManagedBinRoot(t *testing
 		t.Fatalf("execute /plugin run AutoByTaste: %v", err)
 	}
 	if !strings.Contains(out, "Plugin tool: AutoByTaste") || !strings.Contains(out, "Status          ok") {
-		t.Fatalf("unexpected plugin run output:\n%s", out)
+		t.Fatalf("unexpected plugin run output:
+%s", out)
 	}
 	if !strings.Contains(out, managedToolPath) {
-		t.Fatalf("bundled AutoByTaste should execute managed binary %q, output:\n%s", managedToolPath, out)
+		t.Fatalf("bundled AutoByTaste should execute managed binary %q, output:
+%s", managedToolPath, out)
 	}
 	if strings.Contains(out, pluginRoot+string(os.PathSeparator)+"bin") {
-		t.Fatalf("bundled AutoByTaste should not execute source-tree bin dir %q, output:\n%s", filepath.Join(pluginRoot, "bin"), out)
+		t.Fatalf("bundled AutoByTaste should not execute source-tree bin dir %q, output:
+%s", filepath.Join(pluginRoot, "bin"), out)
 	}
 }
 
@@ -1299,7 +1368,8 @@ func TestCommandRegistryGSDShortcutExecutesGSDPluginTool(t *testing.T) {
 		t.Fatalf("execute /gsd: %v", err)
 	}
 	if !strings.Contains(out, "Plugin tool: gsd") || !strings.Contains(out, `"action": "autonomous_start"`) || !strings.Contains(out, `"objective": "ship it now"`) {
-		t.Fatalf("unexpected /gsd output:\n%s", out)
+		t.Fatalf("unexpected /gsd output:
+%s", out)
 	}
 }
 
@@ -1315,7 +1385,8 @@ func TestCommandRegistryGSDShortcutAcceptsActionKeyValue(t *testing.T) {
 		t.Fatalf("execute /gsd action=autonomous_start: %v", err)
 	}
 	if !strings.Contains(out, "Plugin tool: gsd") || !strings.Contains(out, `"action": "autonomous_start"`) || !strings.Contains(out, `"objective": "ship it now"`) {
-		t.Fatalf("unexpected /gsd key-value output:\n%s", out)
+		t.Fatalf("unexpected /gsd key-value output:
+%s", out)
 	}
 }
 
@@ -1345,7 +1416,8 @@ func TestCommandRegistryGSDShortcutFriendlyAliases(t *testing.T) {
 			}
 			for _, want := range wants {
 				if !strings.Contains(out, want) {
-					t.Fatalf("output missing %q:\n%s", want, out)
+					t.Fatalf("output missing %q:
+%s", want, out)
 				}
 			}
 		})
@@ -1365,7 +1437,8 @@ func TestCommandRegistryVideoShortcutExecutesVideoPluginTool(t *testing.T) {
 	}
 	for _, want := range []string{`"action": "ugc"`, `"product_url": "https://example.com"`, `"objective": "ship a launch ad"`} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("output missing %q:\n%s", want, out)
+			t.Fatalf("output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -1397,7 +1470,8 @@ func TestCommandRegistryVideoShortcutFriendlyAliases(t *testing.T) {
 			}
 			for _, want := range wants {
 				if !strings.Contains(out, want) {
-					t.Fatalf("output missing %q:\n%s", want, out)
+					t.Fatalf("output missing %q:
+%s", want, out)
 				}
 			}
 		})
@@ -1422,7 +1496,8 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("execute /video list: %v", err)
 	}
 	if !strings.Contains(list, "Video assets") || !strings.Contains(list, "Workflows") {
-		t.Fatalf("unexpected bundled video list output:\n%s", list)
+		t.Fatalf("unexpected bundled video list output:
+%s", list)
 	}
 	pixelleOutputDir := filepath.Join(workspace, "tmp")
 	pixelle, err := reg.Execute(`/video pixelle topic="hello" pixelle_output_dir="` + pixelleOutputDir + `"`)
@@ -1431,7 +1506,8 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"Video Pixelle", "Action          pixelle", "Status", "Session dir", "Job", "Next"} {
 		if !strings.Contains(pixelle, want) {
-			t.Fatalf("unexpected bundled pixelle output missing %q:\n%s", want, pixelle)
+			t.Fatalf("unexpected bundled pixelle output missing %q:
+%s", want, pixelle)
 		}
 	}
 	pixelleMatches, err := filepath.Glob(filepath.Join(pixelleOutputDir, "video", "pixelle", "hello-*", "job.json"))
@@ -1439,10 +1515,12 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("expected one pixelle job.json, matches=%v err=%v", pixelleMatches, err)
 	}
 	if strings.Contains(pixelle, "Dry run         true") || strings.Contains(pixelle, "Live requested  false") {
-		t.Fatalf("plain /video pixelle should not default to a dry-run plan:\n%s", pixelle)
+		t.Fatalf("plain /video pixelle should not default to a dry-run plan:
+%s", pixelle)
 	}
 	if strings.Contains(pixelle, "Plugin tool: video") || strings.Contains(pixelle, `"ok": true`) {
-		t.Fatalf("pixelle slash output should be formatted, not raw plugin JSON:\n%s", pixelle)
+		t.Fatalf("pixelle slash output should be formatted, not raw plugin JSON:
+%s", pixelle)
 	}
 	pixellePlan, err := reg.Execute(`/video pixelle_plan topic="hello"`)
 	if err != nil {
@@ -1450,7 +1528,8 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"Video Pixelle", "Action          pixelle_plan", "Status          planned", "Dry run         true"} {
 		if !strings.Contains(pixellePlan, want) {
-			t.Fatalf("unexpected pixelle_plan output missing %q:\n%s", want, pixellePlan)
+			t.Fatalf("unexpected pixelle_plan output missing %q:
+%s", want, pixellePlan)
 		}
 	}
 	plan, err := reg.Execute(`/video ugc product_url=https://example.com objective="30 second product launch ad"`)
@@ -1459,7 +1538,8 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"Video plan", "Mode            ugc", "30 second product launch ad", "openshorts", "PLAN.md", "RENDER_PLAN.md", "video-producer"} {
 		if !strings.Contains(plan, want) {
-			t.Fatalf("unexpected bundled video plan output missing %q:\n%s", want, plan)
+			t.Fatalf("unexpected bundled video plan output missing %q:
+%s", want, plan)
 		}
 	}
 	matches, err := filepath.Glob(filepath.Join(workspace, ".planning", "video", "video-*", "PLAN.md"))
@@ -1476,7 +1556,8 @@ func TestCommandRegistryVideoShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("execute /video status: %v", err)
 	}
 	if !strings.Contains(status, "Video status") || !strings.Contains(status, "Artifacts") || !strings.Contains(status, "PLAN.md") {
-		t.Fatalf("unexpected bundled video status output:\n%s", status)
+		t.Fatalf("unexpected bundled video status output:
+%s", status)
 	}
 }
 
@@ -1499,7 +1580,8 @@ func TestCommandRegistryAutoByTastehortcutUsesBundledPluginEndToEnd(t *testing.T
 	}
 	for _, want := range []string{`"ok": true`, `"name": "using-AutoByTaste"`, `"prompt":`, "Build a todo app"} {
 		if !strings.Contains(bootstrap, want) {
-			t.Fatalf("unexpected bundled AutoByTaste bootstrap output missing %q:\n%s", want, bootstrap)
+			t.Fatalf("unexpected bundled AutoByTaste bootstrap output missing %q:
+%s", want, bootstrap)
 		}
 	}
 
@@ -1509,7 +1591,8 @@ func TestCommandRegistryAutoByTastehortcutUsesBundledPluginEndToEnd(t *testing.T
 	}
 	for _, want := range []string{`"ok": true`, `"name": "systematic-debugging"`, `"prompt":`, "login fails"} {
 		if !strings.Contains(debug, want) {
-			t.Fatalf("unexpected bundled AutoByTaste debug output missing %q:\n%s", want, debug)
+			t.Fatalf("unexpected bundled AutoByTaste debug output missing %q:
+%s", want, debug)
 		}
 	}
 }
@@ -1532,7 +1615,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("execute /gsd list: %v", err)
 	}
 	if !strings.Contains(list, "GSD assets") || !strings.Contains(list, "Workflows") {
-		t.Fatalf("unexpected bundled gsd list output:\n%s", list)
+		t.Fatalf("unexpected bundled gsd list output:
+%s", list)
 	}
 	start, err := reg.Execute(`/gsd new "Build a CLI notes app"`)
 	if err != nil {
@@ -1540,19 +1624,23 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"GSD new project", "interactive discovery", "project_vision", "Ask", "Recommended answers"} {
 		if !strings.Contains(start, want) {
-			t.Fatalf("unexpected bundled gsd new output missing %q:\n%s", want, start)
+			t.Fatalf("unexpected bundled gsd new output missing %q:
+%s", want, start)
 		}
 	}
 	if strings.Contains(start, "/gsd answer") {
-		t.Fatalf("interactive /gsd new should not advertise /gsd answer:\n%s", start)
+		t.Fatalf("interactive /gsd new should not advertise /gsd answer:
+%s", start)
 	}
 	for _, unwanted := range []string{"Discovery fields", "Tips", "/gsd new auto=true", "/gsd discovery reset"} {
 		if strings.Contains(start, unwanted) {
-			t.Fatalf("interactive /gsd new should not show tutorial item %q:\n%s", unwanted, start)
+			t.Fatalf("interactive /gsd new should not show tutorial item %q:
+%s", unwanted, start)
 		}
 	}
 	if !strings.Contains(start, "Guide") || !strings.Contains(start, "/gsd discovery status") {
-		t.Fatalf("interactive /gsd new should show the current-step guide command:\n%s", start)
+		t.Fatalf("interactive /gsd new should show the current-step guide command:
+%s", start)
 	}
 	if _, err := os.Stat(filepath.Join(workspace, ".planning", "ROADMAP.md")); !os.IsNotExist(err) {
 		t.Fatalf("interactive /gsd new should not create ROADMAP.md before discovery, err=%v", err)
@@ -1562,35 +1650,40 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("execute legacy /gsd answer: %v", err)
 	}
 	if !strings.Contains(legacyAnswer, "/gsd answer has been removed") {
-		t.Fatalf("legacy /gsd answer should be removed:\n%s", legacyAnswer)
+		t.Fatalf("legacy /gsd answer should be removed:
+%s", legacyAnswer)
 	}
 	clarify, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"yes"}`)
 	if err != nil {
 		t.Fatalf("execute internal gsd answer vague: %v", err)
 	}
 	if !strings.Contains(clarify, "Clarify") || !strings.Contains(clarify, "too short") {
-		t.Fatalf("expected clarification for vague answer:\n%s", clarify)
+		t.Fatalf("expected clarification for vague answer:
+%s", clarify)
 	}
 	nextQuestion, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"A local CLI notes app that helps developers capture and search project notes quickly"}`)
 	if err != nil {
 		t.Fatalf("execute internal gsd answer clear: %v", err)
 	}
 	if !strings.Contains(nextQuestion, "target_users") || !strings.Contains(nextQuestion, "Progress") {
-		t.Fatalf("expected next discovery question:\n%s", nextQuestion)
+		t.Fatalf("expected next discovery question:
+%s", nextQuestion)
 	}
 	numberedChoice, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"1"}`)
 	if err != nil {
 		t.Fatalf("execute internal gsd answer numeric choice: %v", err)
 	}
 	if !strings.Contains(numberedChoice, "business_context") || !strings.Contains(numberedChoice, "Recommended answers") {
-		t.Fatalf("expected numeric answer to select a recommended answer and advance:\n%s", numberedChoice)
+		t.Fatalf("expected numeric answer to select a recommended answer and advance:
+%s", numberedChoice)
 	}
 	start, err = reg.Execute(`/gsd new auto=true "Build a CLI notes app"`)
 	if err != nil {
 		t.Fatalf("execute /gsd new auto=true: %v", err)
 	}
 	if !strings.Contains(start, "GSD new project") || !strings.Contains(start, "Build a CLI notes app") || !strings.Contains(start, "ROADMAP.md") {
-		t.Fatalf("unexpected bundled gsd auto new output:\n%s", start)
+		t.Fatalf("unexpected bundled gsd auto new output:
+%s", start)
 	}
 	for _, name := range []string{"PROJECT.md", "REQUIREMENTS.md", "ROADMAP.md", "STATE.md", "BUSINESS_ANALYSIS.md", "SYSTEM_ENGINEERING.md", "ARCHITECTURE.md", "DESIGN_SYSTEM.md", filepath.Join("research", "PROJECT_RESEARCH.md")} {
 		if _, err := os.Stat(filepath.Join(workspace, ".planning", name)); err != nil {
@@ -1602,7 +1695,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("execute /gsd roadmap: %v", err)
 	}
 	if !strings.Contains(roadmap, "GSD roadmap") || !strings.Contains(roadmap, "Project baseline, stack, and architecture") {
-		t.Fatalf("unexpected bundled gsd roadmap output:\n%s", roadmap)
+		t.Fatalf("unexpected bundled gsd roadmap output:
+%s", roadmap)
 	}
 	begin, err := reg.Execute(`/gsd begin 1`)
 	if err != nil {
@@ -1610,7 +1704,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"Quality agents", "gsd-qa-engineer", "gsd-code-reviewer", "gsd-verifier"} {
 		if !strings.Contains(begin, want) {
-			t.Fatalf("begin phase output missing %q:\n%s", want, begin)
+			t.Fatalf("begin phase output missing %q:
+%s", want, begin)
 		}
 	}
 	next, err := reg.Execute(`/gsd next`)
@@ -1619,7 +1714,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"GSD next", "continue_current_phase", "Execute Phase 1", "Quality agents", "gsd-executor"} {
 		if !strings.Contains(next, want) {
-			t.Fatalf("next output missing %q:\n%s", want, next)
+			t.Fatalf("next output missing %q:
+%s", want, next)
 		}
 	}
 	improve, err := reg.Execute(`/gsd improve "Find the next best improvement"`)
@@ -1628,7 +1724,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"GSD improve", "autonomous_improve", "Find the next best improvement", "Improve dir", "Thinking agents", "gsd-business-analyst", "gsd-software-architect"} {
 		if !strings.Contains(improve, want) {
-			t.Fatalf("improve output missing %q:\n%s", want, improve)
+			t.Fatalf("improve output missing %q:
+%s", want, improve)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(workspace, ".planning", "improvements")); err != nil {
@@ -1640,7 +1737,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"GSD website copy", "https://example.com", "pricing page", "Fidelity", "as similar as possible", "Similarity", "desktop and mobile", "Copy dir", "Copy agents", "gsd-ui-researcher", "/gsd copy"} {
 		if !strings.Contains(copyOut, want) {
-			t.Fatalf("copy output missing %q:\n%s", want, copyOut)
+			t.Fatalf("copy output missing %q:
+%s", want, copyOut)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(workspace, ".planning", "copy")); err != nil {
@@ -1652,7 +1750,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"GSD workflow", "collaborate", "References"} {
 		if !strings.Contains(collaborate, want) {
-			t.Fatalf("collaborate output missing %q:\n%s", want, collaborate)
+			t.Fatalf("collaborate output missing %q:
+%s", want, collaborate)
 		}
 	}
 	workstreams, err := reg.Execute(`/gsd workstreams github auth`)
@@ -1661,7 +1760,8 @@ func TestCommandRegistryGSDShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"GSD workflow", "workstreams", "References"} {
 		if !strings.Contains(workstreams, want) {
-			t.Fatalf("workstreams output missing %q:\n%s", want, workstreams)
+			t.Fatalf("workstreams output missing %q:
+%s", want, workstreams)
 		}
 	}
 }
@@ -1681,12 +1781,16 @@ func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
 				"| --- | --- | --- |",
 				"| 1 | Done | Complete |",
 				"",
-			}, "\n"),
+			}, "
+"),
 			wants: []string{"GSD autonomous start", "Status          complete", "All roadmap phases are already marked complete.", "/gsd debug <issue>"},
 		},
 		{
 			name:    "unparseable roadmap",
-			roadmap: "# Roadmap\n\nNo parseable phase table yet.\n",
+			roadmap: "# Roadmap
+
+No parseable phase table yet.
+",
 			wants:   []string{"GSD autonomous start", "Status          blocked", "ROADMAP.md exists"},
 		},
 	}
@@ -1713,11 +1817,13 @@ func TestCommandRegistryGSDStartHandlesTerminalPlanningStates(t *testing.T) {
 				t.Fatalf("execute /gsd start: %v", err)
 			}
 			if strings.Contains(out, "Status           failed") || strings.Contains(out, "exit status 1") {
-				t.Fatalf("/gsd start should not fail for terminal planning states:\n%s", out)
+				t.Fatalf("/gsd start should not fail for terminal planning states:
+%s", out)
 			}
 			for _, want := range tt.wants {
 				if !strings.Contains(out, want) {
-					t.Fatalf("output missing %q:\n%s", want, out)
+					t.Fatalf("output missing %q:
+%s", want, out)
 				}
 			}
 		})
@@ -1737,7 +1843,8 @@ func TestCommandRegistryGSDDebugWorksWhenRoadmapComplete(t *testing.T) {
 		"| --- | --- | --- |",
 		"| 1 | Done | Complete |",
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(filepath.Join(planning, "ROADMAP.md"), []byte(roadmap), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1755,7 +1862,8 @@ func TestCommandRegistryGSDDebugWorksWhenRoadmapComplete(t *testing.T) {
 	}
 	for _, want := range []string{"GSD debug", "Roadmap complete true", "gsd-debugger", "gsd-debug-session-manager", "do not reopen"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("debug output missing %q:\n%s", want, out)
+			t.Fatalf("debug output missing %q:
+%s", want, out)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(planning, "debug")); err != nil {
@@ -1785,7 +1893,8 @@ func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t 
 		t.Fatalf("start discovery: %v", err)
 	}
 	if !strings.Contains(choice, "planning_choice") || !strings.Contains(choice, "Update existing .planning documents") || !strings.Contains(choice, "Create a new planning directory") || !strings.Contains(choice, "Existing planning") {
-		t.Fatalf("expected planning strategy prompt when .planning exists:\n%s", choice)
+		t.Fatalf("expected planning strategy prompt when .planning exists:
+%s", choice)
 	}
 	if _, err := reg.Execute(`/plugin run gsd {"action":"new_project_answer","answer":"Create a new planning directory"}`); err != nil {
 		t.Fatalf("choose new planning directory: %v", err)
@@ -1812,14 +1921,16 @@ func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t 
 		final = out
 	}
 	if !strings.Contains(final, "100%") || !strings.Contains(final, "Created") {
-		t.Fatalf("final discovery output should show completed progress and new docs:\n%s", final)
+		t.Fatalf("final discovery output should show completed progress and new docs:
+%s", final)
 	}
 	oldProjectBytes, err := os.ReadFile(filepath.Join(workspace, ".planning", "PROJECT.md"))
 	if err != nil {
 		t.Fatalf("read old PROJECT.md: %v", err)
 	}
 	if !strings.Contains(string(oldProjectBytes), "Build an old notes app") {
-		t.Fatalf("existing .planning docs should remain unchanged:\n%s", string(oldProjectBytes))
+		t.Fatalf("existing .planning docs should remain unchanged:
+%s", string(oldProjectBytes))
 	}
 	newProjects, err := filepath.Glob(filepath.Join(workspace, ".planning-*", "PROJECT.md"))
 	if err != nil || len(newProjects) != 1 {
@@ -1830,7 +1941,8 @@ func TestCommandRegistryGSDDiscoveryCanCreateNewPlanningDirWhenPlanningExists(t 
 		t.Fatalf("read new PROJECT.md: %v", err)
 	}
 	if !strings.Contains(string(projectBytes), "Build a team meal planner") || strings.Contains(string(projectBytes), "Build an old notes app") {
-		t.Fatalf("new planning docs should reflect finalized discovery objective:\n%s", string(projectBytes))
+		t.Fatalf("new planning docs should reflect finalized discovery objective:
+%s", string(projectBytes))
 	}
 	newPlanningDir := filepath.Dir(newProjects[0])
 	for _, name := range []string{"BUSINESS_ANALYSIS.md", "SYSTEM_ENGINEERING.md", "ARCHITECTURE.md", "DESIGN_SYSTEM.md", filepath.Join("research", "PROJECT_RESEARCH.md")} {
@@ -1870,7 +1982,8 @@ func TestCommandRegistryGSDNormalizesPlanningDirCWD(t *testing.T) {
 		t.Fatalf("resolve planning: %v", err)
 	}
 	if !strings.Contains(out, "Workspace       "+resolvedWorkspace) || !strings.Contains(out, "Planning        "+resolvedPlanning) {
-		t.Fatalf("GSD should normalize .planning cwd to project workspace:\n%s", out)
+		t.Fatalf("GSD should normalize .planning cwd to project workspace:
+%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(planning, ".planning")); !os.IsNotExist(err) {
 		t.Fatalf("GSD should not create nested .planning directory, err=%v", err)
@@ -1887,16 +2000,21 @@ func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T
 	if err := os.MkdirAll(filepath.Join(workspace, "src", "app", "api", "notes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Notes API\n\nA small app for capturing and searching developer notes.\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Notes API
+
+A small app for capturing and searching developer notes.
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(workspace, "package.json"), []byte(`{"scripts":{"dev":"vite --host 0.0.0.0","test":"vitest run","build":"vite build"},"dependencies":{"@vitejs/plugin-react":"latest","react":"latest","vite":"latest","tailwindcss":"latest"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, "src", "app", "api", "notes", "route.ts"), []byte("export async function GET() { return Response.json([]) }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "src", "app", "api", "notes", "route.ts"), []byte("export async function GET() { return Response.json([]) }
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, "src", "app", "api", "notes", "route.test.ts"), []byte("test('notes', () => {})\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "src", "app", "api", "notes", "route.test.ts"), []byte("test('notes', () => {})
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cfg := pluginpkg.NewManagerConfig(t.TempDir())
@@ -1914,7 +2032,8 @@ func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T
 	}
 	for _, want := range []string{"GSD codebase explore", "Codebase map", "Use cases", "Mapper agents", "gsd-codebase-mapper", "Frameworks", "Vite", "React", "Guide", "/gsd explore", "/gsd map"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("explore output missing %q:\n%s", want, out)
+			t.Fatalf("explore output missing %q:
+%s", want, out)
 		}
 	}
 	pluginAliasOut, err := reg.Execute(`/plugin run gsd map`)
@@ -1922,7 +2041,8 @@ func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T
 		t.Fatalf("execute /plugin run gsd map: %v", err)
 	}
 	if !strings.Contains(pluginAliasOut, "GSD codebase explore") || !strings.Contains(pluginAliasOut, "/gsd explore") {
-		t.Fatalf("direct plugin map alias should render codebase explore guide:\n%s", pluginAliasOut)
+		t.Fatalf("direct plugin map alias should render codebase explore guide:
+%s", pluginAliasOut)
 	}
 	for _, name := range []string{
 		filepath.Join(".planning", "PROJECT.md"),
@@ -1948,7 +2068,8 @@ func TestCommandRegistryGSDExploreInitializesClonedCodebasePlanning(t *testing.T
 		t.Fatalf("read USE_CASES.md: %v", err)
 	}
 	if !strings.Contains(string(useCases), "capturing and searching developer notes") || !strings.Contains(string(useCases), "route.ts") {
-		t.Fatalf("USE_CASES.md should include README and route evidence:\n%s", string(useCases))
+		t.Fatalf("USE_CASES.md should include README and route evidence:
+%s", string(useCases))
 	}
 }
 
@@ -1969,11 +2090,13 @@ func TestRenderGSDPluginOutputCompactsStatus(t *testing.T) {
 	got := renderGSDPluginOutput(raw)
 	for _, want := range []string{"GSD status", "gsd-1", "1  Baseline", "PLAN.md", "present", "SUMMARY.md", "missing"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("rendered output missing %q:\n%s", want, got)
+			t.Fatalf("rendered output missing %q:
+%s", want, got)
 		}
 	}
 	if strings.Contains(got, `"current_phase_state"`) {
-		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
+		t.Fatalf("rendered output should be compact, got raw JSON:
+%s", got)
 	}
 }
 
@@ -2000,11 +2123,13 @@ func TestRenderVideoPluginOutputCompactsReframe(t *testing.T) {
 	got := renderVideoPluginOutput(raw)
 	for _, want := range []string{"Video reframe", "opencv_subject_tracking", "/tmp/out.mp4", "1080x1920", "1920x1080", "Detections", "sample warning"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("rendered output missing %q:\n%s", want, got)
+			t.Fatalf("rendered output missing %q:
+%s", want, got)
 		}
 	}
 	if strings.Contains(got, `"output_path"`) {
-		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
+		t.Fatalf("rendered output should be compact, got raw JSON:
+%s", got)
 	}
 }
 
@@ -2032,11 +2157,13 @@ func TestRenderVideoPluginOutputCompactsDemo(t *testing.T) {
 	got := renderVideoPluginOutput(raw)
 	for _, want := range []string{"Video app demo", "opencv_action_aware_tracking_zoom_fit", "/tmp/demo.mp4", "1080x1920", "/tmp/captions.srt", "Subtitle track", "macos_say", "/tmp/DEMO.md", "caption style fallback"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("rendered output missing %q:\n%s", want, got)
+			t.Fatalf("rendered output missing %q:
+%s", want, got)
 		}
 	}
 	if strings.Contains(got, `"output_path"`) {
-		t.Fatalf("rendered output should be compact, got raw JSON:\n%s", got)
+		t.Fatalf("rendered output should be compact, got raw JSON:
+%s", got)
 	}
 }
 
@@ -2062,7 +2189,11 @@ func pluginManagerWithEchoTool(t *testing.T, workspace string, pluginName string
 	t.Helper()
 	root := t.TempDir()
 	script := filepath.Join(root, "tool.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '{\"workspace\":\"%s\",\"input\":' \"$TASTECODE_WORKSPACE\"\ncat\nprintf '}'\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh
+printf '{\"workspace\":\"%s\",\"input\":' \"$TASTECODE_WORKSPACE\"
+cat
+printf '}'
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	manager := pluginpkg.NewPluginManager()
@@ -2122,7 +2253,8 @@ func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
 		t.Fatalf("execute /plugin install: %v", err)
 	}
 	if !strings.Contains(installed, "installed demo@external") || !strings.Contains(installed, "disabled") {
-		t.Fatalf("unexpected install output:\n%s", installed)
+		t.Fatalf("unexpected install output:
+%s", installed)
 	}
 	if persisted["demo@external"] {
 		t.Fatalf("installed plugin should persist disabled by default: %+v", persisted)
@@ -2133,7 +2265,8 @@ func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
 		t.Fatalf("execute /plugin list: %v", err)
 	}
 	if !strings.Contains(list, "demo@external") {
-		t.Fatalf("installed plugin should appear in list:\n%s", list)
+		t.Fatalf("installed plugin should appear in list:
+%s", list)
 	}
 
 	uninstalled, err := reg.Execute("/plugin uninstall demo")
@@ -2141,7 +2274,8 @@ func TestCommandRegistryPluginInstallUninstall(t *testing.T) {
 		t.Fatalf("execute /plugin uninstall: %v", err)
 	}
 	if !strings.Contains(uninstalled, "uninstalled demo@external") {
-		t.Fatalf("unexpected uninstall output:\n%s", uninstalled)
+		t.Fatalf("unexpected uninstall output:
+%s", uninstalled)
 	}
 	if persisted["demo@external"] {
 		t.Fatalf("uninstalled plugin should persist disabled: %+v", persisted)
@@ -2197,7 +2331,8 @@ func TestCommandRegistryPluginUpdate(t *testing.T) {
 		t.Fatalf("execute /plugin update: %v", err)
 	}
 	if !strings.Contains(updated, "updated demo@external") || !strings.Contains(updated, "2.0.0") || !strings.Contains(updated, "enabled") {
-		t.Fatalf("unexpected update output:\n%s", updated)
+		t.Fatalf("unexpected update output:
+%s", updated)
 	}
 	if !persisted["demo@external"] {
 		t.Fatalf("plugin update should persist enabled state: %+v", persisted)
@@ -2215,7 +2350,8 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 		t.Fatalf("execute /tasks create: %v", err)
 	}
 	if !strings.Contains(created, "Created task:") || !strings.Contains(created, prompt) {
-		t.Fatalf("unexpected create output:\n%s", created)
+		t.Fatalf("unexpected create output:
+%s", created)
 	}
 
 	taskID := extractTaskIDFromCommandOutput(t, created)
@@ -2224,7 +2360,8 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 		t.Fatalf("execute /tasks list: %v", err)
 	}
 	if !strings.Contains(listed, taskID) || !strings.Contains(listed, prompt) {
-		t.Fatalf("list output missing created task:\n%s", listed)
+		t.Fatalf("list output missing created task:
+%s", listed)
 	}
 
 	got, err := reg.Execute("/tasks get " + taskID)
@@ -2232,7 +2369,8 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 		t.Fatalf("execute /tasks get: %v", err)
 	}
 	if !strings.Contains(got, "Task:") || !strings.Contains(got, taskID) {
-		t.Fatalf("unexpected get output:\n%s", got)
+		t.Fatalf("unexpected get output:
+%s", got)
 	}
 
 	stopped, err := reg.Execute("/tasks stop " + taskID)
@@ -2240,7 +2378,8 @@ func TestCommandRegistryTasksUsesRuntimeTaskTools(t *testing.T) {
 		t.Fatalf("execute /tasks stop: %v", err)
 	}
 	if !strings.Contains(stopped, "Stopped task:") || !strings.Contains(stopped, "stopped") {
-		t.Fatalf("unexpected stop output:\n%s", stopped)
+		t.Fatalf("unexpected stop output:
+%s", stopped)
 	}
 }
 
@@ -2261,10 +2400,12 @@ func TestCommandRegistryAutonomousStartsCoworkTeam(t *testing.T) {
 		t.Fatalf("execute /autonomous: %v", err)
 	}
 	if !strings.Contains(out, "Autonomous cowork mode") || !strings.Contains(out, "Coworker lanes") || !strings.Contains(out, "/autonomous status") {
-		t.Fatalf("unexpected autonomous output:\n%s", out)
+		t.Fatalf("unexpected autonomous output:
+%s", out)
 	}
 	if !strings.Contains(out, "model=gpt-test") || !strings.Contains(out, "provider=openai") || !strings.Contains(out, "url=http://localhost:8080/v1") {
-		t.Fatalf("autonomous output should show provider routing:\n%s", out)
+		t.Fatalf("autonomous output should show provider routing:
+%s", out)
 	}
 }
 
@@ -2296,10 +2437,12 @@ func TestCommandRegistryAutomationStartsRoadmapRun(t *testing.T) {
 		t.Fatalf("execute /automation: %v", err)
 	}
 	if !strings.Contains(out, "Automation mode") || !strings.Contains(out, "Automation integration") || !strings.Contains(out, "/automation status") {
-		t.Fatalf("unexpected automation output:\n%s", out)
+		t.Fatalf("unexpected automation output:
+%s", out)
 	}
 	if !strings.Contains(out, ".tastecode/automation") {
-		t.Fatalf("automation output should show state path:\n%s", out)
+		t.Fatalf("automation output should show state path:
+%s", out)
 	}
 }
 
@@ -2312,7 +2455,8 @@ func TestCommandRegistryAutomationHelpIsSimple(t *testing.T) {
 		t.Fatalf("execute /automation help: %v", err)
 	}
 	if !strings.Contains(out, "Usage: /automation") || strings.Contains(out, "--from") || strings.Contains(out, "--provider") {
-		t.Fatalf("automation help should expose simple user workflow:\n%s", out)
+		t.Fatalf("automation help should expose simple user workflow:
+%s", out)
 	}
 }
 
@@ -2332,7 +2476,8 @@ func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
 		t.Fatalf("execute /agents list: %v", err)
 	}
 	if !strings.Contains(out, "Agents and task-backed work") || !strings.Contains(out, taskID) || !strings.Contains(out, prompt) {
-		t.Fatalf("agents list missing task-backed work:\n%s", out)
+		t.Fatalf("agents list missing task-backed work:
+%s", out)
 	}
 
 	detail, err := reg.Execute("/agents task " + taskID)
@@ -2340,7 +2485,8 @@ func TestCommandRegistryAgentsListsTaskBackedWork(t *testing.T) {
 		t.Fatalf("execute /agents task: %v", err)
 	}
 	if !strings.Contains(detail, "Agent task:") || !strings.Contains(detail, taskID) {
-		t.Fatalf("agents task missing detail:\n%s", detail)
+		t.Fatalf("agents task missing detail:
+%s", detail)
 	}
 }
 
@@ -2355,7 +2501,8 @@ func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
 	}
 	for _, want := range []string{"Created planning task:", "plan: migrate slash command depth", "Plan the following work", "Persistent plan artifact:"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/plan output missing %q:\n%s", want, out)
+			t.Fatalf("/plan output missing %q:
+%s", want, out)
 		}
 	}
 	matches, err := filepath.Glob(filepath.Join(tmp, ".planning", "*-migrate-slash-command-depth.md"))
@@ -2372,7 +2519,8 @@ func TestCommandRegistryPlanCreatesTaskBackedPrompt(t *testing.T) {
 	content := string(data)
 	for _, want := range []string{"# Plan: migrate slash command depth", "## Metadata", "## Planning Prompt", "Plan the following work", "## Plan Draft"} {
 		if !strings.Contains(content, want) {
-			t.Fatalf("plan artifact missing %q:\n%s", want, content)
+			t.Fatalf("plan artifact missing %q:
+%s", want, content)
 		}
 	}
 }
@@ -2394,7 +2542,8 @@ func TestCommandRegistryPlanOnOffStatus(t *testing.T) {
 	}
 	for _, want := range []string{"Plan mode", "Status           on", "Permission mode  readonly", "Restore mode     danger_full_access"} {
 		if !strings.Contains(on, want) {
-			t.Fatalf("/plan on output missing %q:\n%s", want, on)
+			t.Fatalf("/plan on output missing %q:
+%s", want, on)
 		}
 	}
 	if !cfg.PlanMode.Enabled || cfg.PermissionMode == nil || *cfg.PermissionMode != config.PermissionReadOnly {
@@ -2406,7 +2555,8 @@ func TestCommandRegistryPlanOnOffStatus(t *testing.T) {
 		t.Fatalf("execute /plan status: %v", err)
 	}
 	if !strings.Contains(status, "Status           on") {
-		t.Fatalf("/plan status should show enabled state:\n%s", status)
+		t.Fatalf("/plan status should show enabled state:
+%s", status)
 	}
 
 	off, err := reg.Execute("/plan off")
@@ -2415,7 +2565,8 @@ func TestCommandRegistryPlanOnOffStatus(t *testing.T) {
 	}
 	for _, want := range []string{"Plan mode", "Status           off", "Permission mode  danger_full_access"} {
 		if !strings.Contains(off, want) {
-			t.Fatalf("/plan off output missing %q:\n%s", want, off)
+			t.Fatalf("/plan off output missing %q:
+%s", want, off)
 		}
 	}
 	if cfg.PlanMode.Enabled || cfg.PermissionMode == nil || *cfg.PermissionMode != config.PermissionDangerFullAccess {
@@ -2434,12 +2585,15 @@ func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
 	runGit(t, tmp, "config", "user.email", "test@example.com")
 	runGit(t, tmp, "config", "user.name", "TasteCode Test")
 	path := filepath.Join(tmp, "README.md")
-	if err := os.WriteFile(path, []byte("hello\n"), 0644); err != nil {
+	if err := os.WriteFile(path, []byte("hello
+"), 0644); err != nil {
 		t.Fatalf("write initial file: %v", err)
 	}
 	runGit(t, tmp, "add", "README.md")
 	runGit(t, tmp, "commit", "-m", "initial")
-	if err := os.WriteFile(path, []byte("hello\nworld\n"), 0644); err != nil {
+	if err := os.WriteFile(path, []byte("hello
+world
+"), 0644); err != nil {
 		t.Fatalf("write changed file: %v", err)
 	}
 
@@ -2450,7 +2604,8 @@ func TestCommandRegistryReviewCreatesTaskFromGitDiff(t *testing.T) {
 	}
 	for _, want := range []string{"Created review task:", "review: README.md", "Review the following git diff"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/review output missing %q:\n%s", want, out)
+			t.Fatalf("/review output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -2505,7 +2660,8 @@ func TestCommandRegistryResumeUsesActiveSessionLoader(t *testing.T) {
 		"Usage            input=10 output=5 total=15 turns=1",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/resume output missing %q:\n%s", want, out)
+			t.Fatalf("/resume output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -2549,7 +2705,8 @@ func TestCommandRegistryResumeUsesLegacySessionControl(t *testing.T) {
 		"Usage            input=12 output=4 total=16",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("legacy /resume output missing %q:\n%s", want, out)
+			t.Fatalf("legacy /resume output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -2602,7 +2759,8 @@ func TestCommandRegistrySessionListAndForkUseManagedCallbacks(t *testing.T) {
 	}
 	for _, want := range []string{"Sessions:", parent, "messages=3", forked.SessionID, "branch=feature/session-fork", "parent=session-parent"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/session list missing %q:\n%s", want, out)
+			t.Fatalf("/session list missing %q:
+%s", want, out)
 		}
 	}
 
@@ -2615,7 +2773,8 @@ func TestCommandRegistrySessionListAndForkUseManagedCallbacks(t *testing.T) {
 	}
 	for _, want := range []string{"Forked session session-forked", "Autosave: /tmp/session-forked.jsonl", "Parent: session-parent", "Messages: 1"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/session fork missing %q:\n%s", want, out)
+			t.Fatalf("/session fork missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -2644,7 +2803,8 @@ func TestCommandRegistrySummaryUsesActiveSession(t *testing.T) {
 	}
 	for _, want := range []string{"Session summary:", "Summary Test", "Messages:   4", "user=1 assistant=1 tool=1 system=1", "please explain the change", "here is the explanation"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/summary output missing %q:\n%s", want, out)
+			t.Fatalf("/summary output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -2667,7 +2827,8 @@ func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
 	}
 	for _, want := range []string{"pre_tool_use (1)", "echo pre", "post_tool_use (1)", "echo post", "post_tool_use_failure (1)", "echo failure"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/hooks missing %q:\n%s", want, out)
+			t.Fatalf("/hooks missing %q:
+%s", want, out)
 		}
 	}
 
@@ -2676,7 +2837,8 @@ func TestCommandRegistryHooksShowsConfiguredHooks(t *testing.T) {
 		t.Fatalf("execute /hooks pre: %v", err)
 	}
 	if !strings.Contains(pre, "echo pre") || strings.Contains(pre, "echo post") {
-		t.Fatalf("/hooks pre should only show pre hooks:\n%s", pre)
+		t.Fatalf("/hooks pre should only show pre hooks:
+%s", pre)
 	}
 }
 
@@ -2712,7 +2874,8 @@ func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
 	}
 	for _, want := range []string{"LSP servers", "go", "Status         connected", "Command        gopls serve", "Diagnostics    1"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/lsp list missing %q:\n%s", want, out)
+			t.Fatalf("/lsp list missing %q:
+%s", want, out)
 		}
 	}
 
@@ -2722,7 +2885,8 @@ func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
 	}
 	for _, want := range []string{"LSP diagnostics for " + path, "Count            1", "warning", "unused variable", "rust-analyzer"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/diagnostics missing %q:\n%s", want, out)
+			t.Fatalf("/diagnostics missing %q:
+%s", want, out)
 		}
 	}
 
@@ -2731,7 +2895,8 @@ func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
 		t.Fatalf("execute /lsp restart: %v", err)
 	}
 	if !strings.Contains(out, "reset rust") {
-		t.Fatalf("unexpected /lsp restart output:\n%s", out)
+		t.Fatalf("unexpected /lsp restart output:
+%s", out)
 	}
 	if got := len(registry.GetDiagnostics(path)); got != 0 {
 		t.Fatalf("diagnostics after restart = %d, want 0", got)
@@ -2741,7 +2906,8 @@ func TestCommandRegistryLSPListDiagnosticsAndRestart(t *testing.T) {
 // extractTaskIDFromCommandOutput implements the extract task id from command output operation.
 func extractTaskIDFromCommandOutput(t *testing.T, output string) string {
 	t.Helper()
-	for _, line := range strings.Split(output, "\n") {
+	for _, line := range strings.Split(output, "
+") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "ID:") {
 			id := strings.TrimSpace(strings.TrimPrefix(line, "ID:"))
@@ -2750,7 +2916,8 @@ func extractTaskIDFromCommandOutput(t *testing.T, output string) string {
 			}
 		}
 	}
-	t.Fatalf("task ID not found in output:\n%s", output)
+	t.Fatalf("task ID not found in output:
+%s", output)
 	return ""
 }
 
@@ -2761,7 +2928,8 @@ func runGit(t *testing.T, cwd string, args ...string) {
 	cmd.Dir = cwd
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, string(output))
+		t.Fatalf("git %s failed: %v
+%s", strings.Join(args, " "), err, string(output))
 	}
 }
 
@@ -2843,7 +3011,8 @@ func runMCPCommandHelper(in io.Reader, out io.Writer) error {
 func readMCPCommandHelperPayload(reader *bufio.Reader) ([]byte, error) {
 	length := 0
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := reader.ReadString('
+')
 		if err != nil {
 			return nil, err
 		}
@@ -2877,7 +3046,9 @@ func writeMCPCommandHelperPayload(out io.Writer, value interface{}) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "Content-Length: %d\r\n\r\n%s", len(payload), payload)
+	_, err = fmt.Fprintf(out, "Content-Length: %d\r
+\r
+%s", len(payload), payload)
 	return err
 }
 
@@ -2895,7 +3066,8 @@ index 1111111..2222222 100644
 +	commitMsg = generateCommitMessageFromGitDiff(diff, nameStatus)
  }
 `
-	got := generateCommitMessageFromGitDiff(diff, "M\tinternal/commands/slash_commands.go\n")
+	got := generateCommitMessageFromGitDiff(diff, "M\tinternal/commands/slash_commands.go
+")
 	want := "chore(commands): generate commit messages from git diff"
 	if got != want {
 		t.Fatalf("message = %q, want %q", got, want)
@@ -2913,12 +3085,17 @@ func TestCommandRegistryCommitAutoGeneratesMessageFromDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	filePath := filepath.Join(workspace, "internal", "commands", "slash_commands.go")
-	if err := os.WriteFile(filePath, []byte("package commands\n"), 0o644); err != nil {
+	if err := os.WriteFile(filePath, []byte("package commands
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit(t, workspace, "add", ".")
 	runGit(t, workspace, "commit", "-m", "chore: initial")
-	if err := os.WriteFile(filePath, []byte("package commands\n\nfunc handleCommit() {}\nfunc generateCommitMessageFromGitDiff() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filePath, []byte("package commands
+
+func handleCommit() {}
+func generateCommitMessageFromGitDiff() {}
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2929,13 +3106,15 @@ func TestCommandRegistryCommitAutoGeneratesMessageFromDiff(t *testing.T) {
 	}
 	want := "Committed: chore(commands): generate commit messages from git diff"
 	if !strings.Contains(out, want) {
-		t.Fatalf("commit output missing %q:\n%s", want, out)
+		t.Fatalf("commit output missing %q:
+%s", want, out)
 	}
 	cmd := exec.Command("git", "log", "-1", "--pretty=%s")
 	cmd.Dir = workspace
 	log, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git log: %v\n%s", err, string(log))
+		t.Fatalf("git log: %v
+%s", err, string(log))
 	}
 	if strings.TrimSpace(string(log)) != "chore(commands): generate commit messages from git diff" {
 		t.Fatalf("commit subject = %q", strings.TrimSpace(string(log)))
@@ -2955,7 +3134,8 @@ func TestCommandRegistryVoiceShortcutExecutesVoicePluginTool(t *testing.T) {
 	}
 	for _, want := range []string{`"action": "build"`, `"profile": "full"`, `"install": false`} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("output missing %q:\n%s", want, out)
+			t.Fatalf("output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -2983,7 +3163,8 @@ func TestCommandRegistryVoiceShortcutFriendlyAliases(t *testing.T) {
 			}
 			for _, want := range wants {
 				if !strings.Contains(out, want) {
-					t.Fatalf("output missing %q:\n%s", want, out)
+					t.Fatalf("output missing %q:
+%s", want, out)
 				}
 			}
 		})
@@ -3008,7 +3189,8 @@ func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 		t.Fatalf("execute /voice list: %v", err)
 	}
 	if !strings.Contains(list, "Plugin tool: voice") || !strings.Contains(list, "speech-to-text") || !strings.Contains(list, "workflow_count") {
-		t.Fatalf("unexpected bundled voice list output:\n%s", list)
+		t.Fatalf("unexpected bundled voice list output:
+%s", list)
 	}
 	build, err := reg.Execute(`/voice build profile=core`)
 	if err != nil {
@@ -3016,7 +3198,8 @@ func TestCommandRegistryVoiceShortcutUsesBundledPluginEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{"Plugin tool: voice", "\"action\": \"build\"", "\"profile\": \"core\"", "requirements-voice.txt", "BUILD_MANIFEST.json"} {
 		if !strings.Contains(build, want) {
-			t.Fatalf("unexpected bundled voice build output missing %q:\n%s", want, build)
+			t.Fatalf("unexpected bundled voice build output missing %q:
+%s", want, build)
 		}
 	}
 }
@@ -3241,7 +3424,8 @@ func TestAutoByTastetatusRendersTransformerMetadata(t *testing.T) {
 		"Next required: context_explored",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("status missing %q:\n%s", want, out)
+			t.Fatalf("status missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -3258,11 +3442,13 @@ func TestCommandRegistryDoctorIsRegistered(t *testing.T) {
 	}
 	for _, want := range []string{"Doctor", "Summary", "Checks", "cwd", "config", "sessions"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+			t.Fatalf("/doctor output missing %q:
+%s", want, out)
 		}
 	}
 	if strings.Contains(strings.ToLower(out), "unknown command") {
-		t.Fatalf("/doctor was not registered:\n%s", out)
+		t.Fatalf("/doctor was not registered:
+%s", out)
 	}
 }
 
@@ -3323,12 +3509,14 @@ func TestCommandRegistryDoctorChecksAllStoredSessionStatuses(t *testing.T) {
 		"Detail           run /doctor <session-id>",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+			t.Fatalf("/doctor output missing %q:
+%s", want, out)
 		}
 	}
 	for _, notWant := range []string{"Top issues", "Fix plan", "bash:exit-status-1", "Issues file"} {
 		if strings.Contains(out, notWant) {
-			t.Fatalf("/doctor should report list status, not active-session details %q:\n%s", notWant, out)
+			t.Fatalf("/doctor should report list status, not active-session details %q:
+%s", notWant, out)
 		}
 	}
 
@@ -3350,7 +3538,8 @@ func TestCommandRegistryDoctorChecksAllStoredSessionStatuses(t *testing.T) {
 		"Result           1 grouped tool-error issues from 4 events",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("active /doctor output missing %q:\n%s", want, out)
+			t.Fatalf("active /doctor output missing %q:
+%s", want, out)
 		}
 	}
 }
@@ -3393,7 +3582,8 @@ func TestCommandRegistryDoctorReadsWorkspaceFlutterDiagnostics(t *testing.T) {
 	}
 	for _, want := range []string{"Session          session-ui", "tastecode_ui", "Bug report", "BUG_REPORT.md"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/doctor output missing %q:\n%s", want, out)
+			t.Fatalf("/doctor output missing %q:
+%s", want, out)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(issuesDir, "BUG_REPORT.md")); err != nil {
@@ -3440,10 +3630,12 @@ func TestCommandRegistryDoctorAgentAutoDoesNotTreatAutoAsSession(t *testing.T) {
 		t.Fatalf("execute /doctor --agent auto: %v", err)
 	}
 	if strings.Contains(out, "Session          auto") || strings.Contains(out, "/auto/issues.json") {
-		t.Fatalf("/doctor --agent auto should not treat auto as a session id:\n%s", out)
+		t.Fatalf("/doctor --agent auto should not treat auto as a session id:
+%s", out)
 	}
 	if !strings.Contains(out, "Session diagnostics") {
-		t.Fatalf("/doctor --agent auto should still show diagnostics status:\n%s", out)
+		t.Fatalf("/doctor --agent auto should still show diagnostics status:
+%s", out)
 	}
 }
 
@@ -3494,11 +3686,13 @@ func TestCommandRegistryDoctorAgentAutoSelectsWorkspaceIssueSession(t *testing.T
 	}
 	for _, want := range []string{"Session          workspace-issue", "Top issue        tastecode_ui:workspace"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/doctor --agent auto output missing %q:\n%s", want, out)
+			t.Fatalf("/doctor --agent auto output missing %q:
+%s", want, out)
 		}
 	}
 	if strings.Contains(out, "Session          auto") || strings.Contains(out, "home-issue") {
-		t.Fatalf("/doctor --agent auto selected the wrong session:\n%s", out)
+		t.Fatalf("/doctor --agent auto selected the wrong session:
+%s", out)
 	}
 }
 
@@ -3511,10 +3705,12 @@ func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
 
 	restore := toolspkg.InstallAgentJobRunner(func(store *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
 		if !strings.Contains(job.Prompt, "Auto-fix TasteCode tool error diagnostics") {
-			t.Fatalf("fix prompt missing objective:\n%s", job.Prompt)
+			t.Fatalf("fix prompt missing objective:
+%s", job.Prompt)
 		}
 		if !strings.Contains(job.Prompt, "bash:exit-status-1") {
-			t.Fatalf("fix prompt missing issue fingerprint:\n%s", job.Prompt)
+			t.Fatalf("fix prompt missing issue fingerprint:
+%s", job.Prompt)
 		}
 		return nil
 	})
@@ -3559,7 +3755,8 @@ func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
 		"Status file",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/doctor --fix output missing %q:\n%s", want, out)
+			t.Fatalf("/doctor --fix output missing %q:
+%s", want, out)
 		}
 	}
 	statusData, err := os.ReadFile(filepath.Join(issuesDir, "fix_status.json"))
@@ -3567,7 +3764,8 @@ func TestCommandRegistryDoctorFixStartsAgentAndWritesStatus(t *testing.T) {
 		t.Fatalf("expected fix_status.json: %v", err)
 	}
 	if !strings.Contains(string(statusData), `"status": "fix_started"`) {
-		t.Fatalf("unexpected fix status file:\n%s", string(statusData))
+		t.Fatalf("unexpected fix status file:
+%s", string(statusData))
 	}
 }
 
@@ -3629,7 +3827,8 @@ func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
 		"started  needs-fix-b",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("/doctor --fix all output missing %q:\n%s", want, out)
+			t.Fatalf("/doctor --fix all output missing %q:
+%s", want, out)
 		}
 	}
 	promptCount := func() int {
@@ -3653,7 +3852,8 @@ func TestCommandRegistryDoctorFixAllStartsAgentsForIssueSessions(t *testing.T) {
 	}
 	for _, prompt := range promptSnapshot() {
 		if !strings.Contains(prompt, "Research the diagnostics files") || !strings.Contains(prompt, "Check whether the issue is fixed") {
-			t.Fatalf("fix prompt missing research/verification instructions:\n%s", prompt)
+			t.Fatalf("fix prompt missing research/verification instructions:
+%s", prompt)
 		}
 	}
 	for _, sessionID := range []string{"needs-fix-a", "needs-fix-b"} {
@@ -3687,11 +3887,13 @@ func TestCommandRegistryMCPConnectRendersConfirmationProposal(t *testing.T) {
 		"/mcp confirm",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("output missing %q:\n%s", want, out)
+			t.Fatalf("output missing %q:
+%s", want, out)
 		}
 	}
 	if strings.Contains(out, "ghp_") {
-		t.Fatalf("output leaked token-like secret:\n%s", out)
+		t.Fatalf("output leaked token-like secret:
+%s", out)
 	}
 }
 
@@ -3726,14 +3928,16 @@ func TestCommandRegistryMCPConfirmAndConnectTest(t *testing.T) {
 		t.Fatalf("confirm Execute: %v", err)
 	}
 	if !strings.Contains(confirmOut, "Status           Not connected") {
-		t.Fatalf("confirm output:\n%s", confirmOut)
+		t.Fatalf("confirm output:
+%s", confirmOut)
 	}
 	testOut, err := registry.Execute("/mcp connect-test mcp-client-github-example-repo")
 	if err != nil {
 		t.Fatalf("connect-test Execute: %v", err)
 	}
 	if !strings.Contains(testOut, "Status           Connected") || !strings.Contains(testOut, "Tools            3") {
-		t.Fatalf("connect-test output:\n%s", testOut)
+		t.Fatalf("connect-test output:
+%s", testOut)
 	}
 }
 
@@ -3751,7 +3955,8 @@ func TestCommandRegistryMCPConnectUnsupportedDocsDoesNotWrite(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 	if !strings.Contains(out, "Unsupported") {
-		t.Fatalf("output should explain unsupported URL:\n%s", out)
+		t.Fatalf("output should explain unsupported URL:
+%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "clients.json")); !os.IsNotExist(err) {
 		t.Fatalf("registry should not be created for unsupported docs, stat err=%v", err)

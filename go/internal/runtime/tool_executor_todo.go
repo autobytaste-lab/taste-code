@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Todo persistence, session scoping, and Badger migration used by toolExecutor.
 package runtime
 
@@ -353,7 +356,8 @@ func writePersistedTodosToBadger(workspaceRoot, sessionID string, kv *kvstore.St
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := kv.Put(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID), data); err != nil {
 		return fmt.Errorf("write session todos to badger: %w", err)
 	}
@@ -422,7 +426,8 @@ func writePersistedTodos(path string, todos []todoItem) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}

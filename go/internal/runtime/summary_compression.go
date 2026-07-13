@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SummaryCompressionBudget controls how aggressively compaction summaries are compressed by token budget. DefaultSummaryCompressionBudget targets 6000 tokens with configurable preservation ratios.
 package runtime
 
@@ -40,7 +43,8 @@ type SummaryCompressionResult struct {
 // CompressSummary compresses a summary text according to the given budget.
 func CompressSummary(summary string, budget SummaryCompressionBudget) SummaryCompressionResult {
 	originalChars := len([]rune(summary))
-	originalLines := strings.Count(summary, "\n") + 1
+	originalLines := strings.Count(summary, "
+") + 1
 
 	if originalLines == 0 || budget.MaxChars == 0 || budget.MaxLines == 0 {
 		return SummaryCompressionResult{
@@ -83,7 +87,8 @@ func CompressSummary(summary string, budget SummaryCompressionBudget) SummaryCom
 		pushLineWithBudget(&compressedLines, omissionNotice(omittedLines), budget)
 	}
 
-	compressedSummary := strings.Join(compressedLines, "\n")
+	compressedSummary := strings.Join(compressedLines, "
+")
 
 	return SummaryCompressionResult{
 		Summary:               compressedSummary,
@@ -114,7 +119,8 @@ func normalizeLines(summary string, maxLineChars int) normalizedSummary {
 	var lines []string
 	var removedDuplicateLines int
 
-	for _, rawLine := range strings.Split(summary, "\n") {
+	for _, rawLine := range strings.Split(summary, "
+") {
 		normalized := collapseInlineWhitespace(rawLine)
 		if normalized == "" {
 			continue

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Extracted from taste_code_home.dart to keep home state focused on state flow.
 part of '../tastecode_ui.dart';
 
@@ -405,7 +408,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                                   children: [
                                     if (compactAssistantHistory &&
                                         message.role == MessageRole.assistant &&
-                                        message.turnDone)
+                                        message.turnDone &&
+                                        !isLatestAssistant)
                                       _CompactHistoryAssistantTurn(
                                         message: message,
                                         messageIndex: index,

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tools
 
 import (
@@ -38,7 +41,8 @@ func TestExecutesSimpleCommand(t *testing.T) {
 
 // TestExecutesCommandWithStdin verifies the behavior covered by executes command with stdin.
 func TestExecutesCommandWithStdin(t *testing.T) {
-	stdin := "tastecode\n"
+	stdin := "tastecode
+"
 	input := BashCommandInput{
 		Command:                   "read value; printf 'hello:%s' \"$value\"",
 		Stdin:                     &stdin,
@@ -59,7 +63,8 @@ func TestExecutesCommandWithStdin(t *testing.T) {
 // TestExecutesCommandWithInputAlias verifies the behavior covered by executes command with
 // input alias.
 func TestExecutesCommandWithInputAlias(t *testing.T) {
-	stdin := "alias-ok\n"
+	stdin := "alias-ok
+"
 	input := BashCommandInput{
 		Command:                   "cat",
 		Input:                     &stdin,
@@ -123,7 +128,10 @@ func TestBashCommandCannotWriteDirectlyToTerminalTTY(t *testing.T) {
 func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 	output, stderr, suppressed := filterBashExcludedOutput(
 		"find . -type f",
-		"./README.md\n./.git/config\n./src/main.go\n",
+		"./README.md
+./.git/config
+./src/main.go
+",
 		"",
 	)
 
@@ -146,7 +154,8 @@ func TestFindOutputSuppressesExcludedGitPaths(t *testing.T) {
 func TestFindOutputAllowsExplicitGitSearch(t *testing.T) {
 	output, _, suppressed := filterBashExcludedOutput(
 		"find .git -type f",
-		".git/config\n",
+		".git/config
+",
 		"",
 	)
 
@@ -524,10 +533,13 @@ func TestExecuteBashAutoInstallsMissingCommandAndRetries(t *testing.T) {
 			t.Fatalf("installer args = %v", args)
 		}
 		toolPath := filepath.Join(bin, "tastecode-missing-cli")
-		if err := os.WriteFile(toolPath, []byte("#!/bin/sh\nprintf auto-installed\n"), 0o755); err != nil {
+		if err := os.WriteFile(toolPath, []byte("#!/bin/sh
+printf auto-installed
+"), 0o755); err != nil {
 			return "", "", err
 		}
-		return "installed\n", "", nil
+		return "installed
+", "", nil
 	})
 	defer restore()
 

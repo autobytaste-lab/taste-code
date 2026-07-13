@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -103,7 +106,11 @@ func runSessionPersistenceCommand(args []string, format cli.OutputFormat) error 
 				"sessions":    len(summaries),
 			})
 		}
-		fmt.Printf("Session persistence\n  Backend          %s\n  SQLite path      %s\n  Sessions         %d\n", resolver.Backend(), resolver.SQLitePath(cwd), len(summaries))
+		fmt.Printf("Session persistence
+  Backend          %s
+  SQLite path      %s
+  Sessions         %d
+", resolver.Backend(), resolver.SQLitePath(cwd), len(summaries))
 		return nil
 
 	case "migrate", "import", "import-jsonl":
@@ -131,7 +138,14 @@ func runSessionPersistenceCommand(args []string, format cli.OutputFormat) error 
 				"sources":     result.Sources,
 			})
 		}
-		fmt.Printf("Session migration\n  From             jsonl\n  To               sqlite\n  SQLite path      %s\n  Imported         %d\n  Skipped          %d\n  Sources          %d\n", sqlitePath, result.Imported, result.Skipped, result.Sources)
+		fmt.Printf("Session migration
+  From             jsonl
+  To               sqlite
+  SQLite path      %s
+  Imported         %d
+  Skipped          %d
+  Sources          %d
+", sqlitePath, result.Imported, result.Skipped, result.Sources)
 		return nil
 
 	case "restore", "restore-jsonl", "reverse-migrate", "export-all-jsonl":
@@ -168,7 +182,14 @@ func runSessionPersistenceCommand(args []string, format cli.OutputFormat) error 
 				"skipped":        result.Skipped,
 			})
 		}
-		fmt.Printf("Session restore\n  From             sqlite\n  To               jsonl\n  SQLite path      %s\n  JSONL target     %s\n  Imported         %d\n  Skipped          %d\n", sqlitePath, target, result.Imported, result.Skipped)
+		fmt.Printf("Session restore
+  From             sqlite
+  To               jsonl
+  SQLite path      %s
+  JSONL target     %s
+  Imported         %d
+  Skipped          %d
+", sqlitePath, target, result.Imported, result.Skipped)
 		return nil
 
 	case "sources":
@@ -192,13 +213,17 @@ func runSessionPersistenceCommand(args []string, format cli.OutputFormat) error 
 				"sources":     sources,
 			})
 		}
-		fmt.Printf("Session sources\n  Session          %s\n  SQLite path      %s\n", sessionID, sqlitePath)
+		fmt.Printf("Session sources
+  Session          %s
+  SQLite path      %s
+", sessionID, sqlitePath)
 		if len(sources) == 0 {
 			fmt.Println("  Sources          none")
 			return nil
 		}
 		for _, source := range sources {
-			fmt.Printf("  - %s %s\n", source.Backend, source.URI)
+			fmt.Printf("  - %s %s
+", source.Backend, source.URI)
 		}
 		return nil
 
@@ -234,7 +259,13 @@ func runSessionPersistenceCommand(args []string, format cli.OutputFormat) error 
 				"messages":   len(sess.Messages),
 			})
 		}
-		fmt.Printf("Session export\n  Format           jsonl\n  File             %s\n  Session          %s\n  Backend          %s\n  Messages         %d\n", outputPath, sess.SessionID, handle.Backend, len(sess.Messages))
+		fmt.Printf("Session export
+  Format           jsonl
+  File             %s
+  Session          %s
+  Backend          %s
+  Messages         %d
+", outputPath, sess.SessionID, handle.Backend, len(sess.Messages))
 		return nil
 	default:
 		return fmt.Errorf("unknown session subcommand %q; use status, migrate, restore-jsonl, sources, or export-jsonl", subcommand)

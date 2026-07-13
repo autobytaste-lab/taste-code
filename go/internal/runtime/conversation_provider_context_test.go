@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Provider-context projection and compaction tests.
 package runtime
 
@@ -13,8 +16,12 @@ import (
 // TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages verifies the behavior
 // covered by messages for provider context compacts without mutating session messages.
 func TestMessagesForProviderContextCompactsWithoutMutatingSessionMessages(t *testing.T) {
-	longToolOutput := strings.Repeat("tool-line\n", defaultToolResultContextBudgetTokens*5)
-	longUserText := "USER-HEAD\n" + strings.Repeat("user-middle\n", defaultTextContextBudgetTokens*5) + "\nUSER-TAIL"
+	longToolOutput := strings.Repeat("tool-line
+", defaultToolResultContextBudgetTokens*5)
+	longUserText := "USER-HEAD
+" + strings.Repeat("user-middle
+", defaultTextContextBudgetTokens*5) + "
+USER-TAIL"
 	longToolInput := `{"path":"/tmp/large.txt","old_string":"` + strings.Repeat("OLD", writeToolInputContextBudgetTokens*3) + `","new_string":"` + strings.Repeat("NEW", writeToolInputContextBudgetTokens*3) + `"}`
 	messages := []types.ConversationMessage{
 		types.NewUserText(longUserText),
@@ -83,7 +90,9 @@ func TestCompactToolResultMessageEnforcesSerializedByteBudget(t *testing.T) {
 		blocks = append(blocks, types.NewToolResultBlock(
 			fmt.Sprintf("toolu_%02d", i),
 			"team_get",
-			fmt.Sprintf("RESULT-%02d-HEAD\n%s\nRESULT-%02d-TAIL", i, strings.Repeat("payload ", 900), i),
+			fmt.Sprintf("RESULT-%02d-HEAD
+%s
+RESULT-%02d-TAIL", i, strings.Repeat("payload ", 900), i),
 			false,
 		))
 	}
@@ -126,7 +135,10 @@ func TestCompactToolResultMessageEnforcesSerializedByteBudget(t *testing.T) {
 // read_file output can shrink below the normal fixed file budget when the provider window is
 // small and there is no older history to summarize away.
 func TestProjectMessagesForProviderContextAdaptivelyCompactsRecentReadFile(t *testing.T) {
-	largeOutput := "READ-HEAD\n" + strings.Repeat("read-middle\n", fileToolResultContextBudgetTokens*4) + "\nREAD-TAIL"
+	largeOutput := "READ-HEAD
+" + strings.Repeat("read-middle
+", fileToolResultContextBudgetTokens*4) + "
+READ-TAIL"
 	messages := []types.ConversationMessage{
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_read", "read_file", `{"path":"large.txt"}`)}),
 		types.NewToolResult("toolu_read", "read_file", largeOutput, false),
@@ -155,7 +167,10 @@ func TestProjectMessagesForProviderContextAdaptivelyCompactsRecentReadFile(t *te
 // TestProjectMessagesForProviderContextAdaptivelyCompactsRecentSearchResult verifies search
 // tool output can shrink below the normal fixed search budget before the next provider call.
 func TestProjectMessagesForProviderContextAdaptivelyCompactsRecentSearchResult(t *testing.T) {
-	largeOutput := "SEARCH-HEAD\n" + strings.Repeat("match line with context\n", searchToolResultContextBudgetTokens*4) + "\nSEARCH-TAIL"
+	largeOutput := "SEARCH-HEAD
+" + strings.Repeat("match line with context
+", searchToolResultContextBudgetTokens*4) + "
+SEARCH-TAIL"
 	messages := []types.ConversationMessage{
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_search", "grep_search", `{"pattern":"foo","output_mode":"implementation"}`)}),
 		types.NewToolResult("toolu_search", "grep_search", largeOutput, false),

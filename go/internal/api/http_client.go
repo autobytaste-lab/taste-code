@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // HTTP transport layer with proxy config from environment variables (HTTP_PROXY/HTTPS_PROXY/NO_PROXY). Constructs *http.Client with proxy dialer and TLS settings.
 package api
 

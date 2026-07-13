@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -34,7 +37,14 @@ func TestStatusHandlerEmptyRegistry(t *testing.T) {
 
 func TestReferenceStyleRuntimeTools(t *testing.T) {
 	repoRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main\n\nfunc Serve() {\n\tHandle()\n}\n\nfunc Handle() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main
+
+func Serve() {
+\tHandle()
+}
+
+func Handle() {}
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := OpenRegistry(t.TempDir())
@@ -111,10 +121,14 @@ func TestManagedRepoFolderSync(t *testing.T) {
 	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoRoot, "go.mod"), []byte("module example.test/sample\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoRoot, "go.mod"), []byte("module example.test/sample
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package sample\n\nfunc Hello() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package sample
+
+func Hello() {}
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := OpenRegistry(dataDir)
@@ -166,7 +180,14 @@ func TestReferencesHandlerReturnsCodingAgentReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	addIndexedFixtureRepo(t, registry, "reference", "package main\n\ntype APIClient struct{}\n\nfunc NewAPIClient() *APIClient { return &APIClient{} }\n\nfunc BuildServer() { _ = NewAPIClient() }\n")
+	addIndexedFixtureRepo(t, registry, "reference", "package main
+
+type APIClient struct{}
+
+func NewAPIClient() *APIClient { return &APIClient{} }
+
+func BuildServer() { _ = NewAPIClient() }
+")
 	runtime := NewRuntimeWithServices(Config{Version: "test", DataDir: t.TempDir(), MaxFileBytes: 1_000_000, IndexConcurrency: 1}, registry)
 
 	req := mcp.CallToolRequest{}
@@ -194,7 +215,14 @@ func TestReferencesHandlerAddsAutomaticProjectCreationPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	addIndexedFixtureRepo(t, registry, "reference", "package main\n\nfunc main() { RunServer() }\n\nfunc RunServer() { Configure(); HealthCheck() }\nfunc Configure() {}\nfunc HealthCheck() {}\n")
+	addIndexedFixtureRepo(t, registry, "reference", "package main
+
+func main() { RunServer() }
+
+func RunServer() { Configure(); HealthCheck() }
+func Configure() {}
+func HealthCheck() {}
+")
 	runtime := NewRuntimeWithServices(Config{Version: "test", DataDir: t.TempDir(), MaxFileBytes: 1_000_000, IndexConcurrency: 1}, registry)
 
 	req := mcp.CallToolRequest{}
@@ -212,11 +240,13 @@ func TestReferencesHandlerAddsAutomaticProjectCreationPlan(t *testing.T) {
 	if out.ProjectCreationPlan.Mode != "automatic_reference_repo_project_creation" {
 		t.Fatalf("unexpected project creation mode: %+v", out.ProjectCreationPlan)
 	}
-	combined := strings.Join(append(out.Guidance, out.ProjectCreationPlan.DefinitionOfDone...), "\n")
+	combined := strings.Join(append(out.Guidance, out.ProjectCreationPlan.DefinitionOfDone...), "
+")
 	if !strings.Contains(combined, "do not ask") && !strings.Contains(combined, "without user clarification") {
 		t.Fatalf("expected no-clarification guidance, got: %s", combined)
 	}
-	if !strings.Contains(strings.Join(out.ProjectCreationPlan.ProductionChecklist, "\n"), "README") {
+	if !strings.Contains(strings.Join(out.ProjectCreationPlan.ProductionChecklist, "
+"), "README") {
 		t.Fatalf("expected production checklist, got: %+v", out.ProjectCreationPlan)
 	}
 
@@ -237,7 +267,10 @@ func TestReferencesHandlerDoesNotAddProjectCreationPlanForImproveTask(t *testing
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	addIndexedFixtureRepo(t, registry, "reference", "package main\n\nfunc ImproveServer() {}\n")
+	addIndexedFixtureRepo(t, registry, "reference", "package main
+
+func ImproveServer() {}
+")
 	runtime := NewRuntimeWithServices(Config{Version: "test", DataDir: t.TempDir(), MaxFileBytes: 1_000_000, IndexConcurrency: 1}, registry)
 
 	req := mcp.CallToolRequest{}
@@ -260,10 +293,14 @@ func TestRegisterRepoHandlerImportsManagedRepoAndIndexes(t *testing.T) {
 	if err := os.MkdirAll(sourceRoot, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sourceRoot, "go.mod"), []byte("module example.test/source\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sourceRoot, "go.mod"), []byte("module example.test/source
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sourceRoot, "main.go"), []byte("package source\n\nfunc Imported() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sourceRoot, "main.go"), []byte("package source
+
+func Imported() {}
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := OpenRegistry(dataDir)
@@ -392,7 +429,8 @@ func mustDecodeToolResult(t *testing.T, result *mcp.CallToolResult, target any) 
 		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(text), &envelope); err != nil {
-		t.Fatalf("decode tool result envelope: %v\n%s", err, text)
+		t.Fatalf("decode tool result envelope: %v
+%s", err, text)
 	}
 	if !envelope.OK {
 		t.Fatalf("tool result envelope ok=false: %s", text)
@@ -401,7 +439,8 @@ func mustDecodeToolResult(t *testing.T, result *mcp.CallToolResult, target any) 
 		t.Fatalf("tool result envelope missing result: %s", text)
 	}
 	if err := json.Unmarshal(envelope.Result, target); err != nil {
-		t.Fatalf("decode tool result payload: %v\n%s", err, text)
+		t.Fatalf("decode tool result payload: %v
+%s", err, text)
 	}
 }
 

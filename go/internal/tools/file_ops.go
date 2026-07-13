@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // FileOps provides read_file, write_file, edit_file, glob_search, grep_search with 10MB size caps, binary file detection, path safety (workspace root anchoring), and doublestar/glob pattern support.
 package tools
 
@@ -198,9 +201,11 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 		return nil, fmt.Errorf("read file: %w", err)
 	}
 
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(string(data), "
+")
 	// Remove trailing empty line from split if file ends with newline
-	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(string(data), "\n") {
+	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(string(data), "
+") {
 		lines = lines[:len(lines)-1]
 	}
 
@@ -241,7 +246,8 @@ func (f *FileOps) ReadFile(path string, offset *int, limit *int) (*ReadFileOutpu
 
 	var selected string
 	if startIndex < endIndex {
-		selected = strings.Join(lines[startIndex:endIndex], "\n")
+		selected = strings.Join(lines[startIndex:endIndex], "
+")
 	}
 
 	return &ReadFileOutput{
@@ -282,7 +288,8 @@ func limitReadRangeByChars(lines []string, startIndex int, endIndex int, totalLi
 	}
 	note := fmt.Sprintf("Large file read was limited to about %d characters to keep tool output bounded. Re-run read_file with offset and limit to inspect a specific range. Returned lines %d-%d of %d.", defaultReadFileSoftCharLimit, startIndex+1, limitedEnd, totalLines)
 	if existingNote != nil && strings.TrimSpace(*existingNote) != "" {
-		note = strings.TrimSpace(*existingNote) + "\n" + note
+		note = strings.TrimSpace(*existingNote) + "
+" + note
 	}
 	return limitedEnd, ptrString(note)
 }
@@ -697,7 +704,8 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			NumFiles:      len(filenames),
 			Filenames:     filenames,
 			NumLines:      ptrInt(len(contentLines)),
-			Content:       ptrString(strings.Join(contentLines, "\n")),
+			Content:       ptrString(strings.Join(contentLines, "
+")),
 			AppliedLimit:  climit,
 			AppliedOffset: coffset,
 			Note:          firstStringPtr(note, noMatchNote),
@@ -723,7 +731,8 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 			NumFiles:      len(filenames),
 			Filenames:     filenames,
 			NumLines:      ptrInt(len(contentLines)),
-			Content:       ptrString(strings.Join(contentLines, "\n")),
+			Content:       ptrString(strings.Join(contentLines, "
+")),
 			AppliedLimit:  climit,
 			AppliedOffset: coffset,
 			Note:          note,
@@ -1123,8 +1132,10 @@ func (f *FileOps) grepFileWithContent(path string, re *regexp.Regexp, opts grepF
 		return grepFileResult{}, false
 	}
 	fileContent := string(data)
-	lines := strings.Split(fileContent, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "\n") {
+	lines := strings.Split(fileContent, "
+")
+	if len(lines) > 0 && lines[len(lines)-1] == "" && strings.HasSuffix(fileContent, "
+") {
 		lines = lines[:len(lines)-1]
 	}
 
@@ -1677,13 +1688,17 @@ func makePatch(original *string, updated string) []StructuredPatchHunk {
 
 // computeDiff computes unified diff hunks using LCS-based algorithm.
 func computeDiff(original, updated string) []StructuredPatchHunk {
-	origLines := strings.Split(original, "\n")
-	newLines := strings.Split(updated, "\n")
+	origLines := strings.Split(original, "
+")
+	newLines := strings.Split(updated, "
+")
 
-	if len(origLines) > 0 && origLines[len(origLines)-1] == "" && strings.HasSuffix(original, "\n") {
+	if len(origLines) > 0 && origLines[len(origLines)-1] == "" && strings.HasSuffix(original, "
+") {
 		origLines = origLines[:len(origLines)-1]
 	}
-	if len(newLines) > 0 && newLines[len(newLines)-1] == "" && strings.HasSuffix(updated, "\n") {
+	if len(newLines) > 0 && newLines[len(newLines)-1] == "" && strings.HasSuffix(updated, "
+") {
 		newLines = newLines[:len(newLines)-1]
 	}
 
@@ -1952,7 +1967,8 @@ func appendSearchNote(existing *string, addition string) *string {
 	if existing == nil || strings.TrimSpace(*existing) == "" {
 		return ptrString(addition)
 	}
-	return ptrString(strings.TrimSpace(*existing) + "\n" + addition)
+	return ptrString(strings.TrimSpace(*existing) + "
+" + addition)
 }
 
 // minInt implements the min int operation.

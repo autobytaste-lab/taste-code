@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Built-in work-ledger, MCP, remote-trigger, and integration handlers.
 package runtime
 
@@ -302,7 +305,9 @@ func handleRemoteTriggerBuiltin(input string) (string, error) {
 	}
 	text := string(data)
 	if len(text) > 8192 {
-		text = fmt.Sprintf("%s\n\n[response truncated - %d bytes total]", text[:8192], len(data))
+		text = fmt.Sprintf("%s
+
+[response truncated - %d bytes total]", text[:8192], len(data))
 	}
 	return toJSON(map[string]interface{}{
 		"url":         params.URL,

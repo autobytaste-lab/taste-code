@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package config
 
 import (
@@ -177,7 +180,8 @@ func TestSaveWorkspaceSettingsPatchPreservesUnknownAndRejectsSecrets(t *testing.
 	}
 	var saved map[string]any
 	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatalf("saved settings should be JSON: %v\n%s", err, data)
+		t.Fatalf("saved settings should be JSON: %v
+%s", err, data)
 	}
 	if saved["custom"] != true {
 		t.Fatalf("custom key not preserved: %+v", saved)
@@ -299,7 +303,8 @@ func TestSaveWorkspaceSettingsPatchActiveRuntimePersistsTopLevelFields(t *testin
 	}
 	var saved map[string]any
 	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatalf("saved settings should be JSON: %v\n%s", err, data)
+		t.Fatalf("saved settings should be JSON: %v
+%s", err, data)
 	}
 	if saved["custom"] != true {
 		t.Fatalf("custom key not preserved: %+v", saved)
@@ -411,7 +416,8 @@ func TestSaveWorkspaceSettingsPatchActiveRuntimeValidation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SaveWorkspaceSettingsPatch: %v", err)
 			}
-			if tt.wantWarning != "" && !strings.Contains(strings.Join(view.Warnings, "\n"), tt.wantWarning) {
+			if tt.wantWarning != "" && !strings.Contains(strings.Join(view.Warnings, "
+"), tt.wantWarning) {
 				t.Fatalf("warnings = %+v, want %q", view.Warnings, tt.wantWarning)
 			}
 		})

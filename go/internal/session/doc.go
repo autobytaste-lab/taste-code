@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package session manages conversation persistence, compaction, and workspace-
 // isolated session storage. Sessions are stored as JSONL files with per-worktree
 // fingerprinting so parallel TasteCode instances never collide.

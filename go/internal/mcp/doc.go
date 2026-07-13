@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package mcp implements the Model Context Protocol (MCP) client, server,
 // transport layers, and lifecycle management. It supports stdio, SSE, and HTTP
 // transports for connecting to external MCP servers that expose tools and resources.

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -249,7 +252,8 @@ func TestGenerateLLMContextCapsuleUsesNonStreamingNoToolRequest(t *testing.T) {
 		}
 		var payload map[string]interface{}
 		if err := json.Unmarshal(body, &payload); err != nil {
-			t.Fatalf("decode request: %v\n%s", err, string(body))
+			t.Fatalf("decode request: %v
+%s", err, string(body))
 		}
 		if stream, _ := payload["stream"].(bool); stream {
 			t.Fatalf("capsule request should be non-streaming: %s", string(body))
@@ -258,7 +262,16 @@ func TestGenerateLLMContextCapsuleUsesNonStreamingNoToolRequest(t *testing.T) {
 			t.Fatalf("capsule request should not include tools: %s", string(body))
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:\n- Active task: debug route failure.\n- User constraints: keep runtime fallback safe.\n- Decisions made: use optional LLM capsule.\n- Current implementation state: planner is compacting old ranges.\n- Files and symbols: internal/runtime/context_planner.go.\n- Tool evidence: go test failed earlier.\n- Failed attempts: none recorded.\n- Pending work: continue implementation.\n- Risks: avoid hallucinated facts."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
+		_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:
+- Active task: debug route failure.
+- User constraints: keep runtime fallback safe.
+- Decisions made: use optional LLM capsule.
+- Current implementation state: planner is compacting old ranges.
+- Files and symbols: internal/runtime/context_planner.go.
+- Tool evidence: go test failed earlier.
+- Failed attempts: none recorded.
+- Pending work: continue implementation.
+- Risks: avoid hallucinated facts."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
 	}))
 	defer server.Close()
 
@@ -285,7 +298,16 @@ func TestMaybeProactiveContextCompactionUsesLLMCapsuleWhenEnabled(t *testing.T) 
 	t.Setenv(llmContextCapsulesEnvVar, "1")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:\n- Active task: debug home page route failure.\n- User constraints: preserve backup and fallback behavior.\n- Decisions made: LLM-CAPSULE-MARKER should be used.\n- Current implementation state: proactive compaction is active.\n- Files and symbols: route handler.\n- Tool evidence: old billing output is unrelated.\n- Failed attempts: none recorded.\n- Pending work: inspect router.\n- Risks: do not lose recent route context."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
+		_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:
+- Active task: debug home page route failure.
+- User constraints: preserve backup and fallback behavior.
+- Decisions made: LLM-CAPSULE-MARKER should be used.
+- Current implementation state: proactive compaction is active.
+- Files and symbols: route handler.
+- Tool evidence: old billing output is unrelated.
+- Failed attempts: none recorded.
+- Pending work: inspect router.
+- Risks: do not lose recent route context."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
 	}))
 	defer server.Close()
 
@@ -339,10 +361,12 @@ func TestMaybeProactiveContextCompactionPreservesScoredOldRange(t *testing.T) {
 	}
 	text := messagesRelevanceText(sess.Messages[1:])
 	if !strings.Contains(text, "critical planner evidence should survive planned compaction") {
-		t.Fatalf("planned compaction did not preserve scored file range:\n%s", text)
+		t.Fatalf("planned compaction did not preserve scored file range:
+%s", text)
 	}
 	if strings.Contains(text, "payment answer 0") || strings.Contains(text, "more payment answer 0") {
-		t.Fatalf("unrelated low-score ranges should be compacted:\n%s", text)
+		t.Fatalf("unrelated low-score ranges should be compacted:
+%s", text)
 	}
 }
 
@@ -385,7 +409,11 @@ func TestMaybeProactiveContextCompactionUsesGraphTaskContext(t *testing.T) {
 		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
 	}
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithPromptContextProvider(staticPromptContextProvider{
-		taskContext: "Knowledge graph task context\nMatched symbols:\n- Method Service.Run (main.go:5)\nGraph suggested reads:\n- main.go",
+		taskContext: "Knowledge graph task context
+Matched symbols:
+- Method Service.Run (main.go:5)
+Graph suggested reads:
+- main.go",
 	}))
 
 	if rt.maybeProactiveContextCompaction(context.Background(), "update Run behavior") {

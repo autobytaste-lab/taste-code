@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
 const _settingsDialogPalette = TasteCodePalette(
@@ -5,6 +8,9 @@ const _settingsDialogPalette = TasteCodePalette(
   blue: Color(0xff2563eb),
   appBackground: Color(0xfff7f7f4),
   surface: Color(0xffffffff),
+  elevatedSurface: Color(0xfffcfcfa),
+  inputBackground: Color(0xffeff0f4),
+  lineSubtle: Color(0xffe0e0dc),
   conversationBackground: Color(0xfffcfcfa),
   sidebarBackground: Color(0xfff3f3f0),
   userPromptBackground: Color(0xffececea),

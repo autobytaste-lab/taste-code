@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // FetchURL fetches a URL via http.Client with configurable timeout, strips HTML tags to return plain text content as WebFetchResult matching Rust's web_fetch tool behavior.
 package tools
 
@@ -155,7 +158,8 @@ func webSearchSummary(query string, results []SearchResult) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("Search results for %q. Include a Sources section in the final answer.", query))
 	for _, result := range results {
-		b.WriteString("\n- [")
+		b.WriteString("
+- [")
 		b.WriteString(result.Title)
 		b.WriteString("](")
 		b.WriteString(result.URL)
@@ -505,8 +509,10 @@ func normalizeWhitespace(s string) string {
 				result = append(result, ' ')
 				lastWasSpace = true
 			}
-		case r == '\n' || r == '\r':
-			result = append(result, '\n')
+		case r == '
+' || r == '\r':
+			result = append(result, '
+')
 			lastWasSpace = false
 		default:
 			result = append(result, r)

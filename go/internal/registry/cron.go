@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // CronEntry with schedule parsing, next-run tracking, run count. CronManager provides ticker-driven execution with disk-backed persistence to JSON files and enable/disable toggle.
 package registry
 
@@ -256,7 +259,8 @@ func (m *CronManager) checkAndFire() {
 	}
 	if len(fired) > 0 {
 		if err := m.saveLocked(); err != nil {
-			fmt.Printf("cron save error: %v\n", err)
+			fmt.Printf("cron save error: %v
+", err)
 		}
 	}
 	m.mu.Unlock()
@@ -267,7 +271,8 @@ func (m *CronManager) checkAndFire() {
 	for _, entry := range fired {
 		if err := m.callback(entry); err != nil {
 			// Log error but continue scheduling.
-			fmt.Printf("cron %s callback error: %v\n", entry.ID, err)
+			fmt.Printf("cron %s callback error: %v
+", entry.ID, err)
 		}
 	}
 }

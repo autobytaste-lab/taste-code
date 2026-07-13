@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package monitor
 
 import (
@@ -47,14 +50,16 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 	}
 	sort.Strings(statuses)
 	for _, status := range statuses {
-		fmt.Fprintf(w, "tastecode_monitor_runtimes{status=%s} %d\n", quoteLabel(status), statusCounts[status])
+		fmt.Fprintf(w, "tastecode_monitor_runtimes{status=%s} %d
+", quoteLabel(status), statusCounts[status])
 	}
 
 	writeMetricHelp(w, "tastecode_runtime_info", "Static runtime identity labels. Value is always 1.")
 	writeMetricType(w, "tastecode_runtime_info", "gauge")
 	for _, runtime := range runtimes {
 		snapshot := runtime.LatestSnapshot
-		fmt.Fprintf(w, "tastecode_runtime_info{runtime_id=%s,name=%s,host=%s,workspace=%s,status=%s,provider=%s,model=%s} 1\n",
+		fmt.Fprintf(w, "tastecode_runtime_info{runtime_id=%s,name=%s,host=%s,workspace=%s,status=%s,provider=%s,model=%s} 1
+",
 			quoteLabel(runtime.RuntimeID),
 			quoteLabel(runtime.Name),
 			quoteLabel(runtime.Host),
@@ -68,7 +73,8 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 	writeMetricHelp(w, "tastecode_runtime_status", "Runtime status as a per-runtime gauge. The current status label has value 1.")
 	writeMetricType(w, "tastecode_runtime_status", "gauge")
 	for _, runtime := range runtimes {
-		fmt.Fprintf(w, "tastecode_runtime_status{runtime_id=%s,status=%s} 1\n", quoteLabel(runtime.RuntimeID), quoteLabel(runtime.Status))
+		fmt.Fprintf(w, "tastecode_runtime_status{runtime_id=%s,status=%s} 1
+", quoteLabel(runtime.RuntimeID), quoteLabel(runtime.Status))
 	}
 
 	writeMetricHelp(w, "tastecode_runtime_last_seen_age_seconds", "Seconds since the monitor last received a hello, snapshot, event, or shutdown from each runtime.")
@@ -76,7 +82,8 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 	now := time.Now().UTC()
 	for _, runtime := range runtimes {
 		age := runtimeLastSeenAgeSeconds(now, runtime.LastSeenAt)
-		fmt.Fprintf(w, "tastecode_runtime_last_seen_age_seconds{runtime_id=%s} %s\n", quoteLabel(runtime.RuntimeID), strconv.FormatFloat(age, 'f', -1, 64))
+		fmt.Fprintf(w, "tastecode_runtime_last_seen_age_seconds{runtime_id=%s} %s
+", quoteLabel(runtime.RuntimeID), strconv.FormatFloat(age, 'f', -1, 64))
 	}
 
 	writeRuntimeGauge(w, "tastecode_runtime_cpu_percent", "Current process CPU utilization percentage over the latest runtime snapshot interval.", runtimes, func(s RuntimeSnapshotPayload) float64 { return s.CPUPercent })
@@ -95,13 +102,15 @@ func WritePrometheusMetrics(w io.Writer, runtimes []RuntimeRecord, eventCounts [
 	writeMetricHelp(w, "tastecode_monitor_events_total", "Total monitor events stored, labeled by runtime and event type.")
 	writeMetricType(w, "tastecode_monitor_events_total", "counter")
 	for _, count := range eventCounts {
-		fmt.Fprintf(w, "tastecode_monitor_events_total{runtime_id=%s,type=%s} %d\n", quoteLabel(count.RuntimeID), quoteLabel(count.Type), count.Count)
+		fmt.Fprintf(w, "tastecode_monitor_events_total{runtime_id=%s,type=%s} %d
+", quoteLabel(count.RuntimeID), quoteLabel(count.Type), count.Count)
 	}
 
 	writeMetricHelp(w, "tastecode_monitor_event_kinds_total", "Total monitor events stored, labeled by runtime, event type, event kind, and severity.")
 	writeMetricType(w, "tastecode_monitor_event_kinds_total", "counter")
 	for _, count := range eventKindCounts {
-		fmt.Fprintf(w, "tastecode_monitor_event_kinds_total{runtime_id=%s,type=%s,kind=%s,severity=%s} %d\n",
+		fmt.Fprintf(w, "tastecode_monitor_event_kinds_total{runtime_id=%s,type=%s,kind=%s,severity=%s} %d
+",
 			quoteLabel(count.RuntimeID),
 			quoteLabel(count.Type),
 			quoteLabel(count.Kind),
@@ -119,18 +128,22 @@ func writeRuntimeGauge(w io.Writer, name, help string, runtimes []RuntimeRecord,
 	writeMetricHelp(w, name, help)
 	writeMetricType(w, name, "gauge")
 	for _, runtime := range runtimes {
-		fmt.Fprintf(w, "%s{runtime_id=%s} %s\n", name, quoteLabel(runtime.RuntimeID), strconv.FormatFloat(value(runtime.LatestSnapshot), 'f', -1, 64))
+		fmt.Fprintf(w, "%s{runtime_id=%s} %s
+", name, quoteLabel(runtime.RuntimeID), strconv.FormatFloat(value(runtime.LatestSnapshot), 'f', -1, 64))
 	}
 }
 
 // writeMetricHelp implements the write metric help operation.
 func writeMetricHelp(w io.Writer, name, help string) {
-	fmt.Fprintf(w, "# HELP %s %s\n", name, strings.ReplaceAll(help, "\n", " "))
+	fmt.Fprintf(w, "# HELP %s %s
+", name, strings.ReplaceAll(help, "
+", " "))
 }
 
 // writeMetricType implements the write metric type operation.
 func writeMetricType(w io.Writer, name, typ string) {
-	fmt.Fprintf(w, "# TYPE %s %s\n", name, typ)
+	fmt.Fprintf(w, "# TYPE %s %s
+", name, typ)
 }
 
 type durationHistogramKey struct {
@@ -185,11 +198,15 @@ func writeEventDurationHistogram(w io.Writer, measurements []EventDurationMeasur
 		hist := histograms[key]
 		baseLabels := eventDurationLabels(key)
 		for i, bucket := range eventDurationBucketsMS {
-			fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_bucket{%s,le=%s} %d\n", baseLabels, quoteLabel(strconv.FormatFloat(bucket, 'f', -1, 64)), hist.Buckets[i])
+			fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_bucket{%s,le=%s} %d
+", baseLabels, quoteLabel(strconv.FormatFloat(bucket, 'f', -1, 64)), hist.Buckets[i])
 		}
-		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_bucket{%s,le=%s} %d\n", baseLabels, quoteLabel("+Inf"), hist.Count)
-		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_sum{%s} %s\n", baseLabels, strconv.FormatFloat(hist.Sum, 'f', -1, 64))
-		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_count{%s} %d\n", baseLabels, hist.Count)
+		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_bucket{%s,le=%s} %d
+", baseLabels, quoteLabel("+Inf"), hist.Count)
+		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_sum{%s} %s
+", baseLabels, strconv.FormatFloat(hist.Sum, 'f', -1, 64))
+		fmt.Fprintf(w, "tastecode_monitor_event_duration_ms_count{%s} %d
+", baseLabels, hist.Count)
 	}
 }
 
@@ -288,7 +305,8 @@ func writeLLMTokenMetric(w io.Writer, total TokenUsageTotal, direction string, v
 	if project == "" {
 		project = "unknown"
 	}
-	fmt.Fprintf(w, "tastecode_monitor_llm_tokens_total{runtime_id=%s,project=%s,provider=%s,model=%s,direction=%s} %s\n",
+	fmt.Fprintf(w, "tastecode_monitor_llm_tokens_total{runtime_id=%s,project=%s,provider=%s,model=%s,direction=%s} %s
+",
 		quoteLabel(total.RuntimeID),
 		quoteLabel(project),
 		quoteLabel(total.Provider),
@@ -301,10 +319,12 @@ func writeLLMTokenMetric(w io.Writer, total TokenUsageTotal, direction string, v
 // writeLLMAggregateTokenMetric implements the write llm aggregate token metric operation.
 func writeLLMAggregateTokenMetric(w io.Writer, metricName string, project string, direction string, value float64) {
 	if project == "" {
-		fmt.Fprintf(w, "%s{direction=%s} %s\n", metricName, quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
+		fmt.Fprintf(w, "%s{direction=%s} %s
+", metricName, quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
 		return
 	}
-	fmt.Fprintf(w, "%s{project=%s,direction=%s} %s\n", metricName, quoteLabel(project), quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
+	fmt.Fprintf(w, "%s{project=%s,direction=%s} %s
+", metricName, quoteLabel(project), quoteLabel(direction), strconv.FormatFloat(value, 'f', -1, 64))
 }
 
 // eventDurationLabels implements the event duration labels operation.

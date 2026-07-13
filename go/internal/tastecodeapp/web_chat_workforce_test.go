@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -71,7 +74,8 @@ func TestPersistWorkforceTeamCompletionForStateSavesSummaryToRepository(t *testi
 		workforceTeamCompletionMarker(team.TeamID),
 	} {
 		if !strings.Contains(persisted, want) {
-			t.Fatalf("persisted summary missing %q:\n%s", want, persisted)
+			t.Fatalf("persisted summary missing %q:
+%s", want, persisted)
 		}
 	}
 }

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Team roadmap planning, provider inheritance, and model-routing helpers.
 package runtime
 
@@ -52,7 +55,8 @@ func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
 
 // parsePlanningRoadmapPhases implements the parse planning roadmap phases operation.
 func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPhase {
-	lines := strings.Split(roadmap, "\n")
+	lines := strings.Split(roadmap, "
+")
 	var phases []planningRoadmapPhase
 	var current *planningRoadmapPhase
 	flush := func() {
@@ -86,7 +90,8 @@ func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPh
 				flush()
 				continue
 			}
-			current.Body += line + "\n"
+			current.Body += line + "
+"
 		}
 	}
 	flush()
@@ -149,7 +154,8 @@ Instructions:
 - Identify the next concrete implementation task and complete it end to end where possible.
 - Use absolute paths under the workspace root for file and directory operations.
 - Run targeted verification when practical.
-- Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, strings.Join(docs, "\n- "))
+- Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, strings.Join(docs, "
+- "))
 	return []teamAgentLaunch{{
 		Prompt:         prompt,
 		Description:    "Execute .planning task",

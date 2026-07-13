@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SSE event and delta structs parsed from LLM streaming responses: SSEEvent, ContentBlock, SSEDelta, SSEUsage with JSON field mappings matching Anthropic wire format.
 package api
 

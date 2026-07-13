@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Automation planning bootstrap, roadmap parsing, and phase selection.
 package runtime
 
@@ -171,7 +174,8 @@ Workspace: %s
 - Use automation-first execution: the assistant performs file, shell, test, and verification work directly.
 - Ask the user only for product decisions, credentials, external access, or irreversible choices.
 - Keep all planning state in this .planning directory.
-`, projectName, now, cwd, objective, "- "+strings.Join(signals, "\n- "))
+`, projectName, now, cwd, objective, "- "+strings.Join(signals, "
+- "))
 }
 
 // automationRequirementsDocument implements the automation requirements document operation.
@@ -259,7 +263,8 @@ func parseRoadmapPhases(content string) []automationPhase {
 	headingRe := regexp.MustCompile(`(?i)^#{2,6}\s*(?:phase\s*)?([0-9]+(?:\.[0-9]+)*)[\).:\-\s]+(.+?)\s*$`)
 	phaseWordRe := regexp.MustCompile(`(?i)^#{1,6}\s*phase\s+([0-9]+(?:\.[0-9]+)*)\s*(?:[:\-]\s*)?(.+?)\s*$`)
 	seen := map[string]automationPhase{}
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(content, "
+") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
 extension _SettingsDialogDynamicForm on _SettingsDialogState {
@@ -6,25 +9,30 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     TextEditingController controller, {
     TextInputType? keyboardType,
   }) {
+    final palette = context.tcPalette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
-        style: TextStyle(color: context.tcPalette.text, fontSize: 12),
+        style: TextStyle(
+          color: palette.text,
+          fontSize: 12,
+          fontWeight: FontWeight.w300,
+        ),
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: TextStyle(color: context.tcPalette.muted),
+          labelStyle: TextStyle(color: palette.muted),
           isDense: true,
           filled: true,
-          fillColor: context.tcPalette.conversationBackground,
+          fillColor: palette.inputBackground,
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: context.tcPalette.line),
+            borderSide: BorderSide(color: palette.lineSubtle, width: 0.5),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: context.tcPalette.blue),
+            borderSide: BorderSide(color: palette.blue, width: 0.8),
           ),
         ),
         onChanged: (_) => _setSettingsState(() {}),
@@ -68,32 +76,34 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     required int depth,
     required bool removable,
   }) {
+    final palette = context.tcPalette;
     return Container(
       margin: EdgeInsets.only(bottom: depth == 0 ? 10 : 6),
       decoration: BoxDecoration(
-        color: depth == 0
-            ? context.tcPalette.softGrey.withValues(alpha: 0.78)
-            : context.tcPalette.softGrey.withValues(alpha: 0.46),
-        border: Border.all(color: context.tcPalette.line),
+        color: palette.inputBackground,
         borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
       ),
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           initiallyExpanded: depth < 1,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          iconColor: context.tcPalette.muted,
-          collapsedIconColor: context.tcPalette.muted,
+          iconColor: palette.muted,
+          collapsedIconColor: palette.muted,
           title: Row(
             children: [
               Expanded(
                 child: Text(
                   _settingsFieldTitle(label),
                   style: TextStyle(
-                    color: context.tcPalette.text,
+                    color: palette.text,
                     fontSize: 13,
-                    fontWeight: tcAppFontWeight,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -103,7 +113,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
                   icon: Icon(Icons.close,
-                      size: 15, color: context.tcPalette.muted),
+                      size: 15, color: palette.muted),
                   style: _compactIconButtonStyle(),
                 ),
             ],
@@ -116,7 +126,9 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text('No settings yet.',
                       style: TextStyle(
-                          color: context.tcPalette.muted, fontSize: 12)),
+                          color: palette.muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w300)),
                 ),
               ),
             for (final entry in object.entries)
@@ -150,13 +162,16 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     required int depth,
     required bool removable,
   }) {
+    final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey
-            .withValues(alpha: depth == 0 ? 0.78 : 0.46),
-        border: Border.all(color: context.tcPalette.line),
+        color: palette.inputBackground,
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
@@ -168,9 +183,9 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                 child: Text(
                   _settingsFieldTitle(label),
                   style: TextStyle(
-                    color: context.tcPalette.text,
+                    color: palette.text,
                     fontSize: 13,
-                    fontWeight: tcAppFontWeight,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -180,7 +195,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
                   icon: Icon(Icons.close,
-                      size: 15, color: context.tcPalette.muted),
+                      size: 15, color: palette.muted),
                 ),
             ],
           ),
@@ -188,7 +203,10 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text('No items.',
-                  style: TextStyle(color: context.tcPalette.muted)),
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontWeight: FontWeight.w300,
+                  )),
             ),
           for (var index = 0; index < list.length; index++)
             Padding(
@@ -203,7 +221,9 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                       child: Text(
                         '${index + 1}',
                         style: TextStyle(
-                            color: context.tcPalette.muted, fontSize: 11),
+                            color: palette.muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w300),
                       ),
                     ),
                   ),
@@ -220,7 +240,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                     tooltip: 'Remove item',
                     onPressed: () => _removeValue([...path, index]),
                     icon: Icon(Icons.close,
-                        color: context.tcPalette.muted, size: 15),
+                        color: palette.muted, size: 15),
                   ),
                 ],
               ),
@@ -262,12 +282,16 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     required bool removable,
   }) {
     final normalized = normalizePermissionMode(value);
+    final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.62),
-        border: Border.all(color: context.tcPalette.line),
+        color: palette.inputBackground,
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -276,13 +300,17 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
             flex: 2,
             child: Text(
               _settingsFieldTitle(label),
-              style: TextStyle(color: context.tcPalette.text, fontSize: 12),
+              style: TextStyle(
+                color: palette.text,
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
           Expanded(
             flex: 3,
             child: DropdownButtonFormField<String>(
-              dropdownColor: context.tcPalette.surface,
+              dropdownColor: palette.elevatedSurface,
               initialValue: permissionModeOptions.contains(normalized)
                   ? normalized
                   : tcPermissionModeDangerFullAccess,
@@ -295,7 +323,11 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                   DropdownMenuItem(
                     value: option,
                     child: Text(permissionModeLabel(option),
-                        style: TextStyle(color: context.tcPalette.text)),
+                        style: TextStyle(
+                          color: palette.text,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w300,
+                        )),
                   ),
               ],
               onChanged: (next) {
@@ -310,7 +342,8 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
             IconButton(
               tooltip: 'Remove ${_settingsPathLabel(path)}',
               onPressed: () => _removeValue(path),
-              icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
+              icon: Icon(Icons.close,
+                  color: palette.muted, size: 15),
             ),
         ],
       ),
@@ -323,18 +356,22 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     List<Object> path, {
     required bool removable,
   }) {
+    final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.62),
-        border: Border.all(color: context.tcPalette.line),
+        color: palette.inputBackground,
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
         borderRadius: BorderRadius.circular(8),
       ),
       child: SwitchListTile(
         dense: true,
         value: value,
         activeThumbColor: Colors.white,
-        activeTrackColor: context.tcPalette.blue,
+        activeTrackColor: palette.blue,
         onChanged: (next) {
           _setSettingsState(() {
             _setValueAtPath(path, next);
@@ -342,18 +379,26 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
         },
         title: Text(
           _settingsFieldTitle(label),
-          style: TextStyle(color: context.tcPalette.text, fontSize: 12),
+          style: TextStyle(
+            color: palette.text,
+            fontSize: 12,
+            fontWeight: FontWeight.w400,
+          ),
         ),
         subtitle: Text(
           _settingsPathLabel(path),
-          style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+          style: TextStyle(
+            color: palette.muted,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w300,
+          ),
         ),
         secondary: removable
             ? IconButton(
                 tooltip: 'Remove ${_settingsPathLabel(path)}',
                 onPressed: () => _removeValue(path),
                 icon:
-                    Icon(Icons.close, color: context.tcPalette.muted, size: 15),
+                    Icon(Icons.close, color: palette.muted, size: 15),
               )
             : null,
       ),

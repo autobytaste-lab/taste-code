@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tailnet
 
 import (
@@ -511,7 +514,8 @@ func cleanRequiredTailnetValue(value string, name string) (string, error) {
 	if value == "" {
 		return "", adminValidationError(name + " is required")
 	}
-	if strings.ContainsAny(value, "\x00\r\n") {
+	if strings.ContainsAny(value, "\x00\r
+") {
 		return "", adminValidationError(name + " contains invalid characters")
 	}
 	return value, nil

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package toolerrors records failed tool executions and produces local,
 // grouped diagnostics artifacts without depending on the conversation runtime.
 package toolerrors

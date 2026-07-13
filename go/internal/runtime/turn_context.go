@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -188,12 +191,14 @@ func messagesRelevanceText(messages []types.ConversationMessage) string {
 			switch block.Type {
 			case "text":
 				b.WriteString(block.Text)
-				b.WriteByte('\n')
+				b.WriteByte('
+')
 			case "tool_use":
 				b.WriteString(block.ToolName)
 				b.WriteByte(' ')
 				b.WriteString(block.ToolInput)
-				b.WriteByte('\n')
+				b.WriteByte('
+')
 			case "tool_result":
 				b.WriteString(block.ToolName)
 				b.WriteByte(' ')
@@ -202,7 +207,8 @@ func messagesRelevanceText(messages []types.ConversationMessage) string {
 				} else {
 					b.WriteString(block.Output)
 				}
-				b.WriteByte('\n')
+				b.WriteByte('
+')
 			}
 		}
 	}
@@ -600,7 +606,10 @@ func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuer
 			}
 			r.logError("prompt.task_context_build_failed", err, "session_id", sessionID)
 		} else if strings.TrimSpace(taskContext) != "" {
-			enriched += "\n\n## Task Context\n" + strings.TrimSpace(taskContext)
+			enriched += "
+
+## Task Context
+" + strings.TrimSpace(taskContext)
 		}
 	}
 	return appendHostEnvironmentContext(enriched)

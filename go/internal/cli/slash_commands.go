@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SlashHandler / CommandRegistry: legacy inline slash-command handlers for the REPL. Provides regex-pattern matching and handler dispatch for recognized commands.
 package cli
 
@@ -56,10 +59,13 @@ func (cr *CommandRegistry) Handle(input string) (string, bool) {
 // Help returns a formatted help string for all registered commands.
 func (cr *CommandRegistry) Help() string {
 	var sb strings.Builder
-	sb.WriteString("=== Available Commands ===\n\n")
+	sb.WriteString("=== Available Commands ===
+
+")
 
 	for _, cmd := range cr.commands {
-		sb.WriteString(fmt.Sprintf("/%s — %s\n", cmd.Name, cmd.Description))
+		sb.WriteString(fmt.Sprintf("/%s — %s
+", cmd.Name, cmd.Description))
 	}
 
 	return sb.String()
@@ -82,7 +88,9 @@ func registerBuiltinCommands(reg *CommandRegistry) {
 		Description: "Show current session status",
 		Pattern:     `^/status$`,
 		Handler: func(args string) string {
-			return "Session status: active\nModel: claude-sonnet-4-20250514\nTokens used: 0/128000"
+			return "Session status: active
+Model: claude-sonnet-4-20250514
+Tokens used: 0/128000"
 		},
 	})
 
@@ -134,7 +142,9 @@ func registerBuiltinCommands(reg *CommandRegistry) {
 				}
 				return fmt.Sprintf("Lane created: %s", name)
 			case "list":
-				return "Active lanes:\n- main\n- claude/runtime/fix-compaction"
+				return "Active lanes:
+- main
+- claude/runtime/fix-compaction"
 			case "switch":
 				if len(parts) < 2 {
 					return "Usage: /lane switch <name>"
@@ -168,7 +178,15 @@ func registerBuiltinCommands(reg *CommandRegistry) {
 		Description: "List available tools",
 		Pattern:     `^/tools$`,
 		Handler: func(args string) string {
-			return "Available tools:\n- bash\n- read_file\n- write_file\n- edit_file\n- glob_search\n- grep_search\n- WebFetch\n- WebSearch"
+			return "Available tools:
+- bash
+- read_file
+- write_file
+- edit_file
+- glob_search
+- grep_search
+- WebFetch
+- WebSearch"
 		},
 	})
 

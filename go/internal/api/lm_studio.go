@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -239,7 +242,8 @@ func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []typ
 	if ok && lmStudioInputIsLatestUserQuery(messages, input) && userIdx > 0 {
 		prior := lmStudioTranscript(messages[:userIdx])
 		if strings.TrimSpace(prior) != "" {
-			parts = append(parts, "Prior conversation context:\n"+prior)
+			parts = append(parts, "Prior conversation context:
+"+prior)
 		}
 	} else if !hasUserQuery && len(messages) > 0 {
 		// Case 3: no User message exists in the message list (aggressive compaction
@@ -247,10 +251,13 @@ func lmStudioSystemPromptWithPriorTranscript(systemPrompt string, messages []typ
 		// has context, while input is a synthetic continuation.
 		full := lmStudioTranscript(messages)
 		if strings.TrimSpace(full) != "" {
-			parts = append(parts, "Conversation context (continue from where it left off):\n"+full)
+			parts = append(parts, "Conversation context (continue from where it left off):
+"+full)
 		}
 	}
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "
+
+")
 }
 
 // lmStudioSyntheticContinueInput returns a synthetic user input for Case 3
@@ -285,7 +292,9 @@ func lmStudioTranscript(messages []types.ConversationMessage) string {
 			continue
 		}
 		if out.Len() > 0 {
-			out.WriteString("\n\n")
+			out.WriteString("
+
+")
 		}
 		out.WriteString(lmStudioRoleLabel(msg.Role))
 		out.WriteString(": ")
@@ -344,10 +353,12 @@ func lmStudioTextForMessage(msg types.ConversationMessage) string {
 				parts = append(parts, attachmentFallbackText(block, err))
 				continue
 			}
-			parts = append(parts, fmt.Sprintf("Attached file %s (%s), base64 data URL:\n%s", resolved.FileName, resolved.MediaType, dataURL(resolved.MediaType, resolved.Data)))
+			parts = append(parts, fmt.Sprintf("Attached file %s (%s), base64 data URL:
+%s", resolved.FileName, resolved.MediaType, dataURL(resolved.MediaType, resolved.Data)))
 		}
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "
+")
 }
 
 // lmStudioImageInputs implements the lm studio image inputs operation.
@@ -456,7 +467,8 @@ func (c *Client) streamLMStudioChatResponse(ctx context.Context, events chan<- t
 		}
 		if !strings.HasPrefix(line, "data:") {
 			rawBody.WriteString(line)
-			rawBody.WriteByte('\n')
+			rawBody.WriteByte('
+')
 			return true, nil
 		}
 		sawDataFrame = true

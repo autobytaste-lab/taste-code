@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -9,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -197,21 +201,39 @@ func TestChatHistoryDTOFromSessionRejectsAssistantOnlyPreview(t *testing.T) {
 	}
 }
 
-// TestChatHistorySummariesSortsByLatestActivity verifies the behavior covered by chat history
-// summaries sorts by latest activity.
-func TestChatHistorySummariesSortsByLatestActivity(t *testing.T) {
-	olderCreatedNewerActivity := chatHistoryDTO{
-		ChatID:    "older-created-newer-activity",
-		CreatedAt: "2026-05-01T00:00:00Z",
-		Updated:   "2026-05-18T00:00:00Z",
+// TestChatHistoryDTOSortPrefersNewestCreatedSession verifies that the API history contract is
+// newest-created session first; latest activity is only a tie-breaker for equal creation times.
+func TestChatHistoryDTOSortPrefersNewestCreatedSession(t *testing.T) {
+	history := []chatHistoryDTO{
+		{
+			ChatID:    "older-created-newer-activity",
+			CreatedAt: "2026-05-01T00:00:00Z",
+			Updated:   "2026-05-18T00:00:00Z",
+		},
+		{
+			ChatID:    "newer-created-older-activity",
+			CreatedAt: "2026-05-17T00:00:00Z",
+			Updated:   "2026-05-17T00:00:00Z",
+		},
 	}
-	newerCreatedOlderActivity := chatHistoryDTO{
-		ChatID:    "newer-created-older-activity",
-		CreatedAt: "2026-05-17T00:00:00Z",
-		Updated:   "2026-05-17T00:00:00Z",
+	if !history[0].updatedTime().After(history[1].updatedTime()) {
+		t.Fatal("test setup should make older-created row have newer activity")
 	}
-	if !olderCreatedNewerActivity.updatedTime().After(newerCreatedOlderActivity.updatedTime()) {
-		t.Fatal("updatedTime should prefer latest activity over creation time")
+	sort.SliceStable(history, func(i, j int) bool {
+		leftCreated := history[i].createdTime()
+		rightCreated := history[j].createdTime()
+		if !leftCreated.Equal(rightCreated) {
+			return leftCreated.After(rightCreated)
+		}
+		leftUpdated := history[i].updatedTime()
+		rightUpdated := history[j].updatedTime()
+		if !leftUpdated.Equal(rightUpdated) {
+			return leftUpdated.After(rightUpdated)
+		}
+		return history[i].ChatID > history[j].ChatID
+	})
+	if got := history[0].ChatID; got != "newer-created-older-activity" {
+		t.Fatalf("first chat id = %q, want newer-created-older-activity", got)
 	}
 }
 

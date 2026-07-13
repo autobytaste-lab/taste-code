@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Web, static test executor, and live LSP adapters used by toolExecutor.
 package runtime
 
@@ -20,7 +23,8 @@ func (t *toolExecutor) handleWebFetch(ctx context.Context, input string) (string
 		Prompt string `json:"prompt,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(input), &params); err != nil {
-		parts := strings.SplitN(input, "\n", 2)
+		parts := strings.SplitN(input, "
+", 2)
 		params.URL = strings.TrimSpace(parts[0])
 	}
 	url := strings.TrimSpace(params.URL)
@@ -66,7 +70,8 @@ func (t *toolExecutor) handleTaskList() (string, error) {
 	}
 	var sb strings.Builder
 	for _, t := range tasks {
-		sb.WriteString(fmt.Sprintf("%s: %s\n", t.ID, t.Status))
+		sb.WriteString(fmt.Sprintf("%s: %s
+", t.ID, t.Status))
 	}
 	return sb.String(), nil
 }

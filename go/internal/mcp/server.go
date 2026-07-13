@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // JsonRpcId with MarshalJSON/UnmarshalJSON for protocol-level JSON-RPC types used in MCP wire format. Defines ProtocolVersion constant (2025-03-26).
 package mcp
 
@@ -291,7 +294,9 @@ func (s *Server) writeResponse(resp JsonRpcResponse) {
 		return
 	}
 
-	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))
+	header := fmt.Sprintf("Content-Length: %d\r
+\r
+", len(body))
 	fmt.Fprint(s.out, header)
 	fmt.Fprint(s.out, string(body))
 	s.out.(interface{ Flush() error }).Flush() // best-effort flush if available

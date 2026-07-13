@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package skills provides shared discovery, loading, and management for
 // project and user skill definitions.
 package skills
@@ -450,10 +453,13 @@ func RenderText(out CommandOutput) string {
 		return out.Usage
 	case "list":
 		var sb strings.Builder
-		sb.WriteString("Skills\n")
+		sb.WriteString("Skills
+")
 		if len(out.Skills) == 0 {
-			sb.WriteString("  No skills discovered.\n")
-			sb.WriteString("  Install root      .claude/skills\n")
+			sb.WriteString("  No skills discovered.
+")
+			sb.WriteString("  Install root      .claude/skills
+")
 			sb.WriteString("  Usage             /skills install <path>")
 			return sb.String()
 		}
@@ -462,16 +468,21 @@ func RenderText(out CommandOutput) string {
 			if desc == "" {
 				desc = "-"
 			}
-			fmt.Fprintf(&sb, "  %-22s %-13s %s\n", skill.Name, skill.Origin, desc)
-			fmt.Fprintf(&sb, "      %s\n", skill.Path)
+			fmt.Fprintf(&sb, "  %-22s %-13s %s
+", skill.Name, skill.Origin, desc)
+			fmt.Fprintf(&sb, "      %s
+", skill.Path)
 		}
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	case "show":
 		if out.Skill == nil {
-			return "Skills\n  No skill selected"
+			return "Skills
+  No skill selected"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skill\n")
+		sb.WriteString("Skill
+")
 		writeField(&sb, "Name", out.Skill.Name)
 		writeField(&sb, "Slug", out.Skill.Slug)
 		writeField(&sb, "Description", out.Skill.Description)
@@ -479,52 +490,70 @@ func RenderText(out CommandOutput) string {
 		writeField(&sb, "Format", out.Skill.Format)
 		writeField(&sb, "Path", out.Skill.Path)
 		writeField(&sb, "Root", out.Skill.Root)
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	case "load":
 		if out.Load == nil {
-			return "Skills\n  No skill loaded"
+			return "Skills
+  No skill loaded"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skill loaded\n")
+		sb.WriteString("Skill loaded
+")
 		writeField(&sb, "Name", out.Load.Skill)
 		writeField(&sb, "Description", out.Load.Description)
 		writeField(&sb, "Path", out.Load.Path)
 		writeField(&sb, "Args", out.Load.Args)
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 		sb.WriteString(out.Load.Prompt)
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	case "install":
 		if out.Installed == nil {
-			return "Skills\n  Install complete"
+			return "Skills
+  Install complete"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skill installed\n")
+		sb.WriteString("Skill installed
+")
 		writeField(&sb, "Name", out.Installed.Name)
 		writeField(&sb, "Path", out.Installed.Path)
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	case "remove":
 		var sb strings.Builder
-		sb.WriteString("Skill removed\n")
+		sb.WriteString("Skill removed
+")
 		writeField(&sb, "Path", out.Removed)
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	case "doctor":
 		if out.Doctor == nil {
-			return "Skills doctor\n  No result"
+			return "Skills doctor
+  No result"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skills doctor\n")
+		sb.WriteString("Skills doctor
+")
 		writeField(&sb, "Workspace", out.Doctor.CWD)
 		writeField(&sb, "Install root", out.Doctor.InstallRoot)
-		fmt.Fprintf(&sb, "  %-16s %d\n", "Roots", len(out.Doctor.Roots))
-		fmt.Fprintf(&sb, "  %-16s %d\n", "Skills", out.Doctor.SkillCount)
-		sb.WriteString("  Checks\n")
+		fmt.Fprintf(&sb, "  %-16s %d
+", "Roots", len(out.Doctor.Roots))
+		fmt.Fprintf(&sb, "  %-16s %d
+", "Skills", out.Doctor.SkillCount)
+		sb.WriteString("  Checks
+")
 		for _, check := range out.Doctor.Checks {
-			fmt.Fprintf(&sb, "    %-8s %-14s %s\n", check.Status, check.Name, check.Message)
+			fmt.Fprintf(&sb, "    %-8s %-14s %s
+", check.Status, check.Name, check.Message)
 			if check.Detail != "" {
-				fmt.Fprintf(&sb, "      %s\n", check.Detail)
+				fmt.Fprintf(&sb, "      %s
+", check.Detail)
 			}
 		}
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	default:
 		if out.Message != "" {
 			return out.Message
@@ -771,7 +800,8 @@ func homeDir() string {
 
 // parseFrontmatterValue implements the parse frontmatter value operation.
 func parseFrontmatterValue(contents string, key string) string {
-	lines := strings.Split(contents, "\n")
+	lines := strings.Split(contents, "
+")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return ""
 	}
@@ -1006,7 +1036,8 @@ func splitArgs(input string) ([]string, error) {
 			quote = ch
 			continue
 		}
-		if ch == ' ' || ch == '\t' || ch == '\n' {
+		if ch == ' ' || ch == '\t' || ch == '
+' {
 			if current.Len() > 0 {
 				out = append(out, current.String())
 				current.Reset()
@@ -1033,5 +1064,6 @@ func writeField(sb *strings.Builder, label string, value string) {
 	if value == "" {
 		return
 	}
-	fmt.Fprintf(sb, "  %-16s %s\n", label, value)
+	fmt.Fprintf(sb, "  %-16s %s
+", label, value)
 }

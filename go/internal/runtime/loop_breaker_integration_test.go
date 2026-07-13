@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Integration tests for the agent-loop circuit breaker and sampling-parameter
 // propagation through ConversationRuntime.sendStreamMessage.
 package runtime
@@ -76,7 +79,9 @@ func TestSendStreamMessagePropagatesSamplingOptions(t *testing.T) {
 		WithTopP(floatPtr(0.85)),
 		WithFrequencyPenalty(floatPtr(0.4)),
 		WithPresencePenalty(floatPtr(0.2)),
-		WithStopSequences([]string{"\n\nHuman:"}),
+		WithStopSequences([]string{"
+
+Human:"}),
 		WithAllowedTools([]string{"read_file"}),
 	)
 	if _, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil); err != nil {
@@ -95,8 +100,12 @@ func TestSendStreamMessagePropagatesSamplingOptions(t *testing.T) {
 	if opts.PresencePenalty == nil || *opts.PresencePenalty != 0.2 {
 		t.Errorf("PresencePenalty = %v, want 0.2", opts.PresencePenalty)
 	}
-	if len(opts.StopSequences) != 1 || opts.StopSequences[0] != "\n\nHuman:" {
-		t.Errorf("StopSequences = %v, want [\\n\\nHuman:]", opts.StopSequences)
+	if len(opts.StopSequences) != 1 || opts.StopSequences[0] != "
+
+Human:" {
+		t.Errorf("StopSequences = %v, want [\
+\
+Human:]", opts.StopSequences)
 	}
 }
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Extracted from taste_code_home.dart to keep home state maintainable.
 part of '../tastecode_ui.dart';
 
@@ -577,15 +580,51 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     _scheduleScrollToBottom(immediate: immediate);
   }
 
-  void _resetConversationScrollForSelectedChat() {
-    _conversationAutoScrollAttached = true;
+  void _resetConversationScrollForSelectedChat({bool scrollToBottom = true}) {
     _scrollToBottomScheduled = false;
+    // Always attach auto-scroll for sidebar selections so new messages
+    // scroll into view after the user starts interacting.
+    _conversationAutoScrollAttached = true;
     if (_showScrollToBottomButton && mounted) {
       _setHomeState(() {
         _showScrollToBottomButton = false;
       });
     }
-    _scheduleScrollToBottom(immediate: true);
+    if (scrollToBottom) {
+      _scheduleScrollToBottom(immediate: true);
+    } else {
+      // For sidebar chat selection, scroll to top so the user can see the
+      // full conversation from the beginning. This is especially important
+      // for running chats where clicking the sidebar item should show the
+      // conversation context rather than jumping to the latest message.
+      _scrollToTop(immediate: true);
+    }
+  }
+
+  void _scrollToTop({bool immediate = false}) {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+    _scrollToBottomScheduled = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToBottomScheduled = false;
+      if (!mounted || !_scrollController.hasClients) {
+        return;
+      }
+      if (immediate) {
+        _scrollController.jumpTo(0);
+        _syncConversationScrollIntent();
+        return;
+      }
+      unawaited(_scrollController
+          .animateTo(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+          .then((_) => _syncConversationScrollIntent())
+          .catchError((_) => null));
+    });
   }
 
   void _jumpToLatestMessage() {

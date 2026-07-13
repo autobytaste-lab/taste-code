@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Extracted from taste_code_home.dart to keep home state maintainable.
 part of '../tastecode_ui.dart';
 
@@ -147,16 +150,22 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     return null;
   }
 
-  ChatConversation? _cachedHistoryChat(String chatId) {
-    final id = canonicalChatHistoryId(chatId);
+  ChatConversation? _cachedHistoryChat(ProjectChatHistoryItem item) {
+    final id = canonicalChatHistoryId(item.chatId);
     if (id.isEmpty) {
       return null;
     }
     final existing = _chatById(id);
     if (existing != null && existing.messages.isNotEmpty) {
+      if (chatConversationSatisfiesHistorySummary(existing, item)) {
+        debugPrint(
+            '[TasteCode ChatHistory] _cachedHistoryChat found in _chats: $id (${existing.messages.length} messages)');
+        return existing;
+      }
       debugPrint(
-          '[TasteCode ChatHistory] _cachedHistoryChat found in _chats: $id (${existing.messages.length} messages)');
-      return existing;
+          '[TasteCode ChatHistory] _cachedHistoryChat ignoring incomplete _chats entry: $id '
+          '(cached=${existing.messageCount}, users=${existing.userCount}, assistants=${existing.assistantCount}; '
+          'history=${item.messageCount}, users=${item.userCount}, assistants=${item.assistantCount})');
     }
     final detail = _conversationStore.detailFor(id);
     final chat = detail?.chat;
@@ -174,6 +183,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           '[TasteCode ChatHistory] _cachedHistoryChat workspace mismatch for: $id (stored=${chat.workspacePath}, current=$_workspacePath, match=$workspaceMatch)');
       return null;
     }
+    if (!chatConversationSatisfiesHistorySummary(chat, item)) {
+      debugPrint(
+          '[TasteCode ChatHistory] _cachedHistoryChat ignoring incomplete store entry: $id '
+          '(cached=${chat.messageCount}, users=${chat.userCount}, assistants=${chat.assistantCount}; '
+          'history=${item.messageCount}, users=${item.userCount}, assistants=${item.assistantCount})');
+      return null;
+    }
     debugPrint(
         '[TasteCode ChatHistory] _cachedHistoryChat found in store: $id (messages=${chat.messages.length})');
     return chat;
@@ -184,7 +200,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (chatId.isNotEmpty) {
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory called: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
-      final cached = _cachedHistoryChat(chatId);
+      final cached = _cachedHistoryChat(item);
       // Reuse the canonical in-memory object on every revisit so stream
       // callbacks, selection state, and the visible conversation cannot split
       // across copies. The bounded display-state refresh below reconciles any
@@ -216,7 +232,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         });
         unawaited(_refreshTodos());
         unawaited(_refreshChatDisplayState(chatId));
-        _resetConversationScrollForSelectedChat();
+        _resetConversationScrollForSelectedChat(scrollToBottom: false);
         _focusNode.requestFocus();
         debugPrint(
             '[TasteCode ChatHistory] _openProjectHistory completed (cached path): $chatId');
@@ -285,7 +301,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _workspaceTodos = const [];
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
-    _resetConversationScrollForSelectedChat();
+    _resetConversationScrollForSelectedChat(scrollToBottom: false);
     _focusNode.requestFocus();
   }
 
@@ -419,7 +435,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _notifyConversationSummariesChanged();
       if (canonicalChatHistoryId(_activeChatId) == id) {
         _notifyActiveConversationChanged();
-        _scrollToBottom();
+        if (resolved.hasLiveWork) {
+          _scrollToBottom();
+        }
       }
     } on UnsupportedError {
       // Some transports do not expose the bounded display-state endpoint yet.
@@ -498,7 +516,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     });
     _notifyConversationSummariesChanged();
     _notifyActiveConversationChanged();
-    _resetConversationScrollForSelectedChat();
+    _resetConversationScrollForSelectedChat(scrollToBottom: false);
     if (alreadyHydrating) {
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat reselected while hydration is in flight: $chatId');
@@ -609,7 +627,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         debugPrint(
             '[TasteCode ChatHistory] _hydrateProjectChat refreshing todos and scrolling to bottom');
         unawaited(_refreshTodos());
-        _scrollToBottom();
+        if (detail.chat.hasLiveWork) {
+          _scrollToBottom();
+        }
         _focusNode.requestFocus();
       }
       debugPrint(

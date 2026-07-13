@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -40,7 +43,8 @@ func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read events: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	if len(lines) != 1 {
 		t.Fatalf("events lines = %d, want 1: %s", len(lines), data)
 	}
@@ -68,11 +72,13 @@ func TestToolErrorDiagnosticsRecorderRecordsFirstFailure(t *testing.T) {
 	reportText := string(report)
 	for _, want := range []string{"TasteCode Doctor Bug Report", "Go Runtime Cost Snapshot", "bash:exit status <number>", "events.jsonl"} {
 		if !strings.Contains(reportText, want) {
-			t.Fatalf("bug report missing %q:\n%s", want, reportText)
+			t.Fatalf("bug report missing %q:
+%s", want, reportText)
 		}
 	}
 	if strings.Contains(reportText, `{"command":"false"}`) || strings.Contains(reportText, "partial") {
-		t.Fatalf("bug report should not include raw input/output:\n%s", reportText)
+		t.Fatalf("bug report should not include raw input/output:
+%s", reportText)
 	}
 }
 
@@ -257,7 +263,8 @@ func TestToolErrorDiagnosticsRecorderNotifiesOnThirdRepeatedFailure(t *testing.T
 	if err != nil {
 		t.Fatalf("read notifications: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	if len(lines) != 1 {
 		t.Fatalf("notification lines = %d, want 1: %s", len(lines), data)
 	}
@@ -310,7 +317,8 @@ func readToolDiagnosticsSummaryForTest(t *testing.T, root, sessionID string) Too
 	}
 	var summary ToolErrorDiagnosticsSummary
 	if err := json.Unmarshal(data, &summary); err != nil {
-		t.Fatalf("issues summary is invalid json: %v\n%s", err, data)
+		t.Fatalf("issues summary is invalid json: %v
+%s", err, data)
 	}
 	return summary
 }
@@ -323,7 +331,8 @@ func readToolDiagnosticEventsForTest(t *testing.T, root, sessionID string) []Too
 	if err != nil {
 		t.Fatalf("read events: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	events := make([]ToolErrorDiagnosticEvent, 0, len(lines))
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
@@ -331,7 +340,8 @@ func readToolDiagnosticEventsForTest(t *testing.T, root, sessionID string) []Too
 		}
 		var event ToolErrorDiagnosticEvent
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
-			t.Fatalf("event is invalid json: %v\n%s", err, line)
+			t.Fatalf("event is invalid json: %v
+%s", err, line)
 		}
 		events = append(events, event)
 	}

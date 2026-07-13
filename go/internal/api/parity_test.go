@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 //go:build integration
 
 package api_test
@@ -52,7 +55,8 @@ func buildBinary(t *testing.T) string {
 	cmd.Dir = ".."
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("failed to build tastecode: %v\n%s", err, string(output))
+		t.Fatalf("failed to build tastecode: %v
+%s", err, string(output))
 	}
 	return binPath
 }
@@ -204,12 +208,14 @@ func TestParityStreamingText(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON output: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON output: %v
+%s", err, stdout)
 	}
 	if result["message"] == nil {
 		t.Error("expected 'message' field in JSON output")
@@ -225,7 +231,8 @@ func TestParityReadFileRoundtrip(t *testing.T) {
 	ws := newHarnessWorkspace(t, "read_file_roundtrip")
 
 	fixturePath := filepath.Join(ws.root, "fixture.txt")
-	if err := os.WriteFile(fixturePath, []byte("alpha parity line\n"), 0644); err != nil {
+	if err := os.WriteFile(fixturePath, []byte("alpha parity line
+"), 0644); err != nil {
 		t.Fatalf("failed to create fixture: %v", err)
 	}
 
@@ -241,12 +248,14 @@ func TestParityReadFileRoundtrip(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -263,7 +272,10 @@ func TestParityGrepChunkAssembly(t *testing.T) {
 	ws := newHarnessWorkspace(t, "grep_chunk_assembly")
 
 	fixturePath := filepath.Join(ws.root, "fixture.txt")
-	content := "alpha parity line\nbeta line\ngamma parity line\n"
+	content := "alpha parity line
+beta line
+gamma parity line
+"
 	if err := os.WriteFile(fixturePath, []byte(content), 0644); err != nil {
 		t.Fatalf("failed to create fixture: %v", err)
 	}
@@ -280,12 +292,14 @@ func TestParityGrepChunkAssembly(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -309,12 +323,14 @@ func TestParityWriteFileAllowed(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -338,12 +354,14 @@ func TestParityWriteFileDenied(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -356,7 +374,10 @@ func TestParityMultiToolTurnRoundtrip(t *testing.T) {
 	ws := newHarnessWorkspace(t, "multi_tool_turn_roundtrip")
 
 	fixturePath := filepath.Join(ws.root, "fixture.txt")
-	content := "alpha parity line\nbeta line\ngamma parity line\n"
+	content := "alpha parity line
+beta line
+gamma parity line
+"
 	if err := os.WriteFile(fixturePath, []byte(content), 0644); err != nil {
 		t.Fatalf("failed to create fixture: %v", err)
 	}
@@ -373,12 +394,14 @@ func TestParityMultiToolTurnRoundtrip(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -402,12 +425,14 @@ func TestParityBashStdoutRoundtrip(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -429,14 +454,17 @@ func TestParityBashPermissionPromptApproved(t *testing.T) {
 		"PARITY_SCENARIO:" + scenarioBashPermissionPromptApproved,
 	}
 
-	stdout, _, err := runCLI(t, binPath, ws.root, args, "y\n")
+	stdout, _, err := runCLI(t, binPath, ws.root, args, "y
+")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -458,14 +486,17 @@ func TestParityBashPermissionPromptDenied(t *testing.T) {
 		"PARITY_SCENARIO:" + scenarioBashPermissionPromptDenied,
 	}
 
-	stdout, _, err := runCLI(t, binPath, ws.root, args, "n\n")
+	stdout, _, err := runCLI(t, binPath, ws.root, args, "n
+")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -488,12 +519,14 @@ func TestParityPluginToolRoundtrip(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 2 {
 		t.Errorf("iterations: got %v, want 2", result["iterations"])
@@ -516,12 +549,14 @@ func TestParityAutoCompactTriggered(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 1 {
 		t.Errorf("iterations: got %v, want 1", result["iterations"])
@@ -544,12 +579,14 @@ func TestParityTokenCostReporting(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-		t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+		t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 	}
 	if iter, ok := result["iterations"].(float64); !ok || iter != 1 {
 		t.Errorf("iterations: got %v, want 1", result["iterations"])
@@ -581,7 +618,8 @@ func TestParityRequestCapture(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	reqs := server.CapturedRequests()
@@ -641,7 +679,8 @@ func TestParityConcurrentRequests(t *testing.T) {
 			}
 			stdout, stderr, err := runCLI(t, binPath, ws.root, args, "")
 			if err != nil {
-				errChan <- fmt.Errorf("scenario %d failed: %v\n%s", n, err, stderr)
+				errChan <- fmt.Errorf("scenario %d failed: %v
+%s", n, err, stderr)
 				return
 			}
 			var result map[string]interface{}
@@ -681,8 +720,10 @@ func TestParityAllScenarios(t *testing.T) {
 		{scenarioWriteFileDenied, "read-only", []string{"write_file"}, ""},
 		{scenarioMultiToolTurnRoundtrip, "read-only", []string{"read_file,grep_search"}, ""},
 		{scenarioBashStdoutRoundtrip, "danger-full-access", []string{"bash"}, ""},
-		{scenarioBashPermissionPromptApproved, "workspace-write", []string{"bash"}, "y\n"},
-		{scenarioBashPermissionPromptDenied, "workspace-write", []string{"bash"}, "n\n"},
+		{scenarioBashPermissionPromptApproved, "workspace-write", []string{"bash"}, "y
+"},
+		{scenarioBashPermissionPromptDenied, "workspace-write", []string{"bash"}, "n
+"},
 		{scenarioPluginToolRoundtrip, "workspace-write", nil, ""},
 		{scenarioAutoCompactTriggered, "read-only", nil, ""},
 		{scenarioTokenCostReporting, "read-only", nil, ""},
@@ -704,12 +745,14 @@ func TestParityAllScenarios(t *testing.T) {
 
 			stdout, _, err := runCLI(t, binPath, ws.root, args, sc.stdin)
 			if err != nil {
-				t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+				t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 			}
 
 			var result map[string]interface{}
 			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
-				t.Fatalf("invalid JSON: %v\n%s", err, stdout)
+				t.Fatalf("invalid JSON: %v
+%s", err, stdout)
 			}
 
 			for _, field := range []string{"message", "model", "iterations", "tool_uses", "tool_results", "usage", "estimated_cost"} {
@@ -738,7 +781,8 @@ func TestParityCLIHelp(t *testing.T) {
 	cmd := exec.Command(binPath, "--help")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("help command failed: %v\n%s", err, string(output))
+		t.Fatalf("help command failed: %v
+%s", err, string(output))
 	}
 
 	help := string(output)
@@ -756,7 +800,8 @@ func TestParityCLIVersion(t *testing.T) {
 	cmd := exec.Command(binPath, "--version")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("version command failed: %v\n%s", err, string(output))
+		t.Fatalf("version command failed: %v
+%s", err, string(output))
 	}
 	if !strings.Contains(string(output), "tastecode-go") {
 		t.Errorf("version output should contain 'tastecode-go', got: %s", string(output))
@@ -765,11 +810,13 @@ func TestParityCLIVersion(t *testing.T) {
 	cmd = exec.Command(binPath, "--version", "--output-format", "json")
 	output, err = cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("version JSON command failed: %v\n%s", err, string(output))
+		t.Fatalf("version JSON command failed: %v
+%s", err, string(output))
 	}
 	var v map[string]interface{}
 	if err := json.Unmarshal(output, &v); err != nil {
-		t.Fatalf("version JSON output is not valid JSON: %v\n%s", err, string(output))
+		t.Fatalf("version JSON output is not valid JSON: %v
+%s", err, string(output))
 	}
 	if v["kind"] != "version" {
 		t.Errorf("version kind should be 'version', got: %v", v["kind"])
@@ -791,12 +838,14 @@ func TestParityJSONOutputStructure(t *testing.T) {
 
 	stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 	if err != nil {
-		t.Fatalf("CLI failed: %v\nstdout: %s", err, stdout)
+		t.Fatalf("CLI failed: %v
+stdout: %s", err, stdout)
 	}
 
 	var raw map[string]interface{}
 	if err := json.Unmarshal([]byte(stdout), &raw); err != nil {
-		t.Fatalf("JSON output is not valid: %v\n%s", err, stdout)
+		t.Fatalf("JSON output is not valid: %v
+%s", err, stdout)
 	}
 
 	requiredFields := []string{"message", "model", "iterations", "tool_uses", "tool_results", "usage", "estimated_cost", "auto_compaction"}
@@ -830,7 +879,8 @@ func TestParityMockServiceCapturedRequests(t *testing.T) {
 		}
 		stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 		if err != nil {
-			t.Fatalf("scenario %s failed: %v\n%s", name, err, stdout)
+			t.Fatalf("scenario %s failed: %v
+%s", name, err, stdout)
 		}
 	}
 
@@ -866,7 +916,8 @@ func TestParityNonStreaming(t *testing.T) {
 
 	var result map[string]interface{}
 	if err := json.Unmarshal([]byte(body), &result); err != nil {
-		t.Fatalf("response is not valid JSON: %v\n%s", err, body)
+		t.Fatalf("response is not valid JSON: %v
+%s", err, body)
 	}
 
 	content, ok := result["content"].([]interface{})
@@ -954,7 +1005,8 @@ func TestParitySSEEventStructureDirect(t *testing.T) {
 		}
 	}
 
-	lines := strings.Split(body, "\n")
+	lines := strings.Split(body, "
+")
 	var lastEvent string
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
@@ -967,7 +1019,8 @@ func TestParitySSEEventStructureDirect(t *testing.T) {
 			}
 			var jsonVal interface{}
 			if err := json.Unmarshal([]byte(data), &jsonVal); err != nil {
-				t.Errorf("invalid JSON in %s event data: %v\n%s", lastEvent, err, data)
+				t.Errorf("invalid JSON in %s event data: %v
+%s", lastEvent, err, data)
 			}
 		}
 	}
@@ -1090,7 +1143,8 @@ func TestParityCapturedRequestsCount(t *testing.T) {
 		}
 		stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 		if err != nil {
-			t.Fatalf("scenario %s failed: %v\n%s", name, err, stdout)
+			t.Fatalf("scenario %s failed: %v
+%s", name, err, stdout)
 		}
 	}
 
@@ -1117,7 +1171,8 @@ func TestParityScenarioRequestIDs(t *testing.T) {
 		}
 		stdout, _, err := runCLI(t, binPath, ws.root, args, "")
 		if err != nil {
-			t.Fatalf("run %d failed: %v\n%s", i, err, stdout)
+			t.Fatalf("run %d failed: %v
+%s", i, err, stdout)
 		}
 	}
 

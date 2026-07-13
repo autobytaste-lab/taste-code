@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -19,11 +22,14 @@ func ensureSystemPromptDynamicBoundary(systemPrompt string) string {
 	if strings.Contains(systemPrompt, SYSTEM_PROMPT_DYNAMIC_BOUNDARY) {
 		return systemPrompt
 	}
-	systemPrompt = strings.TrimRight(systemPrompt, "\n")
+	systemPrompt = strings.TrimRight(systemPrompt, "
+")
 	if strings.TrimSpace(systemPrompt) == "" {
 		return SYSTEM_PROMPT_DYNAMIC_BOUNDARY
 	}
-	return systemPrompt + "\n\n" + SYSTEM_PROMPT_DYNAMIC_BOUNDARY
+	return systemPrompt + "
+
+" + SYSTEM_PROMPT_DYNAMIC_BOUNDARY
 }
 
 // latestUserText implements the latest user text operation.
@@ -480,5 +486,7 @@ func appendTurnEconomyPrompt(base, guidance string) string {
 	if base == "" {
 		return guidance
 	}
-	return base + "\n\n" + guidance
+	return base + "
+
+" + guidance
 }

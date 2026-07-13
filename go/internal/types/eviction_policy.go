@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // EvictionPolicy enum and constants shared between runtime and registry packages for controlling stale entry cleanup in MCP servers, task registries, and cron schedules.
 package types
 

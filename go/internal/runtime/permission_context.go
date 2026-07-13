@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // PermissionOverride / PermissionContext structs carry contextual data (tool name, input payload, hook results) for structured permission decisions during tool call authorization.
 package runtime
 

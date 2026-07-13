@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Recipe struct with TriggerCondition (error pattern regex, max retries, timeout) and ordered RecoveryStep actions (retry/fallback/rollback/notify). Provides JSON persistence for declarative recovery definitions.
 package recovery
 

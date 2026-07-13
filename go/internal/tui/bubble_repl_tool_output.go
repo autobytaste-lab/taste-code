@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -518,11 +521,15 @@ func bashDurationText(parsed map[string]interface{}) string {
 
 // bashOutputLines implements the bash output lines operation.
 func bashOutputLines(output string) []string {
-	output = strings.TrimRight(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	output = strings.TrimRight(strings.ReplaceAll(output, "\r
+", "
+"), "
+")
 	if strings.TrimSpace(output) == "" {
 		return nil
 	}
-	return strings.Split(output, "\n")
+	return strings.Split(output, "
+")
 }
 
 // bashCompactOutputPreview implements the bash compact output preview operation.
@@ -617,7 +624,9 @@ func formatWriteToolOutputWithInput(parsed map[string]interface{}, input map[str
 		return lines
 	}
 	lines = append(lines, "Code changes")
-	for _, line := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
+	for _, line := range strings.Split(strings.TrimRight(content, "
+"), "
+") {
 		lines = append(lines, "+  "+line)
 	}
 	return lines
@@ -649,11 +658,13 @@ func countWrittenContentLines(content string) int {
 	if content == "" {
 		return 0
 	}
-	trimmed := strings.TrimRight(content, "\n")
+	trimmed := strings.TrimRight(content, "
+")
 	if trimmed == "" {
 		return 0
 	}
-	return len(strings.Split(trimmed, "\n"))
+	return len(strings.Split(trimmed, "
+"))
 }
 
 // formatEditToolOutput implements the format edit tool output operation.
@@ -693,8 +704,12 @@ func formatEditToolInputDiffLines(input map[string]interface{}, showFull bool) [
 	if oldText == "" && newText == "" {
 		return nil
 	}
-	oldLines := strings.Split(strings.TrimRight(oldText, "\n"), "\n")
-	newLines := strings.Split(strings.TrimRight(newText, "\n"), "\n")
+	oldLines := strings.Split(strings.TrimRight(oldText, "
+"), "
+")
+	newLines := strings.Split(strings.TrimRight(newText, "
+"), "
+")
 	if oldText == "" {
 		oldLines = nil
 	}
@@ -964,7 +979,8 @@ func formatSearchToolOutput(parsed map[string]interface{}) []string {
 }
 
 func firstNonEmptySearchContentLine(content string) string {
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(content, "
+") {
 		line = compactWhitespace(strings.TrimSpace(line))
 		if line != "" {
 			return line
@@ -1017,13 +1033,17 @@ func markdownToolText(parsed map[string]interface{}) string {
 
 // renderMarkdownToolLines implements the render markdown tool lines operation.
 func renderMarkdownToolLines(markdown string) []string {
-	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r\n"), "\r\n", "\n")
+	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r
+"), "\r
+", "
+")
 	if strings.TrimSpace(markdown) == "" {
 		return nil
 	}
 	var lines []string
 	inFence := false
-	for _, raw := range strings.Split(markdown, "\n") {
+	for _, raw := range strings.Split(markdown, "
+") {
 		line := strings.TrimRight(raw, "\r")
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
@@ -1167,8 +1187,11 @@ func summarizeGenericToolValue(value interface{}) string {
 		if trimmed == "" {
 			return ""
 		}
-		if strings.Contains(trimmed, "\n") {
-			return fmt.Sprintf("%d lines", len(strings.Split(strings.TrimRight(trimmed, "\n"), "\n")))
+		if strings.Contains(trimmed, "
+") {
+			return fmt.Sprintf("%d lines", len(strings.Split(strings.TrimRight(trimmed, "
+"), "
+")))
 		}
 		return shortenMiddle(trimmed, 72)
 	case float64:

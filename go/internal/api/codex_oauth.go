@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -375,7 +378,8 @@ func writeCodexOAuthCredentialsFile(path string, creds codexOAuthCredentials) er
 	if err != nil {
 		return err
 	}
-	encoded = append(encoded, '\n')
+	encoded = append(encoded, '
+')
 	mode := os.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()

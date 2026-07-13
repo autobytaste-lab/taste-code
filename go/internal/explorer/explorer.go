@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package explorer builds bounded, cached codebase snapshots by running
 // independent discovery jobs in parallel.
 package explorer
@@ -551,7 +554,8 @@ func runGit(ctx context.Context, root string, maxBytes int, args ...string) (str
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 	output, err := cmd.CombinedOutput()
 	if maxBytes > 0 && len(output) > maxBytes {
-		output = append(output[:maxBytes], []byte("\n... truncated ...")...)
+		output = append(output[:maxBytes], []byte("
+... truncated ...")...)
 	}
 	text := string(output)
 	if err != nil {

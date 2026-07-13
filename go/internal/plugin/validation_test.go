@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package plugin
 
 import (
@@ -14,7 +17,9 @@ func TestValidateBundleExpandsPlatformCommandPlaceholders(t *testing.T) {
 	if err := os.MkdirAll(binDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "demo-tool"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "demo-tool"), []byte("#!/bin/sh
+exit 0
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"manifestVersion":2,"name":"platform-demo","version":"1.0.0","description":"demo plugin","permissions":["execute"],"tools":[{"name":"demo","description":"demo","inputSchema":{"type":"object"},"command":"./bin/${platform}/demo-tool"}]}`
@@ -34,7 +39,9 @@ func TestPluginManagerResolvesPlatformCommandPlaceholders(t *testing.T) {
 		t.Fatal(err)
 	}
 	toolPath := filepath.Join(binDir, "demo-tool")
-	if err := os.WriteFile(toolPath, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(toolPath, []byte("#!/bin/sh
+exit 0
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"manifestVersion":2,"name":"platform-demo","version":"1.0.0","description":"demo plugin","permissions":["execute"],"defaultEnabled":true,"tools":[{"name":"demo","description":"demo","inputSchema":{"type":"object"},"command":"./bin/${platform}/demo-tool"}]}`

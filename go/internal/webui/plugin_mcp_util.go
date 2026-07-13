@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -181,7 +184,8 @@ func writePluginMCPGuideBundle(spec pluginMCPGuideBundleSpec) (pluginMCPGuideBun
 	if err != nil {
 		return pluginMCPGuideBundleResult{}, err
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := os.WriteFile(manifestPath, data, 0644); err != nil {
 		return pluginMCPGuideBundleResult{}, fmt.Errorf("write plugin manifest: %w", err)
 	}
@@ -222,7 +226,8 @@ func pluginMCPSecretRefs(required map[string]string) map[string]pluginpkg.Plugin
 }
 
 func splitPluginMCPSafeCommand(command string) ([]string, error) {
-	if strings.ContainsAny(command, "\n\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
+	if strings.ContainsAny(command, "
+\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
 		return nil, fmt.Errorf("install command contains unsupported shell operators")
 	}
 	return splitPluginMCPFieldsWithQuotes(command)
@@ -407,7 +412,8 @@ func writePluginMCPFileSecretStore(path string, values map[string]string) error 
 	if err != nil {
 		return fmt.Errorf("marshal MCP secret store: %w", err)
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create MCP secret store dir: %w", err)
 	}

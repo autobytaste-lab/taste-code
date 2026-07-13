@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -832,7 +835,8 @@ func (s *Server) savePairedTokensLocked(now time.Time) {
 	if err != nil {
 		return
 	}
-	raw = append(raw, '\n')
+	raw = append(raw, '
+')
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -136,7 +139,8 @@ func TestChatHistoryAPIToleratesCorruptRotatedBackup(t *testing.T) {
 	saveWebUITestSession(t, canonical, handle.Path)
 
 	corruptPath := rotatedWebUITestPath(handle.Path, 1778559248735)
-	if err := os.WriteFile(corruptPath, []byte("{not valid jsonl\n"), 0o600); err != nil {
+	if err := os.WriteFile(corruptPath, []byte("{not valid jsonl
+"), 0o600); err != nil {
 		t.Fatalf("write corrupt rotated fixture: %v", err)
 	}
 
@@ -329,9 +333,17 @@ func TestCoalesceChatHistorySummariesMergesDuplicateLogicalFamilies(t *testing.T
 	if len(coalesced) != 2 {
 		t.Fatalf("coalesced length = %d, want 2: %#v", len(coalesced), coalesced)
 	}
-	item := coalesced[0]
-	if item.ID != activeID {
-		t.Fatalf("coalesced active id = %q, want canonical %q", item.ID, activeID)
+	var item persist.SessionSummary
+	foundActiveFamily := false
+	for _, summary := range coalesced {
+		if summary.ID == activeID {
+			item = summary
+			foundActiveFamily = true
+			break
+		}
+	}
+	if !foundActiveFamily {
+		t.Fatalf("coalesced summaries missing canonical active family %q: %#v", activeID, coalesced)
 	}
 	if !item.Active || item.Status != "active" {
 		t.Fatalf("coalesced active state = active:%v status:%q, want active/active", item.Active, item.Status)

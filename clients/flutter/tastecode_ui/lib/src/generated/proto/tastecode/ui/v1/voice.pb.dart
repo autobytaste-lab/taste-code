@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // This is a generated file - do not edit.
 //
 // Generated from proto/tastecode/ui/v1/voice.proto.

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package AutoByTastetool
 
 import (
@@ -168,7 +171,8 @@ func TestBuilderGenerateBundleUsesShellHelperInsteadOfPython(t *testing.T) {
 	}
 	var status map[string]any
 	if err := json.Unmarshal(out, &status); err != nil {
-		t.Fatalf("helper output was not JSON: %v\n%s", err, string(out))
+		t.Fatalf("helper output was not JSON: %v
+%s", err, string(out))
 	}
 	if status["ok"] != true || !strings.Contains(status["message"].(string), "MCP-provided tools") {
 		t.Fatalf("unexpected helper status: %#v", status)
@@ -205,7 +209,14 @@ func writeSkill(t *testing.T, root, name, description, body string) {
 		t.Fatal(err)
 	}
 	title := strings.Join(strings.Split(name, "-"), " ")
-	content := "---\nname: " + name + "\ndescription: " + description + "\n---\n# " + title + "\n\n" + body + "\n"
+	content := "---
+name: " + name + "
+description: " + description + "
+---
+# " + title + "
+
+" + body + "
+"
 	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +228,8 @@ func writeJSONForTest(t *testing.T, path string, payload any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(path, append(data, '
+'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

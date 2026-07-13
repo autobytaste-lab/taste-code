@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package config
 
 import (
@@ -393,7 +396,8 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("settings should remain JSON: %v
+%s", err, data)
 	}
 	if settings["defaultProvider"] != "openai" {
 		t.Fatalf("unrelated settings should be preserved: %+v", settings)
@@ -443,7 +447,8 @@ func TestSetMCPProviderStateInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("settings should remain JSON: %v
+%s", err, data)
 	}
 	if settings["defaultProvider"] != "openai" {
 		t.Fatalf("unrelated settings should be preserved: %+v", settings)
@@ -475,7 +480,8 @@ func TestSetMCPProviderApprovalPolicyInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("settings should remain JSON: %v
+%s", err, data)
 	}
 	providers := settings["mcpProviders"].(map[string]interface{})
 	policies := providers["approvalPolicies"].(map[string]interface{})
@@ -510,7 +516,8 @@ func TestSetMCPInstalledProviderInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("settings should remain JSON: %v
+%s", err, data)
 	}
 	providers := settings["mcpProviders"].(map[string]interface{})
 	installed := providers["installed"].(map[string]interface{})
@@ -573,7 +580,8 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("settings should remain JSON: %v
+%s", err, data)
 	}
 	for key, want := range map[string]string{
 		"model":          "gpt-5.5",
@@ -636,7 +644,8 @@ func TestSetProviderSelectionInSettingsMovesAPIKeyToUserSettings(t *testing.T) {
 	}
 	var userSettings map[string]interface{}
 	if err := json.Unmarshal(userData, &userSettings); err != nil {
-		t.Fatalf("user settings should remain JSON: %v\n%s", err, userData)
+		t.Fatalf("user settings should remain JSON: %v
+%s", err, userData)
 	}
 	providers := userSettings["providers"].(map[string]interface{})
 	deepseek := providers["deepseek"].(map[string]interface{})
@@ -666,7 +675,8 @@ func TestSetProviderSelectionInSettingsKeepsAPIKeyWhenTargetIsUserSettings(t *te
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("user settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("user settings should remain JSON: %v
+%s", err, data)
 	}
 	providers := settings["providers"].(map[string]interface{})
 	openai := providers["openai"].(map[string]interface{})
@@ -725,7 +735,8 @@ func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
+		t.Fatalf("settings should remain JSON: %v
+%s", err, data)
 	}
 	if settings["defaultProvider"] != "openai" {
 		t.Fatalf("unrelated setting should be preserved: %+v", settings)
@@ -1308,7 +1319,8 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 		t.Fatalf("expected default settings.json to be created: %v", err)
 	}
 	if string(data) != DefaultSettingsJSON {
-		t.Errorf("unexpected default settings content:\n%s", data)
+		t.Errorf("unexpected default settings content:
+%s", data)
 	}
 	if cfg.FeatureConfig.MaxIterations != 2147483647 {
 		t.Errorf("default maxIterations = %d, want 2147483647", cfg.FeatureConfig.MaxIterations)

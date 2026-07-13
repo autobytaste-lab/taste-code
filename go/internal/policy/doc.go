@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package policy implements the permission and safety enforcement engine for
 // TasteCode. It classifies actions (bash, file read/write, git), evaluates them
 // against configurable policies (enforce / audit / off), and provides recovery

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tools
 
 import (
@@ -110,7 +113,9 @@ func fakeLSPWrapper(t *testing.T, mode string) string {
 	}
 
 	path := filepath.Join(t.TempDir(), "fake-lsp")
-	script := fmt.Sprintf("#!/bin/sh\n%s exec %q -test.run=TestFakeLSPServer -- \"$@\"\n", envPrefix, exe)
+	script := fmt.Sprintf("#!/bin/sh
+%s exec %q -test.run=TestFakeLSPServer -- \"$@\"
+", envPrefix, exe)
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake LSP wrapper: %v", err)
 	}

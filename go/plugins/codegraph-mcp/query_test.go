@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -12,8 +15,12 @@ func TestQueryCoordinatorSearchesAcrossRepos(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	addIndexedFixtureRepo(t, registry, "one", "package main\nfunc ServeOne() {}\n")
-	addIndexedFixtureRepo(t, registry, "two", "package main\nfunc ServeTwo() {}\n")
+	addIndexedFixtureRepo(t, registry, "one", "package main
+func ServeOne() {}
+")
+	addIndexedFixtureRepo(t, registry, "two", "package main
+func ServeTwo() {}
+")
 
 	coordinator := NewQueryCoordinator(registry)
 	result, err := coordinator.Search("Serve", SearchOptions{MaxResults: 10})

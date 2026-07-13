@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -1855,10 +1858,12 @@ func TestCodexOAuthLoginEndpoint(t *testing.T) {
 func TestFilesEndpointReturnsProjectTree(t *testing.T) {
 	dir := t.TempDir()
 	otherDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(otherDir, "other.go"), []byte("package other\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(otherDir, "other.go"), []byte("package other
+"), 0o644); err != nil {
 		t.Fatalf("write other file: %v", err)
 	}
 	if err := os.Mkdir(filepath.Join(dir, "internal"), 0o755); err != nil {
@@ -1901,7 +1906,8 @@ func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
 		t.Fatalf("mkdir planning: %v", err)
 	}
 	path := filepath.Join(dir, ".planning", "ROADMAP.md")
-	if err := os.WriteFile(path, []byte("# Roadmap\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("# Roadmap
+"), 0o644); err != nil {
 		t.Fatalf("write roadmap: %v", err)
 	}
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
@@ -1915,7 +1921,8 @@ func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
 		t.Fatalf("decode file content: %v", err)
 	}
-	if body.Content != "# Roadmap\n" {
+	if body.Content != "# Roadmap
+" {
 		t.Fatalf("content = %q, want roadmap", body.Content)
 	}
 	if body.Path != filepath.ToSlash(path) {
@@ -1928,7 +1935,8 @@ func TestFileEndpointReturnsWorkspaceFileContent(t *testing.T) {
 func TestFileEndpointRejectsOutsideWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
-	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+	if err := os.WriteFile(outside, []byte("secret
+"), 0o644); err != nil {
 		t.Fatalf("write outside file: %v", err)
 	}
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: dir})
@@ -1945,7 +1953,8 @@ func TestFileEndpointRejectsOutsideWorkspace(t *testing.T) {
 func TestFileEndpointRejectsSymlinkOutsideWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
-	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+	if err := os.WriteFile(outside, []byte("secret
+"), 0o644); err != nil {
 		t.Fatalf("write outside file: %v", err)
 	}
 	link := filepath.Join(dir, "linked.md")
@@ -1970,7 +1979,8 @@ func TestFileOpenEndpointOpensWorkspaceFileFromJSONWorkspaceRoot(t *testing.T) {
 		t.Fatalf("mkdir nested: %v", err)
 	}
 	path := filepath.Join(nested, "main.dart")
-	if err := os.WriteFile(path, []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("void main() {}
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -2018,7 +2028,8 @@ func TestFileOpenEndpointNormalizesRelativeWorkspaceRoot(t *testing.T) {
 	if err := os.Mkdir(workspace, 0o755); err != nil {
 		t.Fatalf("mkdir workspace: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Test\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "README.md"), []byte("# Test
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 	oldwd, err := os.Getwd()
@@ -2061,7 +2072,8 @@ func TestFileOpenEndpointNormalizesRelativeWorkspaceRoot(t *testing.T) {
 func TestFileOpenEndpointRejectsOutsideWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret.md")
-	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+	if err := os.WriteFile(outside, []byte("secret
+"), 0o644); err != nil {
 		t.Fatalf("write outside file: %v", err)
 	}
 	previousOpen := openWorkspacePathCommand
@@ -2235,7 +2247,9 @@ func TestLogsEndpointReturnsRecentLogLines(t *testing.T) {
 	raw := strings.Join([]string{
 		`{"time":"2099-05-05T10:00:00Z","level":"INFO","msg":"turn.started","session_id":"session-1"}`,
 		`{"time":"2099-05-05T10:00:01Z","level":"ERROR","msg":"tool.failed","error":"boom"}`,
-	}, "\n") + "\n"
+	}, "
+") + "
+"
 	if err := os.WriteFile(logPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write log: %v", err)
 	}
@@ -2277,7 +2291,9 @@ func TestLogsEndpointScopesLinesToActiveChat(t *testing.T) {
 		`{"time":"2099-05-05T10:00:01Z","level":"ERROR","msg":"active failed","chat_id":"chat-2","session_id":"session-2","error":"boom","tool":"read_file","path":".planning/ROADMAP.md"}`,
 		`{"time":"2099-05-05T10:00:01.5Z","level":"DEBUG","msg":"agent lane event","agent_id":"agent-active","status":"running","activity":"provider processing prompt"}`,
 		`{"time":"2099-05-05T10:00:02Z","level":"INFO","msg":"unscoped runtime line"}`,
-	}, "\n") + "\n"
+	}, "
+") + "
+"
 	if err := os.WriteFile(processLog, []byte(processRaw), 0o644); err != nil {
 		t.Fatalf("write process log: %v", err)
 	}
@@ -4154,7 +4170,8 @@ func TestChatHistoryEndpointReturnsProjectChatItems(t *testing.T) {
 		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"ok"}]}}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Add a review panel"}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -4192,14 +4209,16 @@ func TestChatHistoryEndpointScopesSessionsByWorkspace(t *testing.T) {
 		`{"type":"session_meta","session_id":"chat-a","workspace_root":"` + filepath.ToSlash(projectA) + `"}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Project A only"}]}}`,
 		"",
-	}, "\n")), 0o644); err != nil {
+	}, "
+")), 0o644); err != nil {
 		t.Fatalf("write project A session: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(sessionDirB, "chat-b.jsonl"), []byte(strings.Join([]string{
 		`{"type":"session_meta","session_id":"chat-b","workspace_root":"` + filepath.ToSlash(projectB) + `"}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Project B only"}]}}`,
 		"",
-	}, "\n")), 0o644); err != nil {
+	}, "
+")), 0o644); err != nil {
 		t.Fatalf("write project B session: %v", err)
 	}
 
@@ -4870,7 +4889,8 @@ func TestChatHistoryItemIncludesHydrationMetadata(t *testing.T) {
 	workspace := t.TempDir()
 	sessionsDir := testWebUISessionDir(t, workspace)
 	path := filepath.Join(sessionsDir, "session-detail.jsonl")
-	if err := os.WriteFile(path, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("{\"type\":\"message\",\"message\":{\"role\":\"user\",\"blocks\":[{\"type\":\"text\",\"text\":\"hello\"}]}}
+"), 0o600); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
 	handler := NewHandler(Config{Submit: noopSubmit, CWD: workspace})
@@ -4901,12 +4921,14 @@ func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 		`{"type":"session_meta","session_id":"active-chat","created_at_ms":1000,"updated_at_ms":3000}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"active prompt"}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	archivedRaw := strings.Join([]string{
 		`{"type":"session_meta","session_id":"archived-chat","created_at_ms":2000,"updated_at_ms":2000}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"archived prompt"}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(activePath, []byte(activeRaw), 0o600); err != nil {
 		t.Fatalf("write active session: %v", err)
 	}
@@ -4969,7 +4991,8 @@ func TestChatHistoryItemEndpointReturnsSavedConversation(t *testing.T) {
 		`{"type":"message","message":{"role":"tool","blocks":[{"type":"tool_result","tool_use_id":"t1","tool_name":"bash","output":"hidden"}]}}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Add a review panel"}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -5078,7 +5101,8 @@ func TestChatHistoryItemEndpointArchivesSavedConversation(t *testing.T) {
 	raw := strings.Join([]string{
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -5131,7 +5155,8 @@ func TestChatHistoryItemEndpointArchivesSavedConversationWithPostAction(t *testi
 		t.Fatalf("mkdir sessions: %v", err)
 	}
 	sessionPath := filepath.Join(sessionDir, "chat.jsonl")
-	raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}` + "\n"
+	raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Remove this chat"}]}}` + "
+"
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -5173,7 +5198,8 @@ func TestChatHistoryEndpointArchivesProjectHistory(t *testing.T) {
 	todoPaths := make(map[string]string)
 	for _, id := range []string{"chat-a", "chat-b"} {
 		path := filepath.Join(sessionDir, id+".jsonl")
-		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "\n"
+		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "
+"
 		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 			t.Fatalf("write session %s: %v", id, err)
 		}
@@ -5235,7 +5261,8 @@ func TestChatHistoryEndpointArchivesProjectHistoryWithPostAction(t *testing.T) {
 	}
 	for _, id := range []string{"chat-a", "chat-b"} {
 		path := filepath.Join(sessionDir, id+".jsonl")
-		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "\n"
+		raw := `{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"` + id + `"}]}}` + "
+"
 		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 			t.Fatalf("write session %s: %v", id, err)
 		}
@@ -5283,13 +5310,16 @@ func TestGitEndpointsReturnStatusCheckoutAndReviewComments(t *testing.T) {
 	runTestGit(t, dir, "init", "-b", "main")
 	runTestGit(t, dir, "config", "user.email", "tastecode@example.com")
 	runTestGit(t, dir, "config", "user.name", "TasteCode")
-	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 	runTestGit(t, dir, "add", "main.txt")
 	runTestGit(t, dir, "commit", "-m", "initial")
 	runTestGit(t, dir, "switch", "-c", "feature/git-ui")
-	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello\nworld\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello
+world
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -5356,12 +5386,15 @@ func TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch(t *testing.T) {
 	runTestGit(t, dir, "config", "user.email", "tastecode@example.com")
 	runTestGit(t, dir, "config", "user.name", "TasteCode")
 	path := filepath.Join(dir, "main.txt")
-	if err := os.WriteFile(path, []byte("hello\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("hello
+"), 0o644); err != nil {
 		t.Fatalf("write initial file: %v", err)
 	}
 	runTestGit(t, dir, "add", "main.txt")
 	runTestGit(t, dir, "commit", "-m", "initial")
-	if err := os.WriteFile(path, []byte("hello\nworld\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("hello
+world
+"), 0o644); err != nil {
 		t.Fatalf("write changed file: %v", err)
 	}
 	patch := runTestGitOutput(t, dir, "diff", "--no-ext-diff", "HEAD", "--")
@@ -5380,7 +5413,8 @@ func TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch(t *testing.T) {
 	if undoRec.Code != http.StatusOK {
 		t.Fatalf("undo status = %d: %s", undoRec.Code, undoRec.Body.String())
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "hello\n" {
+	if data, err := os.ReadFile(path); err != nil || string(data) != "hello
+" {
 		t.Fatalf("file after undo = %q err=%v", data, err)
 	}
 	var undoResp gitActionResponse
@@ -5401,7 +5435,9 @@ func TestGitApplyPatchEndpointCanUndoAndReapplyTurnPatch(t *testing.T) {
 	if reapplyRec.Code != http.StatusOK {
 		t.Fatalf("reapply status = %d: %s", reapplyRec.Code, reapplyRec.Body.String())
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "hello\nworld\n" {
+	if data, err := os.ReadFile(path); err != nil || string(data) != "hello
+world
+" {
 		t.Fatalf("file after reapply = %q err=%v", data, err)
 	}
 	var reapplyResp gitActionResponse
@@ -5424,7 +5460,8 @@ func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
 	runTestGit(t, dir, "init", "-b", "main")
 	runTestGit(t, dir, "config", "user.email", "tastecode@example.com")
 	runTestGit(t, dir, "config", "user.name", "TasteCode")
-	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("hello
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 	runTestGit(t, dir, "add", "main.txt")
@@ -5433,7 +5470,8 @@ func TestGitCheckoutRemoteBranchCreatesTrackingBranch(t *testing.T) {
 	runTestGit(t, dir, "remote", "add", "origin", remote)
 	runTestGit(t, dir, "push", "-u", "origin", "main")
 	runTestGit(t, dir, "switch", "-c", "github")
-	if err := os.WriteFile(filepath.Join(dir, "github.txt"), []byte("branch\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "github.txt"), []byte("branch
+"), 0o644); err != nil {
 		t.Fatalf("write branch file: %v", err)
 	}
 	runTestGit(t, dir, "add", "github.txt")
@@ -5469,13 +5507,16 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	runTestGit(t, repo, "init", "-b", "main")
 	runTestGit(t, repo, "config", "user.email", "test@example.com")
 	runTestGit(t, repo, "config", "user.name", "Test User")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base
+"), 0o644); err != nil {
 		t.Fatalf("write README.md: %v", err)
 	}
 	runTestGit(t, repo, "add", "README.md")
 	runTestGit(t, repo, "commit", "-m", "base")
 	runTestGit(t, repo, "checkout", "-b", "feature")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\nfeature\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base
+feature
+"), 0o644); err != nil {
 		t.Fatalf("write README.md: %v", err)
 	}
 	runTestGit(t, repo, "add", "README.md")
@@ -5484,7 +5525,8 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(specPath), 0o755); err != nil {
 		t.Fatalf("mkdir spec dir: %v", err)
 	}
-	if err := os.WriteFile(specPath, []byte("spec\n"), 0o644); err != nil {
+	if err := os.WriteFile(specPath, []byte("spec
+"), 0o644); err != nil {
 		t.Fatalf("write spec: %v", err)
 	}
 	runTestGit(t, repo, "add", "docs/AutoByTaste/specs/demo-design.md")
@@ -5505,7 +5547,8 @@ func TestHandleDiffUsesDefaultBranchBaseline(t *testing.T) {
 		t.Fatalf("HasChanges = false, body = %s", rec.Body.String())
 	}
 	if !strings.Contains(resp.Diff, "docs/AutoByTaste/specs/demo-design.md") {
-		t.Fatalf("diff should include committed spec change, got:\n%s", resp.Diff)
+		t.Fatalf("diff should include committed spec change, got:
+%s", resp.Diff)
 	}
 }
 
@@ -5594,7 +5637,9 @@ func TestTerminalWebSocketStreamsPTY(t *testing.T) {
 	}
 	defer conn.Close()
 
-	if err := conn.WriteJSON(terminalWSMessage{Type: "input", Data: "printf tc-ws-ok\\nexit\\n"}); err != nil {
+	if err := conn.WriteJSON(terminalWSMessage{Type: "input", Data: "printf tc-ws-ok\
+exit\
+"}); err != nil {
 		t.Fatalf("write terminal input: %v", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -5665,7 +5710,8 @@ func runTestGitOutput(t *testing.T, dir string, args ...string) string {
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, output)
+		t.Fatalf("git %s failed: %v
+%s", strings.Join(args, " "), err, output)
 	}
 	return string(output)
 }
@@ -6009,7 +6055,8 @@ func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
 	runTestGit(t, repo, "init", "-b", "main")
 	runTestGit(t, repo, "config", "user.email", "tastecode@example.com")
 	runTestGit(t, repo, "config", "user.name", "TasteCode")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base
+"), 0o644); err != nil {
 		t.Fatalf("write base file: %v", err)
 	}
 	runTestGit(t, repo, "add", "README.md")
@@ -6018,7 +6065,9 @@ func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
 	handler := NewHandler(Config{
 		CWD: repo,
 		Submit: func(ctx context.Context, input string, emit tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
-			if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base\nchanged\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("base
+changed
+"), 0o644); err != nil {
 				t.Fatalf("write changed file: %v", err)
 			}
 			return tui.BubbleREPLSubmitResult{
@@ -6052,7 +6101,8 @@ func TestTurnEndpointReturnsLatestTurnGitDiff(t *testing.T) {
 	}
 	if !strings.Contains(summary.GitDiff, "diff --git a/README.md b/README.md") ||
 		!strings.Contains(summary.GitDiff, "+changed") {
-		t.Fatalf("turn git diff missing detail:\n%s", summary.GitDiff)
+		t.Fatalf("turn git diff missing detail:
+%s", summary.GitDiff)
 	}
 }
 
@@ -6077,7 +6127,8 @@ func TestUIErrorsEndpointRecordsAppErrorInDiagnosticsArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read diagnostics events: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	if len(lines) != 1 {
 		t.Fatalf("diagnostics event count = %d, want 1: %s", len(lines), data)
 	}
@@ -7339,7 +7390,8 @@ func scanSSE(r io.Reader, handle func(event string, data string) error) error {
 			return nil
 		}
 		event := eventName
-		data := strings.Join(dataLines, "\n")
+		data := strings.Join(dataLines, "
+")
 		eventName = ""
 		dataLines = nil
 		return handle(event, data)
@@ -7885,7 +7937,8 @@ func TestSettingsEndpointActiveRuntimeLiveApplyFailureReturnsWarning(t *testing.
 	if !body.RestartRequired {
 		t.Fatalf("live apply failure should require restart: %+v", body)
 	}
-	if !strings.Contains(strings.Join(body.Warnings, "\n"), "restart may be required") {
+	if !strings.Contains(strings.Join(body.Warnings, "
+"), "restart may be required") {
 		t.Fatalf("warnings should mention restart: %+v", body.Warnings)
 	}
 	data, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
@@ -8073,7 +8126,11 @@ func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
 		t.Fatalf("get status/body = %d %s", getRec.Code, getRec.Body.String())
 	}
 
-	updateReq := httptest.NewRequest(http.MethodPut, "/api/skills/project:api-reviewer", strings.NewReader(`{"markdown":"---\nname: API Reviewer\n---\n\n# Changed"}`))
+	updateReq := httptest.NewRequest(http.MethodPut, "/api/skills/project:api-reviewer", strings.NewReader(`{"markdown":"---
+name: API Reviewer
+---
+
+# Changed"}`))
 	updateReq.Header.Set("Content-Type", "application/json")
 	updateRec := httptest.NewRecorder()
 	handler.ServeHTTP(updateRec, updateReq)

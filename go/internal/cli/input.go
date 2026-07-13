@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ParseInput: classifies raw user strings as slash-commands (compact, session new/list, help, quit/exit) vs regular messages. Defines SlashCommand enum for known commands.
 package cli
 
@@ -127,7 +130,8 @@ func ReadInteractiveLine(prompt string) (string, error) {
 	}
 
 	reader := bufio.NewReader(os.Stdin)
-	line, err := reader.ReadString('\n')
+	line, err := reader.ReadString('
+')
 	if err != nil {
 		return "", fmt.Errorf("read input: %w", err)
 	}
@@ -145,9 +149,11 @@ func ReadMultiLineInput(prompt string) (string, error) {
 	reader := bufio.NewReader(os.Stdin)
 
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := reader.ReadString('
+')
 		if err != nil {
-			return strings.Join(lines, "\n"), fmt.Errorf("read input: %w", err)
+			return strings.Join(lines, "
+"), fmt.Errorf("read input: %w", err)
 		}
 
 		trimmed := strings.TrimSpace(line)

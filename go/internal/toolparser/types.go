@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package toolparser provides a pluggable framework for extracting tool calls
 // from LLM output text, inspired by vLLM's tool_parsers architecture.
 //

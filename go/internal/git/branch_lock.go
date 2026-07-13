@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BranchLockIntent describes a lane's intent to lock a branch. DetectBranchLockCollisions finds overlapping lane intents on the same branch prefix, returning collision details for resolution.
 package git
 

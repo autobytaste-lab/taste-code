@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SlashCommand / CommandContext: handler invocation with context wiring to runtime services (SessionControl, PermissionMode, Config). Implements Execute method that routes command strings to registered handlers.
 package commands
 
@@ -308,9 +311,11 @@ func (r *CommandRegistry) History() []string {
 func (r *CommandRegistry) handleHelp(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
 		var sb strings.Builder
-		sb.WriteString("Available commands:\n")
+		sb.WriteString("Available commands:
+")
 		for _, cmd := range r.commands {
-			sb.WriteString(fmt.Sprintf("  /%-12s %s\n", cmd.Name, cmd.Description))
+			sb.WriteString(fmt.Sprintf("  /%-12s %s
+", cmd.Name, cmd.Description))
 		}
 		return sb.String(), nil
 	}
@@ -326,33 +331,45 @@ func (r *CommandRegistry) handleHelp(args string, ctx *CommandContext) (string, 
 // receiver.
 func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string, error) {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Session status: active\n"))
+	sb.WriteString(fmt.Sprintf("Session status: active
+"))
 	if sess := activeSession(ctx); sess != nil {
-		sb.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
+		sb.WriteString(fmt.Sprintf("Session: %s
+", sess.SessionID))
 		if sess.Title != "" {
-			sb.WriteString(fmt.Sprintf("Title: %s\n", sess.Title))
+			sb.WriteString(fmt.Sprintf("Title: %s
+", sess.Title))
 		}
-		sb.WriteString(fmt.Sprintf("Messages: %d\n", len(sess.Messages)))
+		sb.WriteString(fmt.Sprintf("Messages: %d
+", len(sess.Messages)))
 		if path := activeSessionPath(ctx); path != "" {
-			sb.WriteString(fmt.Sprintf("Autosave: %s\n", path))
+			sb.WriteString(fmt.Sprintf("Autosave: %s
+", path))
 		}
 	}
 	if model := activeModelName(ctx); model != "" {
-		sb.WriteString(fmt.Sprintf("Model: %s\n", model))
+		sb.WriteString(fmt.Sprintf("Model: %s
+", model))
 	} else {
-		sb.WriteString("Model: default\n")
+		sb.WriteString("Model: default
+")
 	}
 	if ctx.ProviderName != "" {
-		sb.WriteString(fmt.Sprintf("Provider: %s\n", ctx.ProviderName))
+		sb.WriteString(fmt.Sprintf("Provider: %s
+", ctx.ProviderName))
 	}
-	sb.WriteString(fmt.Sprintf("Permission mode: %s\n", ctx.PermissionMode))
+	sb.WriteString(fmt.Sprintf("Permission mode: %s
+", ctx.PermissionMode))
 	if rt := activeRuntime(ctx); rt != nil {
-		sb.WriteString(fmt.Sprintf("Estimated context tokens: %d\n", rt.EstimatedTokens()))
+		sb.WriteString(fmt.Sprintf("Estimated context tokens: %d
+", rt.EstimatedTokens()))
 		sb.WriteString(renderAutoByTastetatus(rt.AutoByTastetate().PublicStatus()))
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
 	if ctx.Version != "" {
-		sb.WriteString(fmt.Sprintf("Version: %s\n", ctx.Version))
+		sb.WriteString(fmt.Sprintf("Version: %s
+", ctx.Version))
 	}
 	return sb.String(), nil
 }
@@ -360,7 +377,8 @@ func (r *CommandRegistry) handleStatus(args string, ctx *CommandContext) (string
 // CommandRegistry.handleSandbox implements the handle sandbox operation for the
 // CommandRegistry receiver.
 func (r *CommandRegistry) handleSandbox(args string, ctx *CommandContext) (string, error) {
-	return "Sandbox isolation: not configured\nNote: sandbox mode requires additional configuration.", nil
+	return "Sandbox isolation: not configured
+Note: sandbox mode requires additional configuration.", nil
 }
 
 // CommandRegistry.handleDoctor implements the handle doctor operation for the CommandRegistry
@@ -376,29 +394,37 @@ func (r *CommandRegistry) handleDoctor(args string, ctx *CommandContext) (string
 			"  /doctor --fix [session-id] attempt an auto-fix for the active or named diagnostics session",
 			"  /doctor --fix all          with approval, research/fix every stored diagnostics session",
 			"  Diagnostics store         ~/.tastecode/doctor/<session-id>/issues.json",
-		}, "\n"), nil
+		}, "
+"), nil
 	}
 
 	checks := collectSlashDoctorChecks(ctx)
 	summary := summarizeSlashDoctorChecks(checks)
 	var sb strings.Builder
-	sb.WriteString("Doctor\n")
-	sb.WriteString(fmt.Sprintf("  Summary          %d ok, %d warnings, %d failures\n", summary.OK, summary.Warnings, summary.Failures))
-	sb.WriteString("  Checks\n")
+	sb.WriteString("Doctor
+")
+	sb.WriteString(fmt.Sprintf("  Summary          %d ok, %d warnings, %d failures
+", summary.OK, summary.Warnings, summary.Failures))
+	sb.WriteString("  Checks
+")
 	for _, check := range checks {
-		sb.WriteString(fmt.Sprintf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message))
+		sb.WriteString(fmt.Sprintf("    %-8s %-22s %s
+", check.Status, check.Name, check.Message))
 		if check.Detail != "" {
-			sb.WriteString(fmt.Sprintf("      %s\n", check.Detail))
+			sb.WriteString(fmt.Sprintf("      %s
+", check.Detail))
 		}
 	}
 	if slashDoctorFixRequested(args) {
 		return r.handleDoctorFix(args, ctx, checks)
 	}
 	if diagnostics := renderSlashDoctorSessionDiagnostics(ctx, args); diagnostics != "" {
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 		sb.WriteString(diagnostics)
 	}
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // CommandRegistry.handleDoctorFix implements the handle doctor fix operation for the
@@ -412,10 +438,14 @@ func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, chec
 	if sessionID == "" {
 		var sb strings.Builder
 		sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
-		sb.WriteString("\n\n")
+		sb.WriteString("
+
+")
 		sb.WriteString(renderSlashDoctorAllSessionStatusesForRoots(roots))
-		sb.WriteString("\n  Auto-fix         choose a session: /doctor --fix <session-id> or approve all sessions with /doctor --fix all")
-		return strings.TrimRight(sb.String(), "\n"), nil
+		sb.WriteString("
+  Auto-fix         choose a session: /doctor --fix <session-id> or approve all sessions with /doctor --fix all")
+		return strings.TrimRight(sb.String(), "
+"), nil
 	}
 
 	candidate, ok := findSlashDoctorDiagnosticSession(roots, sessionID)
@@ -427,19 +457,31 @@ func (r *CommandRegistry) handleDoctorFix(args string, ctx *CommandContext, chec
 	if err != nil {
 		var sb strings.Builder
 		sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
-		sb.WriteString("\n\n")
-		sb.WriteString(fmt.Sprintf("Session diagnostics\n  Session          %s\n  Status           missing\n  Result           no stored tool-error issues found\n  Expected         %s", sessionID, issuesPath))
-		return strings.TrimRight(sb.String(), "\n"), nil
+		sb.WriteString("
+
+")
+		sb.WriteString(fmt.Sprintf("Session diagnostics
+  Session          %s
+  Status           missing
+  Result           no stored tool-error issues found
+  Expected         %s", sessionID, issuesPath))
+		return strings.TrimRight(sb.String(), "
+"), nil
 	}
 
 	status, fixErr := startSlashDoctorFixAgent(ctx, summary, issuesPath)
 	var sb strings.Builder
 	sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
-	sb.WriteString("\n\n")
+	sb.WriteString("
+
+")
 	sb.WriteString(renderSlashDoctorDiagnosticStatus(summary, issuesPath))
-	sb.WriteString("\n\n")
+	sb.WriteString("
+
+")
 	sb.WriteString(renderSlashDoctorFixStatus(status, fixErr))
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // CommandRegistry.handleDoctorFixAll implements the handle doctor fix all operation for the
@@ -448,39 +490,51 @@ func (r *CommandRegistry) handleDoctorFixAll(ctx *CommandContext, checks []slash
 	sessions, err := listSlashDoctorDiagnosticSessionsAcross(roots)
 	var sb strings.Builder
 	sb.WriteString(renderSlashDoctorChecks("Doctor auto-fix", checks))
-	sb.WriteString("\n\n")
-	sb.WriteString("Doctor auto-fix all\n")
-	sb.WriteString(fmt.Sprintf("  Stores           %s\n", strings.Join(roots, ", ")))
+	sb.WriteString("
+
+")
+	sb.WriteString("Doctor auto-fix all
+")
+	sb.WriteString(fmt.Sprintf("  Stores           %s
+", strings.Join(roots, ", ")))
 	if err != nil {
-		sb.WriteString(fmt.Sprintf("  Status           failed\n  Error            could not list diagnostics: %v", err))
-		return strings.TrimRight(sb.String(), "\n"), nil
+		sb.WriteString(fmt.Sprintf("  Status           failed
+  Error            could not list diagnostics: %v", err))
+		return strings.TrimRight(sb.String(), "
+"), nil
 	}
 	if len(sessions) == 0 {
-		sb.WriteString("  Status           ok\n  Result           no stored diagnostics sessions found")
-		return strings.TrimRight(sb.String(), "\n"), nil
+		sb.WriteString("  Status           ok
+  Result           no stored diagnostics sessions found")
+		return strings.TrimRight(sb.String(), "
+"), nil
 	}
 
 	started := 0
 	skipped := 0
 	failed := 0
 	var details strings.Builder
-	details.WriteString("  Results by session\n")
+	details.WriteString("  Results by session
+")
 	for _, candidate := range sessions {
 		summary, readErr := readSlashDoctorDiagnosticSession(candidate.path)
 		if readErr != nil {
 			failed++
-			details.WriteString(fmt.Sprintf("    failed   %-36s unreadable issues.json (%v)\n", candidate.id, readErr))
+			details.WriteString(fmt.Sprintf("    failed   %-36s unreadable issues.json (%v)
+", candidate.id, readErr))
 			continue
 		}
 		if summary.IssueCount == 0 && len(summary.Issues) == 0 {
 			skipped++
-			details.WriteString(fmt.Sprintf("    skipped  %-36s no grouped tool-error issues\n", summary.SessionID))
+			details.WriteString(fmt.Sprintf("    skipped  %-36s no grouped tool-error issues
+", summary.SessionID))
 			continue
 		}
 		status, fixErr := startSlashDoctorFixAgent(ctx, summary, candidate.path)
 		if fixErr != nil {
 			failed++
-			details.WriteString(fmt.Sprintf("    failed   %-36s %v\n", summary.SessionID, fixErr))
+			details.WriteString(fmt.Sprintf("    failed   %-36s %v
+", summary.SessionID, fixErr))
 			continue
 		}
 		started++
@@ -491,15 +545,21 @@ func (r *CommandRegistry) handleDoctorFixAll(ctx *CommandContext, checks []slash
 		if status.StatusPath != "" {
 			details.WriteString(fmt.Sprintf(" status=%s", status.StatusPath))
 		}
-		details.WriteString("\n")
+		details.WriteString("
+")
 	}
 
-	sb.WriteString(fmt.Sprintf("  Status           queued\n"))
-	sb.WriteString(fmt.Sprintf("  Sessions         %d total, %d started, %d skipped, %d failed\n", len(sessions), started, skipped, failed))
-	sb.WriteString("  Approval         explicit /doctor --fix all\n")
-	sb.WriteString("  Verification     each fix agent must re-check the reported issue and record verification in fix_status.json\n")
+	sb.WriteString(fmt.Sprintf("  Status           queued
+"))
+	sb.WriteString(fmt.Sprintf("  Sessions         %d total, %d started, %d skipped, %d failed
+", len(sessions), started, skipped, failed))
+	sb.WriteString("  Approval         explicit /doctor --fix all
+")
+	sb.WriteString("  Verification     each fix agent must re-check the reported issue and record verification in fix_status.json
+")
 	sb.WriteString(details.String())
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 type slashDoctorCheck struct {
@@ -564,7 +624,11 @@ func renderSlashDoctorSessionDiagnostics(ctx *CommandContext, args string) strin
 		}
 		summary, err := readSlashDoctorDiagnosticSession(issuesPath)
 		if err != nil {
-			return fmt.Sprintf("Session diagnostics\n  Session          %s\n  Status           missing\n  Result           no stored tool-error issues found\n  Expected         %s", sessionID, issuesPath)
+			return fmt.Sprintf("Session diagnostics
+  Session          %s
+  Status           missing
+  Result           no stored tool-error issues found
+  Expected         %s", sessionID, issuesPath)
 		}
 		return renderSlashDoctorDiagnosticStatus(summary, issuesPath)
 	}
@@ -871,23 +935,32 @@ func renderSlashDoctorAllSessionStatuses(root string) string {
 func renderSlashDoctorAllSessionStatusesForRoots(roots []string) string {
 	sessions, err := listSlashDoctorDiagnosticSessionsAcross(roots)
 	var sb strings.Builder
-	sb.WriteString("Session diagnostics\n")
-	sb.WriteString(fmt.Sprintf("  Stores           %s\n", strings.Join(roots, ", ")))
+	sb.WriteString("Session diagnostics
+")
+	sb.WriteString(fmt.Sprintf("  Stores           %s
+", strings.Join(roots, ", ")))
 	if err != nil {
-		sb.WriteString(fmt.Sprintf("  Status           failure\n  Result           could not list diagnostics: %v", err))
-		return strings.TrimRight(sb.String(), "\n")
+		sb.WriteString(fmt.Sprintf("  Status           failure
+  Result           could not list diagnostics: %v", err))
+		return strings.TrimRight(sb.String(), "
+")
 	}
 	if len(sessions) == 0 {
-		sb.WriteString("  Status           ok\n")
+		sb.WriteString("  Status           ok
+")
 		sb.WriteString("  Result           no stored diagnostics sessions found")
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	}
-	sb.WriteString(fmt.Sprintf("  Sessions         %d\n", len(sessions)))
-	sb.WriteString("  Status by session\n")
+	sb.WriteString(fmt.Sprintf("  Sessions         %d
+", len(sessions)))
+	sb.WriteString("  Status by session
+")
 	for _, candidate := range sessions {
 		summary, err := readSlashDoctorDiagnosticSession(candidate.path)
 		if err != nil {
-			sb.WriteString(fmt.Sprintf("    failure  %-36s unreadable issues.json (%v)\n", candidate.id, err))
+			sb.WriteString(fmt.Sprintf("    failure  %-36s unreadable issues.json (%v)
+", candidate.id, err))
 			continue
 		}
 		status := "ok"
@@ -900,35 +973,46 @@ func renderSlashDoctorAllSessionStatusesForRoots(roots []string) string {
 		if summary.UpdatedAt != "" {
 			updated = " updated=" + summary.UpdatedAt
 		}
-		sb.WriteString(fmt.Sprintf("    %-8s %-36s %s%s\n", status, summary.SessionID, message, updated))
+		sb.WriteString(fmt.Sprintf("    %-8s %-36s %s%s
+", status, summary.SessionID, message, updated))
 	}
 	sb.WriteString("  Detail           run /doctor <session-id> or tastecode doctor <session-id> --agent auto for an agent-written plan")
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderSlashDoctorDiagnosticStatus implements the render slash doctor diagnostic status operation.
 func renderSlashDoctorDiagnosticStatus(summary slashDoctorDiagnosticSession, issuesPath string) string {
 	var sb strings.Builder
-	sb.WriteString("Session diagnostics\n")
-	sb.WriteString(fmt.Sprintf("  Session          %s\n", summary.SessionID))
+	sb.WriteString("Session diagnostics
+")
+	sb.WriteString(fmt.Sprintf("  Session          %s
+", summary.SessionID))
 	status := "ok"
 	result := "no grouped tool-error issues recorded"
 	if summary.IssueCount > 0 || len(summary.Issues) > 0 {
 		status = "warning"
 		result = fmt.Sprintf("%d grouped tool-error issues from %d events", summary.IssueCount, summary.TotalEvents)
 	}
-	sb.WriteString(fmt.Sprintf("  Status           %s\n", status))
+	sb.WriteString(fmt.Sprintf("  Status           %s
+", status))
 	if summary.WorkspaceRoot != "" {
-		sb.WriteString(fmt.Sprintf("  Workspace        %s\n", summary.WorkspaceRoot))
+		sb.WriteString(fmt.Sprintf("  Workspace        %s
+", summary.WorkspaceRoot))
 	}
 	if summary.UpdatedAt != "" {
-		sb.WriteString(fmt.Sprintf("  Updated          %s\n", summary.UpdatedAt))
+		sb.WriteString(fmt.Sprintf("  Updated          %s
+", summary.UpdatedAt))
 	}
-	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events\n", summary.IssueCount, summary.TotalEvents))
-	sb.WriteString(fmt.Sprintf("  Issues file      %s\n", issuesPath))
-	sb.WriteString(fmt.Sprintf("  Raw events       %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
+	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events
+", summary.IssueCount, summary.TotalEvents))
+	sb.WriteString(fmt.Sprintf("  Issues file      %s
+", issuesPath))
+	sb.WriteString(fmt.Sprintf("  Raw events       %s
+", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
 	if reportPath := ensureSlashDoctorBugReport(summary, issuesPath); reportPath != "" {
-		sb.WriteString(fmt.Sprintf("  Bug report       %s\n", reportPath))
+		sb.WriteString(fmt.Sprintf("  Bug report       %s
+", reportPath))
 	}
 	if len(summary.Issues) > 0 {
 		issues := append([]slashDoctorDiagnosticIssue{}, summary.Issues...)
@@ -939,23 +1023,31 @@ func renderSlashDoctorDiagnosticStatus(summary slashDoctorDiagnosticSession, iss
 			return issues[i].Count > issues[j].Count
 		})
 		top := issues[0]
-		sb.WriteString(fmt.Sprintf("  Top issue        %s\n", top.Fingerprint))
+		sb.WriteString(fmt.Sprintf("  Top issue        %s
+", top.Fingerprint))
 		if tool := firstNonEmpty(top.ToolName, top.CanonicalToolName); tool != "" {
-			sb.WriteString(fmt.Sprintf("  Tool             %s\n", tool))
+			sb.WriteString(fmt.Sprintf("  Tool             %s
+", tool))
 		}
 		if top.LatestError != "" {
-			sb.WriteString(fmt.Sprintf("  Latest error     %s\n", truncateForDisplay(top.LatestError, 180)))
+			sb.WriteString(fmt.Sprintf("  Latest error     %s
+", truncateForDisplay(top.LatestError, 180)))
 		}
 	}
 	if fix, ok := readSlashDoctorFixStatus(issuesPath); ok {
-		sb.WriteString(fmt.Sprintf("  Fix status       %s\n", fix.Status))
+		sb.WriteString(fmt.Sprintf("  Fix status       %s
+", fix.Status))
 		if fix.FixedIssue != "" {
-			sb.WriteString(fmt.Sprintf("  Fixed issue      %s\n", fix.FixedIssue))
+			sb.WriteString(fmt.Sprintf("  Fixed issue      %s
+", fix.FixedIssue))
 		}
-		sb.WriteString(fmt.Sprintf("  Fix status file  %s\n", fix.StatusPath))
+		sb.WriteString(fmt.Sprintf("  Fix status file  %s
+", fix.StatusPath))
 	}
-	sb.WriteString(fmt.Sprintf("\n  Result           %s", result))
-	return strings.TrimRight(sb.String(), "\n")
+	sb.WriteString(fmt.Sprintf("
+  Result           %s", result))
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // ensureSlashDoctorBugReport implements the ensure slash doctor bug report operation.
@@ -1150,42 +1242,56 @@ func writeSlashDoctorFixStatus(status slashDoctorFixStatus) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(status.StatusPath, append(data, '\n'), 0o644)
+	return os.WriteFile(status.StatusPath, append(data, '
+'), 0o644)
 }
 
 // renderSlashDoctorChecks implements the render slash doctor checks operation.
 func renderSlashDoctorChecks(title string, checks []slashDoctorCheck) string {
 	summary := summarizeSlashDoctorChecks(checks)
 	var sb strings.Builder
-	sb.WriteString(title + "\n")
-	sb.WriteString(fmt.Sprintf("  Summary          %d ok, %d warnings, %d failures\n", summary.OK, summary.Warnings, summary.Failures))
-	sb.WriteString("  Checks\n")
+	sb.WriteString(title + "
+")
+	sb.WriteString(fmt.Sprintf("  Summary          %d ok, %d warnings, %d failures
+", summary.OK, summary.Warnings, summary.Failures))
+	sb.WriteString("  Checks
+")
 	for _, check := range checks {
-		sb.WriteString(fmt.Sprintf("    %-8s %-22s %s\n", check.Status, check.Name, check.Message))
+		sb.WriteString(fmt.Sprintf("    %-8s %-22s %s
+", check.Status, check.Name, check.Message))
 		if check.Detail != "" {
-			sb.WriteString(fmt.Sprintf("      %s\n", check.Detail))
+			sb.WriteString(fmt.Sprintf("      %s
+", check.Detail))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderSlashDoctorFixStatus implements the render slash doctor fix status operation.
 func renderSlashDoctorFixStatus(status slashDoctorFixStatus, err error) string {
 	var sb strings.Builder
-	sb.WriteString("Doctor auto-fix\n")
+	sb.WriteString("Doctor auto-fix
+")
 	if err != nil {
-		sb.WriteString("  Status           failed\n")
-		sb.WriteString(fmt.Sprintf("  Error            %v\n", err))
+		sb.WriteString("  Status           failed
+")
+		sb.WriteString(fmt.Sprintf("  Error            %v
+", err))
 	} else {
-		sb.WriteString(fmt.Sprintf("  Status           %s\n", status.Status))
+		sb.WriteString(fmt.Sprintf("  Status           %s
+", status.Status))
 	}
 	if status.FixedIssue != "" {
-		sb.WriteString(fmt.Sprintf("  Fixed issue      %s\n", status.FixedIssue))
+		sb.WriteString(fmt.Sprintf("  Fixed issue      %s
+", status.FixedIssue))
 	}
 	if status.StatusPath != "" {
-		sb.WriteString(fmt.Sprintf("  Status file      %s\n", status.StatusPath))
+		sb.WriteString(fmt.Sprintf("  Status file      %s
+", status.StatusPath))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // slashDoctorFixedIssueLabels implements the slash doctor fixed issue labels operation.
@@ -1215,25 +1321,44 @@ func slashDoctorFixedIssueLabels(summary slashDoctorDiagnosticSession) []string 
 // buildSlashDoctorFixPrompt implements the build slash doctor fix prompt operation.
 func buildSlashDoctorFixPrompt(summary slashDoctorDiagnosticSession, issuesPath string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Auto-fix TasteCode tool error diagnostics when a safe local fix is possible.\n\n")
-	fmt.Fprintf(&b, "Session: %s\n", summary.SessionID)
+	fmt.Fprintf(&b, "Auto-fix TasteCode tool error diagnostics when a safe local fix is possible.
+
+")
+	fmt.Fprintf(&b, "Session: %s
+", summary.SessionID)
 	if summary.WorkspaceRoot != "" {
-		fmt.Fprintf(&b, "Workspace: %s\n", summary.WorkspaceRoot)
+		fmt.Fprintf(&b, "Workspace: %s
+", summary.WorkspaceRoot)
 	}
-	fmt.Fprintf(&b, "Issues file: %s\n", issuesPath)
-	fmt.Fprintf(&b, "Status file to update: %s\n", filepath.Join(filepath.Dir(issuesPath), "fix_status.json"))
-	fmt.Fprintf(&b, "Raw events: %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
-	fmt.Fprintf(&b, "Total events: %d\nIssue count: %d\n\n", summary.TotalEvents, summary.IssueCount)
+	fmt.Fprintf(&b, "Issues file: %s
+", issuesPath)
+	fmt.Fprintf(&b, "Status file to update: %s
+", filepath.Join(filepath.Dir(issuesPath), "fix_status.json"))
+	fmt.Fprintf(&b, "Raw events: %s
+", filepath.Join(filepath.Dir(issuesPath), "events.jsonl"))
+	fmt.Fprintf(&b, "Total events: %d
+Issue count: %d
+
+", summary.TotalEvents, summary.IssueCount)
 	for i, issue := range summary.Issues {
-		fmt.Fprintf(&b, "%d. fingerprint=%s tool=%s count=%d latest_error=%q normalized=%q\n", i+1, issue.Fingerprint, firstNonEmpty(issue.ToolName, issue.CanonicalToolName), issue.Count, issue.LatestError, issue.NormalizedError)
+		fmt.Fprintf(&b, "%d. fingerprint=%s tool=%s count=%d latest_error=%q normalized=%q
+", i+1, issue.Fingerprint, firstNonEmpty(issue.ToolName, issue.CanonicalToolName), issue.Count, issue.LatestError, issue.NormalizedError)
 	}
-	b.WriteString("\nInstructions:\n")
-	b.WriteString("- Research the diagnostics files, raw events, repository state, and relevant code before changing anything.\n")
-	b.WriteString("- Apply only safe, local, targeted fixes for the reported issue.\n")
-	b.WriteString("- If the issue is user command failure/no-op or cannot be safely fixed, do not change code; explain why.\n")
-	b.WriteString("- Check whether the issue is fixed after changes by re-running the relevant test, command, or a targeted verification.\n")
-	b.WriteString("- Update the doctor status file with what issue was fixed, files changed, verification run, whether the issue is fixed, and remaining work.\n")
-	b.WriteString("- Re-run relevant tests or commands when practical.\n")
+	b.WriteString("
+Instructions:
+")
+	b.WriteString("- Research the diagnostics files, raw events, repository state, and relevant code before changing anything.
+")
+	b.WriteString("- Apply only safe, local, targeted fixes for the reported issue.
+")
+	b.WriteString("- If the issue is user command failure/no-op or cannot be safely fixed, do not change code; explain why.
+")
+	b.WriteString("- Check whether the issue is fixed after changes by re-running the relevant test, command, or a targeted verification.
+")
+	b.WriteString("- Update the doctor status file with what issue was fixed, files changed, verification run, whether the issue is fixed, and remaining work.
+")
+	b.WriteString("- Re-run relevant tests or commands when practical.
+")
 	return b.String()
 }
 
@@ -1259,20 +1384,29 @@ func readSlashDoctorDiagnosticSession(path string) (slashDoctorDiagnosticSession
 // renderSlashDoctorDiagnosticPlan implements the render slash doctor diagnostic plan operation.
 func renderSlashDoctorDiagnosticPlan(summary slashDoctorDiagnosticSession, issuesPath string) string {
 	var sb strings.Builder
-	sb.WriteString("Session diagnostics\n")
-	sb.WriteString(fmt.Sprintf("  Session          %s\n", summary.SessionID))
+	sb.WriteString("Session diagnostics
+")
+	sb.WriteString(fmt.Sprintf("  Session          %s
+", summary.SessionID))
 	if summary.WorkspaceRoot != "" {
-		sb.WriteString(fmt.Sprintf("  Workspace        %s\n", summary.WorkspaceRoot))
+		sb.WriteString(fmt.Sprintf("  Workspace        %s
+", summary.WorkspaceRoot))
 	}
 	if summary.UpdatedAt != "" {
-		sb.WriteString(fmt.Sprintf("  Updated          %s\n", summary.UpdatedAt))
+		sb.WriteString(fmt.Sprintf("  Updated          %s
+", summary.UpdatedAt))
 	}
-	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events\n", summary.IssueCount, summary.TotalEvents))
-	sb.WriteString(fmt.Sprintf("  Issues file      %s\n", issuesPath))
-	sb.WriteString(fmt.Sprintf("  Raw events       %s\n", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
+	sb.WriteString(fmt.Sprintf("  Issues           %d grouped from %d events
+", summary.IssueCount, summary.TotalEvents))
+	sb.WriteString(fmt.Sprintf("  Issues file      %s
+", issuesPath))
+	sb.WriteString(fmt.Sprintf("  Raw events       %s
+", filepath.Join(filepath.Dir(issuesPath), "events.jsonl")))
 	if len(summary.Issues) == 0 {
-		sb.WriteString("  Result           no grouped tool-error issues recorded\n")
-		return strings.TrimRight(sb.String(), "\n")
+		sb.WriteString("  Result           no grouped tool-error issues recorded
+")
+		return strings.TrimRight(sb.String(), "
+")
 	}
 	sort.SliceStable(summary.Issues, func(i, j int) bool {
 		if summary.Issues[i].Count == summary.Issues[j].Count {
@@ -1280,7 +1414,8 @@ func renderSlashDoctorDiagnosticPlan(summary slashDoctorDiagnosticSession, issue
 		}
 		return summary.Issues[i].Count > summary.Issues[j].Count
 	})
-	sb.WriteString("  Top issues\n")
+	sb.WriteString("  Top issues
+")
 	limit := len(summary.Issues)
 	if limit > 3 {
 		limit = 3
@@ -1291,21 +1426,31 @@ func renderSlashDoctorDiagnosticPlan(summary slashDoctorDiagnosticSession, issue
 		if toolName == "" {
 			toolName = "unknown"
 		}
-		sb.WriteString(fmt.Sprintf("    %d. %s (%s, count=%d)\n", i+1, issue.Fingerprint, toolName, issue.Count))
+		sb.WriteString(fmt.Sprintf("    %d. %s (%s, count=%d)
+", i+1, issue.Fingerprint, toolName, issue.Count))
 		if issue.LatestError != "" {
-			sb.WriteString(fmt.Sprintf("       latest: %s\n", truncateForDisplay(issue.LatestError, 180)))
+			sb.WriteString(fmt.Sprintf("       latest: %s
+", truncateForDisplay(issue.LatestError, 180)))
 		} else if issue.NormalizedError != "" {
-			sb.WriteString(fmt.Sprintf("       normalized: %s\n", truncateForDisplay(issue.NormalizedError, 180)))
+			sb.WriteString(fmt.Sprintf("       normalized: %s
+", truncateForDisplay(issue.NormalizedError, 180)))
 		}
 	}
-	sb.WriteString("  Fix plan\n")
+	sb.WriteString("  Fix plan
+")
 	top := summary.Issues[0]
-	sb.WriteString(fmt.Sprintf("    1. Inspect %s and %s for the repeated %q failure.\n", issuesPath, filepath.Join(filepath.Dir(issuesPath), "events.jsonl"), firstNonEmpty(top.ToolName, top.CanonicalToolName, "tool")))
-	sb.WriteString(fmt.Sprintf("    2. Reproduce the failing call using the latest input/output for fingerprint %s.\n", top.Fingerprint))
-	sb.WriteString("    3. Fix the root cause in the tool handler, command arguments, credentials, sandbox mount, or workspace path reported by the diagnostic event.\n")
-	sb.WriteString("    4. Re-run the original user action, then run /doctor again and confirm the issue count stops increasing.\n")
-	sb.WriteString(fmt.Sprintf("    5. For an agent-written plan, run: tastecode doctor %s --agent auto or --fix allow\n", summary.SessionID))
-	return strings.TrimRight(sb.String(), "\n")
+	sb.WriteString(fmt.Sprintf("    1. Inspect %s and %s for the repeated %q failure.
+", issuesPath, filepath.Join(filepath.Dir(issuesPath), "events.jsonl"), firstNonEmpty(top.ToolName, top.CanonicalToolName, "tool")))
+	sb.WriteString(fmt.Sprintf("    2. Reproduce the failing call using the latest input/output for fingerprint %s.
+", top.Fingerprint))
+	sb.WriteString("    3. Fix the root cause in the tool handler, command arguments, credentials, sandbox mount, or workspace path reported by the diagnostic event.
+")
+	sb.WriteString("    4. Re-run the original user action, then run /doctor again and confirm the issue count stops increasing.
+")
+	sb.WriteString(fmt.Sprintf("    5. For an agent-written plan, run: tastecode doctor %s --agent auto or --fix allow
+", summary.SessionID))
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // slashDoctorCWD implements the slash doctor cwd operation.
@@ -1499,7 +1644,9 @@ func (r *CommandRegistry) handleCompact(args string, ctx *CommandContext) (strin
 	if ctx.SessionControl == nil {
 		return "Session control not available for compaction", nil
 	}
-	return "Compaction\n  Result           unavailable\n  Reason           active session context is required", nil
+	return "Compaction
+  Result           unavailable
+  Reason           active session context is required", nil
 }
 
 // CommandRegistry.runManualCompact implements the run manual compact operation for the
@@ -1517,7 +1664,9 @@ func (r *CommandRegistry) runManualCompact(sess *session.Session, ctx *CommandCo
 		}
 		return renderCompactResult(sess, result, beforeMessages, beforeTokens, activeSessionPath(ctx)), nil
 	}
-	return "Compaction\n  Result           unavailable\n  Reason           active session context is required", nil
+	return "Compaction
+  Result           unavailable
+  Reason           active session context is required", nil
 }
 
 // compactSubcommand implements the compact subcommand operation.
@@ -1537,7 +1686,8 @@ func compactHelp() string {
 		"  /compact status          show compaction state and backup count",
 		"  /compact backups         list metadata-only context backups",
 		"  /compact restore <id>    restore active transcript from a backup",
-	}, "\n")
+	}, "
+")
 }
 
 // renderCompactStatus implements the render compact status operation.
@@ -1545,20 +1695,29 @@ func renderCompactStatus(sess *session.Session, ctx *CommandContext) string {
 	root := compactWorkspaceRoot(sess, ctx)
 	backups, _ := session.ListContextBackups(root, sess.SessionID)
 	var sb strings.Builder
-	sb.WriteString("Compaction status\n")
-	sb.WriteString(fmt.Sprintf("  Messages         %d\n", len(sess.Messages)))
-	sb.WriteString(fmt.Sprintf("  Estimated tokens %d\n", session.EstimateTokens(sess.Messages)))
+	sb.WriteString("Compaction status
+")
+	sb.WriteString(fmt.Sprintf("  Messages         %d
+", len(sess.Messages)))
+	sb.WriteString(fmt.Sprintf("  Estimated tokens %d
+", session.EstimateTokens(sess.Messages)))
 	if sess.Compaction != nil {
-		sb.WriteString(fmt.Sprintf("  Last compaction  count=%d removed=%d\n", sess.Compaction.Count, sess.Compaction.RemovedMessageCount))
+		sb.WriteString(fmt.Sprintf("  Last compaction  count=%d removed=%d
+", sess.Compaction.Count, sess.Compaction.RemovedMessageCount))
 	} else {
-		sb.WriteString("  Last compaction  none\n")
+		sb.WriteString("  Last compaction  none
+")
 	}
-	sb.WriteString(fmt.Sprintf("  Backups          %d\n", len(backups)))
+	sb.WriteString(fmt.Sprintf("  Backups          %d
+", len(backups)))
 	if len(backups) > 0 {
-		sb.WriteString(fmt.Sprintf("  Latest backup    %s reason=%s messages=%d\n", backups[0].ID, backups[0].Reason, backups[0].MessageCount))
+		sb.WriteString(fmt.Sprintf("  Latest backup    %s reason=%s messages=%d
+", backups[0].ID, backups[0].Reason, backups[0].MessageCount))
 	}
-	sb.WriteString("  Commands         /compact backups, /compact restore <id>\n")
-	return strings.TrimRight(sb.String(), "\n")
+	sb.WriteString("  Commands         /compact backups, /compact restore <id>
+")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderCompactBackups implements the render compact backups operation.
@@ -1569,17 +1728,25 @@ func renderCompactBackups(sess *session.Session, ctx *CommandContext) (string, e
 		return fmt.Sprintf("context backup list error: %v", err), nil
 	}
 	var sb strings.Builder
-	sb.WriteString("Context backups\n")
-	sb.WriteString(fmt.Sprintf("  Workspace        %s\n", root))
-	sb.WriteString(fmt.Sprintf("  Session          %s\n", sess.SessionID))
+	sb.WriteString("Context backups
+")
+	sb.WriteString(fmt.Sprintf("  Workspace        %s
+", root))
+	sb.WriteString(fmt.Sprintf("  Session          %s
+", sess.SessionID))
 	if len(backups) == 0 {
-		sb.WriteString("  Result           no backups\n")
-		return strings.TrimRight(sb.String(), "\n"), nil
+		sb.WriteString("  Result           no backups
+")
+		return strings.TrimRight(sb.String(), "
+"), nil
 	}
-	sb.WriteString(fmt.Sprintf("  Count            %d\n", len(backups)))
+	sb.WriteString(fmt.Sprintf("  Count            %d
+", len(backups)))
 	for _, backup := range backups {
-		sb.WriteString(fmt.Sprintf("  - %s\n", backup.ID))
-		sb.WriteString(fmt.Sprintf("    created=%s reason=%s task=%s messages=%d tokens=%d required_free=%d\n",
+		sb.WriteString(fmt.Sprintf("  - %s
+", backup.ID))
+		sb.WriteString(fmt.Sprintf("    created=%s reason=%s task=%s messages=%d tokens=%d required_free=%d
+",
 			displayBackupField(backup.CreatedAt),
 			displayBackupField(backup.Reason),
 			displayBackupField(backup.TaskKind),
@@ -1587,15 +1754,18 @@ func renderCompactBackups(sess *session.Session, ctx *CommandContext) (string, e
 			backup.CurrentTokens,
 			backup.RequiredFreeTokens,
 		))
-		sb.WriteString(fmt.Sprintf("    path=%s\n", backup.Path))
+		sb.WriteString(fmt.Sprintf("    path=%s
+", backup.Path))
 	}
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // restoreCompactBackup implements the restore compact backup operation.
 func restoreCompactBackup(sess *session.Session, ctx *CommandContext, id string) (string, error) {
 	if strings.TrimSpace(id) == "" {
-		return "compact restore error: backup id is required\nUse /compact backups to list backup ids.", nil
+		return "compact restore error: backup id is required
+Use /compact backups to list backup ids.", nil
 	}
 	root := compactWorkspaceRoot(sess, ctx)
 	backup, err := session.FindContextBackup(root, sess.SessionID, id)
@@ -1613,7 +1783,11 @@ func restoreCompactBackup(sess *session.Session, ctx *CommandContext, id string)
 	if err := saveActiveSession(ctx); err != nil {
 		return fmt.Sprintf("compact restore save error: %v", err), nil
 	}
-	return fmt.Sprintf("Compaction restore\n  Result           restored transcript\n  Backup           %s\n  Messages         %d -> %d\n  Autosave         %s",
+	return fmt.Sprintf("Compaction restore
+  Result           restored transcript
+  Backup           %s
+  Messages         %d -> %d
+  Autosave         %s",
 		backup.ID,
 		beforeMessages,
 		len(sess.Messages),
@@ -1656,29 +1830,41 @@ func renderCompactResult(sess *session.Session, result *session.CompactResult, b
 		afterTokens = session.EstimateTokens(sess.Messages)
 	}
 	var sb strings.Builder
-	sb.WriteString("Compaction\n")
+	sb.WriteString("Compaction
+")
 	if result == nil || result.RemovedMessageCount == 0 {
-		sb.WriteString("  Result           no compaction needed\n")
+		sb.WriteString("  Result           no compaction needed
+")
 	} else {
-		sb.WriteString("  Result           compacted session\n")
+		sb.WriteString("  Result           compacted session
+")
 	}
-	sb.WriteString(fmt.Sprintf("  Messages         %d -> %d\n", beforeMessages, afterMessages))
-	sb.WriteString(fmt.Sprintf("  Removed          %d\n", removedMessageCount(result)))
-	sb.WriteString(fmt.Sprintf("  Preserved        %d\n", maxInt(afterMessages-1, 0)))
-	sb.WriteString(fmt.Sprintf("  Estimated tokens %d -> %d\n", beforeTokens, afterTokens))
+	sb.WriteString(fmt.Sprintf("  Messages         %d -> %d
+", beforeMessages, afterMessages))
+	sb.WriteString(fmt.Sprintf("  Removed          %d
+", removedMessageCount(result)))
+	sb.WriteString(fmt.Sprintf("  Preserved        %d
+", maxInt(afterMessages-1, 0)))
+	sb.WriteString(fmt.Sprintf("  Estimated tokens %d -> %d
+", beforeTokens, afterTokens))
 	if sess != nil && sess.Compaction != nil {
-		sb.WriteString(fmt.Sprintf("  Count            %d\n", sess.Compaction.Count))
+		sb.WriteString(fmt.Sprintf("  Count            %d
+", sess.Compaction.Count))
 	}
 	if path != "" {
-		sb.WriteString(fmt.Sprintf("  Autosave         %s\n", path))
+		sb.WriteString(fmt.Sprintf("  Autosave         %s
+", path))
 	}
 	if result != nil && strings.TrimSpace(result.FormattedSummary) != "" {
-		sb.WriteString("  Summary preview\n")
+		sb.WriteString("  Summary preview
+")
 		for _, line := range compactSummaryPreview(result.FormattedSummary, 4) {
-			sb.WriteString(fmt.Sprintf("    %s\n", line))
+			sb.WriteString(fmt.Sprintf("    %s
+", line))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // removedMessageCount implements the removed message count operation.
@@ -1692,7 +1878,8 @@ func removedMessageCount(result *session.CompactResult) int {
 // compactSummaryPreview implements the compact summary preview operation.
 func compactSummaryPreview(summary string, limit int) []string {
 	var lines []string
-	for _, line := range strings.Split(summary, "\n") {
+	for _, line := range strings.Split(summary, "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" || line == "Summary:" || line == "Conversation summary:" {
 			continue
@@ -1731,7 +1918,8 @@ func (r *CommandRegistry) handleModel(args string, ctx *CommandContext) (string,
 		if ctx.Config != nil && ctx.Config.Model != nil {
 			return fmt.Sprintf("Current model: %s", *ctx.Config.Model), nil
 		}
-		return "Current model: default\nUsage: /model <provider/model>", nil
+		return "Current model: default
+Usage: /model <provider/model>", nil
 	}
 	return fmt.Sprintf("Model switched to: %s (requires restart to take effect)", args), nil
 }
@@ -1797,14 +1985,16 @@ func (r *CommandRegistry) handleProvider(args string, ctx *CommandContext) (stri
 	}
 	ctx.ContextWindowTokens = 0
 	var sb strings.Builder
-	sb.WriteString("Provider switched\n")
+	sb.WriteString("Provider switched
+")
 	writeProviderField(&sb, "Profile", firstNonEmpty(result.Label, result.ID))
 	writeProviderField(&sb, "Provider", result.Provider)
 	writeProviderField(&sb, "Model", result.Model)
 	writeProviderField(&sb, "Base URL", result.BaseURL)
 	writeProviderField(&sb, "Auth", result.Auth)
 	writeProviderField(&sb, "Saved", result.SettingsPath)
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // isProviderListAction implements the is provider list action operation.
@@ -1824,10 +2014,13 @@ func renderProviderChoices(ctx *CommandContext) string {
 		choices = ctx.ListProviders()
 	}
 	if len(choices) == 0 {
-		return "Providers\n  No selectable provider profiles are available.\nUsage: /provider use <codex|local|openai|configured-id> [model]"
+		return "Providers
+  No selectable provider profiles are available.
+Usage: /provider use <codex|local|openai|configured-id> [model]"
 	}
 	var sb strings.Builder
-	sb.WriteString("Providers\n")
+	sb.WriteString("Providers
+")
 	for _, choice := range choices {
 		marker := " "
 		if choice.Active {
@@ -1841,16 +2034,20 @@ func renderProviderChoices(ctx *CommandContext) string {
 			status = "unavailable"
 		}
 		label := firstNonEmpty(choice.Label, choice.ID)
-		fmt.Fprintf(&sb, "  %s %-12s %-11s model=%s auth=%s\n", marker, label, status, firstNonEmpty(choice.Model, "-"), firstNonEmpty(choice.Auth, "-"))
+		fmt.Fprintf(&sb, "  %s %-12s %-11s model=%s auth=%s
+", marker, label, status, firstNonEmpty(choice.Model, "-"), firstNonEmpty(choice.Auth, "-"))
 		if choice.Provider != "" || choice.BaseURL != "" {
-			fmt.Fprintf(&sb, "      provider=%s url=%s\n", firstNonEmpty(choice.Provider, "-"), firstNonEmpty(choice.BaseURL, "-"))
+			fmt.Fprintf(&sb, "      provider=%s url=%s
+", firstNonEmpty(choice.Provider, "-"), firstNonEmpty(choice.BaseURL, "-"))
 		}
 		if choice.Detail != "" {
-			fmt.Fprintf(&sb, "      %s\n", choice.Detail)
+			fmt.Fprintf(&sb, "      %s
+", choice.Detail)
 		}
 	}
 	sb.WriteString("Usage: /provider use <codex|local|openai|configured-id> [model] [--base-url URL]")
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // writeProviderField implements the write provider field operation.
@@ -1859,14 +2056,16 @@ func writeProviderField(sb *strings.Builder, label string, value string) {
 	if value == "" {
 		return
 	}
-	sb.WriteString(fmt.Sprintf("  %-12s %s\n", label, value))
+	sb.WriteString(fmt.Sprintf("  %-12s %s
+", label, value))
 }
 
 // CommandRegistry.handlePermissions implements the handle permissions operation for the
 // CommandRegistry receiver.
 func (r *CommandRegistry) handlePermissions(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return fmt.Sprintf("Current permission mode: %s\nModes: readonly, workspace_write, danger_full_access", ctx.PermissionMode), nil
+		return fmt.Sprintf("Current permission mode: %s
+Modes: readonly, workspace_write, danger_full_access", ctx.PermissionMode), nil
 	}
 	mode := strings.ToLower(strings.TrimSpace(args))
 	switch mode {
@@ -1891,7 +2090,9 @@ func (r *CommandRegistry) handleEconomy(args string, ctx *CommandContext) (strin
 		}
 	}
 	if strings.TrimSpace(args) == "" || strings.EqualFold(strings.TrimSpace(args), "status") {
-		return fmt.Sprintf("Turn economy mode: %s\nModes: off, conservative, balanced, aggressive\nUsage: /economy [off|conservative|balanced|aggressive]", current), nil
+		return fmt.Sprintf("Turn economy mode: %s
+Modes: off, conservative, balanced, aggressive
+Usage: /economy [off|conservative|balanced|aggressive]", current), nil
 	}
 	mode := normalizeEconomyModeForCommand(args)
 	if mode == "" {
@@ -1955,7 +2156,8 @@ func (r *CommandRegistry) handleCost(args string, ctx *CommandContext) (string, 
 		return "Token usage: no provider usage reported yet", nil
 	}
 	lines := runtime.SummaryLinesForModel("session", activeModelName(ctx), tokenUsageFromCumulative(usage))
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "
+"), nil
 }
 
 // CommandRegistry.handleResume implements the handle resume operation for the CommandRegistry
@@ -1985,11 +2187,13 @@ func (r *CommandRegistry) handleResume(args string, ctx *CommandContext) (string
 // renderLoadedSession implements the render loaded session operation.
 func renderLoadedSession(label string, sess *session.Session, path string, fallbackModel string) string {
 	if sess == nil {
-		return label + "\n  Result           no session loaded"
+		return label + "
+  Result           no session loaded"
 	}
 	var sb strings.Builder
 	sb.WriteString(label)
-	sb.WriteByte('\n')
+	sb.WriteByte('
+')
 	writeResumeField(&sb, "Session", sess.SessionID)
 	writeResumeField(&sb, "Title", sess.Title)
 	model := sess.Model
@@ -1999,7 +2203,8 @@ func renderLoadedSession(label string, sess *session.Session, path string, fallb
 	writeResumeField(&sb, "Model", model)
 	writeResumeField(&sb, "Workspace", sess.WorkspaceRoot())
 	writeResumeField(&sb, "Autosave", path)
-	sb.WriteString(fmt.Sprintf("  %-16s %d\n", "Messages", len(sess.Messages)))
+	sb.WriteString(fmt.Sprintf("  %-16s %d
+", "Messages", len(sess.Messages)))
 	if sess.ForkInfo != nil {
 		writeResumeField(&sb, "Parent", sess.ForkInfo.ParentSessionID)
 		if sess.ForkInfo.BranchName != nil {
@@ -2007,12 +2212,14 @@ func renderLoadedSession(label string, sess *session.Session, path string, fallb
 		}
 	}
 	if sess.Compaction != nil {
-		sb.WriteString(fmt.Sprintf("  %-16s count=%d removed=%d\n", "Compaction", sess.Compaction.Count, sess.Compaction.RemovedMessageCount))
+		sb.WriteString(fmt.Sprintf("  %-16s count=%d removed=%d
+", "Compaction", sess.Compaction.Count, sess.Compaction.RemovedMessageCount))
 		writeResumeField(&sb, "Compact summary", firstLine(sessionCompactionSummary(sess)))
 	}
 	usage := cumulativeUsageFromMessages(sess.Messages)
 	if !usage.IsZero() {
-		sb.WriteString(fmt.Sprintf("  %-16s input=%d output=%d total=%d turns=%d\n",
+		sb.WriteString(fmt.Sprintf("  %-16s input=%d output=%d total=%d turns=%d
+",
 			"Usage",
 			usage.InputTokens,
 			usage.OutputTokens,
@@ -2020,28 +2227,34 @@ func renderLoadedSession(label string, sess *session.Session, path string, fallb
 			usage.TurnCount,
 		))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderLoadedLegacySession implements the render loaded legacy session operation.
 func renderLoadedLegacySession(sess *runtime.SessionData) string {
 	if sess == nil {
-		return "Loaded session\n  Result           no session loaded"
+		return "Loaded session
+  Result           no session loaded"
 	}
 	var sb strings.Builder
-	sb.WriteString("Loaded session\n")
+	sb.WriteString("Loaded session
+")
 	writeResumeField(&sb, "Session", sess.ID)
 	writeResumeField(&sb, "Title", sess.Title)
-	sb.WriteString(fmt.Sprintf("  %-16s %d\n", "Messages", len(sess.Messages)))
+	sb.WriteString(fmt.Sprintf("  %-16s %d
+", "Messages", len(sess.Messages)))
 	if sess.CumulativeUsage != nil && sess.CumulativeUsage.TotalTokens > 0 {
-		sb.WriteString(fmt.Sprintf("  %-16s input=%d output=%d total=%d\n",
+		sb.WriteString(fmt.Sprintf("  %-16s input=%d output=%d total=%d
+",
 			"Usage",
 			sess.CumulativeUsage.InputTokens,
 			sess.CumulativeUsage.OutputTokens,
 			sess.CumulativeUsage.TotalTokens,
 		))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // writeResumeField implements the write resume field operation.
@@ -2050,7 +2263,8 @@ func writeResumeField(sb *strings.Builder, label string, value string) {
 	if value == "" {
 		return
 	}
-	sb.WriteString(fmt.Sprintf("  %-16s %s\n", label, value))
+	sb.WriteString(fmt.Sprintf("  %-16s %s
+", label, value))
 }
 
 // sessionCompactionSummary implements the session compaction summary operation.
@@ -2082,20 +2296,27 @@ func (r *CommandRegistry) handleConfig(args string, ctx *CommandContext) (string
 	switch strings.ToLower(strings.TrimSpace(args)) {
 	case "", "all":
 		var sb strings.Builder
-		sb.WriteString("Configuration:\n")
+		sb.WriteString("Configuration:
+")
 		if ctx.Config.DefaultProvider != nil && *ctx.Config.DefaultProvider != "" {
-			sb.WriteString(fmt.Sprintf("  provider: %s\n", *ctx.Config.DefaultProvider))
+			sb.WriteString(fmt.Sprintf("  provider: %s
+", *ctx.Config.DefaultProvider))
 		}
 		if ctx.Config.Model != nil {
-			sb.WriteString(fmt.Sprintf("  model: %s\n", *ctx.Config.Model))
+			sb.WriteString(fmt.Sprintf("  model: %s
+", *ctx.Config.Model))
 		}
 		if ctx.Config.BaseURL != nil {
-			sb.WriteString(fmt.Sprintf("  base_url: %s\n", *ctx.Config.BaseURL))
+			sb.WriteString(fmt.Sprintf("  base_url: %s
+", *ctx.Config.BaseURL))
 		}
-		sb.WriteString(fmt.Sprintf("  max_tokens: %d\n", ctx.Config.Compaction.InputTokenThreshold))
+		sb.WriteString(fmt.Sprintf("  max_tokens: %d
+", ctx.Config.Compaction.InputTokenThreshold))
 		return sb.String(), nil
 	case "env":
-		return "Environment variables:\n  ANTHROPIC_API_KEY: set\n  (full env inspection requires runtime access)", nil
+		return "Environment variables:
+  ANTHROPIC_API_KEY: set
+  (full env inspection requires runtime access)", nil
 	case "model":
 		if ctx.Config.Model != nil {
 			return fmt.Sprintf("Model config: %s", *ctx.Config.Model), nil
@@ -2149,7 +2370,12 @@ func (r *CommandRegistry) handleModels(args string, ctx *CommandContext) (string
 		}
 		return renderModelRoutePreview(raw), nil
 	case "help", "-h", "--help":
-		return "Usage: /models [status|health|route <responsibility> [task]]\nExamples:\n  /models\n  /models health\n  /models route implement \"fix provider streaming\"\nDocs: docs/multi-provider-agent-routing-plan.md and docs/multi-provider-agent-routing-migration.md", nil
+		return "Usage: /models [status|health|route <responsibility> [task]]
+Examples:
+  /models
+  /models health
+  /models route implement \"fix provider streaming\"
+Docs: docs/multi-provider-agent-routing-plan.md and docs/multi-provider-agent-routing-migration.md", nil
 	default:
 		return fmt.Sprintf("Unknown models action: %s. Use /models help", action), nil
 	}
@@ -2166,39 +2392,55 @@ func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, e
 	switch action {
 	case "connect", "add":
 		if ctx == nil || ctx.MCPConnectService == nil {
-			return "MCP Connect\n  Error            MCP Connect service is not configured.", nil
+			return "MCP Connect
+  Error            MCP Connect service is not configured.", nil
 		}
 		input := strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
 		input = strings.Trim(input, "\"")
 		proposal, token, err := ctx.MCPConnectService.Propose(mcpconnectpkg.ProposalInput{SourceURL: input})
 		if err != nil {
-			return fmt.Sprintf("MCP Connect\n  Unsupported      %s", err.Error()), nil
+			return fmt.Sprintf("MCP Connect
+  Unsupported      %s", err.Error()), nil
 		}
 		return renderMCPConnectProposal(proposal, token), nil
 	case "confirm":
 		if ctx == nil || ctx.MCPConnectService == nil {
-			return "MCP Connect\n  Error            MCP Connect service is not configured.", nil
+			return "MCP Connect
+  Error            MCP Connect service is not configured.", nil
 		}
 		if len(parts) < 2 {
 			return "Usage: /mcp confirm <token>", nil
 		}
 		entry, err := ctx.MCPConnectService.Confirm(parts[1])
 		if err != nil {
-			return fmt.Sprintf("MCP Connect\n  Error            %v", err), nil
+			return fmt.Sprintf("MCP Connect
+  Error            %v", err), nil
 		}
-		return fmt.Sprintf("MCP Connect\n  Client           %s\n  Server key       %s\n  Status           %s\n  Next             Open Plugins Manager or right panel and click Connect.", entry.DisplayName, entry.ServerKey, entry.Status), nil
+		return fmt.Sprintf("MCP Connect
+  Client           %s
+  Server key       %s
+  Status           %s
+  Next             Open Plugins Manager or right panel and click Connect.", entry.DisplayName, entry.ServerKey, entry.Status), nil
 	case "connect-test", "test-connect":
 		if ctx == nil || ctx.MCPConnectService == nil {
-			return "MCP Connect\n  Error            MCP Connect service is not configured.", nil
+			return "MCP Connect
+  Error            MCP Connect service is not configured.", nil
 		}
 		if len(parts) < 2 {
 			return "Usage: /mcp connect-test <client-id|server-key>", nil
 		}
 		entry, err := ctx.MCPConnectService.Connect(parts[1])
 		if err != nil {
-			return fmt.Sprintf("MCP Connect\n  Error            %v", err), nil
+			return fmt.Sprintf("MCP Connect
+  Error            %v", err), nil
 		}
-		return fmt.Sprintf("MCP Connect\n  Client           %s\n  Server key       %s\n  Status           %s\n  Tools            %d\n  Resources        %d\n  Result           %s", entry.DisplayName, entry.ServerKey, entry.Status, entry.DiscoveredToolCount, entry.DiscoveredResourceCount, entry.LastTestResult), nil
+		return fmt.Sprintf("MCP Connect
+  Client           %s
+  Server key       %s
+  Status           %s
+  Tools            %d
+  Resources        %d
+  Result           %s", entry.DisplayName, entry.ServerKey, entry.Status, entry.DiscoveredToolCount, entry.DiscoveredResourceCount, entry.LastTestResult), nil
 	}
 
 	if ctx == nil || ctx.MCPManager == nil {
@@ -2245,18 +2487,29 @@ func (r *CommandRegistry) handleMCP(args string, ctx *CommandContext) (string, e
 // renderMCPConnectProposal implements the render mcp connect proposal operation.
 func renderMCPConnectProposal(proposal mcpconnectpkg.Proposal, token string) string {
 	var sb strings.Builder
-	sb.WriteString("MCP Connect proposal\n")
-	sb.WriteString(fmt.Sprintf("  Client           %s\n", proposal.DisplayName))
-	sb.WriteString(fmt.Sprintf("  Source URL       %s\n", proposal.SourceURL))
-	sb.WriteString(fmt.Sprintf("  Intent           %s\n", proposal.Intent))
-	sb.WriteString(fmt.Sprintf("  Settings target  %s\n", proposal.SettingsTarget))
-	sb.WriteString(fmt.Sprintf("  Transport        %s\n", proposal.TransportSummary))
-	sb.WriteString(fmt.Sprintf("  Auth             %s\n", proposal.Auth.Summary))
-	sb.WriteString("  Config preview\n")
-	for _, line := range strings.Split(proposal.ConfigPreview, "\n") {
-		sb.WriteString("    " + line + "\n")
+	sb.WriteString("MCP Connect proposal
+")
+	sb.WriteString(fmt.Sprintf("  Client           %s
+", proposal.DisplayName))
+	sb.WriteString(fmt.Sprintf("  Source URL       %s
+", proposal.SourceURL))
+	sb.WriteString(fmt.Sprintf("  Intent           %s
+", proposal.Intent))
+	sb.WriteString(fmt.Sprintf("  Settings target  %s
+", proposal.SettingsTarget))
+	sb.WriteString(fmt.Sprintf("  Transport        %s
+", proposal.TransportSummary))
+	sb.WriteString(fmt.Sprintf("  Auth             %s
+", proposal.Auth.Summary))
+	sb.WriteString("  Config preview
+")
+	for _, line := range strings.Split(proposal.ConfigPreview, "
+") {
+		sb.WriteString("    " + line + "
+")
 	}
-	sb.WriteString(fmt.Sprintf("  Action           %s\n", proposal.ActionLabel))
+	sb.WriteString(fmt.Sprintf("  Action           %s
+", proposal.ActionLabel))
 	sb.WriteString(fmt.Sprintf("  Confirm          /mcp confirm %s", token))
 	return sb.String()
 }
@@ -2282,14 +2535,20 @@ func (r *CommandRegistry) handleLSP(args string, ctx *CommandContext) (string, e
 		runtime.CloseLiveLSPClients()
 		if len(parts) > 1 && parts[1] != "all" {
 			if err := registry.MarkRestarted(parts[1]); err != nil {
-				return fmt.Sprintf("LSP\n  Result           reset partial\n  Error            %v", err), nil
+				return fmt.Sprintf("LSP
+  Result           reset partial
+  Error            %v", err), nil
 			}
-			return fmt.Sprintf("LSP\n  Result           reset %s\n  Pooled clients   %d", parts[1], runtime.LiveLSPClientCount()), nil
+			return fmt.Sprintf("LSP
+  Result           reset %s
+  Pooled clients   %d", parts[1], runtime.LiveLSPClientCount()), nil
 		}
 		for _, server := range registry.ListServers() {
 			_ = registry.MarkRestarted(server.Language)
 		}
-		return fmt.Sprintf("LSP\n  Result           reset all\n  Pooled clients   %d", runtime.LiveLSPClientCount()), nil
+		return fmt.Sprintf("LSP
+  Result           reset all
+  Pooled clients   %d", runtime.LiveLSPClientCount()), nil
 	case "help", "-h", "--help":
 		return "Usage: /lsp [list|status|diagnostics [path]|restart [language|all]|help]", nil
 	default:
@@ -2306,7 +2565,8 @@ func (r *CommandRegistry) handleDiagnostics(args string, ctx *CommandContext) (s
 	}
 	raw, err := executeRuntimeToolJSON(ctx, "lsp", input)
 	if err != nil {
-		return fmt.Sprintf("LSP diagnostics\n  Error            %v", err), nil
+		return fmt.Sprintf("LSP diagnostics
+  Error            %v", err), nil
 	}
 	return renderLspDiagnostics(raw), nil
 }
@@ -2315,8 +2575,10 @@ func (r *CommandRegistry) handleDiagnostics(args string, ctx *CommandContext) (s
 func renderLspServers() string {
 	servers := runtime.GetLspRegistry().ListServers()
 	var sb strings.Builder
-	sb.WriteString("LSP servers\n")
-	sb.WriteString(fmt.Sprintf("  Pooled clients   %d\n", runtime.LiveLSPClientCount()))
+	sb.WriteString("LSP servers
+")
+	sb.WriteString(fmt.Sprintf("  Pooled clients   %d
+", runtime.LiveLSPClientCount()))
 	if len(servers) == 0 {
 		sb.WriteString("  No LSP servers configured.")
 		return sb.String()
@@ -2326,29 +2588,39 @@ func renderLspServers() string {
 		if server.RootPath != nil {
 			root = *server.RootPath
 		}
-		sb.WriteString(fmt.Sprintf("  %s\n", server.Language))
-		sb.WriteString(fmt.Sprintf("    Status         %s\n", server.Status))
+		sb.WriteString(fmt.Sprintf("  %s
+", server.Language))
+		sb.WriteString(fmt.Sprintf("    Status         %s
+", server.Status))
 		if server.CommandPath != "" {
-			sb.WriteString(fmt.Sprintf("    Command        %s %s\n", server.CommandPath, strings.Join(server.CommandArgs, " ")))
+			sb.WriteString(fmt.Sprintf("    Command        %s %s
+", server.CommandPath, strings.Join(server.CommandArgs, " ")))
 		}
 		if root != "" {
-			sb.WriteString(fmt.Sprintf("    Root           %s\n", root))
+			sb.WriteString(fmt.Sprintf("    Root           %s
+", root))
 		}
 		if len(server.Capabilities) > 0 {
-			sb.WriteString(fmt.Sprintf("    Capabilities   %s\n", strings.Join(server.Capabilities, ", ")))
+			sb.WriteString(fmt.Sprintf("    Capabilities   %s
+", strings.Join(server.Capabilities, ", ")))
 		}
-		sb.WriteString(fmt.Sprintf("    Diagnostics    %d\n", len(server.Diagnostics)))
+		sb.WriteString(fmt.Sprintf("    Diagnostics    %d
+", len(server.Diagnostics)))
 		if server.LastHealthCheck > 0 {
-			sb.WriteString(fmt.Sprintf("    Last health    %d\n", server.LastHealthCheck))
+			sb.WriteString(fmt.Sprintf("    Last health    %d
+", server.LastHealthCheck))
 		}
 		if server.RestartCount > 0 {
-			sb.WriteString(fmt.Sprintf("    Restarts       %d\n", server.RestartCount))
+			sb.WriteString(fmt.Sprintf("    Restarts       %d
+", server.RestartCount))
 		}
 		if server.LastError != "" {
-			sb.WriteString(fmt.Sprintf("    Last error     %s\n", server.LastError))
+			sb.WriteString(fmt.Sprintf("    Last error     %s
+", server.LastError))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderLspDiagnostics implements the render lsp diagnostics operation.
@@ -2367,9 +2639,11 @@ func renderLspDiagnostics(raw string) string {
 	}
 	var sb strings.Builder
 	sb.WriteString(title)
-	sb.WriteString(fmt.Sprintf("\n  Count            %d", payload.Count))
+	sb.WriteString(fmt.Sprintf("
+  Count            %d", payload.Count))
 	if payload.Count == 0 || len(payload.Diagnostics) == 0 {
-		sb.WriteString("\n  No diagnostics.")
+		sb.WriteString("
+  No diagnostics.")
 		return sb.String()
 	}
 	for _, diagnostic := range payload.Diagnostics {
@@ -2383,7 +2657,8 @@ func renderLspDiagnostics(raw string) string {
 		if line > 0 {
 			location = fmt.Sprintf("%s:%d:%d", path, line, character)
 		}
-		sb.WriteString(fmt.Sprintf("\n  %s  %s  %s", severity, location, message))
+		sb.WriteString(fmt.Sprintf("
+  %s  %s  %s", severity, location, message))
 		if source != "" {
 			sb.WriteString(fmt.Sprintf(" (%s)", source))
 		}
@@ -2410,7 +2685,8 @@ func numberAsInt(value interface{}) int {
 // receiver.
 func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string, error) {
 	if ctx == nil || ctx.PluginManager == nil {
-		return "Plugins\n  No plugin manager configured.", nil
+		return "Plugins
+  No plugin manager configured.", nil
 	}
 	parts := strings.Fields(args)
 	action := "list"
@@ -2429,10 +2705,14 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		pluginPath := strings.TrimSpace(strings.TrimPrefix(args, parts[0]))
 		plugin, err := ctx.PluginManager.InstallFromPath(pluginPath)
 		if err != nil {
-			return fmt.Sprintf("Plugins\n  Result           install failed\n  Error            %v", err), nil
+			return fmt.Sprintf("Plugins
+  Result           install failed
+  Error            %v", err), nil
 		}
 		if err := persistPluginState(ctx, plugin.Metadata.ID, plugin.Active); err != nil {
-			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginInstall(plugin), err), nil
+			return fmt.Sprintf("%s
+  Persistence      failed
+  Error            %v", renderPluginInstall(plugin), err), nil
 		}
 		return renderPluginInstall(plugin), nil
 	case "enable":
@@ -2441,10 +2721,14 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		}
 		plugin, err := ctx.PluginManager.Enable(parts[1])
 		if err != nil {
-			return fmt.Sprintf("Plugins\n  Result           enable failed\n  Error            %v", err), nil
+			return fmt.Sprintf("Plugins
+  Result           enable failed
+  Error            %v", err), nil
 		}
 		if err := persistPluginState(ctx, plugin.Metadata.ID, true); err != nil {
-			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginStateChange("enabled", plugin), err), nil
+			return fmt.Sprintf("%s
+  Persistence      failed
+  Error            %v", renderPluginStateChange("enabled", plugin), err), nil
 		}
 		return renderPluginStateChange("enabled", plugin), nil
 	case "disable":
@@ -2453,10 +2737,14 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		}
 		plugin, err := ctx.PluginManager.Disable(parts[1])
 		if err != nil {
-			return fmt.Sprintf("Plugins\n  Result           disable failed\n  Error            %v", err), nil
+			return fmt.Sprintf("Plugins
+  Result           disable failed
+  Error            %v", err), nil
 		}
 		if err := persistPluginState(ctx, plugin.Metadata.ID, false); err != nil {
-			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginStateChange("disabled", plugin), err), nil
+			return fmt.Sprintf("%s
+  Persistence      failed
+  Error            %v", renderPluginStateChange("disabled", plugin), err), nil
 		}
 		return renderPluginStateChange("disabled", plugin), nil
 	case "uninstall":
@@ -2465,10 +2753,14 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		}
 		plugin, err := ctx.PluginManager.Uninstall(parts[1])
 		if err != nil {
-			return fmt.Sprintf("Plugins\n  Result           uninstall failed\n  Error            %v", err), nil
+			return fmt.Sprintf("Plugins
+  Result           uninstall failed
+  Error            %v", err), nil
 		}
 		if err := persistPluginState(ctx, plugin.Metadata.ID, false); err != nil {
-			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginUninstall(plugin), err), nil
+			return fmt.Sprintf("%s
+  Persistence      failed
+  Error            %v", renderPluginUninstall(plugin), err), nil
 		}
 		return renderPluginUninstall(plugin), nil
 	case "update":
@@ -2477,10 +2769,14 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		}
 		plugin, err := ctx.PluginManager.UpdateFromRegistry(parts[1])
 		if err != nil {
-			return fmt.Sprintf("Plugins\n  Result           update failed\n  Error            %v", err), nil
+			return fmt.Sprintf("Plugins
+  Result           update failed
+  Error            %v", err), nil
 		}
 		if err := persistPluginState(ctx, plugin.Metadata.ID, plugin.Active); err != nil {
-			return fmt.Sprintf("%s\n  Persistence      failed\n  Error            %v", renderPluginUpdate(plugin), err), nil
+			return fmt.Sprintf("%s
+  Persistence      failed
+  Error            %v", renderPluginUpdate(plugin), err), nil
 		}
 		return renderPluginUpdate(plugin), nil
 	case "tools":
@@ -2492,7 +2788,8 @@ func (r *CommandRegistry) handlePlugin(args string, ctx *CommandContext) (string
 		}
 		return executePluginToolSlash(ctx, toolName, payload)
 	case "help", "-h", "--help":
-		return "Usage: /plugin [list|status|tools|run <tool> [json|action args]|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]\nExample: /plugin run gsd autonomous_start", nil
+		return "Usage: /plugin [list|status|tools|run <tool> [json|action args]|install <path>|enable <name-or-id>|disable <name-or-id>|uninstall <name-or-id>|update <name-or-id>]
+Example: /plugin run gsd autonomous_start", nil
 	default:
 		return fmt.Sprintf("Unknown /plugin action: %s. Use /plugin help", action), nil
 	}
@@ -2503,7 +2800,24 @@ func (r *CommandRegistry) handleGSD(args string, ctx *CommandContext) (string, e
 	args = strings.TrimSpace(args)
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /gsd <action> [args]\nExamples:\n  /gsd list\n  /gsd new \"Build a CLI notes app\"\n  /gsd explore\n  /gsd map\n  /gsd start\n  /gsd improve \"Find and build the next best project improvement\"\n  /gsd copy https://example.com pricing page\n  /gsd collaborate setup auth\n  /gsd workstreams github auth\n  /gsd status\n  /gsd complete 1\n  /gsd next\n  /gsd debug \"login fails after release\"\n  /gsd workflow autonomous\n\nEquivalent to: /plugin run gsd <action> [args]", nil
+		return "Usage: /gsd <action> [args]
+Examples:
+  /gsd list
+  /gsd new \"Build a CLI notes app\"
+  /gsd explore
+  /gsd map
+  /gsd start
+  /gsd improve \"Find and build the next best project improvement\"
+  /gsd copy https://example.com pricing page
+  /gsd collaborate setup auth
+  /gsd workstreams github auth
+  /gsd status
+  /gsd complete 1
+  /gsd next
+  /gsd debug \"login fails after release\"
+  /gsd workflow autonomous
+
+Equivalent to: /plugin run gsd <action> [args]", nil
 	}
 	payload, err := gsdPayloadFromText(args)
 	if err != nil {
@@ -2524,7 +2838,21 @@ func (r *CommandRegistry) handleAutoByTaste(args string, ctx *CommandContext) (s
 	}
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /AutoByTaste <action> [args]\nExamples:\n  /AutoByTaste guide\n  /AutoByTaste list\n  /AutoByTaste search debugging\n  /AutoByTaste load test-driven-development\n  /AutoByTaste run brainstorming \"Build a CLI notes app\"\n  /AutoByTaste transformer \"Build a pairing recovery screen\"\n  /AutoByTaste auto \"Fix flaky login test\"\n  /AutoByTaste run writing-plans docs/AutoByTaste/specs/feature-design.md\n  /AutoByTaste run systematic-debugging \"login fails after release\"\n\nTransformer mode is AutoByTaste-native and does not use GSD.\nAliases: /AutoByTaste\nEquivalent to: /plugin run AutoByTaste <action> [args]", nil
+		return "Usage: /AutoByTaste <action> [args]
+Examples:
+  /AutoByTaste guide
+  /AutoByTaste list
+  /AutoByTaste search debugging
+  /AutoByTaste load test-driven-development
+  /AutoByTaste run brainstorming \"Build a CLI notes app\"
+  /AutoByTaste transformer \"Build a pairing recovery screen\"
+  /AutoByTaste auto \"Fix flaky login test\"
+  /AutoByTaste run writing-plans docs/AutoByTaste/specs/feature-design.md
+  /AutoByTaste run systematic-debugging \"login fails after release\"
+
+Transformer mode is AutoByTaste-native and does not use GSD.
+Aliases: /AutoByTaste
+Equivalent to: /plugin run AutoByTaste <action> [args]", nil
 	}
 	payload, err := AutoByTastePayloadFromText(args)
 	if err != nil {
@@ -2563,26 +2891,34 @@ func renderAutoByTastetatus(status runtime.AutoByTastePublicStatus) string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("AutoByTaste: %s · %s", status.Skill, state))
 	if status.Mode != "" {
-		sb.WriteString(fmt.Sprintf("\n  Mode: %s", status.Mode))
+		sb.WriteString(fmt.Sprintf("
+  Mode: %s", status.Mode))
 	}
 	if status.WorkflowStage != "" {
-		sb.WriteString(fmt.Sprintf("\n  Stage: %s", status.WorkflowStage))
+		sb.WriteString(fmt.Sprintf("
+  Stage: %s", status.WorkflowStage))
 	}
 	if status.Requirement != "" {
-		sb.WriteString(fmt.Sprintf("\n  Requirement: %s", status.Requirement))
+		sb.WriteString(fmt.Sprintf("
+  Requirement: %s", status.Requirement))
 	}
 	if status.Gate != "" {
-		sb.WriteString(fmt.Sprintf("\n  Gate: %s", status.Gate))
+		sb.WriteString(fmt.Sprintf("
+  Gate: %s", status.Gate))
 	}
-	sb.WriteString(fmt.Sprintf("\n  Blocked: %t", status.Blocked))
+	sb.WriteString(fmt.Sprintf("
+  Blocked: %t", status.Blocked))
 	if status.NextRequired != "" {
-		sb.WriteString(fmt.Sprintf("\n  Next required: %s", status.NextRequired))
+		sb.WriteString(fmt.Sprintf("
+  Next required: %s", status.NextRequired))
 	}
 	if status.SpecPath != "" {
-		sb.WriteString(fmt.Sprintf("\n  Spec: %s", status.SpecPath))
+		sb.WriteString(fmt.Sprintf("
+  Spec: %s", status.SpecPath))
 	}
 	if status.Message != "" {
-		sb.WriteString(fmt.Sprintf("\n  Message: %s", status.Message))
+		sb.WriteString(fmt.Sprintf("
+  Message: %s", status.Message))
 	}
 	return sb.String()
 }
@@ -2811,7 +3147,25 @@ func (r *CommandRegistry) handleVideo(args string, ctx *CommandContext) (string,
 	args = strings.TrimSpace(args)
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /video <action> [args]\nExamples:\n  /video new \"Launch short for our AI notes app\"\n  /video ugc product_url=https://example.com objective=\"30 second founder ad\"\n  /video clip https://youtube.com/watch?v=... \"extract 3 best moments\"\n  /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4\n  /video demo input_path=media/desktop.mov output_path=media/demo-9x16.mp4 objective=\"mobile app walkthrough\"\n  /video pixelle topic=\"hello\"        # generate if local Pixelle is ready; bootstrap if not\n  /video pixelle_plan topic=\"hello\"   # planning only, no clone/run\n  /video pixelle_check\n  /video pixelle_setup\n  /video pixelle_run topic=\"hello\"\n  /video youtube \"title and thumbnail package for release demo\"\n  /video storyboard\n  /video render-plan\n  /video status\n  /video workflow ai-shorts\n\nEquivalent to: /plugin run video <action> [args]", nil
+		return "Usage: /video <action> [args]
+Examples:
+  /video new \"Launch short for our AI notes app\"
+  /video ugc product_url=https://example.com objective=\"30 second founder ad\"
+  /video clip https://youtube.com/watch?v=... \"extract 3 best moments\"
+  /video reframe input_path=media/source.mp4 output_path=media/source-9x16.mp4
+  /video demo input_path=media/desktop.mov output_path=media/demo-9x16.mp4 objective=\"mobile app walkthrough\"
+  /video pixelle topic=\"hello\"        # generate if local Pixelle is ready; bootstrap if not
+  /video pixelle_plan topic=\"hello\"   # planning only, no clone/run
+  /video pixelle_check
+  /video pixelle_setup
+  /video pixelle_run topic=\"hello\"
+  /video youtube \"title and thumbnail package for release demo\"
+  /video storyboard
+  /video render-plan
+  /video status
+  /video workflow ai-shorts
+
+Equivalent to: /plugin run video <action> [args]", nil
 	}
 	payload, err := videoPayloadFromText(args)
 	if err != nil {
@@ -2917,7 +3271,19 @@ func (r *CommandRegistry) handleVoice(args string, ctx *CommandContext) (string,
 	args = strings.TrimSpace(args)
 	switch strings.ToLower(args) {
 	case "", "help", "-h", "--help":
-		return "Usage: /voice <action> [args]\nExamples:\n  /voice list\n  /voice status\n  /voice plan \"Create English dubbed audio from a Korean interview\"\n  /voice build profile=full\n  /voice tts text=\"Hello world\" engine=edge-tts voice=en-US-AriaNeural\n  /voice stt input_path=audio.mp3 engine=faster-whisper language=auto\n  /voice dub input_path=video.mp4 source_language=ko target_language=en\n  /voice youtube url=https://youtube.com/watch?v=... format=mp3 dry_run=true\n  /voice workflow dub-video\n\nEquivalent to: /plugin run voice <action> [args]", nil
+		return "Usage: /voice <action> [args]
+Examples:
+  /voice list
+  /voice status
+  /voice plan \"Create English dubbed audio from a Korean interview\"
+  /voice build profile=full
+  /voice tts text=\"Hello world\" engine=edge-tts voice=en-US-AriaNeural
+  /voice stt input_path=audio.mp3 engine=faster-whisper language=auto
+  /voice dub input_path=video.mp4 source_language=ko target_language=en
+  /voice youtube url=https://youtube.com/watch?v=... format=mp3 dry_run=true
+  /voice workflow dub-video
+
+Equivalent to: /plugin run voice <action> [args]", nil
 	}
 	payload, err := voicePayloadFromText(args)
 	if err != nil {
@@ -3126,7 +3492,8 @@ func shellFields(input string) ([]string, error) {
 		case r == '\'' || r == '"':
 			quote = r
 			hadChars = true
-		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+		case r == ' ' || r == '\t' || r == '
+' || r == '\r':
 			if hadChars {
 				fields = append(fields, current.String())
 				current.Reset()
@@ -3166,15 +3533,20 @@ func pluginScalarValue(value string) interface{} {
 // executePluginToolSlash implements the execute plugin tool slash operation.
 func executePluginToolSlash(ctx *CommandContext, toolName string, payload string) (string, error) {
 	if ctx == nil || ctx.PluginManager == nil {
-		return "Plugin tools\n  No plugin manager configured.", nil
+		return "Plugin tools
+  No plugin manager configured.", nil
 	}
 	tool := findEnabledPluginTool(ctx.PluginManager, toolName)
 	if tool == nil {
-		return fmt.Sprintf("Plugin tools\n  Tool not found or disabled: %s\n  Use /plugin tools to list enabled plugin tools.", toolName), nil
+		return fmt.Sprintf("Plugin tools
+  Tool not found or disabled: %s
+  Use /plugin tools to list enabled plugin tools.", toolName), nil
 	}
 	output, err := tool.ExecuteJSONWithWorkspace(payload, commandWorkspace(ctx))
 	if err != nil {
-		return fmt.Sprintf("Plugin tool: %s\n  Status           failed\n  Error            %v", tool.Name, err), nil
+		return fmt.Sprintf("Plugin tool: %s
+  Status           failed
+  Error            %v", tool.Name, err), nil
 	}
 	return renderPluginToolRun(tool, payload, output), nil
 }
@@ -3215,23 +3587,31 @@ func renderPluginToolRun(tool *pluginpkg.PluginTool, payload string, output stri
 		}
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Plugin tool: %s\n", tool.Name))
-	sb.WriteString(fmt.Sprintf("  Plugin          %s\n", tool.PluginID))
-	sb.WriteString("  Status          ok\n")
+	sb.WriteString(fmt.Sprintf("Plugin tool: %s
+", tool.Name))
+	sb.WriteString(fmt.Sprintf("  Plugin          %s
+", tool.PluginID))
+	sb.WriteString("  Status          ok
+")
 	if formatted := prettyJSONString(payload); formatted != "" && formatted != "{}" {
-		sb.WriteString("  Input\n")
-		sb.WriteString(indentBlock(formatted, "    ") + "\n")
+		sb.WriteString("  Input
+")
+		sb.WriteString(indentBlock(formatted, "    ") + "
+")
 	}
 	if strings.TrimSpace(output) == "" {
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	}
-	sb.WriteString("  Output\n")
+	sb.WriteString("  Output
+")
 	if formatted := prettyJSONString(output); formatted != "" {
 		sb.WriteString(indentBlock(formatted, "    "))
 	} else {
 		sb.WriteString(indentBlock(output, "    "))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderVideoPluginOutput implements the render video plugin output operation.
@@ -3241,7 +3621,9 @@ func renderVideoPluginOutput(output string) string {
 		return ""
 	}
 	if ok, exists := result["ok"].(bool); exists && !ok {
-		return fmt.Sprintf("Video\n  Status          failed\n  Error           %s", gsdString(result["error"]))
+		return fmt.Sprintf("Video
+  Status          failed
+  Error           %s", gsdString(result["error"]))
 	}
 	action := gsdString(result["action"])
 	if action == "" {
@@ -3250,14 +3632,16 @@ func renderVideoPluginOutput(output string) string {
 	var sb strings.Builder
 	switch action {
 	case "list":
-		sb.WriteString("Video assets\n")
+		sb.WriteString("Video assets
+")
 		writeGSDCount(&sb, result, "command_count", "Commands")
 		writeGSDCount(&sb, result, "workflow_count", "Workflows")
 		writeGSDCount(&sb, result, "agent_count", "Agents")
 		writeGSDCount(&sb, result, "reference_count", "References")
 		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
 	case "plan":
-		sb.WriteString("Video plan\n")
+		sb.WriteString("Video plan
+")
 		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
 		writeGSDLine(&sb, "Session", gsdString(result["session"]))
 		writeGSDLine(&sb, "Status", gsdString(result["status"]))
@@ -3276,7 +3660,8 @@ func renderVideoPluginOutput(output string) string {
 		writeVideoAssetList(&sb, "Assets", gsdMapSlice(result["recommended_assets"]))
 		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
 	case "status":
-		sb.WriteString("Video status\n")
+		sb.WriteString("Video status
+")
 		writeGSDLine(&sb, "Status", gsdString(result["status"]))
 		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
 		writeGSDLine(&sb, "Session", gsdString(result["session"]))
@@ -3289,7 +3674,8 @@ func renderVideoPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
 		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
 	case "reframe":
-		sb.WriteString("Video reframe\n")
+		sb.WriteString("Video reframe
+")
 		writeGSDLine(&sb, "Status", gsdString(result["status"]))
 		writeGSDLine(&sb, "Method", gsdString(result["method"]))
 		writeGSDLine(&sb, "Input", gsdString(result["input_path"]))
@@ -3302,7 +3688,8 @@ func renderVideoPluginOutput(output string) string {
 		writeGSDLine(&sb, "Report", gsdString(result["report"]))
 		writeGSDStringList(&sb, "Warnings", gsdStringSlice(result["warnings"]))
 	case "demo":
-		sb.WriteString("Video app demo\n")
+		sb.WriteString("Video app demo
+")
 		writeGSDLine(&sb, "Status", gsdString(result["status"]))
 		writeGSDLine(&sb, "Method", gsdString(result["method"]))
 		writeGSDLine(&sb, "Input", gsdString(result["input_path"]))
@@ -3316,7 +3703,8 @@ func renderVideoPluginOutput(output string) string {
 		writeGSDLine(&sb, "Report", gsdString(result["report"]))
 		writeGSDStringList(&sb, "Warnings", gsdStringSlice(result["warnings"]))
 	case "pixelle", "pixelle_plan", "pixelle_setup", "pixelle_check", "pixelle_run":
-		sb.WriteString("Video Pixelle\n")
+		sb.WriteString("Video Pixelle
+")
 		writeGSDLine(&sb, "Action", action)
 		writeGSDLine(&sb, "Status", gsdString(result["status"]))
 		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
@@ -3334,7 +3722,8 @@ func renderVideoPluginOutput(output string) string {
 		writeGSDPixelleChecks(&sb, gsdMapSlice(result["checks"]))
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["next_steps"]))
 	case "run":
-		sb.WriteString("Video workflow\n")
+		sb.WriteString("Video workflow
+")
 		writeGSDLine(&sb, "Name", gsdString(result["name"]))
 		command := gsdMap(result["command"])
 		workflow := gsdMap(result["workflow"])
@@ -3343,7 +3732,8 @@ func renderVideoPluginOutput(output string) string {
 		writeGSDLine(&sb, "References", fmt.Sprint(len(gsdMapSlice(result["references"]))))
 		writeGSDStringList(&sb, "Next", []string{gsdString(result["instructions"])})
 	case "load":
-		sb.WriteString("Video asset\n")
+		sb.WriteString("Video asset
+")
 		asset := gsdMap(result["asset"])
 		writeGSDLine(&sb, "Type", gsdString(asset["type"]))
 		writeGSDLine(&sb, "Name", gsdString(asset["name"]))
@@ -3352,14 +3742,16 @@ func renderVideoPluginOutput(output string) string {
 			writeGSDLine(&sb, "Content", fmt.Sprintf("%d bytes", len(content)))
 		}
 	case "search":
-		sb.WriteString("Video search\n")
+		sb.WriteString("Video search
+")
 		writeGSDLine(&sb, "Query", gsdString(result["query"]))
 		writeGSDLine(&sb, "Matches", fmt.Sprint(gsdInt(result["count"])))
 		writeGSDSearchMatches(&sb, gsdMapSlice(result["matches"]))
 	default:
 		return ""
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // writeVideoAssetList implements the write video asset list operation.
@@ -3367,7 +3759,8 @@ func writeVideoAssetList(sb *strings.Builder, label string, assets []map[string]
 	if len(assets) == 0 {
 		return
 	}
-	sb.WriteString("  " + label + "\n")
+	sb.WriteString("  " + label + "
+")
 	for _, asset := range assets {
 		name := gsdString(asset["name"])
 		if name == "" {
@@ -3377,10 +3770,12 @@ func writeVideoAssetList(sb *strings.Builder, label string, assets []map[string]
 		responsibility := gsdString(asset["responsibility"])
 		detail := strings.TrimSpace(strings.Join(nonEmptyStrings(kind, responsibility), "  "))
 		if detail != "" {
-			sb.WriteString(fmt.Sprintf("    - %s (%s)\n", name, detail))
+			sb.WriteString(fmt.Sprintf("    - %s (%s)
+", name, detail))
 			continue
 		}
-		sb.WriteString("    - " + name + "\n")
+		sb.WriteString("    - " + name + "
+")
 	}
 }
 
@@ -3391,7 +3786,9 @@ func renderGSDPluginOutput(output string) string {
 		return ""
 	}
 	if ok, exists := result["ok"].(bool); exists && !ok {
-		return fmt.Sprintf("GSD\n  Status          failed\n  Error           %s", gsdString(result["error"]))
+		return fmt.Sprintf("GSD
+  Status          failed
+  Error           %s", gsdString(result["error"]))
 	}
 	action := gsdString(result["action"])
 	if action == "" {
@@ -3400,13 +3797,15 @@ func renderGSDPluginOutput(output string) string {
 	var sb strings.Builder
 	switch action {
 	case "list":
-		sb.WriteString("GSD assets\n")
+		sb.WriteString("GSD assets
+")
 		writeGSDCount(&sb, result, "command_count", "Commands")
 		writeGSDCount(&sb, result, "workflow_count", "Workflows")
 		writeGSDCount(&sb, result, "agent_count", "Agents")
 		writeGSDCount(&sb, result, "reference_count", "References")
 	case "new_project":
-		sb.WriteString("GSD new project\n")
+		sb.WriteString("GSD new project
+")
 		if required, _ := result["requires_interaction"].(bool); required {
 			writeGSDLine(&sb, "Mode", "interactive discovery")
 			writeGSDLine(&sb, "Status", gsdString(result["status"]))
@@ -3437,13 +3836,15 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["next"]))
 		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
 	case "roadmap_analyze":
-		sb.WriteString("GSD roadmap\n")
+		sb.WriteString("GSD roadmap
+")
 		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
 		writeGSDLine(&sb, "Phases", fmt.Sprintf("%d total, %d incomplete", gsdInt(result["phase_count"]), gsdInt(result["incomplete_count"])))
 		writeGSDPhaseLine(&sb, "Next phase", gsdMap(result["next_phase"]))
 		writeGSDPhaseList(&sb, "Phase plan", gsdMapSlice(result["phases"]), "")
 	case "explore_codebase":
-		sb.WriteString("GSD codebase explore\n")
+		sb.WriteString("GSD codebase explore
+")
 		writeGSDLine(&sb, "Workspace", gsdString(result["workspace"]))
 		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
 		writeGSDLine(&sb, "Codebase map", gsdString(result["codebase_dir"]))
@@ -3460,7 +3861,8 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Mapper agents", gsdAssetNames(result["recommended_assets"]))
 		writeGSDStringList(&sb, "Guide", gsdStringSlice(result["guide_commands"]))
 	case "improve":
-		sb.WriteString("GSD improve\n")
+		sb.WriteString("GSD improve
+")
 		run := gsdMap(result["run"])
 		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
 		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
@@ -3480,7 +3882,8 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Thinking agents", gsdAssetNames(result["recommended_assets"]))
 		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
 	case "copy_website":
-		sb.WriteString("GSD website copy\n")
+		sb.WriteString("GSD website copy
+")
 		run := gsdMap(result["run"])
 		writeGSDLine(&sb, "Mode", firstNonEmpty(gsdString(result["mode"]), gsdString(run["mode"])))
 		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
@@ -3498,7 +3901,8 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Copy agents", gsdAssetNames(result["recommended_assets"]))
 		writeGSDStringList(&sb, "Guide", firstGSDStrings(gsdStringSlice(result["guide_commands"])))
 	case "debug":
-		sb.WriteString("GSD debug\n")
+		sb.WriteString("GSD debug
+")
 		writeGSDLine(&sb, "Mode", gsdString(result["mode"]))
 		writeGSDLine(&sb, "Issue", gsdString(result["issue"]))
 		writeGSDLine(&sb, "Planning", gsdString(result["planning_dir"]))
@@ -3507,7 +3911,8 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
 		writeGSDStringList(&sb, "Debug agents", gsdAssetNames(result["recommended_assets"]))
 	case "autonomous_start":
-		sb.WriteString("GSD autonomous start\n")
+		sb.WriteString("GSD autonomous start
+")
 		run := gsdMap(result["run"])
 		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
 		writeGSDLine(&sb, "Status", gsdString(run["status"]))
@@ -3521,7 +3926,8 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Next", gsdStringSlice(next["assistant_instructions"]))
 		writeGSDStringList(&sb, "Quality agents", gsdAssetNames(next["recommended_assets"]))
 	case "autonomous_status":
-		sb.WriteString("GSD status\n")
+		sb.WriteString("GSD status
+")
 		run := gsdMap(result["run"])
 		state := gsdMap(result["state"])
 		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
@@ -3532,7 +3938,8 @@ func renderGSDPluginOutput(output string) string {
 			writeGSDArtifacts(&sb, gsdMap(current["artifacts"]))
 		}
 	case "autonomous_next":
-		sb.WriteString("GSD next\n")
+		sb.WriteString("GSD next
+")
 		writeGSDLine(&sb, "Status", gsdString(result["status"]))
 		run := gsdMap(result["run"])
 		writeGSDLine(&sb, "Run", gsdString(run["run_id"]))
@@ -3542,31 +3949,36 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDStringList(&sb, "Next", firstNonEmptyStringSlice(gsdStringSlice(next["assistant_instructions"]), gsdStringSlice(result["assistant_instructions"])))
 		writeGSDStringList(&sb, "Quality agents", gsdAssetNames(next["recommended_assets"]))
 	case "begin_phase":
-		sb.WriteString("GSD begin phase\n")
+		sb.WriteString("GSD begin phase
+")
 		writeGSDPhaseLine(&sb, "Phase", gsdMap(result["phase"]))
 		writeGSDLine(&sb, "State", gsdString(result["state"]))
 		writeGSDLine(&sb, "Phase dir", gsdString(result["phase_dir"]))
 		writeGSDStringList(&sb, "Next", gsdStringSlice(result["assistant_instructions"]))
 		writeGSDStringList(&sb, "Quality agents", gsdAssetNames(result["recommended_assets"]))
 	case "complete_phase":
-		sb.WriteString("GSD complete phase\n")
+		sb.WriteString("GSD complete phase
+")
 		writeGSDPhaseLine(&sb, "Phase", gsdMap(result["phase"]))
 		writeGSDLine(&sb, "Roadmap updated", fmt.Sprint(result["roadmap_updated"]))
 		writeGSDLine(&sb, "Roadmap", gsdString(result["roadmap"]))
 	case "phase_status":
-		sb.WriteString("GSD phase status\n")
+		sb.WriteString("GSD phase status
+")
 		writeGSDPhaseLine(&sb, "Phase", gsdMap(result["phase"]))
 		writeGSDLine(&sb, "Phase dir", gsdString(result["phase_dir"]))
 		writeGSDArtifacts(&sb, gsdMap(result["artifacts"]))
 	case "state":
-		sb.WriteString("GSD state\n")
+		sb.WriteString("GSD state
+")
 		writeGSDLine(&sb, "State", gsdString(result["state"]))
 		writeGSDLine(&sb, "Created", fmt.Sprint(result["created"]))
 		fields := gsdMap(result["fields"])
 		writeGSDLine(&sb, "Status", gsdString(fields["Status"]))
 		writeGSDLine(&sb, "Current phase", gsdString(fields["Current Phase"]))
 	case "run":
-		sb.WriteString("GSD workflow\n")
+		sb.WriteString("GSD workflow
+")
 		writeGSDLine(&sb, "Name", gsdString(result["name"]))
 		command := gsdMap(result["command"])
 		workflow := gsdMap(result["workflow"])
@@ -3575,7 +3987,8 @@ func renderGSDPluginOutput(output string) string {
 		writeGSDLine(&sb, "References", fmt.Sprint(len(gsdMapSlice(result["references"]))))
 		writeGSDStringList(&sb, "Next", []string{gsdString(result["instructions"])})
 	case "load":
-		sb.WriteString("GSD asset\n")
+		sb.WriteString("GSD asset
+")
 		asset := gsdMap(result["asset"])
 		writeGSDLine(&sb, "Type", gsdString(asset["type"]))
 		writeGSDLine(&sb, "Name", gsdString(asset["name"]))
@@ -3584,14 +3997,16 @@ func renderGSDPluginOutput(output string) string {
 			writeGSDLine(&sb, "Content", fmt.Sprintf("%d bytes", len(content)))
 		}
 	case "search":
-		sb.WriteString("GSD search\n")
+		sb.WriteString("GSD search
+")
 		writeGSDLine(&sb, "Query", gsdString(result["query"]))
 		writeGSDLine(&sb, "Matches", fmt.Sprint(gsdInt(result["count"])))
 		writeGSDSearchMatches(&sb, gsdMapSlice(result["matches"]))
 	default:
 		return ""
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // writeGSDCount implements the write gsd count operation.
@@ -3605,7 +4020,8 @@ func writeGSDLine(sb *strings.Builder, label string, value string) {
 	if value == "" || value == "<nil>" {
 		return
 	}
-	sb.WriteString(fmt.Sprintf("  %-15s %s\n", label, value))
+	sb.WriteString(fmt.Sprintf("  %-15s %s
+", label, value))
 }
 
 // writeGSDPhaseLine implements the write gsd phase line operation.
@@ -3625,7 +4041,8 @@ func writeGSDPhaseList(sb *strings.Builder, label string, phases []map[string]in
 	if len(phases) == 0 {
 		return
 	}
-	sb.WriteString("  " + label + "\n")
+	sb.WriteString("  " + label + "
+")
 	for _, phase := range phases {
 		prefix := " "
 		if current != "" && gsdString(phase["number"]) == current {
@@ -3638,7 +4055,8 @@ func writeGSDPhaseList(sb *strings.Builder, label string, phases []map[string]in
 				status = "complete"
 			}
 		}
-		sb.WriteString(fmt.Sprintf("    %s %s  %s  %s\n", prefix, gsdString(phase["number"]), status, gsdString(phase["name"])))
+		sb.WriteString(fmt.Sprintf("    %s %s  %s  %s
+", prefix, gsdString(phase["number"]), status, gsdString(phase["name"])))
 	}
 }
 
@@ -3666,7 +4084,8 @@ func writeGSDQuestion(sb *strings.Builder, label string, question map[string]int
 	if id != "" {
 		writeGSDLine(sb, label, id)
 		if captures != "" {
-			sb.WriteString("    captures: " + captures + "\n")
+			sb.WriteString("    captures: " + captures + "
+")
 		}
 		return
 	}
@@ -3678,11 +4097,13 @@ func writeGSDStringList(sb *strings.Builder, label string, values []string) {
 	if len(values) == 0 {
 		return
 	}
-	sb.WriteString("  " + label + "\n")
+	sb.WriteString("  " + label + "
+")
 	for _, value := range values {
 		value = strings.TrimSpace(value)
 		if value != "" {
-			sb.WriteString("    - " + value + "\n")
+			sb.WriteString("    - " + value + "
+")
 		}
 	}
 }
@@ -3716,7 +4137,8 @@ func writeGSDQuestionList(sb *strings.Builder, label string, questions []map[str
 	if len(questions) == 0 {
 		return
 	}
-	sb.WriteString("  " + label + "\n")
+	sb.WriteString("  " + label + "
+")
 	for idx, question := range questions {
 		id := gsdString(question["id"])
 		captures := gsdString(question["captures"])
@@ -3724,9 +4146,11 @@ func writeGSDQuestionList(sb *strings.Builder, label string, questions []map[str
 			id = fmt.Sprintf("q%d", idx+1)
 		}
 		if captures != "" {
-			sb.WriteString(fmt.Sprintf("    %d. %s — %s\n", idx+1, id, captures))
+			sb.WriteString(fmt.Sprintf("    %d. %s — %s
+", idx+1, id, captures))
 		} else {
-			sb.WriteString(fmt.Sprintf("    %d. %s\n", idx+1, id))
+			sb.WriteString(fmt.Sprintf("    %d. %s
+", idx+1, id))
 		}
 	}
 }
@@ -3736,12 +4160,14 @@ func writeGSDLanguages(sb *strings.Builder, label string, languages []map[string
 	if len(languages) == 0 {
 		return
 	}
-	sb.WriteString("  " + label + "\n")
+	sb.WriteString("  " + label + "
+")
 	for _, language := range languages {
 		name := gsdString(language["name"])
 		files := gsdInt(language["files"])
 		if name != "" {
-			sb.WriteString(fmt.Sprintf("    - %s: %d files\n", name, files))
+			sb.WriteString(fmt.Sprintf("    - %s: %d files
+", name, files))
 		}
 	}
 }
@@ -3751,7 +4177,8 @@ func writeGSDUseCases(sb *strings.Builder, label string, useCases []map[string]i
 	if len(useCases) == 0 {
 		return
 	}
-	sb.WriteString("  " + label + "\n")
+	sb.WriteString("  " + label + "
+")
 	for _, useCase := range useCases {
 		name := gsdString(useCase["name"])
 		source := gsdString(useCase["source"])
@@ -3761,10 +4188,12 @@ func writeGSDUseCases(sb *strings.Builder, label string, useCases []map[string]i
 		}
 		detail := strings.TrimSpace(strings.Join(nonEmptyStrings(source, evidence), " · "))
 		if detail != "" {
-			sb.WriteString(fmt.Sprintf("    - %s (%s)\n", name, detail))
+			sb.WriteString(fmt.Sprintf("    - %s (%s)
+", name, detail))
 			continue
 		}
-		sb.WriteString("    - " + name + "\n")
+		sb.WriteString("    - " + name + "
+")
 	}
 }
 
@@ -3773,7 +4202,8 @@ func writeGSDArtifacts(sb *strings.Builder, artifacts map[string]interface{}) {
 	if len(artifacts) == 0 {
 		return
 	}
-	sb.WriteString("  Artifacts\n")
+	sb.WriteString("  Artifacts
+")
 	keys := make([]string, 0, len(artifacts))
 	for key := range artifacts {
 		keys = append(keys, key)
@@ -3784,7 +4214,8 @@ func writeGSDArtifacts(sb *strings.Builder, artifacts map[string]interface{}) {
 		if done, ok := artifacts[key].(bool); ok && done {
 			status = "present"
 		}
-		sb.WriteString(fmt.Sprintf("    - %-16s %s\n", key, status))
+		sb.WriteString(fmt.Sprintf("    - %-16s %s
+", key, status))
 	}
 }
 
@@ -3793,7 +4224,8 @@ func writeGSDPixelleChecks(sb *strings.Builder, checks []map[string]interface{})
 	if len(checks) == 0 {
 		return
 	}
-	sb.WriteString("  Checks\n")
+	sb.WriteString("  Checks
+")
 	for _, check := range checks {
 		name := gsdString(check["name"])
 		if name == "" {
@@ -3805,10 +4237,12 @@ func writeGSDPixelleChecks(sb *strings.Builder, checks []map[string]interface{})
 		}
 		detail := gsdString(check["detail"])
 		if detail != "" {
-			sb.WriteString(fmt.Sprintf("    - %-12s %-5s %s\n", name, status, detail))
+			sb.WriteString(fmt.Sprintf("    - %-12s %-5s %s
+", name, status, detail))
 			continue
 		}
-		sb.WriteString(fmt.Sprintf("    - %-12s %s\n", name, status))
+		sb.WriteString(fmt.Sprintf("    - %-12s %s
+", name, status))
 	}
 }
 
@@ -3817,9 +4251,11 @@ func writeGSDSearchMatches(sb *strings.Builder, matches []map[string]interface{}
 	if len(matches) == 0 {
 		return
 	}
-	sb.WriteString("  Results\n")
+	sb.WriteString("  Results
+")
 	for _, match := range matches {
-		sb.WriteString(fmt.Sprintf("    - %s/%s  %s\n", gsdString(match["type"]), gsdString(match["name"]), gsdString(match["path"])))
+		sb.WriteString(fmt.Sprintf("    - %s/%s  %s
+", gsdString(match["type"]), gsdString(match["name"]), gsdString(match["path"])))
 	}
 }
 
@@ -3968,11 +4404,14 @@ func prettyJSONString(value string) string {
 
 // indentBlock implements the indent block operation.
 func indentBlock(value string, prefix string) string {
-	lines := strings.Split(strings.TrimRight(value, "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(value, "
+"), "
+")
 	for i, line := range lines {
 		lines[i] = prefix + line
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // persistPluginState implements the persist plugin state operation.
@@ -3986,7 +4425,8 @@ func persistPluginState(ctx *CommandContext, pluginID string, enabled bool) erro
 // renderPluginSummaries implements the render plugin summaries operation.
 func renderPluginSummaries(summaries []pluginpkg.PluginSummary) string {
 	var sb strings.Builder
-	sb.WriteString("Plugins\n")
+	sb.WriteString("Plugins
+")
 	if len(summaries) == 0 {
 		sb.WriteString("  No plugins installed.")
 		return sb.String()
@@ -4000,7 +4440,8 @@ func renderPluginSummaries(summaries []pluginpkg.PluginSummary) string {
 		if state == pluginpkg.PluginStateUnconfigured.String() {
 			state = "not_initialized"
 		}
-		sb.WriteString(fmt.Sprintf("  %s %s %s (%s, %s)\n",
+		sb.WriteString(fmt.Sprintf("  %s %s %s (%s, %s)
+",
 			summary.Metadata.ID,
 			summary.Metadata.Name,
 			summary.Metadata.Version,
@@ -4008,13 +4449,15 @@ func renderPluginSummaries(summaries []pluginpkg.PluginSummary) string {
 			state,
 		))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderPluginHealth implements the render plugin health operation.
 func renderPluginHealth(summaries []pluginpkg.PluginSummary) string {
 	var sb strings.Builder
-	sb.WriteString("Plugin status\n")
+	sb.WriteString("Plugin status
+")
 	if len(summaries) == 0 {
 		sb.WriteString("  No plugins installed.")
 		return sb.String()
@@ -4024,26 +4467,37 @@ func renderPluginHealth(summaries []pluginpkg.PluginSummary) string {
 		if summary.Enabled {
 			enabled = "enabled"
 		}
-		sb.WriteString(fmt.Sprintf("  %s\n    State       %s\n    Enabled     %s\n    Version     %s",
+		sb.WriteString(fmt.Sprintf("  %s
+    State       %s
+    Enabled     %s
+    Version     %s",
 			summary.Metadata.ID,
 			summary.State.String(),
 			enabled,
 			summary.Metadata.Version,
 		))
 		if summary.LastError != "" {
-			sb.WriteString(fmt.Sprintf("\n    Last error  %s", summary.LastError))
+			sb.WriteString(fmt.Sprintf("
+    Last error  %s", summary.LastError))
 		}
 		if summary.LastTransition > 0 {
-			sb.WriteString(fmt.Sprintf("\n    Updated     %d", summary.LastTransition))
+			sb.WriteString(fmt.Sprintf("
+    Updated     %d", summary.LastTransition))
 		}
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderPluginStateChange implements the render plugin state change operation.
 func renderPluginStateChange(action string, plugin *pluginpkg.RegisteredPlugin) string {
-	return fmt.Sprintf("Plugins\n  Result           %s %s\n  Name             %s\n  Version          %s\n  Status           %s",
+	return fmt.Sprintf("Plugins
+  Result           %s %s
+  Name             %s
+  Version          %s
+  Status           %s",
 		action,
 		plugin.Metadata.ID,
 		plugin.Metadata.Name,
@@ -4058,7 +4512,12 @@ func renderPluginInstall(plugin *pluginpkg.RegisteredPlugin) string {
 	if plugin.Active {
 		status = "enabled"
 	}
-	return fmt.Sprintf("Plugins\n  Result           installed %s\n  Name             %s\n  Version          %s\n  Status           %s\n  Path             %s",
+	return fmt.Sprintf("Plugins
+  Result           installed %s
+  Name             %s
+  Version          %s
+  Status           %s
+  Path             %s",
 		plugin.Metadata.ID,
 		plugin.Metadata.Name,
 		plugin.Metadata.Version,
@@ -4069,7 +4528,10 @@ func renderPluginInstall(plugin *pluginpkg.RegisteredPlugin) string {
 
 // renderPluginUninstall implements the render plugin uninstall operation.
 func renderPluginUninstall(plugin *pluginpkg.RegisteredPlugin) string {
-	return fmt.Sprintf("Plugins\n  Result           uninstalled %s\n  Name             %s\n  Version          %s",
+	return fmt.Sprintf("Plugins
+  Result           uninstalled %s
+  Name             %s
+  Version          %s",
 		plugin.Metadata.ID,
 		plugin.Metadata.Name,
 		plugin.Metadata.Version,
@@ -4082,7 +4544,12 @@ func renderPluginUpdate(plugin *pluginpkg.RegisteredPlugin) string {
 	if plugin.Active {
 		status = "enabled"
 	}
-	return fmt.Sprintf("Plugins\n  Result           updated %s\n  Name             %s\n  Version          %s\n  Status           %s\n  Path             %s",
+	return fmt.Sprintf("Plugins
+  Result           updated %s
+  Name             %s
+  Version          %s
+  Status           %s
+  Path             %s",
 		plugin.Metadata.ID,
 		plugin.Metadata.Name,
 		plugin.Metadata.Version,
@@ -4094,15 +4561,18 @@ func renderPluginUpdate(plugin *pluginpkg.RegisteredPlugin) string {
 // renderPluginTools implements the render plugin tools operation.
 func renderPluginTools(tools []*pluginpkg.PluginTool) string {
 	var sb strings.Builder
-	sb.WriteString("Plugin tools\n")
+	sb.WriteString("Plugin tools
+")
 	if len(tools) == 0 {
 		sb.WriteString("  No enabled plugin tools.")
 		return sb.String()
 	}
 	for _, tool := range tools {
-		sb.WriteString(fmt.Sprintf("  %s  %s  %s\n", tool.Name, tool.PluginID, tool.Description))
+		sb.WriteString(fmt.Sprintf("  %s  %s  %s
+", tool.Name, tool.PluginID, tool.Description))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // CommandRegistry.handleMemory implements the handle memory operation for the CommandRegistry
@@ -4128,14 +4598,17 @@ func (r *CommandRegistry) handleMemory(args string, ctx *CommandContext) (string
 	}
 
 	var sb strings.Builder
-	sb.WriteString("Loaded instruction memory:\n")
+	sb.WriteString("Loaded instruction memory:
+")
 	for _, f := range memoryFiles {
 		data, readErr := os.ReadFile(f)
 		if readErr != nil {
 			continue
 		}
-		lines := strings.Count(string(data), "\n") + 1
-		sb.WriteString(fmt.Sprintf("  %s (%d lines)\n", f, lines))
+		lines := strings.Count(string(data), "
+") + 1
+		sb.WriteString(fmt.Sprintf("  %s (%d lines)
+", f, lines))
 	}
 	return sb.String(), nil
 }
@@ -4154,7 +4627,24 @@ func (r *CommandRegistry) handleInit(args string, ctx *CommandContext) (string, 
 		return "CLAUDE.md already exists in this directory", nil
 	}
 
-	template := "# CLAUDE.md — %s\n\nThis file provides guidance to Claude Code when working with this project.\n\n## Project Overview\nTODO: Add your project description here.\n\n## Repository Structure\nTODO: Document key paths and directories.\n\n## Verification Commands\nTODO: Add build/test/lint commands.\n\n## Non-Negotiable Rules\n1. Follow the existing code style.\n2. Write tests for new functionality.\n3. Update documentation as needed.\n"
+	template := "# CLAUDE.md — %s
+
+This file provides guidance to Claude Code when working with this project.
+
+## Project Overview
+TODO: Add your project description here.
+
+## Repository Structure
+TODO: Document key paths and directories.
+
+## Verification Commands
+TODO: Add build/test/lint commands.
+
+## Non-Negotiable Rules
+1. Follow the existing code style.
+2. Write tests for new functionality.
+3. Update documentation as needed.
+"
 	name := filepath.Base(cwd)
 	content := fmt.Sprintf(template, name)
 	if writeErr := os.WriteFile(claudeMDPath, []byte(content), 0644); writeErr != nil {
@@ -4180,12 +4670,15 @@ func (r *CommandRegistry) handleDiff(args string, ctx *CommandContext) (string, 
 		return fmt.Sprintf("Failed to get git diff: %v (not a git repo?)", outErr), nil
 	}
 
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(output)), "
+")
 	var sb strings.Builder
-	sb.WriteString("Git changes:\n")
+	sb.WriteString("Git changes:
+")
 	for _, line := range lines {
 		if line != "" {
-			sb.WriteString(fmt.Sprintf("  %s\n", line))
+			sb.WriteString(fmt.Sprintf("  %s
+", line))
 		}
 	}
 	return sb.String(), nil
@@ -4198,7 +4691,8 @@ func (r *CommandRegistry) handleVersion(args string, ctx *CommandContext) (strin
 	if version == "" {
 		version = "dev"
 	}
-	return fmt.Sprintf("tastecode v%s\nGo runtime", version), nil
+	return fmt.Sprintf("tastecode v%s
+Go runtime", version), nil
 }
 
 // CommandRegistry.handleCommit implements the handle commit operation for the CommandRegistry
@@ -4280,7 +4774,8 @@ type commitChangedFile struct {
 func parseGitNameStatus(nameStatus string) []commitChangedFile {
 	seen := map[string]bool{}
 	var files []commitChangedFile
-	for _, line := range strings.Split(nameStatus, "\n") {
+	for _, line := range strings.Split(nameStatus, "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -4304,7 +4799,8 @@ func parseGitNameStatus(nameStatus string) []commitChangedFile {
 func parseGitDiffFiles(diff string) []commitChangedFile {
 	seen := map[string]bool{}
 	var files []commitChangedFile
-	for _, line := range strings.Split(diff, "\n") {
+	for _, line := range strings.Split(diff, "
+") {
 		if !strings.HasPrefix(line, "diff --git ") {
 			continue
 		}
@@ -4499,7 +4995,11 @@ func (r *CommandRegistry) handleExport(args string, ctx *CommandContext) (string
 	if err := os.WriteFile(filename, data, 0644); err != nil {
 		return fmt.Sprintf("export error: %v", err), nil
 	}
-	return fmt.Sprintf("Export\n  Result           wrote %s transcript\n  File             %s\n  Session          %s\n  Messages         %d", format, filename, sess.SessionID, len(sess.Messages)), nil
+	return fmt.Sprintf("Export
+  Result           wrote %s transcript
+  File             %s
+  Session          %s
+  Messages         %d", format, filename, sess.SessionID, len(sess.Messages)), nil
 }
 
 // parseSessionExportArgs implements the parse session export args operation.
@@ -4569,21 +5069,28 @@ func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (strin
 			if err != nil {
 				return fmt.Sprintf("Failed to fork session: %v", err), nil
 			}
-			return fmt.Sprintf("Forked session %s\nAutosave: %s\nParent: %s\nMessages: %d", forked.SessionID, path, forkParentID(forked), len(forked.Messages)), nil
+			return fmt.Sprintf("Forked session %s
+Autosave: %s
+Parent: %s
+Messages: %d", forked.SessionID, path, forkParentID(forked), len(forked.Messages)), nil
 		}
 		return "Session fork not available without an active managed session store", nil
 	case "show", "current":
 		if sess := activeSession(ctx); sess != nil {
 			var sb strings.Builder
-			sb.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
+			sb.WriteString(fmt.Sprintf("Session: %s
+", sess.SessionID))
 			if sess.Title != "" {
-				sb.WriteString(fmt.Sprintf("Title: %s\n", sess.Title))
+				sb.WriteString(fmt.Sprintf("Title: %s
+", sess.Title))
 			}
 			if sess.Model != "" {
-				sb.WriteString(fmt.Sprintf("Model: %s\n", sess.Model))
+				sb.WriteString(fmt.Sprintf("Model: %s
+", sess.Model))
 			}
 			if path := activeSessionPath(ctx); path != "" {
-				sb.WriteString(fmt.Sprintf("Autosave: %s\n", path))
+				sb.WriteString(fmt.Sprintf("Autosave: %s
+", path))
 			}
 			sb.WriteString(fmt.Sprintf("Messages: %d", len(sess.Messages)))
 			return sb.String(), nil
@@ -4607,9 +5114,11 @@ func (r *CommandRegistry) handleSession(args string, ctx *CommandContext) (strin
 			return "No sessions found", nil
 		}
 		var sb strings.Builder
-		sb.WriteString("Sessions:\n")
+		sb.WriteString("Sessions:
+")
 		for _, id := range ids {
-			sb.WriteString(fmt.Sprintf("  %s\n", id))
+			sb.WriteString(fmt.Sprintf("  %s
+", id))
 		}
 		return sb.String(), nil
 	case "new":
@@ -4641,7 +5150,8 @@ func renderManagedSessionSummaries(summaries []session.ManagedSessionSummary) st
 		return "No sessions found"
 	}
 	var sb strings.Builder
-	sb.WriteString("Sessions:\n")
+	sb.WriteString("Sessions:
+")
 	for _, summary := range summaries {
 		sb.WriteString(fmt.Sprintf("  %s  messages=%d", summary.ID, summary.MessageCount))
 		if summary.BranchName != nil && *summary.BranchName != "" {
@@ -4651,11 +5161,14 @@ func renderManagedSessionSummaries(summaries []session.ManagedSessionSummary) st
 			sb.WriteString(fmt.Sprintf("  parent=%s", *summary.ParentSessionID))
 		}
 		if summary.Path != "" {
-			sb.WriteString(fmt.Sprintf("\n    %s", summary.Path))
+			sb.WriteString(fmt.Sprintf("
+    %s", summary.Path))
 		}
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // CommandRegistry.handleAgents implements the handle agents operation for the CommandRegistry
@@ -4676,7 +5189,8 @@ func (r *CommandRegistry) handleAgents(args string, ctx *CommandContext) (string
 		if rendered == "Tasks: none" {
 			return "Agents: no active task-backed agents", nil
 		}
-		return "Agents and task-backed work:\n" + rendered, nil
+		return "Agents and task-backed work:
+" + rendered, nil
 	case "task", "get", "show":
 		if len(parts) < 2 {
 			return "Usage: /agents task <task-id>", nil
@@ -4737,7 +5251,8 @@ func (r *CommandRegistry) handleTeam(args string, ctx *CommandContext) (string, 
 	case "create", "new":
 		return "Use the team_create tool for structured team creation, or /autonomous start <objective> for a production cowork team.", nil
 	case "help", "-h", "--help":
-		return "Usage: /team [list|status <team-id>|delete <team-id>]\nCreate teams with /autonomous start <objective> or the team_create tool.", nil
+		return "Usage: /team [list|status <team-id>|delete <team-id>]
+Create teams with /autonomous start <objective> or the team_create tool.", nil
 	default:
 		return fmt.Sprintf("Unknown team action: %s. Use /team help", action), nil
 	}
@@ -4756,7 +5271,9 @@ func (r *CommandRegistry) handleAutonomous(args string, ctx *CommandContext) (st
 	}
 	switch action {
 	case "help", "-h", "--help":
-		return "Usage: /autonomous [start <objective>|status <team-id>]\nOptions for start: --model <model> --provider <provider> --base-url <url> --lane-count <1-5>\nStarts a multi-agent cowork team with explorer, implementer, and verifier lanes.", nil
+		return "Usage: /autonomous [start <objective>|status <team-id>]
+Options for start: --model <model> --provider <provider> --base-url <url> --lane-count <1-5>
+Starts a multi-agent cowork team with explorer, implementer, and verifier lanes.", nil
 	case "status", "get", "show":
 		if len(parts) < 2 {
 			return "Usage: /autonomous status <team-id>", nil
@@ -4797,12 +5314,20 @@ func (r *CommandRegistry) handleAutomation(args string, ctx *CommandContext) (st
 		case "start", "run", "status", "get", "show", "continue", "next", "resume", "help", "-h", "--help":
 			action = strings.ToLower(parts[0])
 		default:
-			return "Usage: /automation\n       /automation status\n       /automation continue\n\nAutomation bootstraps .planning for new projects, then runs the next incomplete phase.", nil
+			return "Usage: /automation
+       /automation status
+       /automation continue
+
+Automation bootstraps .planning for new projects, then runs the next incomplete phase.", nil
 		}
 	}
 	switch action {
 	case "help", "-h", "--help":
-		return "Usage: /automation\n       /automation status\n       /automation continue\n\nAutomation bootstraps .planning/PROJECT.md, REQUIREMENTS.md, ROADMAP.md, and STATE.md when a project has no roadmap yet. Then it runs the next incomplete phase through autonomous cowork mode and persists state in .tastecode/automation/.", nil
+		return "Usage: /automation
+       /automation status
+       /automation continue
+
+Automation bootstraps .planning/PROJECT.md, REQUIREMENTS.md, ROADMAP.md, and STATE.md when a project has no roadmap yet. Then it runs the next incomplete phase through autonomous cowork mode and persists state in .tastecode/automation/.", nil
 	case "status", "get", "show":
 		payload := map[string]interface{}{"action": "status", "cwd": ctx.CWD}
 		if len(parts) > 1 {
@@ -4906,24 +5431,30 @@ func renderAutonomousResult(raw string) string {
 	if result.Action == "status" {
 		title = "Autonomous cowork status"
 	}
-	sb.WriteString(title + "\n")
+	sb.WriteString(title + "
+")
 	if result.TeamID != "" {
-		sb.WriteString(fmt.Sprintf("  Team             %s\n", result.TeamID))
+		sb.WriteString(fmt.Sprintf("  Team             %s
+", result.TeamID))
 	}
 	if result.Status != "" {
-		sb.WriteString(fmt.Sprintf("  Status           %s\n", result.Status))
+		sb.WriteString(fmt.Sprintf("  Status           %s
+", result.Status))
 	}
 	if result.Objective != "" {
-		sb.WriteString(fmt.Sprintf("  Objective        %s\n", result.Objective))
+		sb.WriteString(fmt.Sprintf("  Objective        %s
+", result.Objective))
 	}
 	if len(result.Lanes) > 0 {
-		sb.WriteString("  Coworker lanes\n")
+		sb.WriteString("  Coworker lanes
+")
 		for _, lane := range result.Lanes {
 			route := autonomousLaneRoute(lane)
 			if route != "" {
 				route = "  " + route
 			}
-			sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s\n",
+			sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s
+",
 				stringFromMap(lane, "agent_id"),
 				stringFromMap(lane, "name"),
 				stringFromMap(lane, "status"),
@@ -4931,14 +5462,16 @@ func renderAutonomousResult(raw string) string {
 			))
 		}
 	} else if agents, ok := result.Team["agents"].([]interface{}); ok && len(agents) > 0 {
-		sb.WriteString("  Coworker lanes\n")
+		sb.WriteString("  Coworker lanes
+")
 		for _, agent := range agents {
 			if lane, ok := agent.(map[string]interface{}); ok {
 				route := autonomousLaneRoute(lane)
 				if route != "" {
 					route = "  " + route
 				}
-				sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s\n",
+				sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s
+",
 					stringFromMap(lane, "agent_id"),
 					stringFromMap(lane, "name"),
 					stringFromMap(lane, "status"),
@@ -4948,18 +5481,23 @@ func renderAutonomousResult(raw string) string {
 		}
 	}
 	if len(result.Warnings) > 0 {
-		sb.WriteString("  Warnings\n")
+		sb.WriteString("  Warnings
+")
 		for _, warning := range result.Warnings {
-			sb.WriteString("    - " + warning + "\n")
+			sb.WriteString("    - " + warning + "
+")
 		}
 	}
 	if len(result.Next) > 0 {
-		sb.WriteString("  Next\n")
+		sb.WriteString("  Next
+")
 		for _, next := range result.Next {
-			sb.WriteString("    - " + next + "\n")
+			sb.WriteString("    - " + next + "
+")
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderAutomationResult implements the render automation result operation.
@@ -4988,27 +5526,35 @@ func renderAutomationResult(raw string) string {
 		title = "Automation continue"
 	}
 	var sb strings.Builder
-	sb.WriteString(title + "\n")
+	sb.WriteString(title + "
+")
 	if result.RunID != "" {
-		sb.WriteString(fmt.Sprintf("  Run              %s\n", result.RunID))
+		sb.WriteString(fmt.Sprintf("  Run              %s
+", result.RunID))
 	}
 	if result.Status != "" {
-		sb.WriteString(fmt.Sprintf("  Status           %s\n", result.Status))
+		sb.WriteString(fmt.Sprintf("  Status           %s
+", result.Status))
 	}
 	if len(result.Current) > 0 {
-		sb.WriteString(fmt.Sprintf("  Current phase    %s  %s\n", stringFromMap(result.Current, "number"), stringFromMap(result.Current, "name")))
+		sb.WriteString(fmt.Sprintf("  Current phase    %s  %s
+", stringFromMap(result.Current, "number"), stringFromMap(result.Current, "name")))
 	}
 	if result.TeamID != "" {
-		sb.WriteString(fmt.Sprintf("  Team             %s\n", result.TeamID))
+		sb.WriteString(fmt.Sprintf("  Team             %s
+", result.TeamID))
 	}
 	if result.Objective != "" {
-		sb.WriteString(fmt.Sprintf("  Objective        %s\n", result.Objective))
+		sb.WriteString(fmt.Sprintf("  Objective        %s
+", result.Objective))
 	}
 	if result.StatePath != "" {
-		sb.WriteString(fmt.Sprintf("  State            %s\n", result.StatePath))
+		sb.WriteString(fmt.Sprintf("  State            %s
+", result.StatePath))
 	}
 	if len(result.Phases) > 0 {
-		sb.WriteString("  Phase plan\n")
+		sb.WriteString("  Phase plan
+")
 		for _, phase := range result.Phases {
 			status := stringFromMap(phase, "status")
 			if status == "" {
@@ -5022,22 +5568,28 @@ func renderAutomationResult(raw string) string {
 			if result.Current != nil && stringFromMap(phase, "number") == stringFromMap(result.Current, "number") {
 				prefix = ">"
 			}
-			sb.WriteString(fmt.Sprintf("    %s %s  %s  %s\n", prefix, stringFromMap(phase, "number"), status, stringFromMap(phase, "name")))
+			sb.WriteString(fmt.Sprintf("    %s %s  %s  %s
+", prefix, stringFromMap(phase, "number"), status, stringFromMap(phase, "name")))
 		}
 	}
 	if len(result.Warnings) > 0 {
-		sb.WriteString("  Warnings\n")
+		sb.WriteString("  Warnings
+")
 		for _, warning := range result.Warnings {
-			sb.WriteString("    - " + warning + "\n")
+			sb.WriteString("    - " + warning + "
+")
 		}
 	}
 	if len(result.Next) > 0 {
-		sb.WriteString("  Next\n")
+		sb.WriteString("  Next
+")
 		for _, next := range result.Next {
-			sb.WriteString("    - " + next + "\n")
+			sb.WriteString("    - " + next + "
+")
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // autonomousLaneRoute implements the autonomous lane route operation.
@@ -5075,7 +5627,9 @@ func stringFromMap(values map[string]interface{}, key string) string {
 func (r *CommandRegistry) handleSkills(args string, ctx *CommandContext) (string, error) {
 	output, err := skillspkg.ExecuteCommand(args, commandWorkspace(ctx))
 	if err != nil {
-		return fmt.Sprintf("Skills\n  Error            %v\n  Usage            /skills help", err), nil
+		return fmt.Sprintf("Skills
+  Error            %v
+  Usage            /skills help", err), nil
 	}
 	return skillspkg.RenderText(output), nil
 }
@@ -5084,7 +5638,8 @@ func (r *CommandRegistry) handleSkills(args string, ctx *CommandContext) (string
 // CommandRegistry receiver.
 func (r *CommandRegistry) handleThinking(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return "Thinking mode: enabled by default for Claude models\nUsage: /thinking [on|off]", nil
+		return "Thinking mode: enabled by default for Claude models
+Usage: /thinking [on|off]", nil
 	}
 	switch strings.ToLower(strings.TrimSpace(args)) {
 	case "on", "true", "1":
@@ -5111,9 +5666,13 @@ func (r *CommandRegistry) handlePlan(args string, ctx *CommandContext) (string, 
 	case "status", "show", "current":
 		return renderPlanModeStatus(ctx)
 	case "help", "-h", "--help":
-		return "Usage: /plan [on|off|status|<task description>]\nTurns planning mode on/off, shows status, or creates a planning task.", nil
+		return "Usage: /plan [on|off|status|<task description>]
+Turns planning mode on/off, shows status, or creates a planning task.", nil
 	}
-	prompt := "Plan the following work before editing code. Produce a concise implementation plan with scope, ordered steps, risks, and validation commands.\n\nTask:\n" + task
+	prompt := "Plan the following work before editing code. Produce a concise implementation plan with scope, ordered steps, risks, and validation commands.
+
+Task:
+" + task
 	raw, err := executeRuntimeToolJSON(ctx, "task_create", map[string]interface{}{
 		"prompt":      prompt,
 		"description": "plan: " + firstLine(task),
@@ -5124,10 +5683,14 @@ func (r *CommandRegistry) handlePlan(args string, ctx *CommandContext) (string, 
 	artifactPath, artifactErr := writePlanCommandArtifact(ctx, task, prompt, raw)
 	result := renderTaskDetail("Created planning task", raw)
 	if artifactErr != nil {
-		return result + fmt.Sprintf("\n\nPlan artifact warning: %v", artifactErr), nil
+		return result + fmt.Sprintf("
+
+Plan artifact warning: %v", artifactErr), nil
 	}
 	if artifactPath != "" {
-		result += fmt.Sprintf("\n\nPersistent plan artifact: %s", artifactPath)
+		result += fmt.Sprintf("
+
+Persistent plan artifact: %s", artifactPath)
 	}
 	return result, nil
 }
@@ -5170,26 +5733,64 @@ func writePlanCommandArtifact(ctx *CommandContext, task string, prompt string, r
 	var sb strings.Builder
 	sb.WriteString("# Plan: ")
 	sb.WriteString(firstLine(task))
-	sb.WriteString("\n\n")
-	sb.WriteString("## Metadata\n\n")
+	sb.WriteString("
+
+")
+	sb.WriteString("## Metadata
+
+")
 	if taskPayload.TaskID != "" {
-		sb.WriteString(fmt.Sprintf("- task_id: `%s`\n", taskPayload.TaskID))
+		sb.WriteString(fmt.Sprintf("- task_id: `%s`
+", taskPayload.TaskID))
 	}
-	sb.WriteString(fmt.Sprintf("- description: %s\n", description))
-	sb.WriteString(fmt.Sprintf("- created_at: %s\n", createdAt))
-	sb.WriteString(fmt.Sprintf("- workspace: `%s`\n", workspace))
-	sb.WriteString("\n## Task\n\n")
+	sb.WriteString(fmt.Sprintf("- description: %s
+", description))
+	sb.WriteString(fmt.Sprintf("- created_at: %s
+", createdAt))
+	sb.WriteString(fmt.Sprintf("- workspace: `%s`
+", workspace))
+	sb.WriteString("
+## Task
+
+")
 	sb.WriteString(strings.TrimSpace(task))
-	sb.WriteString("\n\n## Planning Prompt\n\n")
-	sb.WriteString("```text\n")
+	sb.WriteString("
+
+## Planning Prompt
+
+")
+	sb.WriteString("```text
+")
 	sb.WriteString(strings.TrimSpace(prompt))
-	sb.WriteString("\n```\n\n")
-	sb.WriteString("## Plan Draft\n\n")
-	sb.WriteString("The planning task has been created. Record the resulting implementation plan here as it is refined.\n\n")
-	sb.WriteString("## Scope\n\n- TBD\n\n")
-	sb.WriteString("## Ordered Steps\n\n1. TBD\n\n")
-	sb.WriteString("## Risks\n\n- TBD\n\n")
-	sb.WriteString("## Validation\n\n- TBD\n")
+	sb.WriteString("
+```
+
+")
+	sb.WriteString("## Plan Draft
+
+")
+	sb.WriteString("The planning task has been created. Record the resulting implementation plan here as it is refined.
+
+")
+	sb.WriteString("## Scope
+
+- TBD
+
+")
+	sb.WriteString("## Ordered Steps
+
+1. TBD
+
+")
+	sb.WriteString("## Risks
+
+- TBD
+
+")
+	sb.WriteString("## Validation
+
+- TBD
+")
 
 	if err := os.WriteFile(path, []byte(sb.String()), 0o644); err != nil {
 		return "", fmt.Errorf("write plan artifact: %w", err)
@@ -5252,7 +5853,8 @@ func setPlanMode(ctx *CommandContext, enabled bool) (string, error) {
 // renderPlanModeStatus implements the render plan mode status operation.
 func renderPlanModeStatus(ctx *CommandContext) (string, error) {
 	if ctx == nil {
-		return "Plan mode\n  Status           unknown", nil
+		return "Plan mode
+  Status           unknown", nil
 	}
 	if ctx.Config != nil {
 		active := configPermissionModeFromRuntime(ctx.PermissionMode)
@@ -5276,28 +5878,35 @@ func renderPlanModeStatus(ctx *CommandContext) (string, error) {
 // renderPlanModeState implements the render plan mode state operation.
 func renderPlanModeState(state *config.PlanModeSettingsState) string {
 	if state == nil {
-		return "Plan mode\n  Status           unknown"
+		return "Plan mode
+  Status           unknown"
 	}
 	status := "off"
 	if state.Enabled {
 		status = "on"
 	}
 	var sb strings.Builder
-	sb.WriteString("Plan mode\n")
-	sb.WriteString(fmt.Sprintf("  Status           %s\n", status))
-	sb.WriteString(fmt.Sprintf("  Permission mode  %s\n", runtimePermissionModeFromConfig(state.ActivePermissionMode)))
+	sb.WriteString("Plan mode
+")
+	sb.WriteString(fmt.Sprintf("  Status           %s
+", status))
+	sb.WriteString(fmt.Sprintf("  Permission mode  %s
+", runtimePermissionModeFromConfig(state.ActivePermissionMode)))
 	if state.PreviousPermissionMode != nil {
-		sb.WriteString(fmt.Sprintf("  Restore mode     %s\n", runtimePermissionModeFromConfig(*state.PreviousPermissionMode)))
+		sb.WriteString(fmt.Sprintf("  Restore mode     %s
+", runtimePermissionModeFromConfig(*state.PreviousPermissionMode)))
 	}
 	if state.SettingsPath != "" {
-		sb.WriteString(fmt.Sprintf("  Settings         %s\n", state.SettingsPath))
+		sb.WriteString(fmt.Sprintf("  Settings         %s
+", state.SettingsPath))
 	}
 	if state.Enabled {
 		sb.WriteString("  Behavior         planning only; write and shell-mutating tools require leaving plan mode")
 	} else {
 		sb.WriteString("  Behavior         normal execution")
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // configPermissionModeFromRuntime implements the config permission mode from runtime operation.
@@ -5351,8 +5960,12 @@ func (r *CommandRegistry) handleReview(args string, ctx *CommandContext) (string
 		return "No changes to review. Run git add first.", nil
 	}
 
-	prompt := "Review the following git diff for bugs, regressions, missing tests, and risky behavior. Lead with findings ordered by severity and cite file paths from the diff.\n\nDiff:\n" + diffStr
-	description := fmt.Sprintf("review: %d changed lines", len(strings.Split(diffStr, "\n")))
+	prompt := "Review the following git diff for bugs, regressions, missing tests, and risky behavior. Lead with findings ordered by severity and cite file paths from the diff.
+
+Diff:
+" + diffStr
+	description := fmt.Sprintf("review: %d changed lines", len(strings.Split(diffStr, "
+")))
 	if scope != "" {
 		description = "review: " + scope
 	}
@@ -5454,7 +6067,8 @@ func (r *CommandRegistry) handleUpgrade(args string, ctx *CommandContext) (strin
 	if version == "" || version == "dev" {
 		return "Running development version — no upgrade available", nil
 	}
-	return fmt.Sprintf("Upgrade check: current version %s\nNote: full implementation requires release server integration", version), nil
+	return fmt.Sprintf("Upgrade check: current version %s
+Note: full implementation requires release server integration", version), nil
 }
 
 // CommandRegistry.handleUsage implements the handle usage operation for the CommandRegistry receiver.
@@ -5471,9 +6085,11 @@ func (r *CommandRegistry) handleUsage(args string, ctx *CommandContext) (string,
 	current := tracker.CurrentTurnUsage()
 	var sb strings.Builder
 	for _, line := range runtime.SummaryLinesForModel("latest turn", activeModelName(ctx), current) {
-		sb.WriteString(line + "\n")
+		sb.WriteString(line + "
+")
 	}
-	sb.WriteString(fmt.Sprintf("turns: %d\n", tracker.Turns()))
+	sb.WriteString(fmt.Sprintf("turns: %d
+", tracker.Turns()))
 	sb.WriteString(fmt.Sprintf("cumulative: total_tokens=%d input=%d output=%d cache_write=%d cache_read=%d",
 		cumulative.TotalTokens,
 		cumulative.InputTokens,
@@ -5481,29 +6097,38 @@ func (r *CommandRegistry) handleUsage(args string, ctx *CommandContext) (string,
 		cumulative.CacheCreation,
 		cumulative.CacheReadInput,
 	))
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // CommandRegistry.handleStats implements the handle stats operation for the CommandRegistry receiver.
 func (r *CommandRegistry) handleStats(args string, ctx *CommandContext) (string, error) {
 	var sb strings.Builder
-	sb.WriteString("Session Statistics:\n")
+	sb.WriteString("Session Statistics:
+")
 	if sess := activeSession(ctx); sess != nil {
-		sb.WriteString(fmt.Sprintf("  Session: %s\n", sess.SessionID))
-		sb.WriteString(fmt.Sprintf("  Messages: %d\n", len(sess.Messages)))
+		sb.WriteString(fmt.Sprintf("  Session: %s
+", sess.SessionID))
+		sb.WriteString(fmt.Sprintf("  Messages: %d
+", len(sess.Messages)))
 	}
 	if ctx.Version != "" {
-		sb.WriteString(fmt.Sprintf("  Version: %s\n", ctx.Version))
+		sb.WriteString(fmt.Sprintf("  Version: %s
+", ctx.Version))
 	}
-	sb.WriteString(fmt.Sprintf("  Permission mode: %s\n", ctx.PermissionMode))
+	sb.WriteString(fmt.Sprintf("  Permission mode: %s
+", ctx.PermissionMode))
 	if model := activeModelName(ctx); model != "" {
-		sb.WriteString(fmt.Sprintf("  Model: %s\n", model))
+		sb.WriteString(fmt.Sprintf("  Model: %s
+", model))
 	}
 	if rt := activeRuntime(ctx); rt != nil {
-		sb.WriteString(fmt.Sprintf("  Estimated context tokens: %d\n", rt.EstimatedTokens()))
+		sb.WriteString(fmt.Sprintf("  Estimated context tokens: %d
+", rt.EstimatedTokens()))
 		usage := rt.CumulativeUsage()
 		if !usage.IsZero() {
-			sb.WriteString(fmt.Sprintf("  Total usage tokens: %d\n", usage.TotalTokens))
+			sb.WriteString(fmt.Sprintf("  Total usage tokens: %d
+", usage.TotalTokens))
 		}
 	}
 	return sb.String(), nil
@@ -5554,10 +6179,17 @@ func (r *CommandRegistry) handleCopy(args string, ctx *CommandContext) (string, 
 		if err := os.WriteFile(path, data, 0644); err != nil {
 			return fmt.Sprintf("copy error: %v", err), nil
 		}
-		return fmt.Sprintf("Copied conversation export to file\n  File             %s\n  Format           %s\n  Session          %s\n  Messages         %d", path, format, sess.SessionID, len(sess.Messages)), nil
+		return fmt.Sprintf("Copied conversation export to file
+  File             %s
+  Format           %s
+  Session          %s
+  Messages         %d", path, format, sess.SessionID, len(sess.Messages)), nil
 	}
 	if err := writeClipboard(data); err == nil {
-		return fmt.Sprintf("Copied conversation to clipboard\n  Format           %s\n  Session          %s\n  Messages         %d", format, sess.SessionID, len(sess.Messages)), nil
+		return fmt.Sprintf("Copied conversation to clipboard
+  Format           %s
+  Session          %s
+  Messages         %d", format, sess.SessionID, len(sess.Messages)), nil
 	}
 	copyDir := commandWorkspaceSubdir(ctx, ".tastecode", "copies")
 	if err := os.MkdirAll(copyDir, 0755); err != nil {
@@ -5567,7 +6199,11 @@ func (r *CommandRegistry) handleCopy(args string, ctx *CommandContext) (string, 
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		return fmt.Sprintf("copy error: %v", err), nil
 	}
-	return fmt.Sprintf("Clipboard unavailable; wrote conversation export to file\n  File             %s\n  Format           %s\n  Session          %s\n  Messages         %d", path, format, sess.SessionID, len(sess.Messages)), nil
+	return fmt.Sprintf("Clipboard unavailable; wrote conversation export to file
+  File             %s
+  Format           %s
+  Session          %s
+  Messages         %d", path, format, sess.SessionID, len(sess.Messages)), nil
 }
 
 // CommandRegistry.handleShare implements the handle share operation for the CommandRegistry receiver.
@@ -5608,7 +6244,10 @@ func (r *CommandRegistry) handleShare(args string, ctx *CommandContext) (string,
 	if err := os.WriteFile(path, markdown, 0644); err != nil {
 		return fmt.Sprintf("share error: %v", err), nil
 	}
-	return fmt.Sprintf("Share created\n  File             %s\n  Session          %s\n  Messages         %d", path, sess.SessionID, len(sess.Messages)), nil
+	return fmt.Sprintf("Share created
+  File             %s
+  Session          %s
+  Messages         %d", path, sess.SessionID, len(sess.Messages)), nil
 }
 
 // CommandRegistry.handleFeedback implements the handle feedback operation for the
@@ -5616,7 +6255,8 @@ func (r *CommandRegistry) handleShare(args string, ctx *CommandContext) (string,
 func (r *CommandRegistry) handleFeedback(args string, ctx *CommandContext) (string, error) {
 	text := strings.TrimSpace(args)
 	if text == "" {
-		return "Usage: /feedback <your feedback>\nStores feedback locally in .tastecode/feedback.jsonl.", nil
+		return "Usage: /feedback <your feedback>
+Stores feedback locally in .tastecode/feedback.jsonl.", nil
 	}
 	feedbackDir := commandWorkspaceSubdir(ctx, ".tastecode")
 	if err := os.MkdirAll(feedbackDir, 0755); err != nil {
@@ -5650,10 +6290,13 @@ func (r *CommandRegistry) handleFeedback(args string, ctx *CommandContext) (stri
 		return fmt.Sprintf("feedback error: %v", err), nil
 	}
 	defer file.Close()
-	if _, err := file.Write(append(line, '\n')); err != nil {
+	if _, err := file.Write(append(line, '
+')); err != nil {
 		return fmt.Sprintf("feedback error: %v", err), nil
 	}
-	return fmt.Sprintf("Feedback saved\n  File             %s\nThank you for your input!", path), nil
+	return fmt.Sprintf("Feedback saved
+  File             %s
+Thank you for your input!", path), nil
 }
 
 // CommandRegistry.handleHooks implements the handle hooks operation for the CommandRegistry receiver.
@@ -5669,11 +6312,14 @@ func (r *CommandRegistry) handleHooks(args string, ctx *CommandContext) (string,
 
 	section := strings.ToLower(strings.TrimSpace(args))
 	var sb strings.Builder
-	sb.WriteString("Hooks:\n")
+	sb.WriteString("Hooks:
+")
 	writeHookList := func(name string, values []string) {
-		sb.WriteString(fmt.Sprintf("  %s (%d)\n", name, len(values)))
+		sb.WriteString(fmt.Sprintf("  %s (%d)
+", name, len(values)))
 		for _, hook := range values {
-			sb.WriteString(fmt.Sprintf("    - %s\n", hook))
+			sb.WriteString(fmt.Sprintf("    - %s
+", hook))
 		}
 	}
 	switch section {
@@ -5690,7 +6336,8 @@ func (r *CommandRegistry) handleHooks(args string, ctx *CommandContext) (string,
 	default:
 		return "Usage: /hooks [list|pre_tool_use|post_tool_use|post_tool_use_failure]", nil
 	}
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // CommandRegistry.handleFiles implements the handle files operation for the CommandRegistry receiver.
@@ -5708,7 +6355,8 @@ func (r *CommandRegistry) handleFiles(args string, ctx *CommandContext) (string,
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Files in %s:\n", cwd))
+	sb.WriteString(fmt.Sprintf("Files in %s:
+", cwd))
 	for _, entry := range entries {
 		info, _ := entry.Info()
 		mode := info.Mode().String()
@@ -5717,7 +6365,8 @@ func (r *CommandRegistry) handleFiles(args string, ctx *CommandContext) (string,
 		if entry.IsDir() {
 			name += "/"
 		}
-		sb.WriteString(fmt.Sprintf("  %-40s %8d bytes  %s\n", name, size, mode))
+		sb.WriteString(fmt.Sprintf("  %-40s %8d bytes  %s
+", name, size, mode))
 	}
 	return sb.String(), nil
 }
@@ -5739,23 +6388,29 @@ func (r *CommandRegistry) handleContext(args string, ctx *CommandContext) (strin
 		percent = uint32((uint64(used) * 100) / uint64(limit))
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Context window:\n"))
+	sb.WriteString(fmt.Sprintf("Context window:
+"))
 	if limit > 0 {
-		sb.WriteString(fmt.Sprintf("  Used: %d / %d (%d%%)\n", used, limit, percent))
+		sb.WriteString(fmt.Sprintf("  Used: %d / %d (%d%%)
+", used, limit, percent))
 	} else {
-		sb.WriteString(fmt.Sprintf("  Used: %d\n", used))
+		sb.WriteString(fmt.Sprintf("  Used: %d
+", used))
 	}
 	if threshold > 0 {
-		sb.WriteString(fmt.Sprintf("  Auto-compact threshold: %d\n", threshold))
+		sb.WriteString(fmt.Sprintf("  Auto-compact threshold: %d
+", threshold))
 	}
-	sb.WriteString("  Tip: run /compact or /clear when context gets large\n")
+	sb.WriteString("  Tip: run /compact or /clear when context gets large
+")
 	return sb.String(), nil
 }
 
 // CommandRegistry.handleColor implements the handle color operation for the CommandRegistry receiver.
 func (r *CommandRegistry) handleColor(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return "Usage: /color [on|off]\nCurrent: color output is on by default", nil
+		return "Usage: /color [on|off]
+Current: color output is on by default", nil
 	}
 	switch strings.ToLower(strings.TrimSpace(args)) {
 	case "on", "true", "1":
@@ -5771,7 +6426,8 @@ func (r *CommandRegistry) handleColor(args string, ctx *CommandContext) (string,
 // receiver.
 func (r *CommandRegistry) handleEffort(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return "Usage: /effort [low|medium|high]\nSets the effort level for AI responses.", nil
+		return "Usage: /effort [low|medium|high]
+Sets the effort level for AI responses.", nil
 	}
 	switch strings.ToLower(strings.TrimSpace(args)) {
 	case "low", "medium", "high":
@@ -5784,7 +6440,8 @@ func (r *CommandRegistry) handleEffort(args string, ctx *CommandContext) (string
 // CommandRegistry.handleFast implements the handle fast operation for the CommandRegistry receiver.
 func (r *CommandRegistry) handleFast(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return "Usage: /fast [on|off]\nToggle fast mode for fewer reasoning steps.", nil
+		return "Usage: /fast [on|off]
+Toggle fast mode for fewer reasoning steps.", nil
 	}
 	switch strings.ToLower(strings.TrimSpace(args)) {
 	case "on", "true", "1":
@@ -5820,7 +6477,8 @@ func (r *CommandRegistry) handleBranch(args string, ctx *CommandContext) (string
 
 	currentBranch := strings.TrimSpace(string(output))
 	if args == "" {
-		return fmt.Sprintf("Current branch: %s\nUsage: /branch <new-branch> to switch", currentBranch), nil
+		return fmt.Sprintf("Current branch: %s
+Usage: /branch <new-branch> to switch", currentBranch), nil
 	}
 
 	cmd = exec.Command("git", "checkout", args)
@@ -5836,7 +6494,8 @@ func (r *CommandRegistry) handleBranch(args string, ctx *CommandContext) (string
 // receiver.
 func (r *CommandRegistry) handleRewind(args string, ctx *CommandContext) (string, error) {
 	if args == "" {
-		return "Usage: /rewind <message-index>|--steps <count>|last-turn\nRewinds the session to a previous message.", nil
+		return "Usage: /rewind <message-index>|--steps <count>|last-turn
+Rewinds the session to a previous message.", nil
 	}
 	sess := activeSession(ctx)
 	if sess == nil {
@@ -5878,7 +6537,8 @@ func (r *CommandRegistry) handleUndo(args string, ctx *CommandContext) (string, 
 	if err := saveActiveSession(ctx); err != nil {
 		return fmt.Sprintf("undo save error: %v", err), nil
 	}
-	return fmt.Sprintf("Undid last assistant response; removed %d messages\nNote: filesystem changes made by tools are not reverted.", removed), nil
+	return fmt.Sprintf("Undid last assistant response; removed %d messages
+Note: filesystem changes made by tools are not reverted.", removed), nil
 }
 
 // CommandRegistry.handleRetry implements the handle retry operation for the CommandRegistry receiver.
@@ -5900,7 +6560,8 @@ func (r *CommandRegistry) handleRetry(args string, ctx *CommandContext) (string,
 	if lastUser == "" {
 		return fmt.Sprintf("Prepared retry by removing %d assistant/tool messages", removed), nil
 	}
-	return fmt.Sprintf("Prepared retry by removing %d assistant/tool messages\nLast user prompt: %s", removed, firstLine(lastUser)), nil
+	return fmt.Sprintf("Prepared retry by removing %d assistant/tool messages
+Last user prompt: %s", removed, firstLine(lastUser)), nil
 }
 
 // CommandRegistry.handleSummary implements the handle summary operation for the
@@ -5931,14 +6592,17 @@ func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (strin
 		}
 	}
 	var sb strings.Builder
-	sb.WriteString("Session summary:\n")
+	sb.WriteString("Session summary:
+")
 	writeTaskField(&sb, "Session", sess.SessionID)
 	writeTaskField(&sb, "Title", sess.Title)
 	if sess.Model != "" {
 		writeTaskField(&sb, "Model", sess.Model)
 	}
-	sb.WriteString(fmt.Sprintf("  %-11s %d\n", "Messages:", len(sess.Messages)))
-	sb.WriteString(fmt.Sprintf("  %-11s user=%d assistant=%d tool=%d system=%d\n", "Roles:", userCount, assistantCount, toolCount, systemCount))
+	sb.WriteString(fmt.Sprintf("  %-11s %d
+", "Messages:", len(sess.Messages)))
+	sb.WriteString(fmt.Sprintf("  %-11s user=%d assistant=%d tool=%d system=%d
+", "Roles:", userCount, assistantCount, toolCount, systemCount))
 	if lastUser != "" {
 		writeTaskField(&sb, "Last user", firstLine(lastUser))
 	}
@@ -5948,7 +6612,8 @@ func (r *CommandRegistry) handleSummary(args string, ctx *CommandContext) (strin
 	if sess.Compaction != nil && sess.Compaction.Summary != "" {
 		writeTaskField(&sb, "Compact", firstLine(sess.Compaction.Summary))
 	}
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // parseRewindTarget implements the parse rewind target operation.
@@ -5963,11 +6628,13 @@ func parseRewindTarget(args string, sess *session.Session) (int, string, string)
 		switch strings.ToLower(fields[0]) {
 		case "--steps", "-n", "steps":
 			if len(fields) < 2 {
-				return 0, "", usage + "\nmissing step count"
+				return 0, "", usage + "
+missing step count"
 			}
 			steps, err := strconv.Atoi(fields[1])
 			if err != nil || steps < 0 {
-				return 0, "", usage + "\nstep count must be a non-negative number"
+				return 0, "", usage + "
+step count must be a non-negative number"
 			}
 			index := len(sess.Messages) - steps
 			if index < 0 {
@@ -5976,11 +6643,13 @@ func parseRewindTarget(args string, sess *session.Session) (int, string, string)
 			return index, fmt.Sprintf("steps=%d", steps), ""
 		case "--to", "to", "index":
 			if len(fields) < 2 {
-				return 0, "", usage + "\nmissing message index"
+				return 0, "", usage + "
+missing message index"
 			}
 			index, err := strconv.Atoi(fields[1])
 			if err != nil || index < 0 {
-				return 0, "", usage + "\nmessage-index must be a non-negative number"
+				return 0, "", usage + "
+message-index must be a non-negative number"
 			}
 			return index, "", ""
 		case "last", "turn", "last-turn":
@@ -5994,7 +6663,8 @@ func parseRewindTarget(args string, sess *session.Session) (int, string, string)
 	if strings.HasPrefix(trimmed, "-") && len(trimmed) > 1 {
 		steps, err := strconv.Atoi(strings.TrimPrefix(trimmed, "-"))
 		if err != nil || steps < 0 {
-			return 0, "", usage + "\nstep count must be a non-negative number"
+			return 0, "", usage + "
+step count must be a non-negative number"
 		}
 		index := len(sess.Messages) - steps
 		if index < 0 {
@@ -6004,7 +6674,8 @@ func parseRewindTarget(args string, sess *session.Session) (int, string, string)
 	}
 	index, err := strconv.Atoi(trimmed)
 	if err != nil || index < 0 {
-		return 0, "", usage + "\nmessage-index must be a non-negative number"
+		return 0, "", usage + "
+message-index must be a non-negative number"
 	}
 	return index, "", ""
 }
@@ -6086,7 +6757,8 @@ func renderTaskList(raw string) string {
 		return "Tasks: none"
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Tasks (%d):\n", payload.Count))
+	sb.WriteString(fmt.Sprintf("Tasks (%d):
+", payload.Count))
 	for _, task := range payload.Tasks {
 		id := stringValue(task, "task_id")
 		status := stringValue(task, "status")
@@ -6097,9 +6769,11 @@ func renderTaskList(raw string) string {
 		if description == "" {
 			description = "(no description)"
 		}
-		sb.WriteString(fmt.Sprintf("  %s  %s  %s\n", id, status, description))
+		sb.WriteString(fmt.Sprintf("  %s  %s  %s
+", id, status, description))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderTaskDetail implements the render task detail operation.
@@ -6109,7 +6783,8 @@ func renderTaskDetail(title string, raw string) string {
 		return raw
 	}
 	var sb strings.Builder
-	sb.WriteString(title + ":\n")
+	sb.WriteString(title + ":
+")
 	writeTaskField(&sb, "ID", stringValue(task, "task_id"))
 	writeTaskField(&sb, "Status", stringValue(task, "status"))
 	writeTaskField(&sb, "Description", stringValue(task, "description"))
@@ -6122,7 +6797,8 @@ func renderTaskDetail(title string, raw string) string {
 	if output := strings.TrimSpace(stringValue(task, "output")); output != "" {
 		writeTaskField(&sb, "Output", firstLine(output))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderTeamList implements the render team list operation.
@@ -6138,7 +6814,8 @@ func renderTeamList(raw string) string {
 		return "Teams: none"
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Teams (%d):\n", payload.Count))
+	sb.WriteString(fmt.Sprintf("Teams (%d):
+", payload.Count))
 	for _, team := range payload.Teams {
 		id := stringValue(team, "team_id")
 		status := stringValue(team, "status")
@@ -6148,9 +6825,11 @@ func renderTeamList(raw string) string {
 		if name == "" {
 			name = "(unnamed)"
 		}
-		sb.WriteString(fmt.Sprintf("  %s  %s  tasks:%s agents:%s  %s\n", id, status, taskCount, agentCount, name))
+		sb.WriteString(fmt.Sprintf("  %s  %s  tasks:%s agents:%s  %s
+", id, status, taskCount, agentCount, name))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderTeamDetail implements the render team detail operation.
@@ -6160,14 +6839,16 @@ func renderTeamDetail(title string, raw string) string {
 		return raw
 	}
 	var sb strings.Builder
-	sb.WriteString(title + ":\n")
+	sb.WriteString(title + ":
+")
 	writeTaskField(&sb, "ID", stringValue(team, "team_id"))
 	writeTaskField(&sb, "Name", stringValue(team, "name"))
 	writeTaskField(&sb, "Status", stringValue(team, "status"))
 	writeTaskField(&sb, "Tasks", stringValue(team, "task_count"))
 	writeTaskField(&sb, "Agents", stringValue(team, "agent_count"))
 	if summary, ok := team["summary"].(map[string]interface{}); ok {
-		sb.WriteString(fmt.Sprintf("  %-11s running:%s completed:%s failed:%s unknown:%s\n",
+		sb.WriteString(fmt.Sprintf("  %-11s running:%s completed:%s failed:%s unknown:%s
+",
 			"Summary:",
 			stringValue(summary, "running"),
 			stringValue(summary, "completed"),
@@ -6176,34 +6857,41 @@ func renderTeamDetail(title string, raw string) string {
 		))
 	}
 	if agents := mapSliceValue(team["agents"]); len(agents) > 0 {
-		sb.WriteString("  Agents:\n")
+		sb.WriteString("  Agents:
+")
 		for _, agent := range agents {
 			route := autonomousLaneRoute(agent)
 			if route != "" {
 				route = "  " + route
 			}
-			sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s\n",
+			sb.WriteString(fmt.Sprintf("    - %s  %s  %s%s
+",
 				stringValue(agent, "agent_id"),
 				stringValue(agent, "name"),
 				stringValue(agent, "status"),
 				route,
 			))
 			if fallbacks := rawStringList(agent["fallback_chain"]); len(fallbacks) > 0 {
-				sb.WriteString(fmt.Sprintf("      fallback: %s\n", strings.Join(fallbacks, ", ")))
+				sb.WriteString(fmt.Sprintf("      fallback: %s
+", strings.Join(fallbacks, ", ")))
 			}
 			if attempts := mapSliceValue(agent["fallback_attempts"]); len(attempts) > 0 {
 				latest := attempts[len(attempts)-1]
-				sb.WriteString(fmt.Sprintf("      fallback attempt: %s %s\n", stringValue(latest, "model_entry_id"), firstLine(stringValue(latest, "reason"))))
+				sb.WriteString(fmt.Sprintf("      fallback attempt: %s %s
+", stringValue(latest, "model_entry_id"), firstLine(stringValue(latest, "reason"))))
 			}
 		}
 	}
 	if rawWarnings, ok := team["warnings"].([]interface{}); ok && len(rawWarnings) > 0 {
-		sb.WriteString("  Warnings:\n")
+		sb.WriteString("  Warnings:
+")
 		for _, warning := range rawWarnings {
-			sb.WriteString(fmt.Sprintf("    %s\n", strings.TrimSpace(fmt.Sprintf("%v", warning))))
+			sb.WriteString(fmt.Sprintf("    %s
+", strings.TrimSpace(fmt.Sprintf("%v", warning))))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderTeamDelete implements the render team delete operation.
@@ -6213,17 +6901,21 @@ func renderTeamDelete(raw string) string {
 		return raw
 	}
 	var sb strings.Builder
-	sb.WriteString("Deleted team:\n")
+	sb.WriteString("Deleted team:
+")
 	writeTaskField(&sb, "ID", stringValue(team, "team_id"))
 	writeTaskField(&sb, "Name", stringValue(team, "name"))
 	writeTaskField(&sb, "Status", stringValue(team, "status"))
 	if rawWarnings, ok := team["warnings"].([]interface{}); ok && len(rawWarnings) > 0 {
-		sb.WriteString("  Warnings:\n")
+		sb.WriteString("  Warnings:
+")
 		for _, warning := range rawWarnings {
-			sb.WriteString(fmt.Sprintf("    %s\n", strings.TrimSpace(fmt.Sprintf("%v", warning))))
+			sb.WriteString(fmt.Sprintf("    %s
+", strings.TrimSpace(fmt.Sprintf("%v", warning))))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderModelRegistryStatus implements the render model registry status operation.
@@ -6233,7 +6925,8 @@ func renderModelRegistryStatus(raw string) string {
 		return raw
 	}
 	var sb strings.Builder
-	sb.WriteString("Model routing\n")
+	sb.WriteString("Model routing
+")
 	writeTaskField(&sb, "CWD", stringValue(payload, "cwd"))
 	writeTaskField(&sb, "Enabled", stringValue(payload, "enabled"))
 	writeTaskField(&sb, "Default", stringValue(payload, "default_id"))
@@ -6243,7 +6936,8 @@ func renderModelRegistryStatus(raw string) string {
 		writeTaskField(&sb, "Fallbacks", stringValue(policy, "max_fallbacks"))
 	}
 	if providers := mapSliceValue(payload["providers"]); len(providers) > 0 {
-		sb.WriteString("  Providers:\n")
+		sb.WriteString("  Providers:
+")
 		for _, provider := range providers {
 			parts := nonEmptyStrings(
 				stringValue(provider, "id"),
@@ -6263,11 +6957,13 @@ func renderModelRegistryStatus(raw string) string {
 					parts = append(parts, "cached")
 				}
 			}
-			sb.WriteString("    - " + strings.Join(parts, "  ") + "\n")
+			sb.WriteString("    - " + strings.Join(parts, "  ") + "
+")
 		}
 	}
 	if models := mapSliceValue(payload["models"]); len(models) > 0 {
-		sb.WriteString("  Models:\n")
+		sb.WriteString("  Models:
+")
 		for _, model := range models {
 			parts := nonEmptyStrings(
 				stringValue(model, "id"),
@@ -6280,16 +6976,20 @@ func renderModelRegistryStatus(raw string) string {
 			if capabilities := rawStringList(model["capabilities"]); len(capabilities) > 0 {
 				parts = append(parts, "caps="+strings.Join(capabilities, ","))
 			}
-			sb.WriteString("    - " + strings.Join(parts, "  ") + "\n")
+			sb.WriteString("    - " + strings.Join(parts, "  ") + "
+")
 		}
 	}
 	if diagnostics := mapSliceValue(payload["diagnostics"]); len(diagnostics) > 0 {
-		sb.WriteString("  Diagnostics:\n")
+		sb.WriteString("  Diagnostics:
+")
 		for _, diagnostic := range diagnostics {
-			sb.WriteString(fmt.Sprintf("    - %s %s: %s\n", stringValue(diagnostic, "kind"), stringValue(diagnostic, "field"), stringValue(diagnostic, "message")))
+			sb.WriteString(fmt.Sprintf("    - %s %s: %s
+", stringValue(diagnostic, "kind"), stringValue(diagnostic, "field"), stringValue(diagnostic, "message")))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderModelRoutePreview implements the render model route preview operation.
@@ -6303,7 +7003,8 @@ func renderModelRoutePreview(raw string) string {
 		return raw
 	}
 	var sb strings.Builder
-	sb.WriteString("Model route preview\n")
+	sb.WriteString("Model route preview
+")
 	writeTaskField(&sb, "CWD", stringValue(payload, "cwd"))
 	writeTaskField(&sb, "Responsibility", stringValue(decision, "responsibility"))
 	writeTaskField(&sb, "Privacy", stringValue(decision, "privacy"))
@@ -6320,12 +7021,15 @@ func renderModelRoutePreview(raw string) string {
 		writeTaskField(&sb, "Fallbacks", strings.Join(fallbacks, ", "))
 	}
 	if warnings := rawStringList(decision["warnings"]); len(warnings) > 0 {
-		sb.WriteString("  Warnings:\n")
+		sb.WriteString("  Warnings:
+")
 		for _, warning := range warnings {
-			sb.WriteString("    " + warning + "\n")
+			sb.WriteString("    " + warning + "
+")
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderTaskOutput implements the render task output operation.
@@ -6337,9 +7041,11 @@ func renderTaskOutput(raw string) string {
 	taskID := stringValue(payload, "task_id")
 	output := strings.TrimSpace(stringValue(payload, "output"))
 	if output == "" {
-		return fmt.Sprintf("Task output: %s\n  (empty)", taskID)
+		return fmt.Sprintf("Task output: %s
+  (empty)", taskID)
 	}
-	return fmt.Sprintf("Task output: %s\n%s", taskID, output)
+	return fmt.Sprintf("Task output: %s
+%s", taskID, output)
 }
 
 // writeTaskField implements the write task field operation.
@@ -6347,7 +7053,8 @@ func writeTaskField(sb *strings.Builder, label string, value string) {
 	if strings.TrimSpace(value) == "" {
 		return
 	}
-	sb.WriteString(fmt.Sprintf("  %-11s %s\n", label+":", value))
+	sb.WriteString(fmt.Sprintf("  %-11s %s
+", label+":", value))
 }
 
 // stringValue implements the string value operation.
@@ -6403,7 +7110,8 @@ func firstLine(value string) string {
 	if value == "" {
 		return ""
 	}
-	line, _, _ := strings.Cut(value, "\n")
+	line, _, _ := strings.Cut(value, "
+")
 	return strings.TrimSpace(line)
 }
 
@@ -6601,12 +7309,15 @@ func renderMcpServerList(manager *mcppkg.McpServerManager) string {
 		return "MCP servers: none configured"
 	}
 	var sb strings.Builder
-	sb.WriteString("MCP servers:\n")
+	sb.WriteString("MCP servers:
+")
 	for _, snapshot := range snapshots {
-		sb.WriteString(fmt.Sprintf("  %-18s %-10s %s\n", snapshot.ServerName, snapshot.Transport, snapshot.State))
+		sb.WriteString(fmt.Sprintf("  %-18s %-10s %s
+", snapshot.ServerName, snapshot.Transport, snapshot.State))
 	}
 	sb.WriteString("Use /mcp status for lifecycle state or /mcp show <server> for details.")
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderMcpServerShow implements the render mcp server show operation.
@@ -6616,7 +7327,8 @@ func renderMcpServerShow(manager *mcppkg.McpServerManager, requested string) str
 		if unsupported, unsupportedOK := manager.UnsupportedServer(requested); unsupportedOK {
 			return renderUnsupportedMcpServerShow(unsupported)
 		}
-		return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
+		return fmt.Sprintf("Unknown MCP server: %s
+Configured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), mcpSlashCommandTimeout)
 	defer cancel()
@@ -6627,35 +7339,45 @@ func renderMcpServerShow(manager *mcppkg.McpServerManager, requested string) str
 	failure := firstMcpFailure(report.FailedServers, resolved)
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("MCP server: %s\n", resolved))
+	sb.WriteString(fmt.Sprintf("MCP server: %s
+", resolved))
 	if strings.TrimSpace(requested) != resolved {
-		sb.WriteString(fmt.Sprintf("Alias: %s -> %s\n", requested, resolved))
+		sb.WriteString(fmt.Sprintf("Alias: %s -> %s
+", requested, resolved))
 	}
 	if failure != nil {
-		sb.WriteString("Status: degraded\n")
+		sb.WriteString("Status: degraded
+")
 		sb.WriteString(renderMcpFailure(*failure))
 	} else {
-		sb.WriteString("Status: ready\n")
+		sb.WriteString("Status: ready
+")
 	}
-	sb.WriteString("Tools:\n")
+	sb.WriteString("Tools:
+")
 	if len(tools) == 0 {
-		sb.WriteString("  none discovered\n")
+		sb.WriteString("  none discovered
+")
 	} else {
 		for _, tool := range tools {
 			sb.WriteString(renderMcpToolLine(tool))
 		}
 	}
-	sb.WriteString("Resources:\n")
+	sb.WriteString("Resources:
+")
 	if resourceErr != nil {
-		sb.WriteString(fmt.Sprintf("  error: %v\n", resourceErr))
+		sb.WriteString(fmt.Sprintf("  error: %v
+", resourceErr))
 	} else if resources == nil || len(resources.Resources) == 0 {
-		sb.WriteString("  none discovered\n")
+		sb.WriteString("  none discovered
+")
 	} else {
 		for _, resource := range resources.Resources {
 			sb.WriteString(renderMcpResourceLine(resolved, resource))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderMcpStatus implements the render mcp status operation.
@@ -6665,7 +7387,8 @@ func renderMcpStatus(manager *mcppkg.McpServerManager) string {
 		return "MCP status: no servers configured"
 	}
 	var sb strings.Builder
-	sb.WriteString("MCP status:\n")
+	sb.WriteString("MCP status:
+")
 	for _, snapshot := range snapshots {
 		sb.WriteString(fmt.Sprintf("  %-18s %-10s %-13s", snapshot.ServerName, snapshot.Transport, snapshot.State))
 		if snapshot.Phase != "" {
@@ -6698,9 +7421,11 @@ func renderMcpStatus(manager *mcppkg.McpServerManager) string {
 		if snapshot.Reason != "" {
 			sb.WriteString(fmt.Sprintf(" reason=%s", firstLine(snapshot.Reason)))
 		}
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // restartMcpServers implements the restart mcp servers operation.
@@ -6711,7 +7436,8 @@ func restartMcpServers(manager *mcppkg.McpServerManager, requested string) strin
 	if strings.EqualFold(strings.TrimSpace(requested), "all") {
 		results := manager.RestartAll(ctx)
 		if len(results) == 0 {
-			return "MCP restart\n  Result           no managed servers"
+			return "MCP restart
+  Result           no managed servers"
 		}
 		names := make([]string, 0, len(results))
 		for name := range results {
@@ -6719,22 +7445,31 @@ func restartMcpServers(manager *mcppkg.McpServerManager, requested string) strin
 		}
 		sort.Strings(names)
 		var sb strings.Builder
-		sb.WriteString("MCP restart\n")
+		sb.WriteString("MCP restart
+")
 		for _, name := range names {
 			if err := results[name]; err != nil {
-				sb.WriteString(fmt.Sprintf("  %-18s failed: %v\n", name, err))
+				sb.WriteString(fmt.Sprintf("  %-18s failed: %v
+", name, err))
 			} else {
-				sb.WriteString(fmt.Sprintf("  %-18s reconnected\n", name))
+				sb.WriteString(fmt.Sprintf("  %-18s reconnected
+", name))
 			}
 		}
-		return strings.TrimRight(sb.String(), "\n")
+		return strings.TrimRight(sb.String(), "
+")
 	}
 
 	resolved, err := manager.RestartServer(ctx, requested)
 	if err != nil {
-		return fmt.Sprintf("MCP restart\n  Server           %s\n  Result           failed\n  Error            %v", requested, err)
+		return fmt.Sprintf("MCP restart
+  Server           %s
+  Result           failed
+  Error            %v", requested, err)
 	}
-	return fmt.Sprintf("MCP restart\n  Server           %s\n  Result           reconnected", resolved)
+	return fmt.Sprintf("MCP restart
+  Server           %s
+  Result           reconnected", resolved)
 }
 
 // renderUnsupportedMcpServerShow implements the render unsupported mcp server show operation.
@@ -6744,16 +7479,22 @@ func renderUnsupportedMcpServerShow(server mcppkg.UnsupportedMcpServer) string {
 		status = "auth_required"
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("MCP server: %s\n", server.ServerName))
-	sb.WriteString(fmt.Sprintf("Status: %s\n", status))
-	sb.WriteString(fmt.Sprintf("Transport: %s\n", server.Transport))
+	sb.WriteString(fmt.Sprintf("MCP server: %s
+", server.ServerName))
+	sb.WriteString(fmt.Sprintf("Status: %s
+", status))
+	sb.WriteString(fmt.Sprintf("Transport: %s
+", server.Transport))
 	if server.AuthRequired {
-		sb.WriteString("Auth required: true\n")
+		sb.WriteString("Auth required: true
+")
 	}
 	if server.Reason != "" {
-		sb.WriteString(fmt.Sprintf("Reason: %s\n", server.Reason))
+		sb.WriteString(fmt.Sprintf("Reason: %s
+", server.Reason))
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderMcpTools implements the render mcp tools operation.
@@ -6769,28 +7510,34 @@ func renderMcpTools(manager *mcppkg.McpServerManager, requested string) string {
 		resolved, ok = manager.ResolveServerName(requested)
 		if !ok {
 			if unsupported, unsupportedOK := manager.UnsupportedServer(requested); unsupportedOK {
-				return fmt.Sprintf("MCP tools for %s:\n  unavailable: %s", unsupported.ServerName, unsupported.Reason)
+				return fmt.Sprintf("MCP tools for %s:
+  unavailable: %s", unsupported.ServerName, unsupported.Reason)
 			}
-			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
+			return fmt.Sprintf("Unknown MCP server: %s
+Configured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
 		}
 		tools = filterMcpTools(tools, resolved)
 	}
 
 	var sb strings.Builder
 	if resolved != "" {
-		sb.WriteString(fmt.Sprintf("MCP tools for %s:\n", resolved))
+		sb.WriteString(fmt.Sprintf("MCP tools for %s:
+", resolved))
 	} else {
-		sb.WriteString("MCP tools:\n")
+		sb.WriteString("MCP tools:
+")
 	}
 	if len(tools) == 0 {
-		sb.WriteString("  none discovered\n")
+		sb.WriteString("  none discovered
+")
 	} else {
 		for _, tool := range tools {
 			sb.WriteString(renderMcpToolLine(tool))
 		}
 	}
 	renderMcpFailuresForScope(&sb, report.FailedServers, resolved)
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // renderMcpResources implements the render mcp resources operation.
@@ -6800,9 +7547,11 @@ func renderMcpResources(manager *mcppkg.McpServerManager, requested string) stri
 		resolved, ok := manager.ResolveServerName(requested)
 		if !ok {
 			if unsupported, unsupportedOK := manager.UnsupportedServer(requested); unsupportedOK {
-				return fmt.Sprintf("MCP resources for %s:\n  unavailable: %s", unsupported.ServerName, unsupported.Reason)
+				return fmt.Sprintf("MCP resources for %s:
+  unavailable: %s", unsupported.ServerName, unsupported.Reason)
 			}
-			return fmt.Sprintf("Unknown MCP server: %s\nConfigured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
+			return fmt.Sprintf("Unknown MCP server: %s
+Configured servers: %s", requested, strings.Join(allMcpServerNames(manager), ", "))
 		}
 		names = []string{resolved}
 	}
@@ -6814,22 +7563,26 @@ func renderMcpResources(manager *mcppkg.McpServerManager, requested string) stri
 	defer cancel()
 
 	var sb strings.Builder
-	sb.WriteString("MCP resources:\n")
+	sb.WriteString("MCP resources:
+")
 	for _, name := range names {
 		result, err := manager.ListResources(ctx, name)
 		if err != nil {
-			sb.WriteString(fmt.Sprintf("  %s: error: %v\n", name, err))
+			sb.WriteString(fmt.Sprintf("  %s: error: %v
+", name, err))
 			continue
 		}
 		if result == nil || len(result.Resources) == 0 {
-			sb.WriteString(fmt.Sprintf("  %s: none discovered\n", name))
+			sb.WriteString(fmt.Sprintf("  %s: none discovered
+", name))
 			continue
 		}
 		for _, resource := range result.Resources {
 			sb.WriteString(renderMcpResourceLine(name, resource))
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // filterMcpTools implements the filter mcp tools operation.
@@ -6869,7 +7622,9 @@ func renderMcpFailure(failure mcppkg.McpDiscoveryFailure) string {
 	if method == "" {
 		method = "unknown"
 	}
-	return fmt.Sprintf("Failure: %s phase=%s method=%s recoverable=%t\n  %s\n",
+	return fmt.Sprintf("Failure: %s phase=%s method=%s recoverable=%t
+  %s
+",
 		failure.ServerName,
 		failure.Phase,
 		method,
@@ -6892,9 +7647,11 @@ func allMcpServerNames(manager *mcppkg.McpServerManager) []string {
 func renderMcpToolLine(tool mcppkg.ManagedMcpTool) string {
 	description := strings.TrimSpace(tool.Tool.Description)
 	if description == "" {
-		return fmt.Sprintf("  %s\n", tool.QualifiedName)
+		return fmt.Sprintf("  %s
+", tool.QualifiedName)
 	}
-	return fmt.Sprintf("  %s - %s\n", tool.QualifiedName, description)
+	return fmt.Sprintf("  %s - %s
+", tool.QualifiedName, description)
 }
 
 // renderMcpResourceLine implements the render mcp resource line operation.
@@ -6906,7 +7663,8 @@ func renderMcpResourceLine(server string, resource mcppkg.McpResource) string {
 	if strings.TrimSpace(resource.Description) != "" {
 		label += " (" + resource.Description + ")"
 	}
-	return fmt.Sprintf("  %s: %s\n", server, label)
+	return fmt.Sprintf("  %s: %s
+", server, label)
 }
 
 // --- JSON output helpers for API consumers ---

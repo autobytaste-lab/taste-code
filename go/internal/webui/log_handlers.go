@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -249,16 +252,19 @@ func tailLogLines(path string, maxLines int, maxBytes int64) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimRight(string(data), "\n")
+	text := strings.TrimRight(string(data), "
+")
 	if start > 0 {
-		if idx := strings.IndexByte(text, '\n'); idx >= 0 {
+		if idx := strings.IndexByte(text, '
+'); idx >= 0 {
 			text = text[idx+1:]
 		}
 	}
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(text, "
+")
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}

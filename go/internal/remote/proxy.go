@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // RemoteProxy forwards API requests to a remote TasteCode server with error tracking, status reporting (Connected/Disconnected/Error), configurable timeout, and retry logic.
 package remote
 
@@ -239,7 +242,8 @@ func (p *RemoteProxy) SendStream(req RemoteRequest, onEvent func(event RemoteStr
 		}
 
 		currentLine = append(currentLine, line...)
-		if !bytes.HasSuffix(line, []byte("\n")) && len(line) > 0 {
+		if !bytes.HasSuffix(line, []byte("
+")) && len(line) > 0 {
 			continue // incomplete line
 		}
 
@@ -301,7 +305,8 @@ func readSSELine(r io.Reader) ([]byte, error) {
 		if err != nil {
 			return buf.Bytes(), err
 		}
-		if b[0] == '\n' {
+		if b[0] == '
+' {
 			return buf.Bytes(), nil
 		}
 	}

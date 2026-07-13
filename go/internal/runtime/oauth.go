@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // OAuthConfig and login flow helpers used at runtime bootstrap to initiate OAuth PKCE authentication with configured providers when API keys are not set via environment variables.
 package runtime
 
@@ -432,7 +435,8 @@ func writeCredentialsRoot(path string, root map[string]interface{}) error {
 	}
 
 	tempPath := path + ".tmp"
-	if err := os.WriteFile(tempPath, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(tempPath, append(data, '
+'), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tempPath, path)

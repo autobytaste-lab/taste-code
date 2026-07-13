@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // AssistantEvent: typed stream events (text delta, tool use, tool result, usage, stop reason, compaction) with IsText/IsToolUse helpers for runtime event dispatching during conversation turns.
 package types
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ThinkingLine provides animated indicator while the LLM is reasoning/processing — cycles through frames of an ASCII spinner with configurable animation interval.
 package tui
 
@@ -109,7 +112,8 @@ func (s *StreamingThinking) RedactedOneShot() error {
 	s.reset()
 	if s.emit {
 		fmt.Println("")
-		fmt.Printf("\x1b[2m  thinking  redacted\x1b[0m\n")
+		fmt.Printf("\x1b[2m  thinking  redacted\x1b[0m
+")
 	}
 	return nil
 }
@@ -137,7 +141,8 @@ func (s *StreamingThinking) FinalizeIfActive() error {
 			fmt.Println("")
 		}
 		// Green checkmark for completed thinking.
-		fmt.Printf("\x1b[32m  ✓\x1b[0m\x1b[2m  thinking  %ds%s\x1b[0m\n", secs, tokensPart)
+		fmt.Printf("\x1b[32m  ✓\x1b[0m\x1b[2m  thinking  %ds%s\x1b[0m
+", secs, tokensPart)
 
 		if ThinkingTraceExpandedFlag() && s.buffer.Len() > 0 {
 			fmt.Println(strings.TrimSpace(s.buffer.String()))
@@ -167,7 +172,8 @@ func (s *StreamingThinking) redrawLine(_ interface{}, initial string) error {
 	if s.lineSaved {
 		display = fmt.Sprintf("  %s  \x1b[36mthinking\x1b[0m  \x1b[33m%ds\x1b[0m%s", spinner, secs, tokensPart)
 	} else {
-		display = fmt.Sprintf("\n  %s  \x1b[36mthinking\x1b[0m  \x1b[33m%ds\x1b[0m%s", spinner, secs, tokensPart)
+		display = fmt.Sprintf("
+  %s  \x1b[36mthinking\x1b[0m  \x1b[33m%ds\x1b[0m%s", spinner, secs, tokensPart)
 	}
 
 	if s.lineSaved {

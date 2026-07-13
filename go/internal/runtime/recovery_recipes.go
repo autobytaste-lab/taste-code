@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // FailureScenario / detectFailureScenario matches errors against known categories (context window exceeded, auth failure, network error, tool crash) and returns the appropriate recovery procedure for automatic remediation.
 package runtime
 

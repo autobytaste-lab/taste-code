@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Shared right-sidebar tab primitives. This keeps tab chrome and fallback
 // selection reusable as workflow/plugin tabs grow.
 part of '../../tastecode_ui.dart';

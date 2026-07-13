@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // NormalizeNameForMcp, UnwrapCcrProxyURL, McpServerSignature: exported helpers for server name normalization, CCR proxy URL unwrapping, and signature generation for deduplication.
 package mcp
 

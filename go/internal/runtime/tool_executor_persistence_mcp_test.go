@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Todo persistence and managed MCP executor tests.
 package runtime
 
@@ -357,7 +360,8 @@ func TestToolExecutorMcpListToolsFailureUsesEmptyToolsAndStableFailedShape(t *te
 	script := filepath.Join(dir, "bad-mcp.py")
 	if err := os.WriteFile(script, []byte(`#!/usr/bin/env python3
 import sys
-sys.stderr.write("github token missing\n")
+sys.stderr.write("github token missing
+")
 sys.stderr.flush()
 sys.exit(1)
 `), 0755); err != nil {

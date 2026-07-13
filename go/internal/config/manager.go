@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Config struct: loads settings from disk (.tastecode/settings.json, .tastecode.json), merges layers (global → project-local → local overrides), applies env var overrides, and produces the final RuntimeConfig used by all downstream packages.
 package config
 

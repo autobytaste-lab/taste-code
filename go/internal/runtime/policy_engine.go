@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Policy integration point wrapping internal/policy Engine for runtime-level action authorization with enforce/audit/off modes and per-action allow/deny decisions.
 package runtime
 

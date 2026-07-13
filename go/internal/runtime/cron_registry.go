@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // CronEntry / CronRegistry manages scheduled recurring tasks with ticker-driven execution within the runtime context, supporting enable/disable and interval-based scheduling.
 package runtime
 

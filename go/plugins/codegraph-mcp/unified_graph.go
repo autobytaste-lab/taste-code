@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -959,48 +962,73 @@ func max(a, b int) int {
 
 func formatUnifiedSearchMarkdown(result *UnifiedSearchResult) string {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("## Unified Search Results\n\n"))
-	sb.WriteString(fmt.Sprintf("**Query:** `%s`\n\n", result.Query))
-	sb.WriteString(fmt.Sprintf("**Total repos searched:** %d | **Results found:** %d\n\n", result.TotalRepos, result.TotalNodes))
+	sb.WriteString(fmt.Sprintf("## Unified Search Results
+
+"))
+	sb.WriteString(fmt.Sprintf("**Query:** `%s`
+
+", result.Query))
+	sb.WriteString(fmt.Sprintf("**Total repos searched:** %d | **Results found:** %d
+
+", result.TotalRepos, result.TotalNodes))
 
 	// Node hits
 	if len(result.NodeHits) > 0 {
-		sb.WriteString("### Symbol Matches (FTS)\n\n")
-		sb.WriteString("| Repo | Kind | Name | Path | Score |\n")
-		sb.WriteString("|------|------|------|------|-------|\n")
+		sb.WriteString("### Symbol Matches (FTS)
+
+")
+		sb.WriteString("| Repo | Kind | Name | Path | Score |
+")
+		sb.WriteString("|------|------|------|------|-------|
+")
 		for _, h := range result.NodeHits {
-			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.2f |\n",
+			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.2f |
+",
 				h.RepoID, h.Kind, truncate(h.Name, 40), truncate(h.Path, 50), h.Score))
 		}
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
 
 	// Embedding hits
 	if len(result.EmbeddingHits) > 0 {
-		sb.WriteString("### Semantic Matches (Embeddings)\n\n")
-		sb.WriteString("| Repo | Kind | Name | Path | Similarity |\n")
-		sb.WriteString("|------|------|------|------|------------|\n")
+		sb.WriteString("### Semantic Matches (Embeddings)
+
+")
+		sb.WriteString("| Repo | Kind | Name | Path | Similarity |
+")
+		sb.WriteString("|------|------|------|------|------------|
+")
 		for _, h := range result.EmbeddingHits {
-			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.3f |\n",
+			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.3f |
+",
 				h.RepoID, h.Kind, truncate(h.Name, 40), truncate(h.Path, 50), h.Score))
 		}
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
 
 	// Cross-repo edges
 	if len(result.CrossEdges) > 0 {
-		sb.WriteString("### Cross-Repo Edges\n\n")
-		sb.WriteString("| Source Repo | Target Repo | Kind | Evidence |\n")
-		sb.WriteString("|-------------|-------------|------|----------|\n")
+		sb.WriteString("### Cross-Repo Edges
+
+")
+		sb.WriteString("| Source Repo | Target Repo | Kind | Evidence |
+")
+		sb.WriteString("|-------------|-------------|------|----------|
+")
 		for _, e := range result.CrossEdges {
-			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
+			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |
+",
 				e.SourceRepoID, e.TargetRepoID, e.Kind, truncate(e.Evidence, 60)))
 		}
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 	}
 
 	if len(result.NodeHits) == 0 && len(result.EmbeddingHits) == 0 {
-		sb.WriteString("*No results found.*\n")
+		sb.WriteString("*No results found.*
+")
 	}
 
 	return sb.String()
@@ -1127,7 +1155,8 @@ func repoModuleCandidates(repo RepoRecord) []string {
 	}
 
 	if body, err := os.ReadFile(filepath.Join(repo.RootPath, "go.mod")); err == nil {
-		for _, line := range strings.Split(string(body), "\n") {
+		for _, line := range strings.Split(string(body), "
+") {
 			fields := strings.Fields(line)
 			if len(fields) >= 2 && fields[0] == "module" {
 				add(fields[1])

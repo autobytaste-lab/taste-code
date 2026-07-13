@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BranchFreshness enum (Unknown/Fresh/Stale/Diverged) and StaleBranchInfo: determines if a feature branch has fallen behind its base, computing commits-behind/ahead and missing fix subjects.
 package git
 
@@ -174,7 +177,8 @@ func DetectStaleBranch() (*StaleBranchInfo, error) {
 		}, nil
 	}
 
-	lines := strings.Split(strings.TrimSpace(divergeOutput), "\n")
+	lines := strings.Split(strings.TrimSpace(divergeOutput), "
+")
 	if len(lines) < 2 {
 		return &StaleBranchInfo{
 			BranchName: currentBranch,
@@ -305,7 +309,8 @@ func missingFixSubjects(a, b, repoPath string) []string {
 		return nil
 	}
 	var subjects []string
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "
+") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			subjects = append(subjects, line)

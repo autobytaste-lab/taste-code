@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -329,7 +332,8 @@ func TestValidatePacket_AllRequiredFieldsWhitespace(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "   ",
 		Scope:             TaskScopeWorkspace,
-		Repo:              "\t\n",
+		Repo:              "\t
+",
 		BranchPolicy:      "  ",
 		AcceptanceTests:   []string{"ok"},
 		CommitPolicy:      "",
@@ -487,7 +491,8 @@ func TestValidatePacket_WhitespaceBranchPolicy(t *testing.T) {
 		Objective:         "Test",
 		Scope:             TaskScopeWorkspace,
 		Repo:              "test-repo",
-		BranchPolicy:      "\t\n  ", // whitespace only
+		BranchPolicy:      "\t
+  ", // whitespace only
 		AcceptanceTests:   []string{"make test"},
 		CommitPolicy:      "signed commit",
 		ReportingContract: "json output",
@@ -524,7 +529,8 @@ func TestValidatePacket_WhitespaceCommitPolicy(t *testing.T) {
 		Repo:              "test-repo",
 		BranchPolicy:      "main",
 		AcceptanceTests:   []string{"make test"},
-		CommitPolicy:      "\t\n  ", // whitespace only
+		CommitPolicy:      "\t
+  ", // whitespace only
 		ReportingContract: "json output",
 		EscalationPolicy:  "notify owner",
 	}
@@ -560,7 +566,8 @@ func TestValidatePacket_WhitespaceReportingContract(t *testing.T) {
 		BranchPolicy:      "main",
 		AcceptanceTests:   []string{"make test"},
 		CommitPolicy:      "signed commit",
-		ReportingContract: "\t\n  ", // whitespace only
+		ReportingContract: "\t
+  ", // whitespace only
 		EscalationPolicy:  "notify owner",
 	}
 
@@ -596,7 +603,8 @@ func TestValidatePacket_WhitespaceEscalationPolicy(t *testing.T) {
 		AcceptanceTests:   []string{"make test"},
 		CommitPolicy:      "signed commit",
 		ReportingContract: "json output",
-		EscalationPolicy:  "\t\n  ", // whitespace only
+		EscalationPolicy:  "\t
+  ", // whitespace only
 	}
 
 	_, err := ValidatePacket(packet)

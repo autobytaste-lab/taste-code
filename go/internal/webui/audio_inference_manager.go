@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -248,7 +251,8 @@ func (m *AudioInferenceManager) capturePipe(r io.Reader) {
 		n, err := r.Read(buf)
 		if n > 0 {
 			pending.Write(buf[:n])
-			parts := strings.Split(pending.String(), "\n")
+			parts := strings.Split(pending.String(), "
+")
 			pending.Reset()
 			pending.WriteString(parts[len(parts)-1])
 			for _, part := range parts[:len(parts)-1] {

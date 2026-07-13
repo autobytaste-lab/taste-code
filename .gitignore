@@ -75,3 +75,46 @@ go/plugins/codegraph-mcp/repositories/
 
 # Go compiled binary (built in-place)
 go/cmd/tastecode/tastecode
+
+# =============================================================
+# SECURITY AND COPYRIGHT PROTECTION
+# =============================================================
+
+# License and authentication files - never commit to version control
+**/.tastecode/license/**
+**/.tastecode/auth/**
+**/.tastecode/keys/**
+
+# Cryptographic keys and certificates (if any are stored locally)
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.keystore
+!**/.git/
+
+# Encrypted storage files
+**/keystore.enc
+**/secrets.enc
+**/encrypted_data.*
+
+# Local device registration and fingerprint data
+**/.device_id
+**/.device_fingerprint
+**/.machine_id
+
+# Any file containing sensitive data
+secrets.json
+credentials.json
+private_keys.json
+
+# Database files with potentially sensitive data
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs that might contain sensitive information
+**/*.log
+!.env.example
+
+# =============================================================

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package telemetry
 
 import (
@@ -63,7 +66,8 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 	if s.writer == nil {
 		return fmt.Errorf("jsonl sink: writer is closed")
 	}
-	if _, err := s.writer.Write(append(line, '\n')); err != nil {
+	if _, err := s.writer.Write(append(line, '
+')); err != nil {
 		return fmt.Errorf("jsonl sink: write line: %w", err)
 	}
 	s.pending++

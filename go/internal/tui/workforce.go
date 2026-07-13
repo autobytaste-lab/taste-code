@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -346,7 +349,8 @@ func formatWorkforceEventNotice(event BubbleREPLWorkforceEvent) string {
 	if len(lines) == 1 {
 		return ""
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // formatWorkforceTeamLine implements the format workforce team line operation.
@@ -669,7 +673,8 @@ func formatWorkforceToolOutput(toolName, output string) []string {
 		var payload map[string]interface{}
 		if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &payload); err == nil {
 			if report := workforceStringField(payload, "user_report", "userReport"); report != "" {
-				return strings.Split(report, "\n")
+				return strings.Split(report, "
+")
 			}
 		}
 	}
@@ -681,7 +686,8 @@ func formatWorkforceToolOutput(toolName, output string) []string {
 	if notice == "" {
 		return nil
 	}
-	return strings.Split(notice, "\n")
+	return strings.Split(notice, "
+")
 }
 
 // workforceStringField implements the workforce string field operation.

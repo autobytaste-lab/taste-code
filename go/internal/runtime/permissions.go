@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // PermissionMode enum (ReadOnly → WorkspaceWrite → DangerFull) with modeLevel comparison and RequiredModeFor tool-requirement mapping that determines the minimum permission level each built-in tool needs to execute.
 package runtime
 

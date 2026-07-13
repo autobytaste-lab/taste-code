@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package skills
 
 import (
@@ -150,7 +153,8 @@ func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 		t.Fatalf("list command: %v", err)
 	}
 	if len(list.Skills) != 1 || !strings.Contains(RenderText(list), "Planner") {
-		t.Fatalf("unexpected list output: %#v\n%s", list, RenderText(list))
+		t.Fatalf("unexpected list output: %#v
+%s", list, RenderText(list))
 	}
 
 	show, err := ExecuteCommand("show planner", workspace)
@@ -158,7 +162,8 @@ func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 		t.Fatalf("show command: %v", err)
 	}
 	if show.Skill == nil || show.Skill.Name != "Planner" || !strings.Contains(RenderText(show), "Plans work") {
-		t.Fatalf("unexpected show output: %#v\n%s", show, RenderText(show))
+		t.Fatalf("unexpected show output: %#v
+%s", show, RenderText(show))
 	}
 
 	load, err := ExecuteCommand("planner with args", workspace)
@@ -166,7 +171,8 @@ func TestExecuteCommandListShowLoadDoctor(t *testing.T) {
 		t.Fatalf("implicit load command: %v", err)
 	}
 	if load.Load == nil || load.Load.Args != "with args" || !strings.Contains(RenderText(load), "Plan instructions") {
-		t.Fatalf("unexpected load output: %#v\n%s", load, RenderText(load))
+		t.Fatalf("unexpected load output: %#v
+%s", load, RenderText(load))
 	}
 
 	doctor, err := ExecuteCommand("doctor", workspace)
@@ -197,7 +203,13 @@ func writeSkill(t *testing.T, path string, name string, description string, body
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir skill: %v", err)
 	}
-	content := "---\nname: " + name + "\ndescription: " + description + "\n---\n\n" + body + "\n"
+	content := "---
+name: " + name + "
+description: " + description + "
+---
+
+" + body + "
+"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write skill: %v", err)
 	}

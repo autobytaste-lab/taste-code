@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Test doubles: mock LLM server for parity testing. Supports configurable scenarios (streaming text, tool use roundtrips) via PARITY_SCENARIO prefix detection.
 package api
 
@@ -215,7 +218,8 @@ func (m *MockAnthropicService) handleRequest(w http.ResponseWriter, r *http.Requ
 // detectScenario extracts the scenario name from the request body.
 func detectScenario(rawBody string) Scenario {
 	// Find the last user message and look for the scenario prefix
-	lines := strings.Split(rawBody, "\n")
+	lines := strings.Split(rawBody, "
+")
 	var lastUserText string
 	for _, line := range lines {
 		if strings.Contains(line, `"role":"user"`) || strings.Contains(line, `"role": "user"`) {
@@ -237,7 +241,8 @@ func detectScenario(rawBody string) Scenario {
 		// Try to find PARITY_SCENARIO in the raw body
 		if idx := strings.Index(rawBody, ScenarioPrefix); idx >= 0 {
 			rest := rawBody[idx+len(ScenarioPrefix):]
-			end := strings.IndexAny(rest, " \t\n\r\"},]")
+			end := strings.IndexAny(rest, " \t
+\r\"},]")
 			if end > 0 {
 				lastUserText = rest[:end]
 			}
@@ -478,10 +483,13 @@ func usageJSON(inputTokens, outputTokens uint32) string {
 func appendSSE(buf *strings.Builder, event string, payload string) {
 	buf.WriteString("event: ")
 	buf.WriteString(event)
-	buf.WriteString("\n")
+	buf.WriteString("
+")
 	buf.WriteString("data: ")
 	buf.WriteString(payload)
-	buf.WriteString("\n\n")
+	buf.WriteString("
+
+")
 }
 
 // streamingTextSSE implements the streaming text sse operation.
@@ -641,14 +649,16 @@ func buildStreamBody(scenario Scenario) string {
 			return finalTextSSE(fmt.Sprintf("write_file succeeded: %s", path))
 		}
 		return toolUseSSE("toolu_write_allowed", "write_file",
-			`{"path":"generated/output.txt","content":"created by mock service\n"}`)
+			`{"path":"generated/output.txt","content":"created by mock service
+"}`)
 
 	case ScenarioWriteFileDenied:
 		if toolOutput, _ := latestToolResult(""); toolOutput != "" {
 			return finalTextSSE(fmt.Sprintf("write_file denied as expected: %s", toolOutput))
 		}
 		return toolUseSSE("toolu_write_denied", "write_file",
-			`{"path":"generated/denied.txt","content":"should not exist\n"}`)
+			`{"path":"generated/denied.txt","content":"should not exist
+"}`)
 
 	case ScenarioMultiToolTurnRoundtrip:
 		// For now, just return the multi-tool use (two tool uses in one turn)
@@ -740,7 +750,8 @@ func buildMessageResponse(scenario Scenario, rawBody string) string {
 		}
 		return toolMessageResponse("msg_write_allowed_tool",
 			"toolu_write_allowed", "write_file",
-			`{"path":"generated/output.txt","content":"created by mock service\n"}`)
+			`{"path":"generated/output.txt","content":"created by mock service
+"}`)
 
 	case ScenarioWriteFileDenied:
 		toolOutput, _ := latestToolResult(rawBody)
@@ -750,7 +761,8 @@ func buildMessageResponse(scenario Scenario, rawBody string) string {
 		}
 		return toolMessageResponse("msg_write_denied_tool",
 			"toolu_write_denied", "write_file",
-			`{"path":"generated/denied.txt","content":"should not exist\n"}`)
+			`{"path":"generated/denied.txt","content":"should not exist
+"}`)
 
 	case ScenarioMultiToolTurnRoundtrip:
 		results := toolResultsByNamed(rawBody)
@@ -1033,7 +1045,8 @@ func BuildConversationMessage(rawBody string) (types.ConversationMessage, error)
 						if strings.HasPrefix(text, ScenarioPrefix) {
 							text = text[len(ScenarioPrefix):]
 							// Remove trailing scenario name
-							spaceIdx := strings.IndexAny(text, " \t\n\r")
+							spaceIdx := strings.IndexAny(text, " \t
+\r")
 							if spaceIdx > 0 {
 								text = text[:spaceIdx]
 							}

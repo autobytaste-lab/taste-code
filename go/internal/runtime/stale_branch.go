@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BranchFreshness enum (Unknown/Fresh/Stale/Diverged) and StaleBranchInfo for detecting when a feature branch has fallen behind its base, computing commits-behind/ahead metrics used by the green contract system.
 package runtime
 
@@ -167,7 +170,8 @@ func missingFixSubjects(a, b, repoPath string) []string {
 		return nil
 	}
 	var subjects []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(string(out), "
+") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			subjects = append(subjects, line)

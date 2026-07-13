@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TurnSummaryRenderer summarizes a completed conversation turn displaying token usage breakdown, time elapsed, and context window impact after each LLM response completes.
 package tui
 
@@ -121,7 +124,9 @@ func RenderTurnSummary(summary *MessageTurnSummary) string {
 	}
 
 	lines = append(lines, fmt.Sprintf("  %s╰─%s %sDone%s", turnSummaryBlue, turnSummaryReset, turnSummaryGreen, turnSummaryReset))
-	return strings.Join(lines, "\n") + "\n"
+	return strings.Join(lines, "
+") + "
+"
 }
 
 // assistantTextSummary implements the assistant text summary operation.

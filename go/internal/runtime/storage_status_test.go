@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -81,7 +84,8 @@ func TestRuntimeStorageStatusToolReportsAndMigrates(t *testing.T) {
 	}
 	var status RuntimeStorageStatus
 	if err := json.Unmarshal([]byte(raw), &status); err != nil {
-		t.Fatalf("decode status: %v\n%s", err, raw)
+		t.Fatalf("decode status: %v
+%s", err, raw)
 	}
 	if !status.BadgerEnabled || !status.BadgerAvailable || status.FallbackMode != "badger" {
 		t.Fatalf("unexpected badger status: %+v", status)

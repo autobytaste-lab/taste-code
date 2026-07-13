@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Reusable Lip Gloss styled component builders (badges, labels, dividers) for consistent visual elements across the REPL interface including session metadata display and tool block borders.
 package tui
 
@@ -29,18 +32,24 @@ func (d *DiffViewer) Render() string {
 		return "No changes detected."
 	}
 
-	oldLines := strings.Split(d.oldContent, "\n")
-	newLines := strings.Split(d.newContent, "\n")
+	oldLines := strings.Split(d.oldContent, "
+")
+	newLines := strings.Split(d.newContent, "
+")
 
 	var sb strings.Builder
-	sb.WriteString("--- old\n+++ new\n")
+	sb.WriteString("--- old
++++ new
+")
 
 	hunks := computeUnifiedHunks(oldLines, newLines)
 	for i, hunk := range hunks {
 		if d.showHunks && i > 0 {
-			sb.WriteString("\n@@ ")
+			sb.WriteString("
+@@ ")
 			sb.WriteString(fmt.Sprintf("-%d,%d +%d,%d", hunk.OldStart, hunk.OldEnd-hunk.OldStart, hunk.NewStart, hunk.NewEnd-hunk.NewStart))
-			sb.WriteString(" @@\n")
+			sb.WriteString(" @@
+")
 		}
 
 		for _, line := range hunk.Lines {
@@ -55,7 +64,8 @@ func (d *DiffViewer) Render() string {
 				sb.WriteString("-")
 				sb.WriteString(line.Content)
 			}
-			sb.WriteString("\n")
+			sb.WriteString("
+")
 		}
 	}
 
@@ -190,7 +200,8 @@ func NewPager(content string, pageSize int) *Pager {
 
 // Render renders the current page of content with navigation hints.
 func (p *Pager) Render() string {
-	lines := strings.Split(p.content, "\n")
+	lines := strings.Split(p.content, "
+")
 	totalLines := len(lines)
 	if totalLines == 0 {
 		return "(empty)"
@@ -204,14 +215,17 @@ func (p *Pager) Render() string {
 
 	var sb strings.Builder
 	for i := start; i < end && i < totalLines; i++ {
-		sb.WriteString(fmt.Sprintf("%4d | %s\n", i+1, lines[i]))
+		sb.WriteString(fmt.Sprintf("%4d | %s
+", i+1, lines[i]))
 	}
 
 	// Navigation hints
 	if end < totalLines {
-		sb.WriteString("\n[Press down to scroll — " + fmt.Sprintf("%d more lines]", totalLines-end))
+		sb.WriteString("
+[Press down to scroll — " + fmt.Sprintf("%d more lines]", totalLines-end))
 	} else if start > 0 {
-		sb.WriteString("\n[At bottom — press up to scroll back]")
+		sb.WriteString("
+[At bottom — press up to scroll back]")
 	}
 
 	return sb.String()
@@ -219,7 +233,8 @@ func (p *Pager) Render() string {
 
 // PageDown moves the cursor forward by one page.
 func (p *Pager) PageDown() bool {
-	if p.cursor+p.pageSize >= len(strings.Split(p.content, "\n")) {
+	if p.cursor+p.pageSize >= len(strings.Split(p.content, "
+")) {
 		return false
 	}
 	p.cursor += p.pageSize
@@ -346,7 +361,9 @@ func (s *Search) RenderWithHighlights() string {
 		sb.WriteString(content[lastEnd:])
 	}
 
-	sb.WriteString(fmt.Sprintf("\n\n[%d/%d matches]", s.currentMatch+1, len(s.matches)))
+	sb.WriteString(fmt.Sprintf("
+
+[%d/%d matches]", s.currentMatch+1, len(s.matches)))
 	return sb.String()
 }
 

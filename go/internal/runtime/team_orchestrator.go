@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -570,22 +573,32 @@ func spawnBackupTeamAgent(team Team, opts teamOrchestratorOptions, failure faile
 func buildBackupAgentPrompt(team Team, failure failedTeamAgent) string {
 	agent := failure.Agent
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are a backup agent for team %s (%s).\n\n", team.TeamID, team.Name)
-	fmt.Fprintf(&b, "The original required lane failed and this task still needs correct completion.\n\n")
-	fmt.Fprintf(&b, "Original agent: %s\n", agent.AgentID)
+	fmt.Fprintf(&b, "You are a backup agent for team %s (%s).
+
+", team.TeamID, team.Name)
+	fmt.Fprintf(&b, "The original required lane failed and this task still needs correct completion.
+
+")
+	fmt.Fprintf(&b, "Original agent: %s
+", agent.AgentID)
 	if strings.TrimSpace(agent.Description) != "" {
-		fmt.Fprintf(&b, "Original task: %s\n", strings.TrimSpace(agent.Description))
+		fmt.Fprintf(&b, "Original task: %s
+", strings.TrimSpace(agent.Description))
 	}
 	if strings.TrimSpace(failure.Message) != "" {
-		fmt.Fprintf(&b, "Failure: %s\n", strings.TrimSpace(failure.Message))
+		fmt.Fprintf(&b, "Failure: %s
+", strings.TrimSpace(failure.Message))
 	}
 	if strings.TrimSpace(agent.ManifestFile) != "" {
-		fmt.Fprintf(&b, "Failed manifest: %s\n", strings.TrimSpace(agent.ManifestFile))
+		fmt.Fprintf(&b, "Failed manifest: %s
+", strings.TrimSpace(agent.ManifestFile))
 	}
 	if strings.TrimSpace(agent.OutputFile) != "" {
-		fmt.Fprintf(&b, "Failed handoff/output: %s\n", strings.TrimSpace(agent.OutputFile))
+		fmt.Fprintf(&b, "Failed handoff/output: %s
+", strings.TrimSpace(agent.OutputFile))
 	}
-	fmt.Fprintf(&b, "\nRecover only this failed task. Reuse useful context from the failed manifest/output, avoid reverting teammate work, and finish with a concise summary of what is now covered.")
+	fmt.Fprintf(&b, "
+Recover only this failed task. Reuse useful context from the failed manifest/output, avoid reverting teammate work, and finish with a concise summary of what is now covered.")
 	return b.String()
 }
 

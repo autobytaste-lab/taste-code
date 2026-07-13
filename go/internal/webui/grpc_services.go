@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -651,7 +654,8 @@ func startGRPCRuntimeAPIServer(ctx context.Context, cfg Config, outWriter func(s
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		if outWriter != nil {
-			outWriter("  gRPC runtime API unavailable: %v\n", err)
+			outWriter("  gRPC runtime API unavailable: %v
+", err)
 		}
 		return nil
 	}
@@ -661,7 +665,8 @@ func startGRPCRuntimeAPIServer(ctx context.Context, cfg Config, outWriter func(s
 		done <- server.Serve(listener)
 	}()
 	if outWriter != nil {
-		outWriter("  gRPC %s\n", listener.Addr().String())
+		outWriter("  gRPC %s
+", listener.Addr().String())
 	}
 	return func(shutdownCtx context.Context) error {
 		stopped := make(chan struct{})

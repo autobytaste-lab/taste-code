@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -261,7 +264,8 @@ func TestGradientHeaderNoSubtitle(t *testing.T) {
 func TestGradientHeaderDefaultWidth(t *testing.T) {
 	h := NewGradientHeader("Title", "", 0)
 	rendered := h.Render()
-	line := strings.Split(rendered, "\n")[0]
+	line := strings.Split(rendered, "
+")[0]
 	if len([]rune(line)) != 60 {
 		t.Errorf("expected width 60, got %d", len([]rune(line)))
 	}

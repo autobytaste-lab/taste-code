@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package vllm
 
 import (
@@ -122,7 +125,8 @@ printf 'LOAD_AVG '
 awk '{print $1}' /proc/loadavg 2>/dev/null
 printf 'CPU_USAGE '
 if command -v top >/dev/null 2>&1; then
-  top -bn1 | awk '/Cpu\(s\)|%Cpu/ { line=$0; gsub(/,/, "", line); if (match(line, /[0-9.]+[[:space:]]*id/)) { idle=substr(line, RSTART, RLENGTH); gsub(/[^0-9.]/, "", idle); printf "%.2f\n", 100-idle; found=1; exit } } END { if (!found) print "" }'
+  top -bn1 | awk '/Cpu\(s\)|%Cpu/ { line=$0; gsub(/,/, "", line); if (match(line, /[0-9.]+[[:space:]]*id/)) { idle=substr(line, RSTART, RLENGTH); gsub(/[^0-9.]/, "", idle); printf "%.2f
+", 100-idle; found=1; exit } } END { if (!found) print "" }'
 else
   print ""
 fi
@@ -132,18 +136,22 @@ printf 'SYSTEM_TEMP '
 if command -v sensors >/dev/null 2>&1; then
   sensors 2>/dev/null | awk '/Package id 0|Tctl|Tdie|CPU/ { if (match($0, /\+[0-9.]+°C/)) { v=substr($0,RSTART+1,RLENGTH-3); print v; exit } }'
 else
-  for f in /sys/class/thermal/thermal_zone*/temp; do [ -r "$f" ] && awk '{printf "%.2f\n", $1/1000}' "$f" && break; done
+  for f in /sys/class/thermal/thermal_zone*/temp; do [ -r "$f" ] && awk '{printf "%.2f
+", $1/1000}' "$f" && break; done
 fi
-printf 'NVIDIA_SMI_BEGIN\n'
+printf 'NVIDIA_SMI_BEGIN
+'
 if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,power.limit --format=csv,noheader,nounits 2>/dev/null
 fi
-printf 'NVIDIA_SMI_END\n'
+printf 'NVIDIA_SMI_END
+'
 `
 }
 
 func parseMetricsOutput(output string, metrics *Metrics) {
-	lines := strings.Split(output, "\n")
+	lines := strings.Split(output, "
+")
 	inGPU := false
 	for _, line := range lines {
 		line = strings.TrimSpace(line)

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Extracted from main.dart to keep UI components and runtime models maintainable.
 import 'dart:convert';
 import 'dart:io' as io;

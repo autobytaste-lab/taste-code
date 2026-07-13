@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -343,8 +346,10 @@ func TestReplOutput_MarshalJSON(t *testing.T) {
 
 	out := &ReplOutput{
 		Language:   "python",
-		Stdout:     "hello\n",
-		Stderr:     "warn: something\n",
+		Stdout:     "hello
+",
+		Stderr:     "warn: something
+",
 		ExitCode:   0,
 		DurationMs: 42,
 	}
@@ -385,7 +390,8 @@ func TestReplOutput_ToJSON(t *testing.T) {
 
 	out := &ReplOutput{
 		Language:   "js",
-		Stdout:     "7\n",
+		Stdout:     "7
+",
 		ExitCode:   0,
 		DurationMs: 15,
 	}
@@ -577,7 +583,8 @@ func TestExecuteREPL_multilinePython(t *testing.T) {
 
 	input := ReplInput{
 		Language:  "python",
-		Code:      "x = [1, 2, 3]\nprint(sum(x))",
+		Code:      "x = [1, 2, 3]
+print(sum(x))",
 		TimeoutMs: ptrInt64(500),
 	}
 	ctx := context.Background()
@@ -598,7 +605,8 @@ func TestExecuteREPL_multilineJavaScript(t *testing.T) {
 
 	input := ReplInput{
 		Language:  "js",
-		Code:      "const arr = [1, 2, 3];\nconsole.log(arr.reduce((a,b)=>a+b, 0));",
+		Code:      "const arr = [1, 2, 3];
+console.log(arr.reduce((a,b)=>a+b, 0));",
 		TimeoutMs: ptrInt64(500),
 	}
 	ctx := context.Background()
@@ -619,7 +627,8 @@ func TestExecuteREPL_specialCharactersInCode(t *testing.T) {
 
 	input := ReplInput{
 		Language:  "python",
-		Code:      `print("hello\nworld" + ' - "quotes"')`,
+		Code:      `print("hello
+world" + ' - "quotes"')`,
 		TimeoutMs: ptrInt64(500),
 	}
 	ctx := context.Background()

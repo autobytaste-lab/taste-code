@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -207,7 +210,9 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 		if msg.Role != types.MessageRoleAssistant || !strings.Contains(msg.TextContent(), marker) {
 			continue
 		}
-		nextText := messageText + "\n\n" + marker
+		nextText := messageText + "
+
+" + marker
 		if msg.TextContent() == nextText {
 			return
 		}
@@ -230,7 +235,9 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 			Seq:       int64(len(state.session.Messages)),
 			Role:      types.MessageRoleAssistant,
 			Blocks: []types.ContentBlock{
-				types.NewTextBlock(messageText + "\n\n" + marker),
+				types.NewTextBlock(messageText + "
+
+" + marker),
 			},
 		})
 		changed = true
@@ -316,7 +323,8 @@ func formatWorkforceTeamCompletionMessage(team tui.BubbleREPLTeamStatus) string 
 		}
 		lines = append(lines, line)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // webChatManager.AutoByTastetatusForChat implements the AutoByTaste status for chat operation
@@ -490,7 +498,9 @@ func (options replAssistantTurnOptions) withAdditionalSystemPrompt(extra string)
 		if base == "" {
 			return extra
 		}
-		return base + "\n\n" + extra
+		return base + "
+
+" + extra
 	}
 	return options
 }

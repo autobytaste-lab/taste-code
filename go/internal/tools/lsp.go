@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // LSPClient dispatches requests to a language server via stdio JSON-RPC for symbols/references/diagnostics/hover/definition queries, enabling IDE-level code intelligence during tool execution.
 package tools
 
@@ -424,7 +427,9 @@ func writeLSPMessage(w io.Writer, msg lspJSONRPCMessage) error {
 	if err != nil {
 		return fmt.Errorf("marshal json-rpc message: %w", err)
 	}
-	if _, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n", len(data)); err != nil {
+	if _, err := fmt.Fprintf(w, "Content-Length: %d\r
+\r
+", len(data)); err != nil {
 		return err
 	}
 	_, err = w.Write(data)
@@ -476,11 +481,13 @@ func readLSPMessage(ctx context.Context, reader *bufio.Reader) (*lspJSONRPCMessa
 func readLSPMessageBlocking(reader *bufio.Reader) (*lspJSONRPCMessage, error) {
 	contentLength := -1
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := reader.ReadString('
+')
 		if err != nil {
 			return nil, err
 		}
-		line = strings.TrimRight(line, "\r\n")
+		line = strings.TrimRight(line, "\r
+")
 		if line == "" {
 			break
 		}

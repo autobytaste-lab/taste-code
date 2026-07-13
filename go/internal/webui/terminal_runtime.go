@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -363,7 +366,9 @@ func runTerminalCommand(ctx context.Context, cwd string, command string) termina
 	text := string(output)
 	const maxTerminalOutputBytes = 256 * 1024
 	if len(text) > maxTerminalOutputBytes {
-		text = text[len(text)-maxTerminalOutputBytes:] + "\n[output truncated]\n"
+		text = text[len(text)-maxTerminalOutputBytes:] + "
+[output truncated]
+"
 	}
 	return terminalEventDTO{
 		Command:    command,

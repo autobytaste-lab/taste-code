@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -29,8 +32,12 @@ func TestClientVMLXDefaultsToChatCompletionsWithoutAuth(t *testing.T) {
 			t.Fatalf("decode request: %v", err)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 	t.Setenv("VMLX_BASE_URL", server.URL+"/v1")

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -47,7 +50,8 @@ func TestAppendSafeArgsRejectsControlCharacters(t *testing.T) {
 	if err := appendSafeArgs(&args, []string{"-J", "bastion"}); err != nil {
 		t.Fatalf("appendSafeArgs safe args: %v", err)
 	}
-	if err := appendSafeArgs(&args, []string{"bad\narg"}); err == nil {
+	if err := appendSafeArgs(&args, []string{"bad
+arg"}); err == nil {
 		t.Fatal("expected control-character argument to be rejected")
 	}
 }
@@ -203,7 +207,8 @@ func TestMockedExecuteAndSCPTransfers(t *testing.T) {
 	log := string(logData)
 	for _, want := range []string{"ssh|-o|BatchMode=yes", "scp|-r|-P|2222|README.md|remote-test:/tmp/readme.md", "scp|remote-test:/tmp/readme.md|downloaded.md"} {
 		if !strings.Contains(log, want) {
-			t.Fatalf("mock log missing %q in:\n%s", want, log)
+			t.Fatalf("mock log missing %q in:
+%s", want, log)
 		}
 	}
 }
@@ -231,7 +236,8 @@ func TestExecuteBatchModeFalseOmitsBatchModeAndMarksInteractive(t *testing.T) {
 		t.Fatalf("read mock log: %v", err)
 	}
 	if strings.Contains(string(logData), "BatchMode=yes") {
-		t.Fatalf("mock log should omit BatchMode=yes when batch_mode=false:\n%s", string(logData))
+		t.Fatalf("mock log should omit BatchMode=yes when batch_mode=false:
+%s", string(logData))
 	}
 }
 
@@ -392,7 +398,8 @@ if [ "$1" = "-V" ]; then
 fi
 printf 'ssh' >> "$MOCK_OPENSSH_LOG"
 for arg in "$@"; do printf '|%s' "$arg" >> "$MOCK_OPENSSH_LOG"; done
-printf '\n' >> "$MOCK_OPENSSH_LOG"
+printf '
+' >> "$MOCK_OPENSSH_LOG"
 for arg in "$@"; do
   if [ "$arg" = "-N" ]; then
     while true; do sleep 1; done
@@ -400,15 +407,18 @@ for arg in "$@"; do
 done
 printf 'mock-ssh'
 for arg in "$@"; do printf ' %s' "$arg"; done
-printf '\n'
+printf '
+'
 `
 	scpScript := `#!/bin/sh
 printf 'scp' >> "$MOCK_OPENSSH_LOG"
 for arg in "$@"; do printf '|%s' "$arg" >> "$MOCK_OPENSSH_LOG"; done
-printf '\n' >> "$MOCK_OPENSSH_LOG"
+printf '
+' >> "$MOCK_OPENSSH_LOG"
 printf 'mock-scp'
 for arg in "$@"; do printf ' %s' "$arg"; done
-printf '\n'
+printf '
+'
 `
 	sftpScript := `#!/bin/sh
 printf 'sftp' >> "$MOCK_OPENSSH_LOG"
@@ -419,7 +429,8 @@ for arg in "$@"; do
   if [ "$prev" = "-b" ]; then batch="$arg"; fi
   prev="$arg"
 done
-printf '\n' >> "$MOCK_OPENSSH_LOG"
+printf '
+' >> "$MOCK_OPENSSH_LOG"
 echo "mock-sftp"
 if [ -n "$batch" ]; then cat "$batch"; fi
 `

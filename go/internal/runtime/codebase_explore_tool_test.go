@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -16,10 +19,25 @@ import (
 func TestCodebaseExploreRecommendsTaskRelevantFiles(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
-	writeExploreTestFile(t, root, "go.mod", "module example.com/app\n\ngo 1.22\n")
-	writeExploreTestFile(t, root, "cmd/app/main.go", "package main\n\nfunc main() {}\n")
-	writeExploreTestFile(t, root, "internal/runtime/service.go", "package runtime\n\n// TODO: tighten tool failure handling.\nfunc RunService() {}\n")
-	writeExploreTestFile(t, root, "internal/runtime/service_test.go", "package runtime\n\nimport \"testing\"\n\nfunc TestRunService(t *testing.T) {}\n")
+	writeExploreTestFile(t, root, "go.mod", "module example.com/app
+
+go 1.22
+")
+	writeExploreTestFile(t, root, "cmd/app/main.go", "package main
+
+func main() {}
+")
+	writeExploreTestFile(t, root, "internal/runtime/service.go", "package runtime
+
+// TODO: tighten tool failure handling.
+func RunService() {}
+")
+	writeExploreTestFile(t, root, "internal/runtime/service_test.go", "package runtime
+
+import \"testing\"
+
+func TestRunService(t *testing.T) {}
+")
 
 	output := runCodebaseExploreTestTool(t, root, `{"objective":"debug runtime service tool failure","focus":"risks","max_files":5}`)
 	if output.Type != "codebase_explore" {
@@ -43,10 +61,24 @@ func TestCodebaseExploreRecommendsTaskRelevantFiles(t *testing.T) {
 func TestCodebaseExplorePathScope(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
-	writeExploreTestFile(t, root, "go.mod", "module example.com/app\n\ngo 1.22\n")
-	writeExploreTestFile(t, root, "cmd/app/main.go", "package main\n\nfunc main() {}\n")
-	writeExploreTestFile(t, root, "internal/runtime/service.go", "package runtime\n\nfunc RunService() {}\n")
-	writeExploreTestFile(t, root, "internal/runtime/service_test.go", "package runtime\n\nimport \"testing\"\n\nfunc TestRunService(t *testing.T) {}\n")
+	writeExploreTestFile(t, root, "go.mod", "module example.com/app
+
+go 1.22
+")
+	writeExploreTestFile(t, root, "cmd/app/main.go", "package main
+
+func main() {}
+")
+	writeExploreTestFile(t, root, "internal/runtime/service.go", "package runtime
+
+func RunService() {}
+")
+	writeExploreTestFile(t, root, "internal/runtime/service_test.go", "package runtime
+
+import \"testing\"
+
+func TestRunService(t *testing.T) {}
+")
 
 	output := runCodebaseExploreTestTool(t, root, `{"paths":["internal/runtime"],"max_files":10}`)
 	if output.Coverage.FileCount != 2 {
@@ -66,10 +98,19 @@ func TestCodebaseExplorePathScopeBypassesWorkspaceInventoryLimit(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
 	for i := 0; i < 2005; i++ {
-		writeExploreTestFile(t, root, filepath.ToSlash(filepath.Join("aaa", fmt.Sprintf("file%04d.go", i))), "package aaa\n")
+		writeExploreTestFile(t, root, filepath.ToSlash(filepath.Join("aaa", fmt.Sprintf("file%04d.go", i))), "package aaa
+")
 	}
-	writeExploreTestFile(t, root, "zzz/scoped/service.go", "package scoped\n\nfunc RunService() {}\n")
-	writeExploreTestFile(t, root, "zzz/scoped/service_test.go", "package scoped\n\nimport \"testing\"\n\nfunc TestRunService(t *testing.T) {}\n")
+	writeExploreTestFile(t, root, "zzz/scoped/service.go", "package scoped
+
+func RunService() {}
+")
+	writeExploreTestFile(t, root, "zzz/scoped/service_test.go", "package scoped
+
+import \"testing\"
+
+func TestRunService(t *testing.T) {}
+")
 
 	output := runCodebaseExploreTestTool(t, root, `{"paths":["zzz/scoped"],"objective":"scoped service","max_files":10}`)
 	if output.Coverage.FileCount != 2 {
@@ -89,8 +130,14 @@ func TestCodebaseExplorePathScopeBypassesWorkspaceInventoryLimit(t *testing.T) {
 func TestToolExecutorCodebaseExploreUsesWorkspaceRootAndAlias(t *testing.T) {
 	t.Setenv("TASTECODE_CONFIG_HOME", t.TempDir())
 	root := t.TempDir()
-	writeExploreTestFile(t, root, "go.mod", "module example.com/app\n\ngo 1.22\n")
-	writeExploreTestFile(t, root, "internal/runtime/service.go", "package runtime\n\nfunc RunService() {}\n")
+	writeExploreTestFile(t, root, "go.mod", "module example.com/app
+
+go 1.22
+")
+	writeExploreTestFile(t, root, "internal/runtime/service.go", "package runtime
+
+func RunService() {}
+")
 
 	exec := NewToolExecutor(root)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

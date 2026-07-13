@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // normalizeNameForMCP sanitizes server/tool names for safe MCP identifiers by replacing non-alphanumeric chars with underscores and collapsing consecutive underscores.
 package mcp
 

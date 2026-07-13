@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TaskStatus enum (Created/Running/Completed/Failed/Stopped) and TaskRegistry for create/update/delete/evict operations on background tasks with lifecycle state tracking.
 package registry
 

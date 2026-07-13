@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Bridges the MCP tool bridge into the runtime's tool registry so MCP tools appear as first-class tools alongside built-in handlers, routing invocations to remote servers via the McpToolBridge.
 package runtime
 

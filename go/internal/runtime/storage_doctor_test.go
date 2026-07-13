@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -79,7 +82,8 @@ func TestRuntimeStorageDoctorReportsPendingMigrationWithoutMigrate(t *testing.T)
 	if report.Ready || report.BadgerCanonicalReady {
 		t.Fatalf("doctor should not be production ready while badger is locked: %+v", report)
 	}
-	joined := strings.Join(append(report.Errors, report.Warnings...), "\n")
+	joined := strings.Join(append(report.Errors, report.Warnings...), "
+")
 	if !strings.Contains(joined, "Badger") && !strings.Contains(joined, "badger") {
 		t.Fatalf("expected Badger diagnostic, got report: %+v", report)
 	}
@@ -98,7 +102,8 @@ func TestRuntimeStorageDoctorReportsDisabledFallback(t *testing.T) {
 	if !report.Ready || report.BadgerCanonicalReady || report.Mode != "sqlite_file" {
 		t.Fatalf("unexpected disabled fallback report: %+v", report)
 	}
-	joined := strings.Join(report.Warnings, "\n")
+	joined := strings.Join(report.Warnings, "
+")
 	if !strings.Contains(joined, "Badger is disabled") {
 		t.Fatalf("expected disabled warning, got %v", report.Warnings)
 	}
@@ -117,7 +122,8 @@ func TestRuntimeStorageDoctorToolJSON(t *testing.T) {
 	}
 	var report RuntimeStorageDoctorReport
 	if err := json.Unmarshal([]byte(raw), &report); err != nil {
-		t.Fatalf("decode doctor report: %v\n%s", err, raw)
+		t.Fatalf("decode doctor report: %v
+%s", err, raw)
 	}
 	if !report.Ready || report.Mode != "badger" {
 		t.Fatalf("unexpected tool report: %+v", report)
@@ -248,7 +254,8 @@ func TestRuntimeStorageDoctorRepairReportsUnavailableBadger(t *testing.T) {
 	if repair.Changed || repair.After.BadgerCanonicalReady {
 		t.Fatalf("repair should not change locked badger state: %+v", repair)
 	}
-	joined := strings.Join(repair.RemainingErrors, "\n")
+	joined := strings.Join(repair.RemainingErrors, "
+")
 	if !strings.Contains(strings.ToLower(joined), "badger") {
 		t.Fatalf("expected badger remaining error, got %+v", repair)
 	}
@@ -283,7 +290,8 @@ func TestRuntimeStorageDoctorRepairToolJSON(t *testing.T) {
 	}
 	var repair RuntimeStorageRepairReport
 	if err := json.Unmarshal([]byte(raw), &repair); err != nil {
-		t.Fatalf("decode repair report: %v\n%s", err, raw)
+		t.Fatalf("decode repair report: %v
+%s", err, raw)
 	}
 	if !repair.Attempted || !repair.Changed || !repair.After.BadgerCanonicalReady {
 		t.Fatalf("unexpected repair report: %+v", repair)
@@ -306,7 +314,8 @@ func TestRuntimeStorageDoctorRepairWithBadgerDisabledIsNotCanonicalReady(t *test
 	if repair.After.BadgerCanonicalReady || repair.After.Ready {
 		t.Fatalf("badger-required disabled repair should not be ready: %+v", repair)
 	}
-	joined := strings.Join(repair.RemainingErrors, "\n")
+	joined := strings.Join(repair.RemainingErrors, "
+")
 	if !strings.Contains(strings.ToLower(joined), "badger") {
 		t.Fatalf("expected badger error, got %+v", repair)
 	}

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ModelPricing holds per-million-token pricing for cost estimation across Anthropic models (Sonnet 3.5/4, Opus, Haiku) with input/output/cache-hit breakdowns used by the telemetry system.
 package runtime
 

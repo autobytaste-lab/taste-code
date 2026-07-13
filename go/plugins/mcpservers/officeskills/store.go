@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package officeskills
 
 import (
@@ -140,7 +143,9 @@ func (s Store) Search(query string, max int) ([]Skill, error) {
 	matches := make([]Skill, 0)
 	for _, skill := range skills {
 		content, _ := os.ReadFile(skill.Path)
-		haystack := strings.ToLower(skill.Name + "\n" + skill.Description + "\n" + string(content))
+		haystack := strings.ToLower(skill.Name + "
+" + skill.Description + "
+" + string(content))
 		if strings.Contains(haystack, query) {
 			matches = append(matches, skill)
 		}
@@ -179,14 +184,16 @@ func (s Store) Run(name, args string) (map[string]any, error) {
 		"description":       skill.Description,
 		"workflow_guidance": skill.Content,
 		"args":              strings.TrimSpace(args),
-		"prompt":            "Task/context:\n" + strings.TrimSpace(args),
+		"prompt":            "Task/context:
+" + strings.TrimSpace(args),
 		"message":           "Apply the bundled Office skill guidance to the requested task.",
 	}, nil
 }
 
 func parseSkill(name, path, content string) Skill {
 	desc := "Bundled Office skill."
-	for _, line := range strings.Split(content, "\n") {
+	for _, line := range strings.Split(content, "
+") {
 		line = strings.TrimSpace(strings.TrimPrefix(line, "#"))
 		if line != "" && !strings.EqualFold(line, name) {
 			desc = line

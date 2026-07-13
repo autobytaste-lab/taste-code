@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package runtimestore persists runtime-adjacent state behind a focused
 // infrastructure boundary.
 package runtimestore

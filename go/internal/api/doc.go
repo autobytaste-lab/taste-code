@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package api provides the LLM API client abstraction and provider-specific
 // adapters (Anthropic, OpenAI-compatible, LM Studio REST, vMLX) with streaming SSE response parsing,
 // retry logic, prompt caching, and proxy support.

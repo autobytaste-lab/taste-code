@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Path, classification, snippet, and collection helpers for codebase exploration.
 package runtime
 
@@ -217,11 +220,14 @@ func readExploreSnippet(root string, rel string, lineHint int) string {
 	if err != nil || len(data) == 0 || len(data) > 1_000_000 {
 		return ""
 	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text := strings.ReplaceAll(string(data), "\r
+", "
+")
 	if strings.Contains(text, "\x00") {
 		return ""
 	}
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(text, "
+")
 	start := 0
 	end := len(lines)
 	if lineHint > 0 {
@@ -236,9 +242,11 @@ func readExploreSnippet(root string, rel string, lineHint int) string {
 	} else if end > 40 {
 		end = 40
 	}
-	snippet := strings.Join(lines[start:end], "\n")
+	snippet := strings.Join(lines[start:end], "
+")
 	if len(snippet) > maxCodebaseExploreSnippetChars {
-		snippet = snippet[:maxCodebaseExploreSnippetChars] + "\n... truncated ..."
+		snippet = snippet[:maxCodebaseExploreSnippetChars] + "
+... truncated ..."
 	}
 	return snippet
 }

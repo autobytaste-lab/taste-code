@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TeamStatus enum (Active/Paused/Completed/Failed) used by both runtime and registry packages to coordinate sub-agent team lifecycle states during parallel task execution.
 package runtime
 

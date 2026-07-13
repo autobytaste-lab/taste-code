@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -273,7 +276,8 @@ func assistantTextLooksProgressOnly(text string) bool {
 		return false
 	}
 	lower := strings.ToLower(strings.Join(strings.Fields(trimmed), " "))
-	if len([]rune(lower)) > 700 && (strings.Contains(trimmed, "\n#") || strings.Contains(lower, "what changed") || strings.Contains(lower, "summary")) {
+	if len([]rune(lower)) > 700 && (strings.Contains(trimmed, "
+#") || strings.Contains(lower, "what changed") || strings.Contains(lower, "summary")) {
 		return false
 	}
 	for _, phrase := range []string{

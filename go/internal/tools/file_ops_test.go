@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tools
 
 import (
@@ -30,7 +33,9 @@ func TestReadsAndWritesFiles(t *testing.T) {
 	path := tempFile(t, "read-write.txt")
 	fops := NewFileOps(filepath.Dir(path))
 
-	output, err := fops.WriteFile(path, "one\ntwo\nthree")
+	output, err := fops.WriteFile(path, "one
+two
+three")
 	if err != nil {
 		t.Fatalf("write should succeed: %v", err)
 	}
@@ -52,7 +57,9 @@ func TestReadsAndWritesFiles(t *testing.T) {
 func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	path := tempFile(t, "read-invalid-range.txt")
 	fops := NewFileOps(filepath.Dir(path))
-	if _, err := fops.WriteFile(path, "one\ntwo\nthree"); err != nil {
+	if _, err := fops.WriteFile(path, "one
+two
+three"); err != nil {
 		t.Fatalf("write should succeed: %v", err)
 	}
 
@@ -60,7 +67,8 @@ func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("negative offset should be clamped, got error: %v", err)
 	}
-	if readOutput.File.Content != "one\ntwo" || readOutput.File.StartLine != 1 || readOutput.File.NumLines != 2 {
+	if readOutput.File.Content != "one
+two" || readOutput.File.StartLine != 1 || readOutput.File.NumLines != 2 {
 		t.Fatalf("unexpected clamped negative-offset output: %+v", readOutput.File)
 	}
 
@@ -82,7 +90,8 @@ func TestReadFileSoftLimitsLargeUnboundedReads(t *testing.T) {
 	for i := 0; i < defaultReadFileSoftLineLimit+25; i++ {
 		lines = append(lines, fmt.Sprintf("line-%03d", i))
 	}
-	if _, err := fops.WriteFile(path, strings.Join(lines, "\n")); err != nil {
+	if _, err := fops.WriteFile(path, strings.Join(lines, "
+")); err != nil {
 		t.Fatalf("write should succeed: %v", err)
 	}
 
@@ -113,7 +122,8 @@ func TestReadFileExplicitRangeBypassesSoftLimit(t *testing.T) {
 	for i := 0; i < defaultReadFileSoftLineLimit+25; i++ {
 		lines = append(lines, fmt.Sprintf("line-%03d", i))
 	}
-	if _, err := fops.WriteFile(path, strings.Join(lines, "\n")); err != nil {
+	if _, err := fops.WriteFile(path, strings.Join(lines, "
+")); err != nil {
 		t.Fatalf("write should succeed: %v", err)
 	}
 
@@ -162,7 +172,8 @@ func TestEditsFileContents(t *testing.T) {
 func TestWriteAndEditOutputsOmitFullFileBodies(t *testing.T) {
 	path := tempFile(t, "large-write-edit.txt")
 	fops := NewFileOps(filepath.Dir(path))
-	largeContent := strings.Repeat("alpha beta gamma\n", 500)
+	largeContent := strings.Repeat("alpha beta gamma
+", 500)
 
 	writeOutput, err := fops.WriteFile(path, largeContent)
 	if err != nil {
@@ -429,10 +440,12 @@ func anotherCallSite() {
 		t.Fatalf("implementation search content is nil: %#v", out)
 	}
 	if !strings.Contains(*out.Content, "func targetWorker() string") || !strings.Contains(*out.Content, `value := "implementation body"`) {
-		t.Fatalf("implementation body missing from content:\n%s", *out.Content)
+		t.Fatalf("implementation body missing from content:
+%s", *out.Content)
 	}
 	if strings.Contains(*out.Content, "func callSite") || strings.Contains(*out.Content, "func anotherCallSite") {
-		t.Fatalf("implementation mode included call-site functions:\n%s", *out.Content)
+		t.Fatalf("implementation mode included call-site functions:
+%s", *out.Content)
 	}
 }
 
@@ -470,10 +483,12 @@ func TestGrepSearchImplementationModeReturnsDartMethodBody(t *testing.T) {
 		t.Fatalf("implementation search content is nil: %#v", out)
 	}
 	if !strings.Contains(*out.Content, "String renderFlavor()") || !strings.Contains(*out.Content, "final flavor = 'implementation body';") {
-		t.Fatalf("dart implementation body missing from content:\n%s", *out.Content)
+		t.Fatalf("dart implementation body missing from content:
+%s", *out.Content)
 	}
 	if strings.Contains(*out.Content, "void build()") {
-		t.Fatalf("implementation mode included call-site method:\n%s", *out.Content)
+		t.Fatalf("implementation mode included call-site method:
+%s", *out.Content)
 	}
 }
 
@@ -518,10 +533,12 @@ class ProjectChatHistoryItem {
 		t.Fatalf("implementation search content is nil: %#v", out)
 	}
 	if !strings.Contains(*out.Content, "class ProjectChatHistoryItem") {
-		t.Fatalf("class declaration missing from implementation output:\n%s", *out.Content)
+		t.Fatalf("class declaration missing from implementation output:
+%s", *out.Content)
 	}
 	if strings.Contains(*out.Content, "Widget renderOne") || strings.Contains(*out.Content, "Widget renderTwo") {
-		t.Fatalf("implementation output included related methods before exact class declaration:\n%s", *out.Content)
+		t.Fatalf("implementation output included related methods before exact class declaration:
+%s", *out.Content)
 	}
 }
 
@@ -530,9 +547,12 @@ func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
 	fops := NewFileOps(dir)
 
 	var content strings.Builder
-	content.WriteString("package main\n\n")
+	content.WriteString("package main
+
+")
 	for i := 0; i < 300; i++ {
-		fmt.Fprintf(&content, "func target%03d() string { return \"x\" }\n", i)
+		fmt.Fprintf(&content, "func target%03d() string { return \"x\" }
+", i)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
@@ -566,11 +586,17 @@ func TestGrepSearchBroadImplementationModeAppliesDefaultLimit(t *testing.T) {
 	fops := NewFileOps(dir)
 
 	var content strings.Builder
-	content.WriteString("package main\n\n")
+	content.WriteString("package main
+
+")
 	for i := 0; i < 260; i++ {
-		fmt.Fprintf(&content, "func target%03d() string {\n", i)
-		fmt.Fprintf(&content, "\treturn \"target-%03d\"\n", i)
-		content.WriteString("}\n\n")
+		fmt.Fprintf(&content, "func target%03d() string {
+", i)
+		fmt.Fprintf(&content, "\treturn \"target-%03d\"
+", i)
+		content.WriteString("}
+
+")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
@@ -605,11 +631,17 @@ func TestGrepSearchBroadImplementationModePreservesExplicitHeadLimit(t *testing.
 	fops := NewFileOps(dir)
 
 	var content strings.Builder
-	content.WriteString("package main\n\n")
+	content.WriteString("package main
+
+")
 	for i := 0; i < 20; i++ {
-		fmt.Fprintf(&content, "func target%03d() string {\n", i)
-		fmt.Fprintf(&content, "\treturn \"target-%03d\"\n", i)
-		content.WriteString("}\n\n")
+		fmt.Fprintf(&content, "func target%03d() string {
+", i)
+		fmt.Fprintf(&content, "\treturn \"target-%03d\"
+", i)
+		content.WriteString("}
+
+")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "many.go"), []byte(content.String()), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
@@ -637,7 +669,8 @@ func TestGrepSearchContentModeStaysWithinSearchBudget(t *testing.T) {
 
 	var content strings.Builder
 	for i := 0; i < 40; i++ {
-		fmt.Fprintf(&content, "needle-%02d %s\n", i, strings.Repeat("x", 1000))
+		fmt.Fprintf(&content, "needle-%02d %s
+", i, strings.Repeat("x", 1000))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "huge-lines.txt"), []byte(content.String()), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
@@ -671,7 +704,9 @@ func TestGrepSearchOffsetPastResultsReturnsEmpty(t *testing.T) {
 	dir := t.TempDir()
 	fops := NewFileOps(dir)
 
-	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main
+func main() {}
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -697,7 +732,9 @@ func TestGrepSearchNoMatchesReturnsGuidanceNote(t *testing.T) {
 	dir := t.TempDir()
 	fops := NewFileOps(dir)
 
-	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "demo.go"), []byte("package main
+func main() {}
+"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 
@@ -726,10 +763,13 @@ func TestGrepSearchSkipsHeavyGeneratedDirectories(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatalf("mkdir .git: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("needle\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("needle
+"), 0o644); err != nil {
 		t.Fatalf("write .git config: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n// needle\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main
+// needle
+"), 0o644); err != nil {
 		t.Fatalf("write main.go: %v", err)
 	}
 

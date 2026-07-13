@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -518,9 +521,6 @@ func chatHistorySummaryIsBetter(candidate persist.SessionSummary, existing persi
 }
 
 func chatHistorySummarySortLess(left persist.SessionSummary, right persist.SessionSummary) bool {
-	if left.Active != right.Active {
-		return left.Active
-	}
 	if left.CreatedAtMS != right.CreatedAtMS {
 		return left.CreatedAtMS > right.CreatedAtMS
 	}
@@ -810,8 +810,10 @@ func chatHistoryDTOFromSession(summary persist.SessionSummary, sess *sessionpkg.
 		if title == "" {
 			title = chatHistorySummaryTitle(sess.Title, summary.ID)
 		}
-		createdAt = timestampMSRFC3339(sess.CreatedAtMS)
-		updatedAt = timestampMSRFC3339(sess.UpdatedAtMS)
+		createdAtMS := firstNonZeroUint64(summary.CreatedAtMS, sess.CreatedAtMS)
+		updatedAtMS := firstNonZeroUint64(summary.UpdatedAtMS, sess.UpdatedAtMS)
+		createdAt = timestampMSRFC3339(createdAtMS)
+		updatedAt = timestampMSRFC3339(updatedAtMS)
 		for _, message := range chatHistoryVisibleMessages(sess.Messages) {
 			text := strings.TrimSpace(message.TextContent())
 			switch message.Role {
@@ -1177,7 +1179,8 @@ func chatMessageDTOFromConversationMessage(message types.ConversationMessage, di
 		case "reasoning":
 			if strings.TrimSpace(block.Text) != "" {
 				if reasoning.Len() > 0 {
-					reasoning.WriteString("\n")
+					reasoning.WriteString("
+")
 				}
 				reasoning.WriteString(strings.TrimSpace(block.Text))
 				dto.Elements = append(dto.Elements, chatMessageElementDTO{
@@ -1377,7 +1380,8 @@ func messageTextContent(message map[string]interface{}) string {
 			continue
 		}
 		if out.Len() > 0 {
-			out.WriteString("\n")
+			out.WriteString("
+")
 		}
 		out.WriteString(text)
 	}

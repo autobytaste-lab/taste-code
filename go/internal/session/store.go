@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Store legacy: simpler workspace-scoped session directory helpers with path validation and traversal protection (rejects .. in raw input before normalization as primary attack vector).
 package session
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BashCommandInput/BashCommandOutput executes shell commands via os/exec with background mode, sandbox flags (namespaceRestrictions, isolateNetwork), and filesystem isolation modes.
 package tools
 
@@ -97,7 +100,9 @@ func truncateOutput(s string) string {
 		end--
 	}
 	truncated := s[:end]
-	return truncated + "\n\n[output truncated — exceeded 16384 bytes]"
+	return truncated + "
+
+[output truncated — exceeded 16384 bytes]"
 }
 
 // isCharBoundary returns true if the byte offset is a valid UTF-8 character boundary.
@@ -281,8 +286,10 @@ func executeForegroundOnce(ctx context.Context, input BashCommandInput, sandboxS
 			}
 		}
 		returnCodeInterp = &reason
-		if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
-			stderr += "\n"
+		if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "
+") {
+			stderr += "
+"
 		}
 		stderr += "Command interrupted: " + reason
 	} else if err != nil {
@@ -670,11 +677,13 @@ type bashAutoInstallPlan struct {
 // shell error output. It intentionally accepts only exit-code-127 style shell
 // diagnostics supplied by the caller.
 func DetectMissingCommandForAutoInstall(stdout, stderr, command string) string {
-	combined := strings.TrimSpace(stdout + "\n" + stderr)
+	combined := strings.TrimSpace(stdout + "
+" + stderr)
 	if combined == "" {
 		return ""
 	}
-	for _, line := range strings.Split(combined, "\n") {
+	for _, line := range strings.Split(combined, "
+") {
 		line = strings.TrimSpace(line)
 		for _, pattern := range missingCommandPatterns {
 			match := pattern.FindStringSubmatch(line)
@@ -857,7 +866,8 @@ func shellCommandForDisplay(program string, args []string) string {
 	}
 	parts := append([]string{program}, args...)
 	for i, part := range parts {
-		if part == "" || strings.ContainsAny(part, " \t\n'\"\\$`") {
+		if part == "" || strings.ContainsAny(part, " \t
+'\"\\$`") {
 			parts[i] = "'" + strings.ReplaceAll(part, "'", "'\"'\"'") + "'"
 		}
 	}
@@ -951,8 +961,10 @@ var bashOutputExcludedPathFragments = []string{
 
 // appendSuppressedExcludedNotice implements the append suppressed excluded notice operation.
 func appendSuppressedExcludedNotice(stderr string, count int) string {
-	if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "\n") {
-		stderr += "\n"
+	if strings.TrimSpace(stderr) != "" && !strings.HasSuffix(stderr, "
+") {
+		stderr += "
+"
 	}
 	return stderr + fmt.Sprintf("[tastecode] suppressed %d excluded-path output lines", count)
 }
@@ -987,11 +999,13 @@ func filterExcludedPathLines(output string) (string, int) {
 	if strings.TrimSpace(output) == "" {
 		return output, 0
 	}
-	parts := strings.SplitAfter(output, "\n")
+	parts := strings.SplitAfter(output, "
+")
 	filtered := make([]string, 0, len(parts))
 	suppressed := 0
 	for _, part := range parts {
-		line := strings.TrimSuffix(part, "\n")
+		line := strings.TrimSuffix(part, "
+")
 		if isExcludedPathOutputLine(line) {
 			suppressed++
 			continue
@@ -1128,9 +1142,12 @@ func toJSON(v interface{}) (string, error) {
 	return string(data), nil
 }
 
-// splitLines splits content into lines, handling both \n and \r\n.
+// splitLines splits content into lines, handling both 
+ and \r
+.
 func splitLines(content string) []string {
-	lines := strings.Split(content, "\n")
+	lines := strings.Split(content, "
+")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -1183,29 +1200,39 @@ func formatBashOutput(output BashCommandOutput) string {
 
 	if output.Stdout != "" {
 		buf.WriteString(output.Stdout)
-		if !strings.HasSuffix(output.Stdout, "\n") {
-			buf.WriteString("\n")
+		if !strings.HasSuffix(output.Stdout, "
+") {
+			buf.WriteString("
+")
 		}
 	}
 
 	if output.Stderr != "" {
-		if buf.Len() > 0 && !strings.HasSuffix(buf.String(), "\n\n") {
-			buf.WriteString("--- stderr ---\n")
+		if buf.Len() > 0 && !strings.HasSuffix(buf.String(), "
+
+") {
+			buf.WriteString("--- stderr ---
+")
 		} else if buf.Len() == 0 {
-			buf.WriteString("--- stderr ---\n")
+			buf.WriteString("--- stderr ---
+")
 		}
 		buf.WriteString(output.Stderr)
-		if !strings.HasSuffix(output.Stderr, "\n") {
-			buf.WriteString("\n")
+		if !strings.HasSuffix(output.Stderr, "
+") {
+			buf.WriteString("
+")
 		}
 	}
 
 	if output.ReturnCodeInterpretation != nil {
-		buf.WriteString(fmt.Sprintf("Return code interpretation: %s\n", *output.ReturnCodeInterpretation))
+		buf.WriteString(fmt.Sprintf("Return code interpretation: %s
+", *output.ReturnCodeInterpretation))
 	}
 
 	if output.BackgroundTaskID != nil {
-		buf.WriteString(fmt.Sprintf("Background task ID: %s\n", *output.BackgroundTaskID))
+		buf.WriteString(fmt.Sprintf("Background task ID: %s
+", *output.BackgroundTaskID))
 	}
 
 	return buf.String()

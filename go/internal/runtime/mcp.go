@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // NormalizeNameForMCP / McpConnectionStatus helpers used by the runtime to sanitize MCP server names and track connection state during tool invocation lifecycle.
 package runtime
 

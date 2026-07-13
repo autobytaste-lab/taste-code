@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Schedule struct with cron expression, prompt text, and next-run tracking. CronRegistry provides ticker-driven scheduling with handler dispatch for timed prompts without user interaction.
 package cron
 

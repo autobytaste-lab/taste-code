@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of 'runtime_models.dart';
 
 class ChatDisplayState {
@@ -99,11 +102,42 @@ class ChatDisplayState {
             active.tools.isNotEmpty ||
             active.asks.isNotEmpty ||
             active.activity.trim().isNotEmpty)) {
-      conversation.activeAssistant = active;
-      insertChatMessageInDisplayOrder(conversation.messages, active);
+      final persistedActive = _matchingPersistedActiveAssistant(
+        conversation.messages,
+        active,
+      );
+      if (persistedActive != null) {
+        conversation.activeAssistant = persistedActive;
+      } else {
+        conversation.activeAssistant = active;
+        insertChatMessageInDisplayOrder(conversation.messages, active);
+      }
     }
     return conversation;
   }
+}
+
+ChatMessage? _matchingPersistedActiveAssistant(
+  List<ChatMessage> messages,
+  ChatMessage active,
+) {
+  for (final message in messages.reversed) {
+    if (message.role != MessageRole.assistant) {
+      continue;
+    }
+    if (active.seq > 0 && message.seq == active.seq) {
+      return message;
+    }
+    if (active.id.trim().isNotEmpty && message.id == active.id) {
+      return message;
+    }
+    if (active.text.trim().isNotEmpty &&
+        message.text.trim() == active.text.trim() &&
+        message.reasoningText.trim() == active.reasoningText.trim()) {
+      return message;
+    }
+  }
+  return null;
 }
 
 class ChatDisplayTurnState {

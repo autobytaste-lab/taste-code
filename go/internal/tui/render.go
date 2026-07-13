@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // RenderTurn / RenderStream assembles the full TUI frame from session state, theme colors, and streaming events — composes header + context bar + conversation history + input line into the final view output.
 package tui
 
@@ -34,10 +37,13 @@ func RenderMessage(msg Message) string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("### %s\n", prefix))
+	sb.WriteString(fmt.Sprintf("### %s
+", prefix))
 	sb.WriteString(content)
 	if !msg.IsStream && msg.Tokens > 0 {
-		sb.WriteString(fmt.Sprintf("\n\n[%d tokens]", msg.Tokens))
+		sb.WriteString(fmt.Sprintf("
+
+[%d tokens]", msg.Tokens))
 	}
 	return sb.String()
 }
@@ -56,9 +62,14 @@ func RenderConversation(messages []Message, maxMessages int) string {
 	var sb strings.Builder
 	for _, msg := range messages[start:] {
 		sb.WriteString(RenderMessage(msg))
-		sb.WriteString("\n\n---\n\n")
+		sb.WriteString("
+
+---
+
+")
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(sb.String(), "
+")
 }
 
 // RenderStatus renders the current session status bar.

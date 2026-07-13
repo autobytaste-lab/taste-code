@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
 class _SettingsDialog extends StatefulWidget {
@@ -215,12 +218,16 @@ class _SettingsDialogState extends State<_SettingsDialog> {
               decoration: BoxDecoration(
                 color: palette.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: palette.line),
+                border: Border.all(
+                  color: palette.lineSubtle,
+                  width: 0.5,
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    blurRadius: 36,
-                    offset: const Offset(0, 18),
+                    color: Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 40,
+                    offset: const Offset(0, 20),
+                    spreadRadius: -2,
                   ),
                 ],
               ),

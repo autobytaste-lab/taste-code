@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Integration tests against a live vLLM server. Validates real-world streaming
 // behavior: text, reasoning, tool calls (prompt-based), system messages, stop
 // sequences, JSON mode, multi-turn tool loops, truncation, and error handling.
@@ -194,6 +197,46 @@ func TestVLLMIntegration_GoAISimpleStream(t *testing.T) {
 		types.NewUserText("Say hello in exactly 3 words. Reply with only those 3 words."),
 	}, SendOptions{
 		MaxTokens: 100,
+	})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	output, _, reasoningParts, errStr := collectEvents(t, events)
+	if errStr != "" {
+		t.Fatalf("stream error: %s", errStr)
+	}
+	t.Logf("full output: %q", output)
+	t.Logf("reasoning chunks: %d", len(reasoningParts))
+	if output == "" && len(reasoningParts) == 0 {
+		t.Fatal("stream produced no text or reasoning output")
+	}
+}
+
+func TestVLLMIntegration_GoAISystemHistoryCompactionStream(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	client := newVLLMGoAIClient(t)
+	t.Logf("Client: provider=%s, baseURL=%s, model=%s, openAIAPI=%s, goaiVLLM=%v",
+		client.Provider(), client.BaseURL(), client.Model(), client.OpenAIAPI(), client.goaiVLLMAPI)
+	if !client.goaiVLLMAPI {
+		t.Fatal("client is not using goai vLLM adapter")
+	}
+
+	events, err := client.SendMessage(nil, []types.ConversationMessage{
+		types.NewUserText("Earlier conversation before context compaction."),
+		{
+			Role: types.MessageRoleSystem,
+			Blocks: []types.ContentBlock{{
+				Type: "text",
+				Text: "Compacted context summary: the user is verifying that system context remains valid after compaction.",
+			}},
+		},
+		types.NewUserText("Reply with exactly this token: compaction-ok"),
+	}, SendOptions{
+		SystemPrompt: "Runtime instruction: answer the user's latest request directly.",
+		MaxTokens:    64,
 	})
 	if err != nil {
 		t.Fatalf("SendMessage error: %v", err)

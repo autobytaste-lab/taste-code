@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package plugin
 
 import (
@@ -163,7 +166,10 @@ func TestPluginRegistry_ToolConflict(t *testing.T) {
 func TestPluginToolFailureIncludesStdoutWhenStderrEmpty(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "tool.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '{\"ok\":false,\"error\":\"unknown action: map\"}'\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh
+printf '{\"ok\":false,\"error\":\"unknown action: map\"}'
+exit 1
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	tool := &PluginTool{
@@ -315,10 +321,14 @@ func TestPluginManagerEnabledMCPServerConfigsResolvePluginRelativePaths(t *testi
 	}
 	serverScript := filepath.Join(toolsDir, "server.sh")
 	helperScript := filepath.Join(toolsDir, "headers-helper.sh")
-	if err := os.WriteFile(serverScript, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+	if err := os.WriteFile(serverScript, []byte("#!/bin/sh
+cat
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(helperScript, []byte("#!/bin/sh\nprintf '{\"Authorization\":\"Bearer x\"}'\n"), 0o755); err != nil {
+	if err := os.WriteFile(helperScript, []byte("#!/bin/sh
+printf '{\"Authorization\":\"Bearer x\"}'
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -378,7 +388,9 @@ func TestPluginManagerBundledDiscoveryUsesManagedBinRoot(t *testing.T) {
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(binDir, "AutoByTaste-tool"), []byte("#!/bin/sh
+cat
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(`{
@@ -459,10 +471,14 @@ func TestPluginManagerBundledAutoByTasteUsesLegacySourceBinaryNames(t *testing.T
 	}
 	legacyToolPath := filepath.Join(binDir, "superpower-tool")
 	legacyMCPPath := filepath.Join(binDir, "tastecode-superpower-skills-mcp")
-	if err := os.WriteFile(legacyToolPath, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+	if err := os.WriteFile(legacyToolPath, []byte("#!/bin/sh
+cat
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(legacyMCPPath, []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+	if err := os.WriteFile(legacyMCPPath, []byte("#!/bin/sh
+cat
+"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(pluginRoot, "plugin.json"), []byte(`{
@@ -529,7 +545,9 @@ func TestFindManifestPath(t *testing.T) {
 func TestPluginTool_Execute(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "echo.sh")
-	os.WriteFile(script, []byte("#!/bin/sh\ncat\n"), 0755)
+	os.WriteFile(script, []byte("#!/bin/sh
+cat
+"), 0755)
 
 	tool := &PluginTool{
 		PluginID:   "test",
@@ -720,7 +738,9 @@ func TestPluginManagerDiscoversRustStyleManifestAndEnabledTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := filepath.Join(toolsDir, "echo.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' \"$CLAWD_PLUGIN_ID:$CLAWD_TOOL_NAME:$(cat)\"\n"), 0755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh
+printf '%s' \"$CLAWD_PLUGIN_ID:$CLAWD_TOOL_NAME:$(cat)\"
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{
@@ -881,7 +901,9 @@ func TestPluginManagerInitializeMarksFailedAndHidesTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := filepath.Join(toolsDir, "echo.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh
+cat
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{
@@ -983,7 +1005,9 @@ func TestPluginManagerInstallAndUninstallLocalPlugin(t *testing.T) {
 	if err := os.MkdirAll(toolsDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(toolsDir, "echo.sh"), []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(toolsDir, "echo.sh"), []byte("#!/bin/sh
+cat
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(sourceRoot, "plugin.json"), []byte(`{"name":"demo","version":"1.0.0","description":"demo","tools":[{"name":"demo_tool","description":"tool","inputSchema":{"type":"object"},"command":"./tools/echo.sh"}]}`), 0644); err != nil {
@@ -1240,7 +1264,9 @@ func TestAggregatedTools(t *testing.T) {
 func TestPluginTool_Execute_WithInput(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "cat.sh")
-	os.WriteFile(script, []byte("#!/bin/sh\ncat\n"), 0755)
+	os.WriteFile(script, []byte("#!/bin/sh
+cat
+"), 0755)
 
 	tool := &PluginTool{
 		PluginID:   "test",
@@ -1920,10 +1946,14 @@ func TestPluginManagerInstallCopiesBinCommandsToManagedRoot(t *testing.T) {
 	}
 	toolBin := filepath.Join(binDir, "demo-tool")
 	mcpBin := filepath.Join(binDir, "demo-mcp")
-	if err := os.WriteFile(toolBin, []byte("#!/bin/sh\necho tool\n"), 0755); err != nil {
+	if err := os.WriteFile(toolBin, []byte("#!/bin/sh
+echo tool
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(mcpBin, []byte("#!/bin/sh\necho mcp\n"), 0755); err != nil {
+	if err := os.WriteFile(mcpBin, []byte("#!/bin/sh
+echo mcp
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{
@@ -1975,10 +2005,12 @@ func TestPluginManagerUninstallRemovesManagedRootBinaries(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(source, "bin"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "bin", "demo-tool"), []byte("#!/bin/sh\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "bin", "demo-tool"), []byte("#!/bin/sh
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(source, "bin", "demo-mcp"), []byte("#!/bin/sh\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(source, "bin", "demo-mcp"), []byte("#!/bin/sh
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{"name":"demo","version":"1.0.0","description":"demo","permissions":["execute"],"tools":[{"name":"demo_tool","description":"demo","inputSchema":{"type":"object"},"command":"./bin/demo-tool"}],"mcpServers":{"demo":{"transport":"stdio","command":"./bin/demo-mcp","smokeTests":[{"name":"list tools","tool":"__list_tools","expect":{"success":true}}]}}}`

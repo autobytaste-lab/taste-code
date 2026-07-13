@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -593,10 +596,13 @@ func TestMockService_CapturedRequestHeaders(t *testing.T) {
 // TestMockService_ExtractionHelpers tests the extraction helper functions.
 func TestMockService_ExtractionHelpers(t *testing.T) {
 	t.Run("extractReadContent", func(t *testing.T) {
-		output := `{"filePath":"/workspace/test.txt","content":"hello world\n","isError":false}`
+		output := `{"filePath":"/workspace/test.txt","content":"hello world
+","isError":false}`
 		content := extractReadContent(output)
-		if content != `hello world\n` {
-			t.Fatalf("expected 'hello world\\n' (backslash-n), got %q", content)
+		if content != `hello world
+` {
+			t.Fatalf("expected 'hello world\
+' (backslash-n), got %q", content)
 		}
 	})
 

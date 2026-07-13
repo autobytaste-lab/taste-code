@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // main_test.go contains integration tests for the CLI dispatch, session loading,
 // and JSONL export paths. It validates that session files can be parsed, restored,
 // and exported without data loss.
@@ -121,10 +124,14 @@ func TestLoadDotenvForProcessAppliesNearestValues(t *testing.T) {
 	if err := os.MkdirAll(child, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TASTECODE_WEB_PORT=1111\nPARENT_ONLY=parent\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TASTECODE_WEB_PORT=1111
+PARENT_ONLY=parent
+"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(child, ".env"), []byte("TASTECODE_WEB_PORT=2222\nCHILD_ONLY=child\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(child, ".env"), []byte("TASTECODE_WEB_PORT=2222
+CHILD_ONLY=child
+"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	origWd, err := os.Getwd()
@@ -162,7 +169,8 @@ func TestLoadDotenvForProcessAppliesNearestValues(t *testing.T) {
 // over values read from .env files.
 func TestLoadDotenvForProcessKeepsExistingEnv(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TASTECODE_WEB_HOST=0.0.0.0\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("TASTECODE_WEB_HOST=0.0.0.0
+"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	origWd, err := os.Getwd()
@@ -349,7 +357,8 @@ func TestRunDiagnosticsReportAllPrintsAllIssues(t *testing.T) {
 		"BUG_REPORT.md",
 	} {
 		if !strings.Contains(output, want) {
-			t.Fatalf("missing %q in report:\n%s", want, output)
+			t.Fatalf("missing %q in report:
+%s", want, output)
 		}
 	}
 	for _, sessionID := range []string{"session-a", "agent-b"} {
@@ -406,14 +415,16 @@ func TestRunDiagnosticsFindsWorkspaceFlutterDiagnostics(t *testing.T) {
 	listOutput := captureStdoutForTest(t, func() { runDoctor("", "", "", cli.OutputText) })
 	for _, want := range []string{"Available sessions", "session-ui", ".tastecode/diagnostics"} {
 		if !strings.Contains(listOutput, want) {
-			t.Fatalf("missing %q in list output:\n%s", want, listOutput)
+			t.Fatalf("missing %q in list output:
+%s", want, listOutput)
 		}
 	}
 
 	output := captureStdoutForTest(t, func() { runDoctor("session-ui", "", "", cli.OutputText) })
 	for _, want := range []string{"Tool Error Diagnostics", "tastecode_ui", "Bug report", "BUG_REPORT.md"} {
 		if !strings.Contains(output, want) {
-			t.Fatalf("missing %q in output:\n%s", want, output)
+			t.Fatalf("missing %q in output:
+%s", want, output)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "BUG_REPORT.md")); err != nil {
@@ -496,7 +507,8 @@ func TestRunDiagnosticsAgentAllowStartsPlanningAgent(t *testing.T) {
 		}
 	}
 	if !strings.Contains(capturedPrompt, "write a concrete plan") || !strings.Contains(capturedPrompt, "bash:exit status") || strings.Contains(capturedPrompt, "LatestInput") {
-		t.Fatalf("unexpected planning prompt:\n%s", capturedPrompt)
+		t.Fatalf("unexpected planning prompt:
+%s", capturedPrompt)
 	}
 }
 
@@ -544,7 +556,8 @@ func TestRunDiagnosticsFixAllowStartsAgentAndWritesStatus(t *testing.T) {
 		}
 	}
 	if !strings.Contains(capturedPrompt, "Auto-fix") || !strings.Contains(capturedPrompt, "Status file to update") {
-		t.Fatalf("unexpected fix prompt:\n%s", capturedPrompt)
+		t.Fatalf("unexpected fix prompt:
+%s", capturedPrompt)
 	}
 	statusPath := filepath.Join(tmpDir, ".tastecode", "doctor", "session-fix", "fix_status.json")
 	data, err := os.ReadFile(statusPath)
@@ -553,7 +566,8 @@ func TestRunDiagnosticsFixAllowStartsAgentAndWritesStatus(t *testing.T) {
 	}
 	var status diagnosticsFixStatus
 	if err := json.Unmarshal(data, &status); err != nil {
-		t.Fatalf("unmarshal fix status: %v\n%s", err, data)
+		t.Fatalf("unmarshal fix status: %v
+%s", err, data)
 	}
 	if status.SessionID != "session-fix" || status.Status != "fix_started" || !strings.Contains(status.FixedIssue, "bash") {
 		t.Fatalf("unexpected fix status: %#v", status)
@@ -636,7 +650,8 @@ func TestRunDiagnosticsAgentAutoSelectsWorkspaceIssueSession(t *testing.T) {
 	done := make(chan struct{})
 	restore := toolspkg.InstallAgentJobRunner(func(_ *toolspkg.AgentStore, job *toolspkg.AgentJob) error {
 		if !strings.Contains(job.Prompt, "workspace-issue") {
-			t.Fatalf("auto selected wrong diagnostics session prompt:\n%s", job.Prompt)
+			t.Fatalf("auto selected wrong diagnostics session prompt:
+%s", job.Prompt)
 		}
 		job.Result = "planned"
 		close(done)
@@ -807,7 +822,8 @@ func TestBuildGSDQuestionAgentPromptUsesRenderedContext(t *testing.T) {
 		"compact JSON",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("agent prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("agent prompt missing %q:
+%s", want, prompt)
 		}
 	}
 	for _, unwanted := range []string{
@@ -818,7 +834,8 @@ func TestBuildGSDQuestionAgentPromptUsesRenderedContext(t *testing.T) {
 		"Small teams",
 	} {
 		if strings.Contains(prompt, unwanted) {
-			t.Fatalf("agent prompt should not include static question %q:\n%s", unwanted, prompt)
+			t.Fatalf("agent prompt should not include static question %q:
+%s", unwanted, prompt)
 		}
 	}
 }
@@ -852,11 +869,13 @@ func TestRemoveStaticGSDDiscoveryLinesRemovesQuestionAndRecommendations(t *testi
 	got := removeStaticGSDDiscoveryLines(rendered)
 	for _, unwanted := range []string{"Static question", "Solo developers", "Small teams", "Recommended answers"} {
 		if strings.Contains(got, unwanted) {
-			t.Fatalf("sanitized context should not contain %q:\n%s", unwanted, got)
+			t.Fatalf("sanitized context should not contain %q:
+%s", unwanted, got)
 		}
 	}
 	if !strings.Contains(got, "Build a CLI notes app") || !strings.Contains(got, "Discovery fields") {
-		t.Fatalf("sanitized context dropped useful context:\n%s", got)
+		t.Fatalf("sanitized context dropped useful context:
+%s", got)
 	}
 }
 
@@ -872,7 +891,8 @@ func TestCleanGeneratedGSDQuestion(t *testing.T) {
 // TestEmptyGeneratedGSDQuestionStaysEmptyForRetry verifies the behavior covered by empty
 // generated gsd question stays empty for retry.
 func TestEmptyGeneratedGSDQuestionStaysEmptyForRetry(t *testing.T) {
-	if got := cleanGeneratedGSDQuestion(" \n\t "); got != "" {
+	if got := cleanGeneratedGSDQuestion(" 
+\t "); got != "" {
 		t.Fatalf("empty generated question should stay empty for retry handling, got %q", got)
 	}
 }
@@ -886,10 +906,12 @@ func TestSanitizeGSDDiscoveryOutputHidesStaticAsk(t *testing.T) {
     - 1. Solo developers`
 	got := sanitizeGSDDiscoveryOutput(output)
 	if strings.Contains(got, "Static fallback question") {
-		t.Fatalf("sanitized output should hide static fallback question:\n%s", got)
+		t.Fatalf("sanitized output should hide static fallback question:
+%s", got)
 	}
 	if !strings.Contains(got, "generating with provider") {
-		t.Fatalf("sanitized output should show provider generation status:\n%s", got)
+		t.Fatalf("sanitized output should show provider generation status:
+%s", got)
 	}
 }
 
@@ -953,7 +975,9 @@ func TestPluginManagerDiscoversProjectPluginFromNestedCWD(t *testing.T) {
 	if err := os.MkdirAll(nested, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginRoot, "tools", "echo.sh"), []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginRoot, "tools", "echo.sh"), []byte("#!/bin/sh
+cat
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := `{
@@ -1085,7 +1109,9 @@ func writeTestPlugin(t *testing.T, pluginRoot string, name string, toolName stri
 	if err := os.MkdirAll(filepath.Join(pluginRoot, "tools"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pluginRoot, "tools", "echo.sh"), []byte("#!/bin/sh\ncat\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginRoot, "tools", "echo.sh"), []byte("#!/bin/sh
+cat
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	manifest := fmt.Sprintf(`{
@@ -1180,7 +1206,8 @@ func TestShouldRunGSDAutonomousLive(t *testing.T) {
 	if !shouldRunGSDAutonomousLive("/gsd next", nextOutput) {
 		t.Fatal("expected /gsd next continuation output to trigger live execution")
 	}
-	if shouldRunGSDAutonomousLive("/gsd next", "GSD next\n  Status          complete") {
+	if shouldRunGSDAutonomousLive("/gsd next", "GSD next
+  Status          complete") {
 		t.Fatal("complete autonomous next output should not trigger live execution")
 	}
 }
@@ -1196,7 +1223,8 @@ func TestSuppressGSDStaticTUIOutputOnlyForInteractiveGSDPrompts(t *testing.T) {
 	if !shouldSuppressGSDStaticTUIOutput("/gsd", interactivePrompt, true) {
 		t.Fatal("interactive /gsd discovery prompt should suppress duplicate static output")
 	}
-	if shouldSuppressGSDStaticTUIOutput("/gsd status", "GSD status\n  Status          ready", true) {
+	if shouldSuppressGSDStaticTUIOutput("/gsd status", "GSD status
+  Status          ready", true) {
 		t.Fatal("interactive /gsd status should render static output")
 	}
 	if shouldSuppressGSDStaticTUIOutput("/help", interactivePrompt, true) {
@@ -1224,7 +1252,8 @@ func TestShouldRunGSDImproveLive(t *testing.T) {
 	if shouldRunGSDImproveLive(`/gsd status`, output) {
 		t.Fatal("status should not trigger live improvement")
 	}
-	if shouldRunGSDImproveLive(`/gsd improve`, "GSD improve\n  Status          complete") {
+	if shouldRunGSDImproveLive(`/gsd improve`, "GSD improve
+  Status          complete") {
 		t.Fatal("complete improve output should not trigger live improvement")
 	}
 }
@@ -1246,7 +1275,8 @@ func TestShouldRunGSDWebsiteCopyLive(t *testing.T) {
 	if shouldRunGSDWebsiteCopyLive(`/gsd status`, output) {
 		t.Fatal("status should not trigger live website copy")
 	}
-	if shouldRunGSDWebsiteCopyLive(`/gsd copy https://example.com`, "GSD improve\n  Status          ready") {
+	if shouldRunGSDWebsiteCopyLive(`/gsd copy https://example.com`, "GSD improve
+  Status          ready") {
 		t.Fatal("non-copy output should not trigger live website copy")
 	}
 }
@@ -1292,7 +1322,8 @@ func TestShouldRunGSDCodebaseMapLive(t *testing.T) {
 	if shouldRunGSDCodebaseMapLive("/gsd status", output) {
 		t.Fatal("status should not trigger live codebase mapping")
 	}
-	if shouldRunGSDCodebaseMapLive("/gsd map", "GSD search\n  Matches         0") {
+	if shouldRunGSDCodebaseMapLive("/gsd map", "GSD search
+  Matches         0") {
 		t.Fatal("non-codebase output should not trigger live codebase mapping")
 	}
 }
@@ -1317,7 +1348,10 @@ Session diagnostics
 	if !shouldRunDoctorLive("/doctor", output) {
 		t.Fatal("plain /doctor with active warning session details should trigger live diagnostics repair")
 	}
-	if shouldRunDoctorLive("/doctor", "Session diagnostics\n  Sessions         2\n  Status by session\n    warning  session-123 1 grouped issues from 3 events") {
+	if shouldRunDoctorLive("/doctor", "Session diagnostics
+  Sessions         2
+  Status by session
+    warning  session-123 1 grouped issues from 3 events") {
 		t.Fatal("plain /doctor session list without an issues file should remain static output")
 	}
 	if shouldRunDoctorLive("/doctor help", output) {
@@ -1348,7 +1382,8 @@ func TestBuildDoctorLivePrompt(t *testing.T) {
 		"/doctor session-123",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }
@@ -1361,9 +1396,12 @@ func TestWebChatSlashCommandPathRunsDoctorLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := string(data)
-	needle := "if shouldRunDoctorLive(input, output) {\n\t\t\t\treturn runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)\n\t\t\t}"
+	needle := "if shouldRunDoctorLive(input, output) {
+\t\t\t\treturn runAssistantTurnFor(ctx, buildDoctorLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
+\t\t\t}"
 	if !strings.Contains(source, needle) {
-		t.Fatalf("web chat slash-command path must trigger live doctor repair; missing snippet:\n%s", needle)
+		t.Fatalf("web chat slash-command path must trigger live doctor repair; missing snippet:
+%s", needle)
 	}
 }
 
@@ -1424,18 +1462,21 @@ func TestBuildAutoByTasteLivePromptUsesSkillPrompt(t *testing.T) {
 		"real skill invocation",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 	if strings.Contains(prompt, `"ok":true`) {
-		t.Fatalf("prompt should not include raw plugin JSON:\n%s", prompt)
+		t.Fatalf("prompt should not include raw plugin JSON:
+%s", prompt)
 	}
 }
 
 // TestBuildGSDCodebaseMapLivePrompt verifies the behavior covered by build gsd codebase map
 // live prompt.
 func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
-	prompt := buildGSDCodebaseMapLivePrompt("/gsd map --focus arch", "GSD codebase explore\n  Codebase map    /tmp/project/.planning/codebase")
+	prompt := buildGSDCodebaseMapLivePrompt("/gsd map --focus arch", "GSD codebase explore
+  Codebase map    /tmp/project/.planning/codebase")
 	for _, want := range []string{
 		"Start live GSD codebase mapping now",
 		"do not stop at the static first-pass scan",
@@ -1447,7 +1488,8 @@ func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
 		"Respect the user's focus/flags",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }
@@ -1455,7 +1497,9 @@ func TestBuildGSDCodebaseMapLivePrompt(t *testing.T) {
 // TestBuildGSDWebsiteCopyLivePrompt verifies the behavior covered by build gsd website copy
 // live prompt.
 func TestBuildGSDWebsiteCopyLivePrompt(t *testing.T) {
-	prompt := buildGSDWebsiteCopyLivePrompt(`/gsd copy https://example.com pricing`, "GSD website copy\n  Source URL      https://example.com\n  Copy dir        /tmp/copy")
+	prompt := buildGSDWebsiteCopyLivePrompt(`/gsd copy https://example.com pricing`, "GSD website copy
+  Source URL      https://example.com
+  Copy dir        /tmp/copy")
 	for _, want := range []string{
 		"Start live GSD website copy implementation now",
 		"web_fetch",
@@ -1470,14 +1514,16 @@ func TestBuildGSDWebsiteCopyLivePrompt(t *testing.T) {
 		"visual or responsive verification",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }
 
 // TestBuildGSDDebugLivePrompt verifies the behavior covered by build gsd debug live prompt.
 func TestBuildGSDDebugLivePrompt(t *testing.T) {
-	prompt := buildGSDDebugLivePrompt(`/gsd debug "home page return 404"`, "GSD debug\n  Issue           home page return 404")
+	prompt := buildGSDDebugLivePrompt(`/gsd debug "home page return 404"`, "GSD debug
+  Issue           home page return 404")
 	for _, want := range []string{
 		"Start live GSD debugging now",
 		"Start investigating the issue immediately",
@@ -1489,14 +1535,16 @@ func TestBuildGSDDebugLivePrompt(t *testing.T) {
 		"Do not reopen or mark roadmap phases incomplete",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }
 
 // TestBuildGSDImproveLivePrompt verifies the behavior covered by build gsd improve live prompt.
 func TestBuildGSDImproveLivePrompt(t *testing.T) {
-	prompt := buildGSDImproveLivePrompt(`/gsd improve "Find the next best improvement"`, "GSD improve\n  Improve dir     /tmp/improve")
+	prompt := buildGSDImproveLivePrompt(`/gsd improve "Find the next best improvement"`, "GSD improve
+  Improve dir     /tmp/improve")
 	for _, want := range []string{
 		"Start live GSD autonomous project improvement now",
 		"generate 3-5 candidate improvements",
@@ -1510,14 +1558,16 @@ func TestBuildGSDImproveLivePrompt(t *testing.T) {
 		"satisfied/blocked/unverified status",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }
 
 // TestBuildGSDAutonomousLivePrompt verifies the behavior covered by build gsd autonomous live prompt.
 func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
-	prompt := buildGSDAutonomousLivePrompt("/gsd start", "GSD autonomous start\n  Phase dir       /tmp/phase")
+	prompt := buildGSDAutonomousLivePrompt("/gsd start", "GSD autonomous start
+  Phase dir       /tmp/phase")
 	for _, want := range []string{
 		"Start executing the current phase",
 		"tool",
@@ -1534,7 +1584,8 @@ func TestBuildGSDAutonomousLivePrompt(t *testing.T) {
 		"autonomous_next",
 	} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }
@@ -2275,7 +2326,8 @@ func TestRegisterDefaultLspServersDiscoversProjectLocalTypeScriptServer(t *testi
 		t.Fatal(err)
 	}
 	tsServer := filepath.Join(binDir, "typescript-language-server")
-	if err := os.WriteFile(tsServer, []byte("#!/bin/sh\n"), 0755); err != nil {
+	if err := os.WriteFile(tsServer, []byte("#!/bin/sh
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	lookup := func(command string) (string, error) {
@@ -2308,7 +2360,8 @@ func TestRegisterDefaultLspServersDiscoversGoplsFromGOBIN(t *testing.T) {
 		t.Fatal(err)
 	}
 	gopls := filepath.Join(goBin, "gopls")
-	if err := os.WriteFile(gopls, []byte("#!/bin/sh\n"), 0755); err != nil {
+	if err := os.WriteFile(gopls, []byte("#!/bin/sh
+"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GOBIN", goBin)
@@ -2447,7 +2500,9 @@ func TestInitCommand_GitignoreAppend(t *testing.T) {
 
 	// Pre-create a .gitignore with one entry already.
 	os.WriteFile(filepath.Join(tmpDir, ".gitignore"),
-		[]byte("node_modules/\n.tastecode/settings.local.json\n"), 0644)
+		[]byte("node_modules/
+.tastecode/settings.local.json
+"), 0644)
 
 	status, err := ensureGitignoreEntries(filepath.Join(tmpDir, ".gitignore"))
 	if err != nil {
@@ -2483,7 +2538,8 @@ func TestInitCommand_StackDetection(t *testing.T) {
 
 	// Set up a Rust workspace.
 	os.MkdirAll(filepath.Join(tmpDir, "rust"), 0755)
-	os.WriteFile(filepath.Join(tmpDir, "rust", "Cargo.toml"), []byte("[workspace]\n"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "rust", "Cargo.toml"), []byte("[workspace]
+"), 0644)
 
 	d := detectStack(tmpDir)
 	if !d.rustWs {
@@ -2521,7 +2577,8 @@ func TestInitCommand_StackDetection_Node(t *testing.T) {
 func TestInitCommand_ClauMdContent(t *testing.T) {
 	tmpDir := t.TempDir()
 	os.MkdirAll(filepath.Join(tmpDir, "rust"), 0755)
-	os.WriteFile(filepath.Join(tmpDir, "rust", "Cargo.toml"), []byte("[workspace]\n"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "rust", "Cargo.toml"), []byte("[workspace]
+"), 0644)
 
 	d := detectStack(tmpDir)
 	md := renderInitClaudeMd(tmpDir, &d)
@@ -2562,7 +2619,8 @@ func TestPrintVersion_JSON(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 }
 
@@ -2599,7 +2657,8 @@ func TestPrintStatus_JSON(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 }
 
@@ -2627,7 +2686,8 @@ func TestPrintSandboxStatus_JSON(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 	if parsed["filesystem_mode"] == "" {
 		t.Fatalf("expected filesystem_mode in sandbox JSON: %#v", parsed)
@@ -2666,7 +2726,8 @@ func TestPrintSandboxStatusUsesProjectConfig(t *testing.T) {
 	}, t)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 	if parsed["enabled"] != true {
 		t.Fatalf("enabled = %#v, want true; output=%s", parsed["enabled"], output)
@@ -2730,7 +2791,8 @@ func TestRunDoctor_JSON(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 	checks, ok := parsed["checks"].([]interface{})
 	if !ok || len(checks) == 0 {
@@ -2772,7 +2834,8 @@ func TestPrintAcpStatus_JSON(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 }
 
@@ -2784,7 +2847,8 @@ func TestRunAcpxCommandHelp_Text(t *testing.T) {
 		}
 	}, t)
 	if !strings.Contains(output, "ACPX") || !strings.Contains(output, "tastecode acpx codex sessions new") {
-		t.Fatalf("expected acpx help, got:\n%s", output)
+		t.Fatalf("expected acpx help, got:
+%s", output)
 	}
 }
 
@@ -2797,7 +2861,8 @@ func TestRunAcpxCommandHelp_JSON(t *testing.T) {
 	}, t)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 	if parsed["kind"] != "acpx" {
 		t.Fatalf("kind = %#v", parsed["kind"])
@@ -2839,7 +2904,8 @@ func TestRunAcpxReplHelpDoesNotRequireTTY(t *testing.T) {
 		}
 	}, t)
 	if !strings.Contains(output, "ACPX REPL") || !strings.Contains(output, "/status") {
-		t.Fatalf("expected acpx repl help, got:\n%s", output)
+		t.Fatalf("expected acpx repl help, got:
+%s", output)
 	}
 }
 
@@ -2899,7 +2965,8 @@ func TestRunWorkerState_JSON(t *testing.T) {
 	}, t)
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(output), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 }
 
@@ -3049,7 +3116,8 @@ func TestDetectGitRepo_GitFallback(t *testing.T) {
 
 func TestDetectProjectType_Rust(t *testing.T) {
 	tmpDir := t.TempDir()
-	os.WriteFile(filepath.Join(tmpDir, "Cargo.toml"), []byte("[package]\nname = \"test\""), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "Cargo.toml"), []byte("[package]
+name = \"test\""), 0644)
 	got := detectProjectType(tmpDir)
 	if got != "Rust" {
 		t.Errorf("expected 'Rust', got %q", got)
@@ -3059,7 +3127,8 @@ func TestDetectProjectType_Rust(t *testing.T) {
 // TestDetectProjectType_Go verifies the behavior covered by detect project type go.
 func TestDetectProjectType_Go(t *testing.T) {
 	tmpDir := t.TempDir()
-	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test\n"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test
+"), 0644)
 	got := detectProjectType(tmpDir)
 	if got != "Go" {
 		t.Errorf("expected 'Go', got %q", got)
@@ -3079,7 +3148,8 @@ func TestDetectProjectType_Node(t *testing.T) {
 // TestDetectProjectType_Python verifies the behavior covered by detect project type python.
 func TestDetectProjectType_Python(t *testing.T) {
 	tmpDir := t.TempDir()
-	os.WriteFile(filepath.Join(tmpDir, "pyproject.toml"), []byte("[project]\nname = \"test\""), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "pyproject.toml"), []byte("[project]
+name = \"test\""), 0644)
 	got := detectProjectType(tmpDir)
 	if got != "Python" {
 		t.Errorf("expected 'Python', got %q", got)
@@ -3090,7 +3160,8 @@ func TestDetectProjectType_Python(t *testing.T) {
 // python setup py.
 func TestDetectProjectType_PythonSetupPy(t *testing.T) {
 	tmpDir := t.TempDir()
-	os.WriteFile(filepath.Join(tmpDir, "setup.py"), []byte("from setuptools import setup\n"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "setup.py"), []byte("from setuptools import setup
+"), 0644)
 	got := detectProjectType(tmpDir)
 	if got != "Python" {
 		t.Errorf("expected 'Python', got %q", got)
@@ -3142,7 +3213,8 @@ func TestDetectProjectType_Priority(t *testing.T) {
 	// Rust takes priority over Go when both exist.
 	tmpDir := t.TempDir()
 	os.WriteFile(filepath.Join(tmpDir, "Cargo.toml"), []byte("[package]"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test\n"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module test
+"), 0644)
 	got := detectProjectType(tmpDir)
 	if got != "Rust" {
 		t.Errorf("expected 'Rust' (priority over Go), got %q", got)
@@ -3300,7 +3372,13 @@ func TestRunSkillsCommandListsAndShowsProjectSkills(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(skillPath, []byte("---\nname: Reviewer\ndescription: Reviews code\n---\n\nReview instructions.\n"), 0o644); err != nil {
+	if err := os.WriteFile(skillPath, []byte("---
+name: Reviewer
+description: Reviews code
+---
+
+Review instructions.
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	origWd, _ := os.Getwd()
@@ -3315,7 +3393,8 @@ func TestRunSkillsCommandListsAndShowsProjectSkills(t *testing.T) {
 		}
 	}, t)
 	if !strings.Contains(list, "Skills") || !strings.Contains(list, "Reviewer") {
-		t.Fatalf("unexpected skills list:\n%s", list)
+		t.Fatalf("unexpected skills list:
+%s", list)
 	}
 
 	show := captureStdout(func() {
@@ -3324,7 +3403,8 @@ func TestRunSkillsCommandListsAndShowsProjectSkills(t *testing.T) {
 		}
 	}, t)
 	if !strings.Contains(show, "Skill") || !strings.Contains(show, "Reviews code") {
-		t.Fatalf("unexpected skills show:\n%s", show)
+		t.Fatalf("unexpected skills show:
+%s", show)
 	}
 }
 
@@ -3394,7 +3474,9 @@ func TestHandleInitCommand_GoProject(t *testing.T) {
 	defer os.Chdir(origWd)
 
 	// Create go.mod to simulate a Go project.
-	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module myproject\ngo 1.22\n"), 0644)
+	os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte("module myproject
+go 1.22
+"), 0644)
 
 	output := captureStdout(func() {
 		handleInitCommand()
@@ -3466,7 +3548,8 @@ func TestRunRepl_ExitPersistsManagedSession(t *testing.T) {
 	writeReplConfig(t, tmpDir, "http://127.0.0.1:1")
 
 	output := captureStdout(func() {
-		withStdin(t, "/exit\n", func() {
+		withStdin(t, "/exit
+", func() {
 			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
 		})
 	}, t)
@@ -3500,7 +3583,9 @@ func TestRunRepl_HelpSlashCommandDoesNotCallProvider(t *testing.T) {
 	writeReplConfig(t, tmpDir, server.URL)
 
 	output := captureStdout(func() {
-		withStdin(t, "/help\n/exit\n", func() {
+		withStdin(t, "/help
+/exit
+", func() {
 			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
 		})
 	}, t)
@@ -3526,15 +3611,23 @@ func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
 		data, _ := io.ReadAll(r.Body)
 		requestBody = string(data)
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-20250514\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"assistant reply\"}}\n\n")
-		fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-sonnet-4-20250514\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}
+
+")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"assistant reply\"}}
+
+")
+		fmt.Fprint(w, "data: {\"type\":\"message_stop\"}
+
+")
 	}))
 	defer server.Close()
 	writeReplConfig(t, tmpDir, server.URL)
 
 	output := captureStdout(func() {
-		withStdin(t, "hello world from repl\n/exit\n", func() {
+		withStdin(t, "hello world from repl
+/exit
+", func() {
 			runRepl("", nil, config.PermissionWorkspaceWrite, "", "", false, "")
 		})
 	}, t)
@@ -3554,7 +3647,8 @@ func TestRunRepl_UserPromptRunsConversationAndPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), "hello world from repl") || !strings.Contains(string(data), "assistant reply") {
-		t.Fatalf("session did not persist prompt and reply:\n%s", string(data))
+		t.Fatalf("session did not persist prompt and reply:
+%s", string(data))
 	}
 }
 
@@ -3648,7 +3742,8 @@ func TestResumeSession_JSON(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 }
 
@@ -3853,7 +3948,8 @@ func TestExportSession_JSONToFile(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 }
 
@@ -3878,7 +3974,8 @@ func TestExportSession_JSONToStdout(t *testing.T) {
 	}
 	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &parsed); err != nil {
-		t.Fatalf("output is not valid JSON: %v\n%s", err, output)
+		t.Fatalf("output is not valid JSON: %v
+%s", err, output)
 	}
 	// Should include markdown field when stdout.
 	if _, ok := parsed["markdown"]; !ok {
@@ -3898,7 +3995,8 @@ func TestExportSession_ToolUseInExport(t *testing.T) {
 	os.MkdirAll(sessDir, 0755)
 	// Create a session with tool_use and tool_result blocks.
 	sessionData := strings.Join([]string{
-		`{"session_id":"tool-sess","version":1,"created_at_ms":1000,"updated_at_ms":2000,"messages":[{"role":"assistant","blocks":[{"type":"tool_use","text":"","tool_name":"bash","tool_use_id":"tu-123"}]},{"role":"user","blocks":[{"type":"tool_result","text":"ok","tool_name":"bash","tool_use_id":"tu-123"}]}]}`, "\n",
+		`{"session_id":"tool-sess","version":1,"created_at_ms":1000,"updated_at_ms":2000,"messages":[{"role":"assistant","blocks":[{"type":"tool_use","text":"","tool_name":"bash","tool_use_id":"tu-123"}]},{"role":"user","blocks":[{"type":"tool_result","text":"ok","tool_name":"bash","tool_use_id":"tu-123"}]}]}`, "
+",
 	}, "")
 	os.WriteFile(filepath.Join(sessDir, "session-tool.jsonl"), []byte(sessionData), 0644)
 
@@ -4038,7 +4136,8 @@ func TestExportSession_ExportsSQLiteSessionAsJSONL(t *testing.T) {
 		t.Fatalf("read export: %v", err)
 	}
 	if !strings.Contains(string(data), `"type":"session_meta"`) || !strings.Contains(string(data), "from sqlite export") {
-		t.Fatalf("unexpected jsonl export:\n%s", data)
+		t.Fatalf("unexpected jsonl export:
+%s", data)
 	}
 }
 

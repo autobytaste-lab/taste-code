@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Engine: lane-based git workflow operations including branch creation, checkout, commit, push, status queries, and worktree management for task isolation across concurrent lanes.
 package git
 
@@ -115,7 +118,8 @@ func (e *Engine) GetBranches() ([]BranchState, error) {
 	var branches []BranchState
 	currentBranch, _ := e.GetCurrentBranch()
 
-	lines := strings.Split(string(output), "\n")
+	lines := strings.Split(string(output), "
+")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -160,7 +164,8 @@ func (e *Engine) GetStatus() (*GitStatus, error) {
 	modCmd.Dir = e.repoPath
 	output, err = modCmd.Output()
 	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+		lines := strings.Split(strings.TrimSpace(string(output)), "
+")
 		for _, line := range lines {
 			if len(line) < 4 {
 				continue
@@ -253,7 +258,8 @@ func (e *Engine) CreatePR(title, baseBranch string) (*PRInfo, error) {
 		BaseBranch: baseBranch,
 		Title:      title,
 		State:      "open",
-		URL:        strings.TrimSpace(strconv.Itoa(bytes.LastIndexByte(output, '\n'))),
+		URL:        strings.TrimSpace(strconv.Itoa(bytes.LastIndexByte(output, '
+'))),
 	}
 
 	return prInfo, nil
@@ -305,7 +311,8 @@ func (e *Engine) Log(limit int) ([]string, error) {
 		return nil, fmt.Errorf("get log: %w", err)
 	}
 
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(output)), "
+")
 	var result []string
 	for _, line := range lines {
 		if line != "" {

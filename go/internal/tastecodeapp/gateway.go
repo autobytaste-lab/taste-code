@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -54,7 +57,8 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	if cfg, cfgErr := loadGatewayConfig(cwd); cfgErr == nil {
 		runtimeBridge = gatewaypkg.NewConversationRuntimeBridge(cfg, repo, time.Now)
 	} else {
-		fmt.Fprintf(os.Stderr, "tastecode gateway: runtime bridge disabled (config load failed: %v); /sessions/* will return 503\n", cfgErr)
+		fmt.Fprintf(os.Stderr, "tastecode gateway: runtime bridge disabled (config load failed: %v); /sessions/* will return 503
+", cfgErr)
 	}
 
 	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
@@ -74,7 +78,9 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		<-ctx.Done()
 		_ = httpServer.Shutdown(context.Background())
 	}()
-	fmt.Printf("TasteCode gateway\n  URL http://%s/api/gateway/health\n", addr)
+	fmt.Printf("TasteCode gateway
+  URL http://%s/api/gateway/health
+", addr)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}

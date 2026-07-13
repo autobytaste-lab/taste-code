@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -93,7 +96,8 @@ description: Build MCP servers
 
 # MCP Builder
 `)
-	writeWebUIMarketplaceFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "scripts", "build.py"), "print('build')\n")
+	writeWebUIMarketplaceFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "scripts", "build.py"), "print('build')
+")
 	writeWebUIMarketplaceFixtureFile(t, filepath.Join(root, "skills", "simple", "SKILL.md"), `---
 name: simple
 description: A simple skill

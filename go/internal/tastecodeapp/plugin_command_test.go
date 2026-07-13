@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -19,7 +22,8 @@ func TestRunPluginCommandValidateJSON(t *testing.T) {
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
-		t.Fatalf("expected JSON output: %v\n%s", err, stdout.String())
+		t.Fatalf("expected JSON output: %v
+%s", err, stdout.String())
 	}
 	if payload["ok"] != true {
 		t.Fatalf("expected ok true, got %#v", payload)
@@ -56,7 +60,8 @@ func TestRunPluginCommandInstallAndList(t *testing.T) {
 	}
 	var installOut bytes.Buffer
 	if err := runPluginCommandWithIO(cli.PluginCommand{Command: "install", Args: []string{fixture}, OutputFormat: cli.OutputJSON}, &installOut, &bytes.Buffer{}); err != nil {
-		t.Fatalf("install failed: %v\n%s", err, installOut.String())
+		t.Fatalf("install failed: %v
+%s", err, installOut.String())
 	}
 	if !strings.Contains(installOut.String(), "valid-v2-direct-tool@external") {
 		t.Fatalf("expected installed plugin id, got %s", installOut.String())
@@ -64,7 +69,8 @@ func TestRunPluginCommandInstallAndList(t *testing.T) {
 
 	var listOut bytes.Buffer
 	if err := runPluginCommandWithIO(cli.PluginCommand{Command: "list", OutputFormat: cli.OutputJSON}, &listOut, &bytes.Buffer{}); err != nil {
-		t.Fatalf("list failed: %v\n%s", err, listOut.String())
+		t.Fatalf("list failed: %v
+%s", err, listOut.String())
 	}
 	if !strings.Contains(listOut.String(), "valid-v2-direct-tool@external") {
 		t.Fatalf("expected listed plugin id, got %s", listOut.String())

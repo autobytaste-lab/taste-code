@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -174,7 +177,8 @@ func replPublicTunnelStarter(webOptions *replWebOptions, startCloudflareTunnel f
 		tunnelURL, cleanup, tunnelErr := startCloudflareTunnel(context.Background(), localURL, os.Stdout)
 		if tunnelErr != nil {
 			if webOptions.AutoTunnel {
-				fmt.Fprintf(os.Stdout, "Cloudflare tunnel failed; continuing with localhost + LAN only: %v\n", tunnelErr)
+				fmt.Fprintf(os.Stdout, "Cloudflare tunnel failed; continuing with localhost + LAN only: %v
+", tunnelErr)
 				return "", nil, nil
 			}
 			return "", nil, fmt.Errorf("Cloudflare tunnel failed: %w", tunnelErr)
@@ -236,7 +240,8 @@ func startFirecrawlLocalService(ctx context.Context, cwd string) {
 	}
 	helper := filepath.Join(cwd, ".tastecode", "firecrawl-local.sh")
 	if _, err := os.Stat(helper); err != nil {
-		fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl auto-start skipped; helper not found at %s\n", helper)
+		fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl auto-start skipped; helper not found at %s
+", helper)
 		return
 	}
 	cmd := exec.CommandContext(ctx, helper, "start")
@@ -244,12 +249,14 @@ func startFirecrawlLocalService(ctx context.Context, cwd string) {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl auto-start failed: %v\n", err)
+		fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl auto-start failed: %v
+", err)
 		return
 	}
 	go func() {
 		if err := cmd.Wait(); err != nil {
-			fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl local service exited: %v\n", err)
+			fmt.Fprintf(os.Stderr, "TasteCode: Firecrawl local service exited: %v
+", err)
 		}
 	}()
 }

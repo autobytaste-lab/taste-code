@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // McpBridge state registry tracks connection status per server/tool with McpConnectionStatus enum (Disconnected/Connecting/Connected/AuthRequired/Error) and tool invocation results.
 package mcp
 

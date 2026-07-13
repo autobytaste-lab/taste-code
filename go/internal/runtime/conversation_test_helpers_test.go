@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Shared conversation runtime test clients, repositories, executors, and assertions.
 package runtime
 
@@ -234,7 +237,9 @@ func writeSSE(t *testing.T, w http.ResponseWriter, events ...string) {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	for _, event := range events {
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", event); err != nil {
+		if _, err := fmt.Fprintf(w, "data: %s
+
+", event); err != nil {
 			t.Fatalf("write SSE event: %v", err)
 		}
 	}
@@ -595,7 +600,8 @@ func providerRequestMessagesText(messages []interface{}) string {
 		switch content := msg["content"].(type) {
 		case string:
 			out.WriteString(content)
-			out.WriteByte('\n')
+			out.WriteByte('
+')
 		case []interface{}:
 			for _, rawBlock := range content {
 				block, ok := rawBlock.(map[string]interface{})
@@ -604,7 +610,8 @@ func providerRequestMessagesText(messages []interface{}) string {
 				}
 				if text, _ := block["text"].(string); text != "" {
 					out.WriteString(text)
-					out.WriteByte('\n')
+					out.WriteByte('
+')
 				}
 			}
 		}

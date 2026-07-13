@@ -1,25 +1,58 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Mac Artisan Palette — macOS Dark Aesthetic
+// • Deep, immersive backgrounds (no pure black)
+// • Subtle blue/gray undertones adapted from system colors
+// • Vibrant, accessible accent colors
+// • SF Pro typography with refined weights
+// ──────────────────────────────────────────────────────────────────────────────
+
+// Primary accent — vibrant blue that echoes macOS UI blue
 const tcChatAccentBlue = Color(0xff10a7fb);
 const tcChatAccentBlueDark = Color(0xff0070b8);
 const tcBlue = Color(0xff7dd3fc);
-const tcAppBackground = Color(0xff080a0f);
-const tcSurface = Color(0xff090b10);
-const tcConversationBackground = Color(0xff000000);
-const tcSidebarBackground = Color(0xff05070b);
-const tcUserPromptBackground = Color(0xff1e2533);
-const tcLine = Color(0xff3b4352);
-const tcText = Color(0xfff2f4f8);
+
+// macOS-inspired dark backgrounds — deep charcoal with blue undertones, never #000000
+const tcMacDarkBase = Color(0xff1c1e26);        // macOS "underPageBackgroundColor" equivalent
+const tcMacDarkSurface = Color(0xff22242c);      // elevated surface
+const tcMacDarkElevated = Color(0xff2a2d36);     // popover/dialog surface
+const tcMacDarkSidebar = Color(0xff1a1c23);      // sidebar/nav background
+const tcMacDarkConversation = Color(0xff181a22); // chat area base
+
+// Legacy app colors (kept for compatibility, but now non-black)
+const tcAppBackground = Color(0xff1c1e26);
+const tcSurface = Color(0xff22242c);
+const tcConversationBackground = Color(0xff181a22);
+const tcSidebarBackground = Color(0xff1a1c23);
+
+// Input & form backgrounds
+const tcUserPromptBackground = Color(0xff2a2d36);
+const tcMacDarkInputBackground = Color(0xff252830);
+
+// Lines, borders, dividers — subtle and refined
+const tcLine = Color(0xff383c48);
+const tcLineSubtle = Color(0xff2e323e);
+
+// Typography colors — crisp, legible against dark
+const tcText = Color(0xffe8eaf0);
 const tcConversationText = Color(0xffd6dce7);
 const tcAppFontWeight = FontWeight.w300;
 const tcAppStrongFontWeight = FontWeight.w400;
 const tcConversationFontWeight = tcAppFontWeight;
-const tcMuted = Color(0xffa8b0c0);
+const tcMuted = Color(0xff9ba1b0);
 const tcToolRunningText = Color(0xff6f7787);
 const tcToolDoneText = Color(0xff6f7787);
-const tcSoftGrey = Color(0xff242b3a);
+
+// Semantic cards & soft backgrounds
+const tcSoftGrey = Color(0xff2a2d36);
 const tcSoftBlue = Color(0x187dd3fc);
+
+// Semantic status colors — vibrant but accessible
 const tcGreen = Color(0xff83d982);
 const tcRed = Color(0xffff6b8a);
 const tcYellow = Color(0xfff0d35a);
@@ -66,6 +99,9 @@ class TasteCodePalette {
     required this.yellow,
     required this.fontFamily,
     required this.strongFontWeight,
+    required this.elevatedSurface,
+    required this.inputBackground,
+    required this.lineSubtle,
   });
 
   final Brightness brightness;
@@ -88,6 +124,9 @@ class TasteCodePalette {
   final Color yellow;
   final String fontFamily;
   final FontWeight strongFontWeight;
+  final Color elevatedSurface;
+  final Color inputBackground;
+  final Color lineSubtle;
 
   bool get darkPanels => brightness == Brightness.dark;
 }
@@ -113,29 +152,36 @@ const tasteCodeLightPalette = TasteCodePalette(
   yellow: tcLightYellow,
   fontFamily: '.SF Pro Text',
   strongFontWeight: FontWeight.w500,
+  elevatedSurface: Color(0xffffffff),
+  inputBackground: Color(0xffececea),
+  lineSubtle: Color(0xffdeded9),
 );
 
+/// Mac Artisan dark palette — macOS HIG compliant dark mode.
 const tasteCodeDarkPanelsPalette = TasteCodePalette(
   brightness: Brightness.dark,
   blue: Color(0xff7dd3fc),
-  appBackground: Color(0xff080a0f),
-  surface: Color(0xff090b10),
-  conversationBackground: Color(0xff000000),
-  sidebarBackground: Color(0xff05070b),
+  appBackground: tcMacDarkBase,
+  surface: tcMacDarkSurface,
+  conversationBackground: tcMacDarkConversation,
+  sidebarBackground: tcMacDarkSidebar,
   userPromptBackground: tcUserPromptBackground,
-  line: Color(0xff3b4352),
-  text: Color(0xfff2f4f8),
-  conversationText: Color(0xffd6dce7),
-  muted: Color(0xffa8b0c0),
-  toolRunningText: Color(0xff6f7787),
-  toolDoneText: Color(0xff6f7787),
-  softGrey: Color(0xff242b3a),
-  softBlue: Color(0x187dd3fc),
-  green: Color(0xff83d982),
-  red: Color(0xffff6b8a),
-  yellow: Color(0xfff0d35a),
-  fontFamily: 'monospace',
+  line: tcLine,
+  text: tcText,
+  conversationText: tcConversationText,
+  muted: tcMuted,
+  toolRunningText: tcToolRunningText,
+  toolDoneText: tcToolDoneText,
+  softGrey: tcSoftGrey,
+  softBlue: tcSoftBlue,
+  green: tcGreen,
+  red: tcRed,
+  yellow: tcYellow,
+  fontFamily: '.SF Pro Text',
   strongFontWeight: FontWeight.w400,
+  elevatedSurface: tcMacDarkElevated,
+  inputBackground: tcMacDarkInputBackground,
+  lineSubtle: tcLineSubtle,
 );
 
 class TasteCodeLegacyTokenTheme
@@ -189,7 +235,7 @@ extension TasteCodeAdaptiveColors on TasteCodePalette {
   Color get panelSoft => softGrey;
   Color get subtleFill =>
       darkPanels ? const Color(0x0f0b0e14) : const Color(0xfff7f7f4);
-  Color get elevatedPanel => darkPanels ? tcSurface : const Color(0xffffffff);
+  Color get elevatedPanel => darkPanels ? tcMacDarkElevated : const Color(0xffffffff);
   Color get selectedFill => darkPanels
       ? Color.alphaBlend(yellow.withValues(alpha: 0.12), softGrey)
       : const Color(0xffececea);
@@ -198,7 +244,7 @@ extension TasteCodeAdaptiveColors on TasteCodePalette {
   Color get shadow => darkPanels
       ? Colors.black.withValues(alpha: 0.40)
       : Colors.black.withValues(alpha: 0.10);
-  Color get inverseText => darkPanels ? tcAppBackground : Colors.white;
+  Color get inverseText => darkPanels ? tcMacDarkBase : Colors.white;
   Color get headerBrandBackground => darkPanels ? yellow : softGrey;
 
   Color get neutralActive => darkPanels ? text : const Color(0xff0d0d0d);

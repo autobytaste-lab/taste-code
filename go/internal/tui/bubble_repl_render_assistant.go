@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -214,7 +217,8 @@ func lipglossColor(color RgbColor) lipgloss.Color {
 
 // renderUserBlock implements the render user block operation.
 func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {
-	content := strings.TrimRight(entry.Content, "\n")
+	content := strings.TrimRight(entry.Content, "
+")
 	if looksLikeMarkdownContent(content) {
 		content = markdownDisplayContent(content)
 	}
@@ -315,7 +319,8 @@ func wrapAssistantDisplaySegments(entry bubbleEntry, rawContent string, content 
 
 	var out []string
 	position := 0
-	for _, paragraph := range strings.Split(content, "\n") {
+	for _, paragraph := range strings.Split(content, "
+") {
 		paragraphRunes := []rune(paragraph)
 		if len(paragraphRunes) == 0 {
 			out = append(out, "")
@@ -475,7 +480,8 @@ func isGuideLabelLine(line string) bool {
 // containsSlashCommand implements the contains slash command operation.
 func containsSlashCommand(line string) bool {
 	for _, field := range strings.Fields(line) {
-		token := strings.Trim(field, " \t\r\n.,;:()[]{}<>\"'")
+		token := strings.Trim(field, " \t\r
+.,;:()[]{}<>\"'")
 		if len(token) > 1 && strings.HasPrefix(token, "/") {
 			return true
 		}
@@ -485,12 +491,16 @@ func containsSlashCommand(line string) bool {
 
 // looksLikeMarkdownContent implements the looks like markdown content operation.
 func looksLikeMarkdownContent(content string) bool {
-	content = strings.ReplaceAll(strings.TrimRight(content, "\r\n"), "\r\n", "\n")
+	content = strings.ReplaceAll(strings.TrimRight(content, "\r
+"), "\r
+", "
+")
 	if strings.TrimSpace(content) == "" {
 		return false
 	}
 	inFence := false
-	for _, raw := range strings.Split(content, "\n") {
+	for _, raw := range strings.Split(content, "
+") {
 		trimmed := strings.TrimSpace(raw)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			return true
@@ -533,7 +543,9 @@ func markdownDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(content, "
+"), "
+")
 	out := make([]string, 0, len(lines))
 	inFence := false
 	for _, line := range lines {
@@ -556,7 +568,8 @@ func markdownDisplayContent(content string) string {
 		}
 		out = append(out, markdownDisplayLine(line))
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "
+")
 }
 
 // markdownDisplayLine implements the markdown display line operation.
@@ -866,7 +879,8 @@ func normalizeAssistantDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
 	}
-	return strings.TrimLeft(content, " \t\r\n")
+	return strings.TrimLeft(content, " \t\r
+")
 }
 
 // assistantBullet implements the assistant bullet operation.

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -282,7 +285,8 @@ func loadJSONConfig() *JSONConfig {
 		}
 		var cfg JSONConfig
 		if err := json.Unmarshal(data, &cfg); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to parse %s: %v\n", path, err)
+			fmt.Fprintf(os.Stderr, "warning: failed to parse %s: %v
+", path, err)
 			continue
 		}
 		return &cfg

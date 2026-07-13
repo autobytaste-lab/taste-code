@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -130,7 +133,8 @@ func TestAutonomousLanePromptGuidesKnowledgeGraphUse(t *testing.T) {
 	prompt := autonomousLanePrompt("ship feature", "review", "review final changes", "verification")
 	for _, want := range []string{"knowledge_graph_status", "knowledge_graph_update", "knowledge_graph_architecture", "knowledge_graph_related_context", "knowledge_graph_review_context", "QA and review lanes", "concrete evidence", "unverified critical requirement"} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("autonomous lane prompt missing %q:\n%s", want, prompt)
+			t.Fatalf("autonomous lane prompt missing %q:
+%s", want, prompt)
 		}
 	}
 }

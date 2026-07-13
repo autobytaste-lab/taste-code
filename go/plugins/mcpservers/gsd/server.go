@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package gsd
 
 import (
@@ -123,7 +126,8 @@ func (s Store) Search(query string, max int) ([]Asset, error) {
 	}
 	for _, a := range all {
 		b, _ := os.ReadFile(a.Path)
-		if strings.Contains(strings.ToLower(a.Name+"\n"+string(b)), query) {
+		if strings.Contains(strings.ToLower(a.Name+"
+"+string(b)), query) {
 			matches = append(matches, a)
 		}
 	}

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // StatusBar: bottom bar showing model, provider, permission mode, context window usage (used/max tokens), and session status using Lip Gloss styled segments.
 package tui
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -90,13 +93,15 @@ func BuildSearchPolicyForInputWithOutputMode(workspaceRoot, requestedPath, patte
 			limit := broadImplementationSearchHeadLimit
 			policy.DefaultHeadLimit = &limit
 			if policy.Warning != "" {
-				policy.Warning += "\n"
+				policy.Warning += "
+"
 			}
 			policy.Warning += "Broad workspace-root implementation search detected. Applied a default head_limit to avoid overflowing the context window. Rerun with a narrower path/glob/symbol or an explicit head_limit if more output is needed."
 		} else {
 			policy.FileListFirst = true
 			if policy.Warning != "" {
-				policy.Warning += "\n"
+				policy.Warning += "
+"
 			}
 			policy.Warning += "Broad workspace-root search detected. Showing file list first to avoid huge noisy output. Rerun with a narrower path, glob, type, or intent=all if line matches are needed."
 		}
@@ -299,7 +304,8 @@ func applySearchPolicyToGrepOutput(policy SearchPolicy, output *tools.GrepSearch
 	}
 	if warning := strings.TrimSpace(policy.Warning); warning != "" {
 		if note != "" {
-			note += "\n"
+			note += "
+"
 		}
 		note += warning
 	}
@@ -320,7 +326,8 @@ func applySearchPolicyToGrepOutput(policy SearchPolicy, output *tools.GrepSearch
 			output.NumMatches = &zeroMatches
 			noisyWarning := "Most matches came from session/generated/log paths. Default code search suppressed noisy output. Use intent=sessions, intent=generated, intent=logs, or intent=all if that was intended."
 			if note != "" {
-				note += "\n"
+				note += "
+"
 			}
 			note += noisyWarning
 		}

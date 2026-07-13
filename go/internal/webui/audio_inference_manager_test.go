@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -110,7 +113,8 @@ func TestAudioInferenceStartTimeoutIncludesLogs(t *testing.T) {
 	if status.State != "unhealthy" && status.State != "exited" {
 		t.Fatalf("State = %q, want unhealthy or exited; status=%+v", status.State, status)
 	}
-	if !strings.Contains(strings.Join(status.Logs, "\n"), "helper ready") {
+	if !strings.Contains(strings.Join(status.Logs, "
+"), "helper ready") {
 		t.Fatalf("logs = %#v, want helper output", status.Logs)
 	}
 	_ = m.Stop(context.Background())

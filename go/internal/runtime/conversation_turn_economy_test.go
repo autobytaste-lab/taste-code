@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Conversation turn-economy behavior tests.
 package runtime
 
@@ -53,7 +56,8 @@ func TestRunTurnLocalChatAfterCompactionAppendsFreshUserPrompt(t *testing.T) {
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal([]byte(requestBodies[0]), &payload); err != nil {
-		t.Fatalf("unmarshal request: %v\n%s", err, requestBodies[0])
+		t.Fatalf("unmarshal request: %v
+%s", err, requestBodies[0])
 	}
 	if len(payload.Messages) == 0 {
 		t.Fatalf("request messages empty: %s", requestBodies[0])
@@ -86,7 +90,8 @@ func TestRunTurnTurnEconomyOffOmitsGuidance(t *testing.T) {
 		t.Fatalf("RunTurn error: %v", err)
 	}
 	if strings.Contains(request, "Turn economy guidance") || strings.Contains(request, "Gather evidence efficiently") {
-		t.Fatalf("off mode request contains turn economy guidance:\n%s", request)
+		t.Fatalf("off mode request contains turn economy guidance:
+%s", request)
 	}
 }
 
@@ -137,10 +142,12 @@ func TestRunTurnAppliesBalancedTurnEconomyNudgeAfterReadOnlyToolRound(t *testing
 		t.Fatalf("requests = %d, want 2", len(requests))
 	}
 	if !strings.Contains(requests[0], "Gather evidence efficiently") {
-		t.Fatalf("first request missing initial turn economy guidance:\n%s", requests[0])
+		t.Fatalf("first request missing initial turn economy guidance:
+%s", requests[0])
 	}
 	if !strings.Contains(requests[1], "synthesize the final answer now") {
-		t.Fatalf("second request missing final-answer nudge:\n%s", requests[1])
+		t.Fatalf("second request missing final-answer nudge:
+%s", requests[1])
 	}
 }
 
@@ -187,10 +194,12 @@ func TestRunTurnUsesImplementationNudgeForCodeActionPrompt(t *testing.T) {
 		t.Fatalf("requests = %d, want 2", len(requests))
 	}
 	if !strings.Contains(requests[1], "make the next appropriate code or tool change now") {
-		t.Fatalf("second request missing implementation nudge:\n%s", requests[1])
+		t.Fatalf("second request missing implementation nudge:
+%s", requests[1])
 	}
 	if strings.Contains(requests[1], "synthesize the final answer now") {
-		t.Fatalf("implementation prompt received final-answer synthesis nudge:\n%s", requests[1])
+		t.Fatalf("implementation prompt received final-answer synthesis nudge:
+%s", requests[1])
 	}
 }
 
@@ -242,7 +251,8 @@ func TestRunTurnTurnEconomyOffDoesNotInjectNudgeAfterToolRound(t *testing.T) {
 		if strings.Contains(request, "Turn economy") ||
 			strings.Contains(request, "make the next appropriate code or tool change now") ||
 			strings.Contains(request, "synthesize the final answer now") {
-			t.Fatalf("request %d contains turn economy guidance in off mode:\n%s", i+1, request)
+			t.Fatalf("request %d contains turn economy guidance in off mode:
+%s", i+1, request)
 		}
 	}
 	record := findTraceFeatureAction(sink.Events(), "turn_economy", "mode_selected")

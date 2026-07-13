@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package tui implements the terminal user interface for TasteCode's interactive
 // REPL mode. It uses Bubble Tea (TUI framework) and Lip Gloss styling to render
 // a rich, streaming, themed interface with session metadata, context-window tracking,

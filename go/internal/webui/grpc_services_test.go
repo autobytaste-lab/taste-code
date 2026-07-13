@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -10,7 +13,9 @@ import (
 	"testing"
 
 	uiv1 "github.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1"
+	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/types"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -27,7 +32,8 @@ func TestGRPCChatServiceListsCanonicalHistory(t *testing.T) {
 		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"ok"}]}}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Add a review panel"}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -79,6 +85,86 @@ func TestGRPCChatServiceListsCanonicalHistory(t *testing.T) {
 	}
 }
 
+func TestGRPCChatServiceOrdersHistoryByCreatedAtDescending(t *testing.T) {
+	workspace := t.TempDir()
+	sessionDir := testWebUISessionDir(t, workspace)
+	olderPath := filepath.Join(sessionDir, "older-created-active.jsonl")
+	newerPath := filepath.Join(sessionDir, "newer-created.jsonl")
+
+	olderSession := sessionpkg.New().WithWorkspaceRoot(workspace)
+	olderSession.SessionID = "older-created-active"
+	olderSession.CreatedAtMS = 1000
+	olderSession.UpdatedAtMS = 9000
+	if err := olderSession.PushMessage(types.NewUserText("Older created active chat")); err != nil {
+		t.Fatalf("append older user message: %v", err)
+	}
+	if err := olderSession.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("ok")})); err != nil {
+		t.Fatalf("append older assistant message: %v", err)
+	}
+	olderSession.CreatedAtMS = 1000
+	olderSession.UpdatedAtMS = 9000
+	if err := olderSession.SaveToPath(olderPath); err != nil {
+		t.Fatalf("write older session: %v", err)
+	}
+
+	newerSession := sessionpkg.New().WithWorkspaceRoot(workspace)
+	newerSession.SessionID = "newer-created"
+	newerSession.CreatedAtMS = 5000
+	newerSession.UpdatedAtMS = 5000
+	if err := newerSession.PushMessage(types.NewUserText("Newer created chat")); err != nil {
+		t.Fatalf("append newer user message: %v", err)
+	}
+	if err := newerSession.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock("ok")})); err != nil {
+		t.Fatalf("append newer assistant message: %v", err)
+	}
+	newerSession.CreatedAtMS = 5000
+	newerSession.UpdatedAtMS = 5000
+	if err := newerSession.SaveToPath(newerPath); err != nil {
+		t.Fatalf("write newer session: %v", err)
+	}
+
+	listener := bufconn.Listen(1024 * 1024)
+	grpcServer := newRuntimeGRPCServer(newServer(Config{
+		Submit:       noopSubmit,
+		CWD:          workspace,
+		AutosavePath: olderPath,
+		SessionID:    "older-created-active",
+	}))
+	go func() {
+		_ = grpcServer.Serve(listener)
+	}()
+	t.Cleanup(grpcServer.Stop)
+
+	ctx := context.Background()
+	conn, err := grpc.DialContext(ctx, "bufnet",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) {
+			return listener.Dial()
+		}),
+		grpc.WithInsecure(),
+	)
+	if err != nil {
+		t.Fatalf("dial bufconn: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	client := uiv1.NewChatServiceClient(conn)
+	resp, err := client.ListChatHistory(ctx, &uiv1.ListChatHistoryRequest{
+		WorkspaceRoot: workspace,
+	})
+	if err != nil {
+		t.Fatalf("list chat history: %v", err)
+	}
+	if len(resp.GetHistory()) != 2 {
+		t.Fatalf("history len = %d, want 2: %+v", len(resp.GetHistory()), resp.GetHistory())
+	}
+	if got := resp.GetHistory()[0].GetChatId(); got != "newer-created" {
+		t.Fatalf("first chat id = %q, want newer-created; history=%+v", got, resp.GetHistory())
+	}
+	if !resp.GetHistory()[1].GetActive() {
+		t.Fatalf("expected older-created-active to remain marked active: %+v", resp.GetHistory()[1])
+	}
+}
+
 func TestGRPCChatServiceGetChatPreservesRichMessageDisplay(t *testing.T) {
 	workspace := t.TempDir()
 	sessionDir := testWebUISessionDir(t, workspace)
@@ -88,7 +174,8 @@ func TestGRPCChatServiceGetChatPreservesRichMessageDisplay(t *testing.T) {
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Inspect project"}]}}`,
 		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"reasoning","text":"I will inspect first."},{"type":"text","text":"I will read README."},{"type":"tool_use","tool_use_id":"tool-1","tool_name":"read_file","input":"{\"path\":\"README.md\"}"},{"type":"text","text":"README is clear."}]}}`,
 		"",
-	}, "\n")
+	}, "
+")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -145,7 +232,8 @@ func TestChatConversationResponseToProtoPreservesRichMessageFields(t *testing.T)
 		Title:  "Inspect project",
 		Messages: []chatMessageDTO{{
 			Role:                    "assistant",
-			Text:                    "I will read README.\nREADME is clear.",
+			Text:                    "I will read README.
+README is clear.",
 			Reasoning:               "I will inspect first.",
 			ConversationDisplayMode: "codex",
 			Elements: []chatMessageElementDTO{

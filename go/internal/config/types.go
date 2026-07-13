@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Provider enum, PermissionMode enum, RuntimeFeatureConfig with MCP/Git/Plugin compaction/tool config structs. Defines DefaultSettingsJSON as the baseline settings file created for new users/projects.
 package config
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ThresholdConfig / DynamicThreshold computes adaptive compaction thresholds based on session size tier (small/medium/large) with env var overrides and settings.json support for per-project tuning.
 package runtime
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Worker state persistence and terminal-output detection helpers.
 package runtime
 
@@ -84,7 +87,8 @@ func detectReadyForPrompt(screenText string, lowered string) bool {
 		}
 	}
 
-	lines := strings.Split(screenText, "\n")
+	lines := strings.Split(screenText, "
+")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
 		if line == "" {
@@ -159,7 +163,8 @@ func detectPromptMisdelivery(screenText, lowered, prompt, expectedCWD string, ex
 	}
 
 	promptSnippet := ""
-	for _, line := range strings.Split(prompt, "\n") {
+	for _, line := range strings.Split(prompt, "
+") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			promptSnippet = strings.ToLower(line)
@@ -230,7 +235,8 @@ func promptPreview(prompt string) string {
 
 // detectPromptEcho looks for echoed prompts in terminal output.
 func detectPromptEcho(screenText string) string {
-	for _, line := range strings.Split(screenText, "\n") {
+	for _, line := range strings.Split(screenText, "
+") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "›") {
 			content := strings.TrimSpace(trimmed[1:])
@@ -268,7 +274,8 @@ func taskReceiptVisible(loweredScreen string, receipt *WorkerTaskReceipt) bool {
 
 // detectObservedShellCWD extracts the working directory from a shell prompt line.
 func detectObservedShellCWD(screenText string) string {
-	for _, line := range strings.Split(screenText, "\n") {
+	for _, line := range strings.Split(screenText, "
+") {
 		tokens := strings.Fields(line)
 		for i, token := range tokens {
 			if isShellPromptToken(token) && i > 0 {

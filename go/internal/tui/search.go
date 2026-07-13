@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Full-text search within conversation history in the TUI using incremental query matching with result highlighting via Lip Gloss styling and navigation between matches.
 package tui
 
@@ -39,7 +42,8 @@ func SearchMessages(messages [][3]string, query string, maxResults int) []Search
 		}
 
 		turnStr, role, text := msg[0], msg[1], msg[2]
-		lines := strings.Split(text, "\n")
+		lines := strings.Split(text, "
+")
 		for lineIdx, line := range lines {
 			if len(results) >= maxResults {
 				break
@@ -96,7 +100,9 @@ func RenderSearchResults(matches []SearchMatch, query string) string {
 	out.WriteString(reset)
 	out.WriteString(" match(es) for \"")
 	out.WriteString(query)
-	out.WriteString("\".\x1b[0m\n\n")
+	out.WriteString("\".\x1b[0m
+
+")
 
 	for _, m := range matches {
 		out.WriteString(yellow)
@@ -117,9 +123,11 @@ func RenderSearchResults(matches []SearchMatch, query string) string {
 				out.WriteString(dim)
 				out.WriteString("    " + cl.Text + "\x1b[0m")
 			}
-			out.WriteByte('\n')
+			out.WriteByte('
+')
 		}
-		out.WriteByte('\n')
+		out.WriteByte('
+')
 	}
 
 	return out.String()

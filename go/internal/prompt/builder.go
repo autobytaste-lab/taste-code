@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // PromptBuilder assembles system prompts from a base template plus contextual information via ContextProvider interface (git branch, status, file tree, workspace info). Configurable max token budget for prompt length control.
 package prompt
 
@@ -58,15 +61,21 @@ func (b *PromptBuilder) Build(messages []Message, tools []ToolDefinition) (*Prom
 		}
 
 		if status, err := b.context.GetGitStatus(); err == nil && status != "" {
-			contextParts = append(contextParts, "Working directory status:\n"+status)
+			contextParts = append(contextParts, "Working directory status:
+"+status)
 		}
 
 		if info, err := b.context.GetWorkspaceInfo(); err == nil && info != "" {
-			contextParts = append(contextParts, "Workspace context:\n"+info)
+			contextParts = append(contextParts, "Workspace context:
+"+info)
 		}
 
 		if len(contextParts) > 0 {
-			system += "\n\n## Context\n" + strings.Join(contextParts, "\n")
+			system += "
+
+## Context
+" + strings.Join(contextParts, "
+")
 		}
 	}
 
@@ -231,7 +240,8 @@ func (p *FileContextProvider) GetFileTree(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.Join(entries, "\n"), nil
+	return strings.Join(entries, "
+"), nil
 }
 
 // GetRecentFiles returns recently modified files.
@@ -288,30 +298,39 @@ func (p *FileContextProvider) GetRecentFiles(limit int) ([]string, error) {
 // GetWorkspaceInfo returns workspace metadata for context injection.
 func (p *FileContextProvider) GetWorkspaceInfo() (string, error) {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Root directory: %s\n", p.rootDir))
+	sb.WriteString(fmt.Sprintf("Root directory: %s
+", p.rootDir))
 	gitRoot := ""
 	if root, err := p.runGitCached("git-root", maxGitContextBytes, "rev-parse", "--show-toplevel"); err == nil && strings.TrimSpace(root) != "" {
 		gitRoot = strings.TrimSpace(root)
 	}
 	sb.WriteString(workspacePathGuidanceForRoots(p.rootDir, gitRoot))
 	if gitRoot != "" {
-		sb.WriteString(fmt.Sprintf("Git root: %s\n", gitRoot))
+		sb.WriteString(fmt.Sprintf("Git root: %s
+", gitRoot))
 	}
 	if commits, err := p.runGitCached("recent-commits", maxGitContextBytes, "log", "-5", "--oneline", "--decorate", "--no-color"); err == nil && strings.TrimSpace(commits) != "" {
-		sb.WriteString("Recent commits:\n")
-		sb.WriteString(strings.TrimSpace(commits) + "\n")
+		sb.WriteString("Recent commits:
+")
+		sb.WriteString(strings.TrimSpace(commits) + "
+")
 	}
 	if diffStat, err := p.runGitCached("diff-stat", maxGitContextBytes, "diff", "--stat", "--no-color", "HEAD"); err == nil && strings.TrimSpace(diffStat) != "" {
-		sb.WriteString("Diff stat:\n")
-		sb.WriteString(strings.TrimSpace(diffStat) + "\n")
+		sb.WriteString("Diff stat:
+")
+		sb.WriteString(strings.TrimSpace(diffStat) + "
+")
 	}
 	if recent, err := p.GetRecentFiles(10); err == nil && len(recent) > 0 {
-		sb.WriteString("Recently modified files:\n")
+		sb.WriteString("Recently modified files:
+")
 		for _, file := range recent {
-			sb.WriteString("- " + file + "\n")
+			sb.WriteString("- " + file + "
+")
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n"), nil
+	return strings.TrimRight(sb.String(), "
+"), nil
 }
 
 // workspacePathGuidance implements the workspace path guidance operation.
@@ -331,9 +350,11 @@ func workspacePathGuidanceForRoots(root string, gitRoot string) string {
 		pathRoot = gitRoot
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Absolute workspace root: %s\n", root))
+	sb.WriteString(fmt.Sprintf("Absolute workspace root: %s
+", root))
 	if gitRoot != "" && gitRoot != root {
-		sb.WriteString(fmt.Sprintf("Absolute git root: %s\n", gitRoot))
+		sb.WriteString(fmt.Sprintf("Absolute git root: %s
+", gitRoot))
 	}
 	sb.WriteString("Path guidance: before calling tools with file paths, convert workspace-relative or repo-relative paths to absolute paths. ")
 	sb.WriteString("Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path, write_file.path, edit_file.path, glob_search.path, grep_search.path, and shell commands such as find, rg, cat, sed, dart, flutter, go, or python. ")
@@ -343,7 +364,8 @@ func workspacePathGuidanceForRoots(root string, gitRoot string) string {
 	} else {
 		sb.WriteString("When a user gives a repo-relative path, join it with the absolute workspace root. ")
 	}
-	sb.WriteString(fmt.Sprintf("For example, use %s/clients/flutter/tastecode_ui/lib/main.dart instead of clients/flutter/tastecode_ui/lib/main.dart, and use %s/clients/flutter/tastecode_ui/lib instead of clients/flutter/tastecode_ui/lib.\n", pathRoot, pathRoot))
+	sb.WriteString(fmt.Sprintf("For example, use %s/clients/flutter/tastecode_ui/lib/main.dart instead of clients/flutter/tastecode_ui/lib/main.dart, and use %s/clients/flutter/tastecode_ui/lib instead of clients/flutter/tastecode_ui/lib.
+", pathRoot, pathRoot))
 	return sb.String()
 }
 
@@ -375,7 +397,8 @@ func (p *FileContextProvider) runGit(maxBytes int, args ...string) (string, erro
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 	output, err := cmd.CombinedOutput()
 	if maxBytes > 0 && len(output) > maxBytes {
-		output = append(output[:maxBytes], []byte("\n... truncated ...")...)
+		output = append(output[:maxBytes], []byte("
+... truncated ...")...)
 	}
 	text := string(output)
 	if err != nil {
@@ -466,7 +489,8 @@ func (p *TemplateContextProvider) GetFileTree(root string) (string, error) {
 // GetRecentFiles returns recently modified files.
 func (p *TemplateContextProvider) GetRecentFiles(limit int) ([]string, error) {
 	if v, ok := p.variables["recent_files"]; ok {
-		return strings.Split(v, "\n"), nil
+		return strings.Split(v, "
+"), nil
 	}
 	return []string{}, nil
 }

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Hash helpers for generating stable identifiers from workspace paths — produces 16-char hex digests used as session store directory names to ensure per-worktree isolation.
 package types
 

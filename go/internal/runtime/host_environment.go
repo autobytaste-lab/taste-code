@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -19,19 +22,27 @@ func appendHostEnvironmentContext(systemPrompt string) string {
 	if !strings.Contains(systemPrompt, "## Host Environment") {
 		sections = append(sections, hostEnvironmentPromptSection())
 	}
-	section := strings.Join(sections, "\n\n")
+	section := strings.Join(sections, "
+
+")
 	if strings.TrimSpace(systemPrompt) == "" {
 		return section
 	}
 	if strings.TrimSpace(section) == "" {
 		return systemPrompt
 	}
-	return strings.TrimRight(systemPrompt, "\n") + "\n\n" + section
+	return strings.TrimRight(systemPrompt, "
+") + "
+
+" + section
 }
 
 // assistantVisibilityPromptSection implements the assistant visibility prompt section operation.
 func assistantVisibilityPromptSection() string {
-	return "## Assistant Visibility\n- All text output outside of tool use is displayed to the user.\n- Before calling one or more tools, briefly state the immediate visible action you are taking, unless the user explicitly asked for no narration.\n- If the task is not complete, do not stop after only describing the next action; emit the needed tool call in the same response. Only provide a final answer after the requested work is actually complete."
+	return "## Assistant Visibility
+- All text output outside of tool use is displayed to the user.
+- Before calling one or more tools, briefly state the immediate visible action you are taking, unless the user explicitly asked for no narration.
+- If the task is not complete, do not stop after only describing the next action; emit the needed tool call in the same response. Only provide a final answer after the requested work is actually complete."
 }
 
 // hostEnvironmentPromptSection implements the host environment prompt section operation.
@@ -43,7 +54,10 @@ func hostEnvironmentPromptSection() string {
 	if shell == "" {
 		shell = "unknown"
 	}
-	return fmt.Sprintf("## Host Environment\n- Operating system: %s (%s)\n- Default shell: %s\n- Tool selection: %s", hostOSDisplayName(goruntime.GOOS), goruntime.GOOS, shell, hostToolSelectionGuidance(goruntime.GOOS))
+	return fmt.Sprintf("## Host Environment
+- Operating system: %s (%s)
+- Default shell: %s
+- Tool selection: %s", hostOSDisplayName(goruntime.GOOS), goruntime.GOOS, shell, hostToolSelectionGuidance(goruntime.GOOS))
 }
 
 // hostOSDisplayName implements the host os display name operation.

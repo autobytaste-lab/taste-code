@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package knowledgegraph
 
 import (
@@ -382,9 +385,11 @@ func (c *embeddingSourceCache) nodeText(node Node) string {
 		parts = append(parts, "signature: "+node.Signature)
 	}
 	if snippet := c.nodeSnippet(node); snippet != "" {
-		parts = append(parts, "source:\n"+snippet)
+		parts = append(parts, "source:
+"+snippet)
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "
+")
 }
 
 // embeddingSourceCache.nodeSnippet implements the node snippet operation for the
@@ -420,7 +425,8 @@ func (c *embeddingSourceCache) nodeSnippet(node Node) string {
 	if start > end || start > len(lines) {
 		return ""
 	}
-	text := strings.TrimSpace(strings.Join(lines[start-1:end], "\n"))
+	text := strings.TrimSpace(strings.Join(lines[start-1:end], "
+"))
 	return truncateRunes(text, maxEmbeddingSnippetChars)
 }
 
@@ -445,9 +451,13 @@ func (c *embeddingSourceCache) fileLines(path string) ([]string, bool) {
 		c.files[abs] = nil
 		return nil, false
 	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	lines := strings.Split(text, "\n")
+	text := strings.ReplaceAll(string(data), "\r
+", "
+")
+	text = strings.ReplaceAll(text, "\r", "
+")
+	lines := strings.Split(text, "
+")
 	c.files[abs] = lines
 	return lines, true
 }

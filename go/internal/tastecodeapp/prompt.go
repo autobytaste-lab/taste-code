@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -26,20 +29,23 @@ func runPrompt(a *cli.Prompt) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		logger.Default().Error("prompt.cwd_failed", err)
-		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "working directory error: %v
+", err)
 		os.Exit(1)
 	}
 	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
 		logger.Default().Error("prompt.config_failed", err, "cwd", cwd)
-		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "config error: %v
+", err)
 		os.Exit(1)
 	}
 
 	client, err := api.NewClient(cfg)
 	if err != nil {
 		logger.Default().Error("prompt.api_client_failed", err, "cwd", cwd)
-		fmt.Fprintf(os.Stderr, "api client error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "api client error: %v
+", err)
 		os.Exit(1)
 	}
 	logger.Default().Info("prompt.started",
@@ -53,7 +59,8 @@ func runPrompt(a *cli.Prompt) {
 	sessionResolver, sessionRepo, loadedSession, sessionSource, err := loadPromptRepositorySession(ctx, cwd, configDir, cfg, client.Model())
 	if err != nil {
 		logger.Default().Error("prompt.session_load_failed", err, "cwd", cwd)
-		fmt.Fprintf(os.Stderr, "error loading prompt session: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error loading prompt session: %v
+", err)
 		os.Exit(1)
 	}
 	defer func() {
@@ -71,7 +78,8 @@ func runPrompt(a *cli.Prompt) {
 
 	if err := sess.PushUserText(a.Prompt); err != nil {
 		logger.Default().Error("prompt.session_push_failed", err, "session_id", sess.SessionID, "session_backend", loadedSession.Handle.Backend)
-		fmt.Fprintf(os.Stderr, "error saving message: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error saving message: %v
+", err)
 		os.Exit(1)
 	}
 
@@ -96,7 +104,8 @@ func runPrompt(a *cli.Prompt) {
 	})
 	if err != nil {
 		logger.Default().Error("prompt.send_failed", err, "model", client.Model(), "provider", client.Provider().String())
-		fmt.Fprintf(os.Stderr, "error sending message: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error sending message: %v
+", err)
 		os.Exit(1)
 	}
 
@@ -109,13 +118,15 @@ func runPrompt(a *cli.Prompt) {
 	if strings.TrimSpace(fullText) != "" {
 		if err := sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fullText)})); err != nil {
 			logger.Default().Error("prompt.session_push_failed", err, "session_id", sess.SessionID, "session_backend", loadedSession.Handle.Backend)
-			fmt.Fprintf(os.Stderr, "error saving response: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error saving response: %v
+", err)
 			os.Exit(1)
 		}
 	}
 
 	if a.OutputFormat == cli.OutputJSON {
-		fmt.Printf(`{"message":%s,"model":"%s"}`+"\n", jsonString(fullText), client.Model())
+		fmt.Printf(`{"message":%s,"model":"%s"}`+"
+", jsonString(fullText), client.Model())
 	} else if !a.Compact {
 		fmt.Println(fullText)
 	} else {
@@ -125,7 +136,8 @@ func runPrompt(a *cli.Prompt) {
 
 	if err := sessionRepo.SaveSnapshot(ctx, loadedSession.Handle, sess); err != nil {
 		logger.Default().Error("prompt.session_save_failed", err, "session_id", sess.SessionID, "session_backend", loadedSession.Handle.Backend, "session_uri", sessionSource)
-		fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error saving session: %v
+", err)
 	} else {
 		logger.Default().Info("prompt.completed", "model", client.Model(), "response_chars", len(fullText), "session_id", sess.SessionID, "session_backend", loadedSession.Handle.Backend, "session_uri", sessionSource)
 	}

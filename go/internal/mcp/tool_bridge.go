@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // McpToolBridge bridges the McpBridge state registry with ServerManager to invoke tools on remote MCP servers asynchronously via goroutine dispatch.
 package mcp
 

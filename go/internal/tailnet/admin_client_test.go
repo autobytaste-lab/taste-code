@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tailnet
 
 import (
@@ -426,7 +429,13 @@ func TestAdminClientPolicyWritesRequireETagAndNormalizeStaleETag(t *testing.T) {
 // TestAdminClientSetRawPolicyPreservesHuJSONBody verifies the behavior covered by admin client
 // set raw policy preserves hu json body.
 func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
-	raw := "{\n  // TasteCode tag owners\n  \"tagOwners\": {\n    \"tag:tastecode-runtime\": [\"tag:tastecode-runtime\"],\n  },\n}\n"
+	raw := "{
+  // TasteCode tag owners
+  \"tagOwners\": {
+    \"tag:tastecode-runtime\": [\"tag:tastecode-runtime\"],
+  },
+}
+"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v2/tailnet/example.com/acl" {
 			http.NotFound(w, r)
@@ -436,7 +445,11 @@ func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
 			t.Errorf("If-Match = %q", got)
 		}
 		if body := readRequestBody(t, r); body != raw {
-			t.Fatalf("policy body was not preserved:\ngot:\n%s\nwant:\n%s", body, raw)
+			t.Fatalf("policy body was not preserved:
+got:
+%s
+want:
+%s", body, raw)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))

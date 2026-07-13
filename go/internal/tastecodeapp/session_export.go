@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -19,12 +22,14 @@ import (
 func resumeSession(sessionPath string, commands []string, format cli.OutputFormat) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "working directory error: %v
+", err)
 		os.Exit(1)
 	}
 	sess, handle, source, err := loadSessionForResume(cwd, sessionPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error loading session: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error loading session: %v
+", err)
 		os.Exit(1)
 	}
 	if source == "" {
@@ -32,10 +37,12 @@ func resumeSession(sessionPath string, commands []string, format cli.OutputForma
 	}
 
 	if format == cli.OutputJSON {
-		fmt.Printf(`{"kind":"restored","session_id":"%s","backend":"%s","path":"%s","message_count":%d}`+"\n",
+		fmt.Printf(`{"kind":"restored","session_id":"%s","backend":"%s","path":"%s","message_count":%d}`+"
+",
 			sess.SessionID, handle.Backend, source, sess.MessageCount())
 	} else {
-		fmt.Printf("Restored session from %s (%d messages).\n", source, sess.MessageCount())
+		fmt.Printf("Restored session from %s (%d messages).
+", source, sess.MessageCount())
 	}
 
 	if len(commands) == 0 {
@@ -44,7 +51,8 @@ func resumeSession(sessionPath string, commands []string, format cli.OutputForma
 
 	// For now, just report the commands that would be executed
 	for _, cmd := range commands {
-		fmt.Printf("  Would execute: %s\n", cmd)
+		fmt.Printf("  Would execute: %s
+", cmd)
 	}
 }
 
@@ -189,12 +197,14 @@ func latestLegacySessionPath(dir string) (string, bool) {
 func exportSession(sessionReference string, outputPath string, format cli.OutputFormat) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "working directory error: %v
+", err)
 		os.Exit(1)
 	}
 	sess, handle, source, err := loadSessionForExport(cwd, sessionReference)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error loading session: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error loading session: %v
+", err)
 		os.Exit(1)
 	}
 
@@ -204,30 +214,40 @@ func exportSession(sessionReference string, outputPath string, format cli.Output
 	}
 	exportData, err := session.RenderExport(sess, exportFormat)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error rendering export: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error rendering export: %v
+", err)
 		os.Exit(1)
 	}
 
 	if outputPath != "" {
 		if dir := filepath.Dir(outputPath); dir != "." && dir != "" {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
-				fmt.Fprintf(os.Stderr, "error creating export directory: %v\n", err)
+				fmt.Fprintf(os.Stderr, "error creating export directory: %v
+", err)
 				os.Exit(1)
 			}
 		}
 		if err := os.WriteFile(outputPath, exportData, 0644); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing export: %v\n", err)
+			fmt.Fprintf(os.Stderr, "error writing export: %v
+", err)
 			os.Exit(1)
 		}
 		if format == cli.OutputJSON {
-			fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","format":"%s","messages":%d}`+"\n",
+			fmt.Printf(`{"kind":"export","session_id":"%s","file":"%s","format":"%s","messages":%d}`+"
+",
 				sess.SessionID, outputPath, exportFormat, len(sess.Messages))
 		} else {
-			fmt.Printf("Export\n  Result           wrote %s transcript\n  File             %s\n  Session          %s\n  Messages         %d\n",
+			fmt.Printf("Export
+  Result           wrote %s transcript
+  File             %s
+  Session          %s
+  Messages         %d
+",
 				exportFormat, outputPath, sess.SessionID, len(sess.Messages))
 		}
 	} else if format == cli.OutputJSON {
-		fmt.Printf(`{"kind":"export","session_id":"%s","backend":"%s","file":"%s","messages":%d,"markdown":%s}`+"\n",
+		fmt.Printf(`{"kind":"export","session_id":"%s","backend":"%s","file":"%s","messages":%d,"markdown":%s}`+"
+",
 			sess.SessionID, handle.Backend, source, len(sess.Messages), jsonString(string(exportData)))
 	} else {
 		fmt.Print(string(exportData))

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package acpx
 
 import (
@@ -104,7 +107,8 @@ func TestBuildDoctorReportWarnsOnOldNode(t *testing.T) {
 	}
 	text := RenderText(report)
 	if !strings.Contains(text, "Node.js >= 22.12") || !strings.Contains(text, "npx") {
-		t.Fatalf("doctor text missing details:\n%s", text)
+		t.Fatalf("doctor text missing details:
+%s", text)
 	}
 	jsonText, err := RenderJSON(report)
 	if err != nil {

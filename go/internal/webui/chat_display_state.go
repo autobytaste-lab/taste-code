@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -276,5 +279,9 @@ func boundedDisplayText(value string, limit int) (full string, preview string, t
 	}
 	head := limit / 2
 	tail := limit - head
-	return value, value[:head] + "\n\n… backend retained full output; showing bounded preview …\n\n" + value[len(value)-tail:], true
+	return value, value[:head] + "
+
+… backend retained full output; showing bounded preview …
+
+" + value[len(value)-tail:], true
 }

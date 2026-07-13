@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -29,8 +32,10 @@ func TestRuntimeFilesStayFocused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		lines := bytes.Count(data, []byte{'\n'})
-		if len(data) > 0 && data[len(data)-1] != '\n' {
+		lines := bytes.Count(data, []byte{'
+'})
+		if len(data) > 0 && data[len(data)-1] != '
+' {
 			lines++
 		}
 		if lines > runtimeFileLineBudget {
@@ -40,6 +45,8 @@ func TestRuntimeFilesStayFocused(t *testing.T) {
 
 	sort.Strings(overBudget)
 	if len(overBudget) > 0 {
-		t.Fatalf("runtime files exceed the %d-line budget:\n%s", runtimeFileLineBudget, strings.Join(overBudget, "\n"))
+		t.Fatalf("runtime files exceed the %d-line budget:
+%s", runtimeFileLineBudget, strings.Join(overBudget, "
+"))
 	}
 }

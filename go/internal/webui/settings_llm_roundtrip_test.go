@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -110,7 +113,8 @@ func TestSettingsEndpointSavesAndLoadsLLMProviderAndAgentBrainConfig(t *testing.
 	}
 	var saved map[string]any
 	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatalf("saved settings are invalid JSON: %v\n%s", err, data)
+		t.Fatalf("saved settings are invalid JSON: %v
+%s", err, data)
 	}
 	if _, ok := saved["providers"].(map[string]any)["deepseek"]; !ok {
 		t.Fatalf("saved providers missing deepseek: %s", data)
@@ -215,7 +219,8 @@ func TestSettingsEndpointPreservesExistingProviderAPIKeyWhenOmitted(t *testing.T
 	}
 	var saved map[string]any
 	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatalf("saved settings are invalid JSON: %v\n%s", err, data)
+		t.Fatalf("saved settings are invalid JSON: %v
+%s", err, data)
 	}
 	provider, ok := saved["providers"].(map[string]any)["deepseek"].(map[string]any)
 	if !ok {

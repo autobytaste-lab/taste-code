@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -161,7 +164,8 @@ func TestClientBuildRequestNormalizesLateSystemMessageForVLLMQueuedInput(t *test
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v\n%s", err, string(body))
+		t.Fatalf("decode request body: %v
+%s", err, string(body))
 	}
 	if len(payload.Messages) != 3 {
 		t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
@@ -201,7 +205,8 @@ func TestClientBuildLocalResponsesRequestAddsNonEmptyUserQuery(t *testing.T) {
 		} `json:"input"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v\n%s", err, string(body))
+		t.Fatalf("decode request body: %v
+%s", err, string(body))
 	}
 	if len(payload.Input) == 0 {
 		t.Fatalf("input empty in request: %s", string(body))
@@ -578,7 +583,8 @@ func TestBuildOpenAIResponsesRequestRemoteEmbeddedParserUsesPromptBasedTools(t *
 func TestDefaultJSONStringRejectsConcatenatedAndNonObjectArgumentsForVLLM(t *testing.T) {
 	cases := map[string]string{
 		`{"path":"README.md"}`:            `{"path":"README.md"}`,
-		" {\"path\":\"README.md\"} \n\t ": `{"path":"README.md"}`,
+		" {\"path\":\"README.md\"} 
+\t ": `{"path":"README.md"}`,
 		`{"a":1}{"b":2}`:                  `{}`,
 		`[]`:                              `{}`,
 		`"not-object"`:                    `{}`,
@@ -632,7 +638,8 @@ func TestPromptBasedToolInstructionsSurviveMalformedToolSchema(t *testing.T) {
 		Description: &desc,
 		InputSchema: json.RawMessage(`{"type":"object"}{"extra":true}`),
 	}})
-	if strings.Contains(instructions, "Tool schemas:\n[]") {
+	if strings.Contains(instructions, "Tool schemas:
+[]") {
 		t.Fatalf("prompt-based tool instructions degraded to empty schema list: %q", instructions)
 	}
 	if !strings.Contains(instructions, "broken_tool") || !strings.Contains(instructions, `"type": "object"`) {
@@ -1691,16 +1698,24 @@ func TestClientSendMessageCodexFirstByteWatchdogDoesNotCancelActiveStream(t *tes
 		if !ok {
 			t.Fatal("streaming not supported")
 		}
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first \"}\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first \"}
+
+")
 		flusher.Flush()
 
 		// This delay exceeds the first-byte watchdog. The watchdog should already be stopped,
 		// so the second delta should still reach the caller instead of surfacing as an error.
 		time.Sleep(3 * getCodexNoResponseTimeout())
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"second\"}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"second\"}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 		flusher.Flush()
 	}))
 	defer server.Close()
@@ -1751,13 +1766,24 @@ func TestClientSendMessageDisplaysResponsesAPIStreamingTextAndToolCalls(t *testi
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Working\"}\n\n")
-		fmt.Fprint(w, "event: response.function_call_arguments.done\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_read\",\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"README.md\\\"}\"}\n\n")
-		fmt.Fprint(w, "event: response.completed\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7,\"input_tokens_details\":{\"cached_tokens\":5},\"output_tokens\":3,\"total_tokens\":10}}}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Working\"}
+
+")
+		fmt.Fprint(w, "event: response.function_call_arguments.done
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.function_call_arguments.done\",\"output_index\":1,\"call_id\":\"call_read\",\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"README.md\\\"}\"}
+
+")
+		fmt.Fprint(w, "event: response.completed
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7,\"input_tokens_details\":{\"cached_tokens\":5},\"output_tokens\":3,\"total_tokens\":10}}}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -1823,7 +1849,8 @@ func TestClientSendMessageResponsesAPILargeStreamingToolArguments(t *testing.T) 
 	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.function_call_arguments.done\n")
+		fmt.Fprint(w, "event: response.function_call_arguments.done
+")
 		frame, err := json.Marshal(map[string]interface{}{
 			"type":         "response.function_call_arguments.done",
 			"output_index": 0,
@@ -1834,8 +1861,12 @@ func TestClientSendMessageResponsesAPILargeStreamingToolArguments(t *testing.T) 
 		if err != nil {
 			t.Fatalf("marshal frame: %v", err)
 		}
-		fmt.Fprintf(w, "data: %s\n\n", frame)
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprintf(w, "data: %s
+
+", frame)
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -1888,8 +1919,12 @@ func TestClientSendMessageAnthropicLargeInputJSONDelta(t *testing.T) {
 	arguments := fmt.Sprintf(`{"payload":%q}`, largePayload)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, `data: {"type":"message_start","usage":{"input_tokens":1,"output_tokens":0}}`+"\n\n")
-		fmt.Fprint(w, `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"tool_large","name":"bash","input":{}}}`+"\n\n")
+		fmt.Fprint(w, `data: {"type":"message_start","usage":{"input_tokens":1,"output_tokens":0}}`+"
+
+")
+		fmt.Fprint(w, `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"tool_large","name":"bash","input":{}}}`+"
+
+")
 		frame, err := json.Marshal(map[string]interface{}{
 			"type":  "content_block_delta",
 			"index": 0,
@@ -1901,10 +1936,18 @@ func TestClientSendMessageAnthropicLargeInputJSONDelta(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal frame: %v", err)
 		}
-		fmt.Fprintf(w, "data: %s\n\n", frame)
-		fmt.Fprint(w, `data: {"type":"content_block_stop","index":0}`+"\n\n")
-		fmt.Fprint(w, `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`+"\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprintf(w, "data: %s
+
+", frame)
+		fmt.Fprint(w, `data: {"type":"content_block_stop","index":0}`+"
+
+")
+		fmt.Fprint(w, `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`+"
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -1948,11 +1991,19 @@ func TestClientSendMessageResponsesAPIOutputTextDoneEmitsShortText(t *testing.T)
 	apiMode := "responses"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_text.done\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}\n\n")
-		fmt.Fprint(w, "event: response.completed\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1,\"total_tokens\":4}}}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.done
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}
+
+")
+		fmt.Fprint(w, "event: response.completed
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":3,\"output_tokens\":1,\"total_tokens\":4}}}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -1999,11 +2050,19 @@ func TestClientSendMessageResponsesAPIOutputTextDoneDoesNotDuplicateDelta(t *tes
 	apiMode := "responses"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n")
-		fmt.Fprint(w, "event: response.output_text.done\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}
+
+")
+		fmt.Fprint(w, "event: response.output_text.done
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.done\",\"text\":\"ok\"}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -2050,11 +2109,19 @@ func TestClientSendMessageResponsesAPIStreamsRefusal(t *testing.T) {
 	apiMode := "responses"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.refusal.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.refusal.delta\",\"delta\":\"I can't\"}\n\n")
-		fmt.Fprint(w, "event: response.refusal.done\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.refusal.done\",\"refusal\":\"I can't help with that.\"}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.refusal.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.refusal.delta\",\"delta\":\"I can't\"}
+
+")
+		fmt.Fprint(w, "event: response.refusal.done
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.refusal.done\",\"refusal\":\"I can't help with that.\"}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -2101,9 +2168,14 @@ func TestClientSendMessageResponsesAPIStreamsReasoningSummary(t *testing.T) {
 	apiMode := "responses"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.reasoning_summary_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"Checking constraints.\"}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.reasoning_summary_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"Checking constraints.\"}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -2150,9 +2222,14 @@ func TestClientSendMessageResponsesAPIIncompleteReturnsError(t *testing.T) {
 	apiMode := "responses"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.incomplete\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.incomplete
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -2266,7 +2343,9 @@ func TestBuildOpenAIResponsesRequestUsesCreateResponseShape(t *testing.T) {
 func TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "", "gpt-4.1")
 	opts := SendOptions{
-		SystemPrompt: "stable instructions\n" + systemPromptDynamicBoundary + "\nbranch status changes often",
+		SystemPrompt: "stable instructions
+" + systemPromptDynamicBoundary + "
+branch status changes often",
 		MaxTokens:    64,
 	}
 
@@ -2296,7 +2375,9 @@ func TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput(t *testing.T) 
 	}
 
 	changedDynamicOpts := opts
-	changedDynamicOpts.SystemPrompt = "stable instructions\n" + systemPromptDynamicBoundary + "\ndifferent volatile task context"
+	changedDynamicOpts.SystemPrompt = "stable instructions
+" + systemPromptDynamicBoundary + "
+different volatile task context"
 	dynamicBody, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
 		types.NewUserText("second user request"),
 	}, changedDynamicOpts, "gpt-4.1", 64, true)
@@ -2312,7 +2393,9 @@ func TestBuildOpenAIResponsesPromptCacheKeyIgnoresNewestUserInput(t *testing.T) 
 	}
 
 	changedStableOpts := opts
-	changedStableOpts.SystemPrompt = "different stable instructions\n" + systemPromptDynamicBoundary + "\nbranch status changes often"
+	changedStableOpts.SystemPrompt = "different stable instructions
+" + systemPromptDynamicBoundary + "
+branch status changes often"
 	thirdBody, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
 		types.NewUserText("second user request"),
 	}, changedStableOpts, "gpt-4.1", 64, true)
@@ -2360,7 +2443,10 @@ func TestBuildOpenAIResponsesRequestIncludesImageAndFileInputs(t *testing.T) {
 	filePath := writeTempAttachment(t, "notes.txt", []byte("hello file"))
 
 	body, err := client.buildOpenAIResponsesRequest([]types.ConversationMessage{
-		types.NewUserText("Review these\n\nAttached image: " + imagePath + "\nAttached file: " + filePath),
+		types.NewUserText("Review these
+
+Attached image: " + imagePath + "
+Attached file: " + filePath),
 	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
 	if err != nil {
 		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
@@ -2399,7 +2485,8 @@ func TestBuildOpenAIResponsesRequestReplaysFunctionCallWithCallIDOnly(t *testing
 		types.NewAssistant([]types.ContentBlock{
 			types.NewToolUseBlock("call_MAu7EurXbjyHjAD5podUo80v", "bash", `{"command":"ls"}`),
 		}),
-		types.NewToolResult("call_MAu7EurXbjyHjAD5podUo80v", "bash", "file1\nfile2", false),
+		types.NewToolResult("call_MAu7EurXbjyHjAD5podUo80v", "bash", "file1
+file2", false),
 	}, SendOptions{MaxTokens: 64}, "gpt-4.1", 64, true)
 	if err != nil {
 		t.Fatalf("buildOpenAIResponsesRequest error: %v", err)
@@ -2587,11 +2674,13 @@ func TestClientSendMessageInvalidModelShowsProviderModelList(t *testing.T) {
 	}
 	for _, want := range []string{`Model "bad-model" is not available`, "Available models", "gpt-5.5", "gpt-5.4", "gpt-4.1-mini", "--model"} {
 		if !strings.Contains(errText, want) {
-			t.Fatalf("error text missing %q:\n%s", want, errText)
+			t.Fatalf("error text missing %q:
+%s", want, errText)
 		}
 	}
 	if strings.Contains(errText, "HTTP 404") {
-		t.Fatalf("expected model guidance instead of raw HTTP error:\n%s", errText)
+		t.Fatalf("expected model guidance instead of raw HTTP error:
+%s", errText)
 	}
 }
 
@@ -2621,7 +2710,8 @@ func TestClientGenerateTextInvalidModelShowsProviderModelList(t *testing.T) {
 	}
 	for _, want := range []string{`Model "local-bad" is not available`, "local-good", "local-fast"} {
 		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("error missing %q:\n%s", want, err.Error())
+			t.Fatalf("error missing %q:
+%s", want, err.Error())
 		}
 	}
 }
@@ -2911,8 +3001,12 @@ func TestClientOpenAICompatibleEndpointAcceptsFullChatCompletionsBaseURL(t *test
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}` + "\n\n"))
-		w.Write([]byte("data: [DONE]\n\n"))
+		w.Write([]byte(`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}` + "
+
+"))
+		w.Write([]byte("data: [DONE]
+
+"))
 	}))
 	defer server.Close()
 
@@ -2962,7 +3056,8 @@ func TestBuildRequestOpenAITranslatesToolConversation(t *testing.T) {
 		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{
 			{Type: "tool_use", ToolUseID: "call_1", ToolName: "bash", ToolInput: `{"command":"ls"}`},
 		}},
-		types.NewToolResult("call_1", "bash", "file1\nfile2", false),
+		types.NewToolResult("call_1", "bash", "file1
+file2", false),
 	}, SendOptions{MaxTokens: 512})
 	if err != nil {
 		t.Fatalf("buildRequest error: %v", err)
@@ -2998,7 +3093,8 @@ func TestBuildRequestOpenAITranslatesToolConversation(t *testing.T) {
 	}
 
 	toolMsg := messages[2].(map[string]interface{})
-	if toolMsg["role"] != "tool" || toolMsg["tool_call_id"] != "call_1" || toolMsg["content"] != "file1\nfile2" {
+	if toolMsg["role"] != "tool" || toolMsg["tool_call_id"] != "call_1" || toolMsg["content"] != "file1
+file2" {
 		t.Fatalf("bad tool message: %+v", toolMsg)
 	}
 }
@@ -3031,7 +3127,9 @@ func TestBuildRequestWithStopSequences(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderAnthropic, "", "claude-sonnet-4-20250514")
 
 	opts := SendOptions{
-		StopSequences: []string{"\n\n", "END"},
+		StopSequences: []string{"
+
+", "END"},
 	}
 
 	body, err := client.buildRequest([]types.ConversationMessage{}, opts)
@@ -3068,7 +3166,9 @@ func TestClientStreaming(t *testing.T) {
 		}
 
 		for _, event := range events {
-			w.Write([]byte(event + "\n\n"))
+			w.Write([]byte(event + "
+
+"))
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
@@ -3118,7 +3218,9 @@ func TestClientStreamingOpenAI(t *testing.T) {
 		}
 
 		for _, event := range events {
-			w.Write([]byte(event + "\n\n"))
+			w.Write([]byte(event + "
+
+"))
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
 			}
@@ -3219,7 +3321,9 @@ func TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage(t *te
 func TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"1. Analyze\n2. Final Selection:\n\"What single friction point should the CLI notes app remove first?\""},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":256}}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"1. Analyze
+2. Final Selection:
+\"What single friction point should the CLI notes app remove first?\""},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":256}}`))
 	}))
 	defer server.Close()
 
@@ -3246,9 +3350,15 @@ func TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse(t *testing.
 		}
 		sawStream, _ = body["stream"].(bool)
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Which users\"}}]}\n\n")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\" should v1 serve?\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":6,\"total_tokens\":11}}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Which users\"}}]}
+
+")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\" should v1 serve?\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":6,\"total_tokens\":11}}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -3272,11 +3382,19 @@ func TestClientGenerateTextOpenAICompatibleConsumesStreamingResponse(t *testing.
 func TestClientGenerateTextConsumesResponsesAPIStreamingResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Which workflow\"}\n\n")
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" should GSD plan first?\"}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Which workflow\"}
+
+")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" should GSD plan first?\"}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 
@@ -3298,12 +3416,21 @@ func TestClientGenerateTextConsumesResponsesAPIStreamingResponse(t *testing.T) {
 func TestClientGenerateTextConsumesAnthropicStyleStreamingResponseFromCompatProvider(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: message_start\n")
-		fmt.Fprint(w, "data: {\"type\":\"message_start\"}\n\n")
-		fmt.Fprint(w, "event: content_block_delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Who should\"}}\n\n")
-		fmt.Fprint(w, "event: content_block_delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" use v1 first?\"}}\n\n")
+		fmt.Fprint(w, "event: message_start
+")
+		fmt.Fprint(w, "data: {\"type\":\"message_start\"}
+
+")
+		fmt.Fprint(w, "event: content_block_delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Who should\"}}
+
+")
+		fmt.Fprint(w, "event: content_block_delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" use v1 first?\"}}
+
+")
 	}))
 	defer server.Close()
 
@@ -3448,7 +3575,9 @@ func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
 			`data:[DONE]`,
 		}
 		for _, event := range events {
-			w.Write([]byte(event + "\n\n"))
+			w.Write([]byte(event + "
+
+"))
 		}
 	}))
 	defer server.Close()
@@ -3477,12 +3606,23 @@ func TestClientStreamingOpenAIDataWithoutSpace(t *testing.T) {
 func TestClientStreamingOpenAIForwardsPromptProcessingEvents(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte("event: prompt_processing.start\n\n"))
-		w.Write([]byte("event: prompt_processing.progress\n"))
-		w.Write([]byte("data: {\"progress\":0.5}\n\n"))
-		w.Write([]byte("event: prompt_processing.end\n\n"))
-		w.Write([]byte(`data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}` + "\n\n"))
-		w.Write([]byte("data: [DONE]\n\n"))
+		w.Write([]byte("event: prompt_processing.start
+
+"))
+		w.Write([]byte("event: prompt_processing.progress
+"))
+		w.Write([]byte("data: {\"progress\":0.5}
+
+"))
+		w.Write([]byte("event: prompt_processing.end
+
+"))
+		w.Write([]byte(`data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}` + "
+
+"))
+		w.Write([]byte("data: [DONE]
+
+"))
 	}))
 	defer server.Close()
 
@@ -3526,7 +3666,9 @@ func TestClientStreamingOpenAIAccumulatesToolCallArgumentChunks(t *testing.T) {
 			`data: [DONE]`,
 		}
 		for _, event := range events {
-			w.Write([]byte(event + "\n\n"))
+			w.Write([]byte(event + "
+
+"))
 		}
 	}))
 	defer server.Close()
@@ -4040,9 +4182,15 @@ func TestClientDeepSeekProviderUsesDedicatedChatCompletionsClient(t *testing.T) 
 			t.Fatalf("decode request: %v", err)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n"))
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n"))
-		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}
+
+"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}
+
+"))
+		_, _ = w.Write([]byte("data: [DONE]
+
+"))
 	}))
 	defer server.Close()
 
@@ -4155,11 +4303,19 @@ func TestClientCodexNoResponseTimeoutRetriesBeforeStreaming(t *testing.T) {
 			<-r.Context().Done()
 			return
 		}
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"retried\"}\n\n")
-		fmt.Fprint(w, "event: response.completed\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{}}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"retried\"}
+
+")
+		fmt.Fprint(w, "event: response.completed
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{}}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 	openAICodexBackendBaseURL = server.URL + "/backend-api/codex"
@@ -4219,9 +4375,14 @@ func TestClientCodexNoResponseTimeoutDoesNotRetryAfterFirstByte(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attempts++
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_text.delta\n")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first\"}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta
+")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"first\"}
+
+")
+		fmt.Fprint(w, "data: [DONE]
+
+")
 	}))
 	defer server.Close()
 	openAICodexBackendBaseURL = server.URL + "/backend-api/codex"

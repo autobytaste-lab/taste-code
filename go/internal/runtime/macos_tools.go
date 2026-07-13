@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -823,7 +826,8 @@ func commandError(name string, stderr string, err error) error {
 
 // splitNonEmptyLines implements the split non empty lines operation.
 func splitNonEmptyLines(value string) []string {
-	lines := strings.Split(value, "\n")
+	lines := strings.Split(value, "
+")
 	result := make([]string, 0, len(lines))
 	for _, line := range lines {
 		line = strings.TrimSpace(line)

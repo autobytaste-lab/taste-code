@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ExcludedPatterns defines directories/files to skip (target, .git, node_modules, __pycache__, etc.) and scanDirectoryTree walks the workspace for context injection into system prompts.
 package runtime
 
@@ -108,7 +111,8 @@ func (s *CodebaseScanner) Scan() ScanResult {
 	complexityScore := s.calculateComplexity(totalLines, fileCount)
 
 	elapsed := time.Since(start).Milliseconds()
-	fmt.Printf("[tastecode] Codebase scan complete: %d files, ~%d tokens in %dms\n",
+	fmt.Printf("[tastecode] Codebase scan complete: %d files, ~%d tokens in %dms
+",
 		fileCount, estimatedTokens, elapsed)
 
 	return ScanResult{
@@ -213,12 +217,14 @@ func countFileLines(path string) (uint64, error) {
 
 	var lines uint64
 	for _, b := range data {
-		if b == '\n' {
+		if b == '
+' {
 			lines++
 		}
 	}
 	// If file doesn't end with newline but has content, count the last line
-	if len(data) > 0 && data[len(data)-1] != '\n' {
+	if len(data) > 0 && data[len(data)-1] != '
+' {
 		lines++
 	}
 

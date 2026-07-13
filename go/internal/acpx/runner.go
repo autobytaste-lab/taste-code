@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package acpx integrates TasteCode with the external acpx headless ACP client.
 package acpx
 
@@ -361,17 +364,24 @@ func nodeVersionAtLeast(raw string, major int, minor int) bool {
 // RenderText renders a human-readable doctor report.
 func RenderText(report DoctorReport) string {
 	var b strings.Builder
-	b.WriteString("ACPX\n")
-	b.WriteString(fmt.Sprintf("  Status      %s\n", report.Status))
+	b.WriteString("ACPX
+")
+	b.WriteString(fmt.Sprintf("  Status      %s
+", report.Status))
 	if command := strings.Join(report.Invocation.Command(), " "); command != "" {
-		b.WriteString(fmt.Sprintf("  Command     %s\n", command))
-		b.WriteString(fmt.Sprintf("  Source      %s\n", report.Invocation.Source))
+		b.WriteString(fmt.Sprintf("  Command     %s
+", command))
+		b.WriteString(fmt.Sprintf("  Source      %s
+", report.Invocation.Source))
 	}
-	b.WriteString("  Checks\n")
+	b.WriteString("  Checks
+")
 	for _, check := range report.Checks {
-		b.WriteString(fmt.Sprintf("    %-11s %-7s %s\n", check.Name, check.Status, check.Message))
+		b.WriteString(fmt.Sprintf("    %-11s %-7s %s
+", check.Name, check.Status, check.Message))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return strings.TrimRight(b.String(), "
+")
 }
 
 // RenderJSON renders a doctor report as stable JSON.
@@ -619,7 +629,8 @@ func SplitCommandLine(input string) ([]string, error) {
 			quote = r
 			continue
 		}
-		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
+		if r == ' ' || r == '\t' || r == '
+' || r == '\r' {
 			if current.Len() > 0 {
 				args = append(args, current.String())
 				current.Reset()

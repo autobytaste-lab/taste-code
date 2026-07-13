@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -65,6 +68,48 @@ func TestGoAIVLLMMessagesDoesNotAppendAfterUserOrAssistant(t *testing.T) {
 				t.Fatalf("messages = %#v; want no synthetic continuation", got)
 			}
 		})
+	}
+}
+
+func TestGoAIVLLMGenerateParamsKeepsSystemOnlyAsLeadingMessage(t *testing.T) {
+	messages := []types.ConversationMessage{
+		types.NewUserText("before compaction"),
+		{
+			Role: types.MessageRoleSystem,
+			Blocks: []types.ContentBlock{{
+				Type: "text",
+				Text: "compacted context summary",
+			}},
+		},
+		types.NewUserText("active prompt"),
+	}
+
+	var client Client
+	params, err := client.goaiVLLMGenerateParams(messages, SendOptions{
+		SystemPrompt: "runtime instructions",
+		MaxTokens:    32,
+	})
+	if err != nil {
+		t.Fatalf("goaiVLLMGenerateParams returned error: %v", err)
+	}
+	if params.System != "" {
+		t.Fatalf("params.System = %q, want empty to avoid duplicate late system message in goai/vLLM serialization", params.System)
+	}
+	if len(params.Messages) != 3 {
+		t.Fatalf("params.Messages length = %d (%#v), want leading system plus two user messages", len(params.Messages), params.Messages)
+	}
+	if params.Messages[0].Role != provider.RoleSystem {
+		t.Fatalf("first role = %q, want system", params.Messages[0].Role)
+	}
+	if got := params.Messages[0].Content[0].Text; got != "runtime instructions
+
+compacted context summary" {
+		t.Fatalf("leading system content = %q", got)
+	}
+	for i, msg := range params.Messages[1:] {
+		if msg.Role == provider.RoleSystem {
+			t.Fatalf("message %d is a non-leading system message: %#v", i+1, msg)
+		}
 	}
 }
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // PromptCacheEntry / CacheControl: Anthropic cache-control metadata for request optimization — marks which parts of the system prompt and message history should be cached to reduce latency.
 package types
 

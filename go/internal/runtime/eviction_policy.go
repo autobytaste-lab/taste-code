@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // EvictionPolicy defines how entries are evicted from registries (max entries cap, stale TTL in seconds, auto-remove terminal states). DefaultEvictionPolicy matches Rust defaults with 30-minute stale TTL.
 package runtime
 

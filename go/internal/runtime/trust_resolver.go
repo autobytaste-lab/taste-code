@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TrustPromptCues detect trust prompts in terminal output (e.g., 'Are you sure?', 'y/N'). TrustPolicy defines how trust decisions are handled (auto-accept, prompt-user, deny). Used during worker boot sequences.
 package runtime
 

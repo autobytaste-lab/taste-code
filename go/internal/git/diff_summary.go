@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package git
 
 import (
@@ -85,7 +88,8 @@ func gitOutputStringAt(ctx context.Context, cwd string, args ...string) string {
 // parseNameStatus implements the parse name status operation.
 func parseNameStatus(output string) []ChangedFile {
 	var files []ChangedFile
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -114,7 +118,8 @@ func parseNameStatus(output string) []ChangedFile {
 // parseNumstat implements the parse numstat operation.
 func parseNumstat(output string) []ChangedFile {
 	var files []ChangedFile
-	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -281,7 +286,8 @@ func filterPreTurnWorkingTree(files []ChangedFile, preTurn []ChangedFile) []Chan
 func untrackedChangedFiles(ctx context.Context, cwd string) []ChangedFile {
 	out := gitOutputStringAt(ctx, cwd, "ls-files", "--others", "--exclude-standard")
 	var files []ChangedFile
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(out), "
+") {
 		path := strings.TrimSpace(line)
 		if path != "" {
 			files = append(files, ChangedFile{Path: path, Status: "untracked"})

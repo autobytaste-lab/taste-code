@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -197,7 +200,8 @@ func writeSettingsMap(configDir string, settings map[string]interface{}) error {
 	if err != nil {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
 		return fmt.Errorf("write settings: %w", err)
 	}

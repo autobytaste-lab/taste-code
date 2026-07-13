@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Runtime telemetry compatibility facade. Event contracts and sink adapters
 // live in internal/telemetry; SessionTracer remains in the runtime package.
 package runtime

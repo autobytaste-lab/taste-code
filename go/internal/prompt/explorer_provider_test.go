@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package prompt
 
 import (
@@ -14,10 +17,12 @@ import (
 // context provider builds workspace info.
 func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test
+"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main
+"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	runGitMaybe(t, root, "init", "--quiet")
@@ -31,7 +36,8 @@ func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 	}
 	for _, want := range []string{"Root directory:", root, "Absolute workspace root:", "Path guidance:", "Every tool-call argument", "read_file.path", filepath.Join(root, "clients/flutter/tastecode_ui/lib/main.dart"), "Languages:", "- go:", "Config files:", "go.mod"} {
 		if !strings.Contains(info, want) {
-			t.Fatalf("workspace info missing %q:\n%s", want, info)
+			t.Fatalf("workspace info missing %q:
+%s", want, info)
 		}
 	}
 	tree, err := provider.GetFileTree("")
@@ -39,7 +45,8 @@ func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(tree, "main.go") || strings.Contains(tree, ".git/") {
-		t.Fatalf("unexpected file tree:\n%s", tree)
+		t.Fatalf("unexpected file tree:
+%s", tree)
 	}
 }
 
@@ -47,7 +54,8 @@ func TestExplorerContextProviderBuildsWorkspaceInfo(t *testing.T) {
 // by explorer context provider includes knowledge graph task context.
 func TestExplorerContextProviderIncludesKnowledgeGraphTaskContext(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.test
+"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte(`package main
@@ -69,7 +77,8 @@ func (s *Service) Run() {}
 		t.Fatal(err)
 	}
 	if !strings.Contains(info, "Knowledge graph:") || !strings.Contains(info, "- Nodes:") {
-		t.Fatalf("workspace info should include graph status:\n%s", info)
+		t.Fatalf("workspace info should include graph status:
+%s", info)
 	}
 
 	taskContext, err := provider.GetTaskContext("Service.Run")
@@ -78,7 +87,8 @@ func (s *Service) Run() {}
 	}
 	for _, want := range []string{"Knowledge graph task context", "Graph status: fresh.", "Matched symbols:", "Graph suggested reads:", "main.go"} {
 		if !strings.Contains(taskContext, want) {
-			t.Fatalf("task context missing %q:\n%s", want, taskContext)
+			t.Fatalf("task context missing %q:
+%s", want, taskContext)
 		}
 	}
 }
@@ -95,6 +105,7 @@ func runGitMaybe(t *testing.T, root string, args ...string) {
 	)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Skipf("git unavailable or command failed: git %v: %v\n%s", args, err, output)
+		t.Skipf("git unavailable or command failed: git %v: %v
+%s", args, err, output)
 	}
 }

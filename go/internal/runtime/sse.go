@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // IncrementalSseParser re-exports the API-layer SSE parser for runtime use during LLM response streaming. Buffers bytes and splits frames into typed StreamEvents.
 package runtime
 
@@ -32,7 +35,9 @@ func (p *IncrementalSseParser) PushChunk(chunk string) []SseEvent {
 	p.buffer += chunk
 	var events []SseEvent
 
-	for i := strings.IndexByte(p.buffer, '\n'); i >= 0; i = strings.IndexByte(p.buffer, '\n') {
+	for i := strings.IndexByte(p.buffer, '
+'); i >= 0; i = strings.IndexByte(p.buffer, '
+') {
 		line := p.buffer[:i]
 		p.buffer = p.buffer[i+1:]
 		// strip \r
@@ -99,7 +104,8 @@ func (p *IncrementalSseParser) takeEvent() *SseEvent {
 		return nil
 	}
 	event := SseEvent{
-		Data: strings.Join(p.dataLines, "\n"),
+		Data: strings.Join(p.dataLines, "
+"),
 	}
 	if p.eventName != nil {
 		event.Event = p.eventName

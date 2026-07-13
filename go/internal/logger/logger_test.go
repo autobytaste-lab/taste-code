@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package logger
 
 import (
@@ -26,9 +29,11 @@ func TestLoggerWritesJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	if len(lines) != 3 {
-		t.Fatalf("lines = %d, want 3\n%s", len(lines), string(data))
+		t.Fatalf("lines = %d, want 3
+%s", len(lines), string(data))
 	}
 	var record map[string]interface{}
 	if err := json.Unmarshal([]byte(lines[2]), &record); err != nil {

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -14,7 +17,8 @@ func main() {
 	root := os.Getenv("TASTECODE_PLUGIN_ROOT")
 	s := gsd.NewServer(root, version)
 	if err := server.ServeStdio(s); err != nil {
-		fmt.Fprintf(os.Stderr, "gsd MCP server error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "gsd MCP server error: %v
+", err)
 		os.Exit(1)
 	}
 }

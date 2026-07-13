@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Plugin struct with metadata (name, version, hooks) and hook registration. Defines PluginKind enum identifying the source of a plugin (builtin vs external).
 package plugin
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -179,7 +182,8 @@ func (s *Server) peekUIErrorsFromDiagnostics(limit int) ([]uiErrorDTO, uint64) {
 		}
 		return nil, drainedThrough
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	lines := strings.Split(strings.TrimSpace(string(data)), "
+")
 	if len(lines) == 1 && strings.TrimSpace(lines[0]) == "" {
 		return nil, drainedThrough
 	}

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // .env file parsing with env-var precedence and directory walk-up. Checks os.Getenv first, then walks from CWD to root looking for .env files.
 package api
 

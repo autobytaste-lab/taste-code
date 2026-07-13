@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package tools implements the concrete tool handlers that the LLM can invoke
 // during a conversation turn. Each handler receives JSON input, performs its
 // operation (file I/O, shell execution, web fetch, agent spawning, etc.), and

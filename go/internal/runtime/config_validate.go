@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ConfigDiagnostic detects unknown/wrong-type/deprecated fields in settings.json with actionable suggestions for each diagnostic kind.
 package runtime
 
@@ -281,7 +284,8 @@ func findKeyLine(source, key string) *int {
 					// Count newlines before absolute to get line number (1-based).
 					line := 0
 					for i2 := range source[:absolute] {
-						if source[i2] == '\n' {
+						if source[i2] == '
+' {
 							line++
 						}
 					}
@@ -505,5 +509,6 @@ func FormatDiagnostics(result *ValidationResult) string {
 	for _, e := range result.Errors {
 		lines = append(lines, fmt.Sprintf("error: %s", e))
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }

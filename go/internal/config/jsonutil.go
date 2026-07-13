@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // JsonType enum (Null/Bool/Number/String/Array/Object) for introspecting JSON values during config validation. Provides type-checking helpers used by the validator.
 package config
 

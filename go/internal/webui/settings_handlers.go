@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -731,7 +734,8 @@ func (s *Server) writeUserSettingsJSON(raw string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	out = append(out, '\n')
+	out = append(out, '
+')
 	if err := os.WriteFile(settingsPath, out, 0644); err != nil {
 		return "", "", fmt.Errorf("write settings: %w", err)
 	}

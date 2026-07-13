@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Internal string helpers for JSONL parsing: joinStrings, splitLines, trimSpace — thin wrappers around strings package used by the session loader.
 package session
 
@@ -12,7 +15,8 @@ func joinStrings(parts []string, sep string) string {
 
 // splitLines implements the split lines operation.
 func splitLines(s string) []string {
-	return strings.Split(s, "\n")
+	return strings.Split(s, "
+")
 }
 
 // trimSpace implements the trim space operation.

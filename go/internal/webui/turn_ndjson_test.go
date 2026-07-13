@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -263,10 +266,14 @@ func TestSubmitNDJSONToolUseTurn(t *testing.T) {
 // Flutter-side parser issues.
 func TestSubmitNDJSONStreamFullCapture(t *testing.T) {
 	submitFn := func(ctx context.Context, input string, emitFunc tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
-		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 1\n"})
-		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 2\n"})
+		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 1
+"})
+		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 2
+"})
 		return tui.BubbleREPLSubmitResult{
-			Output: "Step 1\nStep 2\nFinal answer.",
+			Output: "Step 1
+Step 2
+Final answer.",
 		}, nil
 	}
 
@@ -281,7 +288,8 @@ func TestSubmitNDJSONStreamFullCapture(t *testing.T) {
 
 	// Print the full NDJSON body for debugging — Flutter consumers can
 	// compare against this output to verify their parser.
-	t.Logf("Full NDJSON response body (%d bytes):\n%s",
+	t.Logf("Full NDJSON response body (%d bytes):
+%s",
 		rec.Body.Len(), rec.Body.String())
 
 	// Also verify parseability.

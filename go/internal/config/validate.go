@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // DiagnosticKind enum (UnknownKey/WrongType/Deprecated) and Validate function: detects unknown keys, wrong types, and deprecated fields in settings.json with actionable suggestions.
 package config
 
@@ -776,7 +779,8 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 				s, ok := hostname.(string)
 				if !ok {
 					add("tailscale.hostname", "must be a string")
-				} else if strings.ContainsAny(strings.TrimSpace(s), " \t\r\n/") {
+				} else if strings.ContainsAny(strings.TrimSpace(s), " \t\r
+/") {
 					add("tailscale.hostname", "must be a hostname without whitespace or slashes")
 				}
 			}
@@ -867,7 +871,8 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 				dsnEnv, ok := dsnEnvRaw.(string)
 				if !ok {
 					add("sessionPersistence.postgresDsnEnv", "must be a string")
-				} else if strings.TrimSpace(dsnEnv) == "" || strings.ContainsAny(strings.TrimSpace(dsnEnv), " \t\r\n") {
+				} else if strings.TrimSpace(dsnEnv) == "" || strings.ContainsAny(strings.TrimSpace(dsnEnv), " \t\r
+") {
 					add("sessionPersistence.postgresDsnEnv", "must be a non-empty environment variable name")
 				}
 			}

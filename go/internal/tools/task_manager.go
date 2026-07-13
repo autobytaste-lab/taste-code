@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TaskPacket / TaskStatus enums create, track, and persist structured background tasks with acceptance tests, branch/commit policies, scope definition, and reporting contract for worker dispatch.
 package tools
 

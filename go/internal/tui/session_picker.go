@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SessionPicker: interactive list view for selecting/creating sessions from the TUI, supporting key-based selection, filtering by session ID/metadata, and new-session creation.
 package tui
 
@@ -94,7 +97,9 @@ func (sp *SessionPicker) Render() string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString("=== Sessions ===\n\n")
+	sb.WriteString("=== Sessions ===
+
+")
 
 	for i := start; i < end; i++ {
 		item := visible[i]
@@ -108,12 +113,15 @@ func (sp *SessionPicker) Render() string {
 			idShort = item.ID[:8]
 		}
 
-		sb.WriteString(fmt.Sprintf("%s%s  \"%s\"  %d msgs  %s\n",
+		sb.WriteString(fmt.Sprintf("%s%s  \"%s\"  %d msgs  %s
+",
 			prefix, idShort, item.Title, item.MessageCount, item.LastUpdated))
 	}
 
 	if sp.filter != "" {
-		sb.WriteString(fmt.Sprintf("\nFilter: %s_\n", sp.filter))
+		sb.WriteString(fmt.Sprintf("
+Filter: %s_
+", sp.filter))
 	}
 
 	totalPages := (len(visible) + sp.pageSize - 1) / sp.pageSize
@@ -194,7 +202,8 @@ func (gh *GradientHeader) Render() string {
 	titleLine := fmt.Sprintf(" %s ", gh.title)
 	padding := (gh.width - len(titleLine)) / 2
 	if padding > 0 {
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 		for i := 0; i < padding; i++ {
 			sb.WriteString(" ")
 		}
@@ -204,7 +213,8 @@ func (gh *GradientHeader) Render() string {
 	// Subtitle line (optional)
 	if gh.subtitle != "" {
 		subLine := fmt.Sprintf(" %s ", gh.subtitle)
-		sb.WriteString("\n")
+		sb.WriteString("
+")
 		padding = (gh.width - len(subLine)) / 2
 		if padding > 0 {
 			for i := 0; i < padding; i++ {
@@ -215,7 +225,8 @@ func (gh *GradientHeader) Render() string {
 	}
 
 	// Bottom border
-	sb.WriteString("\n")
+	sb.WriteString("
+")
 	sb.WriteString(strings.Repeat("─", gh.width))
 
 	return sb.String()

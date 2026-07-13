@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ToolDefinition, ResourceDefinition, CallToolResult: high-level MCP client protocol types for representing callable tools and readable resources on remote servers.
 package mcp
 

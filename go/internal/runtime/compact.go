@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // CompactionConfig controls when/how a session is compacted via LLM summarization with message pruning and continuation preamble to resume seamlessly after compaction.
 package runtime
 
@@ -12,7 +15,9 @@ import (
 )
 
 const (
-	compactContinuationPreamble    = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
+	compactContinuationPreamble    = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+"
 	compactRecentMessagesNote      = "Recent messages are preserved verbatim."
 	compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
 	maxCompactSummaryHighlights    = 8
@@ -88,19 +93,24 @@ func FormatCompactSummary(summary string) string {
 	if content := extractTagBlock(withoutAnalysis, "summary"); content != "" {
 		formatted = strings.Replace(withoutAnalysis,
 			fmt.Sprintf("<summary>%s</summary>", content),
-			fmt.Sprintf("Summary:\n%s", strings.TrimSpace(content)), 1)
+			fmt.Sprintf("Summary:
+%s", strings.TrimSpace(content)), 1)
 	}
-	return strings.TrimRight(collapseBlankLines(formatted), "\n")
+	return strings.TrimRight(collapseBlankLines(formatted), "
+")
 }
 
 // GetCompactContinuationMessage builds the synthetic system message after compaction.
 func GetCompactContinuationMessage(summary string, suppressFollowUpQuestions bool, recentMessagesPreserved bool) string {
 	base := fmt.Sprintf("%s%s", compactContinuationPreamble, FormatCompactSummary(summary))
 	if recentMessagesPreserved {
-		base += "\n\n" + compactRecentMessagesNote
+		base += "
+
+" + compactRecentMessagesNote
 	}
 	if suppressFollowUpQuestions {
-		base += "\n" + compactDirectResumeInstruction
+		base += "
+" + compactDirectResumeInstruction
 	}
 	return base
 }
@@ -229,7 +239,9 @@ func HandleOversizedFirstInput(s *session.Session, cfg AggressiveCompactionConfi
 			}
 		}
 
-		truncationNote := "NOTE: Your initial input was very large and has been truncated to fit within context limits. \n\nThe beginning and end of your message have been preserved. If you need to discuss specific portions that were removed, please provide them separately or break your request into smaller parts."
+		truncationNote := "NOTE: Your initial input was very large and has been truncated to fit within context limits. 
+
+The beginning and end of your message have been preserved. If you need to discuss specific portions that were removed, please provide them separately or break your request into smaller parts."
 		systemMsg := types.NewSystem([]types.ContentBlock{types.NewTextBlock(truncationNote)})
 
 		newMessages := make([]types.ConversationMessage, 0, len(cloned.Messages)+1)
@@ -347,9 +359,12 @@ func extractExistingCompactedSummary(msg types.ConversationMessage) string {
 	if suffix == text {
 		return ""
 	}
-	parts := strings.SplitN(suffix, fmt.Sprintf("\n\n%s", compactRecentMessagesNote), 2)
+	parts := strings.SplitN(suffix, fmt.Sprintf("
+
+%s", compactRecentMessagesNote), 2)
 	suffix = parts[0]
-	parts = strings.SplitN(suffix, fmt.Sprintf("\n%s", compactDirectResumeInstruction), 2)
+	parts = strings.SplitN(suffix, fmt.Sprintf("
+%s", compactDirectResumeInstruction), 2)
 	suffix = parts[0]
 	return strings.TrimSpace(suffix)
 }
@@ -473,7 +488,8 @@ func summarizeMessages(messages []types.ConversationMessage) string {
 	}
 
 	lines = append(lines, "</summary>")
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // mergeCompactSummaries implements the merge compact summaries operation.
@@ -507,17 +523,21 @@ func mergeCompactSummaries(existingSummary string, newSummary string) string {
 		}
 	}
 	lines = append(lines, "</summary>")
-	return boundedCompactSummary(strings.Join(lines, "\n"))
+	return boundedCompactSummary(strings.Join(lines, "
+"))
 }
 
 func boundedCompactSummary(summary string) string {
 	formatted := strings.TrimSpace(FormatCompactSummary(summary))
-	formatted = strings.TrimPrefix(formatted, "Summary:\n")
+	formatted = strings.TrimPrefix(formatted, "Summary:
+")
 	formatted = strings.TrimSpace(formatted)
 	if formatted == "" {
 		return "<summary>No context to summarize.</summary>"
 	}
-	return "<summary>\n" + strings.TrimSpace(CompressSummaryText(formatted)) + "\n</summary>"
+	return "<summary>
+" + strings.TrimSpace(CompressSummaryText(formatted)) + "
+</summary>"
 }
 
 // firstTextBlock implements the first text block operation.
@@ -659,7 +679,8 @@ func extractSummaryHighlights(summary string) []string {
 	formatted := FormatCompactSummary(summary)
 	var highlights []string
 	ingTimeline := false
-	for _, line := range strings.Split(formatted, "\n") {
+	for _, line := range strings.Split(formatted, "
+") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
 			continue
@@ -681,7 +702,8 @@ func extractSummaryTimeline(summary string) []string {
 	formatted := FormatCompactSummary(summary)
 	var timeline []string
 	ingTimeline := false
-	for _, line := range strings.Split(formatted, "\n") {
+	for _, line := range strings.Split(formatted, "
+") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "- Key timeline:" {
 			ingTimeline = true

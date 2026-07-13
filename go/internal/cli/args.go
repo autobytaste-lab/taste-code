@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ParseArgs: converts os.Args into typed action structs (Help, Version, Status, Sandbox, Doctor, Acp, Acpx, State, Init, Repl, Prompt, ResumeSession, Export). Defines OutputFormat enum and all CLI flag parsing.
 package cli
 
@@ -1401,12 +1404,14 @@ func fmtUnknownOption(option string) error {
 
 	for _, suggestion := range suggestions {
 		if levenshteinDistance(strings.ToLower(option), strings.ToLower(suggestion)) <= 2 {
-			message += fmt.Sprintf("\nDid you mean %s?", suggestion)
+			message += fmt.Sprintf("
+Did you mean %s?", suggestion)
 			break
 		}
 	}
 
-	message += "\nRun `tastecode --help` for usage."
+	message += "
+Run `tastecode --help` for usage."
 	return fmt.Errorf("%s", message)
 }
 

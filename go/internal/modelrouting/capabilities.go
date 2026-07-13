@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package modelrouting selects provider and model routes from runtime
 // configuration, task responsibility, capabilities, and privacy policy.
 package modelrouting

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // PermissionMode enum (ReadOnly/WorkspaceWrite/DangerFull) and ValidationResult validates bash commands against active permission policy, checking for path traversal, dangerous patterns, and workspace boundary violations.
 package tools
 
@@ -571,10 +574,12 @@ func findEndOfValue(s string) int {
 
 // isWhitespaceByte implements the is whitespace byte operation.
 func isWhitespaceByte(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+	return b == ' ' || b == '\t' || b == '
+' || b == '\r'
 }
 
 // isWhitespace implements the is whitespace operation.
 func isWhitespace(c rune) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+	return c == ' ' || c == '\t' || c == '
+' || c == '\r'
 }

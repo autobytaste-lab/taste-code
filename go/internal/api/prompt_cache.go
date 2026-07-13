@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Request fingerprinting (FNV-1a hash) and cache hit/miss logic for Anthropic prompt caching. Manages in-memory LRU of sanitized fingerprints mapped to original text.
 package api
 

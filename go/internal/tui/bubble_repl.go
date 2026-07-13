@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BubbleREPLConfig / BubbleREPLStreamEvent: the main TUI model implementing Bubble Tea's Model interface with init/update/view loop, submit orchestration, and streaming event dispatch to Lip Gloss rendering.
 package tui
 
@@ -495,7 +498,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.history = append(m.history, bubbleEntry{Role: "error", Content: msg.Err.Error(), Duration: msg.Duration})
 		} else if strings.TrimSpace(msg.Result.Output) != "" {
 			m.errText = ""
-			m.history = append(m.history, bubbleEntry{Role: "assistant", Content: strings.TrimRight(msg.Result.Output, "\n"), Duration: msg.Duration})
+			m.history = append(m.history, bubbleEntry{Role: "assistant", Content: strings.TrimRight(msg.Result.Output, "
+"), Duration: msg.Duration})
 			m.turnSummaryIndex = len(m.history) - 1
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else {
@@ -563,7 +567,8 @@ func (m bubbleREPLModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else if strings.TrimSpace(msg.Result.Output) != "" {
 			m.errText = ""
-			m.history = append(m.history, bubbleEntry{Role: "assistant", Content: strings.TrimRight(msg.Result.Output, "\n"), Duration: msg.Duration, Finish: finish})
+			m.history = append(m.history, bubbleEntry{Role: "assistant", Content: strings.TrimRight(msg.Result.Output, "
+"), Duration: msg.Duration, Finish: finish})
 			m.turnSummaryIndex = len(m.history) - 1
 			m.appendToolEntries(msg.Result.Tools, msg.Duration)
 		} else {
@@ -917,10 +922,12 @@ func normalizeBubblePastedRunes(runes []rune) []rune {
 	for i := 0; i < len(runes); i++ {
 		switch runes[i] {
 		case '\r':
-			if i+1 < len(runes) && runes[i+1] == '\n' {
+			if i+1 < len(runes) && runes[i+1] == '
+' {
 				continue
 			}
-			next = append(next, '\n')
+			next = append(next, '
+')
 		default:
 			next = append(next, runes[i])
 		}
@@ -1046,7 +1053,8 @@ func prepareBubblePromptWithImageMarkers(input string) (submitted string, displa
 		if marker.Path == "" {
 			continue
 		}
-		fmt.Fprintf(&summary, "\nAttached image: %s", marker.Path)
+		fmt.Fprintf(&summary, "
+Attached image: %s", marker.Path)
 	}
 	base := strings.TrimSpace(text)
 	attachmentSummary := strings.TrimSpace(summary.String())
@@ -1055,7 +1063,9 @@ func prepareBubblePromptWithImageMarkers(input string) (submitted string, displa
 	} else if attachmentSummary == "" {
 		submitted = base
 	} else {
-		submitted = base + "\n\n" + attachmentSummary
+		submitted = base + "
+
+" + attachmentSummary
 	}
 	paths := make([]string, 0, len(markers))
 	for _, marker := range markers {
@@ -1068,7 +1078,8 @@ func prepareBubblePromptWithImageMarkers(input string) (submitted string, displa
 		display = "[image prompt]"
 	}
 	if len(paths) > 0 {
-		display += "\n📎 image: " + strings.Join(paths, ", ")
+		display += "
+📎 image: " + strings.Join(paths, ", ")
 	}
 	return strings.TrimSpace(submitted), strings.TrimSpace(display)
 }
@@ -1109,7 +1120,8 @@ func bubbleImageMarkerPath(field string) (string, bool) {
 // bubbleREPLModel.prepareClipboardCopy implements the prepare clipboard copy operation for the
 // bubbleREPLModel receiver.
 func (m *bubbleREPLModel) prepareClipboardCopy(text string, label string) tea.Cmd {
-	text = strings.TrimRight(text, "\n")
+	text = strings.TrimRight(text, "
+")
 	if strings.TrimSpace(text) == "" {
 		m.copyNotice = "nothing to copy"
 		return nil
@@ -1125,14 +1137,16 @@ func (m bubbleREPLModel) latestCopyableText() string {
 		entry := m.history[i]
 		switch entry.Role {
 		case "assistant", "error", "system", "workforce":
-			if text := strings.TrimRight(entry.Content, "\n"); strings.TrimSpace(text) != "" {
+			if text := strings.TrimRight(entry.Content, "
+"); strings.TrimSpace(text) != "" {
 				return text
 			}
 		case "tool":
 			if !m.showToolOutput {
 				continue
 			}
-			if text := strings.TrimRight(entry.Content, "\n"); strings.TrimSpace(text) != "" {
+			if text := strings.TrimRight(entry.Content, "
+"); strings.TrimSpace(text) != "" {
 				return text
 			}
 		}
@@ -1145,26 +1159,46 @@ func (m bubbleREPLModel) latestCopyableText() string {
 func (m bubbleREPLModel) transcriptCopyText() string {
 	var out strings.Builder
 	for _, entry := range m.history {
-		text := strings.TrimRight(entry.Content, "\n")
+		text := strings.TrimRight(entry.Content, "
+")
 		if strings.TrimSpace(text) == "" {
 			continue
 		}
 		switch entry.Role {
 		case "user":
-			fmt.Fprintf(&out, "User:\n%s\n\n", text)
+			fmt.Fprintf(&out, "User:
+%s
+
+", text)
 		case "assistant":
-			fmt.Fprintf(&out, "Assistant:\n%s\n\n", text)
+			fmt.Fprintf(&out, "Assistant:
+%s
+
+", text)
 		case "tool":
-			fmt.Fprintf(&out, "Tool %s:\n%s\n\n", defaultString(entry.ToolName, "tool"), text)
+			fmt.Fprintf(&out, "Tool %s:
+%s
+
+", defaultString(entry.ToolName, "tool"), text)
 		case "error":
-			fmt.Fprintf(&out, "Error:\n%s\n\n", text)
+			fmt.Fprintf(&out, "Error:
+%s
+
+", text)
 		case "system":
-			fmt.Fprintf(&out, "System:\n%s\n\n", text)
+			fmt.Fprintf(&out, "System:
+%s
+
+", text)
 		case "workforce":
-			fmt.Fprintf(&out, "Workforce:\n%s\n\n", text)
+			fmt.Fprintf(&out, "Workforce:
+%s
+
+", text)
 		}
 	}
-	return strings.TrimRight(out.String(), "\n")
+	return strings.TrimRight(out.String(), "
+")
 }
 
 // bubbleREPLModel.copyCommandText implements the copy command text operation for the
@@ -1216,7 +1250,8 @@ func copyTextToClipboardCmd(text string, label string) tea.Cmd {
 
 // copyTextToSystemClipboard implements the copy text to system clipboard operation.
 func copyTextToSystemClipboard(text string) error {
-	text = strings.TrimRight(text, "\n")
+	text = strings.TrimRight(text, "
+")
 	if strings.TrimSpace(text) == "" {
 		return fmt.Errorf("nothing to copy")
 	}
@@ -1503,17 +1538,21 @@ func (m *bubbleREPLModel) mainColumnView(panelActive bool) string {
 	layout := m.frameLayout(panelActive)
 	var b strings.Builder
 	b.WriteString(appStyle.Render(layout.Header))
-	b.WriteString("\n")
+	b.WriteString("
+")
 	b.WriteString(appStyle.Render(m.historyViewForLines(layout.HistoryHeight)))
 	if layout.Activity != "" {
-		b.WriteString("\n")
+		b.WriteString("
+")
 		b.WriteString(appStyle.Render(layout.Activity))
 	}
 	if layout.LiveWorkforce != "" {
-		b.WriteString("\n")
+		b.WriteString("
+")
 		b.WriteString(appStyle.Render(layout.LiveWorkforce))
 	}
-	b.WriteString("\n")
+	b.WriteString("
+")
 	b.WriteString(appStyle.Render(layout.Footer))
 	return b.String()
 }
@@ -1636,7 +1675,8 @@ func (m bubbleREPLModel) teamAgentsTabView(width, height int) string {
 	appendLine(workforceStatusStyle.Render(summary))
 	if len(teams) == 0 && len(agents) == 0 {
 		appendLine(mutedStyle.Render("No active team agents."))
-		return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
+		return panelBoxStyle(width).Render(strings.Join(lines, "
+"))
 	}
 	hidden := 0
 	for _, team := range teams {
@@ -1670,7 +1710,8 @@ func (m bubbleREPLModel) teamAgentsTabView(width, height int) string {
 	if hidden > 0 && len(lines) > 0 {
 		lines[len(lines)-1] = workforceAgentStyle.Render(fitLine(fmt.Sprintf("... %d hidden by panel size", hidden), innerWidth))
 	}
-	return panelBoxStyle(width).Render(strings.Join(lines, "\n"))
+	return panelBoxStyle(width).Render(strings.Join(lines, "
+"))
 }
 
 // panelBoxStyle implements the panel box style operation.
@@ -1687,13 +1728,16 @@ func (m bubbleREPLModel) header() string {
 		return strings.Join([]string{
 			fitLine(title+" "+modelLine, max(1, m.width)),
 			fitLine(cwdLine, max(1, m.width)),
-		}, "\n")
+		}, "
+")
 	}
 	logo := pixelRobotTigerLogo()
 	bodyWidth := max(20, m.width-lipgloss.Width(logo)-2)
 	modelLine = mutedStyle.Render(fitLine(defaultString(m.cfg.Model, "unknown model")+" • "+defaultString(m.cfg.Provider, "provider"), bodyWidth))
 	cwdLine = mutedStyle.Render(fitLine(defaultString(m.cfg.CWD, "."), bodyWidth))
-	body := title + "\n" + modelLine + "\n" + cwdLine
+	body := title + "
+" + modelLine + "
+" + cwdLine
 	return fitMultiline(lipgloss.JoinHorizontal(lipgloss.Top, logo, "  ", body), max(1, m.width))
 }
 
@@ -1723,7 +1767,8 @@ func pixelRobotTigerLogo() string {
 		}
 		lines = append(lines, line.String())
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // bubbleREPLModel.historyView implements the history view operation for the bubbleREPLModel receiver.
@@ -1741,13 +1786,16 @@ func (m *bubbleREPLModel) historyViewForLines(visible int) string {
 	if m.canRenderHistoryTailFast() {
 		lines = m.renderHistoryTailLines(visible)
 		if len(lines) <= visible {
-			return strings.Join(padLinesToHeight(lines, visible), "\n")
+			return strings.Join(padLinesToHeight(lines, visible), "
+")
 		}
-		return strings.Join(lines[len(lines)-visible:], "\n")
+		return strings.Join(lines[len(lines)-visible:], "
+")
 	}
 	lines = m.historyLines()
 	if len(lines) <= visible {
-		return strings.Join(padLinesToHeight(lines, visible), "\n")
+		return strings.Join(padLinesToHeight(lines, visible), "
+")
 	}
 	maxScroll := len(lines) - visible
 	scroll := m.scroll
@@ -1757,7 +1805,8 @@ func (m *bubbleREPLModel) historyViewForLines(visible int) string {
 	if scroll < 0 {
 		scroll = 0
 	}
-	return strings.Join(lines[scroll:scroll+visible], "\n")
+	return strings.Join(lines[scroll:scroll+visible], "
+")
 }
 
 func padLinesToHeight(lines []string, height int) []string {
@@ -1900,7 +1949,8 @@ func (m *bubbleREPLModel) trimLeadingStreamingAssistantForTail() {
 		return
 	}
 	trimmedRunes := utf8.RuneCountInString(entry.Content) - utf8.RuneCountInString(excerpt)
-	entry.Content = mutedStyle.Render("… earlier assistant output hidden while streaming …") + "\n" + excerpt
+	entry.Content = mutedStyle.Render("… earlier assistant output hidden while streaming …") + "
+" + excerpt
 	entry.RevealStart = max(0, entry.RevealStart-trimmedRunes)
 	entry.RevealEnd = max(entry.RevealStart, entry.RevealEnd-trimmedRunes)
 	m.history[0] = entry
@@ -1913,7 +1963,8 @@ func tailRuneExcerpt(s string, maxRunes int) string {
 	}
 	runes := []rune(s)
 	start := len(runes) - maxRunes
-	for start < len(runes) && runes[start] != '\n' {
+	for start < len(runes) && runes[start] != '
+' {
 		start++
 	}
 	if start >= len(runes) {
@@ -1961,7 +2012,9 @@ func (m bubbleREPLModel) renderHistoryLines() []string {
 			lines = append(lines, renderWorkforceBlock(entry.Content, max(20, m.width-4))...)
 		}
 		if summary := m.turnSummaryAfterHistoryEntry(entryStart, i); summary != "" {
-			lines = append(lines, strings.Split(strings.TrimRight(summary, "\n"), "\n")...)
+			lines = append(lines, strings.Split(strings.TrimRight(summary, "
+"), "
+")...)
 			lines = append(lines, "")
 		}
 	}
@@ -2008,7 +2061,9 @@ func (m bubbleREPLModel) turnSummaryAfterHistoryEntry(start, end int) string {
 	if len(stats) == 0 {
 		return ""
 	}
-	return strings.Join(renderChangedFilesSummary(changedFilePathsFromSummaries(stats), stats, max(20, m.width-4)), "\n") + "\n"
+	return strings.Join(renderChangedFilesSummary(changedFilePathsFromSummaries(stats), stats, max(20, m.width-4)), "
+") + "
+"
 }
 
 // bubbleREPLModel.turnStartIndex returns the first assistant/tool entry after the user prompt
@@ -2164,7 +2219,8 @@ func (m bubbleREPLModel) footer() string {
 		footerHelp = "  ·  ctrl+r refresh teams · ctrl+o details · pgup/pgdn input history · mouse scroll"
 	}
 	lines = append(lines, wrapFooterLine("  "+session+help+mutedStyle.Render(footerHelp), m.width)...)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // bubbleREPLModel.queuedInputLines implements the queued input lines operation for the
@@ -2628,7 +2684,8 @@ func (m *bubbleREPLModel) upsertToolEntryInLoop(tool BubbleREPLToolBlock, durati
 	if name == "" {
 		name = "tool"
 	}
-	content := strings.TrimRight(tool.Output, "\n")
+	content := strings.TrimRight(tool.Output, "
+")
 	running := tool.Running
 	if strings.TrimSpace(content) == "" {
 		if running {
@@ -3149,7 +3206,8 @@ func (m bubbleREPLModel) liveWorkforceView() string {
 	if hidden > 0 && len(lines) > 0 {
 		lines[len(lines)-1] = workforceAgentStyle.Render(fitLine(fmt.Sprintf("  ... %d hidden by panel size", hidden), width))
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // bubbleREPLModel.liveWorkforceLineBudget implements the live workforce line budget operation
@@ -3255,7 +3313,8 @@ func isAssistantContinuationDelta(delta string) bool {
 	if delta == "" {
 		return false
 	}
-	trimmed := strings.TrimLeft(delta, " \t\r\n")
+	trimmed := strings.TrimLeft(delta, " \t\r
+")
 	if trimmed == "" {
 		return true
 	}
@@ -3316,11 +3375,13 @@ func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 	if idx < 0 {
 		return
 	}
-	output = strings.TrimRight(output, "\r\n")
+	output = strings.TrimRight(output, "\r
+")
 	if strings.TrimSpace(output) == "" {
 		return
 	}
-	current := strings.TrimRight(m.history[idx].Content, "\n")
+	current := strings.TrimRight(m.history[idx].Content, "
+")
 	merged := mergeAssistantStreamAndFinalOutput(current, output)
 	if merged != current {
 		m.history[idx].Content = merged
@@ -3332,8 +3393,10 @@ func (m *bubbleREPLModel) mergeStreamingAssistantOutput(output string) {
 // the complete assistant text at turn completion after already streaming deltas;
 // appending that final text makes the TUI show the same assistant answer twice.
 func mergeAssistantStreamAndFinalOutput(current, output string) string {
-	current = strings.TrimRight(current, "\n")
-	output = strings.TrimRight(output, "\r\n")
+	current = strings.TrimRight(current, "
+")
+	output = strings.TrimRight(output, "\r
+")
 	if strings.TrimSpace(current) == "" {
 		return output
 	}
@@ -3368,7 +3431,8 @@ func mergeAssistantStreamAndFinalOutput(current, output string) string {
 	if overlap := assistantTextOverlapSuffixPrefix(output, current); overlap > 0 {
 		return output + current[overlap:]
 	}
-	return current + "\n" + output
+	return current + "
+" + output
 }
 
 // assistantTextOverlapSuffixPrefix returns the largest byte length where a suffix of a
@@ -3396,7 +3460,8 @@ func assistantTextOverlapMeaningful(n int, a, b string) bool {
 	if strings.HasPrefix(overlap, "- ") || strings.HasPrefix(overlap, "* ") {
 		return true
 	}
-	return strings.ContainsAny(overlap, "\n.!?;:")
+	return strings.ContainsAny(overlap, "
+.!?;:")
 }
 
 // assistantTextEquivalentForMerge compares assistant text after normalizing carriage returns
@@ -3437,8 +3502,11 @@ func assistantFinalOutputOnlyRepeatsCurrent(current, output string) bool {
 }
 
 func assistantTextMergeKey(value string) string {
-	value = strings.ReplaceAll(value, "\r\n", "\n")
-	value = strings.ReplaceAll(value, "\r", "\n")
+	value = strings.ReplaceAll(value, "\r
+", "
+")
+	value = strings.ReplaceAll(value, "\r", "
+")
 	return strings.Join(strings.Fields(value), " ")
 }
 

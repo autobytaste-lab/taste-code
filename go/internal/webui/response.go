@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -31,8 +34,11 @@ func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) {
 	if err != nil {
 		data = []byte(`{}`)
 	}
-	fmt.Fprintf(w, "event: %s\n", event)
-	fmt.Fprintf(w, "data: %s\n\n", data)
+	fmt.Fprintf(w, "event: %s
+", event)
+	fmt.Fprintf(w, "data: %s
+
+", data)
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}

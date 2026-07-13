@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // StdioClientProtocol launches local subprocesses as MCP servers and drives stdin/stdout for JSON-RPC communication. State enum tracks lifecycle (New → Starting → Running → Stopping → Stopped → Degraded).
 package mcp
 
@@ -276,7 +279,8 @@ func (c *Client) sendRequest(msg Message) error {
 		return fmt.Errorf("stdin is nil")
 	}
 
-	_, err = c.stdin.Write(append(data, '\n'))
+	_, err = c.stdin.Write(append(data, '
+'))
 	return err
 }
 

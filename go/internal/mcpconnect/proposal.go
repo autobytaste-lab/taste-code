@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package mcpconnect
 
 import (
@@ -98,11 +101,13 @@ func redactedJSON(value any) string {
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	_ = encoder.Encode(value)
-	out := strings.TrimRight(buf.String(), "\n")
+	out := strings.TrimRight(buf.String(), "
+")
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]+`),
 		regexp.MustCompile(`Bearer\s+[A-Za-z0-9._\-]+`),
-		regexp.MustCompile(`(?i)(api[_-]?key|token|secret)\s*[:=]\s*[^\n,}\"]+`),
+		regexp.MustCompile(`(?i)(api[_-]?key|token|secret)\s*[:=]\s*[^
+,}\"]+`),
 	}
 	for _, pattern := range patterns {
 		out = pattern.ReplaceAllString(out, `<redacted>`)

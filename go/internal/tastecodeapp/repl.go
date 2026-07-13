@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -51,7 +54,8 @@ func runWeb(action *cli.Web) {
 func runReplFrontend(model string, allowedTools []string, mode config.PermissionMode, baseCommit, reasoningEffort string, allowBroadCwd bool, theme string, webOptions *replWebOptions) {
 	configSetup, errLabel, err := newReplConfigClientSetup(model, mode)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", errLabel, err)
+		fmt.Fprintf(os.Stderr, "%s: %v
+", errLabel, err)
 		os.Exit(1)
 	}
 	cwd := configSetup.CWD
@@ -64,7 +68,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 
 	sessionSetup, errLabel, err := newReplSessionSetup(context.Background(), cwd, cfg, client)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", errLabel, err)
+		fmt.Fprintf(os.Stderr, "%s: %v
+", errLabel, err)
 		os.Exit(1)
 	}
 	store := sessionSetup.Store
@@ -406,9 +411,11 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 		}
 		if err != nil {
 			if webMode {
-				fmt.Fprintf(os.Stderr, "web ui error: %v\n", err)
+				fmt.Fprintf(os.Stderr, "web ui error: %v
+", err)
 			} else {
-				fmt.Fprintf(os.Stderr, "tui error: %v\n", err)
+				fmt.Fprintf(os.Stderr, "tui error: %v
+", err)
 			}
 		}
 	} else {
@@ -417,7 +424,8 @@ func runReplFrontend(model string, allowedTools []string, mode config.Permission
 	}
 	if saveErr := saveManagedSessionWithRetention(store, sess, handle); saveErr != nil {
 		monitor.Error("repl.session_save_failed", saveErr, "session_id", sess.SessionID, "path", handle.Path)
-		fmt.Fprintf(os.Stderr, "error saving session: %v\n", saveErr)
+		fmt.Fprintf(os.Stderr, "error saving session: %v
+", saveErr)
 	} else {
 		monitor.Info("repl.session_saved", "session_id", sess.SessionID, "path", handle.Path)
 	}

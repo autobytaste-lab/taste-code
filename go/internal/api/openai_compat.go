@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // OpenAI-compatible API adapter supporting X.AI, DashScope, and custom endpoints. Handles auth, request construction, and SSE streaming with provider-specific quirks.
 package api
 
@@ -697,7 +700,8 @@ func translateMessage(msg *types.ConversationMessage, model string) []map[string
 				firstResult = block
 			}
 			if content.Len() > 0 {
-				content.WriteString("\n")
+				content.WriteString("
+")
 			}
 			content.WriteString(block.Output)
 		}
@@ -779,7 +783,9 @@ func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{})
 		return rest
 	}
 	normalized := make([]map[string]interface{}, 0, len(rest)+1)
-	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
+	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "
+
+")})
 	normalized = append(normalized, rest...)
 	return normalized
 }
@@ -803,7 +809,9 @@ func historySystemPromptFromMessages(messages []types.ConversationMessage) strin
 			parts = append(parts, text)
 		}
 	}
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "
+
+")
 }
 
 func mergeOpenAICompatibleSystemPrompts(primary, history string) string {
@@ -815,7 +823,9 @@ func mergeOpenAICompatibleSystemPrompts(primary, history string) string {
 	case history == "":
 		return primary
 	default:
-		return primary + "\n\n" + history
+		return primary + "
+
+" + history
 	}
 }
 
@@ -830,7 +840,8 @@ func openAIMessageContentText(content interface{}) string {
 				parts = append(parts, text)
 			}
 		}
-		return strings.Join(parts, "\n")
+		return strings.Join(parts, "
+")
 	case []interface{}:
 		parts := make([]string, 0, len(v))
 		for _, raw := range v {
@@ -840,7 +851,8 @@ func openAIMessageContentText(content interface{}) string {
 				}
 			}
 		}
-		return strings.Join(parts, "\n")
+		return strings.Join(parts, "
+")
 	default:
 		return ""
 	}
@@ -1453,13 +1465,18 @@ func parseToolArguments(arguments string) interface{} {
 // --- SSE frame parsing (lower-level, for raw chunk processing) ---
 
 func nextSSEFrame(buffer *[]byte) string {
-	sep := bytes.Index(*buffer, []byte("\n\n"))
+	sep := bytes.Index(*buffer, []byte("
+
+"))
 	if sep < 0 {
-		sep = bytes.Index(*buffer, []byte("\r\n\r\n"))
+		sep = bytes.Index(*buffer, []byte("\r
+\r
+"))
 		if sep < 0 {
 			return ""
 		}
-		sep += 2 // skip \r\n
+		sep += 2 // skip \r
+
 	}
 
 	frame := string((*buffer)[:sep])

@@ -1,6 +1,17 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 import 'package:flutter/material.dart';
 
 import 'tokens.dart';
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Mac Artisan Theme — macOS Dark Aesthetic
+// • SF Pro typography (Apple's system font)
+// • Refined elevation via subtle shadows
+// • Rounded corners matching macOS UI conventions (8–12px)
+// • Vibrancy-aware color scheme
+// ──────────────────────────────────────────────────────────────────────────────
 
 ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
   final baseTextTheme = palette.brightness == Brightness.dark
@@ -19,7 +30,7 @@ ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
       outline: palette.line,
     ),
     scaffoldBackgroundColor: palette.appBackground,
-    dividerColor: palette.line,
+    dividerColor: palette.lineSubtle,
     fontFamily: palette.fontFamily,
     textTheme: tasteCodeTextTheme(baseTextTheme, palette),
     iconTheme: IconThemeData(
@@ -39,17 +50,43 @@ ThemeData tasteCodeTheme([TasteCodePalette palette = tasteCodeLightPalette]) {
         backgroundColor: palette.darkPanels ? palette.yellow : palette.text,
         foregroundColor:
             palette.darkPanels ? palette.appBackground : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
+        elevation: 0,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: palette.text,
-        side: BorderSide(color: palette.line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        side: BorderSide(color: palette.line, width: 0.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(fontWeight: tcAppFontWeight),
       ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: palette.inputBackground,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: palette.line, width: 0.5),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: palette.lineSubtle, width: 0.5),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(color: palette.blue, width: 0.8),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      elevation: 8,
+      shadowColor: Colors.black.withValues(alpha: 0.25),
     ),
   );
 }

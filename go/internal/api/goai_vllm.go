@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import (
@@ -58,7 +61,11 @@ func (c *Client) goaiVLLMPreflightUnsupported(messages []types.ConversationMessa
 	if opts.ResponseFormat != "" && strings.TrimSpace(opts.ResponseFormat) != "json_object" && strings.TrimSpace(opts.ResponseFormat) != "json_schema" {
 		return "response_format_" + opts.ResponseFormat
 	}
-	return ""
+	// goai/vLLM serializes an empty System field in GenerateParams, which causes
+	// vLLM to reject the request with "System message must be at the beginning."
+	// Fall back to the existing OpenAI-compatible path which has the system message
+	// ordering safety pass (normalizeOpenAIChatPayloadSystemMessageOrdering).
+	return "goai_vllm_serializes_empty_system"
 }
 
 func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, opts SendOptions) (provider.GenerateParams, error) {
@@ -67,11 +74,17 @@ func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, op
 	// into a single system string.  The messages array is the critical
 	// path: many vLLM chat templates only look at the messages array
 	// and ignore the separate System field.
-	msgs, combinedSystem := goaiVLLMBuildMessagesAndSystem(messages, opts)
+	msgs, _ := goaiVLLMBuildMessagesAndSystem(messages, opts)
 
 	params := provider.GenerateParams{
-		Messages:        msgs,
-		System:          combinedSystem,
+		Messages: msgs,
+		// Keep vLLM system instructions only in Messages. Some goai/vLLM
+		// serialization paths materialize GenerateParams.System as an additional
+		// system message after the conversation, which vLLM rejects with
+		// "System message must be at the beginning." goaiVLLMBuildMessagesAndSystem
+		// already inserts the merged runtime + compaction system prompt as the first
+		// message so chat templates that ignore a separate System field still see it.
+		System:          "",
 		MaxOutputTokens: effectiveMaxTokens(opts.MaxTokens),
 		Temperature:     opts.Temperature,
 		TopP:            opts.TopP,
@@ -79,8 +92,8 @@ func (c *Client) goaiVLLMGenerateParams(messages []types.ConversationMessage, op
 		Tools:           goaiVLLMTools(opts.Tools),
 		ProviderOptions: map[string]any{"enable_thinking": true},
 	}
-	// legacy params.System merge is no longer needed because the
-	// combined system already includes historySystem from messages
+	// Do not also set params.System; see the comment above for why vLLM keeps
+	// system content exclusively as the first chat message.
 
 	return params, nil
 }

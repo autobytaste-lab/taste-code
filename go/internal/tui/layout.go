@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Layout constants and responsive width calculations for the REPL frame including padding, max line widths, context window bar dimensions, and theme-aware spacing.
 package tui
 
@@ -171,7 +174,8 @@ func (h *HeaderInfo) Render() string {
 	// Top border
 	out.WriteString("\x1b[90m╭")
 	out.WriteString(strings.Repeat("━", width))
-	out.WriteString("╮\n\x1b[0m")
+	out.WriteString("╮
+\x1b[0m")
 
 	// Title line — centered with emoji branding
 	title := " TasteCode 🦞"
@@ -182,12 +186,14 @@ func (h *HeaderInfo) Render() string {
 	out.WriteString("\x1b[31m│ ")
 	out.WriteString(title)
 	out.WriteString(strings.Repeat(" ", padding))
-	out.WriteString("\x1b[0m\n")
+	out.WriteString("\x1b[0m
+")
 
 	// Separator
 	out.WriteString("\x1b[90m│")
 	out.WriteString(strings.Repeat("─", width))
-	out.WriteString("│\n\x1b[0m")
+	out.WriteString("│
+\x1b[0m")
 
 	// Info rows
 	branchDisplay := "unknown"
@@ -243,12 +249,14 @@ func (h *HeaderInfo) Render() string {
 		for i, item := range leftItems {
 			out.WriteString(h.renderHeaderRow(item[0], item[1], width))
 			if i < len(leftItems)-1 {
-				out.WriteString("\n")
+				out.WriteString("
+")
 			}
 		}
 		for i, item := range rightItems {
 			if i > 0 {
-				out.WriteString("\n")
+				out.WriteString("
+")
 			}
 			out.WriteString(h.renderHeaderRow(item[0], item[1], width))
 		}
@@ -271,14 +279,16 @@ func (h *HeaderInfo) Render() string {
 			} else {
 				out.WriteString(strings.Repeat(" ", rightColWidths[0]))
 			}
-			out.WriteString("\x1b[90m │\x1b[0m\n")
+			out.WriteString("\x1b[90m │\x1b[0m
+")
 		}
 	}
 
 	// Bottom border
 	out.WriteString("\x1b[90m╰")
 	out.WriteString(strings.Repeat("━", width))
-	out.WriteString("╯\n\x1b[0m")
+	out.WriteString("╯
+\x1b[0m")
 
 	return out.String()
 }
@@ -295,7 +305,8 @@ func (h *HeaderInfo) renderHeaderRow(label, value string, maxWidth int) string {
 		runes := []rune(line)
 		display = string(runes[:take]) + "…"
 	}
-	return fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s\x1b[0m\x1b[90m │\x1b[0m\n", display)
+	return fmt.Sprintf("\x1b[90m│ \x1b[0m\x1b[37m%s\x1b[0m\x1b[90m │\x1b[0m
+", display)
 }
 
 // HeaderInfo.renderHeaderCol implements the render header col operation for the HeaderInfo receiver.
@@ -372,7 +383,8 @@ func (b *BodyState) Render() string {
 	// Top border
 	out.WriteString("\x1b[90m╭")
 	out.WriteString(strings.Repeat("─", width))
-	out.WriteString("╮\n\x1b[0m")
+	out.WriteString("╮
+\x1b[0m")
 
 	// Determine visible range
 	totalLines := len(b.Lines)
@@ -407,7 +419,8 @@ func (b *BodyState) Render() string {
 			padding = 0
 		}
 		out.WriteString(strings.Repeat(" ", padding))
-		out.WriteString("\x1b[90m │\x1b[0m\n")
+		out.WriteString("\x1b[90m │\x1b[0m
+")
 	}
 
 	// Render visible lines with line numbers
@@ -442,7 +455,8 @@ func (b *BodyState) Render() string {
 			padding = 0
 		}
 		out.WriteString(strings.Repeat(" ", padding))
-		out.WriteString("\x1b[90m │\x1b[0m\n")
+		out.WriteString("\x1b[90m │\x1b[0m
+")
 	}
 
 	// Fill remaining body lines with empty rows
@@ -453,13 +467,15 @@ func (b *BodyState) Render() string {
 	for range bodyHeight - renderedCount {
 		out.WriteString("\x1b[90m│")
 		out.WriteString(strings.Repeat(" ", width))
-		out.WriteString(" │\x1b[0m\n")
+		out.WriteString(" │\x1b[0m
+")
 	}
 
 	// Bottom border
 	out.WriteString("\x1b[90m╰")
 	out.WriteString(strings.Repeat("─", width))
-	out.WriteString("╯\n\x1b[0m")
+	out.WriteString("╯
+\x1b[0m")
 
 	return out.String()
 }
@@ -514,7 +530,8 @@ func (f *FooterInfo) Render() string {
 	// Top border
 	out.WriteString("\x1b[90m╭")
 	out.WriteString(strings.Repeat("─", width))
-	out.WriteString("╮\n\x1b[0m")
+	out.WriteString("╮
+\x1b[0m")
 
 	// Context window progress bar
 	out.WriteString(f.renderProgressBarInline(width))
@@ -523,7 +540,8 @@ func (f *FooterInfo) Render() string {
 	infoLine := f.composeInfoLine(width)
 	out.WriteString("\x1b[90m│ \x1b[0m\x1b[37m")
 	out.WriteString(infoLine)
-	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")
+	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m
+")
 
 	// Warning/error line if present
 	if f.Warning != nil && *f.Warning != "" {
@@ -543,13 +561,15 @@ func (f *FooterInfo) Render() string {
 		} else {
 			out.WriteString(warning)
 		}
-		out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")
+		out.WriteString("\x1b[0m\x1b[90m │\x1b[0m
+")
 	}
 
 	// Bottom border
 	out.WriteString("\x1b[90m╰")
 	out.WriteString(strings.Repeat("─", width))
-	out.WriteString("╯\n\x1b[0m")
+	out.WriteString("╯
+\x1b[0m")
 
 	return out.String()
 }
@@ -602,7 +622,8 @@ func (f *FooterInfo) renderProgressBarInline(width int) string {
 	}
 	out.WriteString("/")
 	out.WriteString(formatBudget(budget))
-	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m\n")
+	out.WriteString("\x1b[0m\x1b[90m │\x1b[0m
+")
 
 	return out.String()
 }

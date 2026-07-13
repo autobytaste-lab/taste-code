@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ShortStream renderer for single-turn non-interactive prompts with streaming output — renders text deltas inline without full REPL frame overhead.
 package tui
 
@@ -58,7 +61,8 @@ func RenderShortBlock(msg *ShortAssistantMessage) string {
 	for _, tool := range msg.Tools {
 		lines = append(lines, RenderShortTool(&tool))
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // BuildShortMessage creates a ShortAssistantMessage from text and optional tool info.
@@ -72,7 +76,8 @@ func BuildShortMessage(text string, toolName string, toolInput string) *ShortAss
 	if text == "" {
 		displayText = ""
 	} else {
-		for _, line := range strings.Split(text, "\n") {
+		for _, line := range strings.Split(text, "
+") {
 			if strings.TrimSpace(line) != "" {
 				displayText = strings.TrimSpace(line)
 				break
@@ -213,7 +218,8 @@ func visualLineCount(block string, cols uint16) uint16 {
 	colWidth := int(cols)
 	var total uint16
 
-	for _, line := range strings.Split(block, "\n") {
+	for _, line := range strings.Split(block, "
+") {
 		w := ansiStrippedWidth(line)
 		rows := uint16((w + colWidth - 1) / colWidth) // ceiling division, but at least 1 for blank lines
 		if rows < 1 {

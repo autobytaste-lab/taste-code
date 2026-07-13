@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package config
 
 import (
@@ -579,7 +582,8 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 	}
 	tailscale := patch.Settings.Tailscale
 	if !isZeroTailscaleSettingsView(tailscale) {
-		if strings.ContainsAny(strings.TrimSpace(tailscale.Hostname), " \t\r\n/") {
+		if strings.ContainsAny(strings.TrimSpace(tailscale.Hostname), " \t\r
+/") {
 			fields = append(fields, WorkspaceSettingsFieldError{Field: "tailscale.hostname", Message: "hostname must not contain whitespace or slashes"})
 		}
 		if tailscale.ListenPort < 0 || tailscale.ListenPort > 65535 {
@@ -1024,7 +1028,8 @@ func writeJSONAtomic(path string, doc map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
-	data = append(data, '\n')
+	data = append(data, '
+')
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("create settings dir: %w", err)
 	}

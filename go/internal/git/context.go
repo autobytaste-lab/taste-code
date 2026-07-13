@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Context / CommitEntry: gathers current branch name, last 5 commits, and staged files from git. Used for system-prompt injection so the LLM knows repository state at turn start.
 package git
 
@@ -73,7 +76,8 @@ func (c *Context) Render() string {
 		}
 	}
 
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // isGitRepo checks whether the given directory is inside a git repository.
@@ -149,7 +153,8 @@ func readStagedFilesAt(cwd string) []string {
 	}
 
 	var files []string
-	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "
+") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			files = append(files, line)
@@ -161,7 +166,8 @@ func readStagedFilesAt(cwd string) []string {
 // parseCommitOutput parses git log --oneline output into CommitEntry slices.
 func parseCommitOutput(stdout string) []CommitEntry {
 	var entries []CommitEntry
-	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(stdout), "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

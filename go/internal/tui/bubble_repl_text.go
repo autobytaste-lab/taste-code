@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -163,7 +166,8 @@ func wrapText(text string, width int) []string {
 		width = 80
 	}
 	var out []string
-	for _, paragraph := range strings.Split(text, "\n") {
+	for _, paragraph := range strings.Split(text, "
+") {
 		runes := []rune(paragraph)
 		if len(runes) == 0 {
 			out = append(out, "")
@@ -193,7 +197,8 @@ func fitViewport(view string, width int, height int) string {
 	if height <= 0 {
 		height = 24
 	}
-	sourceLines := strings.Split(view, "\n")
+	sourceLines := strings.Split(view, "
+")
 	lines := make([]string, 0, len(sourceLines))
 	for _, line := range sourceLines {
 		lines = append(lines, wrapVisibleLine(line, width)...)
@@ -201,7 +206,8 @@ func fitViewport(view string, width int, height int) string {
 	if len(lines) > height {
 		lines = lines[len(lines)-height:]
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // fitLine implements the fit line operation.
@@ -226,11 +232,13 @@ func fitMultiline(text string, width int) string {
 	if width <= 0 {
 		width = 80
 	}
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(text, "
+")
 	for i, line := range lines {
 		lines[i] = fitLine(line, width)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // wrapFooterLine implements the wrap footer line operation.

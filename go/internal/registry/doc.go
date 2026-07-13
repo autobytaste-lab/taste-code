@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package registry provides in-memory and disk-backed registries for scheduled tasks
 // (cron), background tasks, and team coordination. Each registry tracks lifecycle state
 // transitions and persists entries to JSON files.

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package mcp
 
 import (
@@ -148,10 +151,13 @@ func looksLikeSSE(body []byte) bool {
 
 // firstSSEDataPayload implements the first sse data payload operation.
 func firstSSEDataPayload(body []byte) ([]byte, error) {
-	events := strings.Split(string(body), "\n\n")
+	events := strings.Split(string(body), "
+
+")
 	for _, event := range events {
 		var dataLines []string
-		for _, line := range strings.Split(event, "\n") {
+		for _, line := range strings.Split(event, "
+") {
 			line = strings.TrimRight(line, "\r")
 			if strings.HasPrefix(line, "data:") {
 				data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
@@ -161,7 +167,8 @@ func firstSSEDataPayload(body []byte) ([]byte, error) {
 			}
 		}
 		if len(dataLines) > 0 {
-			return []byte(strings.Join(dataLines, "\n")), nil
+			return []byte(strings.Join(dataLines, "
+")), nil
 		}
 	}
 	return nil, fmt.Errorf("SSE response did not contain a data payload")

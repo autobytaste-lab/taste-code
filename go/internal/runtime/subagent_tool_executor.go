@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SubagentToolExecutor: restricted allowlist executor that only permits a subset of tools (file read/write/edit, glob/grep) for spawned sub-agents, preventing privilege escalation beyond what the parent task grants.
 package runtime
 

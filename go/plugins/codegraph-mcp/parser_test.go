@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -8,7 +11,12 @@ import (
 )
 
 func TestGoParserEmitsPackageFunctionAndImport(t *testing.T) {
-	candidate := writeCandidate(t, "main.go", "go", "package main\n\nimport \"fmt\"\n\nfunc Serve() { fmt.Println(\"ok\") }\n")
+	candidate := writeCandidate(t, "main.go", "go", "package main
+
+import \"fmt\"
+
+func Serve() { fmt.Println(\"ok\") }
+")
 	parsed, err := NewGoParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -18,7 +26,10 @@ func TestGoParserEmitsPackageFunctionAndImport(t *testing.T) {
 }
 
 func TestScriptParserEmitsImportsClassesAndFunctions(t *testing.T) {
-	candidate := writeCandidate(t, "src/app.ts", "typescript", "import {x} from './x';\nexport class App {}\nexport function start() { return x; }\n")
+	candidate := writeCandidate(t, "src/app.ts", "typescript", "import {x} from './x';
+export class App {}
+export function start() { return x; }
+")
 	parsed, err := NewScriptParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -29,7 +40,11 @@ func TestScriptParserEmitsImportsClassesAndFunctions(t *testing.T) {
 }
 
 func TestPythonParserEmitsImportsClassesAndFunctions(t *testing.T) {
-	candidate := writeCandidate(t, "pkg/app.py", "python", "import os\nclass App:\n    def run(self):\n        return os.getcwd()\n")
+	candidate := writeCandidate(t, "pkg/app.py", "python", "import os
+class App:
+    def run(self):
+        return os.getcwd()
+")
 	parsed, err := NewPythonParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -125,7 +140,13 @@ goto build
 }
 
 func TestMarkdownParserEmitsDocumentSectionsAndMentions(t *testing.T) {
-	candidate := writeCandidate(t, "README.md", "markdown", "# Project\n\nSee `pkg/app.py` and Serve for details.\n\n## Usage\nRun it.\n")
+	candidate := writeCandidate(t, "README.md", "markdown", "# Project
+
+See `pkg/app.py` and Serve for details.
+
+## Usage
+Run it.
+")
 	parsed, err := NewMarkdownParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)

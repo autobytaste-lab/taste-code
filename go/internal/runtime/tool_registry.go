@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // GlobalToolRegistry with SearchableToolSpec and ToolManifestEntry: declarative tool catalog supporting search indexing by name/alias/description for dynamic tool discovery and /tools help output.
 package runtime
 

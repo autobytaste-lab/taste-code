@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -37,7 +40,8 @@ func TestStorageMigrateAcceptanceOldWorkspaceFixture(t *testing.T) {
 	}
 	var before RuntimeStorageStatus
 	if err := json.Unmarshal([]byte(beforeRaw), &before); err != nil {
-		t.Fatalf("decode pre-migration status: %v\n%s", err, beforeRaw)
+		t.Fatalf("decode pre-migration status: %v
+%s", err, beforeRaw)
 	}
 	if !before.BadgerAvailable || before.FallbackMode != "badger" {
 		t.Fatalf("expected badger available before migration: %+v", before)
@@ -64,7 +68,8 @@ func TestStorageMigrateAcceptanceOldWorkspaceFixture(t *testing.T) {
 	}
 	var migrated RuntimeStorageStatus
 	if err := json.Unmarshal([]byte(migratedRaw), &migrated); err != nil {
-		t.Fatalf("decode migration status: %v\n%s", err, migratedRaw)
+		t.Fatalf("decode migration status: %v
+%s", err, migratedRaw)
 	}
 	if migrated.MCPStatus.BadgerCount != 1 || !migrated.MCPStatus.MigrationMarked {
 		t.Fatalf("MCP status was not migrated: %+v", migrated.MCPStatus)
@@ -85,7 +90,8 @@ func TestStorageMigrateAcceptanceOldWorkspaceFixture(t *testing.T) {
 	}
 	var after RuntimeStorageStatus
 	if err := json.Unmarshal([]byte(afterRaw), &after); err != nil {
-		t.Fatalf("decode post-migration status: %v\n%s", err, afterRaw)
+		t.Fatalf("decode post-migration status: %v
+%s", err, afterRaw)
 	}
 	if after.RuntimeValuesBadgerCount != 1 || !after.RuntimeValuesMigrationMarked {
 		t.Fatalf("runtime values not present after migration: %+v", after)
@@ -109,7 +115,8 @@ func TestStorageMigrateAcceptanceOldWorkspaceFixture(t *testing.T) {
 	}
 	var runAgain RuntimeStorageStatus
 	if err := json.Unmarshal([]byte(runAgainRaw), &runAgain); err != nil {
-		t.Fatalf("decode second migration status: %v\n%s", err, runAgainRaw)
+		t.Fatalf("decode second migration status: %v
+%s", err, runAgainRaw)
 	}
 	if runAgain.RuntimeValuesBadgerCount != 1 || runAgain.MCPStatus.BadgerCount != 1 || runAgain.TodosBadgerSessionCount != 1 {
 		t.Fatalf("second migration changed counts unexpectedly: %+v", runAgain)
@@ -184,7 +191,8 @@ func seedLegacyMCPStatusFile(t *testing.T, path string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("create MCP status dir: %v", err)
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(path, append(data, '
+'), 0o644); err != nil {
 		t.Fatalf("write legacy MCP status: %v", err)
 	}
 }
@@ -225,7 +233,8 @@ func TestStorageDoctorRepairOldWorkspaceFixture(t *testing.T) {
 	}
 	var before RuntimeStorageDoctorReport
 	if err := json.Unmarshal([]byte(beforeRaw), &before); err != nil {
-		t.Fatalf("decode before doctor: %v\n%s", err, beforeRaw)
+		t.Fatalf("decode before doctor: %v
+%s", err, beforeRaw)
 	}
 	if before.BadgerCanonicalReady {
 		t.Fatalf("old workspace should not be canonical ready before repair: %+v", before)
@@ -237,7 +246,8 @@ func TestStorageDoctorRepairOldWorkspaceFixture(t *testing.T) {
 	}
 	var repair RuntimeStorageRepairReport
 	if err := json.Unmarshal([]byte(repairRaw), &repair); err != nil {
-		t.Fatalf("decode repair: %v\n%s", err, repairRaw)
+		t.Fatalf("decode repair: %v
+%s", err, repairRaw)
 	}
 	if !repair.After.BadgerCanonicalReady {
 		t.Fatalf("workspace should be canonical ready after repair: %+v", repair)

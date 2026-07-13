@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -114,7 +117,8 @@ func TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams(t *testing.T) {
 		}
 		var payload map[string]interface{}
 		if err := json.Unmarshal(body, &payload); err != nil {
-			t.Fatalf("decode request: %v\n%s", err, string(body))
+			t.Fatalf("decode request: %v
+%s", err, string(body))
 		}
 		stream, _ := payload["stream"].(bool)
 		requests = append(requests, requestRecord{stream: stream, body: string(body)})
@@ -127,7 +131,16 @@ func TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams(t *testing.T) {
 				t.Fatalf("capsule request missing transcript excerpt: %s", string(body))
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:\n- Active task: debug home page route failure.\n- User constraints: keep backup and fallback behavior intact.\n- Decisions made: RUN-TURN-LLM-CAPSULE should be retained.\n- Current implementation state: proactive compaction is active before the provider turn.\n- Files and symbols: route handler.\n- Tool evidence: old billing history is unrelated.\n- Failed attempts: none recorded.\n- Pending work: inspect router after compaction.\n- Risks: do not drop recent route context."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
+			_, _ = w.Write([]byte(`{"id":"msg_capsule","type":"message","role":"assistant","content":[{"type":"text","text":"Context capsule:
+- Active task: debug home page route failure.
+- User constraints: keep backup and fallback behavior intact.
+- Decisions made: RUN-TURN-LLM-CAPSULE should be retained.
+- Current implementation state: proactive compaction is active before the provider turn.
+- Files and symbols: route handler.
+- Tool evidence: old billing history is unrelated.
+- Failed attempts: none recorded.
+- Pending work: inspect router after compaction.
+- Risks: do not drop recent route context."}],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":10,"output_tokens":20}}`))
 			return
 		}
 

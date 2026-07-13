@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import "testing"
@@ -129,7 +132,8 @@ func TestAutoByTasteInfersSpecCommitAndSelfReview(t *testing.T) {
 	state.InferFromToolResult(
 		"bash",
 		`{"command":"git add docs/AutoByTaste/specs/2026-05-08-demo-design.md && git commit -m 'docs: add demo spec'"}`,
-		"[codex/go 1a2b3c4d] docs: add demo spec\n 1 file changed",
+		"[codex/go 1a2b3c4d] docs: add demo spec
+ 1 file changed",
 	)
 	if !state.MilestoneComplete(MilestoneSpecCommitted) {
 		t.Fatalf("spec commit not inferred")

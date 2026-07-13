@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package gateway
 
 import (
@@ -18,7 +21,10 @@ func WriteSSE(w http.ResponseWriter, event string, data any) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, payload)
+	_, err = fmt.Fprintf(w, "event: %s
+data: %s
+
+", event, payload)
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}

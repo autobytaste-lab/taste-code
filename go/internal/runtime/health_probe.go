@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // runSessionHealthProbe verifies the tool executor is responsive after compaction by executing a non-destructive glob_search probe, returning nil if healthy or an error describing why the session appears broken.
 package runtime
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package runtime
 
 import (
@@ -249,7 +252,8 @@ func (s *AutoByTastetate) InferFromToolResult(toolName, input, output string) bo
 	}
 	changed := false
 	name := strings.ToLower(strings.TrimSpace(toolName))
-	combined := strings.Join([]string{input, output}, "\n")
+	combined := strings.Join([]string{input, output}, "
+")
 	if (name == "write_file" || name == "edit_file") && strings.Contains(combined, "docs/AutoByTaste/specs/") {
 		if path := extractAutoByTastepecPath(combined); path != "" {
 			s.SpecPath = path

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ThresholdConfig with small/medium/large token thresholds for dynamic compaction decisions. Supports env var overrides (TASTECODE_COMPACT_SMALL/MEDIUM/LARGE) and reads from .tastecode/settings.json.
 package compact
 

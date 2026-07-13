@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Runtime-backed agent route attempts, fallback selection, and mutation tracking.
 package runtime
 
@@ -218,9 +221,11 @@ func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOut
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\nNo automatic agent model fallback succeeded. Ask the user to confirm switching this agent to one of the configured available models:")
+	b.WriteString("
+No automatic agent model fallback succeeded. Ask the user to confirm switching this agent to one of the configured available models:")
 	for _, model := range models {
-		b.WriteString("\n  - ")
+		b.WriteString("
+  - ")
 		b.WriteString(model)
 	}
 	return b.String()
@@ -511,7 +516,9 @@ func turnSummaryText(summary *types.TurnSummary) string {
 			continue
 		}
 		if b.Len() > 0 {
-			b.WriteString("\n\n")
+			b.WriteString("
+
+")
 		}
 		b.WriteString(text)
 	}
@@ -532,7 +539,12 @@ func appendAgentResult(outputFile, result string) error {
 	}
 	defer f.Close()
 
-	if _, err := fmt.Fprintf(f, "\n\n## Result\n\n%s\n", result); err != nil {
+	if _, err := fmt.Fprintf(f, "
+
+## Result
+
+%s
+", result); err != nil {
 		return fmt.Errorf("write agent result: %w", err)
 	}
 	return nil

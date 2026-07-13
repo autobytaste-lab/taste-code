@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // PermissionEnforcer gates tool execution against active policy and per-tool requirements. EnforcementResult captures allow/deny outcomes with human-readable reasons formatted by the PermissionPrompter.
 package runtime
 
@@ -328,12 +331,14 @@ func findEndOfQuotedValue(s string) int {
 
 // isWhitespaceByte implements the is whitespace byte operation.
 func isWhitespaceByte(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+	return b == ' ' || b == '\t' || b == '
+' || b == '\r'
 }
 
 // isWhitespace implements the is whitespace operation.
 func isWhitespace(c rune) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
+	return c == ' ' || c == '\t' || c == '
+' || c == '\r'
 }
 
 // --- Helper functions ---

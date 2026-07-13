@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TaskPacket struct defines structured task specifications with acceptance tests, branch/commit policies, escalation policy, objective, repo path, scope, and reporting contract for background worker dispatch.
 package runtime
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -309,7 +312,8 @@ func (s *Shard) readSourceSnippet(path string, lineStart, lineEnd int) string {
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(string(data), "
+")
 	start := lineStart - 1
 	end := lineEnd
 	if end <= start {
@@ -321,7 +325,8 @@ func (s *Shard) readSourceSnippet(path string, lineStart, lineEnd int) string {
 	if end > len(lines) {
 		end = len(lines)
 	}
-	snippet := strings.Join(lines[start:end], "\n")
+	snippet := strings.Join(lines[start:end], "
+")
 	const maxSnippetLen = 2048
 	if len(snippet) > maxSnippetLen {
 		snippet = snippet[:maxSnippetLen] + "..."

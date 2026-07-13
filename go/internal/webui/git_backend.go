@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package webui
 
 import (
@@ -124,24 +127,30 @@ func workspaceTurnGitDiff(ctx context.Context, cwd string, startRef string, preT
 			continue
 		}
 		if out.Len() > 0 {
-			out.WriteString("\n")
+			out.WriteString("
+")
 		}
 		out.WriteString("## ")
 		out.WriteString(part.Title)
-		out.WriteString("\n")
+		out.WriteString("
+")
 		out.Write(data)
 	}
 	untracked := gitUntrackedDiffSection(ctx, root, summary.Files)
 	if untracked != "" {
 		if out.Len() > 0 {
-			out.WriteString("\n")
+			out.WriteString("
+")
 		}
 		out.WriteString(untracked)
 	}
 	diff := out.String()
 	const maxDiffBytes = 512 * 1024
 	if len(diff) > maxDiffBytes {
-		return summary, diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
+		return summary, diff[:maxDiffBytes] + "
+
+[diff truncated]
+", true, firstErr
 	}
 	return summary, diff, false, firstErr
 }
@@ -210,24 +219,30 @@ func workspaceGitDiff(ctx context.Context, cwd string) (gitpkg.DiffSummary, stri
 			continue
 		}
 		if out.Len() > 0 {
-			out.WriteString("\n")
+			out.WriteString("
+")
 		}
 		out.WriteString("## ")
 		out.WriteString(part.Title)
-		out.WriteString("\n")
+		out.WriteString("
+")
 		out.Write(data)
 	}
 	untracked := gitUntrackedDiffSection(ctx, root, summary.Files)
 	if untracked != "" {
 		if out.Len() > 0 {
-			out.WriteString("\n")
+			out.WriteString("
+")
 		}
 		out.WriteString(untracked)
 	}
 	diff := out.String()
 	const maxDiffBytes = 512 * 1024
 	if len(diff) > maxDiffBytes {
-		return summary, diff[:maxDiffBytes] + "\n\n[diff truncated]\n", true, firstErr
+		return summary, diff[:maxDiffBytes] + "
+
+[diff truncated]
+", true, firstErr
 	}
 	return summary, diff, false, firstErr
 }
@@ -245,34 +260,42 @@ func gitUntrackedDiffSection(ctx context.Context, root string, files []gitpkg.Ch
 	}
 	sort.Strings(paths)
 	var out strings.Builder
-	out.WriteString("## Untracked files\n")
+	out.WriteString("## Untracked files
+")
 	for _, path := range paths {
 		out.WriteString("diff --git a/")
 		out.WriteString(path)
 		out.WriteString(" b/")
 		out.WriteString(path)
-		out.WriteString("\n")
+		out.WriteString("
+")
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
 		if err != nil {
-			out.WriteString("[untracked file unavailable]\n")
+			out.WriteString("[untracked file unavailable]
+")
 			continue
 		}
-		out.WriteString("--- /dev/null\n")
+		out.WriteString("--- /dev/null
+")
 		out.WriteString("+++ b/")
 		out.WriteString(path)
-		out.WriteString("\n")
-		lines := strings.Split(string(data), "\n")
+		out.WriteString("
+")
+		lines := strings.Split(string(data), "
+")
 		if len(lines) > 0 && lines[len(lines)-1] == "" {
 			lines = lines[:len(lines)-1]
 		}
 		if len(lines) == 0 {
 			continue
 		}
-		out.WriteString(fmt.Sprintf("@@ -0,0 +1,%d @@\n", len(lines)))
+		out.WriteString(fmt.Sprintf("@@ -0,0 +1,%d @@
+", len(lines)))
 		for _, line := range lines {
 			out.WriteString("+")
 			out.WriteString(line)
-			out.WriteString("\n")
+			out.WriteString("
+")
 		}
 	}
 	return out.String()
@@ -340,7 +363,8 @@ func validateGitBranchName(ctx context.Context, cwd string, branch string) error
 	if branch == "" {
 		return fmt.Errorf("branch is required")
 	}
-	if strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, "\x00\r\n") {
+	if strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, "\x00\r
+") {
 		return fmt.Errorf("invalid branch name")
 	}
 	if _, err := gitOutput(ctx, cwd, "check-ref-format", "--branch", branch); err != nil {
@@ -469,7 +493,8 @@ func mergeWorkspaceDefaultBranch(ctx context.Context, root string, target string
 	if target == "" {
 		return "", "", fmt.Errorf("default branch not found")
 	}
-	if strings.HasPrefix(target, "-") || strings.ContainsAny(target, "\x00\r\n") {
+	if strings.HasPrefix(target, "-") || strings.ContainsAny(target, "\x00\r
+") {
 		return "", "", fmt.Errorf("invalid merge target")
 	}
 	if _, err := gitOutput(ctx, root, "fetch", "--all", "--prune"); err != nil {
@@ -488,7 +513,8 @@ func createWorkspaceTag(ctx context.Context, root string, tag string, message st
 	if tag == "" {
 		tag = time.Now().Format("v2006.01.02-150405")
 	}
-	if strings.HasPrefix(tag, "-") || strings.ContainsAny(tag, "\x00\r\n") {
+	if strings.HasPrefix(tag, "-") || strings.ContainsAny(tag, "\x00\r
+") {
 		return "", "", fmt.Errorf("invalid tag name")
 	}
 	if _, err := gitOutput(ctx, root, "check-ref-format", "refs/tags/"+tag); err != nil {
@@ -585,7 +611,8 @@ func gitBranchList(ctx context.Context, cwd string, current string) []gitBranchD
 	}
 	branches := make([]gitBranchDTO, 0)
 	seen := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range strings.Split(out, "
+") {
 		parts := strings.SplitN(line, "\t", 7)
 		if len(parts) < 1 {
 			continue
@@ -650,7 +677,8 @@ func gitAheadBehind(ctx context.Context, cwd string, upstream string) (int, int)
 func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, int) {
 	status := gitOutputString(ctx, cwd, "status", "--porcelain=v1")
 	changed := map[string]bool{}
-	for _, line := range strings.Split(status, "\n") {
+	for _, line := range strings.Split(status, "
+") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -672,7 +700,8 @@ func gitWorkspaceChangeStats(ctx context.Context, cwd string) (bool, int, int, i
 		{"diff", "--cached", "--numstat", "--"},
 	} {
 		out := gitOutputString(ctx, cwd, args...)
-		for _, line := range strings.Split(out, "\n") {
+		for _, line := range strings.Split(out, "
+") {
 			fields := strings.Fields(line)
 			if len(fields) < 3 {
 				continue
@@ -753,7 +782,8 @@ func appendGitReviewComment(cwd string, comment gitReviewComment) ([]gitReviewCo
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(path, append(data, '
+'), 0o644); err != nil {
 		return nil, err
 	}
 	return comments, nil

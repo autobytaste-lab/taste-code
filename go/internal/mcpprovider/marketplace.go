@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package mcpprovider
 
 import (
@@ -474,7 +477,8 @@ func marketplaceServerConfigs(template MarketplaceTemplate) (map[string]any, con
 
 // marketplaceCommandAndArgs implements the marketplace command and args operation.
 func marketplaceCommandAndArgs(command string, args []string) (string, []string, error) {
-	if strings.ContainsAny(command, "\n\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
+	if strings.ContainsAny(command, "
+\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
 		apiErr := newMarketplaceError("template_unsafe_command", "Marketplace command contains unsupported shell operators.", "command")
 		apiErr.Suggestion = "Use a command and args without shell chaining, pipes, redirects, or control operators."
 		return "", nil, apiErr
@@ -674,11 +678,13 @@ func redactedMarketplaceJSON(value any) string {
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	_ = encoder.Encode(value)
-	out := strings.TrimRight(buf.String(), "\n")
+	out := strings.TrimRight(buf.String(), "
+")
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]+`),
 		regexp.MustCompile(`Bearer\s+[A-Za-z0-9._\-]+`),
-		regexp.MustCompile(`(?i)(api[_-]?key|token|secret)\s*[:=]\s*[^\n,}\"]+`),
+		regexp.MustCompile(`(?i)(api[_-]?key|token|secret)\s*[:=]\s*[^
+,}\"]+`),
 	}
 	for _, pattern := range patterns {
 		out = pattern.ReplaceAllString(out, "<redacted>")

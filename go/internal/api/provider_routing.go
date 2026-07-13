@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ProviderKind detection from model names (anthropic, xai, openai). Supports env-based overrides via TASTECODE_DEFAULT_PROVIDER and TASTECODE_FORCE_OPENAI_COMPAT.
 package api
 

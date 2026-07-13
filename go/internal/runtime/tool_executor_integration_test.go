@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Team, cron, REPL, interaction, alias, and policy integration tests for toolExecutor.
 package runtime
 
@@ -454,7 +457,8 @@ func TestRailwayMCPConfigAction(t *testing.T) {
 		NextSteps  []string                          `json:"next_steps"`
 	}
 	if err := json.Unmarshal([]byte(output), &got); err != nil {
-		t.Fatalf("decode output: %v\n%s", err, output)
+		t.Fatalf("decode output: %v
+%s", err, output)
 	}
 	if got.ServerName != "railway" {
 		t.Fatalf("server_name = %q, want railway", got.ServerName)

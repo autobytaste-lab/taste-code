@@ -163,6 +163,42 @@ void main() {
       expect(conversation.activeAssistant?.text, 'active background response');
     });
 
+    test('ChatDisplayState does not duplicate persisted active assistant', () {
+      final startedAt = DateTime.parse('2026-01-01T00:00:02Z');
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'build it',
+            createdAt: DateTime.parse('2026-01-01T00:00:01Z'),
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'I built it.',
+            createdAt: startedAt,
+            seq: 12,
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: startedAt,
+          seq: 12,
+          text: 'I built it.',
+          status: 'running',
+        ),
+      ).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['build it', 'I built it.'],
+      );
+      expect(conversation.assistantCount, 1);
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+    });
+
     test('ChatDisplayState ignores stale active turn when backend is idle', () {
       final conversation = ChatDisplayState(
         chatId: 'chat-1',
@@ -185,6 +221,58 @@ void main() {
       expect(
         conversation.messages.map((message) => message.text).toList(),
         ['hello', 'done'],
+      );
+    });
+
+    test('cached history conversation must satisfy saved assistant count', () {
+      final cached = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user('hello'));
+      final historyRow = ProjectChatHistoryItem(
+        chatId: 'chat-1',
+        title: 'Chat',
+        preview: 'done',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+      );
+
+      expect(
+        chatConversationSatisfiesHistorySummary(cached, historyRow),
+        isFalse,
+      );
+
+      cached.messages.add(ChatMessage.assistant('done'));
+
+      expect(
+        chatConversationSatisfiesHistorySummary(cached, historyRow),
+        isTrue,
+      );
+    });
+
+    test('cached history conversation must satisfy saved message count', () {
+      final cached = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user('hello'))
+        ..messages.add(ChatMessage.assistant('partial'));
+      final historyRow = ProjectChatHistoryItem(
+        chatId: 'chat-1',
+        title: 'Chat',
+        preview: 'third message exists in saved history',
+        turnCount: 2,
+        userCount: 0,
+        assistantCount: 0,
+        messageCount: 3,
+        active: false,
+        running: false,
+        status: 'ready',
+      );
+
+      expect(
+        chatConversationSatisfiesHistorySummary(cached, historyRow),
+        isFalse,
       );
     });
 
@@ -358,8 +446,9 @@ void main() {
 
       // Backend projection that has NOT yet persisted the user prompt — it only
       // knows about an earlier assistant message.
-      final fetched = ChatConversation(id: 'chat-running', title: 'Running chat')
-        ..messages.add(ChatMessage.assistant('earlier reply', seq: 1));
+      final fetched =
+          ChatConversation(id: 'chat-running', title: 'Running chat')
+            ..messages.add(ChatMessage.assistant('earlier reply', seq: 1));
 
       final reconciled = reconcileRefreshedChatInPlace(
         live,
@@ -386,12 +475,14 @@ void main() {
       // Local-only prompt still un-acked in the live chat.
       final localPrompt = ChatMessage.user('ship the feature');
       live.messages.add(localPrompt);
-      live.activeAssistant = ChatMessage.assistant('streaming', turnDone: false);
+      live.activeAssistant =
+          ChatMessage.assistant('streaming', turnDone: false);
 
       // Backend now returns the same prompt with a seq assigned.
       final persistedPrompt = ChatMessage.user('ship the feature', seq: 2);
-      final fetched = ChatConversation(id: 'chat-running', title: 'Running chat')
-        ..messages.add(persistedPrompt);
+      final fetched =
+          ChatConversation(id: 'chat-running', title: 'Running chat')
+            ..messages.add(persistedPrompt);
 
       final reconciled = reconcileRefreshedChatInPlace(
         live,
@@ -400,7 +491,8 @@ void main() {
       );
 
       final userMessages = reconciled.messages
-          .where((m) => m.role == MessageRole.user && m.text == 'ship the feature')
+          .where(
+              (m) => m.role == MessageRole.user && m.text == 'ship the feature')
           .toList();
       expect(userMessages.length, 1);
       // The persisted (seq-bearing) copy wins; the local-only one is dropped.
@@ -1778,7 +1870,8 @@ void main() {
         title: 'Standalone chat',
         workspacePath: standaloneWorkspace,
         createdAt: created,
-      )..messages.add(ChatMessage.user('refactor the parser', startedAt: created));
+      )..messages
+          .add(ChatMessage.user('refactor the parser', startedAt: created));
 
       final summary = ConversationSummary.fromChat(chat, active: true);
       final item = ProjectChatHistoryItem.fromSummary(summary);

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SkillInput/SkillOutput with ResolveSkillPath: compatibility wrappers around
 // the shared skills manager used by the runtime skill tool and command UI.
 package runtime

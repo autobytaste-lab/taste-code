@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package main
 
 import (
@@ -106,7 +109,8 @@ func (r *Runtime) ServeHTTP(ctx context.Context) error {
 		errc <- err
 	}()
 
-	fmt.Printf("pronunciation HTTP server listening on http://%s\n", addr)
+	fmt.Printf("pronunciation HTTP server listening on http://%s
+", addr)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -419,7 +423,8 @@ func (r *Runtime) logRequest(req *http.Request, status int, user string) {
 	} else if cfID != "" {
 		user = "cf:" + cfID
 	}
-	fmt.Fprintf(os.Stderr, "[PRONUNCIATION] %s | %s %s | %d | user=%s | ip=%s | ua=%s\n",
+	fmt.Fprintf(os.Stderr, "[PRONUNCIATION] %s | %s %s | %d | user=%s | ip=%s | ua=%s
+",
 		time.Now().Format(time.RFC3339),
 		req.Method, req.URL.Path, status, user, host, ua,
 	)

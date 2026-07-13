@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ToolExecutor / PermissionPolicy / SessionStore interfaces the runtime depends on, plus PermissionPrompter interface for structured permission decision-making during tool calls.
 package runtime
 

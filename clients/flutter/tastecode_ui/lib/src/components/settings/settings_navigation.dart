@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
 class _SettingsFooter extends StatelessWidget {
@@ -11,6 +14,7 @@ class _SettingsFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -21,22 +25,26 @@ class _SettingsFooter extends StatelessWidget {
           child: Row(
             children: [
               Icon(Icons.settings_outlined,
-                  size: 16, color: context.tcPalette.text),
+                  size: 16, color: palette.muted),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Settings',
                   style: TextStyle(
-                      color: context.tcPalette.text,
-                      fontWeight: tcAppFontWeight),
+                    color: palette.text,
+                    fontWeight: FontWeight.w400,
+                  ),
                 ),
               ),
               Text(
                 settings == null
                     ? 'Load'
                     : permissionModeLabel(settings!.permissionMode),
-                style:
-                    TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
+                style: TextStyle(
+                  color: palette.muted,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w300,
+                ),
               ),
             ],
           ),
@@ -75,10 +83,11 @@ class _SettingsSection extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+                color: context.tcPalette.inputBackground,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: context.tcPalette.line,
+                  color: context.tcPalette.lineSubtle,
+                  width: 0.5,
                 ),
               ),
               child: child,
@@ -105,12 +114,12 @@ class _SettingsCategoryButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
     final background = selected ? palette.softBlue : Colors.transparent;
-    final hoverColor = palette.softGrey;
+    final hoverColor = palette.softGrey.withValues(alpha: 0.3);
     final foreground =
-        selected ? palette.text : palette.text.withValues(alpha: 0.88);
+        selected ? palette.text : palette.text.withValues(alpha: 0.78);
     final iconColor =
-        selected ? palette.blue : palette.text.withValues(alpha: 0.70);
-    final radius = BorderRadius.circular(compact ? 999 : 8);
+        selected ? palette.blue : palette.muted;
+    final radius = BorderRadius.circular(compact ? 999 : 6);
     return Padding(
       padding: EdgeInsets.only(right: compact ? 4 : 0, bottom: compact ? 0 : 4),
       child: Material(
@@ -122,15 +131,22 @@ class _SettingsCategoryButton extends StatelessWidget {
           hoverColor: hoverColor,
           onTap: onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
+            duration: const Duration(milliseconds: 150),
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(
               horizontal: compact ? 8 : 10,
               vertical: compact ? 5 : 8,
             ),
-            decoration: BoxDecoration(
-              borderRadius: radius,
-            ),
+            decoration: selected
+                ? BoxDecoration(
+                    color: palette.softBlue.withValues(alpha: 0.15),
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: palette.blue.withValues(alpha: 0.25),
+                      width: 0.5,
+                    ),
+                  )
+                : null,
             child: Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
               children: [
@@ -144,7 +160,7 @@ class _SettingsCategoryButton extends StatelessWidget {
                     style: TextStyle(
                       color: foreground,
                       fontSize: compact ? 11 : 12,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -185,6 +201,7 @@ class _SettingsInlineSaveBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.15)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -197,6 +214,7 @@ class _SettingsInlineSaveBadge extends StatelessWidget {
               color: color,
               fontSize: 11,
               fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
             ),
           ),
         ],
@@ -309,18 +327,22 @@ class _SettingsSummaryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Container(
       constraints: const BoxConstraints(minWidth: 90, maxWidth: 160),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.58),
+        color: palette.inputBackground,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: context.tcPalette.line),
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: context.tcPalette.blue),
+          Icon(icon, size: 12, color: palette.blue),
           const SizedBox(width: 5),
           Flexible(
             child: Column(
@@ -331,7 +353,12 @@ class _SettingsSummaryTile extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: 0.2,
+                  ),
                 ),
                 const SizedBox(height: 1),
                 Text(
@@ -339,9 +366,9 @@ class _SettingsSummaryTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.tcPalette.text,
+                    color: palette.text,
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -368,17 +395,21 @@ class _SettingsControlCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+        color: palette.inputBackground,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tcPalette.line),
+        border: Border.all(
+          color: palette.lineSubtle,
+          width: 0.5,
+        ),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 15, color: context.tcPalette.muted),
+          Icon(icon, size: 15, color: palette.muted),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -389,9 +420,9 @@ class _SettingsControlCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.tcPalette.text,
+                    color: palette.text,
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 if (subtitle.trim().isNotEmpty) ...[
@@ -432,42 +463,47 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: Container(
         key: ValueKey('settings-advanced-$title'),
         decoration: BoxDecoration(
-          color: context.tcPalette.softGrey.withValues(alpha: 0.82),
+          color: palette.inputBackground,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: (hasError ? context.tcPalette.red : Colors.white)
-                .withValues(alpha: hasError ? 0.74 : 0.08),
+            color: (hasError ? palette.red : palette.lineSubtle)
+                .withValues(alpha: hasError ? 0.74 : 0.5),
           ),
         ),
         child: ExpansionTile(
           initiallyExpanded: false,
-          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          iconColor: context.tcPalette.muted,
-          collapsedIconColor: context.tcPalette.muted,
+          iconColor: palette.muted,
+          collapsedIconColor: palette.muted,
           leading: Icon(
             hasError ? Icons.error_outline : Icons.tune_outlined,
-            color: hasError ? context.tcPalette.red : context.tcPalette.blue,
+            color: hasError ? palette.red : palette.blue,
             size: 14,
           ),
           title: Text(
             title,
             style: TextStyle(
-              color: context.tcPalette.text,
+              color: palette.text,
               fontSize: 11,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
           subtitle: Text(
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: context.tcPalette.muted, fontSize: 9.5),
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w300,
+            ),
           ),
           children: children,
         ),
@@ -497,9 +533,9 @@ class _SettingsInlineSaveIndicator extends StatelessWidget {
       key: const ValueKey('settings-inline-save-indicator'),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -508,11 +544,22 @@ class _SettingsInlineSaveIndicator extends StatelessWidget {
             SizedBox(
               width: 9,
               height: 9,
-              child: CircularProgressIndicator(strokeWidth: 1.7, color: color),
+              child: CircularProgressIndicator(
+                strokeWidth: 1.7,
+                color: color,
+              ),
             ),
             const SizedBox(width: 5),
           ],
-          Text(label, style: TextStyle(color: color, fontSize: 9.5)),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
+            ),
+          ),
         ],
       ),
     );

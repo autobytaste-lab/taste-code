@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package ports defines the dependency contracts used by the runtime
 // application layer. Implementations live in outer adapter packages.
 package ports

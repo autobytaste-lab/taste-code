@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Paged output renderer for long tool results or agent outputs with up/down navigation, page-size configuration, and scroll position tracking within the TUI model.
 package tui
 
@@ -12,7 +15,8 @@ import (
 // The caller is expected to already be in raw-mode (the REPL holds it).
 // On return the cursor is restored to its entry position.
 func Paginate(text string) error {
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(text, "
+")
 	if len(lines) == 0 {
 		return nil
 	}
@@ -95,12 +99,14 @@ func drawPage(stdout *os.File, lines []string, scroll, visibleRows, cols int) {
 
 	for i := 0; i < end-scroll; i++ {
 		displayLine := truncateToVisible(lines[scroll+i], cols-1)
-		fmt.Printf("\r\x1b[K%s\n", displayLine)
+		fmt.Printf("\r\x1b[K%s
+", displayLine)
 	}
 
 	// Clear any remaining lines in the pager area
 	for i := end - scroll; i < visibleRows; i++ {
-		fmt.Printf("\r\x1b[K\n")
+		fmt.Printf("\r\x1b[K
+")
 	}
 
 	// Footer hint line
@@ -110,7 +116,8 @@ func drawPage(stdout *os.File, lines []string, scroll, visibleRows, cols int) {
 		pct = 0
 	}
 	hint := fmt.Sprintf("── line %d-%d/%d (%d%%) ↑↓ jk q quit ──", scroll+1, end, total, pct)
-	fmt.Printf("\r\x1b[K\x1b[2m%s\x1b[0m\n", hint)
+	fmt.Printf("\r\x1b[K\x1b[2m%s\x1b[0m
+", hint)
 
 	stdout.Sync() // flush
 }
@@ -118,7 +125,8 @@ func drawPage(stdout *os.File, lines []string, scroll, visibleRows, cols int) {
 // clearPage implements the clear page operation.
 func clearPage(stdout *os.File, rows int) {
 	for i := 0; i <= rows; i++ {
-		fmt.Printf("\r\x1b[K\n")
+		fmt.Printf("\r\x1b[K
+")
 	}
 }
 

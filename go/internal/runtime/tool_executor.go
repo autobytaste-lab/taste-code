@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // ToolExecutor: permission checks → hooks → built-in handler dispatch → result capture. PermissionPolicy gates execution, HookConfig fires pre/post shell hooks, then delegates to the appropriate handler function by tool name.
 package runtime
 

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Provider and Token structs with Initiate / ExchangeToken / VerifyCode implementing the full OAuth 2.0 PKCE flow for LLM provider authentication (Anthropic). Handles code challenge generation, state parameter, callback server lifecycle.
 package oauth
 

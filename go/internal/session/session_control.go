@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // SessionStore / SessionHandle manages workspace-isolated session files using per-worktree fingerprinting (16-char hex digest of canonical root). Provides CreateHandle, ListSessions, and ManagedSessionSummary for listing/cleanup.
 package session
 
@@ -468,7 +471,8 @@ func (s *SessionStore) validateLoadedSession(sessionPath string, session *Sessio
 		}
 		return &SessionControlError{
 			Kind: SessionControlErrorFormat,
-			Msg:  fmt.Sprintf("legacy session is missing workspace binding: %s\nOpen it from its original workspace or re-save it from %s.", sessionPath, s.workspaceRoot),
+			Msg:  fmt.Sprintf("legacy session is missing workspace binding: %s
+Open it from its original workspace or re-save it from %s.", sessionPath, s.workspaceRoot),
 		}
 	}
 	if workspaceRootsMatch(wr, s.workspaceRoot) {
@@ -1013,7 +1017,8 @@ func sessionIDFromPath(path string) string {
 // formatMissingSessionReference implements the format missing session reference operation.
 func formatMissingSessionReference(reference string) string {
 	return fmt.Sprintf(
-		"session not found: %s\nHint: managed sessions live in .tastecode/sessions/. Try `%s` for the most recent session or `/session list` in the REPL.",
+		"session not found: %s
+Hint: managed sessions live in .tastecode/sessions/. Try `%s` for the most recent session or `/session list` in the REPL.",
 		reference, latestSessionReference,
 	)
 }
@@ -1021,7 +1026,8 @@ func formatMissingSessionReference(reference string) string {
 // formatNoManagedSessions implements the format no managed sessions operation.
 func formatNoManagedSessions() string {
 	return fmt.Sprintf(
-		"no managed sessions found in .tastecode/sessions/\nStart `claw` to create a session, then rerun with `--resume %s`.",
+		"no managed sessions found in .tastecode/sessions/
+Start `claw` to create a session, then rerun with `--resume %s`.",
 		latestSessionReference,
 	)
 }

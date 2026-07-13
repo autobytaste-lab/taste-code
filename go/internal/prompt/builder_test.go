@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package prompt
 
 import (
@@ -13,8 +16,10 @@ import (
 // provider reads git context.
 func TestFileContextProviderReadsGitContext(t *testing.T) {
 	repo := initPromptGitRepo(t)
-	writePromptFile(t, repo, "README.md", "updated\n")
-	writePromptFile(t, repo, "new.txt", "new\n")
+	writePromptFile(t, repo, "README.md", "updated
+")
+	writePromptFile(t, repo, "new.txt", "new
+")
 
 	provider := NewFileContextProvider(repo)
 
@@ -31,7 +36,8 @@ func TestFileContextProviderReadsGitContext(t *testing.T) {
 		t.Fatalf("git status: %v", err)
 	}
 	if !strings.Contains(status, "README.md") || !strings.Contains(status, "new.txt") {
-		t.Fatalf("status should include modified and untracked files:\n%s", status)
+		t.Fatalf("status should include modified and untracked files:
+%s", status)
 	}
 
 	info, err := provider.GetWorkspaceInfo()
@@ -40,7 +46,8 @@ func TestFileContextProviderReadsGitContext(t *testing.T) {
 	}
 	for _, want := range []string{"Root directory:", repo, "Absolute workspace root:", "Path guidance:", "Every tool-call argument", "read_file.path", "shell commands such as find", filepath.Join(repo, "clients/flutter/tastecode_ui/lib/main.dart"), "Git root:", "Recent commits:", "Diff stat:", "README.md", "Recently modified files:"} {
 		if !strings.Contains(info, want) {
-			t.Fatalf("workspace info missing %q:\n%s", want, info)
+			t.Fatalf("workspace info missing %q:
+%s", want, info)
 		}
 	}
 }
@@ -60,11 +67,13 @@ func TestWorkspacePathGuidancePrefersGitRootForRepoRelativePaths(t *testing.T) {
 		filepath.Join(gitRoot, "clients/flutter/tastecode_ui/lib/main.dart"),
 	} {
 		if !strings.Contains(info, want) {
-			t.Fatalf("workspace guidance missing %q:\n%s", want, info)
+			t.Fatalf("workspace guidance missing %q:
+%s", want, info)
 		}
 	}
 	if strings.Contains(info, filepath.Join(workspace, "clients/flutter/tastecode_ui/lib/main.dart")) {
-		t.Fatalf("repo-relative example should use git root, not nested workspace root:\n%s", info)
+		t.Fatalf("repo-relative example should use git root, not nested workspace root:
+%s", info)
 	}
 }
 
@@ -72,10 +81,14 @@ func TestWorkspacePathGuidancePrefersGitRootForRepoRelativePaths(t *testing.T) {
 // context provider file tree and recent files skip noise.
 func TestFileContextProviderFileTreeAndRecentFilesSkipNoise(t *testing.T) {
 	root := t.TempDir()
-	writePromptFile(t, root, "cmd/app.go", "package main\n")
-	writePromptFile(t, root, ".git/config", "ignored\n")
-	writePromptFile(t, root, "node_modules/pkg/index.js", "ignored\n")
-	writePromptFile(t, root, "debug.log", "ignored\n")
+	writePromptFile(t, root, "cmd/app.go", "package main
+")
+	writePromptFile(t, root, ".git/config", "ignored
+")
+	writePromptFile(t, root, "node_modules/pkg/index.js", "ignored
+")
+	writePromptFile(t, root, "debug.log", "ignored
+")
 
 	provider := NewFileContextProvider(root)
 	tree, err := provider.GetFileTree("")
@@ -83,11 +96,13 @@ func TestFileContextProviderFileTreeAndRecentFilesSkipNoise(t *testing.T) {
 		t.Fatalf("file tree: %v", err)
 	}
 	if !strings.Contains(tree, "cmd/") || !strings.Contains(tree, "cmd/app.go") {
-		t.Fatalf("tree missing workspace files:\n%s", tree)
+		t.Fatalf("tree missing workspace files:
+%s", tree)
 	}
 	for _, blocked := range []string{".git", "node_modules", "debug.log"} {
 		if strings.Contains(tree, blocked) {
-			t.Fatalf("tree should skip %s:\n%s", blocked, tree)
+			t.Fatalf("tree should skip %s:
+%s", blocked, tree)
 		}
 	}
 
@@ -104,7 +119,8 @@ func TestFileContextProviderFileTreeAndRecentFilesSkipNoise(t *testing.T) {
 // includes file context.
 func TestPromptBuilderIncludesFileContext(t *testing.T) {
 	repo := initPromptGitRepo(t)
-	writePromptFile(t, repo, "README.md", "changed\n")
+	writePromptFile(t, repo, "README.md", "changed
+")
 	provider := NewFileContextProvider(repo)
 	builder := NewPromptBuilder("base instructions", provider)
 
@@ -114,7 +130,8 @@ func TestPromptBuilderIncludesFileContext(t *testing.T) {
 	}
 	for _, want := range []string{"base instructions", "## Context", "Current git branch:", "Working directory status:", "Workspace context:", "Diff stat:"} {
 		if !strings.Contains(req.System, want) {
-			t.Fatalf("prompt missing %q:\n%s", want, req.System)
+			t.Fatalf("prompt missing %q:
+%s", want, req.System)
 		}
 	}
 }
@@ -130,13 +147,16 @@ func TestFileContextProviderCachesGitCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first status: %v", err)
 	}
-	writePromptFile(t, repo, "new-after-cache.txt", "new\n")
+	writePromptFile(t, repo, "new-after-cache.txt", "new
+")
 	second, err := provider.GetGitStatus()
 	if err != nil {
 		t.Fatalf("second status: %v", err)
 	}
 	if second != first {
-		t.Fatalf("expected cached status, got\nfirst=%q\nsecond=%q", first, second)
+		t.Fatalf("expected cached status, got
+first=%q
+second=%q", first, second)
 	}
 
 	provider.cacheTTL = -time.Second
@@ -145,7 +165,8 @@ func TestFileContextProviderCachesGitCommands(t *testing.T) {
 		t.Fatalf("third status: %v", err)
 	}
 	if !strings.Contains(third, "new-after-cache.txt") {
-		t.Fatalf("expired cache should refresh status:\n%s", third)
+		t.Fatalf("expired cache should refresh status:
+%s", third)
 	}
 }
 
@@ -156,7 +177,8 @@ func initPromptGitRepo(t *testing.T) string {
 	runPromptGit(t, dir, "init", "-b", "main")
 	runPromptGit(t, dir, "config", "user.email", "prompt-test@example.com")
 	runPromptGit(t, dir, "config", "user.name", "Prompt Test")
-	writePromptFile(t, dir, "README.md", "initial\n")
+	writePromptFile(t, dir, "README.md", "initial
+")
 	runPromptGit(t, dir, "add", "README.md")
 	runPromptGit(t, dir, "commit", "-m", "initial")
 	return dir
@@ -181,6 +203,7 @@ func runPromptGit(t *testing.T, dir string, args ...string) {
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %s failed: %v\n%s", strings.Join(args, " "), err, string(out))
+		t.Fatalf("git %s failed: %v
+%s", strings.Join(args, " "), err, string(out))
 	}
 }

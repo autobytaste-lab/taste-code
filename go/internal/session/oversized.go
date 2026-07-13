@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TruncateTextBlock with AggressiveCompactionConfig truncates single oversized text blocks by keeping start/end portions with ellipsis in middle, using rune counting (not bytes) to match Rust behavior.
 package session
 

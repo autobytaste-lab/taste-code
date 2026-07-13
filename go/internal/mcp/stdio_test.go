@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package mcp
 
 import (
@@ -77,13 +80,16 @@ LOWERCASE_CONTENT_LENGTH = os.environ.get('MCP_LOWERCASE_CONTENT_LENGTH') == '1'
 MISMATCHED_RESPONSE_ID = os.environ.get('MCP_MISMATCHED_RESPONSE_ID') == '1'
 
 header = b''
-while not header.endswith(b'\r\n\r\n'):
+while not header.endswith(b'\r
+\r
+'):
     chunk = sys.stdin.buffer.read(1)
     if not chunk:
         raise SystemExit(1)
     header += chunk
 length = 0
-for line in header.decode().split('\r\n'):
+for line in header.decode().split('\r
+'):
     if line.lower().startswith('content-length:'):
         length = int(line.split(':', 1)[1].strip())
 payload = sys.stdin.buffer.read(length)
@@ -101,7 +107,9 @@ response = json.dumps({
         'serverInfo': {'name': 'fake-mcp', 'version': '0.1.0'}
     }
 }).encode()
-sys.stdout.buffer.write(f'{header_name}: {len(response)}\r\n\r\n'.encode() + response)
+sys.stdout.buffer.write(f'{header_name}: {len(response)}\r
+\r
+'.encode() + response)
 sys.stdout.buffer.flush()
 `
 
@@ -128,17 +136,21 @@ def record_call(method):
     if not COUNT_FILE:
         return
     with open(COUNT_FILE, 'a') as f:
-        f.write(method + '\n')
+        f.write(method + '
+')
 
 def read_message():
     header = b''
-    while not header.endswith(b'\r\n\r\n'):
+    while not header.endswith(b'\r
+\r
+'):
         chunk = sys.stdin.buffer.read(1)
         if not chunk:
             return None
         header += chunk
     length = 0
-    for line in header.decode().split('\r\n'):
+    for line in header.decode().split('\r
+'):
         if line.lower().startswith('content-length:'):
             length = int(line.split(':', 1)[1].strip())
     payload = sys.stdin.buffer.read(length)
@@ -146,7 +158,9 @@ def read_message():
 
 def send_message(message):
     payload = json.dumps(message).encode()
-    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r
+\r
+'.encode() + payload)
     sys.stdout.buffer.flush()
 
 while True:
@@ -185,7 +199,9 @@ while True:
         })
     elif method == 'tools/call':
         if INVALID_TOOL_CALL_RESPONSE:
-            sys.stdout.buffer.write(b'Content-Length: 5\r\n\r\nnope!')
+            sys.stdout.buffer.write(b'Content-Length: 5\r
+\r
+nope!')
             sys.stdout.buffer.flush()
             continue
         if TOOL_CALL_DELAY_MS:
@@ -267,13 +283,16 @@ initialized = False
 
 def read_message():
     header = b''
-    while not header.endswith(b'\r\n\r\n'):
+    while not header.endswith(b'\r
+\r
+'):
         chunk = sys.stdin.buffer.read(1)
         if not chunk:
             return None
         header += chunk
     length = 0
-    for line in header.decode().split('\r\n'):
+    for line in header.decode().split('\r
+'):
         if line.lower().startswith('content-length:'):
             length = int(line.split(':', 1)[1].strip())
     payload = sys.stdin.buffer.read(length)
@@ -281,7 +300,9 @@ def read_message():
 
 def send_message(message):
     payload = json.dumps(message).encode()
-    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r
+\r
+'.encode() + payload)
     sys.stdout.buffer.flush()
 
 def send_error(request, code, message):
@@ -917,7 +938,8 @@ func TestManagerInitializeFailureIncludesServerMethodAndStderr(t *testing.T) {
 	dir := makeTempDir(t)
 	script := writeScript(t, dir, "exit-with-stderr.py", `#!/usr/bin/env python3
 import sys
-sys.stderr.write("github token missing\n")
+sys.stderr.write("github token missing
+")
 sys.stderr.flush()
 sys.exit(1)
 `)
@@ -953,7 +975,8 @@ func TestManagerBestEffortFailureUsesStableJSONShape(t *testing.T) {
 	dir := makeTempDir(t)
 	script := writeScript(t, dir, "exit-with-stderr.py", `#!/usr/bin/env python3
 import sys
-sys.stderr.write("github token missing\n")
+sys.stderr.write("github token missing
+")
 sys.stderr.flush()
 sys.exit(1)
 `)
@@ -1031,13 +1054,16 @@ import json, sys
 
 def read_message():
     header = b''
-    while not header.endswith(b'\r\n\r\n'):
+    while not header.endswith(b'\r
+\r
+'):
         chunk = sys.stdin.buffer.read(1)
         if not chunk:
             return None
         header += chunk
     length = 0
-    for line in header.decode().split('\r\n'):
+    for line in header.decode().split('\r
+'):
         if line.lower().startswith('content-length:'):
             length = int(line.split(':', 1)[1].strip())
     payload = sys.stdin.buffer.read(length)
@@ -1045,7 +1071,9 @@ def read_message():
 
 def send_message(message):
     payload = json.dumps(message).encode()
-    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r
+\r
+'.encode() + payload)
     sys.stdout.buffer.flush()
 
 while True:
@@ -1547,7 +1575,8 @@ func countMcpServerCalls(t *testing.T, path, method string) int {
 		t.Fatalf("read count file: %v", err)
 	}
 	count := 0
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range strings.Split(string(data), "
+") {
 		if strings.TrimSpace(line) == method {
 			count++
 		}
@@ -1647,9 +1676,13 @@ func TestEncodeFrame(t *testing.T) {
 	payload := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
 	frame := encodeFrame(payload)
 
-	expected := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(payload), string(payload))
+	expected := fmt.Sprintf("Content-Length: %d\r
+\r
+%s", len(payload), string(payload))
 	if string(frame) != expected {
-		t.Errorf("frame mismatch:\ngot:  %q\nwant: %q", string(frame), expected)
+		t.Errorf("frame mismatch:
+got:  %q
+want: %q", string(frame), expected)
 	}
 }
 
@@ -2008,7 +2041,9 @@ func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 			t.Fatalf("unexpected SSE method: %s", r.Method)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "url: %s/message\n\n", serverURL)
+		fmt.Fprintf(w, "url: %s/message
+
+", serverURL)
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
@@ -2637,13 +2672,16 @@ import json, sys, os
 
 def read_message():
     header = b''
-    while not header.endswith(b'\r\n\r\n'):
+    while not header.endswith(b'\r
+\r
+'):
         chunk = sys.stdin.buffer.read(1)
         if not chunk:
             return None
         header += chunk
     length = 0
-    for line in header.decode().split('\r\n'):
+    for line in header.decode().split('\r
+'):
         if line.lower().startswith('content-length:'):
             length = int(line.split(':', 1)[1].strip())
     payload = sys.stdin.buffer.read(length)
@@ -2651,7 +2689,9 @@ def read_message():
 
 def send_message(message):
     payload = json.dumps(message).encode()
-    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r
+\r
+'.encode() + payload)
     sys.stdout.buffer.flush()
 
 request = read_message()
@@ -2763,13 +2803,16 @@ HANG_FILE = os.environ.get('MCP_HANG_FILE')
 
 def read_message():
     header = b''
-    while not header.endswith(b'\r\n\r\n'):
+    while not header.endswith(b'\r
+\r
+'):
         chunk = sys.stdin.buffer.read(1)
         if not chunk:
             return None
         header += chunk
     length = 0
-    for line in header.decode().split('\r\n'):
+    for line in header.decode().split('\r
+'):
         if line.lower().startswith('content-length:'):
             length = int(line.split(':', 1)[1].strip())
     payload = sys.stdin.buffer.read(length)
@@ -2777,7 +2820,9 @@ def read_message():
 
 def send_message(message):
     payload = json.dumps(message).encode()
-    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+    sys.stdout.buffer.write(f'Content-Length: {len(payload)}\r
+\r
+'.encode() + payload)
     sys.stdout.buffer.flush()
 
 def handle_request(request):
@@ -2901,7 +2946,8 @@ func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
 	if got := normalizeStdioFraming(cfg); got != "line" {
 		t.Fatalf("normalizeStdioFraming(firecrawl) = %q, want line", got)
 	}
-	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"
+" {
 		t.Fatalf("firecrawl frame = %q, want newline-delimited JSON", got)
 	}
 }
@@ -2913,7 +2959,8 @@ func TestFFmpegMcpDefaultsToLineStdioFraming(t *testing.T) {
 	if got := normalizeStdioFraming(cfg); got != "line" {
 		t.Fatalf("normalizeStdioFraming(ffmpeg) = %q, want line", got)
 	}
-	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"
+" {
 		t.Fatalf("ffmpeg frame = %q, want newline-delimited JSON", got)
 	}
 }
@@ -2925,7 +2972,8 @@ func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
 	if got := normalizeStdioFraming(cfg); got != "line" {
 		t.Fatalf("normalizeStdioFraming(@modelcontextprotocol/server-*) = %q, want line", got)
 	}
-	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"
+" {
 		t.Fatalf("@modelcontextprotocol/server-* frame = %q, want newline-delimited JSON", got)
 	}
 }
@@ -2933,7 +2981,8 @@ func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
 // TestEncodeLineFrame verifies the behavior covered by encode line frame.
 func TestEncodeLineFrame(t *testing.T) {
 	payload := []byte(`{"jsonrpc":"2.0","id":1}`)
-	if got := string(encodeLineFrame(payload)); got != string(payload)+"\n" {
+	if got := string(encodeLineFrame(payload)); got != string(payload)+"
+" {
 		t.Fatalf("encodeLineFrame = %q", got)
 	}
 }
@@ -2959,7 +3008,8 @@ for line in sys.stdin.buffer:
         }
     else:
         response = {'jsonrpc': '2.0', 'id': request['id'], 'result': {}}
-    sys.stdout.buffer.write((json.dumps(response) + '\n').encode())
+    sys.stdout.buffer.write((json.dumps(response) + '
+').encode())
     sys.stdout.buffer.flush()
 `
 

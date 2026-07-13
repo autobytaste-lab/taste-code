@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // main.go is the CLI dispatch hub. It parses args via cli.ParseArgs,
 // then routes to sub-commands: REPL (interactive), prompt (single-shot), status, doctor,
 // init, session resume, and export. The central type is ConversationRuntime from runtime.
@@ -19,7 +22,8 @@ func Main(args []string) {
 
 	monitor, logErr := logger.InitFromEnv()
 	if logErr != nil {
-		fmt.Fprintf(os.Stderr, "logger warning: %v\n", logErr)
+		fmt.Fprintf(os.Stderr, "logger warning: %v
+", logErr)
 	} else {
 		defer monitor.Close()
 		monitor.Info("process.started", "arg_count", max(0, len(args)-1))
@@ -41,7 +45,8 @@ func Main(args []string) {
 	action, err := cli.ParseArgs(args[1:])
 	if err != nil {
 		logger.Default().Error("cli.parse_failed", err)
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error: %v
+", err)
 		os.Exit(1)
 	}
 	logger.Default().Info("cli.action", "action", fmt.Sprintf("%T", action))
@@ -64,7 +69,8 @@ func Main(args []string) {
 
 	case *cli.Auth:
 		if err := runAuthCommand(a.Args, a.OutputFormat); err != nil {
-			fmt.Fprintf(os.Stderr, "auth error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "auth error: %v
+", err)
 			os.Exit(1)
 		}
 
@@ -73,13 +79,15 @@ func Main(args []string) {
 
 	case *cli.Acpx:
 		if err := runAcpxCommand(a.Args, a.OutputFormat); err != nil {
-			fmt.Fprintf(os.Stderr, "acpx error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "acpx error: %v
+", err)
 			os.Exit(acpxpkg.ExitCode(err))
 		}
 
 	case *cli.State:
 		if errMsg := runWorkerState(a.OutputFormat); errMsg != "" {
-			fmt.Fprintf(os.Stderr, "%s\n", errMsg)
+			fmt.Fprintf(os.Stderr, "%s
+", errMsg)
 			os.Exit(1)
 		}
 
@@ -94,7 +102,8 @@ func Main(args []string) {
 
 	case *cli.Monitor:
 		if err := runMonitor(context.Background(), a); err != nil {
-			fmt.Fprintf(os.Stderr, "monitor error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "monitor error: %v
+", err)
 			os.Exit(1)
 		}
 
@@ -109,7 +118,8 @@ func Main(args []string) {
 
 	case *cli.SessionPersistenceCommand:
 		if err := runSessionPersistenceCommand(a.Args, a.OutputFormat); err != nil {
-			fmt.Fprintf(os.Stderr, "session error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "session error: %v
+", err)
 			os.Exit(1)
 		}
 
@@ -118,13 +128,15 @@ func Main(args []string) {
 
 	case *cli.Skills:
 		if err := runSkillsCommand(a.Args, a.OutputFormat); err != nil {
-			fmt.Fprintf(os.Stderr, "skills error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "skills error: %v
+", err)
 			os.Exit(1)
 		}
 
 	case *cli.PluginCommand:
 		if err := runPluginCommand(a); err != nil {
-			fmt.Fprintf(os.Stderr, "plugin error: %v\n", err)
+			fmt.Fprintf(os.Stderr, "plugin error: %v
+", err)
 			os.Exit(1)
 		}
 
@@ -132,7 +144,8 @@ func Main(args []string) {
 		runChat()
 
 	default:
-		fmt.Fprintf(os.Stderr, "unknown action type: %T\n", action)
+		fmt.Fprintf(os.Stderr, "unknown action type: %T
+", action)
 		os.Exit(1)
 	}
 }

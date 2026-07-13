@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package runtime is the core orchestration layer of TasteCode. It manages the
 // conversation loop, tool execution with permission enforcement, session compaction,
 // MCP integration, worker boot sequences, lane-based git workflows, and recovery

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -143,10 +146,12 @@ func runAcpxRepl(args []string, format cli.OutputFormat) error {
 				emit(tui.BubbleREPLStreamEvent{Text: chunk})
 			},
 		})
-		output := strings.TrimRight(result.Stdout, "\n")
+		output := strings.TrimRight(result.Stdout, "
+")
 		if err != nil {
 			if strings.TrimSpace(result.Stderr) != "" {
-				return tui.BubbleREPLSubmitResult{Output: strings.TrimRight(result.Stderr, "\n"), Provider: acpxTUIProviderInfo(plan)}, err
+				return tui.BubbleREPLSubmitResult{Output: strings.TrimRight(result.Stderr, "
+"), Provider: acpxTUIProviderInfo(plan)}, err
 			}
 			return tui.BubbleREPLSubmitResult{Output: output, Provider: acpxTUIProviderInfo(plan)}, err
 		}

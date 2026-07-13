@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Prompt builder integration wrapping internal/prompt PromptBuilder with runtime-specific context providers for git state and workspace info injection.
 package runtime
 
@@ -164,22 +167,29 @@ func readGitDiff(cwd string) *string {
 	stagedArgs := append([]string{"diff", "--cached"}, sandboxExcludePaths...)
 	staged := runGitOutput(cwd, stagedArgs...)
 	if strings.TrimSpace(staged) != "" {
-		sections = append(sections, fmt.Sprintf("Staged changes:\n%s", strings.TrimRight(staged, "\n")))
+		sections = append(sections, fmt.Sprintf("Staged changes:
+%s", strings.TrimRight(staged, "
+")))
 	}
 
 	unstagedArgs := append([]string{"diff"}, sandboxExcludePaths...)
 	unstaged := runGitOutput(cwd, unstagedArgs...)
 	if strings.TrimSpace(unstaged) != "" {
-		sections = append(sections, fmt.Sprintf("Unstaged changes:\n%s", strings.TrimRight(unstaged, "\n")))
+		sections = append(sections, fmt.Sprintf("Unstaged changes:
+%s", strings.TrimRight(unstaged, "
+")))
 	}
 
 	if len(sections) == 0 {
 		return nil
 	}
-	result := strings.Join(sections, "\n\n")
+	result := strings.Join(sections, "
+
+")
 	if len([]rune(result)) > maxGitDiffChars {
 		truncated := string([]rune(result)[:maxGitDiffChars])
-		result = truncated + "\n[diff truncated]"
+		result = truncated + "
+[diff truncated]"
 	}
 	return &result
 }
@@ -254,7 +264,8 @@ func (b *SystemPromptBuilder) Build() []string {
 
 	sections = append(sections, getIntroSection(b.OutputStyleName != nil))
 	if b.OutputStyleName != nil && b.OutputStylePrompt != nil {
-		sections = append(sections, fmt.Sprintf("# Output Style: %s\n%s", *b.OutputStyleName, *b.OutputStylePrompt))
+		sections = append(sections, fmt.Sprintf("# Output Style: %s
+%s", *b.OutputStyleName, *b.OutputStylePrompt))
 	}
 	sections = append(sections, getSystemSection())
 	sections = append(sections, getDoingTasksSection())
@@ -280,7 +291,9 @@ func (b *SystemPromptBuilder) Build() []string {
 
 // Render returns the full system prompt as a single string.
 func (b *SystemPromptBuilder) Render() string {
-	return strings.Join(b.Build(), "\n\n")
+	return strings.Join(b.Build(), "
+
+")
 }
 
 // SystemPromptBuilder.environmentSection implements the environment section operation for the
@@ -304,7 +317,8 @@ func (b *SystemPromptBuilder) environmentSection() string {
 	}) {
 		lines = append(lines, item)
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // LoadSystemPrompt loads config and project context, then renders the system prompt text.
@@ -339,9 +353,11 @@ func renderConfigFromWorkspace(cwd string) string {
 	}
 
 	lines := []string{"# Runtime config"}
-	bullets := prependBullets([]string{fmt.Sprintf("Loaded configuration (JSON):\n%s", content)})
+	bullets := prependBullets([]string{fmt.Sprintf("Loaded configuration (JSON):
+%s", content)})
 	lines = append(lines, bullets...)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // renderProjectContext formats the project context section.
@@ -389,7 +405,8 @@ func renderProjectContext(pc *ProjectContext) string {
 		}
 	}
 
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // renderInstructionFiles formats instruction files into a prompt section.
@@ -414,7 +431,9 @@ func renderInstructionFiles(files ...ContextFile) string {
 		sections = append(sections, renderedContent)
 	}
 
-	return strings.Join(sections, "\n\n")
+	return strings.Join(sections, "
+
+")
 }
 
 // describeScope implements the describe scope operation.
@@ -446,7 +465,9 @@ func truncateContent(content string, remainingChars int) string {
 	}
 	runes := []rune(trimmed)
 	output := string(runes[:hardLimit])
-	return output + "\n\n[truncated]"
+	return output + "
+
+[truncated]"
 }
 
 // renderInstructionContent implements the render instruction content operation.
@@ -457,9 +478,13 @@ func renderInstructionContent(content string) string {
 // Helper functions for formatting prompt sections.
 func getIntroSection(hasOutputStyle bool) string {
 	if hasOutputStyle {
-		return "You are an interactive agent that helps users according to your \"Output Style\" below, which describes how you should respond to user queries.\n\nIMPORTANT: You must NEVER generate or guess URLs for the user unless you are confident that the URLs are for helping the user with programming. You may use URLs provided by the user in their messages or local files."
+		return "You are an interactive agent that helps users according to your \"Output Style\" below, which describes how you should respond to user queries.
+
+IMPORTANT: You must NEVER generate or guess URLs for the user unless you are confident that the URLs are for helping the user with programming. You may use URLs provided by the user in their messages or local files."
 	}
-	return "You are an interactive agent that helps users with software engineering tasks.\n\nIMPORTANT: You must NEVER generate or guess URLs for the user unless you are confident that the URLs are for helping the user with programming. You may use URLs provided by the user in their messages or local files."
+	return "You are an interactive agent that helps users with software engineering tasks.
+
+IMPORTANT: You must NEVER generate or guess URLs for the user unless you are confident that the URLs are for helping the user with programming. You may use URLs provided by the user in their messages or local files."
 }
 
 // getSystemSection implements the get system section operation.
@@ -476,7 +501,8 @@ func getSystemSection() string {
 	})
 
 	lines := append([]string{"# System"}, items...)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // getDoingTasksSection implements the get doing tasks section operation.
@@ -493,7 +519,8 @@ func getDoingTasksSection() string {
 	})
 
 	lines := append([]string{"# Doing tasks"}, items...)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 func getSearchPolicySection() string {
@@ -506,20 +533,24 @@ func getSearchPolicySection() string {
 	})
 
 	lines := append([]string{"# Search policy"}, items...)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // getActionsSection implements the get actions section operation.
 func getActionsSection() string {
-	return "# Executing actions with care\nCarefully consider reversibility and blast radius. Local, reversible actions like editing files or running tests are usually fine. Actions that affect shared systems, publish state, delete data, or otherwise have high blast radius should be explicitly authorized by the user or durable workspace instructions."
+	return "# Executing actions with care
+Carefully consider reversibility and blast radius. Local, reversible actions like editing files or running tests are usually fine. Actions that affect shared systems, publish state, delete data, or otherwise have high blast radius should be explicitly authorized by the user or durable workspace instructions."
 }
 
 // renderConfigSection implements the render config section operation.
 func renderConfigSection(configJSON string) string {
 	lines := []string{"# Runtime config"}
-	bullets := prependBullets([]string{fmt.Sprintf("Loaded configuration (JSON):\n%s", configJSON)})
+	bullets := prependBullets([]string{fmt.Sprintf("Loaded configuration (JSON):
+%s", configJSON)})
 	lines = append(lines, bullets...)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "
+")
 }
 
 // collapseBlankLines reduces consecutive blank lines to a single newline.
@@ -536,7 +567,8 @@ func collapseBlankLines(content string) string {
 		result = append(result, line)
 		prevBlank = isBlank
 	}
-	return strings.Join(result, "\n")
+	return strings.Join(result, "
+")
 }
 
 // prependBullets formats items as indented bullets.

@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package plugintool provides the small JSON-in/JSON-out command framework used
 // by plugin direct-tool binaries.
 //

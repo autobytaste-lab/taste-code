@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package git
 
 import (
@@ -13,7 +16,8 @@ import (
 func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base\n")
+	writeRepoFile(t, repo, "README.md", "base
+")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "base")
 
@@ -22,8 +26,11 @@ func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 		t.Fatalf("HeadRef start: %v", err)
 	}
 
-	writeRepoFile(t, repo, "README.md", "base\nchanged\n")
-	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
+	writeRepoFile(t, repo, "README.md", "base
+changed
+")
+	writeRepoFile(t, repo, "docs/spec.md", "spec
+")
 	gitCmd(t, repo, "add", "README.md", "docs/spec.md")
 	gitCmd(t, repo, "commit", "-m", "task")
 
@@ -44,18 +51,25 @@ func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 func TestTurnDiffSummaryIncludesWorkingTreeChangesAfterEndRef(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base\n")
+	writeRepoFile(t, repo, "README.md", "base
+")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "base")
 
 	start, _ := HeadRef(ctx, repo)
-	writeRepoFile(t, repo, "README.md", "base\ncommitted\n")
+	writeRepoFile(t, repo, "README.md", "base
+committed
+")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "task")
 	end, _ := HeadRef(ctx, repo)
 
-	writeRepoFile(t, repo, "README.md", "base\ncommitted\nworking\n")
-	writeRepoFile(t, repo, "notes.txt", "untracked\n")
+	writeRepoFile(t, repo, "README.md", "base
+committed
+working
+")
+	writeRepoFile(t, repo, "notes.txt", "untracked
+")
 
 	summary, err := TurnDiffSummary(ctx, repo, start, end)
 	if err != nil {
@@ -69,19 +83,24 @@ func TestTurnDiffSummaryIncludesWorkingTreeChangesAfterEndRef(t *testing.T) {
 func TestTurnDiffSummarySinceFiltersUnchangedPreTurnWorkingTree(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base\n")
-	writeRepoFile(t, repo, "old.txt", "old\n")
+	writeRepoFile(t, repo, "README.md", "base
+")
+	writeRepoFile(t, repo, "old.txt", "old
+")
 	gitCmd(t, repo, "add", "README.md", "old.txt")
 	gitCmd(t, repo, "commit", "-m", "base")
 
-	writeRepoFile(t, repo, "old.txt", "old\ndirty before turn\n")
+	writeRepoFile(t, repo, "old.txt", "old
+dirty before turn
+")
 	preTurn, err := WorkingTreeSummary(ctx, repo)
 	if err != nil {
 		t.Fatalf("WorkingTreeSummary: %v", err)
 	}
 	start, _ := HeadRef(ctx, repo)
 
-	writeRepoFile(t, repo, "latest.txt", "new this turn\n")
+	writeRepoFile(t, repo, "latest.txt", "new this turn
+")
 	end, _ := HeadRef(ctx, repo)
 
 	summary, err := TurnDiffSummarySince(ctx, repo, start, end, preTurn)
@@ -96,16 +115,20 @@ func TestTurnDiffSummarySinceFiltersUnchangedPreTurnWorkingTree(t *testing.T) {
 func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base\n")
+	writeRepoFile(t, repo, "README.md", "base
+")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "base")
 	gitCmd(t, repo, "branch", "-M", "main")
 	gitCmd(t, repo, "checkout", "-b", "feature")
 
-	writeRepoFile(t, repo, "README.md", "base\nfeature\n")
+	writeRepoFile(t, repo, "README.md", "base
+feature
+")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "feature one")
-	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
+	writeRepoFile(t, repo, "docs/spec.md", "spec
+")
 	gitCmd(t, repo, "add", "docs/spec.md")
 	gitCmd(t, repo, "commit", "-m", "AutoByTaste spec")
 
@@ -148,7 +171,8 @@ func gitCmd(t *testing.T, repo string, args ...string) string {
 	cmd.Dir = repo
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		t.Fatalf("git %v failed: %v
+%s", args, err, string(out))
 	}
 	return string(out)
 }

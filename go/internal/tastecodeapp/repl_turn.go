@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -44,7 +47,8 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 	streamedAssistantTexts := make([]string, 0, 2)
 	var streamedAssistantText strings.Builder
 	flushStreamedAssistantText := func() {
-		text := strings.TrimRight(streamedAssistantText.String(), "\n")
+		text := strings.TrimRight(streamedAssistantText.String(), "
+")
 		streamedAssistantText.Reset()
 		if strings.TrimSpace(text) != "" {
 			streamedAssistantTexts = append(streamedAssistantTexts, text)

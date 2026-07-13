@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Session struct: messages, metadata, persistence via LoadFromPath/SaveToPath as JSONL format with auto-rotation after 256KB and maxRotatedFiles=3 backup files. Generates UUID session IDs with monotonic timestamps.
 package session
 
@@ -386,7 +389,9 @@ func (s *Session) renderJSONL() (string, error) {
 		lines = append(lines, string(msgBytes))
 	}
 
-	return strings.Join(lines, "\n") + "\n", nil
+	return strings.Join(lines, "
+") + "
+", nil
 }
 
 // parseJSONL implements the parse jsonl operation.

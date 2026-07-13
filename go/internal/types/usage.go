@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // TokenUsage / CostEstimate: per-request token breakdown (input tokens, output tokens, cache creation/read hits) with cost estimation using ModelPricing for Anthropic models.
 package types
 

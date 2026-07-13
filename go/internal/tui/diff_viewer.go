@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Diff viewer for file edit previews within the TUI, rendering unified diff output with added/removed line highlighting using Lip Gloss styling.
 package tui
 
@@ -21,13 +24,17 @@ func ColorizeGitDiff(text string) string {
 	if text == "" {
 		return ""
 	}
-	out := make([]byte, 0, len(text)+len(strings.Split(text, "\n"))*16)
-	for _, line := range strings.Split(text, "\n") {
+	out := make([]byte, 0, len(text)+len(strings.Split(text, "
+"))*16)
+	for _, line := range strings.Split(text, "
+") {
 		styled := diffLineStyle(line)
 		out = append(out, styled...)
-		out = append(out, '\n')
+		out = append(out, '
+')
 	}
-	if !strings.HasSuffix(text, "\n") {
+	if !strings.HasSuffix(text, "
+") {
 		out = out[:len(out)-1] // drop extra newline for last line
 	}
 	return string(out)

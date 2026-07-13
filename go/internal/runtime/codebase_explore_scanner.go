@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Scoped inventory, coverage, entrypoint, command, and risk scanning for codebase exploration.
 package runtime
 
@@ -340,7 +343,10 @@ func scanCodebaseExploreRisks(root string, files []explorer.FileInfo, limit int)
 		if strings.Contains(text, "\x00") {
 			continue
 		}
-		for i, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		for i, line := range strings.Split(strings.ReplaceAll(text, "\r
+", "
+"), "
+") {
 			if len(risks) >= limit {
 				break
 			}

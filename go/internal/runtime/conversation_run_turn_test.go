@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Core conversation RunTurn, persistence, prompt, and tool-advertisement tests.
 package runtime
 
@@ -108,7 +111,8 @@ func TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction(t *
 	defer server.Close()
 
 	sess := session.New()
-	priorContextChunk := strings.Repeat("large local transcript context line\n", 10_000)
+	priorContextChunk := strings.Repeat("large local transcript context line
+", 10_000)
 	for i := 0; i < 12; i++ {
 		if err := sess.PushMessage(types.NewUserText(fmt.Sprintf("prior request %d", i))); err != nil {
 			t.Fatalf("seed user message: %v", err)
@@ -253,14 +257,18 @@ func TestRunTurnBackfillsCompactedSessionHistoryBeforeProviderRequest(t *testing
 		t.Fatalf("backfilled tool output was not compacted correctly: %s", backfilledOutput[:min(len(backfilledOutput), 500)])
 	}
 	if strings.Contains(firstRequestBody, "OLD_INPUT_MIDDLE_SENTINEL") || strings.Contains(firstRequestBody, "OLD_OUTPUT_MIDDLE_SENTINEL") {
-		t.Fatalf("provider request replayed oversized historical middle content:\n%s", firstRequestBody)
+		t.Fatalf("provider request replayed oversized historical middle content:
+%s", firstRequestBody)
 	}
 }
 
 func TestCompactPersistedSessionHistoryMessagesIsIdempotent(t *testing.T) {
 	messages := []types.ConversationMessage{
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("toolu_old", "write_file", `{"_compacted_for_session_history":true,"content":"[tool input compacted for session history: original 9000 chars]"}`)}),
-		types.NewToolResult("toolu_old", "write_file", "[tool output compacted for provider context]\nalready compact\n[compact tool output end]\n", false),
+		types.NewToolResult("toolu_old", "write_file", "[tool output compacted for provider context]
+already compact
+[compact tool output end]
+", false),
 	}
 	projected, changed := compactPersistedSessionHistoryMessages(messages)
 	if changed {
@@ -385,7 +393,10 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 	provider := staticPromptContextProvider{
 		branch: "feature/context",
 		status: " M internal/runtime/conversation.go",
-		info:   "Root directory: /repo\nPath guidance: Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path.\nRecent commits:\nabc123 initial",
+		info:   "Root directory: /repo
+Path guidance: Every tool-call argument that names a workspace file or directory must use an absolute path, including read_file.path.
+Recent commits:
+abc123 initial",
 	}
 	rt := New(session.New(), newConversationTestClient(t, server.URL), WithPromptContextProvider(provider))
 	if _, err := rt.RunTurn(context.Background(), "hello", WithSystemPrompt("base instructions")); err != nil {
@@ -409,7 +420,8 @@ func TestRunTurnEnrichesSystemPromptWithWorkspaceContext(t *testing.T) {
 		"Tool selection: ",
 	} {
 		if !strings.Contains(systemPrompt, want) {
-			t.Fatalf("system prompt missing %q:\n%s", want, systemPrompt)
+			t.Fatalf("system prompt missing %q:
+%s", want, systemPrompt)
 		}
 	}
 }
@@ -431,7 +443,8 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 		"Tool selection: ",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("system prompt missing %q:\n%s", want, got)
+			t.Fatalf("system prompt missing %q:
+%s", want, got)
 		}
 	}
 }
@@ -441,13 +454,16 @@ func TestEnrichedSystemPromptIncludesHostEnvironmentWithoutWorkspaceContext(t *t
 func TestEnrichedSystemPromptIncludesTaskContext(t *testing.T) {
 	provider := staticPromptContextProvider{
 		info:        "Root directory: /repo",
-		taskContext: "Knowledge graph task context for: update Run\nGraph suggested reads:\n- main.go",
+		taskContext: "Knowledge graph task context for: update Run
+Graph suggested reads:
+- main.go",
 	}
 	rt := New(session.New(), nil, WithPromptContextProvider(provider))
 	got := rt.enrichedSystemPrompt("base instructions", "update Run")
 	for _, want := range []string{"## Task Context", "Knowledge graph task context for: update Run", "Graph suggested reads:", "main.go"} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("system prompt missing %q:\n%s", want, got)
+			t.Fatalf("system prompt missing %q:
+%s", want, got)
 		}
 	}
 }
@@ -458,28 +474,35 @@ func TestEnrichedSystemPromptPlacesVolatileContextAfterDynamicBoundary(t *testin
 	provider := staticPromptContextProvider{
 		branch:      "feature/cache",
 		status:      " M volatile.go",
-		info:        "Root directory: /repo\nRecent volatile workspace context.",
-		taskContext: "Knowledge graph task context for: update cache\nGraph suggested reads:\n- volatile.go",
+		info:        "Root directory: /repo
+Recent volatile workspace context.",
+		taskContext: "Knowledge graph task context for: update cache
+Graph suggested reads:
+- volatile.go",
 	}
 	rt := New(session.New(), nil, WithPromptContextProvider(provider))
 
 	got := rt.enrichedSystemPrompt("stable base instructions", "update cache")
 	boundary := strings.Index(got, SYSTEM_PROMPT_DYNAMIC_BOUNDARY)
 	if boundary < 0 {
-		t.Fatalf("system prompt missing dynamic boundary:\n%s", got)
+		t.Fatalf("system prompt missing dynamic boundary:
+%s", got)
 	}
 	for _, stable := range []string{"stable base instructions"} {
 		if idx := strings.Index(got, stable); idx < 0 || idx > boundary {
-			t.Fatalf("stable section %q should be before dynamic boundary; idx=%d boundary=%d\n%s", stable, idx, boundary, got)
+			t.Fatalf("stable section %q should be before dynamic boundary; idx=%d boundary=%d
+%s", stable, idx, boundary, got)
 		}
 	}
 	for _, dynamic := range []string{"## Context", "Current git branch: feature/cache", "Working directory status:", "## Task Context", "Knowledge graph task context", "## Host Environment"} {
 		if idx := strings.Index(got, dynamic); idx < boundary {
-			t.Fatalf("dynamic section %q should be after dynamic boundary; idx=%d boundary=%d\n%s", dynamic, idx, boundary, got)
+			t.Fatalf("dynamic section %q should be after dynamic boundary; idx=%d boundary=%d
+%s", dynamic, idx, boundary, got)
 		}
 	}
 	if strings.Count(got, SYSTEM_PROMPT_DYNAMIC_BOUNDARY) != 1 {
-		t.Fatalf("system prompt should contain one dynamic boundary:\n%s", got)
+		t.Fatalf("system prompt should contain one dynamic boundary:
+%s", got)
 	}
 }
 

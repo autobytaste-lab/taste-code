@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package types defines the shared data structures used across all TasteCode
 // packages. It is the canonical source for message formats, event types,
 // eviction policies, prompt-cache entries, and token usage tracking.

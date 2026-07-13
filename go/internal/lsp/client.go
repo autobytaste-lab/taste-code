@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // LspAction enum and Client launches a language-server subprocess (gopls, typescript-language-server) via stdio JSON-RPC to request diagnostics, hover info, definitions, references, symbols.
 package lsp
 

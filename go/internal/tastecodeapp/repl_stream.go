@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tastecodeapp
 
 import (
@@ -66,7 +69,8 @@ func assistantSummaryTexts(summary *types.TurnSummary) []string {
 	}
 	texts := make([]string, 0, len(summary.AssistantMessages))
 	for _, msg := range summary.AssistantMessages {
-		text := strings.TrimRight(msg.TextContent(), "\n")
+		text := strings.TrimRight(msg.TextContent(), "
+")
 		if strings.TrimSpace(text) != "" {
 			texts = append(texts, text)
 		}
@@ -87,11 +91,14 @@ func unstreamedAssistantOutput(summaryTexts []string, streamedTexts []string) st
 			continue
 		}
 		out.WriteString(text)
-		if !strings.HasSuffix(text, "\n") {
-			out.WriteString("\n")
+		if !strings.HasSuffix(text, "
+") {
+			out.WriteString("
+")
 		}
 	}
-	return strings.TrimRight(out.String(), "\n")
+	return strings.TrimRight(out.String(), "
+")
 }
 
 // assistantTextWasStreamed implements the assistant text was streamed operation.
@@ -184,7 +191,9 @@ func unstreamedAssistantTextSuffix(text string, streamedTexts []string) string {
 
 // normalizeAssistantTextForMatch implements the normalize assistant text for match operation.
 func normalizeAssistantTextForMatch(text string) string {
-	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r
+", "
+"))
 }
 
 // tuiToolBlocks implements the tui tool blocks operation.
@@ -256,12 +265,15 @@ func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
 			name = "tool"
 		}
 		if tool.IsError {
-			fmt.Printf("[tool error: %s]\n", name)
+			fmt.Printf("[tool error: %s]
+", name)
 		} else {
-			fmt.Printf("[tool: %s]\n", name)
+			fmt.Printf("[tool: %s]
+", name)
 		}
 		if strings.TrimSpace(tool.Output) != "" {
-			fmt.Println(strings.TrimRight(tool.Output, "\n"))
+			fmt.Println(strings.TrimRight(tool.Output, "
+"))
 		}
 	}
 }

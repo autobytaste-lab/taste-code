@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package tui
 
 import (
@@ -46,7 +49,8 @@ func TestFooterInfoContextProgressClampsOverBudget(t *testing.T) {
 	rendered := info.Render()
 	if !strings.Contains(rendered, "200,000+/200k") ||
 		strings.Contains(rendered, "300,000/200k") {
-		t.Fatalf("footer should cap context progress display at budget with overflow marker:\n%s", rendered)
+		t.Fatalf("footer should cap context progress display at budget with overflow marker:
+%s", rendered)
 	}
 }
 
@@ -259,7 +263,8 @@ func TestHeaderRenderProducesOutput(t *testing.T) {
 		t.Error("expected header render to produce output")
 	}
 	if strings.Contains(output, "Model") || strings.Contains(output, "model") {
-		t.Fatalf("expected header render to omit model display:\n%s", output)
+		t.Fatalf("expected header render to omit model display:
+%s", output)
 	}
 }
 

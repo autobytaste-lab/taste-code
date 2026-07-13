@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Anthropic Messages API adapter: handles auth headers, request construction, streaming SSE responses, exponential backoff retries, and token usage extraction.
 package api
 

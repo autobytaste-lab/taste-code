@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // BootstrapPhase enum (ConfigLoaded → SessionCreated → MCPInitialized → RuntimeReady) and BootstrapPlan / BootstrapResult track phased startup diagnostics with per-phase status reporting.
 package runtime
 

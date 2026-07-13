@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Conversation provider continuation, tool loop, and tool-result persistence tests.
 package runtime
 
@@ -271,8 +274,12 @@ func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t 
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch requests.Add(1) {
 		case 1:
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Now let me inspect the remaining files."},"finish_reason":"stop"}]}`+"\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Now let me inspect the remaining files."},"finish_reason":"stop"}]}`+"
+
+")
+			fmt.Fprint(w, "data: [DONE]
+
+")
 		case 2:
 			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
 				t.Fatalf("decode second request: %v", err)
@@ -285,11 +292,19 @@ func TestRunTurnAutoContinuesProgressOnlyAssistantAfterCompactedSessionResume(t 
 			if last["role"] != "user" || !strings.Contains(fmt.Sprint(last["content"]), "previous response only described intended work") {
 				t.Fatalf("second request missing hidden continuation nudge: %#v", messages)
 			}
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_read","function":{"name":"read_file","arguments":"{\\\"path\\\":\\\"README.md\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_read","function":{"name":"read_file","arguments":"{\\\"path\\\":\\\"README.md\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"
+
+")
+			fmt.Fprint(w, "data: [DONE]
+
+")
 		default:
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Done after compacted resume."},"finish_reason":"stop"}]}`+"\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Done after compacted resume."},"finish_reason":"stop"}]}`+"
+
+")
+			fmt.Fprint(w, "data: [DONE]
+
+")
 		}
 	}))
 	defer server.Close()
@@ -454,7 +469,8 @@ func TestRunTurnProgressOnlyContinuationLimitReturnsExplicitCompactionDiagnostic
 	defer server.Close()
 
 	sess := session.New()
-	priorContextChunk := strings.Repeat("large local transcript context line\n", 10_000)
+	priorContextChunk := strings.Repeat("large local transcript context line
+", 10_000)
 	for i := 0; i < 12; i++ {
 		if err := sess.PushMessage(types.NewUserText(fmt.Sprintf("prior request %d", i))); err != nil {
 			t.Fatalf("seed user message: %v", err)
@@ -538,7 +554,8 @@ func TestRunTurnAllowsModelToStopAfterZeroMatchSearch(t *testing.T) {
 			messages := secondRequest["messages"].([]interface{})
 			wireText := providerRequestMessagesText(messages)
 			if strings.Contains(wireText, "different search strategy") {
-				t.Fatalf("second request should not include forced zero-match recovery prompt:\n%s", wireText)
+				t.Fatalf("second request should not include forced zero-match recovery prompt:
+%s", wireText)
 			}
 			writeSSE(t, w,
 				`{"type":"message_start","message":{"id":"msg_2","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":4}}}`,
@@ -550,7 +567,9 @@ func TestRunTurnAllowsModelToStopAfterZeroMatchSearch(t *testing.T) {
 	defer server.Close()
 
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main
+func main() {}
+"), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
 	sess := session.New().WithWorkspaceRoot(root)
@@ -590,8 +609,12 @@ func TestRunTurnAllowsModelToContinueWithAlternateSearchAfterZeroMatches(t *test
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch requests.Add(1) {
 		case 1:
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_search_1","function":{"name":"grep_search","arguments":"{\\\"pattern\\\":\\\"doesNotExist\\\",\\\"glob\\\":\\\"**/*.go\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_search_1","function":{"name":"grep_search","arguments":"{\\\"pattern\\\":\\\"doesNotExist\\\",\\\"glob\\\":\\\"**/*.go\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"
+
+")
+			fmt.Fprint(w, "data: [DONE]
+
+")
 		case 2:
 			if err := json.NewDecoder(r.Body).Decode(&secondRequest); err != nil {
 				t.Fatalf("decode second request: %v", err)
@@ -601,13 +624,22 @@ func TestRunTurnAllowsModelToContinueWithAlternateSearchAfterZeroMatches(t *test
 			}
 			messages := secondRequest["messages"].([]interface{})
 			if wireText := providerRequestMessagesText(messages); strings.Contains(wireText, "different search strategy") {
-				t.Fatalf("second request should not include forced zero-match recovery prompt:\n%s", wireText)
+				t.Fatalf("second request should not include forced zero-match recovery prompt:
+%s", wireText)
 			}
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_search_2","function":{"name":"grep_search","arguments":"{\\\"pattern\\\":\\\"relatedSymbol\\\",\\\"glob\\\":\\\"**/*.go\\\",\\\"output_mode\\\":\\\"content\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_search_2","function":{"name":"grep_search","arguments":"{\\\"pattern\\\":\\\"relatedSymbol\\\",\\\"glob\\\":\\\"**/*.go\\\",\\\"output_mode\\\":\\\"content\\\"}"}}]},"finish_reason":"tool_calls"}]}`+"
+
+")
+			fmt.Fprint(w, "data: [DONE]
+
+")
 		default:
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Found the related implementation."},"finish_reason":"stop"}]}`+"\n\n")
-			fmt.Fprint(w, "data: [DONE]\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"role":"assistant","content":"Found the related implementation."},"finish_reason":"stop"}]}`+"
+
+")
+			fmt.Fprint(w, "data: [DONE]
+
+")
 		}
 	}))
 	defer server.Close()
@@ -647,7 +679,9 @@ func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T)
 		case 1:
 			writeSSE(t, w,
 				`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
-				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fail","name":"bash","input":{"command":"printf 'stdout-line\\n'; printf 'stderr-line\\n' >&2; exit 7"}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_fail","name":"bash","input":{"command":"printf 'stdout-line\
+'; printf 'stderr-line\
+' >&2; exit 7"}}}`,
 				`{"type":"content_block_stop","index":0}`,
 				`{"type":"message_stop"}`,
 			)
@@ -694,14 +728,17 @@ func TestRunTurnMarksFailedShellToolResultAndAsksAssistantToRepair(t *testing.T)
 		"bash command failed with exit_code:7",
 	} {
 		if !strings.Contains(resultBlocks[0].Output, want) {
-			t.Fatalf("tool result output missing %q:\n%s", want, resultBlocks[0].Output)
+			t.Fatalf("tool result output missing %q:
+%s", want, resultBlocks[0].Output)
 		}
 		if !strings.Contains(secondRequestBody, want) {
-			t.Fatalf("second provider request missing %q:\n%s", want, secondRequestBody)
+			t.Fatalf("second provider request missing %q:
+%s", want, secondRequestBody)
 		}
 	}
 	if !strings.Contains(secondRequestBody, `"is_error":true`) {
-		t.Fatalf("second provider request should mark failed tool result as is_error:\n%s", secondRequestBody)
+		t.Fatalf("second provider request should mark failed tool result as is_error:
+%s", secondRequestBody)
 	}
 	if got := summary.AssistantMessages[len(summary.AssistantMessages)-1].TextContent(); !strings.Contains(got, "fixed") {
 		t.Fatalf("final assistant text = %q; want repair response", got)

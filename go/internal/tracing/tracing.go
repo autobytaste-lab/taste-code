@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // EventType enum (session_start/end, message_sent/received, tool_use, compaction, error) and TelemetryEvent struct with TraceStore providing per-session JSONL trace file management with rotation.
 package tracing
 
@@ -217,7 +220,8 @@ func (t *SessionTracer) writeEvent(event TelemetryEvent) error {
 	if err != nil {
 		return fmt.Errorf("marshal telemetry event: %w", err)
 	}
-	_, err = t.file.Write(append(data, '\n'))
+	_, err = t.file.Write(append(data, '
+'))
 	return err
 }
 

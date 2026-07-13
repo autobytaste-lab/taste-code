@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // Package notebook implements Jupyter notebook cell editing, matching the Rust
 // execute_notebook_edit function. It reads .ipynb JSON, manipulates cells by ID,
 // and writes back — supporting replace, insert, and delete modes.
@@ -283,7 +286,8 @@ func buildNotebookCell(id, cellType, source string) map[string]interface{} {
 
 // sourceLines splits a source string into an array of line strings (matching ipynb format).
 func sourceLines(source string) []string {
-	lines := strings.Split(source, "\n")
+	lines := strings.Split(source, "
+")
 	// ipynb stores source as an array of lines; keep trailing newline semantics.
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		return lines[:len(lines)-1]

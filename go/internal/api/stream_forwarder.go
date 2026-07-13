@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 package api
 
 import "strings"
@@ -56,8 +59,10 @@ func collapseWholeAdjacentRepeatedAssistantText(text string) (string, bool) {
 	if assistantRepeatedTextKey(core) == "" {
 		return text, false
 	}
-	leadingLen := len(text) - len(strings.TrimLeft(text, " \t\r\n"))
-	trailingLen := len(text) - len(strings.TrimRight(text, " \t\r\n"))
+	leadingLen := len(text) - len(strings.TrimLeft(text, " \t\r
+"))
+	trailingLen := len(text) - len(strings.TrimRight(text, " \t\r
+"))
 	leading := text[:leadingLen]
 	trailing := ""
 	if trailingLen > 0 {
@@ -83,9 +88,11 @@ func assistantRepeatedTextSplitBoundary(text string, i int) bool {
 	}
 	prev := text[i-1]
 	next := text[i]
-	return prev == ' ' || prev == '\t' || prev == '\n' || prev == '\r' ||
+	return prev == ' ' || prev == '\t' || prev == '
+' || prev == '\r' ||
 		prev == '.' || prev == '!' || prev == '?' || prev == ':' ||
-		next == ' ' || next == '\t' || next == '\n' || next == '\r'
+		next == ' ' || next == '\t' || next == '
+' || next == '\r'
 }
 
 func assistantRepeatedTextKey(text string) string {

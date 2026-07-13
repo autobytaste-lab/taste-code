@@ -1,3 +1,6 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
 // AgentOutput represents agent/task execution output with status tracking and manifest file references. LaneBlocker categorizes what blocked a lane (StaleBranch/ContextWindow/ToolFailure) for recovery decisions.
 package runtime
 
