@@ -18,9 +18,7 @@ func TestPluginToolsFromManifestsAdvertisesAndExecutes(t *testing.T) {
 	root := t.TempDir()
 	workspace := t.TempDir()
 	script := filepath.Join(root, "tool.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh
-printf '%s' \"$CLAWD_PLUGIN_ID:$CLAWD_TOOL_INPUT:$TASTECODE_WORKSPACE\"
-"), 0755); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' \"$CLAWD_PLUGIN_ID:$CLAWD_TOOL_INPUT:$TASTECODE_WORKSPACE\"\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	tools := PluginToolsFromManifestsForWorkspace([]*pluginpkg.PluginTool{{

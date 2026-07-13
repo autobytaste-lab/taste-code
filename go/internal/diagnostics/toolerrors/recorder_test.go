@@ -110,13 +110,11 @@ func TestWriteBugReportOmitsRawEvidence(t *testing.T) {
 	report := string(data)
 	for _, want := range []string{"TasteCode Doctor Bug Report", "bash:exit status <number>", "events.jsonl"} {
 		if !strings.Contains(report, want) {
-			t.Fatalf("report missing %q:
-%s", want, report)
+			t.Fatalf("report missing %q:\n%s", want, report)
 		}
 	}
 	if strings.Contains(report, "secret input") || strings.Contains(report, "secret output") {
-		t.Fatalf("report leaked raw evidence:
-%s", report)
+		t.Fatalf("report leaked raw evidence:\n%s", report)
 	}
 }
 
@@ -139,8 +137,7 @@ func readFirstEventForTest(t *testing.T, path string) Event {
 	if err != nil {
 		t.Fatalf("read events: %v", err)
 	}
-	line := strings.Split(strings.TrimSpace(string(data)), "
-")[0]
+	line := strings.Split(strings.TrimSpace(string(data)), "\n")[0]
 	var event Event
 	if err := json.Unmarshal([]byte(line), &event); err != nil {
 		t.Fatalf("decode event: %v", err)

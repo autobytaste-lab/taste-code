@@ -734,8 +734,7 @@ func (s *Server) writeUserSettingsJSON(raw string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	out = append(out, '
-')
+	out = append(out, '\n')
 	if err := os.WriteFile(settingsPath, out, 0644); err != nil {
 		return "", "", fmt.Errorf("write settings: %w", err)
 	}

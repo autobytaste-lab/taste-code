@@ -125,8 +125,7 @@ func TestMaybePreflightCompactionProtectsProviderWindowWhenThresholdUnlimited(t 
 // provider context estimated tokens uses provider projection.
 func TestProviderContextEstimatedTokensUsesProviderProjection(t *testing.T) {
 	sess := session.New()
-	largeOutput := strings.Repeat("large tool output line
-", 80_000)
+	largeOutput := strings.Repeat("large tool output line\n", 80_000)
 	_ = sess.PushMessage(types.NewToolResult("toolu_big", "grep_search", largeOutput, false))
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"))
 
@@ -393,11 +392,7 @@ func TestMaybeRelevanceCompactionUsesGraphTaskContext(t *testing.T) {
 		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
 	}
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithPromptContextProvider(staticPromptContextProvider{
-		taskContext: "Knowledge graph task context
-Matched symbols:
-- Method Service.Run (main.go:5)
-Graph suggested reads:
-- main.go",
+		taskContext: "Knowledge graph task context\nMatched symbols:\n- Method Service.Run (main.go:5)\nGraph suggested reads:\n- main.go",
 	}))
 
 	if rt.maybeRelevanceCompaction("update Run behavior") {

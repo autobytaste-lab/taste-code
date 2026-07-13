@@ -312,11 +312,7 @@ func (ThemeRegistry) Preview(name string) string {
 		return fmt.Sprintf("\x1b[38;2;%d;%d;%dm██\x1b[0m", c.R, c.G, c.B)
 	}
 	return fmt.Sprintf(
-		"Theme: %s
- Heading  %s  Emphasis %s  Strong %s
- Code     %s  Link     %s  Quote  %s
- Error    %s  Success  %s  Warning %s
- Info     %s  Border   %s  Text    %s",
+		"Theme: %s\n Heading  %s  Emphasis %s  Strong %s\n Code     %s  Link     %s  Quote  %s\n Error    %s  Success  %s  Warning %s\n Info     %s  Border   %s  Text    %s",
 		name,
 		swatch(theme.Heading),
 		swatch(theme.Emphasis),

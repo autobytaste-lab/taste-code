@@ -619,8 +619,7 @@ func sortManagedSessions(sessions []ManagedSessionSummary) {
 
 func formatMissingSessionReference(reference string) string {
 	return fmt.Sprintf(
-		"session not found: %s
-Hint: managed sessions live in .tastecode/sessions/. Try `%s` for the most recent session or `/session list` in the REPL.",
+		"session not found: %s\nHint: managed sessions live in .tastecode/sessions/. Try `%s` for the most recent session or `/session list` in the REPL.",
 		reference, latestSessionReference,
 	)
 }
@@ -628,8 +627,7 @@ Hint: managed sessions live in .tastecode/sessions/. Try `%s` for the most recen
 // formatNoManagedSessions implements the format no managed sessions operation.
 func formatNoManagedSessions() string {
 	return fmt.Sprintf(
-		"no managed sessions found in .tastecode/sessions/
-Start `tastecode` to create a session, then rerun with `--resume %s`.",
+		"no managed sessions found in .tastecode/sessions/\nStart `tastecode` to create a session, then rerun with `--resume %s`.",
 		latestSessionReference,
 	)
 }
@@ -638,8 +636,7 @@ Start `tastecode` to create a session, then rerun with `--resume %s`.",
 // workspace root operation.
 func formatLegacySessionMissingWorkspaceRoot(sessionPath, workspaceRoot string) string {
 	return fmt.Sprintf(
-		"legacy session is missing workspace binding: %s
-Open it from its original workspace or re-save it from %s.",
+		"legacy session is missing workspace binding: %s\nOpen it from its original workspace or re-save it from %s.",
 		sessionPath, workspaceRoot,
 	)
 }

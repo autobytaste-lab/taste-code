@@ -99,61 +99,38 @@ func llmContextCapsuleSystemPrompt() string {
 		"Do not invent files, decisions, tests, commands, or user intent.",
 		"Do not ask questions and do not include preamble.",
 		"Keep the capsule concise but specific enough for another model to resume the task.",
-	}, "
-")
+	}, "\n")
 }
 
 // buildLLMContextCapsulePrompt implements the build llm context capsule prompt operation.
 func buildLLMContextCapsulePrompt(signal ContextTaskSignal, decision ContextCompactionDecision, ledgerSummary string, messages []types.ConversationMessage) string {
 	var sb strings.Builder
-	sb.WriteString("Create a context capsule for the transcript ranges that are about to be compacted.
-")
-	sb.WriteString("The runtime will preserve high-priority recent and ledger-selected ranges separately, so focus on durable facts from the compacted excerpt.
-
-")
+	sb.WriteString("Create a context capsule for the transcript ranges that are about to be compacted.\n")
+	sb.WriteString("The runtime will preserve high-priority recent and ledger-selected ranges separately, so focus on durable facts from the compacted excerpt.\n\n")
 	sb.WriteString("Active task: ")
 	sb.WriteString(signal.Query)
-	sb.WriteString("
-Task kind: ")
+	sb.WriteString("\nTask kind: ")
 	sb.WriteString(string(signal.TaskKind))
-	sb.WriteString("
-Task complexity: ")
+	sb.WriteString("\nTask complexity: ")
 	sb.WriteString(string(signal.Complexity))
-	sb.WriteString("
-Compaction reason: ")
+	sb.WriteString("\nCompaction reason: ")
 	sb.WriteString(decision.Reason)
 	if strings.TrimSpace(ledgerSummary) != "" {
-		sb.WriteString("
-Context ledger: ")
+		sb.WriteString("\nContext ledger: ")
 		sb.WriteString(ledgerSummary)
 	}
-	sb.WriteString("
-
-Return exactly these sections:
-")
-	sb.WriteString("Context capsule:
-")
-	sb.WriteString("- Active task:
-")
-	sb.WriteString("- User constraints:
-")
-	sb.WriteString("- Decisions made:
-")
-	sb.WriteString("- Current implementation state:
-")
-	sb.WriteString("- Files and symbols:
-")
-	sb.WriteString("- Tool evidence:
-")
-	sb.WriteString("- Failed attempts:
-")
-	sb.WriteString("- Pending work:
-")
-	sb.WriteString("- Risks:
-
-")
-	sb.WriteString("Transcript excerpt:
-")
+	sb.WriteString("\n\nReturn exactly these sections:\n")
+	sb.WriteString("Context capsule:\n")
+	sb.WriteString("- Active task:\n")
+	sb.WriteString("- User constraints:\n")
+	sb.WriteString("- Decisions made:\n")
+	sb.WriteString("- Current implementation state:\n")
+	sb.WriteString("- Files and symbols:\n")
+	sb.WriteString("- Tool evidence:\n")
+	sb.WriteString("- Failed attempts:\n")
+	sb.WriteString("- Pending work:\n")
+	sb.WriteString("- Risks:\n\n")
+	sb.WriteString("Transcript excerpt:\n")
 	sb.WriteString(renderMessagesForLLMContextCapsule(messages, llmContextCapsuleMaxInputChars))
 	return sb.String()
 }
@@ -168,11 +145,7 @@ func renderMessagesForLLMContextCapsule(messages []types.ConversationMessage, ma
 		if sb.Len() >= maxChars {
 			break
 		}
-		line := fmt.Sprintf("
-<message index=%d role=%s>
-%s
-</message>
-", i, msg.Role, summarizeBlocksForCapsule(msg.Blocks))
+		line := fmt.Sprintf("\n<message index=%d role=%s>\n%s\n</message>\n", i, msg.Role, summarizeBlocksForCapsule(msg.Blocks))
 		remaining := maxChars - sb.Len()
 		if len(line) > remaining {
 			sb.WriteString(headTailForCapsule(line, remaining))
@@ -199,12 +172,10 @@ func summarizeBlocksForCapsule(blocks []types.ContentBlock) string {
 			if len(output) > 4_000 {
 				output = headTailForCapsule(output, 4_000)
 			}
-			parts = append(parts, fmt.Sprintf("[tool_result name=%s is_error=%t]
-%s", block.ToolName, block.IsError, output))
+			parts = append(parts, fmt.Sprintf("[tool_result name=%s is_error=%t]\n%s", block.ToolName, block.IsError, output))
 		}
 	}
-	return strings.TrimSpace(strings.Join(parts, "
-"))
+	return strings.TrimSpace(strings.Join(parts, "\n"))
 }
 
 // headTailForCapsule implements the head tail for capsule operation.
@@ -221,9 +192,7 @@ func headTailForCapsule(text string, maxChars int) string {
 	}
 	head := (maxChars * 2) / 3
 	tail := maxChars - head
-	return string(runes[:head]) + "
-...[omitted for capsule prompt]...
-" + string(runes[len(runes)-tail:])
+	return string(runes[:head]) + "\n...[omitted for capsule prompt]...\n" + string(runes[len(runes)-tail:])
 }
 
 // sanitizeLLMContextCapsule implements the sanitize llm context capsule operation.

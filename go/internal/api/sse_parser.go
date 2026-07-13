@@ -84,30 +84,18 @@ func (p *SseParser) Finish() ([]types.StreamEvent, error) {
 }
 
 // nextFrame extracts the next complete SSE frame from the buffer.
-// Frames are delimited by "
-
-" or "\r
-\r
-". Returns empty string if no
+// Frames are delimited by "\n\n" or "\r\n\r\n". Returns empty string if no
 // complete frame is available yet (caller should wait for more data).
 func (p *SseParser) nextFrame() string {
-	// Try 
-
- first (most common)
-	pos := bytesIndex(p.buffer, []byte("
-
-"))
+	// Try \n\n first (most common)
+	pos := bytesIndex(p.buffer, []byte("\n\n"))
 	if pos >= 0 {
 		frame := p.extractFrame(pos, 2)
 		return frame
 	}
 
-	// Fall back to \r
-\r
-
-	pos = bytesIndex(p.buffer, []byte("\r
-\r
-"))
+	// Fall back to \r\n\r\n
+	pos = bytesIndex(p.buffer, []byte("\r\n\r\n"))
 	if pos >= 0 {
 		frame := p.extractFrame(pos, 4)
 		return frame
@@ -139,8 +127,7 @@ func parseFrameWithProvider(frame, provider, model string) (*types.StreamEvent, 
 	var dataLines []string
 	var eventNames []string
 
-	for _, line := range strings.Split(trimmed, "
-") {
+	for _, line := range strings.Split(trimmed, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == ':' {
 			continue // skip empty lines and comment lines
@@ -169,8 +156,7 @@ func parseFrameWithProvider(frame, provider, model string) (*types.StreamEvent, 
 		return nil, nil
 	}
 
-	payload := strings.Join(dataLines, "
-")
+	payload := strings.Join(dataLines, "\n")
 	if payload == "[DONE]" {
 		return nil, nil
 	}
@@ -216,8 +202,7 @@ func parsePromptProcessingProgress(dataLines []string) *float32 {
 		return nil
 	}
 
-	payload := strings.Join(dataLines, "
-")
+	payload := strings.Join(dataLines, "\n")
 	var raw struct {
 		Progress *float64 `json:"progress"`
 	}

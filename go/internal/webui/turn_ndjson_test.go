@@ -266,14 +266,10 @@ func TestSubmitNDJSONToolUseTurn(t *testing.T) {
 // Flutter-side parser issues.
 func TestSubmitNDJSONStreamFullCapture(t *testing.T) {
 	submitFn := func(ctx context.Context, input string, emitFunc tui.BubbleREPLEmit) (tui.BubbleREPLSubmitResult, error) {
-		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 1
-"})
-		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 2
-"})
+		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 1\n"})
+		emitFunc(tui.BubbleREPLStreamEvent{Text: "Step 2\n"})
 		return tui.BubbleREPLSubmitResult{
-			Output: "Step 1
-Step 2
-Final answer.",
+			Output: "Step 1\nStep 2\nFinal answer.",
 		}, nil
 	}
 
@@ -288,8 +284,7 @@ Final answer.",
 
 	// Print the full NDJSON body for debugging — Flutter consumers can
 	// compare against this output to verify their parser.
-	t.Logf("Full NDJSON response body (%d bytes):
-%s",
+	t.Logf("Full NDJSON response body (%d bytes):\n%s",
 		rec.Body.Len(), rec.Body.String())
 
 	// Also verify parseability.

@@ -32,10 +32,8 @@ func TestRuntimeFilesStayFocused(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
 		}
-		lines := bytes.Count(data, []byte{'
-'})
-		if len(data) > 0 && data[len(data)-1] != '
-' {
+		lines := bytes.Count(data, []byte{'\n'})
+		if len(data) > 0 && data[len(data)-1] != '\n' {
 			lines++
 		}
 		if lines > runtimeFileLineBudget {
@@ -45,8 +43,6 @@ func TestRuntimeFilesStayFocused(t *testing.T) {
 
 	sort.Strings(overBudget)
 	if len(overBudget) > 0 {
-		t.Fatalf("runtime files exceed the %d-line budget:
-%s", runtimeFileLineBudget, strings.Join(overBudget, "
-"))
+		t.Fatalf("runtime files exceed the %d-line budget:\n%s", runtimeFileLineBudget, strings.Join(overBudget, "\n"))
 	}
 }

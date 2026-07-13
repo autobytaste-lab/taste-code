@@ -317,8 +317,7 @@ func appendSafeArgs(dst *[]string, values []string) error {
 		if value == "" {
 			continue
 		}
-		if strings.ContainsAny(value, "\x00\r
-") {
+		if strings.ContainsAny(value, "\x00\r\n") {
 			return fmt.Errorf("unsafe argument contains control characters: %q", value)
 		}
 		*dst = append(*dst, value)
@@ -382,11 +381,9 @@ func runCommandWithOptions(action, program string, args []string, d time.Duratio
 		DurationMS: elapsed.Milliseconds(),
 	}
 	if opts.Interactive {
-		out.Stderr = strings.TrimRight(out.Stderr, "\r
-")
+		out.Stderr = strings.TrimRight(out.Stderr, "\r\n")
 		if out.Stderr != "" {
-			out.Stderr += "
-"
+			out.Stderr += "\n"
 		}
 		if interactiveMode == "" {
 			interactiveMode = "stdio"
@@ -437,8 +434,7 @@ func sshConfigPaths() []string {
 
 func parseSSHConfigHosts(config string) []string {
 	seen := map[string]struct{}{}
-	for _, line := range strings.Split(config, "
-") {
+	for _, line := range strings.Split(config, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
@@ -485,7 +481,6 @@ func firstLine(value string) string {
 	if value == "" {
 		return ""
 	}
-	line := strings.Split(value, "
-")[0]
+	line := strings.Split(value, "\n")[0]
 	return strings.TrimSpace(line)
 }

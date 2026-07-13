@@ -242,8 +242,7 @@ func (p *RemoteProxy) SendStream(req RemoteRequest, onEvent func(event RemoteStr
 		}
 
 		currentLine = append(currentLine, line...)
-		if !bytes.HasSuffix(line, []byte("
-")) && len(line) > 0 {
+		if !bytes.HasSuffix(line, []byte("\n")) && len(line) > 0 {
 			continue // incomplete line
 		}
 
@@ -305,8 +304,7 @@ func readSSELine(r io.Reader) ([]byte, error) {
 		if err != nil {
 			return buf.Bytes(), err
 		}
-		if b[0] == '
-' {
+		if b[0] == '\n' {
 			return buf.Bytes(), nil
 		}
 	}

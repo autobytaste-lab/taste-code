@@ -69,8 +69,7 @@ func assistantSummaryTexts(summary *types.TurnSummary) []string {
 	}
 	texts := make([]string, 0, len(summary.AssistantMessages))
 	for _, msg := range summary.AssistantMessages {
-		text := strings.TrimRight(msg.TextContent(), "
-")
+		text := strings.TrimRight(msg.TextContent(), "\n")
 		if strings.TrimSpace(text) != "" {
 			texts = append(texts, text)
 		}
@@ -91,14 +90,11 @@ func unstreamedAssistantOutput(summaryTexts []string, streamedTexts []string) st
 			continue
 		}
 		out.WriteString(text)
-		if !strings.HasSuffix(text, "
-") {
-			out.WriteString("
-")
+		if !strings.HasSuffix(text, "\n") {
+			out.WriteString("\n")
 		}
 	}
-	return strings.TrimRight(out.String(), "
-")
+	return strings.TrimRight(out.String(), "\n")
 }
 
 // assistantTextWasStreamed implements the assistant text was streamed operation.
@@ -191,9 +187,7 @@ func unstreamedAssistantTextSuffix(text string, streamedTexts []string) string {
 
 // normalizeAssistantTextForMatch implements the normalize assistant text for match operation.
 func normalizeAssistantTextForMatch(text string) string {
-	return strings.TrimSpace(strings.ReplaceAll(text, "\r
-", "
-"))
+	return strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 }
 
 // tuiToolBlocks implements the tui tool blocks operation.
@@ -265,15 +259,12 @@ func printLegacyToolBlocks(tools []tui.BubbleREPLToolBlock) {
 			name = "tool"
 		}
 		if tool.IsError {
-			fmt.Printf("[tool error: %s]
-", name)
+			fmt.Printf("[tool error: %s]\n", name)
 		} else {
-			fmt.Printf("[tool: %s]
-", name)
+			fmt.Printf("[tool: %s]\n", name)
 		}
 		if strings.TrimSpace(tool.Output) != "" {
-			fmt.Println(strings.TrimRight(tool.Output, "
-"))
+			fmt.Println(strings.TrimRight(tool.Output, "\n"))
 		}
 	}
 }

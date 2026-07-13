@@ -364,24 +364,17 @@ func nodeVersionAtLeast(raw string, major int, minor int) bool {
 // RenderText renders a human-readable doctor report.
 func RenderText(report DoctorReport) string {
 	var b strings.Builder
-	b.WriteString("ACPX
-")
-	b.WriteString(fmt.Sprintf("  Status      %s
-", report.Status))
+	b.WriteString("ACPX\n")
+	b.WriteString(fmt.Sprintf("  Status      %s\n", report.Status))
 	if command := strings.Join(report.Invocation.Command(), " "); command != "" {
-		b.WriteString(fmt.Sprintf("  Command     %s
-", command))
-		b.WriteString(fmt.Sprintf("  Source      %s
-", report.Invocation.Source))
+		b.WriteString(fmt.Sprintf("  Command     %s\n", command))
+		b.WriteString(fmt.Sprintf("  Source      %s\n", report.Invocation.Source))
 	}
-	b.WriteString("  Checks
-")
+	b.WriteString("  Checks\n")
 	for _, check := range report.Checks {
-		b.WriteString(fmt.Sprintf("    %-11s %-7s %s
-", check.Name, check.Status, check.Message))
+		b.WriteString(fmt.Sprintf("    %-11s %-7s %s\n", check.Name, check.Status, check.Message))
 	}
-	return strings.TrimRight(b.String(), "
-")
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // RenderJSON renders a doctor report as stable JSON.
@@ -629,8 +622,7 @@ func SplitCommandLine(input string) ([]string, error) {
 			quote = r
 			continue
 		}
-		if r == ' ' || r == '\t' || r == '
-' || r == '\r' {
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
 			if current.Len() > 0 {
 				args = append(args, current.String())
 				current.Reset()

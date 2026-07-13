@@ -123,18 +123,15 @@ func TestSearchToolDisplayIsFriendly(t *testing.T) {
 			"note":"Search narrowed with intent=code. Use intent=all to include those paths."
 		}`,
 	}
-	view := stripANSI(strings.Join(renderToolBlock(entry, 100, true), "
-"))
+	view := stripANSI(strings.Join(renderToolBlock(entry, 100, true), "\n"))
 	for _, want := range []string{"◆ search ToolUseID", "Found 120 lines across 6 files."} {
 		if !strings.Contains(view, want) {
-			t.Fatalf("friendly search view should contain %q:
-%s", want, view)
+			t.Fatalf("friendly search view should contain %q:\n%s", want, view)
 		}
 	}
 	for _, hidden := range []string{"◆ rg", "applied limit", "content 120 lines", "filenames 6 items", "mode content", "Search narrowed", "intent=all"} {
 		if strings.Contains(view, hidden) {
-			t.Fatalf("search view leaked internal detail %q:
-%s", hidden, view)
+			t.Fatalf("search view leaked internal detail %q:\n%s", hidden, view)
 		}
 	}
 }

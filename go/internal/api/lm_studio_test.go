@@ -151,12 +151,7 @@ func TestClientBuildsNativeLMStudioChatRequestIncludesAllMessages(t *testing.T) 
 		t.Fatalf("input should be the latest user text; got %#v; body=%s", input, body)
 	}
 	systemPrompt, _ := req["system_prompt"].(string)
-	wantSystemPrompt := "You are helpful
-
-Prior conversation context:
-User: first question
-
-Assistant: first answer"
+	wantSystemPrompt := "You are helpful\n\nPrior conversation context:\nUser: first question\n\nAssistant: first answer"
 	if systemPrompt != wantSystemPrompt {
 		t.Fatalf("system_prompt = %#v; want %#v; body=%s", systemPrompt, wantSystemPrompt, body)
 	}
@@ -213,29 +208,15 @@ func TestClientStreamsNativeLMStudioToolCall(t *testing.T) {
 			t.Fatalf("native LM Studio request missing tools: %#v", req)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: tool_call.start
-")
-		fmt.Fprint(w, `data: {"id":"call_bash","name":"bash"}`+"
-
-")
-		fmt.Fprint(w, "event: tool_call.arguments
-")
-		fmt.Fprint(w, `data: {"id":"call_bash","delta":"{\"command\":"}`+"
-
-")
-		fmt.Fprint(w, "event: tool_call.arguments
-")
-		fmt.Fprint(w, `data: {"id":"call_bash","delta":"\"pwd\"}"}`+"
-
-")
-		fmt.Fprint(w, "event: tool_call.success
-")
-		fmt.Fprint(w, `data: {"id":"call_bash","name":"bash"}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: tool_call.start\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","name":"bash"}`+"\n\n")
+		fmt.Fprint(w, "event: tool_call.arguments\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","delta":"{\"command\":"}`+"\n\n")
+		fmt.Fprint(w, "event: tool_call.arguments\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","delta":"\"pwd\"}"}`+"\n\n")
+		fmt.Fprint(w, "event: tool_call.success\n")
+		fmt.Fprint(w, `data: {"id":"call_bash","name":"bash"}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -259,11 +240,8 @@ func TestClientStreamsNativeLMStudioChatEndToolCall(t *testing.T) {
 			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: chat.end
-")
-		fmt.Fprint(w, `data: {"result":{"output":[{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}],"stats":{"input_tokens":1,"total_output_tokens":1}}}`+"
-
-")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}],"stats":{"input_tokens":1,"total_output_tokens":1}}}`+"\n\n")
 	}))
 	defer server.Close()
 
@@ -290,11 +268,8 @@ func TestClientStreamsNativeLMStudioChatEndPreservesOutputItemOrder(t *testing.T
 			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: chat.end
-")
-		fmt.Fprint(w, `data: {"result":{"output_text":"I will inspect. Done.","output":[{"type":"message","content":"I will inspect."},{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}},{"type":"message","content":" Done."}],"stats":{"input_tokens":1,"total_output_tokens":2}}}`+"
-
-")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output_text":"I will inspect. Done.","output":[{"type":"message","content":"I will inspect."},{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}},{"type":"message","content":" Done."}],"stats":{"input_tokens":1,"total_output_tokens":2}}}`+"\n\n")
 	}))
 	defer server.Close()
 
@@ -344,26 +319,14 @@ func TestClientStreamsNativeLMStudioChat(t *testing.T) {
 			t.Fatalf("unexpected request: %#v", req)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: prompt_processing.start
-")
-		fmt.Fprint(w, "data: {}
-
-")
-		fmt.Fprint(w, "event: reasoning.delta
-")
-		fmt.Fprint(w, `data: {"content":"Thinking."}`+"
-
-")
-		fmt.Fprint(w, "event: message.delta
-")
-		fmt.Fprint(w, `data: {"content":"Hello "}`+"
-
-")
-		fmt.Fprint(w, "event: chat.end
-")
-		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Hello world"}],"stats":{"input_tokens":3,"total_output_tokens":2,"reasoning_output_tokens":1}}}`+"
-
-")
+		fmt.Fprint(w, "event: prompt_processing.start\n")
+		fmt.Fprint(w, "data: {}\n\n")
+		fmt.Fprint(w, "event: reasoning.delta\n")
+		fmt.Fprint(w, `data: {"content":"Thinking."}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Hello "}`+"\n\n")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Hello world"}],"stats":{"input_tokens":3,"total_output_tokens":2,"reasoning_output_tokens":1}}}`+"\n\n")
 	}))
 	defer server.Close()
 
@@ -491,8 +454,7 @@ func TestIncrementalLMStudioStreamTextHandlesCumulativeAndOverlappingFrames(t *t
 		{"true delta first chunk", "", "Let me grab ", "Let me grab "},
 		{"cumulative snapshot suffix", "Let me grab ", "Let me grab the rest", "the rest"},
 		{"duplicate cumulative snapshot", "Let me grab the rest", "Let me grab the rest", ""},
-		{"contained replayed phrase", "Let me grab the rest of the truncated files:
-", "the truncated files:", ""},
+		{"contained replayed phrase", "Let me grab the rest of the truncated files:\n", "the truncated files:", ""},
 		{"overlapping replayed prefix", "Let me grab the rest of ", "the rest of the truncated files:", "the truncated files:"},
 		{"normal short repeated word delta remains", "hello ", "the ", "the "},
 	}
@@ -513,37 +475,24 @@ func TestClientStreamsNativeLMStudioChatDedupesOverlappingMessageDeltas(t *testi
 			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: message.delta
-")
-		fmt.Fprint(w, `data: {"content":"Let me grab the rest of "}`+"
-
-")
-		fmt.Fprint(w, "event: message.delta
-")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab the rest of "}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
 		fmt.Fprint(w, `data: {"content":"the rest of the truncated files:
-"}`+"
-
-")
-		fmt.Fprint(w, "event: message.delta
-")
+"}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
 		fmt.Fprint(w, `data: {"content":"the truncated files:
-"}`+"
-
-")
-		fmt.Fprint(w, "event: chat.end
-")
+"}`+"\n\n")
+		fmt.Fprint(w, "event: chat.end\n")
 		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest of the truncated files:
-"}]}}`+"
-
-")
+"}]}}`+"\n\n")
 	}))
 	defer server.Close()
 
 	client := newNativeLMStudioTestClient(t, server.URL+"/v1")
 	events := collectNativeLMStudioEvents(t, client, SendOptions{MaxTokens: 32})
 
-	want := "Let me grab the rest of the truncated files:
-"
+	want := "Let me grab the rest of the truncated files:\n"
 	if got := textFromEvents(events); got != want {
 		t.Fatalf("text = %q, want %q", got, want)
 	}
@@ -557,26 +506,14 @@ func TestClientStreamsNativeLMStudioChatDedupesCumulativeSnapshots(t *testing.T)
 			t.Fatalf("request path = %q, want /api/v1/chat", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: message.delta
-")
-		fmt.Fprint(w, `data: {"content":"Let me grab "}`+"
-
-")
-		fmt.Fprint(w, "event: message.delta
-")
-		fmt.Fprint(w, `data: {"content":"Let me grab the rest"}`+"
-
-")
-		fmt.Fprint(w, "event: message.delta
-")
-		fmt.Fprint(w, `data: {"content":"Let me grab the rest"}`+"
-
-")
-		fmt.Fprint(w, "event: chat.end
-")
-		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest"}]}}`+"
-
-")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab "}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab the rest"}`+"\n\n")
+		fmt.Fprint(w, "event: message.delta\n")
+		fmt.Fprint(w, `data: {"content":"Let me grab the rest"}`+"\n\n")
+		fmt.Fprint(w, "event: chat.end\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest"}]}}`+"\n\n")
 	}))
 	defer server.Close()
 
@@ -611,15 +548,9 @@ func TestClientStreamsLMStudioResponses(t *testing.T) {
 			t.Fatalf("request should not use chat-completions messages: %#v", req)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello\"}
-
-")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" world\"}
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello\"}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\" world\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -675,15 +606,9 @@ func TestClientStreamsLMStudioResponsesReasoningSeparately(t *testing.T) {
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"I compare options. \"}
-
-")
-		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Blue\"}
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"I compare options. \"}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Blue\"}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -717,24 +642,13 @@ func TestClientStreamsLMStudioResponsesIgnoresReasoningContentPartDone(t *testin
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.reasoning_text.delta
-")
-		fmt.Fprint(w, `data: {"type":"response.reasoning_text.delta","delta":"I compare options."}`+"
-
-")
-		fmt.Fprint(w, "event: response.content_part.done
-")
-		fmt.Fprint(w, `data: {"type":"response.content_part.done","part":{"type":"reasoning_text","text":"I compare options."}}`+"
-
-")
-		fmt.Fprint(w, "event: response.output_text.delta
-")
-		fmt.Fprint(w, `data: {"type":"response.output_text.delta","delta":"Blue"}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.reasoning_text.delta\n")
+		fmt.Fprint(w, `data: {"type":"response.reasoning_text.delta","delta":"I compare options."}`+"\n\n")
+		fmt.Fprint(w, "event: response.content_part.done\n")
+		fmt.Fprint(w, `data: {"type":"response.content_part.done","part":{"type":"reasoning_text","text":"I compare options."}}`+"\n\n")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, `data: {"type":"response.output_text.delta","delta":"Blue"}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -764,14 +678,9 @@ func TestClientStreamsLMStudioResponsesFiltersReasoningFromCompletedMessage(t *t
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.completed
-")
-		fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"reasoning_text","text":"hidden scratchpad"},{"type":"output_text","text":"Final answer"}]}]}}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"reasoning_text","text":"hidden scratchpad"},{"type":"output_text","text":"Final answer"}]}]}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -792,12 +701,8 @@ func TestClientDefaultsLocalOpenAIBaseURLToChatCompletions(t *testing.T) {
 			t.Fatalf("request path = %q, want /v1/chat/completions", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -901,14 +806,9 @@ func TestClientStreamsLMStudioResponsesOutputItemDoneToolCall(t *testing.T) {
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_item.done
-")
-		fmt.Fprint(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash","arguments":{"command":"pwd"}}}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.output_item.done\n")
+		fmt.Fprint(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash","arguments":{"command":"pwd"}}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -932,19 +832,11 @@ func TestClientStreamsLMStudioResponsesUsesSSEEventNameWhenTypeMissing(t *testin
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_text.delta
-")
-		fmt.Fprint(w, `data: {"delta":"I will inspect the workspace."}`+"
-
-")
-		fmt.Fprint(w, "event: response.output_item.done
-")
-		fmt.Fprint(w, `data: {"output_index":1,"item":{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.output_text.delta\n")
+		fmt.Fprint(w, `data: {"delta":"I will inspect the workspace."}`+"\n\n")
+		fmt.Fprint(w, "event: response.output_item.done\n")
+		fmt.Fprint(w, `data: {"output_index":1,"item":{"type":"function_call","call_id":"call_read","name":"read_file","arguments":{"path":"README.md"}}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -972,14 +864,9 @@ func TestClientStreamsLMStudioResponsesConvertsNullAllowedMountsToEmptyArray(t *
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_item.done
-")
-		fmt.Fprint(w, `data: {"output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash","arguments":{"allowedMounts":null,"autoInstallMissingTools":false,"command":"pwd","stdin":null}}}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.output_item.done\n")
+		fmt.Fprint(w, `data: {"output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash","arguments":{"allowedMounts":null,"autoInstallMissingTools":false,"command":"pwd","stdin":null}}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -1003,14 +890,9 @@ func TestClientStreamsLMStudioResponsesCompletedOutputPayload(t *testing.T) {
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.completed
-")
-		fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"Done"}]},{"type":"function_call","call_id":"call_read","name":"read_file","arguments":"{\"path\":\"README.md\"}"}],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"Done"}]},{"type":"function_call","call_id":"call_read","name":"read_file","arguments":"{\"path\":\"README.md\"}"}],"usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -1075,24 +957,13 @@ func TestClientStreamsLMStudioResponsesDoesNotDuplicateCompletedToolCall(t *test
 			t.Fatalf("request path = %q, want /v1/responses", r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: response.output_item.added
-")
-		fmt.Fprint(w, `data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash"}}`+"
-
-")
-		fmt.Fprint(w, "event: response.function_call_arguments.done
-")
-		fmt.Fprint(w, `data: {"type":"response.function_call_arguments.done","output_index":0,"call_id":"call_bash","arguments":{"command":"pwd"}}`+"
-
-")
-		fmt.Fprint(w, "event: response.completed
-")
-		fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"function_call","call_id":"call_bash","name":"bash","arguments":"{\"command\":\"pwd\"}"}]}}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, "event: response.output_item.added\n")
+		fmt.Fprint(w, `data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call_bash","name":"bash"}}`+"\n\n")
+		fmt.Fprint(w, "event: response.function_call_arguments.done\n")
+		fmt.Fprint(w, `data: {"type":"response.function_call_arguments.done","output_index":0,"call_id":"call_bash","arguments":{"command":"pwd"}}`+"\n\n")
+		fmt.Fprint(w, "event: response.completed\n")
+		fmt.Fprint(w, `data: {"type":"response.completed","response":{"output":[{"type":"function_call","call_id":"call_bash","name":"bash","arguments":"{\"command\":\"pwd\"}"}]}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 

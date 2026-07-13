@@ -124,9 +124,7 @@ func RenderTurnSummary(summary *MessageTurnSummary) string {
 	}
 
 	lines = append(lines, fmt.Sprintf("  %s╰─%s %sDone%s", turnSummaryBlue, turnSummaryReset, turnSummaryGreen, turnSummaryReset))
-	return strings.Join(lines, "
-") + "
-"
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // assistantTextSummary implements the assistant text summary operation.

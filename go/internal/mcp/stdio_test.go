@@ -1575,8 +1575,7 @@ func countMcpServerCalls(t *testing.T, path, method string) int {
 		t.Fatalf("read count file: %v", err)
 	}
 	count := 0
-	for _, line := range strings.Split(string(data), "
-") {
+	for _, line := range strings.Split(string(data), "\n") {
 		if strings.TrimSpace(line) == method {
 			count++
 		}
@@ -1676,13 +1675,9 @@ func TestEncodeFrame(t *testing.T) {
 	payload := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
 	frame := encodeFrame(payload)
 
-	expected := fmt.Sprintf("Content-Length: %d\r
-\r
-%s", len(payload), string(payload))
+	expected := fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(payload), string(payload))
 	if string(frame) != expected {
-		t.Errorf("frame mismatch:
-got:  %q
-want: %q", string(frame), expected)
+		t.Errorf("frame mismatch:\ngot:  %q\nwant: %q", string(frame), expected)
 	}
 }
 
@@ -2041,9 +2036,7 @@ func TestMcpServerManagerSSETransportDiscoversTools(t *testing.T) {
 			t.Fatalf("unexpected SSE method: %s", r.Method)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "url: %s/message
-
-", serverURL)
+		fmt.Fprintf(w, "url: %s/message\n\n", serverURL)
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
@@ -2946,8 +2939,7 @@ func TestFirecrawlMcpDefaultsToLineStdioFraming(t *testing.T) {
 	if got := normalizeStdioFraming(cfg); got != "line" {
 		t.Fatalf("normalizeStdioFraming(firecrawl) = %q, want line", got)
 	}
-	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"
-" {
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
 		t.Fatalf("firecrawl frame = %q, want newline-delimited JSON", got)
 	}
 }
@@ -2959,8 +2951,7 @@ func TestFFmpegMcpDefaultsToLineStdioFraming(t *testing.T) {
 	if got := normalizeStdioFraming(cfg); got != "line" {
 		t.Fatalf("normalizeStdioFraming(ffmpeg) = %q, want line", got)
 	}
-	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"
-" {
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
 		t.Fatalf("ffmpeg frame = %q, want newline-delimited JSON", got)
 	}
 }
@@ -2972,8 +2963,7 @@ func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
 	if got := normalizeStdioFraming(cfg); got != "line" {
 		t.Fatalf("normalizeStdioFraming(@modelcontextprotocol/server-*) = %q, want line", got)
 	}
-	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"
-" {
+	if got := string((&McpStdioProcess{stdioFraming: normalizeStdioFraming(cfg)}).encodeStdioMessage([]byte(`{"jsonrpc":"2.0"}`))); got != `{"jsonrpc":"2.0"}`+"\n" {
 		t.Fatalf("@modelcontextprotocol/server-* frame = %q, want newline-delimited JSON", got)
 	}
 }
@@ -2981,8 +2971,7 @@ func TestModelContextProtocolNpmServersDefaultToLineStdioFraming(t *testing.T) {
 // TestEncodeLineFrame verifies the behavior covered by encode line frame.
 func TestEncodeLineFrame(t *testing.T) {
 	payload := []byte(`{"jsonrpc":"2.0","id":1}`)
-	if got := string(encodeLineFrame(payload)); got != string(payload)+"
-" {
+	if got := string(encodeLineFrame(payload)); got != string(payload)+"\n" {
 		t.Fatalf("encodeLineFrame = %q", got)
 	}
 }

@@ -147,24 +147,15 @@ func TestNewConfigFromEnvLoadsPluginDotEnv(t *testing.T) {
 	clearCodegraphEnv(t)
 	pluginDir := t.TempDir()
 	allowedRoot := filepath.Join(pluginDir, "allowed")
-	dotenv := "
-" +
-		"# comments are ignored
-" +
-		"CODEGRAPH_DATA_DIR=env-data
-" +
-		"CODEGRAPH_REPOS_DIR=env-repos
-" +
-		"CODEGRAPH_ALLOWED_ROOTS=" + allowedRoot + "
-" +
-		"CODEGRAPH_MAX_FILE_BYTES=4096
-" +
-		"CODEGRAPH_INDEX_CONCURRENCY=3
-" +
-		"CODEGRAPH_QUERY_TIMEOUT=5s
-" +
-		"CODEGRAPH_LOG_LEVEL=warn
-"
+	dotenv := "\n" +
+		"# comments are ignored\n" +
+		"CODEGRAPH_DATA_DIR=env-data\n" +
+		"CODEGRAPH_REPOS_DIR=env-repos\n" +
+		"CODEGRAPH_ALLOWED_ROOTS=" + allowedRoot + "\n" +
+		"CODEGRAPH_MAX_FILE_BYTES=4096\n" +
+		"CODEGRAPH_INDEX_CONCURRENCY=3\n" +
+		"CODEGRAPH_QUERY_TIMEOUT=5s\n" +
+		"CODEGRAPH_LOG_LEVEL=warn\n"
 	if err := os.WriteFile(filepath.Join(pluginDir, ".env"), []byte(dotenv), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -191,8 +182,7 @@ func TestNewConfigFromEnvLoadsPluginDotEnv(t *testing.T) {
 func TestNewConfigFromEnvDoesNotOverrideExistingEnvWithDotEnv(t *testing.T) {
 	clearCodegraphEnv(t)
 	pluginDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(pluginDir, ".env"), []byte("CODEGRAPH_LOG_LEVEL=warn
-"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(pluginDir, ".env"), []byte("CODEGRAPH_LOG_LEVEL=warn\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CODEGRAPH_PLUGIN_DIR", pluginDir)

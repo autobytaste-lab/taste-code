@@ -349,8 +349,7 @@ func formatWorkforceEventNotice(event BubbleREPLWorkforceEvent) string {
 	if len(lines) == 1 {
 		return ""
 	}
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // formatWorkforceTeamLine implements the format workforce team line operation.
@@ -673,8 +672,7 @@ func formatWorkforceToolOutput(toolName, output string) []string {
 		var payload map[string]interface{}
 		if err := json.Unmarshal([]byte(strings.TrimSpace(output)), &payload); err == nil {
 			if report := workforceStringField(payload, "user_report", "userReport"); report != "" {
-				return strings.Split(report, "
-")
+				return strings.Split(report, "\n")
 			}
 		}
 	}
@@ -686,8 +684,7 @@ func formatWorkforceToolOutput(toolName, output string) []string {
 	if notice == "" {
 		return nil
 	}
-	return strings.Split(notice, "
-")
+	return strings.Split(notice, "\n")
 }
 
 // workforceStringField implements the workforce string field operation.

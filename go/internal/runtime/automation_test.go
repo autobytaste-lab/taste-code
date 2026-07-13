@@ -211,8 +211,7 @@ func Run() {}
 	})
 	for _, want := range []string{"Knowledge graph: fresh", "knowledge_graph_status", "knowledge_graph_update", "knowledge_graph_architecture", "knowledge_graph_review_context", "QA/reviewer", "plan items to evidence", "unverified critical requirements"} {
 		if !strings.Contains(prompt, want) {
-			t.Fatalf("automation lane prompt missing %q:
-%s", want, prompt)
+			t.Fatalf("automation lane prompt missing %q:\n%s", want, prompt)
 		}
 	}
 }

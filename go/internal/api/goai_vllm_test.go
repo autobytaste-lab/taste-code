@@ -101,9 +101,7 @@ func TestGoAIVLLMGenerateParamsKeepsSystemOnlyAsLeadingMessage(t *testing.T) {
 	if params.Messages[0].Role != provider.RoleSystem {
 		t.Fatalf("first role = %q, want system", params.Messages[0].Role)
 	}
-	if got := params.Messages[0].Content[0].Text; got != "runtime instructions
-
-compacted context summary" {
+	if got := params.Messages[0].Content[0].Text; got != "runtime instructions\n\ncompacted context summary" {
 		t.Fatalf("leading system content = %q", got)
 	}
 	for i, msg := range params.Messages[1:] {

@@ -170,23 +170,10 @@ func compactToolOutput(toolName, output string, maxTokens int) (string, bool) {
 	}
 
 	originalChars := utf8.RuneCountInString(output)
-	originalLines := strings.Count(output, "
-") + 1
-	header := fmt.Sprintf("[tool output compacted for provider context]
-Tool: %s
-Original: %d chars, %d lines. The TUI already received the full output; this transcript keeps only bounded excerpts to reduce repeated provider context.
-If omitted content is needed, rerun the tool with a narrower path, query, range, or limit.
-
-", strings.TrimSpace(toolName), originalChars, originalLines)
-	separator := "
-
---- omitted middle content ---
-
-"
-	footer := "
-
-[compact tool output end]
-"
+	originalLines := strings.Count(output, "\n") + 1
+	header := fmt.Sprintf("[tool output compacted for provider context]\nTool: %s\nOriginal: %d chars, %d lines. The TUI already received the full output; this transcript keeps only bounded excerpts to reduce repeated provider context.\nIf omitted content is needed, rerun the tool with a narrower path, query, range, or limit.\n\n", strings.TrimSpace(toolName), originalChars, originalLines)
+	separator := "\n\n--- omitted middle content ---\n\n"
+	footer := "\n\n[compact tool output end]\n"
 	available := maxChars - utf8.RuneCountInString(header) - utf8.RuneCountInString(separator) - utf8.RuneCountInString(footer)
 	if available < minToolResultHeadChars+minToolResultTailChars {
 		available = minToolResultHeadChars + minToolResultTailChars
@@ -206,9 +193,7 @@ If omitted content is needed, rerun the tool with a narrower path, query, range,
 		return output, false
 	}
 	head, tail := splitHeadTailByRunes(output, originalChars, headChars, tailChars)
-	return header + "--- preserved head ---
-" + head + separator + "--- preserved tail ---
-" + tail + footer, true
+	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
 }
 
 func enforceToolResultSerializedByteBudget(msg types.ConversationMessage, maxBytes int) (types.ConversationMessage, bool) {
@@ -273,21 +258,9 @@ func compactToolOutputForSerializedByteBudget(toolName, output string, maxBytes 
 	if maxBytes <= 0 || len(output) <= maxBytes {
 		return output, false
 	}
-	header := fmt.Sprintf("[tool output compacted for serialized context budget]
-Tool: %s
-Original: %d bytes, %d chars, %d lines. The TUI already received the full output; this transcript keeps only bounded excerpts so one tool result cannot overflow the next provider request.
-If omitted content is needed, rerun the tool with a narrower path, query, range, or limit.
-
-", strings.TrimSpace(toolName), len(output), utf8.RuneCountInString(output), strings.Count(output, "
-")+1)
-	separator := "
-
---- omitted middle content ---
-
-"
-	footer := "
-
-[compact serialized tool output end]"
+	header := fmt.Sprintf("[tool output compacted for serialized context budget]\nTool: %s\nOriginal: %d bytes, %d chars, %d lines. The TUI already received the full output; this transcript keeps only bounded excerpts so one tool result cannot overflow the next provider request.\nIf omitted content is needed, rerun the tool with a narrower path, query, range, or limit.\n\n", strings.TrimSpace(toolName), len(output), utf8.RuneCountInString(output), strings.Count(output, "\n")+1)
+	separator := "\n\n--- omitted middle content ---\n\n"
+	footer := "\n\n[compact serialized tool output end]"
 	overhead := len(header) + len(separator) + len(footer)
 	if maxBytes <= overhead+128 {
 		return serializedToolOutputOmissionNote(toolName, output), true
@@ -299,16 +272,11 @@ If omitted content is needed, rerun the tool with a narrower path, query, range,
 		return output, false
 	}
 	head, tail := splitHeadTailByBytes(output, headBytes, tailBytes)
-	return header + "--- preserved head ---
-" + head + separator + "--- preserved tail ---
-" + tail + footer, true
+	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
 }
 
 func serializedToolOutputOmissionNote(toolName, output string) string {
-	return fmt.Sprintf("[tool output omitted for serialized context budget]
-Tool: %s
-Original: %d bytes, %d chars, %d lines. The full output was returned to the TUI, but this transcript stores only this note to keep the next provider request within the global tool-result byte budget. Rerun the tool with a narrower request if the omitted content is needed.", strings.TrimSpace(toolName), len(output), utf8.RuneCountInString(output), strings.Count(output, "
-")+1)
+	return fmt.Sprintf("[tool output omitted for serialized context budget]\nTool: %s\nOriginal: %d bytes, %d chars, %d lines. The full output was returned to the TUI, but this transcript stores only this note to keep the next provider request within the global tool-result byte budget. Rerun the tool with a narrower request if the omitted content is needed.", strings.TrimSpace(toolName), len(output), utf8.RuneCountInString(output), strings.Count(output, "\n")+1)
 }
 
 func splitHeadTailByBytes(text string, headBytes, tailBytes int) (string, string) {
@@ -431,14 +399,9 @@ func providerContextTailStart(messages []types.ConversationMessage, tailMessages
 // providerContextSummaryPlusTail implements the provider context summary plus tail operation.
 func providerContextSummaryPlusTail(older, tail []types.ConversationMessage) []types.ConversationMessage {
 	summary := CompressSummaryText(FormatCompactSummary(summarizeMessages(older)))
-	text := strings.TrimSpace("This provider request is using a bounded summary for older conversation messages. The full local transcript remains stored outside this request.
-
-Summary:
-" + summary)
+	text := strings.TrimSpace("This provider request is using a bounded summary for older conversation messages. The full local transcript remains stored outside this request.\n\nSummary:\n" + summary)
 	if len(tail) > 0 {
-		text += "
-
-Recent messages are preserved verbatim below."
+		text += "\n\nRecent messages are preserved verbatim below."
 	}
 	reduced := make([]types.ConversationMessage, 0, 1+len(tail))
 	reduced = append(reduced, types.NewSystem([]types.ContentBlock{types.NewTextBlock(text)}))
@@ -664,14 +627,7 @@ func compactToolInputJSONString(toolName, key, value string, maxChars int, marke
 		return value
 	}
 	head, tail := splitHeadTailByRunes(value, originalChars, headChars, tailChars)
-	return fmt.Sprintf("[tool input compacted for %s: original %d chars]
---- preserved head ---
-%s
-
---- omitted middle input ---
-
---- preserved tail ---
-%s", markerLabel, originalChars, head, tail)
+	return fmt.Sprintf("[tool input compacted for %s: original %d chars]\n--- preserved head ---\n%s\n\n--- omitted middle input ---\n\n--- preserved tail ---\n%s", markerLabel, originalChars, head, tail)
 }
 
 // compactTextBlockForProviderContext implements the compact text block for provider context operation.
@@ -685,23 +641,10 @@ func compactTextBlockForProviderContext(role types.MessageRole, text string, max
 	}
 
 	originalChars := utf8.RuneCountInString(text)
-	originalLines := strings.Count(text, "
-") + 1
-	header := fmt.Sprintf("[message text compacted for provider context]
-Role: %s
-Original: %d chars, %d lines. The full transcript remains stored locally; this request keeps bounded excerpts to reduce repeated provider context.
-If omitted content is needed, ask for a narrower lookup or rerun the relevant command.
-
-", strings.TrimSpace(string(role)), originalChars, originalLines)
-	separator := "
-
---- omitted middle text ---
-
-"
-	footer := "
-
-[compact message text end]
-"
+	originalLines := strings.Count(text, "\n") + 1
+	header := fmt.Sprintf("[message text compacted for provider context]\nRole: %s\nOriginal: %d chars, %d lines. The full transcript remains stored locally; this request keeps bounded excerpts to reduce repeated provider context.\nIf omitted content is needed, ask for a narrower lookup or rerun the relevant command.\n\n", strings.TrimSpace(string(role)), originalChars, originalLines)
+	separator := "\n\n--- omitted middle text ---\n\n"
+	footer := "\n\n[compact message text end]\n"
 	available := maxChars - utf8.RuneCountInString(header) - utf8.RuneCountInString(separator) - utf8.RuneCountInString(footer)
 	if available < minToolResultHeadChars+minToolResultTailChars {
 		available = minToolResultHeadChars + minToolResultTailChars
@@ -721,9 +664,7 @@ If omitted content is needed, ask for a narrower lookup or rerun the relevant co
 		return text, false
 	}
 	head, tail := splitHeadTailByRunes(text, originalChars, headChars, tailChars)
-	return header + "--- preserved head ---
-" + head + separator + "--- preserved tail ---
-" + tail + footer, true
+	return header + "--- preserved head ---\n" + head + separator + "--- preserved tail ---\n" + tail + footer, true
 }
 
 // splitHeadTailByRunes implements the split head tail by runes operation.

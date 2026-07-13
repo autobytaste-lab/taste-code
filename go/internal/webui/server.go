@@ -180,15 +180,10 @@ func Serve(ctx context.Context, cfg Config) error {
 		fmt.Fprintf(out, format, args...)
 	}
 	healthURL := strings.TrimRight(url, "/") + "/api/health"
-	writeOut("TasteCode runtime API
-  Base URL %s
-  Health %s
-  Session %s
-", url, healthURL, cfg.SessionID)
+	writeOut("TasteCode runtime API\n  Base URL %s\n  Health %s\n  Session %s\n", url, healthURL, cfg.SessionID)
 	if cfg.OpenURL != nil {
 		if err := cfg.OpenURL(healthURL); err != nil {
-			writeOut("  Browser open failed: %v
-", err)
+			writeOut("  Browser open failed: %v\n", err)
 		}
 	}
 
@@ -235,8 +230,7 @@ func startTailnetRuntimeAPIServer(ctx context.Context, cfg Config, settings conf
 			if ctx.Err() == nil {
 				logger.Default().Error("tailnet.runtime_api_listen_failed", err)
 				if out != nil {
-					fmt.Fprintf(out, "  Tailnet runtime API unavailable: %v
-", err)
+					fmt.Fprintf(out, "  Tailnet runtime API unavailable: %v\n", err)
 				}
 			}
 			return
@@ -257,8 +251,7 @@ func startTailnetRuntimeAPIServer(ctx context.Context, cfg Config, settings conf
 		mu.Unlock()
 		if out != nil && cfg.TailnetStatus != nil {
 			if status := cfg.TailnetStatus(); strings.TrimSpace(status.RemoteURL) != "" {
-				fmt.Fprintf(out, "  Tailnet URL %s
-", status.RemoteURL)
+				fmt.Fprintf(out, "  Tailnet URL %s\n", status.RemoteURL)
 			}
 		}
 		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {

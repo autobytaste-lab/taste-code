@@ -170,8 +170,7 @@ func missingFixSubjects(a, b, repoPath string) []string {
 		return nil
 	}
 	var subjects []string
-	for _, line := range strings.Split(string(out), "
-") {
+	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			subjects = append(subjects, line)

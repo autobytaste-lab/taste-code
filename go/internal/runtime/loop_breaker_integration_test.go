@@ -79,9 +79,7 @@ func TestSendStreamMessagePropagatesSamplingOptions(t *testing.T) {
 		WithTopP(floatPtr(0.85)),
 		WithFrequencyPenalty(floatPtr(0.4)),
 		WithPresencePenalty(floatPtr(0.2)),
-		WithStopSequences([]string{"
-
-Human:"}),
+		WithStopSequences([]string{"\n\nHuman:"}),
 		WithAllowedTools([]string{"read_file"}),
 	)
 	if _, err := rt.sendStreamMessage(context.Background(), "", nil, nil, false, nil); err != nil {
@@ -100,12 +98,8 @@ Human:"}),
 	if opts.PresencePenalty == nil || *opts.PresencePenalty != 0.2 {
 		t.Errorf("PresencePenalty = %v, want 0.2", opts.PresencePenalty)
 	}
-	if len(opts.StopSequences) != 1 || opts.StopSequences[0] != "
-
-Human:" {
-		t.Errorf("StopSequences = %v, want [\
-\
-Human:]", opts.StopSequences)
+	if len(opts.StopSequences) != 1 || opts.StopSequences[0] != "\n\nHuman:" {
+		t.Errorf("StopSequences = %v, want [\\n\\nHuman:]", opts.StopSequences)
 	}
 }
 

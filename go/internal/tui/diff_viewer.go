@@ -24,17 +24,13 @@ func ColorizeGitDiff(text string) string {
 	if text == "" {
 		return ""
 	}
-	out := make([]byte, 0, len(text)+len(strings.Split(text, "
-"))*16)
-	for _, line := range strings.Split(text, "
-") {
+	out := make([]byte, 0, len(text)+len(strings.Split(text, "\n"))*16)
+	for _, line := range strings.Split(text, "\n") {
 		styled := diffLineStyle(line)
 		out = append(out, styled...)
-		out = append(out, '
-')
+		out = append(out, '\n')
 	}
-	if !strings.HasSuffix(text, "
-") {
+	if !strings.HasSuffix(text, "\n") {
 		out = out[:len(out)-1] // drop extra newline for last line
 	}
 	return string(out)

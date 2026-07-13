@@ -64,8 +64,7 @@ func trimDotEnvValue(value string) string {
 	value = value[1 : len(value)-1]
 	if quote == '"' {
 		value = strings.NewReplacer(`
-`, "
-", `\r`, "\r", `\t`, "\t", `\\`, `\`, `\"`, `"`).Replace(value)
+`, "\n", `\r`, "\r", `\t`, "\t", `\\`, `\`, `\"`, `"`).Replace(value)
 	}
 	return value
 }

@@ -80,10 +80,7 @@ func TestNewUserText(t *testing.T) {
 
 // TestNewUserTextParsesAttachments verifies the behavior covered by new user text parses attachments.
 func TestNewUserTextParsesAttachments(t *testing.T) {
-	msg := NewUserText("describe this
-
-Attached image: /tmp/screen.png
-Attached file: notes.pdf")
+	msg := NewUserText("describe this\n\nAttached image: /tmp/screen.png\nAttached file: notes.pdf")
 	if msg.Role != MessageRoleUser || len(msg.Blocks) != 3 {
 		t.Fatalf("unexpected message: %+v", msg)
 	}

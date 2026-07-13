@@ -279,9 +279,5 @@ func boundedDisplayText(value string, limit int) (full string, preview string, t
 	}
 	head := limit / 2
 	tail := limit - head
-	return value, value[:head] + "
-
-… backend retained full output; showing bounded preview …
-
-" + value[len(value)-tail:], true
+	return value, value[:head] + "\n\n… backend retained full output; showing bounded preview …\n\n" + value[len(value)-tail:], true
 }

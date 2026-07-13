@@ -21,10 +21,7 @@ func WriteSSE(w http.ResponseWriter, event string, data any) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "event: %s
-data: %s
-
-", event, payload)
+	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, payload)
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}

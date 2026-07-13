@@ -453,13 +453,10 @@ func RenderText(out CommandOutput) string {
 		return out.Usage
 	case "list":
 		var sb strings.Builder
-		sb.WriteString("Skills
-")
+		sb.WriteString("Skills\n")
 		if len(out.Skills) == 0 {
-			sb.WriteString("  No skills discovered.
-")
-			sb.WriteString("  Install root      .claude/skills
-")
+			sb.WriteString("  No skills discovered.\n")
+			sb.WriteString("  Install root      .claude/skills\n")
 			sb.WriteString("  Usage             /skills install <path>")
 			return sb.String()
 		}
@@ -468,21 +465,16 @@ func RenderText(out CommandOutput) string {
 			if desc == "" {
 				desc = "-"
 			}
-			fmt.Fprintf(&sb, "  %-22s %-13s %s
-", skill.Name, skill.Origin, desc)
-			fmt.Fprintf(&sb, "      %s
-", skill.Path)
+			fmt.Fprintf(&sb, "  %-22s %-13s %s\n", skill.Name, skill.Origin, desc)
+			fmt.Fprintf(&sb, "      %s\n", skill.Path)
 		}
-		return strings.TrimRight(sb.String(), "
-")
+		return strings.TrimRight(sb.String(), "\n")
 	case "show":
 		if out.Skill == nil {
-			return "Skills
-  No skill selected"
+			return "Skills\n  No skill selected"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skill
-")
+		sb.WriteString("Skill\n")
 		writeField(&sb, "Name", out.Skill.Name)
 		writeField(&sb, "Slug", out.Skill.Slug)
 		writeField(&sb, "Description", out.Skill.Description)
@@ -490,70 +482,52 @@ func RenderText(out CommandOutput) string {
 		writeField(&sb, "Format", out.Skill.Format)
 		writeField(&sb, "Path", out.Skill.Path)
 		writeField(&sb, "Root", out.Skill.Root)
-		return strings.TrimRight(sb.String(), "
-")
+		return strings.TrimRight(sb.String(), "\n")
 	case "load":
 		if out.Load == nil {
-			return "Skills
-  No skill loaded"
+			return "Skills\n  No skill loaded"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skill loaded
-")
+		sb.WriteString("Skill loaded\n")
 		writeField(&sb, "Name", out.Load.Skill)
 		writeField(&sb, "Description", out.Load.Description)
 		writeField(&sb, "Path", out.Load.Path)
 		writeField(&sb, "Args", out.Load.Args)
-		sb.WriteString("
-")
+		sb.WriteString("\n")
 		sb.WriteString(out.Load.Prompt)
-		return strings.TrimRight(sb.String(), "
-")
+		return strings.TrimRight(sb.String(), "\n")
 	case "install":
 		if out.Installed == nil {
-			return "Skills
-  Install complete"
+			return "Skills\n  Install complete"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skill installed
-")
+		sb.WriteString("Skill installed\n")
 		writeField(&sb, "Name", out.Installed.Name)
 		writeField(&sb, "Path", out.Installed.Path)
-		return strings.TrimRight(sb.String(), "
-")
+		return strings.TrimRight(sb.String(), "\n")
 	case "remove":
 		var sb strings.Builder
-		sb.WriteString("Skill removed
-")
+		sb.WriteString("Skill removed\n")
 		writeField(&sb, "Path", out.Removed)
-		return strings.TrimRight(sb.String(), "
-")
+		return strings.TrimRight(sb.String(), "\n")
 	case "doctor":
 		if out.Doctor == nil {
-			return "Skills doctor
-  No result"
+			return "Skills doctor\n  No result"
 		}
 		var sb strings.Builder
-		sb.WriteString("Skills doctor
-")
+		sb.WriteString("Skills doctor\n")
 		writeField(&sb, "Workspace", out.Doctor.CWD)
 		writeField(&sb, "Install root", out.Doctor.InstallRoot)
-		fmt.Fprintf(&sb, "  %-16s %d
-", "Roots", len(out.Doctor.Roots))
-		fmt.Fprintf(&sb, "  %-16s %d
-", "Skills", out.Doctor.SkillCount)
-		sb.WriteString("  Checks
-")
+		fmt.Fprintf(&sb, "  %-16s %d\n", "Roots", len(out.Doctor.Roots))
+		fmt.Fprintf(&sb, "  %-16s %d\n", "Skills", out.Doctor.SkillCount)
+		sb.WriteString("  Checks\n")
 		for _, check := range out.Doctor.Checks {
-			fmt.Fprintf(&sb, "    %-8s %-14s %s
-", check.Status, check.Name, check.Message)
+			fmt.Fprintf(&sb, "    %-8s %-14s %s\n", check.Status, check.Name, check.Message)
 			if check.Detail != "" {
-				fmt.Fprintf(&sb, "      %s
-", check.Detail)
+				fmt.Fprintf(&sb, "      %s\n", check.Detail)
 			}
 		}
-		return strings.TrimRight(sb.String(), "
-")
+		return strings.TrimRight(sb.String(), "\n")
 	default:
 		if out.Message != "" {
 			return out.Message
@@ -800,8 +774,7 @@ func homeDir() string {
 
 // parseFrontmatterValue implements the parse frontmatter value operation.
 func parseFrontmatterValue(contents string, key string) string {
-	lines := strings.Split(contents, "
-")
+	lines := strings.Split(contents, "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return ""
 	}
@@ -1036,8 +1009,7 @@ func splitArgs(input string) ([]string, error) {
 			quote = ch
 			continue
 		}
-		if ch == ' ' || ch == '\t' || ch == '
-' {
+		if ch == ' ' || ch == '\t' || ch == '\n' {
 			if current.Len() > 0 {
 				out = append(out, current.String())
 				current.Reset()
@@ -1064,6 +1036,5 @@ func writeField(sb *strings.Builder, label string, value string) {
 	if value == "" {
 		return
 	}
-	fmt.Fprintf(sb, "  %-16s %s
-", label, value)
+	fmt.Fprintf(sb, "  %-16s %s\n", label, value)
 }

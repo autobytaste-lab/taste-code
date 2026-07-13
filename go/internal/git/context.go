@@ -76,8 +76,7 @@ func (c *Context) Render() string {
 		}
 	}
 
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // isGitRepo checks whether the given directory is inside a git repository.
@@ -153,8 +152,7 @@ func readStagedFilesAt(cwd string) []string {
 	}
 
 	var files []string
-	for _, line := range strings.Split(strings.TrimSpace(string(output)), "
-") {
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			files = append(files, line)
@@ -166,8 +164,7 @@ func readStagedFilesAt(cwd string) []string {
 // parseCommitOutput parses git log --oneline output into CommitEntry slices.
 func parseCommitOutput(stdout string) []CommitEntry {
 	var entries []CommitEntry
-	for _, line := range strings.Split(strings.TrimSpace(stdout), "
-") {
+	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

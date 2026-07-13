@@ -176,7 +176,6 @@ func appendNotification(path string, notification Notification) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(append(data, '
-'))
+	_, err = file.Write(append(data, '\n'))
 	return err
 }

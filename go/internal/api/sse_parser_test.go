@@ -11,10 +11,7 @@ import (
 
 // TestParseSingleFrame verifies the behavior covered by parse single frame.
 func TestParseSingleFrame(t *testing.T) {
-	frame := "event: content_block_start
-data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"Hi\"}}
-
-"
+	frame := "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"Hi\"}}\n\n"
 
 	event, err := parseFrame(frame)
 	if err != nil {
@@ -127,9 +124,7 @@ data: [DONE]
 
 // TestIgnoresDataLessEventFrames verifies the behavior covered by ignores data less event frames.
 func TestIgnoresDataLessEventFrames(t *testing.T) {
-	frame := "event: ping
-
-"
+	frame := "event: ping\n\n"
 	event, err := parseFrame(frame)
 	if err != nil {
 		t.Fatalf("frame should parse without error: %v", err)
@@ -383,9 +378,7 @@ func TestParseEmptyFrame(t *testing.T) {
 		t.Errorf("expected nil for empty frame, got type=%s", event.Type)
 	}
 
-	event, err = parseFrame("
-
-")
+	event, err = parseFrame("\n\n")
 	if err != nil || event != nil {
 		t.Fatalf("whitespace-only frame should return nil: err=%v, event=%v", err, event)
 	}
@@ -413,10 +406,7 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 
 // TestParseCrlfLineEndings verifies the behavior covered by parse crlf line endings.
 func TestParseCrlfLineEndings(t *testing.T) {
-	frame := "event: content_block_delta\r
-data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"CRLF\"}}\r
-\r
-"
+	frame := "event: content_block_delta\r\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"CRLF\"}}\r\n\r\n"
 
 	event, err := parseFrame(frame)
 	if err != nil {

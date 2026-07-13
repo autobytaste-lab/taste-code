@@ -118,8 +118,7 @@ func handleReplSlashCommand(
 				"autosave_path", nextHandle.Path,
 				"log_path", nextMonitor.Path(),
 			)
-			return fmt.Sprintf("Started new session: %s
-Session: %s", next.SessionID, sessionURIForDisplay(nextRepoHandle, nextHandle.Path)), true
+			return fmt.Sprintf("Started new session: %s\nSession: %s", next.SessionID, sessionURIForDisplay(nextRepoHandle, nextHandle.Path)), true
 		case "list", "l":
 			persisted, err := repo.List(context.Background(), persist.ListSessionsQuery{
 				WorkspaceRoot:   (*sess).WorkspaceRoot(),
@@ -133,14 +132,11 @@ Session: %s", next.SessionID, sessionURIForDisplay(nextRepoHandle, nextHandle.Pa
 				return "No sessions found.", true
 			}
 			var out strings.Builder
-			out.WriteString("Sessions:
-")
+			out.WriteString("Sessions:\n")
 			for _, summary := range summaries {
-				fmt.Fprintf(&out, "  %s (%d messages)
-", summary.ID, summary.MessageCount)
+				fmt.Fprintf(&out, "  %s (%d messages)\n", summary.ID, summary.MessageCount)
 			}
-			return strings.TrimRight(out.String(), "
-"), true
+			return strings.TrimRight(out.String(), "\n"), true
 		case "load", "resume":
 			if len(parts) < 3 {
 				return "Usage: /session load <session-id|recent|path>", true
@@ -149,42 +145,34 @@ Session: %s", next.SessionID, sessionURIForDisplay(nextRepoHandle, nextHandle.Pa
 			if err != nil {
 				return err.Error(), true
 			}
-			return strings.TrimRight(output, "
-"), true
+			return strings.TrimRight(output, "\n"), true
 		case "fork":
 			output, err := registry.Execute(input)
 			if err != nil {
 				return err.Error(), true
 			}
-			return strings.TrimRight(output, "
-"), true
+			return strings.TrimRight(output, "\n"), true
 		case "", "show":
-			return fmt.Sprintf("Session: %s
-Backend: %s
-URI: %s
-Messages: %d", (*sess).SessionID, repoHandle.Backend, sessionURIForDisplay(*repoHandle, handle.Path), len((*sess).Messages)), true
+			return fmt.Sprintf("Session: %s\nBackend: %s\nURI: %s\nMessages: %d", (*sess).SessionID, repoHandle.Backend, sessionURIForDisplay(*repoHandle, handle.Path), len((*sess).Messages)), true
 		}
 	case "compact":
 		output, err := registry.Execute("/compact")
 		if err != nil {
 			return err.Error(), true
 		}
-		return strings.TrimRight(output, "
-"), true
+		return strings.TrimRight(output, "\n"), true
 	case "help", "h", "?":
 		output, err := registry.Execute("/help" + optionalCommandArgs(args))
 		if err != nil {
 			return err.Error(), true
 		}
-		return strings.TrimRight(output, "
-"), true
+		return strings.TrimRight(output, "\n"), true
 	default:
 		output, err := registry.Execute(input)
 		if err != nil {
 			return err.Error(), true
 		}
-		return strings.TrimRight(output, "
-"), true
+		return strings.TrimRight(output, "\n"), true
 	}
 
 	return "", false

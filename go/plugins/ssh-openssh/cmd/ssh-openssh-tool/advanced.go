@@ -110,10 +110,7 @@ func handleConfigCreate(req request) (sshHostEntry, error) {
 	}
 	updated := removeHostBlock(string(data), entry.Alias)
 	if strings.TrimSpace(updated) != "" {
-		updated = strings.TrimRight(updated, "
-") + "
-
-"
+		updated = strings.TrimRight(updated, "\n") + "\n\n"
 	}
 	updated += renderHostBlock(entry)
 	if err := writeConfig(path, updated); err != nil {
@@ -146,10 +143,7 @@ func handleConfigUpdate(req request) (sshHostEntry, error) {
 	updated := mergeEntry(*found, req)
 	config := removeHostBlock(string(data), alias)
 	if strings.TrimSpace(config) != "" {
-		config = strings.TrimRight(config, "
-") + "
-
-"
+		config = strings.TrimRight(config, "\n") + "\n\n"
 	}
 	config += renderHostBlock(updated)
 	if err := writeConfig(path, config); err != nil {
@@ -273,8 +267,7 @@ func handleSFTPTransfer(req request, upload bool) (commandOutput, error) {
 	if req.Recursive {
 		command += " -r"
 	}
-	if _, err := fmt.Fprintf(batch, "%s %s %s
-", command, sftpQuote(first), sftpQuote(second)); err != nil {
+	if _, err := fmt.Fprintf(batch, "%s %s %s\n", command, sftpQuote(first), sftpQuote(second)); err != nil {
 		_ = batch.Close()
 		return commandOutput{}, err
 	}
@@ -458,8 +451,7 @@ func handleDeployPublicKey(req request) (commandOutput, error) {
 		return commandOutput{}, errors.New("public_key or public_key_file is required")
 	}
 	remote := "umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; " +
-		"grep -qxF " + shellQuote(key) + " ~/.ssh/authorized_keys || printf '%s
-' " + shellQuote(key) + " >> ~/.ssh/authorized_keys; " +
+		"grep -qxF " + shellQuote(key) + " ~/.ssh/authorized_keys || printf '%s\n' " + shellQuote(key) + " >> ~/.ssh/authorized_keys; " +
 		"chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys"
 	hostReq := req
 	hostReq.Command = remote
@@ -474,8 +466,7 @@ func handleHealthCheck(req request) (map[string]any, error) {
 		return nil, errors.New("host is required")
 	}
 	commands := []string{
-		"printf 'tastecode-ssh-health\
-'",
+		"printf 'tastecode-ssh-health\\n'",
 		"(uname -a 2>/dev/null || ver 2>/dev/null || true)",
 		"(whoami 2>/dev/null || echo unknown)",
 		"(pwd 2>/dev/null || cd)",
@@ -514,8 +505,7 @@ func parseConfigEntries(config string) []sshHostEntry {
 		}
 		current = nil
 	}
-	for _, line := range strings.Split(config, "
-") {
+	for _, line := range strings.Split(config, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
@@ -615,14 +605,11 @@ func renderHostBlock(entry sshHostEntry) string {
 			lines = append(lines, "    "+key+" "+entry.Options[key])
 		}
 	}
-	return strings.Join(lines, "
-") + "
-"
+	return strings.Join(lines, "\n") + "\n"
 }
 
 func removeHostBlock(config, alias string) string {
-	lines := strings.Split(config, "
-")
+	lines := strings.Split(config, "\n")
 	out := make([]string, 0, len(lines))
 	pendingComments := []string{}
 	skipping := false
@@ -657,10 +644,7 @@ func removeHostBlock(config, alias string) string {
 	if !skipping && len(pendingComments) > 0 {
 		out = append(out, pendingComments...)
 	}
-	return strings.TrimRight(strings.Join(out, "
-"), "
-") + "
-"
+	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
 }
 
 func entryFromRequest(req request, requireTarget bool) (sshHostEntry, error) {
@@ -668,8 +652,7 @@ func entryFromRequest(req request, requireTarget bool) (sshHostEntry, error) {
 	if alias == "" {
 		return sshHostEntry{}, errors.New("alias or host is required")
 	}
-	if strings.ContainsAny(alias, " \t\r
-*?") {
+	if strings.ContainsAny(alias, " \t\r\n*?") {
 		return sshHostEntry{}, fmt.Errorf("invalid host alias %q", alias)
 	}
 	hostName := strings.TrimSpace(req.HostName)

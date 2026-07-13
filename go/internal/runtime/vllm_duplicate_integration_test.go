@@ -178,8 +178,7 @@ func assertNoDuplicatedSentences(t *testing.T, label, output string) {
 	}
 	seen := make(map[string]int)
 	for _, raw := range strings.FieldsFunc(output, func(r rune) bool {
-		return r == '.' || r == '!' || r == '?' || r == '
-' || r == '\r'
+		return r == '.' || r == '!' || r == '?' || r == '\n' || r == '\r'
 	}) {
 		s := strings.TrimSpace(raw)
 		s = strings.Trim(s, ".!?,;:\"'()[]{} \t")
@@ -217,9 +216,7 @@ func assertStreamedMatchesSummary(t *testing.T, label string, streamed string, s
 		return strings.Join(strings.Fields(s), " ")
 	}
 	if normalize(streamedTrimmed) != normalize(summaryText) {
-		t.Errorf("%s streamed text != summary text
-  streamed (%d chars): %s
-  summary  (%d chars): %s",
+		t.Errorf("%s streamed text != summary text\n  streamed (%d chars): %s\n  summary  (%d chars): %s",
 			label, len(streamedTrimmed), truncateDup(streamedTrimmed, 200),
 			len(summaryText), truncateDup(summaryText, 200))
 	}

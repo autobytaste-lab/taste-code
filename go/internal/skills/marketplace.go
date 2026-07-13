@@ -416,8 +416,7 @@ func writeMarketplaceOrigin(targetDir string, catalog MarketplaceCatalog, entry 
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(targetDir, ".tastecode-origin.json"), append(data, '
-'), 0o644)
+	return os.WriteFile(filepath.Join(targetDir, ".tastecode-origin.json"), append(data, '\n'), 0o644)
 }
 
 type repositoryRef struct {

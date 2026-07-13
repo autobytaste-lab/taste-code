@@ -826,8 +826,7 @@ func commandError(name string, stderr string, err error) error {
 
 // splitNonEmptyLines implements the split non empty lines operation.
 func splitNonEmptyLines(value string) []string {
-	lines := strings.Split(value, "
-")
+	lines := strings.Split(value, "\n")
 	result := make([]string, 0, len(lines))
 	for _, line := range lines {
 		line = strings.TrimSpace(line)

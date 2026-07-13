@@ -1179,8 +1179,7 @@ func chatMessageDTOFromConversationMessage(message types.ConversationMessage, di
 		case "reasoning":
 			if strings.TrimSpace(block.Text) != "" {
 				if reasoning.Len() > 0 {
-					reasoning.WriteString("
-")
+					reasoning.WriteString("\n")
 				}
 				reasoning.WriteString(strings.TrimSpace(block.Text))
 				dto.Elements = append(dto.Elements, chatMessageElementDTO{
@@ -1380,8 +1379,7 @@ func messageTextContent(message map[string]interface{}) string {
 			continue
 		}
 		if out.Len() > 0 {
-			out.WriteString("
-")
+			out.WriteString("\n")
 		}
 		out.WriteString(text)
 	}

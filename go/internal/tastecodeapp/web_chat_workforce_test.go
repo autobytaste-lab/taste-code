@@ -74,8 +74,7 @@ func TestPersistWorkforceTeamCompletionForStateSavesSummaryToRepository(t *testi
 		workforceTeamCompletionMarker(team.TeamID),
 	} {
 		if !strings.Contains(persisted, want) {
-			t.Fatalf("persisted summary missing %q:
-%s", want, persisted)
+			t.Fatalf("persisted summary missing %q:\n%s", want, persisted)
 		}
 	}
 }

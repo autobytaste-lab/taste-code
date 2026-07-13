@@ -43,8 +43,7 @@ type SummaryCompressionResult struct {
 // CompressSummary compresses a summary text according to the given budget.
 func CompressSummary(summary string, budget SummaryCompressionBudget) SummaryCompressionResult {
 	originalChars := len([]rune(summary))
-	originalLines := strings.Count(summary, "
-") + 1
+	originalLines := strings.Count(summary, "\n") + 1
 
 	if originalLines == 0 || budget.MaxChars == 0 || budget.MaxLines == 0 {
 		return SummaryCompressionResult{
@@ -87,8 +86,7 @@ func CompressSummary(summary string, budget SummaryCompressionBudget) SummaryCom
 		pushLineWithBudget(&compressedLines, omissionNotice(omittedLines), budget)
 	}
 
-	compressedSummary := strings.Join(compressedLines, "
-")
+	compressedSummary := strings.Join(compressedLines, "\n")
 
 	return SummaryCompressionResult{
 		Summary:               compressedSummary,
@@ -119,8 +117,7 @@ func normalizeLines(summary string, maxLineChars int) normalizedSummary {
 	var lines []string
 	var removedDuplicateLines int
 
-	for _, rawLine := range strings.Split(summary, "
-") {
+	for _, rawLine := range strings.Split(summary, "\n") {
 		normalized := collapseInlineWhitespace(rawLine)
 		if normalized == "" {
 			continue

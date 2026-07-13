@@ -111,8 +111,7 @@ func (s *CodebaseScanner) Scan() ScanResult {
 	complexityScore := s.calculateComplexity(totalLines, fileCount)
 
 	elapsed := time.Since(start).Milliseconds()
-	fmt.Printf("[tastecode] Codebase scan complete: %d files, ~%d tokens in %dms
-",
+	fmt.Printf("[tastecode] Codebase scan complete: %d files, ~%d tokens in %dms\n",
 		fileCount, estimatedTokens, elapsed)
 
 	return ScanResult{
@@ -217,14 +216,12 @@ func countFileLines(path string) (uint64, error) {
 
 	var lines uint64
 	for _, b := range data {
-		if b == '
-' {
+		if b == '\n' {
 			lines++
 		}
 	}
 	// If file doesn't end with newline but has content, count the last line
-	if len(data) > 0 && data[len(data)-1] != '
-' {
+	if len(data) > 0 && data[len(data)-1] != '\n' {
 		lines++
 	}
 

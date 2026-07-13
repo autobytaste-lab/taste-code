@@ -389,9 +389,7 @@ func (s *Session) renderJSONL() (string, error) {
 		lines = append(lines, string(msgBytes))
 	}
 
-	return strings.Join(lines, "
-") + "
-", nil
+	return strings.Join(lines, "\n") + "\n", nil
 }
 
 // parseJSONL implements the parse jsonl operation.

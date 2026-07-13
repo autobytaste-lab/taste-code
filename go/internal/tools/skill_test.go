@@ -22,13 +22,7 @@ func TestExecuteSkillUsesSharedProjectResolver(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(skillPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(skillPath, []byte("---
-name: Reviewer
-description: Reviews code
----
-
-Review the code.
-"), 0o644); err != nil {
+	if err := os.WriteFile(skillPath, []byte("---\nname: Reviewer\ndescription: Reviews code\n---\n\nReview the code.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	previous, _ := os.Getwd()

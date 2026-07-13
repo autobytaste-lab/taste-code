@@ -91,8 +91,7 @@ func openAIChatContentFromBlocks(blocks []types.ContentBlock) interface{} {
 			}
 			content = append(content, map[string]interface{}{
 				"type": "text",
-				"text": fmt.Sprintf("Attached file %s (%s), base64 data URL:
-%s", resolved.FileName, resolved.MediaType, dataURL(resolved.MediaType, resolved.Data)),
+				"text": fmt.Sprintf("Attached file %s (%s), base64 data URL:\n%s", resolved.FileName, resolved.MediaType, dataURL(resolved.MediaType, resolved.Data)),
 			})
 		}
 	}

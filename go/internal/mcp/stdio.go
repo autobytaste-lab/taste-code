@@ -279,8 +279,7 @@ func (c *Client) sendRequest(msg Message) error {
 		return fmt.Errorf("stdin is nil")
 	}
 
-	_, err = c.stdin.Write(append(data, '
-'))
+	_, err = c.stdin.Write(append(data, '\n'))
 	return err
 }
 

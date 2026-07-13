@@ -111,8 +111,7 @@ func TestToolExecutorBashRunsFromBaseDir(t *testing.T) {
 	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
 		t.Fatalf("mkdir nested dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(nestedDir, "main.dart"), []byte("void main() {}
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(nestedDir, "main.dart"), []byte("void main() {}\n"), 0o644); err != nil {
 		t.Fatalf("write nested file: %v", err)
 	}
 	exec := NewToolExecutor(baseDir)
@@ -178,8 +177,7 @@ func TestToolExecutorBashRewritesRepoRelativeFindFromSubWorkspace(t *testing.T) 
 	if err := os.MkdirAll(libDir, 0o755); err != nil {
 		t.Fatalf("mkdir lib dir: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(libDir, "main.dart"), []byte("void main() {}
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(libDir, "main.dart"), []byte("void main() {}\n"), 0o644); err != nil {
 		t.Fatalf("write main.dart: %v", err)
 	}
 	if _, err := osexec.Command("git", "-C", repoRoot, "init").CombinedOutput(); err != nil {
@@ -287,14 +285,10 @@ func TestVideoToolSchemaExposesSmartZoomOptions(t *testing.T) {
 // TestToolExecutorRgSearchBuiltin verifies the behavior covered by tool executor rg search builtin.
 func TestToolExecutorRgSearchBuiltin(t *testing.T) {
 	baseDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(baseDir, "alpha.txt"), []byte("hello rg
-needle one
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(baseDir, "alpha.txt"), []byte("hello rg\nneedle one\n"), 0o644); err != nil {
 		t.Fatalf("write alpha: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(baseDir, "beta.go"), []byte("package main
-// needle two
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(baseDir, "beta.go"), []byte("package main\n// needle two\n"), 0o644); err != nil {
 		t.Fatalf("write beta: %v", err)
 	}
 
@@ -315,12 +309,7 @@ needle one
 func TestToolExecutorReadFileAcceptsStringOffsetAndLimit(t *testing.T) {
 	baseDir := t.TempDir()
 	path := filepath.Join(baseDir, "range.txt")
-	if err := os.WriteFile(path, []byte("zero
-one
-two
-three
-four
-"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("zero\none\ntwo\nthree\nfour\n"), 0o644); err != nil {
 		t.Fatalf("write range file: %v", err)
 	}
 
@@ -334,24 +323,20 @@ four
 	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
 		t.Fatalf("read_file output is not JSON: %v; output=%s", err, out)
 	}
-	if parsed.File.StartLine != 3 || parsed.File.NumLines != 2 || parsed.File.Content != "two
-three" {
+	if parsed.File.StartLine != 3 || parsed.File.NumLines != 2 || parsed.File.Content != "two\nthree" {
 		t.Fatalf("read_file string range output unexpected: %+v", parsed.File)
 	}
 }
 
 func TestToolExecutorGrepSearchAcceptsStringRangeFields(t *testing.T) {
 	baseDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(baseDir, "first.txt"), []byte("needle first
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(baseDir, "first.txt"), []byte("needle first\n"), 0o644); err != nil {
 		t.Fatalf("write first: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(baseDir, "second.txt"), []byte("needle second
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(baseDir, "second.txt"), []byte("needle second\n"), 0o644); err != nil {
 		t.Fatalf("write second: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(baseDir, "third.txt"), []byte("needle third
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(baseDir, "third.txt"), []byte("needle third\n"), 0o644); err != nil {
 		t.Fatalf("write third: %v", err)
 	}
 
@@ -575,9 +560,7 @@ func TestToolExecutorBashPassesStdinToCommand(t *testing.T) {
 func TestToolExecutorCmdRunsViaCmdExe(t *testing.T) {
 	dir := t.TempDir()
 	fakeCmd := filepath.Join(dir, "cmd.exe")
-	if err := os.WriteFile(fakeCmd, []byte("#!/bin/sh
-echo cmd:$*
-"), 0755); err != nil {
+	if err := os.WriteFile(fakeCmd, []byte("#!/bin/sh\necho cmd:$*\n"), 0755); err != nil {
 		t.Fatalf("write fake cmd.exe: %v", err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -730,14 +713,9 @@ func TestToolExecutorBashIgnoresTimeoutForPipedRunResult(t *testing.T) {
 			t.Fatalf("write test file %s: %v", path, err)
 		}
 	}
-	writeFile("go/internal/webui/server.go", strings.Repeat("// filler
-", 120)+"type settingsDTO struct{}
-func handleSettings() {}
-")
-	writeFile("go/internal/webui/server_test.go", "var settingsResponse = `ok`
-")
-	writeFile("go/internal/config/types.go", "type Config struct { SettingsPath string }
-")
+	writeFile("go/internal/webui/server.go", strings.Repeat("// filler\n", 120)+"type settingsDTO struct{}\nfunc handleSettings() {}\n")
+	writeFile("go/internal/webui/server_test.go", "var settingsResponse = `ok`\n")
+	writeFile("go/internal/config/types.go", "type Config struct { SettingsPath string }\n")
 
 	exec := NewToolExecutor(baseDir)
 	input, err := json.Marshal(map[string]interface{}{
@@ -811,10 +789,7 @@ func TestBashBuiltinIgnoresModelTimeout(t *testing.T) {
 func TestToolExecutorGrepSearchAcceptsJSONWithoutGlob(t *testing.T) {
 	baseDir := t.TempDir()
 	path := filepath.Join(baseDir, "demo.go")
-	if err := os.WriteFile(path, []byte("package demo
-
-func Target() {}
-"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("package demo\n\nfunc Target() {}\n"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 	exec := NewToolExecutor(baseDir)
@@ -847,8 +822,7 @@ func Target() {}
 func TestToolExecutorEditFileCoercesStringReplaceAllAndGuidesStaleSnippet(t *testing.T) {
 	baseDir := t.TempDir()
 	path := filepath.Join(baseDir, "demo.txt")
-	if err := os.WriteFile(path, []byte("one one
-"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("one one\n"), 0o644); err != nil {
 		t.Fatalf("write file: %v", err)
 	}
 	exec := NewToolExecutor(baseDir)
@@ -860,8 +834,7 @@ func TestToolExecutorEditFileCoercesStringReplaceAllAndGuidesStaleSnippet(t *tes
 	if err != nil {
 		t.Fatalf("read file: %v", err)
 	}
-	if string(content) != "two two
-" {
+	if string(content) != "two two\n" {
 		t.Fatalf("content = %q, want both occurrences replaced", content)
 	}
 

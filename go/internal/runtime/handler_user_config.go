@@ -407,15 +407,12 @@ func handleAskUserQuestionBuiltin(input string) (string, error) {
 	stdin := os.Stdin
 
 	// Display the question to the user via stdout.
-	fmt.Fprintf(stdout, "
-[Question] %s
-", params.Question)
+	fmt.Fprintf(stdout, "\n[Question] %s\n", params.Question)
 
 	var answer string
 	if len(params.Options) > 0 {
 		for i, opt := range params.Options {
-			fmt.Fprintf(stdout, "  %d. %s
-", i+1, opt)
+			fmt.Fprintf(stdout, "  %d. %s\n", i+1, opt)
 		}
 		fmt.Fprintf(stdout, "Enter choice (1-%d): ", len(params.Options))
 	} else {
@@ -424,8 +421,7 @@ func handleAskUserQuestionBuiltin(input string) (string, error) {
 
 	// Read user response from stdin.
 	reader := bufio.NewReader(stdin)
-	response, err := reader.ReadString('
-')
+	response, err := reader.ReadString('\n')
 	if err != nil {
 		return "", fmt.Errorf("failed to read user input: %w", err)
 	}

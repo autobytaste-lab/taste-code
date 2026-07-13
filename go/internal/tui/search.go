@@ -42,8 +42,7 @@ func SearchMessages(messages [][3]string, query string, maxResults int) []Search
 		}
 
 		turnStr, role, text := msg[0], msg[1], msg[2]
-		lines := strings.Split(text, "
-")
+		lines := strings.Split(text, "\n")
 		for lineIdx, line := range lines {
 			if len(results) >= maxResults {
 				break
@@ -100,9 +99,7 @@ func RenderSearchResults(matches []SearchMatch, query string) string {
 	out.WriteString(reset)
 	out.WriteString(" match(es) for \"")
 	out.WriteString(query)
-	out.WriteString("\".\x1b[0m
-
-")
+	out.WriteString("\".\x1b[0m\n\n")
 
 	for _, m := range matches {
 		out.WriteString(yellow)
@@ -123,11 +120,9 @@ func RenderSearchResults(matches []SearchMatch, query string) string {
 				out.WriteString(dim)
 				out.WriteString("    " + cl.Text + "\x1b[0m")
 			}
-			out.WriteByte('
-')
+			out.WriteByte('\n')
 		}
-		out.WriteByte('
-')
+		out.WriteByte('\n')
 	}
 
 	return out.String()

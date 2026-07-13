@@ -45,8 +45,7 @@ func (gw *GitWorkflow) CreateLane(name string) (*Lane, error) {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("create lane %s: %w
-%s", name, err, string(output))
+		return nil, fmt.Errorf("create lane %s: %w\n%s", name, err, string(output))
 	}
 
 	lane := &Lane{
@@ -64,8 +63,7 @@ func (gw *GitWorkflow) SwitchLane(name string) error {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("switch lane %s: %w
-%s", name, err, string(output))
+		return fmt.Errorf("switch lane %s: %w\n%s", name, err, string(output))
 	}
 
 	gw.currentLane = &Lane{Name: name, BaseRef: name}
@@ -78,13 +76,11 @@ func (gw *GitWorkflow) ListLanes() ([]string, error) {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return nil, fmt.Errorf("list lanes: %w
-%s", err, string(output))
+		return nil, fmt.Errorf("list lanes: %w\n%s", err, string(output))
 	}
 
 	var lanes []string
-	for _, line := range strings.Split(string(output), "
-") {
+	for _, line := range strings.Split(string(output), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -124,8 +120,7 @@ func (gw *GitWorkflow) CommitStage(message string) error {
 	commitCmd.Dir = gw.repoPath
 	commitOut, err := commitCmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("git commit: %w
-%s", err, string(commitOut))
+		return fmt.Errorf("git commit: %w\n%s", err, string(commitOut))
 	}
 
 	return nil
@@ -137,8 +132,7 @@ func (gw *GitWorkflow) Push() error {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("push lane %s: %w
-%s", gw.currentLane.Name, err, string(output))
+		return fmt.Errorf("push lane %s: %w\n%s", gw.currentLane.Name, err, string(output))
 	}
 
 	return nil
@@ -160,8 +154,7 @@ func (gw *GitWorkflow) CreatePR(title, body string) error {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("create PR: %w
-%s", err, string(output))
+		return fmt.Errorf("create PR: %w\n%s", err, string(output))
 	}
 
 	return nil
@@ -173,8 +166,7 @@ func (gw *GitWorkflow) Status() (string, error) {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("git status: %w
-%s", err, string(output))
+		return "", fmt.Errorf("git status: %w\n%s", err, string(output))
 	}
 
 	status := string(output)
@@ -191,8 +183,7 @@ func (gw *GitWorkflow) Diff() (string, error) {
 	cmd.Dir = gw.repoPath
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("git diff: %w
-%s", err, string(output))
+		return "", fmt.Errorf("git diff: %w\n%s", err, string(output))
 	}
 
 	return string(output), nil

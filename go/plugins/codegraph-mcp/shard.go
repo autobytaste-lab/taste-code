@@ -312,8 +312,7 @@ func (s *Shard) readSourceSnippet(path string, lineStart, lineEnd int) string {
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(string(data), "
-")
+	lines := strings.Split(string(data), "\n")
 	start := lineStart - 1
 	end := lineEnd
 	if end <= start {
@@ -325,8 +324,7 @@ func (s *Shard) readSourceSnippet(path string, lineStart, lineEnd int) string {
 	if end > len(lines) {
 		end = len(lines)
 	}
-	snippet := strings.Join(lines[start:end], "
-")
+	snippet := strings.Join(lines[start:end], "\n")
 	const maxSnippetLen = 2048
 	if len(snippet) > maxSnippetLen {
 		snippet = snippet[:maxSnippetLen] + "..."

@@ -554,8 +554,7 @@ func runGit(ctx context.Context, root string, maxBytes int, args ...string) (str
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
 	output, err := cmd.CombinedOutput()
 	if maxBytes > 0 && len(output) > maxBytes {
-		output = append(output[:maxBytes], []byte("
-... truncated ...")...)
+		output = append(output[:maxBytes], []byte("\n... truncated ...")...)
 	}
 	text := string(output)
 	if err != nil {

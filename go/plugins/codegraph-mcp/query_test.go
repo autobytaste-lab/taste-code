@@ -15,12 +15,8 @@ func TestQueryCoordinatorSearchesAcrossRepos(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	addIndexedFixtureRepo(t, registry, "one", "package main
-func ServeOne() {}
-")
-	addIndexedFixtureRepo(t, registry, "two", "package main
-func ServeTwo() {}
-")
+	addIndexedFixtureRepo(t, registry, "one", "package main\nfunc ServeOne() {}\n")
+	addIndexedFixtureRepo(t, registry, "two", "package main\nfunc ServeTwo() {}\n")
 
 	coordinator := NewQueryCoordinator(registry)
 	result, err := coordinator.Search("Serve", SearchOptions{MaxResults: 10})

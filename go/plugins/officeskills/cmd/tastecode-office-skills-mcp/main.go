@@ -18,8 +18,7 @@ func main() {
 	}
 	s := officeskills.NewServer(root, "0.1.0")
 	if err := server.ServeStdio(s); err != nil {
-		fmt.Fprintf(os.Stderr, "office-skills MCP server error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "office-skills MCP server error: %v\n", err)
 		os.Exit(1)
 	}
 }

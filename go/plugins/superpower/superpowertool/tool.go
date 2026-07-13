@@ -195,9 +195,7 @@ func (r Runner) search(query string, maxResults int) response {
 	matches := make([]Skill, 0)
 	terms := strings.Fields(query)
 	for _, skill := range skills {
-		haystack := strings.ToLower(skill.Name + "
-" + skill.Description + "
-" + skill.Content)
+		haystack := strings.ToLower(skill.Name + "\n" + skill.Description + "\n" + skill.Content)
 		if !containsAll(haystack, terms) {
 			continue
 		}
@@ -248,18 +246,9 @@ func (r Runner) runPrompt(name string, prompt string) (map[string]any, error) {
 		return nil, err
 	}
 	task := strings.TrimSpace(prompt)
-	composed := fmt.Sprintf("Use the AutoByTaste skill `%s` for this work.
-
-Skill source: `%s`
-
-%s
-", skill.Name, skill.Path, strings.TrimSpace(skill.Content))
+	composed := fmt.Sprintf("Use the AutoByTaste skill `%s` for this work.\n\nSkill source: `%s`\n\n%s\n", skill.Name, skill.Path, strings.TrimSpace(skill.Content))
 	if task != "" {
-		composed += "
-
-Task/context:
-" + task + "
-"
+		composed += "\n\nTask/context:\n" + task + "\n"
 	}
 	data := skillMap(skill)
 	data["prompt"] = composed
@@ -336,8 +325,7 @@ func parseSkill(fallbackName string, path string, content string) Skill {
 	name := fallbackName
 	gate := gatedSkills[name]
 	skill := Skill{Type: "skill", Name: name, Path: path, SourceType: "bundled", RuntimeGated: gate != "", Gate: gate, Content: content}
-	trimmed := strings.TrimLeft(content, "\ufeff
-\r\t ")
+	trimmed := strings.TrimLeft(content, "\ufeff\n\r\t ")
 	if !strings.HasPrefix(trimmed, "---") {
 		return skill
 	}
@@ -345,8 +333,7 @@ func parseSkill(fallbackName string, path string, content string) Skill {
 	if len(parts) < 3 {
 		return skill
 	}
-	for _, line := range strings.Split(parts[1], "
-") {
+	for _, line := range strings.Split(parts[1], "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
@@ -475,8 +462,7 @@ func containsAll(haystack string, terms []string) bool {
 }
 
 func previewForTerms(content string, terms []string) string {
-	for _, line := range strings.Split(content, "
-") {
+	for _, line := range strings.Split(content, "\n") {
 		lower := strings.ToLower(line)
 		for _, term := range terms {
 			if strings.Contains(lower, term) {
@@ -492,8 +478,7 @@ func guideText() string {
 	for i, name := range guideSkills {
 		lines = append(lines, fmt.Sprintf("%d. %s", i+1, name))
 	}
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 func transformerWorkflow(requirement string) map[string]any {
@@ -513,8 +498,7 @@ func transformerWorkflow(requirement string) map[string]any {
 		"- Ask the user only for clarification blockers, destructive actions, credentials, payments, deployment, or irreversible operations.",
 		"- After the spec is written, committed, and self-reviewed, Transformer mode auto-clears the final spec-review gate.",
 		"- Verification before completion is required.",
-	}, "
-")
+	}, "\n")
 	return map[string]any{
 		"type":                 "AutoByTaste_transformer",
 		"requirement":          requirement,

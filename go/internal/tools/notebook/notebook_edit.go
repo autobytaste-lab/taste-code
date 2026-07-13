@@ -286,8 +286,7 @@ func buildNotebookCell(id, cellType, source string) map[string]interface{} {
 
 // sourceLines splits a source string into an array of line strings (matching ipynb format).
 func sourceLines(source string) []string {
-	lines := strings.Split(source, "
-")
+	lines := strings.Split(source, "\n")
 	// ipynb stores source as an array of lines; keep trailing newline semantics.
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		return lines[:len(lines)-1]

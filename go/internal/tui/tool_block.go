@@ -180,12 +180,10 @@ func RenderToolFrame(_toolName, statusRight string, metaLine *string, body strin
 	var out strings.Builder
 
 	summary := buildSummary(metaLine, statusRight)
-	out.WriteString(fmt.Sprintf("  %s%s%s  %s%s
-", dim, resultCorner, reset, summary, reset))
+	out.WriteString(fmt.Sprintf("  %s%s%s  %s%s\n", dim, resultCorner, reset, summary, reset))
 
 	showAll := expandBody || totalLines <= previewLineCount
-	bodyLines := strings.Split(body, "
-")
+	bodyLines := strings.Split(body, "\n")
 	var visible []string
 	if showAll {
 		visible = bodyLines
@@ -221,8 +219,7 @@ func RenderToolFrame(_toolName, statusRight string, metaLine *string, body strin
 		} else {
 			out.WriteString(line)
 		}
-		out.WriteByte('
-')
+		out.WriteByte('\n')
 	}
 
 	if !showAll && totalLines > previewLineCount {
@@ -234,8 +231,7 @@ func RenderToolFrame(_toolName, statusRight string, metaLine *string, body strin
 		for i := previewLineCount; i < len(bodyLines); i++ {
 			estChars += utf8Runes(bodyLines[i])
 		}
-		out.WriteString(fmt.Sprintf("%s     … %d lines hidden (~%d chars)%s
-", dim, hidden, estChars, reset))
+		out.WriteString(fmt.Sprintf("%s     … %d lines hidden (~%d chars)%s\n", dim, hidden, estChars, reset))
 	}
 
 	return out.String()
@@ -244,8 +240,7 @@ func RenderToolFrame(_toolName, statusRight string, metaLine *string, body strin
 // RenderDiffFrame renders a numbered-diff block for file edits using the existing DiffHunk type.
 func RenderDiffFrame(summary string, hunks []DiffHunk, expandBody bool) string {
 	var out strings.Builder
-	out.WriteString(fmt.Sprintf("  %s%s%s  %s%s
-", dim, resultCorner, reset, summary, reset))
+	out.WriteString(fmt.Sprintf("  %s%s%s  %s%s\n", dim, resultCorner, reset, summary, reset))
 
 	allLines := make([]diffLine, 0)
 	for _, hunk := range hunks {
@@ -293,8 +288,7 @@ func RenderDiffFrame(summary string, hunks []DiffHunk, expandBody bool) string {
 		for i := previewLineCount * 2; i < len(allLines); i++ {
 			estChars += utf8Runes(allLines[i].content)
 		}
-		out.WriteString(fmt.Sprintf("%s     … %d lines hidden (~%d chars)%s
-", dim, hidden, estChars, reset))
+		out.WriteString(fmt.Sprintf("%s     … %d lines hidden (~%d chars)%s\n", dim, hidden, estChars, reset))
 	}
 
 	return out.String()
@@ -317,14 +311,11 @@ func renderDiffLine(out *strings.Builder, dl *diffLine) {
 	numStr := fmt.Sprintf("%6d", dl.num)
 	switch dl.kind {
 	case '-':
-		out.WriteString(fmt.Sprintf("%s%s%s%s%s -%s%s%s
-", redBg, dim, numStr, reset, redBg, redFg, dl.content, eraseEol+reset))
+		out.WriteString(fmt.Sprintf("%s%s%s%s%s -%s%s%s\n", redBg, dim, numStr, reset, redBg, redFg, dl.content, eraseEol+reset))
 	case '+':
-		out.WriteString(fmt.Sprintf("%s%s%s%s%s +%s%s%s
-", greenBg, dim, numStr, reset, greenBg, greenFg, dl.content, eraseEol+reset))
+		out.WriteString(fmt.Sprintf("%s%s%s%s%s +%s%s%s\n", greenBg, dim, numStr, reset, greenBg, greenFg, dl.content, eraseEol+reset))
 	default:
-		out.WriteString(fmt.Sprintf("%s%s%s  %s%s%s
-", dim, numStr, reset, grey, dl.content, reset))
+		out.WriteString(fmt.Sprintf("%s%s%s  %s%s%s\n", dim, numStr, reset, grey, dl.content, reset))
 	}
 }
 

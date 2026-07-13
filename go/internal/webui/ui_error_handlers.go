@@ -182,8 +182,7 @@ func (s *Server) peekUIErrorsFromDiagnostics(limit int) ([]uiErrorDTO, uint64) {
 		}
 		return nil, drainedThrough
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "
-")
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	if len(lines) == 1 && strings.TrimSpace(lines[0]) == "" {
 		return nil, drainedThrough
 	}

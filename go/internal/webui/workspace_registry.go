@@ -129,8 +129,7 @@ func (r workspaceRegistry) write(file workspaceRegistryFile) error {
 	if err != nil {
 		return fmt.Errorf("marshal workspace registry: %w", err)
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	if err := os.WriteFile(path, data, 0644); err != nil {
 		return fmt.Errorf("write workspace registry: %w", err)
 	}

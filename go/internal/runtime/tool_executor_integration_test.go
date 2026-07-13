@@ -457,8 +457,7 @@ func TestRailwayMCPConfigAction(t *testing.T) {
 		NextSteps  []string                          `json:"next_steps"`
 	}
 	if err := json.Unmarshal([]byte(output), &got); err != nil {
-		t.Fatalf("decode output: %v
-%s", err, output)
+		t.Fatalf("decode output: %v\n%s", err, output)
 	}
 	if got.ServerName != "railway" {
 		t.Fatalf("server_name = %q, want railway", got.ServerName)

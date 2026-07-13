@@ -70,8 +70,7 @@ func (p *ExplorerContextProvider) GetFileTree(root string) (string, error) {
 		}
 	}
 	sort.Strings(entries)
-	return strings.Join(entries, "
-"), nil
+	return strings.Join(entries, "\n"), nil
 }
 
 // ExplorerContextProvider.GetRecentFiles returns recent files for the ExplorerContextProvider
@@ -99,65 +98,50 @@ func (p *ExplorerContextProvider) GetWorkspaceInfo() (string, error) {
 		return "", err
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Root directory: %s
-", snapshot.Root))
+	sb.WriteString(fmt.Sprintf("Root directory: %s\n", snapshot.Root))
 	sb.WriteString(workspacePathGuidanceForRoots(snapshot.Root, snapshot.Git.Root))
 	if snapshot.Git.Root != "" {
-		sb.WriteString(fmt.Sprintf("Git root: %s
-", snapshot.Git.Root))
+		sb.WriteString(fmt.Sprintf("Git root: %s\n", snapshot.Git.Root))
 	}
 	if snapshot.Git.RecentCommits != "" {
-		sb.WriteString("Recent commits:
-")
-		sb.WriteString(snapshot.Git.RecentCommits + "
-")
+		sb.WriteString("Recent commits:\n")
+		sb.WriteString(snapshot.Git.RecentCommits + "\n")
 	}
 	if snapshot.Git.DiffStat != "" {
-		sb.WriteString("Diff stat:
-")
-		sb.WriteString(snapshot.Git.DiffStat + "
-")
+		sb.WriteString("Diff stat:\n")
+		sb.WriteString(snapshot.Git.DiffStat + "\n")
 	}
 	if len(snapshot.Languages) > 0 {
-		sb.WriteString("Languages:
-")
+		sb.WriteString("Languages:\n")
 		langs := make([]string, 0, len(snapshot.Languages))
 		for lang := range snapshot.Languages {
 			langs = append(langs, lang)
 		}
 		sort.Strings(langs)
 		for _, lang := range langs {
-			sb.WriteString(fmt.Sprintf("- %s: %d files
-", lang, snapshot.Languages[lang]))
+			sb.WriteString(fmt.Sprintf("- %s: %d files\n", lang, snapshot.Languages[lang]))
 		}
 	}
 	if len(snapshot.Configs) > 0 {
-		sb.WriteString("Config files:
-")
+		sb.WriteString("Config files:\n")
 		for _, cfg := range snapshot.Configs {
-			sb.WriteString(fmt.Sprintf("- %s (%s)
-", cfg.Path, cfg.Kind))
+			sb.WriteString(fmt.Sprintf("- %s (%s)\n", cfg.Path, cfg.Kind))
 		}
 	}
 	if len(snapshot.RecentFiles) > 0 {
-		sb.WriteString("Recently modified files:
-")
+		sb.WriteString("Recently modified files:\n")
 		for i, file := range snapshot.RecentFiles {
 			if i >= 10 {
 				break
 			}
-			sb.WriteString("- " + file + "
-")
+			sb.WriteString("- " + file + "\n")
 		}
 	}
 	if graphInfo := p.graphWorkspaceInfo(); graphInfo != "" {
-		sb.WriteString("Knowledge graph:
-")
-		sb.WriteString(graphInfo + "
-")
+		sb.WriteString("Knowledge graph:\n")
+		sb.WriteString(graphInfo + "\n")
 	}
-	return strings.TrimRight(sb.String(), "
-"), nil
+	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
 // ExplorerContextProvider.GetTaskContext returns task context for the ExplorerContextProvider
@@ -193,14 +177,11 @@ func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
 		return "", err
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Knowledge graph task context for: %s
-", singleLine(query, 180)))
+	sb.WriteString(fmt.Sprintf("Knowledge graph task context for: %s\n", singleLine(query, 180)))
 	if stats.Stale {
-		sb.WriteString("Graph status: stale; use this as a hint and verify with file reads.
-")
+		sb.WriteString("Graph status: stale; use this as a hint and verify with file reads.\n")
 	} else {
-		sb.WriteString("Graph status: fresh.
-")
+		sb.WriteString("Graph status: fresh.\n")
 	}
 	if stats.Embeddings != nil {
 		if stats.Embeddings.Exists {
@@ -208,34 +189,27 @@ func (p *ExplorerContextProvider) GetTaskContext(query string) (string, error) {
 			if stats.Embeddings.Stale {
 				status = "stale"
 			}
-			sb.WriteString(fmt.Sprintf("Embedding context: %s %s/%s (%s, %d vectors).
-", status, stats.Embeddings.Provider, stats.Embeddings.Model, strings.Join(related.SearchModes, "+"), stats.Embeddings.NodeCount))
+			sb.WriteString(fmt.Sprintf("Embedding context: %s %s/%s (%s, %d vectors).\n", status, stats.Embeddings.Provider, stats.Embeddings.Model, strings.Join(related.SearchModes, "+"), stats.Embeddings.NodeCount))
 		} else if stats.Embeddings.Enabled {
-			sb.WriteString("Embedding context: configured but not built; run knowledge_graph_update or knowledge_graph_embed before relying on semantic context.
-")
+			sb.WriteString("Embedding context: configured but not built; run knowledge_graph_update or knowledge_graph_embed before relying on semantic context.\n")
 		}
 	}
 	if len(related.Matches) > 0 {
-		sb.WriteString("Matched symbols:
-")
+		sb.WriteString("Matched symbols:\n")
 		for i, match := range related.Matches {
 			if i >= 6 {
 				break
 			}
-			sb.WriteString(fmt.Sprintf("- %s %s (%s:%d)
-", match.Node.Kind, match.Node.QualifiedName, displayGraphPath(p.rootDir, match.Node.FilePath), match.Node.LineStart))
+			sb.WriteString(fmt.Sprintf("- %s %s (%s:%d)\n", match.Node.Kind, match.Node.QualifiedName, displayGraphPath(p.rootDir, match.Node.FilePath), match.Node.LineStart))
 		}
 	}
 	if len(related.SuggestedReads) > 0 {
-		sb.WriteString("Graph suggested reads:
-")
+		sb.WriteString("Graph suggested reads:\n")
 		for _, file := range related.SuggestedReads {
-			sb.WriteString("- " + displayGraphPath(p.rootDir, file) + "
-")
+			sb.WriteString("- " + displayGraphPath(p.rootDir, file) + "\n")
 		}
 	}
-	return strings.TrimRight(sb.String(), "
-"), nil
+	return strings.TrimRight(sb.String(), "\n"), nil
 }
 
 // ExplorerContextProvider.Invalidate implements the invalidate operation for the
@@ -261,15 +235,11 @@ func (p *ExplorerContextProvider) graphWorkspaceInfo() string {
 		freshness = "stale"
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("- Status: %s
-", freshness))
-	sb.WriteString(fmt.Sprintf("- Nodes: %d
-", stats.NodeCount))
-	sb.WriteString(fmt.Sprintf("- Edges: %d
-", stats.EdgeCount))
+	sb.WriteString(fmt.Sprintf("- Status: %s\n", freshness))
+	sb.WriteString(fmt.Sprintf("- Nodes: %d\n", stats.NodeCount))
+	sb.WriteString(fmt.Sprintf("- Edges: %d\n", stats.EdgeCount))
 	if stats.BuiltAt != "" {
-		sb.WriteString(fmt.Sprintf("- Built at: %s
-", stats.BuiltAt))
+		sb.WriteString(fmt.Sprintf("- Built at: %s\n", stats.BuiltAt))
 	}
 	if stats.Embeddings != nil && stats.Embeddings.Enabled {
 		embeddingStatus := "missing"
@@ -279,11 +249,9 @@ func (p *ExplorerContextProvider) graphWorkspaceInfo() string {
 				embeddingStatus = "stale"
 			}
 		}
-		sb.WriteString(fmt.Sprintf("- Embeddings: %s %s/%s (%d vectors)
-", embeddingStatus, stats.Embeddings.Provider, stats.Embeddings.Model, stats.Embeddings.NodeCount))
+		sb.WriteString(fmt.Sprintf("- Embeddings: %s %s/%s (%d vectors)\n", embeddingStatus, stats.Embeddings.Provider, stats.Embeddings.Model, stats.Embeddings.NodeCount))
 	}
-	return strings.TrimRight(sb.String(), "
-")
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 // displayGraphPath implements the display graph path operation.

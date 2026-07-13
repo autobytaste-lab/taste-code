@@ -605,8 +605,7 @@ func shellQuote(value string) string {
 	if value == "" {
 		return "''"
 	}
-	if !strings.ContainsAny(value, " \t
-'\"\\$`!&|;()<>*?[]{}") {
+	if !strings.ContainsAny(value, " \t\n'\"\\$`!&|;()<>*?[]{}") {
 		return value
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"

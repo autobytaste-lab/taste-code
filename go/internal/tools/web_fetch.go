@@ -158,8 +158,7 @@ func webSearchSummary(query string, results []SearchResult) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("Search results for %q. Include a Sources section in the final answer.", query))
 	for _, result := range results {
-		b.WriteString("
-- [")
+		b.WriteString("\n- [")
 		b.WriteString(result.Title)
 		b.WriteString("](")
 		b.WriteString(result.URL)
@@ -509,10 +508,8 @@ func normalizeWhitespace(s string) string {
 				result = append(result, ' ')
 				lastWasSpace = true
 			}
-		case r == '
-' || r == '\r':
-			result = append(result, '
-')
+		case r == '\n' || r == '\r':
+			result = append(result, '\n')
 			lastWasSpace = false
 		default:
 			result = append(result, r)

@@ -285,8 +285,7 @@ func loadJSONConfig() *JSONConfig {
 		}
 		var cfg JSONConfig
 		if err := json.Unmarshal(data, &cfg); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to parse %s: %v
-", path, err)
+			fmt.Fprintf(os.Stderr, "warning: failed to parse %s: %v\n", path, err)
 			continue
 		}
 		return &cfg

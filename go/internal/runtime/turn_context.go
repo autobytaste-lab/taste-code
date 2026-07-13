@@ -191,14 +191,12 @@ func messagesRelevanceText(messages []types.ConversationMessage) string {
 			switch block.Type {
 			case "text":
 				b.WriteString(block.Text)
-				b.WriteByte('
-')
+				b.WriteByte('\n')
 			case "tool_use":
 				b.WriteString(block.ToolName)
 				b.WriteByte(' ')
 				b.WriteString(block.ToolInput)
-				b.WriteByte('
-')
+				b.WriteByte('\n')
 			case "tool_result":
 				b.WriteString(block.ToolName)
 				b.WriteByte(' ')
@@ -207,8 +205,7 @@ func messagesRelevanceText(messages []types.ConversationMessage) string {
 				} else {
 					b.WriteString(block.Output)
 				}
-				b.WriteByte('
-')
+				b.WriteByte('\n')
 			}
 		}
 	}
@@ -606,10 +603,7 @@ func (r *ConversationRuntime) enrichedSystemPrompt(systemPrompt string, taskQuer
 			}
 			r.logError("prompt.task_context_build_failed", err, "session_id", sessionID)
 		} else if strings.TrimSpace(taskContext) != "" {
-			enriched += "
-
-## Task Context
-" + strings.TrimSpace(taskContext)
+			enriched += "\n\n## Task Context\n" + strings.TrimSpace(taskContext)
 		}
 	}
 	return appendHostEnvironmentContext(enriched)

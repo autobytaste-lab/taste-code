@@ -1398,23 +1398,7 @@ func (s *AgentStore) ExecuteAgent(input AgentInput) (*AgentOutput, error) {
 
 	// Write output file.
 	outputContents := fmt.Sprintf(
-		"# Agent Task
-
-- id: %s
-- name: %s
-- description: %s
-- subagent_type: %s
-- responsibility: %s
-- privacy: %s
-- merge_policy: %s
-- model_entry_id: %s
-- selected_by: %s
-- created_at: %s
-
-## Prompt
-
-%s
-",
+		"# Agent Task\n\n- id: %s\n- name: %s\n- description: %s\n- subagent_type: %s\n- responsibility: %s\n- privacy: %s\n- merge_policy: %s\n- model_entry_id: %s\n- selected_by: %s\n- created_at: %s\n\n## Prompt\n\n%s\n",
 		agentID, agentName, input.Description, normalizedSubagentType, agentInputString(input.Responsibility), agentInputString(input.Privacy), agentInputString(mergePolicy), agentInputString(input.ModelEntryID), agentInputString(input.SelectedBy), createdAt, input.Prompt,
 	)
 	if err := os.WriteFile(outputFile, []byte(outputContents), 0644); err != nil {

@@ -203,8 +203,7 @@ func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 		return ReadFileOutput{}, fmt.Errorf("read_file: %w", err)
 	}
 
-	lines := strings.Split(string(content), "
-")
+	lines := strings.Split(string(content), "\n")
 	// Remove trailing empty element from final newline.
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
@@ -244,8 +243,7 @@ func ReadFile(path string, offset *int, limit *int) (ReadFileOutput, error) {
 		endIdx, note = limitReadRangeByChars(lines, startIdx, endIdx, len(lines), note)
 	}
 
-	selected := strings.Join(lines[startIdx:endIdx], "
-")
+	selected := strings.Join(lines[startIdx:endIdx], "\n")
 
 	return ReadFileOutput{
 		Kind: "text",
@@ -285,8 +283,7 @@ func limitReadRangeByChars(lines []string, startIdx int, endIdx int, totalLines 
 	}
 	note := fmt.Sprintf("Large file read was limited to about %d characters to keep tool output bounded. Re-run read_file with offset and limit to inspect a specific range. Returned lines %d-%d of %d.", defaultReadFileSoftCharLimit, startIdx+1, limitedEnd, totalLines)
 	if existingNote != nil && strings.TrimSpace(*existingNote) != "" {
-		note = strings.TrimSpace(*existingNote) + "
-" + note
+		note = strings.TrimSpace(*existingNote) + "\n" + note
 	}
 	return limitedEnd, stringPtr(note)
 }
@@ -611,8 +608,7 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 			continue
 		}
 
-		lines := strings.Split(content, "
-")
+		lines := strings.Split(content, "\n")
 		var matchedIndices []int
 		for i, line := range lines {
 			if re.MatchString(line) {
@@ -671,8 +667,7 @@ func GrepSearch(input *GrepSearchInput) (GrepSearchOutput, error) {
 			limitVal = result.appliedLimit
 			offsetVal = result.aappliedOffset
 		}
-		contentStr := strings.Join(allContentLines, "
-")
+		contentStr := strings.Join(allContentLines, "\n")
 		return GrepSearchOutput{
 			Mode:          stringPtr(outputMode),
 			NumFiles:      len(filenames),
@@ -758,10 +753,8 @@ func applyLimitInts(items []string, limit *int, offset *int) applyLimitResult {
 
 // makePatch implements the make patch operation.
 func makePatch(original string, updated string) []StructuredPatchHunk {
-	origLines := strings.Split(original, "
-")
-	newLines := strings.Split(updated, "
-")
+	origLines := strings.Split(original, "\n")
+	newLines := strings.Split(updated, "\n")
 
 	if len(origLines) == 0 && len(newLines) == 0 {
 		return nil

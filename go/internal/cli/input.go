@@ -130,8 +130,7 @@ func ReadInteractiveLine(prompt string) (string, error) {
 	}
 
 	reader := bufio.NewReader(os.Stdin)
-	line, err := reader.ReadString('
-')
+	line, err := reader.ReadString('\n')
 	if err != nil {
 		return "", fmt.Errorf("read input: %w", err)
 	}
@@ -149,11 +148,9 @@ func ReadMultiLineInput(prompt string) (string, error) {
 	reader := bufio.NewReader(os.Stdin)
 
 	for {
-		line, err := reader.ReadString('
-')
+		line, err := reader.ReadString('\n')
 		if err != nil {
-			return strings.Join(lines, "
-"), fmt.Errorf("read input: %w", err)
+			return strings.Join(lines, "\n"), fmt.Errorf("read input: %w", err)
 		}
 
 		trimmed := strings.TrimSpace(line)

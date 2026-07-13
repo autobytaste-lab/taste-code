@@ -429,8 +429,7 @@ func readFileFirstLine(path string) *string {
 		return nil
 	}
 	// Read only first line
-	idx := bytesIndexByte(data, '
-')
+	idx := bytesIndexByte(data, '\n')
 	if idx >= 0 {
 		data = data[:idx]
 	}

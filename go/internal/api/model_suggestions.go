@@ -37,11 +37,9 @@ func (c *Client) providerModelSelectionError(ctx context.Context, status int, bo
 
 	models, listErr := c.fetchProviderModels(ctx)
 	var out strings.Builder
-	fmt.Fprintf(&out, "Model %q is not available from %s.
-", requestedModel, c.providerDisplayName())
+	fmt.Fprintf(&out, "Model %q is not available from %s.\n", requestedModel, c.providerDisplayName())
 	if message != "" {
-		fmt.Fprintf(&out, "Provider message: %s
-", message)
+		fmt.Fprintf(&out, "Provider message: %s\n", message)
 	}
 	if listErr != nil {
 		fmt.Fprintf(&out, "Could not fetch provider model list: %v", listErr)
@@ -57,15 +55,12 @@ func (c *Client) providerModelSelectionError(ctx context.Context, status int, bo
 	if len(display) < len(models) {
 		fmt.Fprintf(&out, " (showing %d of %d)", len(display), len(models))
 	}
-	out.WriteString(":
-")
+	out.WriteString(":\n")
 	for _, model := range display {
-		fmt.Fprintf(&out, "  - %s
-", model)
+		fmt.Fprintf(&out, "  - %s\n", model)
 	}
 	out.WriteString("Update `model` in settings.json or run with `--model <one-of-these>`.")
-	return strings.TrimRight(out.String(), "
-")
+	return strings.TrimRight(out.String(), "\n")
 }
 
 // looksLikeProviderModelSelectionError implements the looks like provider model selection

@@ -19,9 +19,7 @@ func TestServiceCreateWritesTasteCodeSkill(t *testing.T) {
 	entry, err := svc.Create(CreateRequest{
 		Name:        "API Reviewer",
 		Description: "Review API changes",
-		Markdown:    "# API Reviewer
-
-Check endpoints.",
+		Markdown:    "# API Reviewer\n\nCheck endpoints.",
 	})
 	if err != nil {
 		t.Fatalf("Create returned error: %v", err)
@@ -40,8 +38,7 @@ Check endpoints.",
 	}
 	content := string(data)
 	if !strings.Contains(content, "name: API Reviewer") || !strings.Contains(content, "# API Reviewer") {
-		t.Fatalf("created content missing frontmatter/body:
-%s", content)
+		t.Fatalf("created content missing frontmatter/body:\n%s", content)
 	}
 }
 
@@ -104,12 +101,7 @@ func TestServiceUpdateAndDeleteOnlyTasteCodeProjectSkill(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	updated, err := svc.Update(created.ID, UpdateRequest{Markdown: "---
-name: Local Skill
----
-
-# Changed
-"})
+	updated, err := svc.Update(created.ID, UpdateRequest{Markdown: "---\nname: Local Skill\n---\n\n# Changed\n"})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -121,12 +113,7 @@ name: Local Skill
 	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(legacyDir, "SKILL.md"), []byte("---
-name: Legacy
----
-
-# Legacy
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(legacyDir, "SKILL.md"), []byte("---\nname: Legacy\n---\n\n# Legacy\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	legacyEntries, err := svc.List()
@@ -168,13 +155,7 @@ func TestServiceCopyReadOnlySkillToProject(t *testing.T) {
 	if err := os.MkdirAll(legacyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(legacyDir, "SKILL.md"), []byte("---
-name: Legacy
-description: Old skill
----
-
-# Legacy
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(legacyDir, "SKILL.md"), []byte("---\nname: Legacy\ndescription: Old skill\n---\n\n# Legacy\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(root)
@@ -212,13 +193,7 @@ func TestServiceListIncludesBundledAutoByTasteWhenAssetsPresent(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(assets, "SKILL.md"), []byte("---
-name: writing-plans
-description: Write plans
----
-
-# Writing Plans
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(assets, "SKILL.md"), []byte("---\nname: writing-plans\ndescription: Write plans\n---\n\n# Writing Plans\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -250,20 +225,8 @@ description: Write plans
 func TestServiceListIncludesBundledPluginSkills(t *testing.T) {
 	root := t.TempDir()
 	skills := map[string]string{
-		filepath.Join(root, "plugins", "officeskills", "assets", "skills", "documents", "SKILL.md"):    "---
-name: documents
-description: Work with DOCX files
----
-
-# Documents
-",
-		filepath.Join(root, "plugins", "officeskills", "assets", "skills", "spreadsheets", "SKILL.md"): "---
-name: spreadsheets
-description: Work with spreadsheets
----
-
-# Spreadsheets
-",
+		filepath.Join(root, "plugins", "officeskills", "assets", "skills", "documents", "SKILL.md"):    "---\nname: documents\ndescription: Work with DOCX files\n---\n\n# Documents\n",
+		filepath.Join(root, "plugins", "officeskills", "assets", "skills", "spreadsheets", "SKILL.md"): "---\nname: spreadsheets\ndescription: Work with spreadsheets\n---\n\n# Spreadsheets\n",
 	}
 	for path, contents := range skills {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -19,8 +19,7 @@ func TestRenderExportFormats(t *testing.T) {
 	sess.Messages = []types.ConversationMessage{
 		types.NewUserText("hello"),
 		types.NewAssistant([]types.ContentBlock{types.NewToolUseBlock("call-1", "bash", `{"command":"pwd"}`)}),
-		types.NewToolResult("call-1", "bash", "/work
-", false),
+		types.NewToolResult("call-1", "bash", "/work\n", false),
 	}
 
 	markdown, err := RenderExport(sess, ExportFormatMarkdown)
@@ -29,8 +28,7 @@ func TestRenderExportFormats(t *testing.T) {
 	}
 	for _, want := range []string{"# Conversation Export", "Session: " + sess.SessionID, "Title: Export Test", "**Tool call** `bash`", `"command":"pwd"`, "**Tool result** `bash`", "/work"} {
 		if !strings.Contains(string(markdown), want) {
-			t.Fatalf("markdown missing %q:
-%s", want, markdown)
+			t.Fatalf("markdown missing %q:\n%s", want, markdown)
 		}
 	}
 
@@ -40,8 +38,7 @@ func TestRenderExportFormats(t *testing.T) {
 	}
 	for _, want := range []string{"Conversation Export", "[1] User", "Tool call: bash", "Tool result: bash", "/work"} {
 		if !strings.Contains(string(text), want) {
-			t.Fatalf("text missing %q:
-%s", want, text)
+			t.Fatalf("text missing %q:\n%s", want, text)
 		}
 	}
 
@@ -51,8 +48,7 @@ func TestRenderExportFormats(t *testing.T) {
 	}
 	var payload map[string]interface{}
 	if err := json.Unmarshal(rawJSON, &payload); err != nil {
-		t.Fatalf("json export invalid: %v
-%s", err, rawJSON)
+		t.Fatalf("json export invalid: %v\n%s", err, rawJSON)
 	}
 	if payload["session_id"] != sess.SessionID {
 		t.Fatalf("session_id = %v, want %s", payload["session_id"], sess.SessionID)

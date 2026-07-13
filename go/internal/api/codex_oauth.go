@@ -378,8 +378,7 @@ func writeCodexOAuthCredentialsFile(path string, creds codexOAuthCredentials) er
 	if err != nil {
 		return err
 	}
-	encoded = append(encoded, '
-')
+	encoded = append(encoded, '\n')
 	mode := os.FileMode(0o600)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()

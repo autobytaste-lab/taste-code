@@ -99,8 +99,7 @@ func extractTextFromBytes(data []byte) string {
 		text := extractBTETText(streamBytes)
 		if text != "" {
 			if allText.Len() > 0 {
-				allText.WriteByte('
-')
+				allText.WriteByte('\n')
 			}
 			allText.WriteString(text)
 		}
@@ -135,8 +134,7 @@ func extractBTETText(stream []byte) string {
 		// Tj operator: (text) Tj
 		if strings.HasSuffix(trimmed, "Tj") && len(trimmed) > 2 {
 			if s := extractParenthesizedString(trimmed); s != "" {
-				if result.Len() > 0 && !strings.HasSuffix(result.String(), "
-") {
+				if result.Len() > 0 && !strings.HasSuffix(result.String(), "\n") {
 					result.WriteByte(' ')
 				}
 				result.WriteString(s)
@@ -144,8 +142,7 @@ func extractBTETText(stream []byte) string {
 		} else if strings.HasSuffix(trimmed, "TJ") && len(trimmed) > 2 {
 			extracted := extractTJArray(trimmed)
 			if extracted != "" {
-				if result.Len() > 0 && !strings.HasSuffix(result.String(), "
-") {
+				if result.Len() > 0 && !strings.HasSuffix(result.String(), "\n") {
 					result.WriteByte(' ')
 				}
 				result.WriteString(extracted)
@@ -153,8 +150,7 @@ func extractBTETText(stream []byte) string {
 		} else if isNewlineShowOperator(trimmed) {
 			if s := extractParenthesizedString(trimmed); s != "" {
 				if result.Len() > 0 {
-					result.WriteByte('
-')
+					result.WriteByte('\n')
 				}
 				result.WriteString(s)
 			}
@@ -206,8 +202,7 @@ func extractParenthesizedString(input string) string {
 			}
 			switch b[i] {
 			case 'n':
-				result.WriteByte('
-')
+				result.WriteByte('\n')
 			case 'r':
 				result.WriteByte('\r')
 			case 't':
@@ -291,14 +286,12 @@ func extractTJArray(input string) string {
 // skipStreamEOL skips past the end-of-line marker after "stream".
 func skipStreamEOL(data []byte, pos int) int {
 	if pos < len(data) && data[pos] == '\r' {
-		if pos+1 < len(data) && data[pos+1] == '
-' {
+		if pos+1 < len(data) && data[pos+1] == '\n' {
 			return pos + 2
 		}
 		return pos + 1
 	}
-	if pos < len(data) && data[pos] == '
-' {
+	if pos < len(data) && data[pos] == '\n' {
 		return pos + 1
 	}
 	return pos

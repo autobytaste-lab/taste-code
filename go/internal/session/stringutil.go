@@ -15,8 +15,7 @@ func joinStrings(parts []string, sep string) string {
 
 // splitLines implements the split lines operation.
 func splitLines(s string) []string {
-	return strings.Split(s, "
-")
+	return strings.Split(s, "\n")
 }
 
 // trimSpace implements the trim space operation.

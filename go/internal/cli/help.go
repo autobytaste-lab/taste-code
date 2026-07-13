@@ -13,155 +13,81 @@ import (
 func RenderHelp() string {
 	var b strings.Builder
 
-	b.WriteString("tastecode
-")
-	b.WriteString("
-")
-	b.WriteString("Usage:
-")
-	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]
-")
-	b.WriteString("      Start the interactive REPL
-")
-	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel]
-")
-	b.WriteString("      Start the runtime API used by Flutter desktop, mobile, and web clients
-")
-	b.WriteString("  tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--pprof]
-")
-	b.WriteString("      Start central runtime monitor coordinator
-")
-	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT
-")
-	b.WriteString("      Send one prompt and exit
-")
-	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] TEXT
-")
-	b.WriteString("      Shorthand non-interactive prompt mode
-")
-	b.WriteString("  tastecode --resume [SESSION.jsonl|session-id|latest] [/status] [/compact] [...]
-")
-	b.WriteString("      Inspect or maintain a saved session without entering the REPL
-")
-	b.WriteString("  tastecode help
-")
-	b.WriteString("      Alias for --help
-")
-	b.WriteString("  tastecode version
-")
-	b.WriteString("      Alias for --version
-")
-	b.WriteString("  tastecode status
-")
-	b.WriteString("      Show the current local workspace status snapshot
-")
-	b.WriteString("  tastecode sandbox
-")
-	b.WriteString("      Show the current sandbox isolation snapshot
-")
-	b.WriteString("  tastecode doctor [session-id|--session SESSION] [--agent allow|auto] [--fix allow|auto] [--report]
-")
-	b.WriteString("      Inspect grouped tool-error doctor diagnostics stored under ~/.tastecode/doctor
-")
-	b.WriteString("  tastecode auth [status|login|refresh]
-")
-	b.WriteString("      Manage Codex/ChatGPT OAuth login
-")
-	b.WriteString("  tastecode session [status|migrate|restore-jsonl|sources|export-jsonl]
-")
-	b.WriteString("      Inspect and move sessions between JSONL and SQLite backends
-")
-	b.WriteString("  tastecode acp [serve]
-")
-	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)
-")
-	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]
-")
-	b.WriteString("      Run ACP-compatible agents through openclaw/acpx
-")
-	b.WriteString("  tastecode web [--host 0.0.0.0] [--port 8765] [--open] [--public-url URL] [--no-tunnel]
-")
-	b.WriteString("      Serve HTTP/SSE/WebSocket runtime APIs for the Flutter client
-")
-	b.WriteString("  tastecode monitor --token KEY
-")
-	b.WriteString("      Serve monitor UI and ingest APIs
-")
-	b.WriteString("
-")
-	b.WriteString("Flags:
-")
-	b.WriteString("  --model MODEL              Override the active model
-")
-	b.WriteString("  --output-format FORMAT     Non-interactive output format: text or json
-")
-	b.WriteString("  --compact                  Strip tool call details; print only final assistant text (text mode)
-")
-	b.WriteString("  --permission-mode MODE     Set read-only, workspace-write, or danger-full-access
-")
-	b.WriteString("  --dangerously-skip-permissions  Skip all permission checks
-")
-	b.WriteString("  --allowedTools TOOLS       Restrict enabled tools (repeatable; comma-separated aliases supported)
-")
-	b.WriteString("  --base-commit COMMIT       Set the expected base commit for stale branch detection
-")
-	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: none, minimal, low, medium, high, or xhigh
-")
-	b.WriteString("  --allow-broad-cwd          Allow running from home directory or filesystem root
-")
-	b.WriteString("  --theme THEME              Set the UI theme (e.g., dark, light)
-")
-	b.WriteString("  --version, -V              Print version and build information locally
-")
-	b.WriteString("
-")
-	b.WriteString("Interactive slash commands:
-")
+	b.WriteString("tastecode\n")
+	b.WriteString("\n")
+	b.WriteString("Usage:\n")
+	b.WriteString("  tastecode [--model MODEL] [--allowedTools TOOL[,TOOL...]]\n")
+	b.WriteString("      Start the interactive REPL\n")
+	b.WriteString("  tastecode web|gateway|desktop [--host HOST] [--port PORT] [--open] [--tunnel|--no-tunnel]\n")
+	b.WriteString("      Start the runtime API used by Flutter desktop, mobile, and web clients\n")
+	b.WriteString("  tastecode monitor --token KEY [--host HOST] [--port PORT] [--retention-days DAYS] [--pprof]\n")
+	b.WriteString("      Start central runtime monitor coordinator\n")
+	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] prompt TEXT\n")
+	b.WriteString("      Send one prompt and exit\n")
+	b.WriteString("  tastecode [--model MODEL] [--output-format text|json] TEXT\n")
+	b.WriteString("      Shorthand non-interactive prompt mode\n")
+	b.WriteString("  tastecode --resume [SESSION.jsonl|session-id|latest] [/status] [/compact] [...]\n")
+	b.WriteString("      Inspect or maintain a saved session without entering the REPL\n")
+	b.WriteString("  tastecode help\n")
+	b.WriteString("      Alias for --help\n")
+	b.WriteString("  tastecode version\n")
+	b.WriteString("      Alias for --version\n")
+	b.WriteString("  tastecode status\n")
+	b.WriteString("      Show the current local workspace status snapshot\n")
+	b.WriteString("  tastecode sandbox\n")
+	b.WriteString("      Show the current sandbox isolation snapshot\n")
+	b.WriteString("  tastecode doctor [session-id|--session SESSION] [--agent allow|auto] [--fix allow|auto] [--report]\n")
+	b.WriteString("      Inspect grouped tool-error doctor diagnostics stored under ~/.tastecode/doctor\n")
+	b.WriteString("  tastecode auth [status|login|refresh]\n")
+	b.WriteString("      Manage Codex/ChatGPT OAuth login\n")
+	b.WriteString("  tastecode session [status|migrate|restore-jsonl|sources|export-jsonl]\n")
+	b.WriteString("      Inspect and move sessions between JSONL and SQLite backends\n")
+	b.WriteString("  tastecode acp [serve]\n")
+	b.WriteString("      Show ACP/Zed editor integration status (aliases: --acp, -acp)\n")
+	b.WriteString("  tastecode acpx [doctor|install-skill|repl|run] [acpx args...]\n")
+	b.WriteString("      Run ACP-compatible agents through openclaw/acpx\n")
+	b.WriteString("  tastecode web [--host 0.0.0.0] [--port 8765] [--open] [--public-url URL] [--no-tunnel]\n")
+	b.WriteString("      Serve HTTP/SSE/WebSocket runtime APIs for the Flutter client\n")
+	b.WriteString("  tastecode monitor --token KEY\n")
+	b.WriteString("      Serve monitor UI and ingest APIs\n")
+	b.WriteString("\n")
+	b.WriteString("Flags:\n")
+	b.WriteString("  --model MODEL              Override the active model\n")
+	b.WriteString("  --output-format FORMAT     Non-interactive output format: text or json\n")
+	b.WriteString("  --compact                  Strip tool call details; print only final assistant text (text mode)\n")
+	b.WriteString("  --permission-mode MODE     Set read-only, workspace-write, or danger-full-access\n")
+	b.WriteString("  --dangerously-skip-permissions  Skip all permission checks\n")
+	b.WriteString("  --allowedTools TOOLS       Restrict enabled tools (repeatable; comma-separated aliases supported)\n")
+	b.WriteString("  --base-commit COMMIT       Set the expected base commit for stale branch detection\n")
+	b.WriteString("  --reasoning-effort EFFORT  Set reasoning effort: none, minimal, low, medium, high, or xhigh\n")
+	b.WriteString("  --allow-broad-cwd          Allow running from home directory or filesystem root\n")
+	b.WriteString("  --theme THEME              Set the UI theme (e.g., dark, light)\n")
+	b.WriteString("  --version, -V              Print version and build information locally\n")
+	b.WriteString("\n")
+	b.WriteString("Interactive slash commands:\n")
 	b.WriteString(renderSlashCommandHelp())
-	b.WriteString("
-")
-	b.WriteString("Session shortcuts:
-")
-	b.WriteString("  REPL turns auto-save to .tastecode/sessions/<session-id>.jsonl
-")
-	b.WriteString("  Use `latest` with --resume, /resume, or /session switch to target the newest saved session
-")
-	b.WriteString("  Use /session list in the REPL to browse managed sessions
-")
-	b.WriteString("
-")
-	b.WriteString("Examples:
-")
-	b.WriteString("  tastecode --model claude-opus \"summarize this repo\"
-")
-	b.WriteString("  tastecode --output-format json prompt \"explain src/main.rs\"
-")
-	b.WriteString("  tastecode --compact \"summarize Cargo.toml\" | wc -l
-")
-	b.WriteString("  tastecode --allowedTools read,glob \"summarize Cargo.toml\"
-")
-	b.WriteString("  tastecode --resume latest
-")
-	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt
-")
-	b.WriteString("  tastecode session migrate --sqlite-path .tastecode/sessions.sqlite
-")
-	b.WriteString("  tastecode agents
-")
-	b.WriteString("  tastecode mcp show my-server
-")
-	b.WriteString("  tastecode acpx codex sessions new
-")
-	b.WriteString("  tastecode acpx codex \"fix the failing tests\"
-")
-	b.WriteString("  tastecode acpx repl claude -s frontend
-")
-	b.WriteString("  tastecode web --open
-")
-	b.WriteString("  tastecode monitor --token secret
-")
-	b.WriteString("  tastecode doctor
-")
+	b.WriteString("\n")
+	b.WriteString("Session shortcuts:\n")
+	b.WriteString("  REPL turns auto-save to .tastecode/sessions/<session-id>.jsonl\n")
+	b.WriteString("  Use `latest` with --resume, /resume, or /session switch to target the newest saved session\n")
+	b.WriteString("  Use /session list in the REPL to browse managed sessions\n")
+	b.WriteString("\n")
+	b.WriteString("Examples:\n")
+	b.WriteString("  tastecode --model claude-opus \"summarize this repo\"\n")
+	b.WriteString("  tastecode --output-format json prompt \"explain src/main.rs\"\n")
+	b.WriteString("  tastecode --compact \"summarize Cargo.toml\" | wc -l\n")
+	b.WriteString("  tastecode --allowedTools read,glob \"summarize Cargo.toml\"\n")
+	b.WriteString("  tastecode --resume latest\n")
+	b.WriteString("  tastecode --resume latest /status /diff /export notes.txt\n")
+	b.WriteString("  tastecode session migrate --sqlite-path .tastecode/sessions.sqlite\n")
+	b.WriteString("  tastecode agents\n")
+	b.WriteString("  tastecode mcp show my-server\n")
+	b.WriteString("  tastecode acpx codex sessions new\n")
+	b.WriteString("  tastecode acpx codex \"fix the failing tests\"\n")
+	b.WriteString("  tastecode acpx repl claude -s frontend\n")
+	b.WriteString("  tastecode web --open\n")
+	b.WriteString("  tastecode monitor --token secret\n")
+	b.WriteString("  tastecode doctor\n")
 
 	return b.String()
 }
@@ -272,64 +198,35 @@ func RenderHelpTopic(topic string) string {
 // renderSlashCommandHelp renders the shared slash command help text.
 func renderSlashCommandHelp() string {
 	var b strings.Builder
-	b.WriteString("  /help                List available slash commands
-")
-	b.WriteString("  /status              Show current session status (model, usage, workspace)
-")
-	b.WriteString("  /sandbox             Show sandbox isolation status
-")
-	b.WriteString("  /compact             Compact the conversation to reduce context window usage
-")
-	b.WriteString("  /clear [--confirm]   Start a fresh session
-")
-	b.WriteString("  /cost                Show token usage and estimated cost for current session
-")
-	b.WriteString("  /resume <session>    Resume a saved session
-")
-	b.WriteString("  /config [section]    Show config (env, hooks, model, plugins)
-")
-	b.WriteString("  /mcp [list|show <server>|help]
-")
-	b.WriteString("                       Manage MCP servers
-")
-	b.WriteString("  /memory              Show discovered instruction files (CLAUDE.md, etc.)
-")
-	b.WriteString("  /init                Initialize tastecode in the current directory
-")
-	b.WriteString("  /diff                Show git diff of staged and unstaged changes
-")
-	b.WriteString("  /version             Print version information
-")
-	b.WriteString("  /export [file]       Export session as markdown transcript
-")
-	b.WriteString("  /session [list|switch <id>|fork [branch]|delete <id>]
-")
-	b.WriteString("                       Manage sessions
-")
-	b.WriteString("  /plugin [list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]
-")
-	b.WriteString("                       Manage plugins (aliases: /plugins, /marketplace)
-")
-	b.WriteString("  /agents              List or manage agent configurations
-")
-	b.WriteString("  /skills [help|list|show <skill>|load <skill>|install <path>|remove <skill> --confirm|doctor]
-")
-	b.WriteString("                       Manage and invoke skills
-")
-	b.WriteString("  /thinking            Toggle extended thinking trace display
-")
-	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)
-")
-	b.WriteString("  /history [count]     Show prompt history
-")
-	b.WriteString("  /doctor [session-id] Run local diagnostics and inspect stored tool-error sessions
-")
-	b.WriteString("  /doctor --report      Print every grouped issue from every doctor diagnostics session
-")
-	b.WriteString("  /doctor --fix [session-id|all]
-")
-	b.WriteString("                       Start doctor auto-fix for a session, or all sessions with approval
-")
+	b.WriteString("  /help                List available slash commands\n")
+	b.WriteString("  /status              Show current session status (model, usage, workspace)\n")
+	b.WriteString("  /sandbox             Show sandbox isolation status\n")
+	b.WriteString("  /compact             Compact the conversation to reduce context window usage\n")
+	b.WriteString("  /clear [--confirm]   Start a fresh session\n")
+	b.WriteString("  /cost                Show token usage and estimated cost for current session\n")
+	b.WriteString("  /resume <session>    Resume a saved session\n")
+	b.WriteString("  /config [section]    Show config (env, hooks, model, plugins)\n")
+	b.WriteString("  /mcp [list|show <server>|help]\n")
+	b.WriteString("                       Manage MCP servers\n")
+	b.WriteString("  /memory              Show discovered instruction files (CLAUDE.md, etc.)\n")
+	b.WriteString("  /init                Initialize tastecode in the current directory\n")
+	b.WriteString("  /diff                Show git diff of staged and unstaged changes\n")
+	b.WriteString("  /version             Print version information\n")
+	b.WriteString("  /export [file]       Export session as markdown transcript\n")
+	b.WriteString("  /session [list|switch <id>|fork [branch]|delete <id>]\n")
+	b.WriteString("                       Manage sessions\n")
+	b.WriteString("  /plugin [list|install <path>|enable <name>|disable <name>|uninstall <id>|update <id>]\n")
+	b.WriteString("                       Manage plugins (aliases: /plugins, /marketplace)\n")
+	b.WriteString("  /agents              List or manage agent configurations\n")
+	b.WriteString("  /skills [help|list|show <skill>|load <skill>|install <path>|remove <skill> --confirm|doctor]\n")
+	b.WriteString("                       Manage and invoke skills\n")
+	b.WriteString("  /thinking            Toggle extended thinking trace display\n")
+	b.WriteString("  /expand [on|off]     Show full tool output (bash/read/grep/…)\n")
+	b.WriteString("  /history [count]     Show prompt history\n")
+	b.WriteString("  /doctor [session-id] Run local diagnostics and inspect stored tool-error sessions\n")
+	b.WriteString("  /doctor --report      Print every grouped issue from every doctor diagnostics session\n")
+	b.WriteString("  /doctor --fix [session-id|all]\n")
+	b.WriteString("                       Start doctor auto-fix for a session, or all sessions with approval\n")
 
 	return b.String()
 }

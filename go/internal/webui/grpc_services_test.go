@@ -32,8 +32,7 @@ func TestGRPCChatServiceListsCanonicalHistory(t *testing.T) {
 		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"text","text":"ok"}]}}`,
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Add a review panel"}]}}`,
 		"",
-	}, "
-")
+	}, "\n")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -174,8 +173,7 @@ func TestGRPCChatServiceGetChatPreservesRichMessageDisplay(t *testing.T) {
 		`{"type":"message","message":{"role":"user","blocks":[{"type":"text","text":"Inspect project"}]}}`,
 		`{"type":"message","message":{"role":"assistant","blocks":[{"type":"reasoning","text":"I will inspect first."},{"type":"text","text":"I will read README."},{"type":"tool_use","tool_use_id":"tool-1","tool_name":"read_file","input":"{\"path\":\"README.md\"}"},{"type":"text","text":"README is clear."}]}}`,
 		"",
-	}, "
-")
+	}, "\n")
 	if err := os.WriteFile(sessionPath, []byte(raw), 0o644); err != nil {
 		t.Fatalf("write session: %v", err)
 	}
@@ -232,8 +230,7 @@ func TestChatConversationResponseToProtoPreservesRichMessageFields(t *testing.T)
 		Title:  "Inspect project",
 		Messages: []chatMessageDTO{{
 			Role:                    "assistant",
-			Text:                    "I will read README.
-README is clear.",
+			Text:                    "I will read README.\nREADME is clear.",
 			Reasoning:               "I will inspect first.",
 			ConversationDisplayMode: "codex",
 			Elements: []chatMessageElementDTO{

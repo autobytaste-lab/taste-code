@@ -161,9 +161,7 @@ func buildPythonSandboxPlan(workspaceRoot, envName string, packages []string) (*
 	}
 	envDir := filepath.Join(workspaceRoot, ".tastecode", "python-envs", envName)
 	pythonPath := filepath.Join(envDir, "bin", "python")
-	preview := fmt.Sprintf("python3 -m venv %s
-%s -m pip install --upgrade pip
-%s -m pip install %s",
+	preview := fmt.Sprintf("python3 -m venv %s\n%s -m pip install --upgrade pip\n%s -m pip install %s",
 		shellQuote(envDir), shellQuote(pythonPath), shellQuote(pythonPath), strings.Join(packages, " "))
 	return &PythonSandboxPlan{
 		EnvDir:         envDir,
@@ -205,8 +203,7 @@ func ensurePythonSandboxPackages(ctx context.Context, plan *PythonSandboxPlan) (
 		return combined.String(), fmt.Errorf("install python packages: %w", err)
 	}
 	if err := writePythonSandboxMetadata(plan); err != nil {
-		combined.WriteString("
-metadata warning: " + err.Error())
+		combined.WriteString("\nmetadata warning: " + err.Error())
 	}
 	return combined.String(), nil
 }
@@ -253,8 +250,7 @@ func writePythonSandboxMetadata(plan *PythonSandboxPlan) error {
 // isSafePythonPackageSpec implements the is safe python package spec operation.
 func isSafePythonPackageSpec(pkg string) bool {
 	pkg = strings.TrimSpace(pkg)
-	if pkg == "" || strings.ContainsAny(pkg, " ;|&`$\\/
-\r\t") {
+	if pkg == "" || strings.ContainsAny(pkg, " ;|&`$\\/\n\r\t") {
 		return false
 	}
 	return pythonPackageNamePattern.MatchString(pkg)
@@ -311,8 +307,7 @@ Command:
 This will not modify system Python. Reply yes/approve/allow to proceed.`,
 		module,
 		reason,
-		strings.Join(packages, "
-  "),
+		strings.Join(packages, "\n  "),
 		func() string {
 			if plan == nil {
 				return ""

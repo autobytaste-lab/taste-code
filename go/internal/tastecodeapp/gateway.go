@@ -57,8 +57,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 	if cfg, cfgErr := loadGatewayConfig(cwd); cfgErr == nil {
 		runtimeBridge = gatewaypkg.NewConversationRuntimeBridge(cfg, repo, time.Now)
 	} else {
-		fmt.Fprintf(os.Stderr, "tastecode gateway: runtime bridge disabled (config load failed: %v); /sessions/* will return 503
-", cfgErr)
+		fmt.Fprintf(os.Stderr, "tastecode gateway: runtime bridge disabled (config load failed: %v); /sessions/* will return 503\n", cfgErr)
 	}
 
 	server := gatewaypkg.NewServer(gatewaypkg.ServerConfig{
@@ -78,9 +77,7 @@ func runGatewayServer(ctx context.Context, addr string) error {
 		<-ctx.Done()
 		_ = httpServer.Shutdown(context.Background())
 	}()
-	fmt.Printf("TasteCode gateway
-  URL http://%s/api/gateway/health
-", addr)
+	fmt.Printf("TasteCode gateway\n  URL http://%s/api/gateway/health\n", addr)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}

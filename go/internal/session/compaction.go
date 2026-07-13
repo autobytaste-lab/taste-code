@@ -12,9 +12,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-const compactContinuationPreamble = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
-
-"
+const compactContinuationPreamble = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n"
 const compactRecentMessagesNote = "Recent messages are preserved verbatim."
 const compactDirectResumeInstruction = "Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, and do not preface with continuation text."
 const maxCompactSummaryChars = 6000
@@ -448,19 +446,11 @@ func annotateCompactSummary(summary string, config CompactionConfig) string {
 	}
 	lines = append(lines, "- Use this capsule to resume the active task without asking the user to restate prior context.")
 
-	capsule := strings.Join(lines, "
-")
+	capsule := strings.Join(lines, "\n")
 	if strings.HasPrefix(summary, "<summary>") {
-		return "<summary>
-" + capsule + "
-
-" + strings.TrimPrefix(summary, "<summary>")
+		return "<summary>\n" + capsule + "\n\n" + strings.TrimPrefix(summary, "<summary>")
 	}
-	return "<summary>
-" + capsule + "
-
-" + strings.TrimSpace(summary) + "
-</summary>"
+	return "<summary>\n" + capsule + "\n\n" + strings.TrimSpace(summary) + "\n</summary>"
 }
 
 // EstimateTokens estimates the total token count for a set of messages.
@@ -593,13 +583,11 @@ func generateRichSummary(messages []types.ConversationMessage) string {
 	}
 
 	lines = append(lines, "</summary>")
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // formatCompactSummary normalizes a compaction summary into user-facing continuation text.
-// Matches Rust: strips <analysis> blocks, replaces <summary> with "Summary:
-<content>", collapses blank lines.
+// Matches Rust: strips <analysis> blocks, replaces <summary> with "Summary:\n<content>", collapses blank lines.
 func formatCompactSummary(summary string) string {
 	// Strip <analysis> blocks
 	stripped := stripTagBlock(summary, "analysis")
@@ -609,8 +597,7 @@ func formatCompactSummary(summary string) string {
 		closeIdx := strings.Index(stripped[idx:], "</summary>")
 		if closeIdx > 0 {
 			content := stripped[idx+len("<summary>") : idx+closeIdx]
-			stripped = stripped[:idx] + "Summary:
-" + strings.TrimSpace(content) + stripped[idx+closeIdx+len("</summary>"):]
+			stripped = stripped[:idx] + "Summary:\n" + strings.TrimSpace(content) + stripped[idx+closeIdx+len("</summary>"):]
 		}
 	}
 
@@ -625,15 +612,12 @@ func getCompactContinuationMessage(summary string, suppressFollowUpQuestions boo
 	sb.WriteString(formatCompactSummary(summary))
 
 	if recentMessagesPreserved {
-		sb.WriteString("
-
-")
+		sb.WriteString("\n\n")
 		sb.WriteString(compactRecentMessagesNote)
 	}
 
 	if suppressFollowUpQuestions {
-		sb.WriteByte('
-')
+		sb.WriteByte('\n')
 		sb.WriteString(compactDirectResumeInstruction)
 	}
 
@@ -684,21 +668,17 @@ func mergeCompactSummaries(existingSummary, newSummary string) string {
 	}
 
 	lines = append(lines, "</summary>")
-	return boundedCompactSummary(strings.Join(lines, "
-"))
+	return boundedCompactSummary(strings.Join(lines, "\n"))
 }
 
 func boundedCompactSummary(summary string) string {
 	formatted := strings.TrimSpace(formatCompactSummary(summary))
-	formatted = strings.TrimPrefix(formatted, "Summary:
-")
+	formatted = strings.TrimPrefix(formatted, "Summary:\n")
 	formatted = strings.TrimSpace(formatted)
 	if formatted == "" {
 		return "<summary>No context to summarize.</summary>"
 	}
-	return "<summary>
-" + compressCompactSummaryText(formatted) + "
-</summary>"
+	return "<summary>\n" + compressCompactSummaryText(formatted) + "\n</summary>"
 }
 
 // extractExistingCompactedSummary extracts the summary from an existing compacted session.
@@ -721,14 +701,11 @@ func extractExistingCompactedSummary(session *Session) string {
 		}
 		summary := strings.TrimPrefix(text, compactContinuationPreamble)
 		// Strip recent messages note suffix
-		if idx := strings.Index(summary, "
-
-"+compactRecentMessagesNote); idx >= 0 {
+		if idx := strings.Index(summary, "\n\n"+compactRecentMessagesNote); idx >= 0 {
 			summary = summary[:idx]
 		}
 		// Strip resume instruction suffix
-		if idx := strings.Index(summary, "
-"+compactDirectResumeInstruction); idx >= 0 {
+		if idx := strings.Index(summary, "\n"+compactDirectResumeInstruction); idx >= 0 {
 			summary = summary[:idx]
 		}
 		return strings.TrimSpace(summary)
@@ -940,8 +917,7 @@ func formatContextLedgerLines(ledger contextLedger) []string {
 func extractContextLedgerLines(summary string) []string {
 	var lines []string
 	inLedger := false
-	for _, line := range strings.Split(formatCompactSummary(summary), "
-") {
+	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
 		trimmed := strings.TrimRight(line, " \t")
 		if strings.TrimSpace(trimmed) == "- Context ledger:" {
 			inLedger = true
@@ -1064,8 +1040,7 @@ func extractSummaryHighlights(summary string) []string {
 	var lines []string
 	inTimeline := false
 
-	for _, line := range strings.Split(formatCompactSummary(summary), "
-") {
+	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || isSummaryScaffoldLine(trimmed) {
 			continue
@@ -1088,8 +1063,7 @@ func extractSummaryTimeline(summary string) []string {
 	var lines []string
 	inTimeline := false
 
-	for _, line := range strings.Split(formatCompactSummary(summary), "
-") {
+	for _, line := range strings.Split(formatCompactSummary(summary), "\n") {
 		trimmed := strings.TrimRight(line, " \t")
 		if trimmed == "- Key timeline:" {
 			inTimeline = true
@@ -1170,8 +1144,7 @@ func compressCompactSummaryText(summary string) string {
 			return true
 		}
 		candidate := append(append([]string(nil), result...), line)
-		if len(candidate) > maxCompactSummaryLines || len([]rune(strings.Join(candidate, "
-"))) > maxCompactSummaryChars {
+		if len(candidate) > maxCompactSummaryLines || len([]rune(strings.Join(candidate, "\n"))) > maxCompactSummaryChars {
 			return false
 		}
 		seen[key] = struct{}{}
@@ -1195,14 +1168,12 @@ func compressCompactSummaryText(summary string) string {
 	if len(result) == 0 {
 		return truncateRunes(summary, maxCompactSummaryChars)
 	}
-	return strings.Join(result, "
-")
+	return strings.Join(result, "\n")
 }
 
 func compactSummaryLines(summary string) (ordinary []string, protected []string) {
 	inLedger := false
-	for _, raw := range strings.Split(summary, "
-") {
+	for _, raw := range strings.Split(summary, "\n") {
 		trimmedRight := strings.TrimRight(raw, " \t")
 		line := strings.Join(strings.Fields(trimmedRight), " ")
 		if line == "" {
@@ -1318,8 +1289,7 @@ func extractTagBlock(text, tag string) string {
 func collapseBlankLines(s string) string {
 	var result []string
 	lastEmpty := false
-	for _, line := range strings.Split(s, "
-") {
+	for _, line := range strings.Split(s, "\n") {
 		isBlank := strings.TrimSpace(line) == ""
 		if isBlank && lastEmpty {
 			continue
@@ -1327,8 +1297,7 @@ func collapseBlankLines(s string) string {
 		result = append(result, line)
 		lastEmpty = isBlank
 	}
-	return strings.Join(result, "
-")
+	return strings.Join(result, "\n")
 }
 
 // sortStrings implements the sort strings operation.
@@ -1413,9 +1382,7 @@ func HandleOversizedFirstInput(session *Session, config AggressiveCompactionConf
 		}
 
 		// Add a system note explaining the truncation before this message
-		truncationNote := "NOTE: Your initial input was very large and has been truncated to fit within context limits. 
-
-The beginning and end of your message have been preserved. If you need to discuss specific portions that were removed, please provide them separately or break your request into smaller parts."
+		truncationNote := "NOTE: Your initial input was very large and has been truncated to fit within context limits. \n\nThe beginning and end of your message have been preserved. If you need to discuss specific portions that were removed, please provide them separately or break your request into smaller parts."
 
 		session.Messages = append(session.Messages[:i],
 			append([]types.ConversationMessage{

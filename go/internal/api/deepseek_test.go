@@ -18,8 +18,7 @@ func decodeDeepSeekRequestForTest(t *testing.T, body []byte) map[string]interfac
 	t.Helper()
 	var got map[string]interface{}
 	if err := json.Unmarshal(body, &got); err != nil {
-		t.Fatalf("unmarshal request: %v
-%s", err, string(body))
+		t.Fatalf("unmarshal request: %v\n%s", err, string(body))
 	}
 	return got
 }
@@ -311,18 +310,10 @@ func TestParseDeepSeekChatCompletionResponseToolCalls(t *testing.T) {
 func TestDeepSeekStreamMessageReasoningContentAndUsage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}
-
-"))
-		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}
-
-"))
-		_, _ = w.Write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9,\"prompt_cache_hit_tokens\":2,\"prompt_cache_miss_tokens\":3}}
-
-"))
-		_, _ = w.Write([]byte("data: [DONE]
-
-"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9,\"prompt_cache_hit_tokens\":2,\"prompt_cache_miss_tokens\":3}}\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
 
@@ -350,9 +341,7 @@ func TestDeepSeekStreamMessageReasoningContentAndUsage(t *testing.T) {
 func TestDeepSeekStreamMessageMalformedSSEEmitsError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {not-json}
-
-"))
+		_, _ = w.Write([]byte("data: {not-json}\n\n"))
 	}))
 	defer server.Close()
 	client := NewDeepSeekClient("secret").WithBaseURL(server.URL)

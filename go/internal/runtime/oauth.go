@@ -435,8 +435,7 @@ func writeCredentialsRoot(path string, root map[string]interface{}) error {
 	}
 
 	tempPath := path + ".tmp"
-	if err := os.WriteFile(tempPath, append(data, '
-'), 0o644); err != nil {
+	if err := os.WriteFile(tempPath, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tempPath, path)

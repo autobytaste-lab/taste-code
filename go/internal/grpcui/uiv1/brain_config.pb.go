@@ -859,164 +859,85 @@ func (x *SwitchProviderResponse) GetContextMax() uint32 {
 var File_proto_tastecode_ui_v1_brain_config_proto protoreflect.FileDescriptor
 
 const file_proto_tastecode_ui_v1_brain_config_proto_rawDesc = "" +
-	"
-" +
-	"(proto/tastecode/ui/v1/brain_config.proto\x12\x0ftastecode.ui.v1\"\x1f
-" +
-	"\tJSONValue\x12\x12
-" +
-	"\x04json\x18\x01 \x01(\tR\x04json\"c
-" +
-	"\x13SettingsSecretState\x12\x1e
-" +
-	"
-" +
-	"configured\x18\x01 \x01(\bR
-" +
-	"configured\x12\x16
-" +
-	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14
-" +
-	"\x05label\x18\x03 \x01(\tR\x05label\"\xfb\x02
-" +
-	"\x0eProviderChoice\x12\x0e
-" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14
-" +
-	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14
-" +
-	"\x05model\x18\x03 \x01(\tR\x05model\x12\x19
-" +
-	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x12\x16
-" +
-	"\x06active\x18\x05 \x01(\bR\x06active\x12\x18
-" +
-	"\aenabled\x18\x06 \x01(\bR\aenabled\x12\x12
-" +
-	"\x04type\x18\a \x01(\tR\x04type\x12\x1a
-" +
-	"\bprovider\x18\b \x01(\tR\bprovider\x12\x1d
-" +
-	"
-" +
-	"openai_api\x18\t \x01(\tR\topenaiApi\x12\x12
-" +
-	"\x04auth\x18
-" +
-	" \x01(\tR\x04auth\x12\x14
-" +
-	"\x05local\x18\v \x01(\bR\x05local\x12\x1c
-" +
-	"\tavailable\x18\f \x01(\bR\tavailable\x121
-" +
-	"\x14conversation_display\x18\r \x01(\tR\x13conversationDisplay\x12\x16
-" +
-	"\x06detail\x18\x0e \x01(\tR\x06detail\"\xbd\x03
-" +
-	"\x0fBrainConfigView\x126
-" +
-	"\bsettings\x18\x01 \x01(\v2\x1a.tastecode.ui.v1.JSONValueR\bsettings\x12G
-" +
-	"\asecrets\x18\x02 \x03(\v2-.tastecode.ui.v1.BrainConfigView.SecretsEntryR\asecrets\x12%
-" +
-	"\x0eschema_version\x18\x03 \x01(\x05R\rschemaVersion\x12\x1a
-" +
-	"\bwarnings\x18\x04 \x03(\tR\bwarnings\x12=
-" +
-	"\tproviders\x18\x05 \x03(\v2\x1f.tastecode.ui.v1.ProviderChoiceR\tproviders\x12E
-" +
-	"\x10runtime_settings\x18\x06 \x01(\v2\x1a.tastecode.ui.v1.JSONValueR\x0fruntimeSettings\x1a`
-" +
-	"\fSecretsEntry\x12\x10
-" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12:
-" +
-	"\x05value\x18\x02 \x01(\v2$.tastecode.ui.v1.SettingsSecretStateR\x05value:\x028\x01\"R
-" +
-	"\x16GetBrainConfigResponse\x128
-" +
-	"\x06config\x18\x01 \x01(\v2 .tastecode.ui.v1.BrainConfigViewR\x06config\"\x17
-" +
-	"\x15GetBrainConfigRequest\"y
-" +
-	"\x18UpdateBrainConfigRequest\x126
-" +
-	"\bsettings\x18\x01 \x01(\v2\x1a.tastecode.ui.v1.JSONValueR\bsettings\x12%
-" +
-	"\x0esettings_scope\x18\x02 \x01(\tR\rsettingsScope\"U
-" +
-	"\x19UpdateBrainConfigResponse\x128
-" +
-	"\x06config\x18\x01 \x01(\v2 .tastecode.ui.v1.BrainConfigViewR\x06config\"\xc7\x02
-" +
-	"\x1aFetchProviderModelsRequest\x12\x1f
-" +
-	"\vprovider_id\x18\x01 \x01(\tR
-" +
-	"providerId\x12\x12
-" +
-	"\x04type\x18\x02 \x01(\tR\x04type\x12\x19
-" +
-	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\x12\x12
-" +
-	"\x04auth\x18\x04 \x01(\tR\x04auth\x12\x17
-" +
-	"\aapi_key\x18\x05 \x01(\tR\x06apiKey\x12\x1d
-" +
-	"
-" +
-	"openai_api\x18\x06 \x01(\tR\topenaiApi\x12%
-" +
-	"\x0eoauth_provider\x18\a \x01(\tR\roauthProvider\x12&
-" +
-	"\x0foauth_token_env\x18\b \x01(\tR\roauthTokenEnv\x12(
-" +
-	"\x10oauth_token_path\x18\t \x01(\tR\x0eoauthTokenPath\x12\x14
-" +
-	"\x05model\x18
-" +
-	" \x01(\tR\x05model\"5
-" +
-	"\x1bFetchProviderModelsResponse\x12\x16
-" +
-	"\x06models\x18\x01 \x03(\tR\x06models\"X
-" +
-	"\x15SwitchProviderRequest\x12\x0e
-" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14
-" +
-	"\x05model\x18\x02 \x01(\tR\x05model\x12\x19
-" +
-	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\"\xe5\x01
-" +
-	"\x16SwitchProviderResponse\x12\x0e
-" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14
-" +
-	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1a
-" +
-	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14
-" +
-	"\x05model\x18\x04 \x01(\tR\x05model\x12\x19
-" +
-	"\bbase_url\x18\x05 \x01(\tR\abaseUrl\x12\x12
-" +
-	"\x04auth\x18\x06 \x01(\tR\x04auth\x12#
-" +
-	"\rsettings_path\x18\a \x01(\tR\fsettingsPath\x12\x1f
-" +
-	"\vcontext_max\x18\b \x01(\rR
-" +
-	"contextMax2\xb8\x03
-" +
-	"\x12BrainConfigService\x12a
-" +
-	"\x0eGetBrainConfig\x12&.tastecode.ui.v1.GetBrainConfigRequest\x1a'.tastecode.ui.v1.GetBrainConfigResponse\x12j
-" +
-	"\x11UpdateBrainConfig\x12).tastecode.ui.v1.UpdateBrainConfigRequest\x1a*.tastecode.ui.v1.UpdateBrainConfigResponse\x12p
-" +
-	"\x13FetchProviderModels\x12+.tastecode.ui.v1.FetchProviderModelsRequest\x1a,.tastecode.ui.v1.FetchProviderModelsResponse\x12a
-" +
+	"\n" +
+	"(proto/tastecode/ui/v1/brain_config.proto\x12\x0ftastecode.ui.v1\"\x1f\n" +
+	"\tJSONValue\x12\x12\n" +
+	"\x04json\x18\x01 \x01(\tR\x04json\"c\n" +
+	"\x13SettingsSecretState\x12\x1e\n" +
+	"\n" +
+	"configured\x18\x01 \x01(\bR\n" +
+	"configured\x12\x16\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\x12\x14\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\"\xfb\x02\n" +
+	"\x0eProviderChoice\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05model\x18\x03 \x01(\tR\x05model\x12\x19\n" +
+	"\bbase_url\x18\x04 \x01(\tR\abaseUrl\x12\x16\n" +
+	"\x06active\x18\x05 \x01(\bR\x06active\x12\x18\n" +
+	"\aenabled\x18\x06 \x01(\bR\aenabled\x12\x12\n" +
+	"\x04type\x18\a \x01(\tR\x04type\x12\x1a\n" +
+	"\bprovider\x18\b \x01(\tR\bprovider\x12\x1d\n" +
+	"\n" +
+	"openai_api\x18\t \x01(\tR\topenaiApi\x12\x12\n" +
+	"\x04auth\x18\n" +
+	" \x01(\tR\x04auth\x12\x14\n" +
+	"\x05local\x18\v \x01(\bR\x05local\x12\x1c\n" +
+	"\tavailable\x18\f \x01(\bR\tavailable\x121\n" +
+	"\x14conversation_display\x18\r \x01(\tR\x13conversationDisplay\x12\x16\n" +
+	"\x06detail\x18\x0e \x01(\tR\x06detail\"\xbd\x03\n" +
+	"\x0fBrainConfigView\x126\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1a.tastecode.ui.v1.JSONValueR\bsettings\x12G\n" +
+	"\asecrets\x18\x02 \x03(\v2-.tastecode.ui.v1.BrainConfigView.SecretsEntryR\asecrets\x12%\n" +
+	"\x0eschema_version\x18\x03 \x01(\x05R\rschemaVersion\x12\x1a\n" +
+	"\bwarnings\x18\x04 \x03(\tR\bwarnings\x12=\n" +
+	"\tproviders\x18\x05 \x03(\v2\x1f.tastecode.ui.v1.ProviderChoiceR\tproviders\x12E\n" +
+	"\x10runtime_settings\x18\x06 \x01(\v2\x1a.tastecode.ui.v1.JSONValueR\x0fruntimeSettings\x1a`\n" +
+	"\fSecretsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12:\n" +
+	"\x05value\x18\x02 \x01(\v2$.tastecode.ui.v1.SettingsSecretStateR\x05value:\x028\x01\"R\n" +
+	"\x16GetBrainConfigResponse\x128\n" +
+	"\x06config\x18\x01 \x01(\v2 .tastecode.ui.v1.BrainConfigViewR\x06config\"\x17\n" +
+	"\x15GetBrainConfigRequest\"y\n" +
+	"\x18UpdateBrainConfigRequest\x126\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1a.tastecode.ui.v1.JSONValueR\bsettings\x12%\n" +
+	"\x0esettings_scope\x18\x02 \x01(\tR\rsettingsScope\"U\n" +
+	"\x19UpdateBrainConfigResponse\x128\n" +
+	"\x06config\x18\x01 \x01(\v2 .tastecode.ui.v1.BrainConfigViewR\x06config\"\xc7\x02\n" +
+	"\x1aFetchProviderModelsRequest\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x19\n" +
+	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\x12\x12\n" +
+	"\x04auth\x18\x04 \x01(\tR\x04auth\x12\x17\n" +
+	"\aapi_key\x18\x05 \x01(\tR\x06apiKey\x12\x1d\n" +
+	"\n" +
+	"openai_api\x18\x06 \x01(\tR\topenaiApi\x12%\n" +
+	"\x0eoauth_provider\x18\a \x01(\tR\roauthProvider\x12&\n" +
+	"\x0foauth_token_env\x18\b \x01(\tR\roauthTokenEnv\x12(\n" +
+	"\x10oauth_token_path\x18\t \x01(\tR\x0eoauthTokenPath\x12\x14\n" +
+	"\x05model\x18\n" +
+	" \x01(\tR\x05model\"5\n" +
+	"\x1bFetchProviderModelsResponse\x12\x16\n" +
+	"\x06models\x18\x01 \x03(\tR\x06models\"X\n" +
+	"\x15SwitchProviderRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12\x19\n" +
+	"\bbase_url\x18\x03 \x01(\tR\abaseUrl\"\xe5\x01\n" +
+	"\x16SwitchProviderResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1a\n" +
+	"\bprovider\x18\x03 \x01(\tR\bprovider\x12\x14\n" +
+	"\x05model\x18\x04 \x01(\tR\x05model\x12\x19\n" +
+	"\bbase_url\x18\x05 \x01(\tR\abaseUrl\x12\x12\n" +
+	"\x04auth\x18\x06 \x01(\tR\x04auth\x12#\n" +
+	"\rsettings_path\x18\a \x01(\tR\fsettingsPath\x12\x1f\n" +
+	"\vcontext_max\x18\b \x01(\rR\n" +
+	"contextMax2\xb8\x03\n" +
+	"\x12BrainConfigService\x12a\n" +
+	"\x0eGetBrainConfig\x12&.tastecode.ui.v1.GetBrainConfigRequest\x1a'.tastecode.ui.v1.GetBrainConfigResponse\x12j\n" +
+	"\x11UpdateBrainConfig\x12).tastecode.ui.v1.UpdateBrainConfigRequest\x1a*.tastecode.ui.v1.UpdateBrainConfigResponse\x12p\n" +
+	"\x13FetchProviderModels\x12+.tastecode.ui.v1.FetchProviderModelsRequest\x1a,.tastecode.ui.v1.FetchProviderModelsResponse\x12a\n" +
 	"\x0eSwitchProvider\x12&.tastecode.ui.v1.SwitchProviderRequest\x1a'.tastecode.ui.v1.SwitchProviderResponseBCZAgithub.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1;uiv1b\x06proto3"
 
 var (

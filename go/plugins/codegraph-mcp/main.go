@@ -15,13 +15,11 @@ var version = "0.1.0"
 func main() {
 	runtime, err := NewRuntimeFromEnv(version)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "codegraph MCP server config error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "codegraph MCP server config error: %v\n", err)
 		os.Exit(1)
 	}
 	if err := mcpserver.ServeStdio(runtime.NewServer()); err != nil {
-		fmt.Fprintf(os.Stderr, "codegraph MCP server error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "codegraph MCP server error: %v\n", err)
 		os.Exit(1)
 	}
 }

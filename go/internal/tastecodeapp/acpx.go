@@ -146,12 +146,10 @@ func runAcpxRepl(args []string, format cli.OutputFormat) error {
 				emit(tui.BubbleREPLStreamEvent{Text: chunk})
 			},
 		})
-		output := strings.TrimRight(result.Stdout, "
-")
+		output := strings.TrimRight(result.Stdout, "\n")
 		if err != nil {
 			if strings.TrimSpace(result.Stderr) != "" {
-				return tui.BubbleREPLSubmitResult{Output: strings.TrimRight(result.Stderr, "
-"), Provider: acpxTUIProviderInfo(plan)}, err
+				return tui.BubbleREPLSubmitResult{Output: strings.TrimRight(result.Stderr, "\n"), Provider: acpxTUIProviderInfo(plan)}, err
 			}
 			return tui.BubbleREPLSubmitResult{Output: output, Provider: acpxTUIProviderInfo(plan)}, err
 		}

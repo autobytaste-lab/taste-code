@@ -601,8 +601,7 @@ func TestMockService_ExtractionHelpers(t *testing.T) {
 		content := extractReadContent(output)
 		if content != `hello world
 ` {
-			t.Fatalf("expected 'hello world\
-' (backslash-n), got %q", content)
+			t.Fatalf("expected 'hello world\\n' (backslash-n), got %q", content)
 		}
 	})
 

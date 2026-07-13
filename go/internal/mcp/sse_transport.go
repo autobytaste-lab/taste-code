@@ -218,8 +218,7 @@ func (c *SSEClient) readSSEEvents(ctx context.Context) {
 		}
 
 		eventBuffer.WriteString(line)
-		eventBuffer.WriteString("
-")
+		eventBuffer.WriteString("\n")
 	}
 }
 

@@ -51,8 +51,7 @@ func jsonString(s string) string {
 			b = append(b, '\\', '\\')
 		case '"':
 			b = append(b, '\\', '"')
-		case '
-':
+		case '\n':
 			b = append(b, '\\', 'n')
 		case '\r':
 			b = append(b, '\\', 'r')

@@ -96,63 +96,43 @@ func (s *Session) RenderJSONL() ([]byte, error) {
 // and output details.
 func RenderMarkdownExport(sess *Session) string {
 	var b strings.Builder
-	b.WriteString("# Conversation Export
-
-")
-	b.WriteString(fmt.Sprintf("Session: %s
-", sess.SessionID))
+	b.WriteString("# Conversation Export\n\n")
+	b.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
 	if sess.Title != "" {
-		b.WriteString(fmt.Sprintf("Title: %s
-", sess.Title))
+		b.WriteString(fmt.Sprintf("Title: %s\n", sess.Title))
 	}
 	if sess.Model != "" {
-		b.WriteString(fmt.Sprintf("Model: %s
-", sess.Model))
+		b.WriteString(fmt.Sprintf("Model: %s\n", sess.Model))
 	}
 	if root := sess.WorkspaceRoot(); root != "" {
-		b.WriteString(fmt.Sprintf("Workspace: %s
-", root))
+		b.WriteString(fmt.Sprintf("Workspace: %s\n", root))
 	}
-	b.WriteString("
-")
+	b.WriteString("\n")
 	for i, msg := range sess.Messages {
-		b.WriteString(fmt.Sprintf("## %d. %s
-
-", i+1, exportRoleLabel(msg.Role)))
+		b.WriteString(fmt.Sprintf("## %d. %s\n\n", i+1, exportRoleLabel(msg.Role)))
 		for _, block := range msg.Blocks {
 			switch block.Type {
 			case "text":
 				if strings.TrimSpace(block.Text) != "" {
-					b.WriteString(block.Text + "
-")
+					b.WriteString(block.Text + "\n")
 				}
 			case "tool_use":
-				b.WriteString(fmt.Sprintf("**Tool call** `%s` _(id `%s`)_
-", block.ToolName, block.ToolUseID))
+				b.WriteString(fmt.Sprintf("**Tool call** `%s` _(id `%s`)_\n", block.ToolName, block.ToolUseID))
 				if strings.TrimSpace(block.ToolInput) != "" {
-					b.WriteString("```json
-" + block.ToolInput + "
-```
-")
+					b.WriteString("```json\n" + block.ToolInput + "\n```\n")
 				}
 			case "tool_result":
 				status := "ok"
 				if block.IsError {
 					status = "error"
 				}
-				b.WriteString(fmt.Sprintf("**Tool result** `%s` _(id `%s`, %s)_
-", block.ToolName, block.ToolUseID, status))
+				b.WriteString(fmt.Sprintf("**Tool result** `%s` _(id `%s`, %s)_\n", block.ToolName, block.ToolUseID, status))
 				if strings.TrimSpace(block.Output) != "" {
-					b.WriteString("```
-" + block.Output + "
-```
-")
+					b.WriteString("```\n" + block.Output + "\n```\n")
 				}
 			}
 		}
-		b.WriteString("---
-
-")
+		b.WriteString("---\n\n")
 	}
 	return b.String()
 }
@@ -161,56 +141,43 @@ func RenderMarkdownExport(sess *Session) string {
 // simple archives.
 func RenderTextExport(sess *Session) string {
 	var b strings.Builder
-	b.WriteString("Conversation Export
-")
-	b.WriteString(fmt.Sprintf("Session: %s
-", sess.SessionID))
+	b.WriteString("Conversation Export\n")
+	b.WriteString(fmt.Sprintf("Session: %s\n", sess.SessionID))
 	if sess.Title != "" {
-		b.WriteString(fmt.Sprintf("Title: %s
-", sess.Title))
+		b.WriteString(fmt.Sprintf("Title: %s\n", sess.Title))
 	}
 	if sess.Model != "" {
-		b.WriteString(fmt.Sprintf("Model: %s
-", sess.Model))
+		b.WriteString(fmt.Sprintf("Model: %s\n", sess.Model))
 	}
 	if root := sess.WorkspaceRoot(); root != "" {
-		b.WriteString(fmt.Sprintf("Workspace: %s
-", root))
+		b.WriteString(fmt.Sprintf("Workspace: %s\n", root))
 	}
-	b.WriteString("
-")
+	b.WriteString("\n")
 	for i, msg := range sess.Messages {
-		b.WriteString(fmt.Sprintf("[%d] %s
-", i+1, exportRoleLabel(msg.Role)))
+		b.WriteString(fmt.Sprintf("[%d] %s\n", i+1, exportRoleLabel(msg.Role)))
 		for _, block := range msg.Blocks {
 			switch block.Type {
 			case "text":
 				if strings.TrimSpace(block.Text) != "" {
-					b.WriteString(block.Text + "
-")
+					b.WriteString(block.Text + "\n")
 				}
 			case "tool_use":
-				b.WriteString(fmt.Sprintf("Tool call: %s id=%s
-", block.ToolName, block.ToolUseID))
+				b.WriteString(fmt.Sprintf("Tool call: %s id=%s\n", block.ToolName, block.ToolUseID))
 				if strings.TrimSpace(block.ToolInput) != "" {
-					b.WriteString(block.ToolInput + "
-")
+					b.WriteString(block.ToolInput + "\n")
 				}
 			case "tool_result":
 				status := "ok"
 				if block.IsError {
 					status = "error"
 				}
-				b.WriteString(fmt.Sprintf("Tool result: %s id=%s status=%s
-", block.ToolName, block.ToolUseID, status))
+				b.WriteString(fmt.Sprintf("Tool result: %s id=%s status=%s\n", block.ToolName, block.ToolUseID, status))
 				if strings.TrimSpace(block.Output) != "" {
-					b.WriteString(block.Output + "
-")
+					b.WriteString(block.Output + "\n")
 				}
 			}
 		}
-		b.WriteString("
-")
+		b.WriteString("\n")
 	}
 	return b.String()
 }

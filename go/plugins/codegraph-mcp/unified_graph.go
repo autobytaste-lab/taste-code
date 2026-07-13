@@ -962,73 +962,48 @@ func max(a, b int) int {
 
 func formatUnifiedSearchMarkdown(result *UnifiedSearchResult) string {
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("## Unified Search Results
-
-"))
-	sb.WriteString(fmt.Sprintf("**Query:** `%s`
-
-", result.Query))
-	sb.WriteString(fmt.Sprintf("**Total repos searched:** %d | **Results found:** %d
-
-", result.TotalRepos, result.TotalNodes))
+	sb.WriteString(fmt.Sprintf("## Unified Search Results\n\n"))
+	sb.WriteString(fmt.Sprintf("**Query:** `%s`\n\n", result.Query))
+	sb.WriteString(fmt.Sprintf("**Total repos searched:** %d | **Results found:** %d\n\n", result.TotalRepos, result.TotalNodes))
 
 	// Node hits
 	if len(result.NodeHits) > 0 {
-		sb.WriteString("### Symbol Matches (FTS)
-
-")
-		sb.WriteString("| Repo | Kind | Name | Path | Score |
-")
-		sb.WriteString("|------|------|------|------|-------|
-")
+		sb.WriteString("### Symbol Matches (FTS)\n\n")
+		sb.WriteString("| Repo | Kind | Name | Path | Score |\n")
+		sb.WriteString("|------|------|------|------|-------|\n")
 		for _, h := range result.NodeHits {
-			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.2f |
-",
+			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.2f |\n",
 				h.RepoID, h.Kind, truncate(h.Name, 40), truncate(h.Path, 50), h.Score))
 		}
-		sb.WriteString("
-")
+		sb.WriteString("\n")
 	}
 
 	// Embedding hits
 	if len(result.EmbeddingHits) > 0 {
-		sb.WriteString("### Semantic Matches (Embeddings)
-
-")
-		sb.WriteString("| Repo | Kind | Name | Path | Similarity |
-")
-		sb.WriteString("|------|------|------|------|------------|
-")
+		sb.WriteString("### Semantic Matches (Embeddings)\n\n")
+		sb.WriteString("| Repo | Kind | Name | Path | Similarity |\n")
+		sb.WriteString("|------|------|------|------|------------|\n")
 		for _, h := range result.EmbeddingHits {
-			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.3f |
-",
+			sb.WriteString(fmt.Sprintf("| %s | %s | `%s` | %s | %.3f |\n",
 				h.RepoID, h.Kind, truncate(h.Name, 40), truncate(h.Path, 50), h.Score))
 		}
-		sb.WriteString("
-")
+		sb.WriteString("\n")
 	}
 
 	// Cross-repo edges
 	if len(result.CrossEdges) > 0 {
-		sb.WriteString("### Cross-Repo Edges
-
-")
-		sb.WriteString("| Source Repo | Target Repo | Kind | Evidence |
-")
-		sb.WriteString("|-------------|-------------|------|----------|
-")
+		sb.WriteString("### Cross-Repo Edges\n\n")
+		sb.WriteString("| Source Repo | Target Repo | Kind | Evidence |\n")
+		sb.WriteString("|-------------|-------------|------|----------|\n")
 		for _, e := range result.CrossEdges {
-			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |
-",
+			sb.WriteString(fmt.Sprintf("| %s | %s | %s | %s |\n",
 				e.SourceRepoID, e.TargetRepoID, e.Kind, truncate(e.Evidence, 60)))
 		}
-		sb.WriteString("
-")
+		sb.WriteString("\n")
 	}
 
 	if len(result.NodeHits) == 0 && len(result.EmbeddingHits) == 0 {
-		sb.WriteString("*No results found.*
-")
+		sb.WriteString("*No results found.*\n")
 	}
 
 	return sb.String()
@@ -1155,8 +1130,7 @@ func repoModuleCandidates(repo RepoRecord) []string {
 	}
 
 	if body, err := os.ReadFile(filepath.Join(repo.RootPath, "go.mod")); err == nil {
-		for _, line := range strings.Split(string(body), "
-") {
+		for _, line := range strings.Split(string(body), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) >= 2 && fields[0] == "module" {
 				add(fields[1])

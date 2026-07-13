@@ -274,8 +274,7 @@ func (b Builder) analyzeSourceTree(root string) map[string]any {
 		text := readLimited(path, 12000)
 		lower := strings.ToLower(text)
 		snippet := filepath.Base(path)
-		if lines := strings.Split(text, "
-"); len(lines) > 0 && strings.TrimSpace(lines[0]) != "" {
+		if lines := strings.Split(text, "\n"); len(lines) > 0 && strings.TrimSpace(lines[0]) != "" {
 			snippet = strings.TrimSpace(lines[0])
 		}
 		if containsAny(lower, []string{"@modelcontextprotocol", "fastmcp", "tools/list", "mcp.server", "json-rpc"}) {
@@ -913,20 +912,7 @@ func providerGuideContent(report map[string]any) string {
 	provider := mapField(report, "provider")
 	server := mapField(report, "mcp_server")
 	cfg, _ := json.MarshalIndent(map[string]any{stringField(provider, "server_name"): server}, "", "  ")
-	return fmt.Sprintf("# MCP Provider Report: %s
-
-This repository already appears to expose a native MCP server. Treat the server as the tool provider.
-
-## Suggested MCP server configuration
-
-```json
-%s
-```
-
-## Acceptance
-
-State: `%s`
-", stringField(provider, "name"), string(cfg), stringField(report, "state"))
+	return fmt.Sprintf("# MCP Provider Report: %s\n\nThis repository already appears to expose a native MCP server. Treat the server as the tool provider.\n\n## Suggested MCP server configuration\n\n```json\n%s\n```\n\n## Acceptance\n\nState: `%s`\n", stringField(provider, "name"), string(cfg), stringField(report, "state"))
 }
 func discoverySnippets(a map[string]any) []string {
 	var out []string
@@ -971,19 +957,15 @@ func writeMCPRequest(w io.Writer, framing string, payload map[string]any) error 
 		return err
 	}
 	if framing == "line" {
-		_, err = w.Write(append(body, '
-'))
+		_, err = w.Write(append(body, '\n'))
 		return err
 	}
-	_, err = w.Write(append([]byte(fmt.Sprintf("Content-Length: %d\r
-\r
-", len(body))), body...))
+	_, err = w.Write(append([]byte(fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))), body...))
 	return err
 }
 func readMCPResponse(r io.Reader) (map[string]any, error) {
 	br := bufio.NewReader(r)
-	header, err := br.ReadString('
-')
+	header, err := br.ReadString('\n')
 	if err != nil {
 		return nil, err
 	}
@@ -1000,8 +982,7 @@ func readMCPResponse(r io.Reader) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, _ = br.ReadString('
-')
+	_, _ = br.ReadString('\n')
 	body := make([]byte, n)
 	if _, err := io.ReadFull(br, body); err != nil {
 		return nil, err
@@ -1030,8 +1011,7 @@ func writeJSONFile(path string, payload any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '
-'), 0o644)
+	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 func stringField(m map[string]any, key string) string {
 	if v, ok := m[key]; ok {

@@ -252,19 +252,16 @@ func tailLogLines(path string, maxLines int, maxBytes int64) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	text := strings.TrimRight(string(data), "
-")
+	text := strings.TrimRight(string(data), "\n")
 	if start > 0 {
-		if idx := strings.IndexByte(text, '
-'); idx >= 0 {
+		if idx := strings.IndexByte(text, '\n'); idx >= 0 {
 			text = text[idx+1:]
 		}
 	}
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
-	lines := strings.Split(text, "
-")
+	lines := strings.Split(text, "\n")
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}

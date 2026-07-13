@@ -22,14 +22,11 @@ func ensureSystemPromptDynamicBoundary(systemPrompt string) string {
 	if strings.Contains(systemPrompt, SYSTEM_PROMPT_DYNAMIC_BOUNDARY) {
 		return systemPrompt
 	}
-	systemPrompt = strings.TrimRight(systemPrompt, "
-")
+	systemPrompt = strings.TrimRight(systemPrompt, "\n")
 	if strings.TrimSpace(systemPrompt) == "" {
 		return SYSTEM_PROMPT_DYNAMIC_BOUNDARY
 	}
-	return systemPrompt + "
-
-" + SYSTEM_PROMPT_DYNAMIC_BOUNDARY
+	return systemPrompt + "\n\n" + SYSTEM_PROMPT_DYNAMIC_BOUNDARY
 }
 
 // latestUserText implements the latest user text operation.
@@ -486,7 +483,5 @@ func appendTurnEconomyPrompt(base, guidance string) string {
 	if base == "" {
 		return guidance
 	}
-	return base + "
-
-" + guidance
+	return base + "\n\n" + guidance
 }

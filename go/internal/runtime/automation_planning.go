@@ -174,8 +174,7 @@ Workspace: %s
 - Use automation-first execution: the assistant performs file, shell, test, and verification work directly.
 - Ask the user only for product decisions, credentials, external access, or irreversible choices.
 - Keep all planning state in this .planning directory.
-`, projectName, now, cwd, objective, "- "+strings.Join(signals, "
-- "))
+`, projectName, now, cwd, objective, "- "+strings.Join(signals, "\n- "))
 }
 
 // automationRequirementsDocument implements the automation requirements document operation.
@@ -263,8 +262,7 @@ func parseRoadmapPhases(content string) []automationPhase {
 	headingRe := regexp.MustCompile(`(?i)^#{2,6}\s*(?:phase\s*)?([0-9]+(?:\.[0-9]+)*)[\).:\-\s]+(.+?)\s*$`)
 	phaseWordRe := regexp.MustCompile(`(?i)^#{1,6}\s*phase\s+([0-9]+(?:\.[0-9]+)*)\s*(?:[:\-]\s*)?(.+?)\s*$`)
 	seen := map[string]automationPhase{}
-	for _, line := range strings.Split(content, "
-") {
+	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue

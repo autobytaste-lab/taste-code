@@ -118,8 +118,7 @@ func (e *Engine) GetBranches() ([]BranchState, error) {
 	var branches []BranchState
 	currentBranch, _ := e.GetCurrentBranch()
 
-	lines := strings.Split(string(output), "
-")
+	lines := strings.Split(string(output), "\n")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -164,8 +163,7 @@ func (e *Engine) GetStatus() (*GitStatus, error) {
 	modCmd.Dir = e.repoPath
 	output, err = modCmd.Output()
 	if err == nil {
-		lines := strings.Split(strings.TrimSpace(string(output)), "
-")
+		lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 		for _, line := range lines {
 			if len(line) < 4 {
 				continue
@@ -258,8 +256,7 @@ func (e *Engine) CreatePR(title, baseBranch string) (*PRInfo, error) {
 		BaseBranch: baseBranch,
 		Title:      title,
 		State:      "open",
-		URL:        strings.TrimSpace(strconv.Itoa(bytes.LastIndexByte(output, '
-'))),
+		URL:        strings.TrimSpace(strconv.Itoa(bytes.LastIndexByte(output, '\n'))),
 	}
 
 	return prInfo, nil
@@ -311,8 +308,7 @@ func (e *Engine) Log(limit int) ([]string, error) {
 		return nil, fmt.Errorf("get log: %w", err)
 	}
 
-	lines := strings.Split(strings.TrimSpace(string(output)), "
-")
+	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 	var result []string
 	for _, line := range lines {
 		if line != "" {

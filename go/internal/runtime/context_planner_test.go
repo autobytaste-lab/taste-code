@@ -252,8 +252,7 @@ func TestGenerateLLMContextCapsuleUsesNonStreamingNoToolRequest(t *testing.T) {
 		}
 		var payload map[string]interface{}
 		if err := json.Unmarshal(body, &payload); err != nil {
-			t.Fatalf("decode request: %v
-%s", err, string(body))
+			t.Fatalf("decode request: %v\n%s", err, string(body))
 		}
 		if stream, _ := payload["stream"].(bool); stream {
 			t.Fatalf("capsule request should be non-streaming: %s", string(body))
@@ -361,12 +360,10 @@ func TestMaybeProactiveContextCompactionPreservesScoredOldRange(t *testing.T) {
 	}
 	text := messagesRelevanceText(sess.Messages[1:])
 	if !strings.Contains(text, "critical planner evidence should survive planned compaction") {
-		t.Fatalf("planned compaction did not preserve scored file range:
-%s", text)
+		t.Fatalf("planned compaction did not preserve scored file range:\n%s", text)
 	}
 	if strings.Contains(text, "payment answer 0") || strings.Contains(text, "more payment answer 0") {
-		t.Fatalf("unrelated low-score ranges should be compacted:
-%s", text)
+		t.Fatalf("unrelated low-score ranges should be compacted:\n%s", text)
 	}
 }
 
@@ -409,11 +406,7 @@ func TestMaybeProactiveContextCompactionUsesGraphTaskContext(t *testing.T) {
 		_ = sess.PushMessage(types.NewAssistant([]types.ContentBlock{types.NewTextBlock(fmt.Sprintf("recent answer %d %s", i, recentBody))}))
 	}
 	rt := New(sess, newConversationTestClient(t, "http://127.0.0.1"), WithPromptContextProvider(staticPromptContextProvider{
-		taskContext: "Knowledge graph task context
-Matched symbols:
-- Method Service.Run (main.go:5)
-Graph suggested reads:
-- main.go",
+		taskContext: "Knowledge graph task context\nMatched symbols:\n- Method Service.Run (main.go:5)\nGraph suggested reads:\n- main.go",
 	}))
 
 	if rt.maybeProactiveContextCompaction(context.Background(), "update Run behavior") {

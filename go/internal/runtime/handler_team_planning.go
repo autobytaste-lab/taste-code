@@ -55,8 +55,7 @@ func resolvePlanningDir(cwd, planningDir string) (string, string, error) {
 
 // parsePlanningRoadmapPhases implements the parse planning roadmap phases operation.
 func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPhase {
-	lines := strings.Split(roadmap, "
-")
+	lines := strings.Split(roadmap, "\n")
 	var phases []planningRoadmapPhase
 	var current *planningRoadmapPhase
 	flush := func() {
@@ -90,8 +89,7 @@ func parsePlanningRoadmapPhases(roadmap, phaseFilter string) []planningRoadmapPh
 				flush()
 				continue
 			}
-			current.Body += line + "
-"
+			current.Body += line + "\n"
 		}
 	}
 	flush()
@@ -154,8 +152,7 @@ Instructions:
 - Identify the next concrete implementation task and complete it end to end where possible.
 - Use absolute paths under the workspace root for file and directory operations.
 - Run targeted verification when practical.
-- Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, strings.Join(docs, "
-- "))
+- Report changed files, commands run, and any blockers.`, workspaceDir, planningDir, strings.Join(docs, "\n- "))
 	return []teamAgentLaunch{{
 		Prompt:         prompt,
 		Description:    "Execute .planning task",

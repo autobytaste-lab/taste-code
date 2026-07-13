@@ -109,8 +109,7 @@ func (r *Runtime) ServeHTTP(ctx context.Context) error {
 		errc <- err
 	}()
 
-	fmt.Printf("pronunciation HTTP server listening on http://%s
-", addr)
+	fmt.Printf("pronunciation HTTP server listening on http://%s\n", addr)
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -423,8 +422,7 @@ func (r *Runtime) logRequest(req *http.Request, status int, user string) {
 	} else if cfID != "" {
 		user = "cf:" + cfID
 	}
-	fmt.Fprintf(os.Stderr, "[PRONUNCIATION] %s | %s %s | %d | user=%s | ip=%s | ua=%s
-",
+	fmt.Fprintf(os.Stderr, "[PRONUNCIATION] %s | %s %s | %d | user=%s | ip=%s | ua=%s\n",
 		time.Now().Format(time.RFC3339),
 		req.Method, req.URL.Path, status, user, host, ua,
 	)

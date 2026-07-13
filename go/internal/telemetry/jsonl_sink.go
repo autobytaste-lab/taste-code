@@ -66,8 +66,7 @@ func (s *JsonlTelemetrySink) Record(event TelemetryEvent) error {
 	if s.writer == nil {
 		return fmt.Errorf("jsonl sink: writer is closed")
 	}
-	if _, err := s.writer.Write(append(line, '
-')); err != nil {
+	if _, err := s.writer.Write(append(line, '\n')); err != nil {
 		return fmt.Errorf("jsonl sink: write line: %w", err)
 	}
 	s.pending++

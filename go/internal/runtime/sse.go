@@ -35,9 +35,7 @@ func (p *IncrementalSseParser) PushChunk(chunk string) []SseEvent {
 	p.buffer += chunk
 	var events []SseEvent
 
-	for i := strings.IndexByte(p.buffer, '
-'); i >= 0; i = strings.IndexByte(p.buffer, '
-') {
+	for i := strings.IndexByte(p.buffer, '\n'); i >= 0; i = strings.IndexByte(p.buffer, '\n') {
 		line := p.buffer[:i]
 		p.buffer = p.buffer[i+1:]
 		// strip \r
@@ -104,8 +102,7 @@ func (p *IncrementalSseParser) takeEvent() *SseEvent {
 		return nil
 	}
 	event := SseEvent{
-		Data: strings.Join(p.dataLines, "
-"),
+		Data: strings.Join(p.dataLines, "\n"),
 	}
 	if p.eventName != nil {
 		event.Event = p.eventName

@@ -177,8 +177,7 @@ func DetectStaleBranch() (*StaleBranchInfo, error) {
 		}, nil
 	}
 
-	lines := strings.Split(strings.TrimSpace(divergeOutput), "
-")
+	lines := strings.Split(strings.TrimSpace(divergeOutput), "\n")
 	if len(lines) < 2 {
 		return &StaleBranchInfo{
 			BranchName: currentBranch,
@@ -309,8 +308,7 @@ func missingFixSubjects(a, b, repoPath string) []string {
 		return nil
 	}
 	var subjects []string
-	for _, line := range strings.Split(strings.TrimSpace(output), "
-") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			subjects = append(subjects, line)

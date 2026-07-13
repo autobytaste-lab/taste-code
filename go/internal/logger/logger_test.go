@@ -29,11 +29,9 @@ func TestLoggerWritesJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "
-")
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	if len(lines) != 3 {
-		t.Fatalf("lines = %d, want 3
-%s", len(lines), string(data))
+		t.Fatalf("lines = %d, want 3\n%s", len(lines), string(data))
 	}
 	var record map[string]interface{}
 	if err := json.Unmarshal([]byte(lines[2]), &record); err != nil {

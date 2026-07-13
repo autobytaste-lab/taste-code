@@ -113,8 +113,7 @@ func TestAudioInferenceStartTimeoutIncludesLogs(t *testing.T) {
 	if status.State != "unhealthy" && status.State != "exited" {
 		t.Fatalf("State = %q, want unhealthy or exited; status=%+v", status.State, status)
 	}
-	if !strings.Contains(strings.Join(status.Logs, "
-"), "helper ready") {
+	if !strings.Contains(strings.Join(status.Logs, "\n"), "helper ready") {
 		t.Fatalf("logs = %#v, want helper output", status.Logs)
 	}
 	_ = m.Stop(context.Background())

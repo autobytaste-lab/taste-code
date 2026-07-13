@@ -210,9 +210,7 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 		if msg.Role != types.MessageRoleAssistant || !strings.Contains(msg.TextContent(), marker) {
 			continue
 		}
-		nextText := messageText + "
-
-" + marker
+		nextText := messageText + "\n\n" + marker
 		if msg.TextContent() == nextText {
 			return
 		}
@@ -235,9 +233,7 @@ func (m *webChatManager) persistWorkforceTeamCompletionForState(state *webChatRu
 			Seq:       int64(len(state.session.Messages)),
 			Role:      types.MessageRoleAssistant,
 			Blocks: []types.ContentBlock{
-				types.NewTextBlock(messageText + "
-
-" + marker),
+				types.NewTextBlock(messageText + "\n\n" + marker),
 			},
 		})
 		changed = true
@@ -323,8 +319,7 @@ func formatWorkforceTeamCompletionMessage(team tui.BubbleREPLTeamStatus) string 
 		}
 		lines = append(lines, line)
 	}
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // webChatManager.AutoByTastetatusForChat implements the AutoByTaste status for chat operation
@@ -498,9 +493,7 @@ func (options replAssistantTurnOptions) withAdditionalSystemPrompt(extra string)
 		if base == "" {
 			return extra
 		}
-		return base + "
-
-" + extra
+		return base + "\n\n" + extra
 	}
 	return options
 }

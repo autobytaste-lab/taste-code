@@ -84,8 +84,7 @@ func TestRuntimeStorageStatusToolReportsAndMigrates(t *testing.T) {
 	}
 	var status RuntimeStorageStatus
 	if err := json.Unmarshal([]byte(raw), &status); err != nil {
-		t.Fatalf("decode status: %v
-%s", err, raw)
+		t.Fatalf("decode status: %v\n%s", err, raw)
 	}
 	if !status.BadgerEnabled || !status.BadgerAvailable || status.FallbackMode != "badger" {
 		t.Fatalf("unexpected badger status: %+v", status)

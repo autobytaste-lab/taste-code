@@ -87,8 +87,7 @@ func detectReadyForPrompt(screenText string, lowered string) bool {
 		}
 	}
 
-	lines := strings.Split(screenText, "
-")
+	lines := strings.Split(screenText, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
 		if line == "" {
@@ -163,8 +162,7 @@ func detectPromptMisdelivery(screenText, lowered, prompt, expectedCWD string, ex
 	}
 
 	promptSnippet := ""
-	for _, line := range strings.Split(prompt, "
-") {
+	for _, line := range strings.Split(prompt, "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			promptSnippet = strings.ToLower(line)
@@ -235,8 +233,7 @@ func promptPreview(prompt string) string {
 
 // detectPromptEcho looks for echoed prompts in terminal output.
 func detectPromptEcho(screenText string) string {
-	for _, line := range strings.Split(screenText, "
-") {
+	for _, line := range strings.Split(screenText, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "›") {
 			content := strings.TrimSpace(trimmed[1:])
@@ -274,8 +271,7 @@ func taskReceiptVisible(loweredScreen string, receipt *WorkerTaskReceipt) bool {
 
 // detectObservedShellCWD extracts the working directory from a shell prompt line.
 func detectObservedShellCWD(screenText string) string {
-	for _, line := range strings.Split(screenText, "
-") {
+	for _, line := range strings.Split(screenText, "\n") {
 		tokens := strings.Fields(line)
 		for i, token := range tokens {
 			if isShellPromptToken(token) && i > 0 {

@@ -416,14 +416,12 @@ func truncateTeamStatusText(text string, maxChars int) string {
 		return text
 	}
 	truncated := strings.TrimSpace(text[:maxChars])
-	if lastNewline := strings.LastIndex(truncated, "
-"); lastNewline > maxChars/2 {
+	if lastNewline := strings.LastIndex(truncated, "\n"); lastNewline > maxChars/2 {
 		truncated = strings.TrimSpace(truncated[:lastNewline])
 	} else if lastSpace := strings.LastIndex(truncated, " "); lastSpace > maxChars/2 {
 		truncated = strings.TrimSpace(truncated[:lastSpace])
 	}
-	return truncated + "
-... [truncated]"
+	return truncated + "\n... [truncated]"
 }
 
 // loadAgentResultSummary implements the load agent result summary operation.
@@ -464,8 +462,7 @@ func loadAgentFullResultDetail(agent *tools.AgentOutput) string {
 	if idx >= 0 {
 		text = text[idx+len(marker):]
 	}
-	return strings.TrimSpace(strings.TrimLeft(text, "#\r
- \t"))
+	return strings.TrimSpace(strings.TrimLeft(text, "#\r\n \t"))
 }
 
 // loadAgentConversationPreview implements the load agent conversation preview operation.

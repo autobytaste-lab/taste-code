@@ -75,8 +75,7 @@ func (gc *GitContext) Render() string {
 		}
 	}
 
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // readBranch implements the read branch operation.
@@ -119,8 +118,7 @@ func readRecentCommits(cwd string) []GitCommitEntry {
 		return nil
 	}
 	var entries []GitCommitEntry
-	for _, line := range strings.Split(string(out), "
-") {
+	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -146,8 +144,7 @@ func readStagedFiles(cwd string) []string {
 		return nil
 	}
 	var files []string
-	for _, line := range strings.Split(string(out), "
-") {
+	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

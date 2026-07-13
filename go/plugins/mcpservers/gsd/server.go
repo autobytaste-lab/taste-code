@@ -126,8 +126,7 @@ func (s Store) Search(query string, max int) ([]Asset, error) {
 	}
 	for _, a := range all {
 		b, _ := os.ReadFile(a.Path)
-		if strings.Contains(strings.ToLower(a.Name+"
-"+string(b)), query) {
+		if strings.Contains(strings.ToLower(a.Name+"\n"+string(b)), query) {
 			matches = append(matches, a)
 		}
 	}

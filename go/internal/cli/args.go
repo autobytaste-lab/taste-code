@@ -1404,14 +1404,12 @@ func fmtUnknownOption(option string) error {
 
 	for _, suggestion := range suggestions {
 		if levenshteinDistance(strings.ToLower(option), strings.ToLower(suggestion)) <= 2 {
-			message += fmt.Sprintf("
-Did you mean %s?", suggestion)
+			message += fmt.Sprintf("\nDid you mean %s?", suggestion)
 			break
 		}
 	}
 
-	message += "
-Run `tastecode --help` for usage."
+	message += "\nRun `tastecode --help` for usage."
 	return fmt.Errorf("%s", message)
 }
 

@@ -332,8 +332,7 @@ func TestValidatePacket_AllRequiredFieldsWhitespace(t *testing.T) {
 	packet := TaskPacket{
 		Objective:         "   ",
 		Scope:             TaskScopeWorkspace,
-		Repo:              "\t
-",
+		Repo:              "\t\n",
 		BranchPolicy:      "  ",
 		AcceptanceTests:   []string{"ok"},
 		CommitPolicy:      "",
@@ -491,8 +490,7 @@ func TestValidatePacket_WhitespaceBranchPolicy(t *testing.T) {
 		Objective:         "Test",
 		Scope:             TaskScopeWorkspace,
 		Repo:              "test-repo",
-		BranchPolicy:      "\t
-  ", // whitespace only
+		BranchPolicy:      "\t\n  ", // whitespace only
 		AcceptanceTests:   []string{"make test"},
 		CommitPolicy:      "signed commit",
 		ReportingContract: "json output",
@@ -529,8 +527,7 @@ func TestValidatePacket_WhitespaceCommitPolicy(t *testing.T) {
 		Repo:              "test-repo",
 		BranchPolicy:      "main",
 		AcceptanceTests:   []string{"make test"},
-		CommitPolicy:      "\t
-  ", // whitespace only
+		CommitPolicy:      "\t\n  ", // whitespace only
 		ReportingContract: "json output",
 		EscalationPolicy:  "notify owner",
 	}
@@ -566,8 +563,7 @@ func TestValidatePacket_WhitespaceReportingContract(t *testing.T) {
 		BranchPolicy:      "main",
 		AcceptanceTests:   []string{"make test"},
 		CommitPolicy:      "signed commit",
-		ReportingContract: "\t
-  ", // whitespace only
+		ReportingContract: "\t\n  ", // whitespace only
 		EscalationPolicy:  "notify owner",
 	}
 
@@ -603,8 +599,7 @@ func TestValidatePacket_WhitespaceEscalationPolicy(t *testing.T) {
 		AcceptanceTests:   []string{"make test"},
 		CommitPolicy:      "signed commit",
 		ReportingContract: "json output",
-		EscalationPolicy:  "\t
-  ", // whitespace only
+		EscalationPolicy:  "\t\n  ", // whitespace only
 	}
 
 	_, err := ValidatePacket(packet)

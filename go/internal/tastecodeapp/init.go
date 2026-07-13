@@ -17,8 +17,7 @@ import (
 func handleInitCommand() {
 	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to get current directory: %v
-", err)
+		fmt.Fprintf(os.Stderr, "Failed to get current directory: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -27,28 +26,23 @@ func handleInitCommand() {
 	detection := detectStack(cwd)
 
 	fmt.Println("tastecode-go init")
-	fmt.Printf("  Directory: %s
-", cwd)
+	fmt.Printf("  Directory: %s\n", cwd)
 	if isGitRepo {
-		fmt.Printf("  Git root:  %s
-", repoRoot)
+		fmt.Printf("  Git root:  %s\n", repoRoot)
 	} else {
 		fmt.Println("  Git:       not a git repository (run 'git init' first)")
 	}
 	if detection.languages != "" {
-		fmt.Printf("  Languages: %s
-", detection.languages)
+		fmt.Printf("  Languages: %s\n", detection.languages)
 	}
 	if detection.frameworks != "" {
-		fmt.Printf("  Frameworks: %s
-", detection.frameworks)
+		fmt.Printf("  Frameworks: %s\n", detection.frameworks)
 	}
 
 	// Create .tastecode directory structure
 	tasteCodeDir := filepath.Join(cwd, ".tastecode")
 	if err := os.MkdirAll(tasteCodeDir, 0755); err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to create .tastecode: %v
-", err)
+		fmt.Fprintf(os.Stderr, "Failed to create .tastecode: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -56,12 +50,10 @@ func handleInitCommand() {
 	settingsPath := filepath.Join(tasteCodeDir, "settings.json")
 	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
 		if err := os.WriteFile(settingsPath, []byte(config.DefaultSettingsJSON), 0644); err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to create settings.json: %v
-", err)
+			fmt.Fprintf(os.Stderr, "Failed to create settings.json: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("  Created:   .tastecode/settings.json
-")
+		fmt.Printf("  Created:   .tastecode/settings.json\n")
 	} else {
 		fmt.Println("  Skipped:   .tastecode/settings.json (already exists)")
 	}
@@ -76,12 +68,10 @@ func handleInitCommand() {
 }
 `
 		if err := os.WriteFile(tastecodeJSONPath, []byte(defaultTastecodeJSON), 0644); err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to create .tastecode.json: %v
-", err)
+			fmt.Fprintf(os.Stderr, "Failed to create .tastecode.json: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("  Created:   .tastecode.json
-")
+		fmt.Printf("  Created:   .tastecode.json\n")
 	} else {
 		fmt.Println("  Skipped:   .tastecode.json (already exists)")
 	}
@@ -89,12 +79,10 @@ func handleInitCommand() {
 	// Ensure .gitignore has TasteCode entries
 	status, err := ensureGitignoreEntries(filepath.Join(cwd, ".gitignore"))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to update .gitignore: %v
-", err)
+		fmt.Fprintf(os.Stderr, "Failed to update .gitignore: %v\n", err)
 		os.Exit(1)
 	} else if status == initStatusCreated {
-		fmt.Printf("  Created:   .gitignore (TasteCode entries)
-")
+		fmt.Printf("  Created:   .gitignore (TasteCode entries)\n")
 	} else if status == initStatusUpdated {
 		fmt.Println("  Updated:   .gitignore (added TasteCode entries)")
 	} else {
@@ -106,12 +94,10 @@ func handleInitCommand() {
 	if _, err := os.Stat(claudeMDPath); os.IsNotExist(err) {
 		content := renderInitClaudeMd(cwd, &detection)
 		if err := os.WriteFile(claudeMDPath, []byte(content), 0644); err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to create CLAUDE.md: %v
-", err)
+			fmt.Fprintf(os.Stderr, "Failed to create CLAUDE.md: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("  Created:   CLAUDE.md
-")
+		fmt.Printf("  Created:   CLAUDE.md\n")
 	} else {
 		fmt.Println("  Skipped:   CLAUDE.md (already exists)")
 	}
@@ -120,18 +106,15 @@ func handleInitCommand() {
 	skillsDir := filepath.Join(cwd, ".claude", "skills")
 	if _, err := os.Stat(skillsDir); os.IsNotExist(err) {
 		if err := os.MkdirAll(skillsDir, 0755); err != nil {
-			fmt.Fprintf(os.Stderr, "Failed to create .claude/skills: %v
-", err)
+			fmt.Fprintf(os.Stderr, "Failed to create .claude/skills: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("  Created:   .claude/skills/
-")
+		fmt.Printf("  Created:   .claude/skills/\n")
 	} else {
 		fmt.Println("  Skipped:   .claude/skills/ (already exists)")
 	}
 
-	fmt.Println("
-Initialization complete. Review and tailor the generated guidance.")
+	fmt.Println("\nInitialization complete. Review and tailor the generated guidance.")
 }
 
 // InitStatus tracks whether an artifact was created, updated, or skipped.
@@ -248,9 +231,7 @@ func ensureGitignoreEntries(path string) (initStatus, error) {
 		for _, e := range gitignoreEntries {
 			lines = append(lines, e)
 		}
-		content := strings.Join(lines, "
-") + "
-"
+		content := strings.Join(lines, "\n") + "\n"
 		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 			return initStatusSkipped, err
 		}
@@ -261,8 +242,7 @@ func ensureGitignoreEntries(path string) (initStatus, error) {
 	if err != nil {
 		return initStatusSkipped, err
 	}
-	existing := strings.Split(string(data), "
-")
+	existing := strings.Split(string(data), "\n")
 	var changed bool
 
 	// Ensure comment exists.
@@ -297,9 +277,7 @@ func ensureGitignoreEntries(path string) (initStatus, error) {
 		return initStatusSkipped, nil
 	}
 
-	content := strings.Join(existing, "
-") + "
-"
+	content := strings.Join(existing, "\n") + "\n"
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 		return initStatusSkipped, err
 	}
@@ -311,27 +289,18 @@ func renderInitClaudeMd(cwd string, d *stackDetection) string {
 	name := filepath.Base(cwd)
 	var sb strings.Builder
 
-	sb.WriteString("# CLAUDE.md — " + name + "
-")
-	sb.WriteString("
-This file provides guidance to TasteCode (clawcode.dev) when working with code in this repository.
-")
-	sb.WriteString("
-## Detected stack
-")
+	sb.WriteString("# CLAUDE.md — " + name + "\n")
+	sb.WriteString("\nThis file provides guidance to TasteCode (clawcode.dev) when working with code in this repository.\n")
+	sb.WriteString("\n## Detected stack\n")
 	if d.languages == "" {
-		sb.WriteString("- No specific language markers were detected yet; document the primary language and verification commands once the project structure settles.
-")
+		sb.WriteString("- No specific language markers were detected yet; document the primary language and verification commands once the project structure settles.\n")
 	} else {
-		sb.WriteString(fmt.Sprintf("- Languages: %s.
-", d.languages))
+		sb.WriteString(fmt.Sprintf("- Languages: %s.\n", d.languages))
 	}
 	if d.frameworks == "" {
-		sb.WriteString("- Frameworks/tooling markers: none detected from the supported starter markers.
-")
+		sb.WriteString("- Frameworks/tooling markers: none detected from the supported starter markers.\n")
 	} else {
-		sb.WriteString(fmt.Sprintf("- Frameworks/tooling markers: %s.
-", d.frameworks))
+		sb.WriteString(fmt.Sprintf("- Frameworks/tooling markers: %s.\n", d.frameworks))
 	}
 
 	// Verification commands.
@@ -356,12 +325,9 @@ This file provides guidance to TasteCode (clawcode.dev) when working with code i
 	}
 
 	if len(verifications) > 0 {
-		sb.WriteString("
-## Verification
-")
+		sb.WriteString("\n## Verification\n")
 		for _, v := range verifications {
-			sb.WriteString(v + "
-")
+			sb.WriteString(v + "\n")
 		}
 	}
 
@@ -378,12 +344,9 @@ This file provides guidance to TasteCode (clawcode.dev) when working with code i
 	}
 
 	if len(shapes) > 0 {
-		sb.WriteString("
-## Repository shape
-")
+		sb.WriteString("\n## Repository shape\n")
 		for _, s := range shapes {
-			sb.WriteString(s + "
-")
+			sb.WriteString(s + "\n")
 		}
 	}
 
@@ -403,25 +366,17 @@ This file provides guidance to TasteCode (clawcode.dev) when working with code i
 	}
 
 	if len(fnotes) > 0 {
-		sb.WriteString("
-## Framework notes
-")
+		sb.WriteString("\n## Framework notes\n")
 		for _, f := range fnotes {
-			sb.WriteString(f + "
-")
+			sb.WriteString(f + "\n")
 		}
 	}
 
 	// Working agreement.
-	sb.WriteString("
-## Working agreement
-")
-	sb.WriteString("- Prefer small, reviewable changes and keep generated bootstrap files aligned with actual repo workflows.
-")
-	sb.WriteString("- Keep shared defaults in `.tastecode.json`; reserve `.tastecode/settings.local.json` for machine-local overrides.
-")
-	sb.WriteString("- Do not overwrite existing `CLAUDE.md` content automatically; update it intentionally when repo workflows change.
-")
+	sb.WriteString("\n## Working agreement\n")
+	sb.WriteString("- Prefer small, reviewable changes and keep generated bootstrap files aligned with actual repo workflows.\n")
+	sb.WriteString("- Keep shared defaults in `.tastecode.json`; reserve `.tastecode/settings.local.json` for machine-local overrides.\n")
+	sb.WriteString("- Do not overwrite existing `CLAUDE.md` content automatically; update it intentionally when repo workflows change.\n")
 
 	return sb.String()
 }

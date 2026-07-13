@@ -514,8 +514,7 @@ func cleanRequiredTailnetValue(value string, name string) (string, error) {
 	if value == "" {
 		return "", adminValidationError(name + " is required")
 	}
-	if strings.ContainsAny(value, "\x00\r
-") {
+	if strings.ContainsAny(value, "\x00\r\n") {
 		return "", adminValidationError(name + " contains invalid characters")
 	}
 	return value, nil

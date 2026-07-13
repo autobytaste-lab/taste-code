@@ -343,10 +343,7 @@ func scanCodebaseExploreRisks(root string, files []explorer.FileInfo, limit int)
 		if strings.Contains(text, "\x00") {
 			continue
 		}
-		for i, line := range strings.Split(strings.ReplaceAll(text, "\r
-", "
-"), "
-") {
+		for i, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 			if len(risks) >= limit {
 				break
 			}

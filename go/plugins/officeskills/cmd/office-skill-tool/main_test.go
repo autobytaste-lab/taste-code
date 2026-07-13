@@ -137,13 +137,7 @@ func writeSkill(t *testing.T, root, name, description, body string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := "---
-description: " + description + "
----
-# " + name + "
-
-" + body + "
-"
+	content := "---\ndescription: " + description + "\n---\n# " + name + "\n\n" + body + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}

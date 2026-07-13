@@ -17,8 +17,7 @@ import (
 // printVersion implements the print version operation.
 func printVersion(format cli.OutputFormat) {
 	if format == cli.OutputJSON {
-		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.2","version":"0.1.2"}` + "
-")
+		fmt.Printf(`{"kind":"version","message":"tastecode-go 0.1.2","version":"0.1.2"}` + "\n")
 	} else {
 		fmt.Println("tastecode-go 0.1.2")
 	}
@@ -27,14 +26,10 @@ func printVersion(format cli.OutputFormat) {
 // printStatus implements the print status operation.
 func printStatus(model string, mode config.PermissionMode, format cli.OutputFormat) {
 	if format == cli.OutputJSON {
-		fmt.Printf(`{"kind":"status","model":%s,"permission_mode":"%s"}`+"
-",
+		fmt.Printf(`{"kind":"status","model":%s,"permission_mode":"%s"}`+"\n",
 			jsonString(model), mode.String())
 	} else {
-		fmt.Printf("Status
-  Model            %s
-  Permission mode  %s
-", model, mode.String())
+		fmt.Printf("Status\n  Model            %s\n  Permission mode  %s\n", model, mode.String())
 	}
 }
 
@@ -43,12 +38,9 @@ func printSandboxStatus(format cli.OutputFormat) {
 	status, err := currentSandboxStatus()
 	if err != nil {
 		if format == cli.OutputJSON {
-			fmt.Printf(`{"kind":"sandbox","error":%s}`+"
-", jsonString(err.Error()))
+			fmt.Printf(`{"kind":"sandbox","error":%s}`+"\n", jsonString(err.Error()))
 		} else {
-			fmt.Printf("Sandbox
-  Error            %s
-", err)
+			fmt.Printf("Sandbox\n  Error            %s\n", err)
 		}
 		return
 	}
@@ -56,40 +48,28 @@ func printSandboxStatus(format cli.OutputFormat) {
 	if format == cli.OutputJSON {
 		data, err := json.Marshal(output)
 		if err != nil {
-			fmt.Printf(`{"kind":"sandbox","error":%s}`+"
-", jsonString(err.Error()))
+			fmt.Printf(`{"kind":"sandbox","error":%s}`+"\n", jsonString(err.Error()))
 			return
 		}
 		fmt.Println(string(data))
 	} else {
-		fmt.Printf("Sandbox
-")
-		fmt.Printf("  Enabled          %t
-", output.Enabled)
-		fmt.Printf("  Active           %t
-", output.Active)
-		fmt.Printf("  Supported        %t
-", output.Supported)
-		fmt.Printf("  Namespace        requested=%t supported=%t active=%t
-", output.NamespaceRequested, output.NamespaceSupported, output.NamespaceActive)
-		fmt.Printf("  Network          requested=%t supported=%t active=%t
-", output.NetworkRequested, output.NetworkSupported, output.NetworkActive)
-		fmt.Printf("  Filesystem       mode=%s active=%t
-", output.FilesystemMode, output.FilesystemActive)
+		fmt.Printf("Sandbox\n")
+		fmt.Printf("  Enabled          %t\n", output.Enabled)
+		fmt.Printf("  Active           %t\n", output.Active)
+		fmt.Printf("  Supported        %t\n", output.Supported)
+		fmt.Printf("  Namespace        requested=%t supported=%t active=%t\n", output.NamespaceRequested, output.NamespaceSupported, output.NamespaceActive)
+		fmt.Printf("  Network          requested=%t supported=%t active=%t\n", output.NetworkRequested, output.NetworkSupported, output.NetworkActive)
+		fmt.Printf("  Filesystem       mode=%s active=%t\n", output.FilesystemMode, output.FilesystemActive)
 		if len(output.AllowedMounts) > 0 {
-			fmt.Printf("  Allowed mounts   %s
-", strings.Join(output.AllowedMounts, ", "))
+			fmt.Printf("  Allowed mounts   %s\n", strings.Join(output.AllowedMounts, ", "))
 		}
 		if output.InContainer {
-			fmt.Printf("  Container        true (%s)
-", strings.Join(output.ContainerMarkers, ", "))
+			fmt.Printf("  Container        true (%s)\n", strings.Join(output.ContainerMarkers, ", "))
 		} else {
-			fmt.Printf("  Container        false
-")
+			fmt.Printf("  Container        false\n")
 		}
 		if output.FallbackReason != "" {
-			fmt.Printf("  Fallback         %s
-", output.FallbackReason)
+			fmt.Printf("  Fallback         %s\n", output.FallbackReason)
 		}
 	}
 }
@@ -174,8 +154,6 @@ func printAcpStatus(format cli.OutputFormat) {
 	if format == cli.OutputJSON {
 		fmt.Println(`{"kind":"acp","status":"acpx_client_available","supported":true,"client":"tastecode acpx","reference":"https://github.com/openclaw/acpx"}`)
 	} else {
-		fmt.Println("ACP / Zed
-  Status           client support via tastecode acpx
-  Reference        https://github.com/openclaw/acpx")
+		fmt.Println("ACP / Zed\n  Status           client support via tastecode acpx\n  Reference        https://github.com/openclaw/acpx")
 	}
 }

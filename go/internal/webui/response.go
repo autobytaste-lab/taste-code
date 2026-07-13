@@ -34,11 +34,8 @@ func writeSSEEvent(w http.ResponseWriter, event string, value interface{}) {
 	if err != nil {
 		data = []byte(`{}`)
 	}
-	fmt.Fprintf(w, "event: %s
-", event)
-	fmt.Fprintf(w, "data: %s
-
-", data)
+	fmt.Fprintf(w, "event: %s\n", event)
+	fmt.Fprintf(w, "data: %s\n\n", data)
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}

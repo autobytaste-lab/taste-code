@@ -2891,9 +2891,7 @@ func (p *McpStdioProcess) readFrame() ([]byte, error) {
 		}
 
 		// Empty line indicates end of headers
-		if line == "\r
-" || line == "
-" {
+		if line == "\r\n" || line == "\n" {
 			break
 		}
 
@@ -2932,8 +2930,7 @@ func (p *McpStdioProcess) readLineFrame() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	line = strings.TrimSuffix(strings.TrimSuffix(line, "
-"), "\r")
+	line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 	if strings.TrimSpace(line) == "" {
 		return nil, &McpServerManagerError{
 			Kind:    "invalid_response",
@@ -2959,8 +2956,7 @@ func (p *McpStdioProcess) readLine() (string, error) {
 		}
 
 		line += string(bytes)
-		if bytes[0] == '
-' {
+		if bytes[0] == '\n' {
 			break
 		}
 	}
@@ -3132,9 +3128,7 @@ func normalizeFFmpegMcpTimeout(value interface{}) (interface{}, bool) {
 
 // encodeFrame encodes a payload as a Content-Length framed message.
 func encodeFrame(payload []byte) []byte {
-	header := fmt.Sprintf("Content-Length: %d\r
-\r
-", len(payload))
+	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(payload))
 	var framed bytes.Buffer
 	framed.WriteString(header)
 	framed.Write(payload)
@@ -3145,8 +3139,7 @@ func encodeFrame(payload []byte) []byte {
 func encodeLineFrame(payload []byte) []byte {
 	framed := make([]byte, 0, len(payload)+1)
 	framed = append(framed, payload...)
-	framed = append(framed, '
-')
+	framed = append(framed, '\n')
 	return framed
 }
 

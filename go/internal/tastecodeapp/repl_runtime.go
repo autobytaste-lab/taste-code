@@ -46,9 +46,7 @@ func toolErrorDiagnosticsRuntimeOption(cwd string, sess *session.Session, monito
 			if message == "" {
 				message = "TasteCode diagnostics noticed repeated tool errors. Run systematic debugging."
 			}
-			fmt.Fprintf(os.Stderr, "
-⚠️  %s
-", message)
+			fmt.Fprintf(os.Stderr, "\n⚠️  %s\n", message)
 			if err := notifyMacOS("TasteCode Diagnostics", "3 repeated tool errors", message); err != nil && monitor != nil {
 				monitor.Error("tool.diagnostics_macos_notification_failed", err, "session_id", notification.SessionID)
 			}

@@ -139,8 +139,7 @@ func TestChatHistoryAPIToleratesCorruptRotatedBackup(t *testing.T) {
 	saveWebUITestSession(t, canonical, handle.Path)
 
 	corruptPath := rotatedWebUITestPath(handle.Path, 1778559248735)
-	if err := os.WriteFile(corruptPath, []byte("{not valid jsonl
-"), 0o600); err != nil {
+	if err := os.WriteFile(corruptPath, []byte("{not valid jsonl\n"), 0o600); err != nil {
 		t.Fatalf("write corrupt rotated fixture: %v", err)
 	}
 

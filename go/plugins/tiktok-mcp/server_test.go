@@ -300,8 +300,7 @@ func call(args map[string]any) mcp.CallToolRequest {
 func decodeResult(t *testing.T, result *mcp.CallToolResult, target any) {
 	t.Helper()
 	if err := json.Unmarshal([]byte(resultText(t, result)), target); err != nil {
-		t.Fatalf("decode result: %v
-%s", err, resultText(t, result))
+		t.Fatalf("decode result: %v\n%s", err, resultText(t, result))
 	}
 }
 

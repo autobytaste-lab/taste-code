@@ -331,14 +331,12 @@ func findEndOfQuotedValue(s string) int {
 
 // isWhitespaceByte implements the is whitespace byte operation.
 func isWhitespaceByte(b byte) bool {
-	return b == ' ' || b == '\t' || b == '
-' || b == '\r'
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 // isWhitespace implements the is whitespace operation.
 func isWhitespace(c rune) bool {
-	return c == ' ' || c == '\t' || c == '
-' || c == '\r'
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
 // --- Helper functions ---

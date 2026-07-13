@@ -252,8 +252,7 @@ func (s *AutoByTastetate) InferFromToolResult(toolName, input, output string) bo
 	}
 	changed := false
 	name := strings.ToLower(strings.TrimSpace(toolName))
-	combined := strings.Join([]string{input, output}, "
-")
+	combined := strings.Join([]string{input, output}, "\n")
 	if (name == "write_file" || name == "edit_file") && strings.Contains(combined, "docs/AutoByTaste/specs/") {
 		if path := extractAutoByTastepecPath(combined); path != "" {
 			s.SpecPath = path

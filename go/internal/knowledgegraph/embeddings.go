@@ -385,11 +385,9 @@ func (c *embeddingSourceCache) nodeText(node Node) string {
 		parts = append(parts, "signature: "+node.Signature)
 	}
 	if snippet := c.nodeSnippet(node); snippet != "" {
-		parts = append(parts, "source:
-"+snippet)
+		parts = append(parts, "source:\n"+snippet)
 	}
-	return strings.Join(parts, "
-")
+	return strings.Join(parts, "\n")
 }
 
 // embeddingSourceCache.nodeSnippet implements the node snippet operation for the
@@ -425,8 +423,7 @@ func (c *embeddingSourceCache) nodeSnippet(node Node) string {
 	if start > end || start > len(lines) {
 		return ""
 	}
-	text := strings.TrimSpace(strings.Join(lines[start-1:end], "
-"))
+	text := strings.TrimSpace(strings.Join(lines[start-1:end], "\n"))
 	return truncateRunes(text, maxEmbeddingSnippetChars)
 }
 
@@ -451,13 +448,9 @@ func (c *embeddingSourceCache) fileLines(path string) ([]string, bool) {
 		c.files[abs] = nil
 		return nil, false
 	}
-	text := strings.ReplaceAll(string(data), "\r
-", "
-")
-	text = strings.ReplaceAll(text, "\r", "
-")
-	lines := strings.Split(text, "
-")
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	lines := strings.Split(text, "\n")
 	c.files[abs] = lines
 	return lines, true
 }

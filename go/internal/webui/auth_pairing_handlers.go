@@ -835,8 +835,7 @@ func (s *Server) savePairedTokensLocked(now time.Time) {
 	if err != nil {
 		return
 	}
-	raw = append(raw, '
-')
+	raw = append(raw, '\n')
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}

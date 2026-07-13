@@ -38,8 +38,7 @@ func TestMarketplaceCatalogScansClaudePluginManifestAndSkills(t *testing.T) {
 	if mcp.Name != "mcp-builder" || mcp.Bundle != "example-skills" || !mcp.HasScripts || !mcp.HasAssets {
 		t.Fatalf("mcp skill = %#v", mcp)
 	}
-	if !strings.Contains(strings.Join(mcp.Warnings, "
-"), "executable") {
+	if !strings.Contains(strings.Join(mcp.Warnings, "\n"), "executable") {
 		t.Fatalf("mcp warnings = %#v", mcp.Warnings)
 	}
 	simple := found["skills/simple"]
@@ -141,10 +140,8 @@ license: Complete terms in LICENSE.txt
 # MCP Builder
 `)
 	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "LICENSE.txt"), "Apache-2.0 fixture license")
-	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "scripts", "build.py"), "print('build')
-")
-	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "reference", "guide.md"), "# Guide
-")
+	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "scripts", "build.py"), "print('build')\n")
+	writeFixtureFile(t, filepath.Join(root, "skills", "mcp-builder", "reference", "guide.md"), "# Guide\n")
 	writeFixtureFile(t, filepath.Join(root, "skills", "simple", "SKILL.md"), `---
 name: simple
 description: A simple skill

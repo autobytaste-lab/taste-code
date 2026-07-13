@@ -305,9 +305,7 @@ func handleRemoteTriggerBuiltin(input string) (string, error) {
 	}
 	text := string(data)
 	if len(text) > 8192 {
-		text = fmt.Sprintf("%s
-
-[response truncated - %d bytes total]", text[:8192], len(data))
+		text = fmt.Sprintf("%s\n\n[response truncated - %d bytes total]", text[:8192], len(data))
 	}
 	return toJSON(map[string]interface{}{
 		"url":         params.URL,

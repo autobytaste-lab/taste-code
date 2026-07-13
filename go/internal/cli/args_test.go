@@ -2874,8 +2874,7 @@ func TestCommandRegistry_LaneCommand(t *testing.T) {
 			case "create":
 				return "Lane created: " + parts[1]
 			case "list":
-				return "Active lanes:
-- main"
+				return "Active lanes:\n- main"
 			case "switch":
 				return "Switched to: " + parts[1]
 			default:
@@ -2889,8 +2888,7 @@ func TestCommandRegistry_LaneCommand(t *testing.T) {
 		expected string
 	}{
 		{"/lane create feature-x", "Lane created: feature-x"},
-		{"/lane list", "Active lanes:
-- main"},
+		{"/lane list", "Active lanes:\n- main"},
 		{"/lane switch main", "Switched to: main"},
 		{"/lane", "Usage: /lane <create|list|switch> [name]"},
 	}

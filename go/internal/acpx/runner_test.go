@@ -107,8 +107,7 @@ func TestBuildDoctorReportWarnsOnOldNode(t *testing.T) {
 	}
 	text := RenderText(report)
 	if !strings.Contains(text, "Node.js >= 22.12") || !strings.Contains(text, "npx") {
-		t.Fatalf("doctor text missing details:
-%s", text)
+		t.Fatalf("doctor text missing details:\n%s", text)
 	}
 	jsonText, err := RenderJSON(report)
 	if err != nil {

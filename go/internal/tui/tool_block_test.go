@@ -228,8 +228,7 @@ func TestCollapsedFrameShowsEllipsis(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		lines[i] = fmt.Sprintf("line%d", i)
 	}
-	body := strings.Join(lines, "
-")
+	body := strings.Join(lines, "\n")
 
 	frame := RenderToolFrame("bash", "✓", strPtr("$ echo"), body, 12, false)
 
@@ -253,8 +252,7 @@ func TestExpandedFrameShowsAllLines(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		lines[i] = fmt.Sprintf("line%d", i)
 	}
-	body := strings.Join(lines, "
-")
+	body := strings.Join(lines, "\n")
 
 	frame := RenderToolFrame("bash", "✓", strPtr("$ echo"), body, 12, true)
 
@@ -284,8 +282,7 @@ func TestToolFrameHiddenLinesShowCharEstimate(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		lines[i] = fmt.Sprintf("line %d", i)
 	}
-	body := strings.Join(lines, "
-")
+	body := strings.Join(lines, "\n")
 
 	frame := RenderToolFrame("bash", "✓", strPtr("$ echo"), body, 20, false)
 

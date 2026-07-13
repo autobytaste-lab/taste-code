@@ -123,12 +123,10 @@ func TestDefaultFileInventorySkipsIgnoredDirectoriesAndCountsLanguages(t *testin
 	if err := os.WriteFile(filepath.Join(root, ".git", "config"), []byte("ignored"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main
-"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "lib.rs"), []byte("fn main() {}
-"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "lib.rs"), []byte("fn main() {}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 

@@ -221,11 +221,9 @@ func agentModelSwitchGuidance(cfg *config.RuntimeConfig, manifest tools.AgentOut
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("
-No automatic agent model fallback succeeded. Ask the user to confirm switching this agent to one of the configured available models:")
+	b.WriteString("\nNo automatic agent model fallback succeeded. Ask the user to confirm switching this agent to one of the configured available models:")
 	for _, model := range models {
-		b.WriteString("
-  - ")
+		b.WriteString("\n  - ")
 		b.WriteString(model)
 	}
 	return b.String()
@@ -516,9 +514,7 @@ func turnSummaryText(summary *types.TurnSummary) string {
 			continue
 		}
 		if b.Len() > 0 {
-			b.WriteString("
-
-")
+			b.WriteString("\n\n")
 		}
 		b.WriteString(text)
 	}
@@ -539,12 +535,7 @@ func appendAgentResult(outputFile, result string) error {
 	}
 	defer f.Close()
 
-	if _, err := fmt.Fprintf(f, "
-
-## Result
-
-%s
-", result); err != nil {
+	if _, err := fmt.Fprintf(f, "\n\n## Result\n\n%s\n", result); err != nil {
 		return fmt.Errorf("write agent result: %w", err)
 	}
 	return nil

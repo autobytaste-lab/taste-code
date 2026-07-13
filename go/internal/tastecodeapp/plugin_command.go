@@ -26,8 +26,7 @@ func runPluginCommandWithIO(action cli.PluginCommand, stdout io.Writer, stderr i
 		_ = manager.Register(discoveredPlugin)
 	}
 	for _, failure := range failures {
-		fmt.Fprintf(stderr, "plugin load warning: %v
-", failure.Err)
+		fmt.Fprintf(stderr, "plugin load warning: %v\n", failure.Err)
 	}
 
 	switch action.Command {
@@ -142,8 +141,7 @@ func writePluginOutput(stdout io.Writer, format cli.OutputFormat, payload map[st
 	}
 	if ok, _ := payload["ok"].(bool); !ok {
 		if errText, _ := payload["error"].(string); errText != "" {
-			_, err := fmt.Fprintf(stdout, "error: %s
-", errText)
+			_, err := fmt.Fprintf(stdout, "error: %s\n", errText)
 			return err
 		}
 	}

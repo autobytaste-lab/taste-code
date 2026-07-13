@@ -67,24 +67,19 @@ func shouldSuppressGSDStaticTUIOutput(input string, output string, interactive b
 func printLegacyReplBanner(model, provider, sessionID, autosavePath, reasoningEffort, theme, baseCommit string, allowBroadCwd bool) {
 	fmt.Println(formatConnectedLine(model, provider))
 	if reasoningEffort != "" {
-		fmt.Printf("Reasoning effort: %s
-", reasoningEffort)
+		fmt.Printf("Reasoning effort: %s\n", reasoningEffort)
 	}
 	if theme != "" {
-		fmt.Printf("Theme: %s
-", theme)
+		fmt.Printf("Theme: %s\n", theme)
 	}
 	if baseCommit != "" {
-		fmt.Printf("Base commit: %s
-", baseCommit)
+		fmt.Printf("Base commit: %s\n", baseCommit)
 	}
 	if allowBroadCwd {
 		fmt.Println("Broad cwd: allowed")
 	}
-	fmt.Printf("Session: %s
-", sessionID)
-	fmt.Printf("Autosave: %s
-", autosavePath)
+	fmt.Printf("Session: %s\n", sessionID)
+	fmt.Printf("Autosave: %s\n", autosavePath)
 	fmt.Println("Type /help for commands, /exit to quit.")
 }
 
@@ -114,14 +109,12 @@ func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string,
 			fmt.Print(event.Text)
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v
-", err)
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			continue
 		}
 		printLegacyToolBlocks(result.Tools)
 		if streamed.Len() > 0 {
-			if !strings.HasSuffix(streamed.String(), "
-") {
+			if !strings.HasSuffix(streamed.String(), "\n") {
 				fmt.Println()
 			}
 			continue
@@ -131,8 +124,7 @@ func runLegacyReplLoop(ctx context.Context, submit func(context.Context, string,
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Fprintf(os.Stderr, "input error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "input error: %v\n", err)
 	}
 }
 

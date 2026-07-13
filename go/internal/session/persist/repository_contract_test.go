@@ -173,9 +173,7 @@ func runRepositoryContract(t *testing.T, open func(*testing.T, string) (persist.
 	if err != nil {
 		t.Fatalf("Create compacted: %v", err)
 	}
-	continuation := "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
-
-Earlier summary"
+	continuation := "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nEarlier summary"
 	if err := repo.AppendMessage(ctx, compacted.Handle, types.NewUserText(continuation)); err != nil {
 		t.Fatalf("Append continuation: %v", err)
 	}

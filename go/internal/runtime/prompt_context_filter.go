@@ -118,8 +118,7 @@ func filterGitStatusByTask(status string, profile TaskContextProfile) string {
 		return strings.TrimSpace(status)
 	}
 	var kept []string
-	for _, line := range strings.Split(status, "
-") {
+	for _, line := range strings.Split(status, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
@@ -128,8 +127,7 @@ func filterGitStatusByTask(status string, profile TaskContextProfile) string {
 			kept = append(kept, line)
 		}
 	}
-	return strings.TrimSpace(strings.Join(kept, "
-"))
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 // readTaskScopedGitDiff implements the read task scoped git diff operation.
@@ -235,15 +233,12 @@ func (p staticProjectContextProvider) GetWorkspaceInfo() (string, error) {
 		if strings.Contains(strings.ToUpper(content), "IMPORTANT") || strings.Contains(strings.ToLower(content), "mandatory") {
 			label = "IMPORTANT mandatory instruction file"
 		}
-		parts = append(parts, fmt.Sprintf("%s %s:
-%s", label, file.Path, content))
+		parts = append(parts, fmt.Sprintf("%s %s:\n%s", label, file.Path, content))
 	}
 	if p.pc.GitDiff != nil && strings.TrimSpace(*p.pc.GitDiff) != "" {
-		parts = append(parts, "Task-scoped git diff:
-"+strings.TrimSpace(*p.pc.GitDiff))
+		parts = append(parts, "Task-scoped git diff:\n"+strings.TrimSpace(*p.pc.GitDiff))
 	}
-	return strings.Join(parts, "
-"), nil
+	return strings.Join(parts, "\n"), nil
 }
 
 // filteredProjectContextForAgent implements the filtered project context for agent operation.

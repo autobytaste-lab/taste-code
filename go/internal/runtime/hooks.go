@@ -363,9 +363,7 @@ func (h *shellHookRunner) executeHook(hook HookConfig, event string, toolName st
 	if outputStr != "" && outputStr != "OK" && outputStr != "ok" {
 		result.Messages = append(result.Messages, outputStr)
 		result.ModifyOutput = func(s string) string {
-			return fmt.Sprintf("%s
----
-%s", s, outputStr)
+			return fmt.Sprintf("%s\n---\n%s", s, outputStr)
 		}
 	}
 

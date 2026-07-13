@@ -59,10 +59,8 @@ func collapseWholeAdjacentRepeatedAssistantText(text string) (string, bool) {
 	if assistantRepeatedTextKey(core) == "" {
 		return text, false
 	}
-	leadingLen := len(text) - len(strings.TrimLeft(text, " \t\r
-"))
-	trailingLen := len(text) - len(strings.TrimRight(text, " \t\r
-"))
+	leadingLen := len(text) - len(strings.TrimLeft(text, " \t\r\n"))
+	trailingLen := len(text) - len(strings.TrimRight(text, " \t\r\n"))
 	leading := text[:leadingLen]
 	trailing := ""
 	if trailingLen > 0 {
@@ -88,11 +86,9 @@ func assistantRepeatedTextSplitBoundary(text string, i int) bool {
 	}
 	prev := text[i-1]
 	next := text[i]
-	return prev == ' ' || prev == '\t' || prev == '
-' || prev == '\r' ||
+	return prev == ' ' || prev == '\t' || prev == '\n' || prev == '\r' ||
 		prev == '.' || prev == '!' || prev == '?' || prev == ':' ||
-		next == ' ' || next == '\t' || next == '
-' || next == '\r'
+		next == ' ' || next == '\t' || next == '\n' || next == '\r'
 }
 
 func assistantRepeatedTextKey(text string) string {

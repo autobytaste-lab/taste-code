@@ -150,8 +150,7 @@ printf 'NVIDIA_SMI_END
 }
 
 func parseMetricsOutput(output string, metrics *Metrics) {
-	lines := strings.Split(output, "
-")
+	lines := strings.Split(output, "\n")
 	inGPU := false
 	for _, line := range lines {
 		line = strings.TrimSpace(line)

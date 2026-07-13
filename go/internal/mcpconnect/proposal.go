@@ -101,8 +101,7 @@ func redactedJSON(value any) string {
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	_ = encoder.Encode(value)
-	out := strings.TrimRight(buf.String(), "
-")
+	out := strings.TrimRight(buf.String(), "\n")
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]+`),
 		regexp.MustCompile(`Bearer\s+[A-Za-z0-9._\-]+`),

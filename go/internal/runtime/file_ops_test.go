@@ -39,8 +39,7 @@ func TestIsBinaryFileReadsOnlyProbeWindow(t *testing.T) {
 func TestReadFileAllowsLargeTextAfterBoundedBinaryProbe(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large-text.txt")
-	content := strings.Repeat("x", binaryProbeSize+2048) + "
-last line"
+	content := strings.Repeat("x", binaryProbeSize+2048) + "\nlast line"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write test file: %v", err)
 	}
@@ -62,9 +61,7 @@ last line"
 func TestReadFileClampsInvalidOffsetAndLimit(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "read-invalid-range.txt")
-	if err := os.WriteFile(path, []byte("one
-two
-three"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("one\ntwo\nthree"), 0o644); err != nil {
 		t.Fatalf("write test file: %v", err)
 	}
 
@@ -72,8 +69,7 @@ three"), 0o644); err != nil {
 	if err != nil {
 		t.Fatalf("negative offset should be clamped, got error: %v", err)
 	}
-	if output.File.Content != "one
-two" || output.File.StartLine != 1 || output.File.NumLines != 2 {
+	if output.File.Content != "one\ntwo" || output.File.StartLine != 1 || output.File.NumLines != 2 {
 		t.Fatalf("unexpected clamped negative-offset output: %+v", output.File)
 	}
 
@@ -95,8 +91,7 @@ func TestReadFileSoftLimitsLargeUnboundedReads(t *testing.T) {
 	for i := 0; i < defaultReadFileSoftLineLimit+25; i++ {
 		lines = append(lines, fmt.Sprintf("line-%03d", i))
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "
-")), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		t.Fatalf("write test file: %v", err)
 	}
 
@@ -127,8 +122,7 @@ func TestReadFileExplicitRangeBypassesSoftLimit(t *testing.T) {
 	for i := 0; i < defaultReadFileSoftLineLimit+25; i++ {
 		lines = append(lines, fmt.Sprintf("line-%03d", i))
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "
-")), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
 		t.Fatalf("write test file: %v", err)
 	}
 
@@ -150,8 +144,7 @@ func TestReadFileExplicitRangeBypassesSoftLimit(t *testing.T) {
 func TestWriteAndEditOutputsOmitFullFileBodies(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "large-write-edit.txt")
-	largeContent := strings.Repeat("alpha beta gamma
-", 500)
+	largeContent := strings.Repeat("alpha beta gamma\n", 500)
 
 	writeOutput, err := WriteFile(path, largeContent)
 	if err != nil {
@@ -230,10 +223,7 @@ func TestApplyLimitIntsClampsOffset(t *testing.T) {
 func TestGrepSearchFilesModeReportsMatchCount(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "demo.go")
-	if err := os.WriteFile(path, []byte("needle
-other
-needle
-"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("needle\nother\nneedle\n"), 0o644); err != nil {
 		t.Fatalf("write test file: %v", err)
 	}
 

@@ -294,9 +294,7 @@ func (s *Server) writeResponse(resp JsonRpcResponse) {
 		return
 	}
 
-	header := fmt.Sprintf("Content-Length: %d\r
-\r
-", len(body))
+	header := fmt.Sprintf("Content-Length: %d\r\n\r\n", len(body))
 	fmt.Fprint(s.out, header)
 	fmt.Fprint(s.out, string(body))
 	s.out.(interface{ Flush() error }).Flush() // best-effort flush if available

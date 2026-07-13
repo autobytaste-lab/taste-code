@@ -284,8 +284,7 @@ func findKeyLine(source, key string) *int {
 					// Count newlines before absolute to get line number (1-based).
 					line := 0
 					for i2 := range source[:absolute] {
-						if source[i2] == '
-' {
+						if source[i2] == '\n' {
 							line++
 						}
 					}
@@ -509,6 +508,5 @@ func FormatDiagnostics(result *ValidationResult) string {
 	for _, e := range result.Errors {
 		lines = append(lines, fmt.Sprintf("error: %s", e))
 	}
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }

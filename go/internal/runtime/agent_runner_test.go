@@ -165,18 +165,10 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		requestBody = string(body)
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"agent result"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "
-
-"))
-		w.Write([]byte("data: [DONE]
-
-"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"agent result"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
 	t.Setenv("OPENAI_BASE_URL", "")
@@ -220,8 +212,7 @@ func TestRuntimeBackedAgentRunnerRunsConversationAndWritesResult(t *testing.T) {
 		t.Fatalf("read output file: %v", err)
 	}
 	if !strings.Contains(string(data), "## Result") || !strings.Contains(string(data), "agent result") {
-		t.Fatalf("agent output file should include result, got:
-%s", string(data))
+		t.Fatalf("agent output file should include result, got:\n%s", string(data))
 	}
 	if !strings.Contains(requestBody, "do the task") || !strings.Contains(requestBody, "read_file") {
 		t.Fatalf("provider request should contain prompt and restricted tool schema: %s", requestBody)
@@ -387,18 +378,10 @@ func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		requestBody = string(body)
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"fallback result"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "
-
-"))
-		w.Write([]byte("data: [DONE]
-
-"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"fallback result"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
 
@@ -466,8 +449,7 @@ func TestRuntimeBackedAgentRunnerFallsBackBeforeWorkStarts(t *testing.T) {
 	}
 	var manifest tools.AgentOutput
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		t.Fatalf("manifest should decode: %v
-%s", err, data)
+		t.Fatalf("manifest should decode: %v\n%s", err, data)
 	}
 	if len(manifest.FallbackAttempts) != 1 || manifest.FallbackAttempts[0].ModelEntryID != "bad-model" {
 		t.Fatalf("expected primary fallback attempt, got %+v", manifest.FallbackAttempts)
@@ -487,18 +469,10 @@ func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *test
 		body, _ := io.ReadAll(r.Body)
 		requestBody = string(body)
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"implicit fallback result"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "
-
-"))
-		w.Write([]byte("data: [DONE]
-
-"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{"content":"implicit fallback result"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"))
+		w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer server.Close()
 
@@ -567,8 +541,7 @@ func TestRuntimeBackedAgentRunnerFindsConfiguredFallbackWhenChainMissing(t *test
 	}
 	var manifest tools.AgentOutput
 	if err := json.Unmarshal(data, &manifest); err != nil {
-		t.Fatalf("manifest should decode: %v
-%s", err, data)
+		t.Fatalf("manifest should decode: %v\n%s", err, data)
 	}
 	if len(manifest.FallbackAttempts) != 1 || manifest.FallbackAttempts[0].Model != "bad-model" {
 		t.Fatalf("expected primary fallback attempt, got %+v", manifest.FallbackAttempts)

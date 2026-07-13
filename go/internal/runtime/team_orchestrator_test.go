@@ -51,14 +51,11 @@ func TestTeamOrchestrationReportRendersCompletedDuringSynthesis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read report: %v", err)
 	}
-	if !strings.Contains(string(data), "- status: completed
-") {
-		t.Fatalf("report should render final completed status, got:
-%s", string(data))
+	if !strings.Contains(string(data), "- status: completed\n") {
+		t.Fatalf("report should render final completed status, got:\n%s", string(data))
 	}
 	if strings.Contains(string(data), "- status: synthesizing") || strings.Contains(string(data), "- status: running") {
-		t.Fatalf("report should not render transient status, got:
-%s", string(data))
+		t.Fatalf("report should not render transient status, got:\n%s", string(data))
 	}
 }
 
@@ -388,8 +385,7 @@ func TestTeamOrchestratorSpawnsBackupAgentForFailedLane(t *testing.T) {
 		t.Fatalf("expected covered task after backup recovery, got %+v", snapshot.Orchestration.TaskCoverage)
 	}
 	seenDescriptions := []string{<-seen, <-seen}
-	if !strings.Contains(strings.Join(seenDescriptions, "
-"), "Backup recovery") {
+	if !strings.Contains(strings.Join(seenDescriptions, "\n"), "Backup recovery") {
 		t.Fatalf("backup agent was not launched, seen descriptions=%+v", seenDescriptions)
 	}
 }
@@ -424,15 +420,13 @@ func TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty(t *testing.T) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v
-%s", args, err, string(output))
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
 		}
 	}
 	runGit("init")
 	runGit("config", "user.email", "team-readonly@example.com")
 	runGit("config", "user.name", "Team Readonly")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", "README.md")
@@ -440,8 +434,7 @@ func TestMergeTeamAgentWorktreesSkipsReadOnlyLaneWhenParentDirty(t *testing.T) {
 	worktree := filepath.Join(t.TempDir(), "review-worktree")
 	branch := "tastecode/agent-review"
 	runGit("worktree", "add", "-b", branch, worktree, "HEAD")
-	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("local dirty change
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("local dirty change\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	responsibility := "implement"
@@ -482,15 +475,13 @@ func TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty(t *testing.
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v
-%s", args, err, string(output))
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
 		}
 	}
 	runGit("init")
 	runGit("config", "user.email", "team-auto@example.com")
 	runGit("config", "user.name", "Team Auto")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", "README.md")
@@ -498,8 +489,7 @@ func TestMergeTeamAgentWorktreesAutoSkipsNoDiffBranchWhenParentDirty(t *testing.
 	worktree := filepath.Join(t.TempDir(), "auto-worktree")
 	branch := "tastecode/agent-auto"
 	runGit("worktree", "add", "-b", branch, worktree, "HEAD")
-	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("local dirty change
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "dirty.txt"), []byte("local dirty change\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	responsibility := "implement"
@@ -539,16 +529,14 @@ func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
 		cmd.Dir = dir
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("git %v in %s failed: %v
-%s", args, dir, err, string(output))
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(output))
 		}
 		return string(output)
 	}
 	runGit(repo, "init")
 	runGit(repo, "config", "user.email", "team-merge@example.com")
 	runGit(repo, "config", "user.name", "Team Merge")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit(repo, "add", "README.md")
@@ -556,8 +544,7 @@ func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
 	worktree := filepath.Join(t.TempDir(), "dirty-worktree")
 	branch := "tastecode/agent-dirty"
 	runGit(repo, "worktree", "add", "-b", branch, worktree, "HEAD")
-	if err := os.WriteFile(filepath.Join(worktree, "feature.txt"), []byte("agent change
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(worktree, "feature.txt"), []byte("agent change\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	responsibility := "implement"
@@ -589,14 +576,12 @@ func TestMergeTeamAgentWorktreesCommitsDirtyWorktreeBeforeMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("merged file missing from parent repo: %v", err)
 	}
-	if string(data) != "agent change
-" {
+	if string(data) != "agent change\n" {
 		t.Fatalf("merged file content = %q", string(data))
 	}
 	log := runGit(repo, "log", "--oneline", "--all", "-5")
 	if !strings.Contains(log, "chore: team agent agent-dirty") {
-		t.Fatalf("expected coordinator-created agent commit in log:
-%s", log)
+		t.Fatalf("expected coordinator-created agent commit in log:\n%s", log)
 	}
 	if dirty := strings.TrimSpace(runGit(worktree, "status", "--porcelain")); dirty != "" {
 		t.Fatalf("worktree should be clean after coordinator commit, got %q", dirty)
@@ -618,8 +603,7 @@ func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
 		cmd.Dir = dir
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("git %v in %s failed: %v
-%s", args, dir, err, string(output))
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(output))
 		}
 		return string(output)
 	}
@@ -634,8 +618,7 @@ func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit(repo, "add", ".")
@@ -651,8 +634,7 @@ func TestTeamOrchestratorVerifiesAfterAllWorktreesMerged(t *testing.T) {
 		worktree := filepath.Join(t.TempDir(), agentID)
 		branch := "tastecode/" + agentID
 		runGit(repo, "worktree", "add", "-b", branch, worktree, "HEAD")
-		if err := os.WriteFile(filepath.Join(worktree, files[i]), []byte(agentID+"
-"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(worktree, files[i]), []byte(agentID+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		manifest := &tools.AgentOutput{
@@ -727,8 +709,7 @@ func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v in %s failed: %v
-%s", args, dir, err, string(output))
+			t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(output))
 		}
 	}
 	runGit(repo, "init")
@@ -742,8 +723,7 @@ func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(settings), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit(repo, "add", ".")
@@ -757,8 +737,7 @@ func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
 	worktree := filepath.Join(t.TempDir(), agentID)
 	branch := "tastecode/" + agentID
 	runGit(repo, "worktree", "add", "-b", branch, worktree, "HEAD")
-	if err := os.WriteFile(filepath.Join(worktree, "feature.txt"), []byte("agent change
-"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(worktree, "feature.txt"), []byte("agent change\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	manifest := &tools.AgentOutput{
@@ -775,10 +754,7 @@ func TestTeamOrchestratorCompletesWhenPostMergeVerificationFails(t *testing.T) {
 		ManifestFile:     filepath.Join(agentStore, agentID+".json"),
 		CurrentActivity:  "completed",
 	}
-	if err := os.WriteFile(manifest.OutputFile, []byte("## Result
-
-Implemented feature.
-"), 0o644); err != nil {
+	if err := os.WriteFile(manifest.OutputFile, []byte("## Result\n\nImplemented feature.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := tools.SaveAgentManifest(manifest); err != nil {
@@ -805,8 +781,7 @@ Implemented feature.
 	if updated.Orchestration.Verification == nil || updated.Orchestration.Verification.Status != "failed" {
 		t.Fatalf("failed verification should be preserved, got %+v", updated.Orchestration.Verification)
 	}
-	if len(updated.Orchestration.Warnings) == 0 || !strings.Contains(strings.Join(updated.Orchestration.Warnings, "
-"), "post-merge verification failed") {
+	if len(updated.Orchestration.Warnings) == 0 || !strings.Contains(strings.Join(updated.Orchestration.Warnings, "\n"), "post-merge verification failed") {
 		t.Fatalf("expected verification warning, got %+v", updated.Orchestration.Warnings)
 	}
 	warningEvent := false
@@ -854,16 +829,7 @@ func TestTeamOrchestrationReportSynthesizesAgentResults(t *testing.T) {
 	team := Team{TeamID: "team-review", Name: "Review team", Status: TeamCompleted}
 	outputFile := filepath.Join(t.TempDir(), "agent-review.md")
 	longFinding := strings.TrimSpace("Full detail preserved: " + strings.Repeat("route propagation evidence ", 120))
-	if err := os.WriteFile(outputFile, []byte("handoff
-
-## Result
-
-Found issue A in routing.
-
-Found issue B in UI reporting.
-
-"+longFinding+"
-"), 0o644); err != nil {
+	if err := os.WriteFile(outputFile, []byte("handoff\n\n## Result\n\nFound issue A in routing.\n\nFound issue B in UI reporting.\n\n"+longFinding+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	agents := []*tools.AgentOutput{{
@@ -888,8 +854,7 @@ Found issue B in UI reporting.
 		!strings.Contains(resultSummary, "Found issue B in UI reporting") ||
 		!strings.Contains(resultSummary, longFinding) ||
 		strings.Contains(resultSummary, "...") {
-		t.Fatalf("coordination summary did not synthesize agent result:
-%s", resultSummary)
+		t.Fatalf("coordination summary did not synthesize agent result:\n%s", resultSummary)
 	}
 	data, err := os.ReadFile(resultFile)
 	if err != nil {
@@ -900,8 +865,7 @@ Found issue B in UI reporting.
 		!strings.Contains(report, "## Agent Results") ||
 		!strings.Contains(report, "Found issue A in routing") ||
 		!strings.Contains(report, longFinding) {
-		t.Fatalf("report missing synthesized detail:
-%s", report)
+		t.Fatalf("report missing synthesized detail:\n%s", report)
 	}
 }
 

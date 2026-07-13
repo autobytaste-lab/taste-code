@@ -88,8 +88,7 @@ func gitOutputStringAt(ctx context.Context, cwd string, args ...string) string {
 // parseNameStatus implements the parse name status operation.
 func parseNameStatus(output string) []ChangedFile {
 	var files []ChangedFile
-	for _, line := range strings.Split(strings.TrimSpace(output), "
-") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -118,8 +117,7 @@ func parseNameStatus(output string) []ChangedFile {
 // parseNumstat implements the parse numstat operation.
 func parseNumstat(output string) []ChangedFile {
 	var files []ChangedFile
-	for _, line := range strings.Split(strings.TrimSpace(output), "
-") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -286,8 +284,7 @@ func filterPreTurnWorkingTree(files []ChangedFile, preTurn []ChangedFile) []Chan
 func untrackedChangedFiles(ctx context.Context, cwd string) []ChangedFile {
 	out := gitOutputStringAt(ctx, cwd, "ls-files", "--others", "--exclude-standard")
 	var files []ChangedFile
-	for _, line := range strings.Split(strings.TrimSpace(out), "
-") {
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		path := strings.TrimSpace(line)
 		if path != "" {
 			files = append(files, ChangedFile{Path: path, Status: "untracked"})

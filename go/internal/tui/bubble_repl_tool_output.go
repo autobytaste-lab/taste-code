@@ -521,15 +521,11 @@ func bashDurationText(parsed map[string]interface{}) string {
 
 // bashOutputLines implements the bash output lines operation.
 func bashOutputLines(output string) []string {
-	output = strings.TrimRight(strings.ReplaceAll(output, "\r
-", "
-"), "
-")
+	output = strings.TrimRight(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
 	if strings.TrimSpace(output) == "" {
 		return nil
 	}
-	return strings.Split(output, "
-")
+	return strings.Split(output, "\n")
 }
 
 // bashCompactOutputPreview implements the bash compact output preview operation.
@@ -624,9 +620,7 @@ func formatWriteToolOutputWithInput(parsed map[string]interface{}, input map[str
 		return lines
 	}
 	lines = append(lines, "Code changes")
-	for _, line := range strings.Split(strings.TrimRight(content, "
-"), "
-") {
+	for _, line := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
 		lines = append(lines, "+  "+line)
 	}
 	return lines
@@ -658,13 +652,11 @@ func countWrittenContentLines(content string) int {
 	if content == "" {
 		return 0
 	}
-	trimmed := strings.TrimRight(content, "
-")
+	trimmed := strings.TrimRight(content, "\n")
 	if trimmed == "" {
 		return 0
 	}
-	return len(strings.Split(trimmed, "
-"))
+	return len(strings.Split(trimmed, "\n"))
 }
 
 // formatEditToolOutput implements the format edit tool output operation.
@@ -704,12 +696,8 @@ func formatEditToolInputDiffLines(input map[string]interface{}, showFull bool) [
 	if oldText == "" && newText == "" {
 		return nil
 	}
-	oldLines := strings.Split(strings.TrimRight(oldText, "
-"), "
-")
-	newLines := strings.Split(strings.TrimRight(newText, "
-"), "
-")
+	oldLines := strings.Split(strings.TrimRight(oldText, "\n"), "\n")
+	newLines := strings.Split(strings.TrimRight(newText, "\n"), "\n")
 	if oldText == "" {
 		oldLines = nil
 	}
@@ -979,8 +967,7 @@ func formatSearchToolOutput(parsed map[string]interface{}) []string {
 }
 
 func firstNonEmptySearchContentLine(content string) string {
-	for _, line := range strings.Split(content, "
-") {
+	for _, line := range strings.Split(content, "\n") {
 		line = compactWhitespace(strings.TrimSpace(line))
 		if line != "" {
 			return line
@@ -1033,17 +1020,13 @@ func markdownToolText(parsed map[string]interface{}) string {
 
 // renderMarkdownToolLines implements the render markdown tool lines operation.
 func renderMarkdownToolLines(markdown string) []string {
-	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r
-"), "\r
-", "
-")
+	markdown = strings.ReplaceAll(strings.TrimRight(markdown, "\r\n"), "\r\n", "\n")
 	if strings.TrimSpace(markdown) == "" {
 		return nil
 	}
 	var lines []string
 	inFence := false
-	for _, raw := range strings.Split(markdown, "
-") {
+	for _, raw := range strings.Split(markdown, "\n") {
 		line := strings.TrimRight(raw, "\r")
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
@@ -1187,11 +1170,8 @@ func summarizeGenericToolValue(value interface{}) string {
 		if trimmed == "" {
 			return ""
 		}
-		if strings.Contains(trimmed, "
-") {
-			return fmt.Sprintf("%d lines", len(strings.Split(strings.TrimRight(trimmed, "
-"), "
-")))
+		if strings.Contains(trimmed, "\n") {
+			return fmt.Sprintf("%d lines", len(strings.Split(strings.TrimRight(trimmed, "\n"), "\n")))
 		}
 		return shortenMiddle(trimmed, 72)
 	case float64:

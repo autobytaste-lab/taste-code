@@ -779,8 +779,7 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 				s, ok := hostname.(string)
 				if !ok {
 					add("tailscale.hostname", "must be a string")
-				} else if strings.ContainsAny(strings.TrimSpace(s), " \t\r
-/") {
+				} else if strings.ContainsAny(strings.TrimSpace(s), " \t\r\n/") {
 					add("tailscale.hostname", "must be a hostname without whitespace or slashes")
 				}
 			}
@@ -871,8 +870,7 @@ func ValidateSettingsMap(settings map[string]interface{}) []SettingsValidationEr
 				dsnEnv, ok := dsnEnvRaw.(string)
 				if !ok {
 					add("sessionPersistence.postgresDsnEnv", "must be a string")
-				} else if strings.TrimSpace(dsnEnv) == "" || strings.ContainsAny(strings.TrimSpace(dsnEnv), " \t\r
-") {
+				} else if strings.TrimSpace(dsnEnv) == "" || strings.ContainsAny(strings.TrimSpace(dsnEnv), " \t\r\n") {
 					add("sessionPersistence.postgresDsnEnv", "must be a non-empty environment variable name")
 				}
 			}

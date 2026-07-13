@@ -582,8 +582,7 @@ func ValidateWorkspaceSettingsPatch(patch WorkspaceSettingsPatch) ([]string, err
 	}
 	tailscale := patch.Settings.Tailscale
 	if !isZeroTailscaleSettingsView(tailscale) {
-		if strings.ContainsAny(strings.TrimSpace(tailscale.Hostname), " \t\r
-/") {
+		if strings.ContainsAny(strings.TrimSpace(tailscale.Hostname), " \t\r\n/") {
 			fields = append(fields, WorkspaceSettingsFieldError{Field: "tailscale.hostname", Message: "hostname must not contain whitespace or slashes"})
 		}
 		if tailscale.ListenPort < 0 || tailscale.ListenPort > 65535 {
@@ -1028,8 +1027,7 @@ func writeJSONAtomic(path string, doc map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("create settings dir: %w", err)
 	}

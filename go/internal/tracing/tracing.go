@@ -220,8 +220,7 @@ func (t *SessionTracer) writeEvent(event TelemetryEvent) error {
 	if err != nil {
 		return fmt.Errorf("marshal telemetry event: %w", err)
 	}
-	_, err = t.file.Write(append(data, '
-'))
+	_, err = t.file.Write(append(data, '\n'))
 	return err
 }
 

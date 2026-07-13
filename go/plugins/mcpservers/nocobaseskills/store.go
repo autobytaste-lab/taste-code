@@ -148,9 +148,7 @@ func (s Store) Search(query string, max int) ([]Skill, error) {
 	matches := make([]Skill, 0)
 	for _, skill := range skills {
 		content, _ := os.ReadFile(skill.Path)
-		haystack := strings.ToLower(skill.Name + "
-" + skill.Description + "
-" + string(content))
+		haystack := strings.ToLower(skill.Name + "\n" + skill.Description + "\n" + string(content))
 		if containsAll(haystack, terms) {
 			matches = append(matches, skill)
 		}
@@ -185,13 +183,7 @@ func (s Store) Run(name, args string) (map[string]any, error) {
 		return nil, err
 	}
 	context := strings.TrimSpace(args)
-	prompt := strings.TrimSpace("Use the bundled NocoBase skill `" + skill.Name + "` to help build a NocoBase project.
-
-Task/context:
-" + context + "
-
-Skill guidance:
-" + skill.Content)
+	prompt := strings.TrimSpace("Use the bundled NocoBase skill `" + skill.Name + "` to help build a NocoBase project.\n\nTask/context:\n" + context + "\n\nSkill guidance:\n" + skill.Content)
 	return map[string]any{
 		"skill":             skill.Name,
 		"description":       skill.Description,
@@ -208,8 +200,7 @@ Skill guidance:
 
 func parseSkill(name, path, content string) Skill {
 	desc := "Bundled NocoBase skill."
-	for _, line := range strings.Split(content, "
-") {
+	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "description:") {
 			desc = strings.TrimSpace(strings.TrimPrefix(line, "description:"))

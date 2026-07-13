@@ -429,13 +429,7 @@ func TestAdminClientPolicyWritesRequireETagAndNormalizeStaleETag(t *testing.T) {
 // TestAdminClientSetRawPolicyPreservesHuJSONBody verifies the behavior covered by admin client
 // set raw policy preserves hu json body.
 func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
-	raw := "{
-  // TasteCode tag owners
-  \"tagOwners\": {
-    \"tag:tastecode-runtime\": [\"tag:tastecode-runtime\"],
-  },
-}
-"
+	raw := "{\n  // TasteCode tag owners\n  \"tagOwners\": {\n    \"tag:tastecode-runtime\": [\"tag:tastecode-runtime\"],\n  },\n}\n"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v2/tailnet/example.com/acl" {
 			http.NotFound(w, r)
@@ -445,11 +439,7 @@ func TestAdminClientSetRawPolicyPreservesHuJSONBody(t *testing.T) {
 			t.Errorf("If-Match = %q", got)
 		}
 		if body := readRequestBody(t, r); body != raw {
-			t.Fatalf("policy body was not preserved:
-got:
-%s
-want:
-%s", body, raw)
+			t.Fatalf("policy body was not preserved:\ngot:\n%s\nwant:\n%s", body, raw)
 		}
 		w.WriteHeader(http.StatusOK)
 	}))

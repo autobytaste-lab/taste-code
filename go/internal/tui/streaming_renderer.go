@@ -225,22 +225,19 @@ func (tb *ToolBlock) Render() string {
 	if len(tb.input) > 0 {
 		sb.WriteString(":")
 		for k, v := range tb.input {
-			sb.WriteString(fmt.Sprintf("
-  %s = %v", k, v))
+			sb.WriteString(fmt.Sprintf("\n  %s = %v", k, v))
 		}
 	}
 
 	if tb.status == "running" {
 		elapsed := time.Since(tb.started)
-		sb.WriteString(fmt.Sprintf("
-  ⏱️ Running for %s...", formatDuration(elapsed)))
+		sb.WriteString(fmt.Sprintf("\n  ⏱️ Running for %s...", formatDuration(elapsed)))
 	} else if tb.output != "" {
 		outputPreview := tb.output
 		if len(outputPreview) > 200 {
 			outputPreview = outputPreview[:200] + "..."
 		}
-		sb.WriteString(fmt.Sprintf("
-  %s", outputPreview))
+		sb.WriteString(fmt.Sprintf("\n  %s", outputPreview))
 
 		if tb.duration > 0 {
 			sb.WriteString(fmt.Sprintf(" (%s)", formatDuration(tb.duration)))
@@ -292,23 +289,17 @@ func (ts *TurnSummary) SetCompaction() {
 func (ts *TurnSummary) Render() string {
 	var sb strings.Builder
 
-	sb.WriteString("=== Turn Summary ===
-")
-	sb.WriteString(fmt.Sprintf("  Iterations: %d
-", ts.iterations))
-	sb.WriteString(fmt.Sprintf("  Tokens: %d total (%d in, %d out)
-", ts.totalTokens, ts.inputTokens, ts.outputTokens))
-	sb.WriteString(fmt.Sprintf("  Tool calls: %d (✅ %d, ❌ %d)
-", ts.toolCalls, ts.toolSuccesses, ts.toolErrors))
+	sb.WriteString("=== Turn Summary ===\n")
+	sb.WriteString(fmt.Sprintf("  Iterations: %d\n", ts.iterations))
+	sb.WriteString(fmt.Sprintf("  Tokens: %d total (%d in, %d out)\n", ts.totalTokens, ts.inputTokens, ts.outputTokens))
+	sb.WriteString(fmt.Sprintf("  Tool calls: %d (✅ %d, ❌ %d)\n", ts.toolCalls, ts.toolSuccesses, ts.toolErrors))
 
 	if ts.duration > 0 {
-		sb.WriteString(fmt.Sprintf("  Duration: %s
-", formatDuration(ts.duration)))
+		sb.WriteString(fmt.Sprintf("  Duration: %s\n", formatDuration(ts.duration)))
 	}
 
 	if ts.hasCompaction {
-		sb.WriteString("  ⚠️ Session compaction occurred
-")
+		sb.WriteString("  ⚠️ Session compaction occurred\n")
 	}
 
 	return sb.String()

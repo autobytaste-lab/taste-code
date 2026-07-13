@@ -251,8 +251,7 @@ func (m *AudioInferenceManager) capturePipe(r io.Reader) {
 		n, err := r.Read(buf)
 		if n > 0 {
 			pending.Write(buf[:n])
-			parts := strings.Split(pending.String(), "
-")
+			parts := strings.Split(pending.String(), "\n")
 			pending.Reset()
 			pending.WriteString(parts[len(parts)-1])
 			for _, part := range parts[:len(parts)-1] {

@@ -32,8 +32,7 @@ func TestParseInput_EmptyInput(t *testing.T) {
 
 // TestParseInput_WhitespaceOnly verifies the behavior covered by parse input whitespace only.
 func TestParseInput_WhitespaceOnly(t *testing.T) {
-	_, err := ParseInput("   
-  ")
+	_, err := ParseInput("   \n  ")
 	if err == nil {
 		t.Error("expected error for whitespace-only input")
 	}

@@ -166,8 +166,7 @@ func wrapText(text string, width int) []string {
 		width = 80
 	}
 	var out []string
-	for _, paragraph := range strings.Split(text, "
-") {
+	for _, paragraph := range strings.Split(text, "\n") {
 		runes := []rune(paragraph)
 		if len(runes) == 0 {
 			out = append(out, "")
@@ -197,8 +196,7 @@ func fitViewport(view string, width int, height int) string {
 	if height <= 0 {
 		height = 24
 	}
-	sourceLines := strings.Split(view, "
-")
+	sourceLines := strings.Split(view, "\n")
 	lines := make([]string, 0, len(sourceLines))
 	for _, line := range sourceLines {
 		lines = append(lines, wrapVisibleLine(line, width)...)
@@ -206,8 +204,7 @@ func fitViewport(view string, width int, height int) string {
 	if len(lines) > height {
 		lines = lines[len(lines)-height:]
 	}
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // fitLine implements the fit line operation.
@@ -232,13 +229,11 @@ func fitMultiline(text string, width int) string {
 	if width <= 0 {
 		width = 80
 	}
-	lines := strings.Split(text, "
-")
+	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		lines[i] = fitLine(line, width)
 	}
-	return strings.Join(lines, "
-")
+	return strings.Join(lines, "\n")
 }
 
 // wrapFooterLine implements the wrap footer line operation.

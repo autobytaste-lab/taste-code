@@ -47,8 +47,7 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 	streamedAssistantTexts := make([]string, 0, 2)
 	var streamedAssistantText strings.Builder
 	flushStreamedAssistantText := func() {
-		text := strings.TrimRight(streamedAssistantText.String(), "
-")
+		text := strings.TrimRight(streamedAssistantText.String(), "\n")
 		streamedAssistantText.Reset()
 		if strings.TrimSpace(text) != "" {
 			streamedAssistantTexts = append(streamedAssistantTexts, text)

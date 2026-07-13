@@ -217,8 +217,7 @@ func lipglossColor(color RgbColor) lipgloss.Color {
 
 // renderUserBlock implements the render user block operation.
 func renderUserBlock(entry bubbleEntry, contentWidth int, bandWidth int) []string {
-	content := strings.TrimRight(entry.Content, "
-")
+	content := strings.TrimRight(entry.Content, "\n")
 	if looksLikeMarkdownContent(content) {
 		content = markdownDisplayContent(content)
 	}
@@ -319,8 +318,7 @@ func wrapAssistantDisplaySegments(entry bubbleEntry, rawContent string, content 
 
 	var out []string
 	position := 0
-	for _, paragraph := range strings.Split(content, "
-") {
+	for _, paragraph := range strings.Split(content, "\n") {
 		paragraphRunes := []rune(paragraph)
 		if len(paragraphRunes) == 0 {
 			out = append(out, "")
@@ -480,8 +478,7 @@ func isGuideLabelLine(line string) bool {
 // containsSlashCommand implements the contains slash command operation.
 func containsSlashCommand(line string) bool {
 	for _, field := range strings.Fields(line) {
-		token := strings.Trim(field, " \t\r
-.,;:()[]{}<>\"'")
+		token := strings.Trim(field, " \t\r\n.,;:()[]{}<>\"'")
 		if len(token) > 1 && strings.HasPrefix(token, "/") {
 			return true
 		}
@@ -491,16 +488,12 @@ func containsSlashCommand(line string) bool {
 
 // looksLikeMarkdownContent implements the looks like markdown content operation.
 func looksLikeMarkdownContent(content string) bool {
-	content = strings.ReplaceAll(strings.TrimRight(content, "\r
-"), "\r
-", "
-")
+	content = strings.ReplaceAll(strings.TrimRight(content, "\r\n"), "\r\n", "\n")
 	if strings.TrimSpace(content) == "" {
 		return false
 	}
 	inFence := false
-	for _, raw := range strings.Split(content, "
-") {
+	for _, raw := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(raw)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			return true
@@ -543,9 +536,7 @@ func markdownDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
 	}
-	lines := strings.Split(strings.TrimRight(content, "
-"), "
-")
+	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
 	out := make([]string, 0, len(lines))
 	inFence := false
 	for _, line := range lines {
@@ -568,8 +559,7 @@ func markdownDisplayContent(content string) string {
 		}
 		out = append(out, markdownDisplayLine(line))
 	}
-	return strings.Join(out, "
-")
+	return strings.Join(out, "\n")
 }
 
 // markdownDisplayLine implements the markdown display line operation.
@@ -879,8 +869,7 @@ func normalizeAssistantDisplayContent(content string) string {
 	if strings.TrimSpace(content) == "" {
 		return ""
 	}
-	return strings.TrimLeft(content, " \t\r
-")
+	return strings.TrimLeft(content, " \t\r\n")
 }
 
 // assistantBullet implements the assistant bullet operation.

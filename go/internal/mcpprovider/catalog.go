@@ -201,6 +201,5 @@ func writeMarketplaceCatalogCache(path string, catalog MarketplaceCatalog) error
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '
-'), 0644)
+	return os.WriteFile(path, append(data, '\n'), 0644)
 }

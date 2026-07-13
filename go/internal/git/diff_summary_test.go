@@ -16,8 +16,7 @@ import (
 func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base
-")
+	writeRepoFile(t, repo, "README.md", "base\n")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "base")
 
@@ -26,11 +25,8 @@ func TestTurnDiffSummaryIncludesCommittedChanges(t *testing.T) {
 		t.Fatalf("HeadRef start: %v", err)
 	}
 
-	writeRepoFile(t, repo, "README.md", "base
-changed
-")
-	writeRepoFile(t, repo, "docs/spec.md", "spec
-")
+	writeRepoFile(t, repo, "README.md", "base\nchanged\n")
+	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
 	gitCmd(t, repo, "add", "README.md", "docs/spec.md")
 	gitCmd(t, repo, "commit", "-m", "task")
 
@@ -51,25 +47,18 @@ changed
 func TestTurnDiffSummaryIncludesWorkingTreeChangesAfterEndRef(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base
-")
+	writeRepoFile(t, repo, "README.md", "base\n")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "base")
 
 	start, _ := HeadRef(ctx, repo)
-	writeRepoFile(t, repo, "README.md", "base
-committed
-")
+	writeRepoFile(t, repo, "README.md", "base\ncommitted\n")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "task")
 	end, _ := HeadRef(ctx, repo)
 
-	writeRepoFile(t, repo, "README.md", "base
-committed
-working
-")
-	writeRepoFile(t, repo, "notes.txt", "untracked
-")
+	writeRepoFile(t, repo, "README.md", "base\ncommitted\nworking\n")
+	writeRepoFile(t, repo, "notes.txt", "untracked\n")
 
 	summary, err := TurnDiffSummary(ctx, repo, start, end)
 	if err != nil {
@@ -83,24 +72,19 @@ working
 func TestTurnDiffSummarySinceFiltersUnchangedPreTurnWorkingTree(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base
-")
-	writeRepoFile(t, repo, "old.txt", "old
-")
+	writeRepoFile(t, repo, "README.md", "base\n")
+	writeRepoFile(t, repo, "old.txt", "old\n")
 	gitCmd(t, repo, "add", "README.md", "old.txt")
 	gitCmd(t, repo, "commit", "-m", "base")
 
-	writeRepoFile(t, repo, "old.txt", "old
-dirty before turn
-")
+	writeRepoFile(t, repo, "old.txt", "old\ndirty before turn\n")
 	preTurn, err := WorkingTreeSummary(ctx, repo)
 	if err != nil {
 		t.Fatalf("WorkingTreeSummary: %v", err)
 	}
 	start, _ := HeadRef(ctx, repo)
 
-	writeRepoFile(t, repo, "latest.txt", "new this turn
-")
+	writeRepoFile(t, repo, "latest.txt", "new this turn\n")
 	end, _ := HeadRef(ctx, repo)
 
 	summary, err := TurnDiffSummarySince(ctx, repo, start, end, preTurn)
@@ -115,20 +99,16 @@ dirty before turn
 func TestReviewDiffSummaryUsesDefaultBranchMergeBase(t *testing.T) {
 	ctx := context.Background()
 	repo := initTempGitRepo(t)
-	writeRepoFile(t, repo, "README.md", "base
-")
+	writeRepoFile(t, repo, "README.md", "base\n")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "base")
 	gitCmd(t, repo, "branch", "-M", "main")
 	gitCmd(t, repo, "checkout", "-b", "feature")
 
-	writeRepoFile(t, repo, "README.md", "base
-feature
-")
+	writeRepoFile(t, repo, "README.md", "base\nfeature\n")
 	gitCmd(t, repo, "add", "README.md")
 	gitCmd(t, repo, "commit", "-m", "feature one")
-	writeRepoFile(t, repo, "docs/spec.md", "spec
-")
+	writeRepoFile(t, repo, "docs/spec.md", "spec\n")
 	gitCmd(t, repo, "add", "docs/spec.md")
 	gitCmd(t, repo, "commit", "-m", "AutoByTaste spec")
 
@@ -171,8 +151,7 @@ func gitCmd(t *testing.T, repo string, args ...string) string {
 	cmd.Dir = repo
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %v failed: %v
-%s", args, err, string(out))
+		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
 	}
 	return string(out)
 }

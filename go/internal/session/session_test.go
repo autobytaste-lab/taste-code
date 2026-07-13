@@ -196,8 +196,7 @@ func TestRenamePersistsInJSONLMeta(t *testing.T) {
 		t.Fatalf("read saved file: %v", err)
 	}
 	if !strings.Contains(string(data), `"title":"Sprint planning"`) {
-		t.Fatalf("saved session missing title:
-%s", string(data))
+		t.Fatalf("saved session missing title:\n%s", string(data))
 	}
 
 	loaded, err := LoadFromPath(path)
@@ -297,9 +296,7 @@ func TestLoadRepairsMalformedToolFragments(t *testing.T) {
 	sess := New()
 	sess.Messages = append(sess.Messages, types.NewUserText("create readme.md"))
 	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{
-		{Type: "text", Text: "
-
-"},
+		{Type: "text", Text: "\n\n"},
 		types.NewToolUseBlock("call_ok", "bash", ""),
 		{Type: "tool_use", ToolInput: `{"`},
 		{Type: "tool_use", ToolInput: `command`},

@@ -53,8 +53,7 @@ func TestOpenAICompatBuildRequestNormalizesSystemAfterProviderTransform(t *testi
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v
-%s", err, string(body))
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
 	}
 	if len(payload.Messages) != 3 {
 		t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
@@ -102,8 +101,7 @@ func TestOpenAICompatBuildRequestNormalizesLateInstructionRoleVariants(t *testin
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v
-%s", err, string(body))
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
 	}
 	if len(payload.Messages) != 3 {
 		t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
@@ -149,8 +147,7 @@ func TestOpenAICompatBuildRequestHoistsLatePersistedSystemSummary(t *testing.T) 
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		t.Fatalf("decode request body: %v
-%s", err, string(body))
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
 	}
 	if len(payload.Messages) != 4 {
 		t.Fatalf("messages len = %d, want 4: %#v", len(payload.Messages), payload.Messages)
@@ -173,9 +170,7 @@ func TestOpenAICompatStreamFinalizesWhenVLLMClosesWithoutDone(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"hello from vllm"}}]}`+"
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"hello from vllm"}}]}`+"\n\n")
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
@@ -223,18 +218,10 @@ func TestOpenAICompatStreamDeduplicatesCumulativeTextSnapshots(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me"}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me search"}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me search now."},"finish_reason":"stop"}]}`+"
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me search"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Let me search now."},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -267,12 +254,8 @@ func TestOpenAICompatStreamDeduplicatesRepeatedAssistantText(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Good, I updated the artifact link chip. Now let me update the inline artifact file link. Good, I updated the artifact link chip. Now let me update the inline artifact file link."}}]}`+"
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Good, I updated the artifact link chip. Now let me update the inline artifact file link. Good, I updated the artifact link chip. Now let me update the inline artifact file link."}}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -306,18 +289,10 @@ func TestOpenAICompatStreamForwardsIncrementalToolArgumentDeltas(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup","arguments":"{\"query\":"}}]}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"weather\"}"}}]}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"lookup","arguments":"{\"query\":"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"weather\"}"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -371,18 +346,10 @@ func TestOpenAICompatStreamBuffersToolArgumentsUntilFunctionName(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_delayed","function":{"arguments":"{\"command\":"}}]}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"pwd\","}}]}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"bash","arguments":"\"cwd\":true}"}}]},"finish_reason":"tool_calls"}]}`+"
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_delayed","function":{"arguments":"{\"command\":"}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"pwd\","}}]}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"bash","arguments":"\"cwd\":true}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -433,15 +400,9 @@ func TestOpenAICompatVLLMStreamDeduplicatesMirroredThinkContent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`+"
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"<think>plan</think>Answer."},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -516,21 +477,11 @@ func TestOpenAICompatStreamInterleavesReasoningTextToolAndFinalAnswer(t *testing
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"I will inspect. "}}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":"tool_calls"}]}`+"
-
-")
-		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Done."},"finish_reason":"stop"}]}`+"
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"I will inspect. "}}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+		_, _ = io.WriteString(w, `data: {"id":"cmpl-test","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Done."},"finish_reason":"stop"}]}`+"\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -591,12 +542,8 @@ func TestOpenAICompatStreamReportsMalformedSSEJSONAndFinalizes(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "data: {bad json
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, "data: {bad json\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -632,9 +579,7 @@ func TestOpenAICompatStreamSurfacesVLLMErrorFrameOnce(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `data: {"error":{"message":"unknown model","type":"BadRequestError","code":400}}`+"
-
-")
+		_, _ = io.WriteString(w, `data: {"error":{"message":"unknown model","type":"BadRequestError","code":400}}`+"\n\n")
 	}))
 	defer server.Close()
 
@@ -709,9 +654,7 @@ func TestOpenAICompatStreamSanitizesVLLMExtraDataToolArguments(t *testing.T) {
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -1072,8 +1015,7 @@ func TestTranslateMessage(t *testing.T) {
 	t.Run("tool result", func(t *testing.T) {
 		msg := types.ConversationMessage{
 			Role:   types.MessageRoleTool,
-			Blocks: []types.ContentBlock{{Type: "tool_result", Output: "file1
-file2", ToolUseID: "tool-123"}},
+			Blocks: []types.ContentBlock{{Type: "tool_result", Output: "file1\nfile2", ToolUseID: "tool-123"}},
 		}
 		result := translateMessage(&msg, model)
 		if len(result) != 1 {
@@ -1097,9 +1039,7 @@ file2", ToolUseID: "tool-123"}},
 
 	t.Run("user message with image", func(t *testing.T) {
 		imagePath := writeTempAttachment(t, "screen.png", []byte("pngdata"))
-		msg := types.NewUserText("Describe this
-
-Attached image: " + imagePath)
+		msg := types.NewUserText("Describe this\n\nAttached image: " + imagePath)
 		result := translateMessage(&msg, model)
 		if len(result) != 1 {
 			t.Fatalf("expected 1 result, got %d", len(result))
@@ -1683,12 +1623,8 @@ data: [DONE]
 func TestOpenAiCompatClientStreamMessageKeepsBodyOpen(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: [DONE]` + "
-
-"))
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
 	}))
 	defer server.Close()
 
@@ -1784,10 +1720,7 @@ func TestOpenAISSEMParserAcceptsLargeToolCallLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal frame: %v", err)
 	}
-	sseData := fmt.Sprintf("data: %s
-
-data: [DONE]
-", frame)
+	sseData := fmt.Sprintf("data: %s\n\ndata: [DONE]\n", frame)
 	body := io.NopCloser(strings.NewReader(sseData))
 	events := make(chan types.AssistantEvent, 64)
 
@@ -2038,12 +1971,8 @@ func TestOpenAiCompatStreamMessageAttachesRequestID(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(requestIDHeader, "req-stream")
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -2074,15 +2003,9 @@ func TestOpenAiCompatStreamMessageAttachesRequestID(t *testing.T) {
 func TestOpenAiCompatStreamMessageEmitsReasoningAlias(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Think.\"}}]}
-
-")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Think.\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -2183,8 +2106,7 @@ func TestOpenAICompatibleToolArgumentsSanitizesForVLLM(t *testing.T) {
 		want  string
 	}{
 		{name: "empty", input: "", want: "{}"},
-		{name: "whitespace", input: "  
-\t  ", want: "{}"},
+		{name: "whitespace", input: "  \n\t  ", want: "{}"},
 		{name: "valid object", input: `{"path":"README.md"}`, want: `{"path":"README.md"}`},
 		{name: "valid object with surrounding whitespace", input: "  {\"path\":\"README.md\"}  ", want: `{"path":"README.md"}`},
 		{name: "concatenated objects", input: `{"path":"README.md"}{"extra":true}`, want: "{}"},
@@ -2261,12 +2183,8 @@ func TestOpenAiCompatStreamMessageSanitizesMalformedToolArgumentsForVLLM(t *test
 			t.Fatalf("decode request body: %v", err)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -2430,12 +2348,8 @@ func TestOpenAiCompatBuildChatCompletionRequestKeepsStreamOptionsForOfficialOpen
 func TestOpenAiCompatStreamMessageExtractsFunctionGemmaToolCall(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"get_weather\\\",\\\"parameters\\\":{\\\"city\\\":\\\"Paris\\\"}}</tool_call>\"},\"finish_reason\":\"stop\"}]}
-
-")
-		_, _ = io.WriteString(w, "data: [DONE]
-
-")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"get_weather\\\",\\\"parameters\\\":{\\\"city\\\":\\\"Paris\\\"}}</tool_call>\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
@@ -2667,8 +2581,7 @@ func (r *wrappedUnexpectedEOFReader) Read(p []byte) (int, error) {
 func (r *wrappedUnexpectedEOFReader) Close() error { return nil }
 
 func TestForEachStreamLineTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
-	reader := &wrappedUnexpectedEOFReader{data: []byte("data: first
-")}
+	reader := &wrappedUnexpectedEOFReader{data: []byte("data: first\n")}
 	var lines []string
 	if err := forEachStreamLine(reader, func(line string) (bool, error) {
 		lines = append(lines, line)
@@ -2702,8 +2615,7 @@ func (r *stringUnexpectedEOFReader) Read(p []byte) (int, error) {
 func (r *stringUnexpectedEOFReader) Close() error { return nil }
 
 func TestForEachStreamLineTreatsStringUnexpectedEOFAsCleanEnd(t *testing.T) {
-	reader := &stringUnexpectedEOFReader{data: []byte("data: first
-")}
+	reader := &stringUnexpectedEOFReader{data: []byte("data: first\n")}
 	var lines []string
 	if err := forEachStreamLine(reader, func(line string) (bool, error) {
 		lines = append(lines, line)
@@ -2721,8 +2633,7 @@ func TestOpenAISSEMParserTreatsStringUnexpectedEOFAsCleanEnd(t *testing.T) {
 		`data: {"choices":[{"delta":{"content":"hello"}}]}`,
 		`data: {"choices":[{"finish_reason":"stop"}]}`,
 		"",
-	}, "
-")
+	}, "\n")
 	reader := &stringUnexpectedEOFReader{data: []byte(payload)}
 	events := make(chan types.AssistantEvent, 16)
 	parser := newOpenAISSEMParser("vLLM", "http://127.0.0.1:8000/v1", "")
@@ -2752,9 +2663,7 @@ func TestOpenAISSEMParserDeduplicatesCumulativeTextSnapshots(t *testing.T) {
 		`data: {"choices":[{"delta":{"content":"I will inspect first."},"finish_reason":"stop"}]}`,
 		`data: [DONE]`,
 		"",
-	}, "
-
-")
+	}, "\n\n")
 	body := io.NopCloser(strings.NewReader(payload))
 	events := make(chan types.AssistantEvent, 16)
 	parser := newOpenAISSEMParser("vLLM", "http://127.0.0.1:8000/v1", "")
@@ -2782,8 +2691,7 @@ func TestOpenAISSEMParserTreatsWrappedUnexpectedEOFAsCleanEnd(t *testing.T) {
 		`data: {"choices":[{"delta":{"content":"hello"}}]}`,
 		`data: {"choices":[{"finish_reason":"stop"}]}`,
 		"",
-	}, "
-")
+	}, "\n")
 	reader := &wrappedUnexpectedEOFReader{data: []byte(payload)}
 	events := make(chan types.AssistantEvent, 16)
 	parser := newOpenAISSEMParser("vLLM", "http://127.0.0.1:8000/v1", "")
@@ -2823,12 +2731,8 @@ func TestOpenAiCompatClientStreamMessageRetriesOnConnectionFailure(t *testing.T)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello after retry"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: [DONE]` + "
-
-"))
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"Hello after retry"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
 	}))
 	defer server.Close()
 
@@ -2917,12 +2821,8 @@ func TestOpenAiCompatClientStreamMessageSucceedsOnFirstAttempt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callCount++
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"First try"},"finish_reason":null}]}` + "
-
-"))
-		w.Write([]byte(`data: [DONE]` + "
-
-"))
+		w.Write([]byte(`data: {"id":"msg-1","model":"gpt-4","choices":[{"delta":{"role":"assistant","content":"First try"},"finish_reason":null}]}` + "\n\n"))
+		w.Write([]byte(`data: [DONE]` + "\n\n"))
 	}))
 	defer server.Close()
 

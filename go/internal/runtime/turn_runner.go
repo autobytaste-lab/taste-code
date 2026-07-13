@@ -144,8 +144,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 	if oversizedTokens, ok := session.CheckForOversizedFirstInput(
 		r.session, oversizedSingleMessageThreshold/4, // Lower threshold for single messages
 	); ok {
-		fmt.Printf("⚠️  Detected oversized user input (~%d tokens). Truncating to fit context window...
-", oversizedTokens)
+		fmt.Printf("⚠️  Detected oversized user input (~%d tokens). Truncating to fit context window...\n", oversizedTokens)
 
 		config := session.AggressiveCompactionConfig{
 			MaxTokensToPreserve: oversizedSingleMessageThreshold / 4,
@@ -587,8 +586,7 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		var toolContext strings.Builder
 		for _, tr := range toolResults {
 			toolContext.WriteString(tr.TextContent())
-			toolContext.WriteString("
-")
+			toolContext.WriteString("\n")
 		}
 		userInput = toolContext.String()
 		if nudge := turnEconomyPolicy.FinalAnswerNudgeForPrompt(turnEconomyState, initialUserInput); nudge != "" {

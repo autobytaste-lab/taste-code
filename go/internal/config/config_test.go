@@ -396,8 +396,7 @@ func TestSetPluginStateInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	if settings["defaultProvider"] != "openai" {
 		t.Fatalf("unrelated settings should be preserved: %+v", settings)
@@ -447,8 +446,7 @@ func TestSetMCPProviderStateInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	if settings["defaultProvider"] != "openai" {
 		t.Fatalf("unrelated settings should be preserved: %+v", settings)
@@ -480,8 +478,7 @@ func TestSetMCPProviderApprovalPolicyInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	providers := settings["mcpProviders"].(map[string]interface{})
 	policies := providers["approvalPolicies"].(map[string]interface{})
@@ -516,8 +513,7 @@ func TestSetMCPInstalledProviderInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	providers := settings["mcpProviders"].(map[string]interface{})
 	installed := providers["installed"].(map[string]interface{})
@@ -580,8 +576,7 @@ func TestSetProviderSelectionInSettings(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	for key, want := range map[string]string{
 		"model":          "gpt-5.5",
@@ -644,8 +639,7 @@ func TestSetProviderSelectionInSettingsMovesAPIKeyToUserSettings(t *testing.T) {
 	}
 	var userSettings map[string]interface{}
 	if err := json.Unmarshal(userData, &userSettings); err != nil {
-		t.Fatalf("user settings should remain JSON: %v
-%s", err, userData)
+		t.Fatalf("user settings should remain JSON: %v\n%s", err, userData)
 	}
 	providers := userSettings["providers"].(map[string]interface{})
 	deepseek := providers["deepseek"].(map[string]interface{})
@@ -675,8 +669,7 @@ func TestSetProviderSelectionInSettingsKeepsAPIKeyWhenTargetIsUserSettings(t *te
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("user settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("user settings should remain JSON: %v\n%s", err, data)
 	}
 	providers := settings["providers"].(map[string]interface{})
 	openai := providers["openai"].(map[string]interface{})
@@ -735,8 +728,7 @@ func TestSetPlanModeInSettingsRestoresPreviousPermissionMode(t *testing.T) {
 	}
 	var settings map[string]interface{}
 	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("settings should remain JSON: %v
-%s", err, data)
+		t.Fatalf("settings should remain JSON: %v\n%s", err, data)
 	}
 	if settings["defaultProvider"] != "openai" {
 		t.Fatalf("unrelated setting should be preserved: %+v", settings)
@@ -1319,8 +1311,7 @@ func TestLoadFromDir_NoFile(t *testing.T) {
 		t.Fatalf("expected default settings.json to be created: %v", err)
 	}
 	if string(data) != DefaultSettingsJSON {
-		t.Errorf("unexpected default settings content:
-%s", data)
+		t.Errorf("unexpected default settings content:\n%s", data)
 	}
 	if cfg.FeatureConfig.MaxIterations != 2147483647 {
 		t.Errorf("default maxIterations = %d, want 2147483647", cfg.FeatureConfig.MaxIterations)
@@ -2792,5 +2783,72 @@ func TestProviderEndpointSettingsMapPersistsToolCallParser(t *testing.T) {
 	})
 	if got := settings["toolCallParser"]; got != "function-gemma" {
 		t.Fatalf("toolCallParser = %#v, want function-gemma in %#v", got, settings)
+	}
+}
+
+func TestConfigLoaderLoadsProviderScopedChatTemplateKwargsFromUserSettings(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "project")
+	configHome := filepath.Join(root, ".tastecode")
+	if err := os.MkdirAll(cwd, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(configHome, 0755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{
+  "defaultProvider": "vllm",
+  "model": "local",
+  "providers": {
+    "vllm": {
+      "type": "vllm",
+      "baseURL": "http://localhost:8000/v1",
+      "openAIAPI": "chat_completions",
+      "toolCallParser": "qwen3_xml",
+      "chatTemplateKwargs": {
+        "enable_thinking": true,
+        "force_nonempty_content": true
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(configHome, "settings.json"), []byte(settings), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := NewConfigLoader(cwd, configHome).Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	provider := cfg.FeatureConfig.Providers["vllm"]
+	if provider.ChatTemplateKwargs == nil {
+		t.Fatalf("provider chatTemplateKwargs = nil, want populated map")
+	}
+	if got, ok := provider.ChatTemplateKwargs["enable_thinking"].(bool); !ok || !got {
+		t.Fatalf("provider chatTemplateKwargs[enable_thinking] = %#v, want true", provider.ChatTemplateKwargs["enable_thinking"])
+	}
+	if got, ok := provider.ChatTemplateKwargs["force_nonempty_content"].(bool); !ok || !got {
+		t.Fatalf("provider chatTemplateKwargs[force_nonempty_content] = %#v, want true", provider.ChatTemplateKwargs["force_nonempty_content"])
+	}
+}
+
+func TestProviderEndpointSettingsMapPersistsChatTemplateKwargs(t *testing.T) {
+	settings := providerEndpointSettingsMap(ProviderEndpointConfig{
+		Type:       "vllm",
+		OpenAIAPI:  "chat_completions",
+		ChatTemplateKwargs: map[string]interface{}{
+			"enable_thinking": true,
+		},
+	})
+	raw, ok := settings["chatTemplateKwargs"]
+	if !ok {
+		t.Fatalf("chatTemplateKwargs missing from %#v", settings)
+	}
+	kwargs, ok := raw.(map[string]interface{})
+	if !ok {
+		t.Fatalf("chatTemplateKwargs = %#v, want map[string]interface{}", raw)
+	}
+	if got, ok := kwargs["enable_thinking"].(bool); !ok || !got {
+		t.Fatalf("chatTemplateKwargs[enable_thinking] = %#v, want true", kwargs["enable_thinking"])
 	}
 }

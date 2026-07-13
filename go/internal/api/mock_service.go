@@ -218,8 +218,7 @@ func (m *MockAnthropicService) handleRequest(w http.ResponseWriter, r *http.Requ
 // detectScenario extracts the scenario name from the request body.
 func detectScenario(rawBody string) Scenario {
 	// Find the last user message and look for the scenario prefix
-	lines := strings.Split(rawBody, "
-")
+	lines := strings.Split(rawBody, "\n")
 	var lastUserText string
 	for _, line := range lines {
 		if strings.Contains(line, `"role":"user"`) || strings.Contains(line, `"role": "user"`) {
@@ -241,8 +240,7 @@ func detectScenario(rawBody string) Scenario {
 		// Try to find PARITY_SCENARIO in the raw body
 		if idx := strings.Index(rawBody, ScenarioPrefix); idx >= 0 {
 			rest := rawBody[idx+len(ScenarioPrefix):]
-			end := strings.IndexAny(rest, " \t
-\r\"},]")
+			end := strings.IndexAny(rest, " \t\n\r\"},]")
 			if end > 0 {
 				lastUserText = rest[:end]
 			}
@@ -483,13 +481,10 @@ func usageJSON(inputTokens, outputTokens uint32) string {
 func appendSSE(buf *strings.Builder, event string, payload string) {
 	buf.WriteString("event: ")
 	buf.WriteString(event)
-	buf.WriteString("
-")
+	buf.WriteString("\n")
 	buf.WriteString("data: ")
 	buf.WriteString(payload)
-	buf.WriteString("
-
-")
+	buf.WriteString("\n\n")
 }
 
 // streamingTextSSE implements the streaming text sse operation.
@@ -1045,8 +1040,7 @@ func BuildConversationMessage(rawBody string) (types.ConversationMessage, error)
 						if strings.HasPrefix(text, ScenarioPrefix) {
 							text = text[len(ScenarioPrefix):]
 							// Remove trailing scenario name
-							spaceIdx := strings.IndexAny(text, " \t
-\r")
+							spaceIdx := strings.IndexAny(text, " \t\n\r")
 							if spaceIdx > 0 {
 								text = text[:spaceIdx]
 							}

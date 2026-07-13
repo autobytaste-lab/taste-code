@@ -477,8 +477,7 @@ func marketplaceServerConfigs(template MarketplaceTemplate) (map[string]any, con
 
 // marketplaceCommandAndArgs implements the marketplace command and args operation.
 func marketplaceCommandAndArgs(command string, args []string) (string, []string, error) {
-	if strings.ContainsAny(command, "
-\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
+	if strings.ContainsAny(command, "\n\r") || strings.Contains(command, "&&") || strings.Contains(command, "||") || strings.ContainsAny(command, ";|<>") {
 		apiErr := newMarketplaceError("template_unsafe_command", "Marketplace command contains unsupported shell operators.", "command")
 		apiErr.Suggestion = "Use a command and args without shell chaining, pipes, redirects, or control operators."
 		return "", nil, apiErr
@@ -678,8 +677,7 @@ func redactedMarketplaceJSON(value any) string {
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
 	_ = encoder.Encode(value)
-	out := strings.TrimRight(buf.String(), "
-")
+	out := strings.TrimRight(buf.String(), "\n")
 	patterns := []*regexp.Regexp{
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]+`),
 		regexp.MustCompile(`Bearer\s+[A-Za-z0-9._\-]+`),

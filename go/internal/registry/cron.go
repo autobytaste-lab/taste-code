@@ -259,8 +259,7 @@ func (m *CronManager) checkAndFire() {
 	}
 	if len(fired) > 0 {
 		if err := m.saveLocked(); err != nil {
-			fmt.Printf("cron save error: %v
-", err)
+			fmt.Printf("cron save error: %v\n", err)
 		}
 	}
 	m.mu.Unlock()
@@ -271,8 +270,7 @@ func (m *CronManager) checkAndFire() {
 	for _, entry := range fired {
 		if err := m.callback(entry); err != nil {
 			// Log error but continue scheduling.
-			fmt.Printf("cron %s callback error: %v
-", entry.ID, err)
+			fmt.Printf("cron %s callback error: %v\n", entry.ID, err)
 		}
 	}
 }

@@ -620,18 +620,12 @@ func appendTurnScopeInstructions(systemPrompt string, instructions string) strin
 		return systemPrompt
 	}
 	var b strings.Builder
-	b.WriteString(strings.TrimRight(systemPrompt, "
-"))
+	b.WriteString(strings.TrimRight(systemPrompt, "\n"))
 	if b.Len() > 0 {
-		b.WriteString("
-
-")
+		b.WriteString("\n\n")
 	}
-	b.WriteString("## Turn-Scoped Instructions
-")
-	b.WriteString("The following user-provided instructions apply only to this turn. Follow them unless they conflict with higher-priority system or safety instructions. Do not persist them as permanent preferences.
-
-")
+	b.WriteString("## Turn-Scoped Instructions\n")
+	b.WriteString("The following user-provided instructions apply only to this turn. Follow them unless they conflict with higher-priority system or safety instructions. Do not persist them as permanent preferences.\n\n")
 	b.WriteString(trimmed)
 	return b.String()
 }

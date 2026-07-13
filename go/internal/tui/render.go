@@ -37,13 +37,10 @@ func RenderMessage(msg Message) string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("### %s
-", prefix))
+	sb.WriteString(fmt.Sprintf("### %s\n", prefix))
 	sb.WriteString(content)
 	if !msg.IsStream && msg.Tokens > 0 {
-		sb.WriteString(fmt.Sprintf("
-
-[%d tokens]", msg.Tokens))
+		sb.WriteString(fmt.Sprintf("\n\n[%d tokens]", msg.Tokens))
 	}
 	return sb.String()
 }
@@ -62,14 +59,9 @@ func RenderConversation(messages []Message, maxMessages int) string {
 	var sb strings.Builder
 	for _, msg := range messages[start:] {
 		sb.WriteString(RenderMessage(msg))
-		sb.WriteString("
-
----
-
-")
+		sb.WriteString("\n\n---\n\n")
 	}
-	return strings.TrimRight(sb.String(), "
-")
+	return strings.TrimRight(sb.String(), "\n")
 }
 
 // RenderStatus renders the current session status bar.

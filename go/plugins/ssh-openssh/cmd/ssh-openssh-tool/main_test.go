@@ -50,8 +50,7 @@ func TestAppendSafeArgsRejectsControlCharacters(t *testing.T) {
 	if err := appendSafeArgs(&args, []string{"-J", "bastion"}); err != nil {
 		t.Fatalf("appendSafeArgs safe args: %v", err)
 	}
-	if err := appendSafeArgs(&args, []string{"bad
-arg"}); err == nil {
+	if err := appendSafeArgs(&args, []string{"bad\narg"}); err == nil {
 		t.Fatal("expected control-character argument to be rejected")
 	}
 }
@@ -207,8 +206,7 @@ func TestMockedExecuteAndSCPTransfers(t *testing.T) {
 	log := string(logData)
 	for _, want := range []string{"ssh|-o|BatchMode=yes", "scp|-r|-P|2222|README.md|remote-test:/tmp/readme.md", "scp|remote-test:/tmp/readme.md|downloaded.md"} {
 		if !strings.Contains(log, want) {
-			t.Fatalf("mock log missing %q in:
-%s", want, log)
+			t.Fatalf("mock log missing %q in:\n%s", want, log)
 		}
 	}
 }
@@ -236,8 +234,7 @@ func TestExecuteBatchModeFalseOmitsBatchModeAndMarksInteractive(t *testing.T) {
 		t.Fatalf("read mock log: %v", err)
 	}
 	if strings.Contains(string(logData), "BatchMode=yes") {
-		t.Fatalf("mock log should omit BatchMode=yes when batch_mode=false:
-%s", string(logData))
+		t.Fatalf("mock log should omit BatchMode=yes when batch_mode=false:\n%s", string(logData))
 	}
 }
 

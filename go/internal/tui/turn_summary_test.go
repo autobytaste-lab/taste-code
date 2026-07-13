@@ -22,17 +22,14 @@ func TestRenderTurnSummaryUsesInjectedChangedFiles(t *testing.T) {
 
 	for _, want := range []string{"Turn summary", "bash", "4 files", "README.md", "spec.md", "+1 more"} {
 		if !strings.Contains(rendered, want) {
-			t.Fatalf("rendered summary should contain %q:
-%s", want, rendered)
+			t.Fatalf("rendered summary should contain %q:\n%s", want, rendered)
 		}
 	}
 	if strings.Contains(rendered, "No file edits") {
-		t.Fatalf("injected changed files should replace no-edit text:
-%s", rendered)
+		t.Fatalf("injected changed files should replace no-edit text:\n%s", rendered)
 	}
 	if strings.Contains(rendered, "app.go") {
-		t.Fatalf("code files should not be shown as turn summary artifacts:
-%s", rendered)
+		t.Fatalf("code files should not be shown as turn summary artifacts:\n%s", rendered)
 	}
 }
 
@@ -49,13 +46,11 @@ func TestRenderTurnSummaryHidesCodeOnlyChangedFiles(t *testing.T) {
 	})
 
 	if !strings.Contains(rendered, "No file edits") {
-		t.Fatalf("code-only changed files should not be shown as artifacts:
-%s", rendered)
+		t.Fatalf("code-only changed files should not be shown as artifacts:\n%s", rendered)
 	}
 	for _, hidden := range []string{"main.dart", "turn_summary.go", "app.ts"} {
 		if strings.Contains(rendered, hidden) {
-			t.Fatalf("code file %q should be hidden from artifact display:
-%s", hidden, rendered)
+			t.Fatalf("code file %q should be hidden from artifact display:\n%s", hidden, rendered)
 		}
 	}
 }
@@ -106,8 +101,7 @@ func TestRenderTurnSummaryFallsBackToToolChangedFiles(t *testing.T) {
 
 	for _, want := range []string{"1 file", "guide.md"} {
 		if !strings.Contains(rendered, want) {
-			t.Fatalf("rendered summary should contain fallback changed file %q:
-%s", want, rendered)
+			t.Fatalf("rendered summary should contain fallback changed file %q:\n%s", want, rendered)
 		}
 	}
 }
@@ -118,21 +112,17 @@ func TestRenderTurnSummaryShowsTextOnlyAssistantSummary(t *testing.T) {
 	rendered := RenderTurnSummary(&MessageTurnSummary{
 		AssistantMessages: []AssistantMessage{{Blocks: []ContentBlock{{
 			BlockType: "text",
-			Text:      "Background task finished successfully.
-
-Implemented the worker changes and ran tests.",
+			Text:      "Background task finished successfully.\n\nImplemented the worker changes and ran tests.",
 		}}}},
 	})
 
 	for _, want := range []string{"Turn summary", "Assistant", "Background task finished successfully.", "No file edits", "Done"} {
 		if !strings.Contains(rendered, want) {
-			t.Fatalf("rendered summary should contain %q:
-%s", want, rendered)
+			t.Fatalf("rendered summary should contain %q:\n%s", want, rendered)
 		}
 	}
 	if strings.Contains(rendered, "Tools") {
-		t.Fatalf("text-only assistant summary should not render an empty tools row:
-%s", rendered)
+		t.Fatalf("text-only assistant summary should not render an empty tools row:\n%s", rendered)
 	}
 }
 
@@ -148,8 +138,7 @@ func TestRenderTurnSummaryIncludesAssistantSummaryWithTools(t *testing.T) {
 
 	for _, want := range []string{"Assistant", "created a background task", "Tools", "task_create"} {
 		if !strings.Contains(rendered, want) {
-			t.Fatalf("rendered summary should contain %q:
-%s", want, rendered)
+			t.Fatalf("rendered summary should contain %q:\n%s", want, rendered)
 		}
 	}
 }

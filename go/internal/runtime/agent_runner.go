@@ -301,9 +301,7 @@ func runRuntimeBackedAgentWithClient(workspaceDir string, client *api.Client, jo
 		runCtx = context.Background()
 	}
 	summary, err := rt.RunTurn(runCtx, job.Prompt,
-		WithSystemPrompt(strings.Join(job.SystemPrompt, "
-
-")),
+		WithSystemPrompt(strings.Join(job.SystemPrompt, "\n\n")),
 		WithStreamCallback(func(event types.AssistantEvent) {
 			updateAgentUsageFromEvent(&job.Manifest, &usage, event)
 			updateAgentActivityFromEvent(&job.Manifest, event)
@@ -622,8 +620,7 @@ func agentDoctorDiagnosticsOutput(job *tools.AgentJob) string {
 	if result := compactAgentConversationText(job.Result); result != "" {
 		parts = append(parts, "result="+result)
 	}
-	return strings.Join(parts, "
-")
+	return strings.Join(parts, "\n")
 }
 
 // writeAgentFailureConversationPreview implements the write agent failure conversation preview

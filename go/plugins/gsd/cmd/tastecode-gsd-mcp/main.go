@@ -17,8 +17,7 @@ func main() {
 	root := os.Getenv("TASTECODE_PLUGIN_ROOT")
 	s := gsd.NewServer(root, version)
 	if err := server.ServeStdio(s); err != nil {
-		fmt.Fprintf(os.Stderr, "gsd MCP server error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "gsd MCP server error: %v\n", err)
 		os.Exit(1)
 	}
 }

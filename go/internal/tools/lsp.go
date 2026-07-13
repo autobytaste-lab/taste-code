@@ -427,9 +427,7 @@ func writeLSPMessage(w io.Writer, msg lspJSONRPCMessage) error {
 	if err != nil {
 		return fmt.Errorf("marshal json-rpc message: %w", err)
 	}
-	if _, err := fmt.Fprintf(w, "Content-Length: %d\r
-\r
-", len(data)); err != nil {
+	if _, err := fmt.Fprintf(w, "Content-Length: %d\r\n\r\n", len(data)); err != nil {
 		return err
 	}
 	_, err = w.Write(data)
@@ -481,13 +479,11 @@ func readLSPMessage(ctx context.Context, reader *bufio.Reader) (*lspJSONRPCMessa
 func readLSPMessageBlocking(reader *bufio.Reader) (*lspJSONRPCMessage, error) {
 	contentLength := -1
 	for {
-		line, err := reader.ReadString('
-')
+		line, err := reader.ReadString('\n')
 		if err != nil {
 			return nil, err
 		}
-		line = strings.TrimRight(line, "\r
-")
+		line = strings.TrimRight(line, "\r\n")
 		if line == "" {
 			break
 		}

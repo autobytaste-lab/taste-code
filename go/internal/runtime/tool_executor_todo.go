@@ -356,8 +356,7 @@ func writePersistedTodosToBadger(workspaceRoot, sessionID string, kv *kvstore.St
 	if err != nil {
 		return err
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	if err := kv.Put(kvstore.SessionTodosNamespace(workspaceRoot), kvstore.SessionTodoKey(sessionID), data); err != nil {
 		return fmt.Errorf("write session todos to badger: %w", err)
 	}
@@ -426,8 +425,7 @@ func writePersistedTodos(path string, todos []todoItem) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}

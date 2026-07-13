@@ -85,6 +85,7 @@ type Client struct {
 	vmlxAPI                bool
 	goaiVLLMAPI            bool
 	toolCallParser         ToolCallParserKind
+	chatTemplateKwargs     map[string]interface{}
 	model                  string
 	effectiveContextWindow uint32
 	capabilities           map[string]ModelCapabilityRegistration
@@ -160,6 +161,7 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		vmlxAPI:                preferVMLX || authSettings.vmlxAPI,
 		goaiVLLMAPI:            preferGoAIVLLM || authSettings.goaiVLLMAPI,
 		toolCallParser:         resolveToolCallParserKind(authSettings.toolCallParser, namedProvider, provider, baseURL),
+		chatTemplateKwargs:     authSettings.chatTemplateKwargs,
 		model:                  model,
 		effectiveContextWindow: effectiveContextWindow,
 		capabilities:           modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
@@ -317,6 +319,7 @@ type clientAuthSettings struct {
 	vmlxAPI               bool
 	goaiVLLMAPI           bool
 	toolCallParser        ToolCallParserKind
+	chatTemplateKwargs    map[string]interface{}
 }
 
 // resolveConfiguredProvider implements the resolve configured provider operation.
@@ -506,9 +509,21 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 		if s.toolCallParser == ToolCallParserUnspecified {
 			s.toolCallParser = ToolCallParserQwen3XML
 		}
+		// vLLM renders a server-side Jinja2 chat template; reasoning models (Qwen3,
+		// GLM, ...) need enable_thinking to render correctly. Seed the default here
+		// so vLLM works out of the box; an explicit chatTemplateKwargs below wins.
+		s.ensureChatTemplateKwargs()["enable_thinking"] = true
 	}
 	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
 		s.toolCallParser = parser
+	}
+	// Merge explicit per-provider chatTemplateKwargs last so user config overrides
+	// any auto-default seeded above (e.g. enable_thinking for vLLM).
+	if len(endpoint.ChatTemplateKwargs) > 0 {
+		kwargs := s.ensureChatTemplateKwargs()
+		for k, v := range endpoint.ChatTemplateKwargs {
+			kwargs[k] = v
+		}
 	}
 	if strings.TrimSpace(endpoint.APIKey) != "" {
 		s.apiKey = strings.TrimSpace(endpoint.APIKey)
@@ -528,6 +543,15 @@ func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfi
 	if strings.TrimSpace(endpoint.OAuthTokenPath) != "" {
 		s.oauthTokenPath = strings.TrimSpace(endpoint.OAuthTokenPath)
 	}
+}
+
+// ensureChatTemplateKwargs lazily allocates the chatTemplateKwargs map and returns
+// it for in-place mutation.
+func (s *clientAuthSettings) ensureChatTemplateKwargs() map[string]interface{} {
+	if s.chatTemplateKwargs == nil {
+		s.chatTemplateKwargs = make(map[string]interface{})
+	}
+	return s.chatTemplateKwargs
 }
 
 // clientAuthSettings.inferLMStudioFromAlias implements the infer lm studio from alias
@@ -1305,11 +1329,9 @@ func isSSEPayload(contentType string, body []byte) bool {
 func forEachStreamLine(r io.Reader, handle func(string) (bool, error)) error {
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
-		line, err := reader.ReadString('
-')
+		line, err := reader.ReadString('\n')
 		if len(line) > 0 {
-			line = strings.TrimSuffix(line, "
-")
+			line = strings.TrimSuffix(line, "\n")
 			line = strings.TrimSuffix(line, "\r")
 			cont, handleErr := handle(line)
 			if handleErr != nil {
@@ -1360,8 +1382,7 @@ func textFromStreamingPayload(body []byte) (string, error) {
 		if len(dataLines) == 0 {
 			return nil
 		}
-		payload := strings.TrimSpace(strings.Join(dataLines, "
-"))
+		payload := strings.TrimSpace(strings.Join(dataLines, "\n"))
 		dataLines = nil
 		if payload == "" || payload == "[DONE]" {
 			return nil
@@ -1508,8 +1529,7 @@ func questionFromReasoningContent(value string) string {
 	if value == "" {
 		return ""
 	}
-	lines := strings.Split(value, "
-")
+	lines := strings.Split(value, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := cleanReasoningQuestionLine(lines[i])
 		if line != "" {
@@ -1753,9 +1773,39 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["prompt_cache_key"] = openAIPromptCacheKey("chat_completions", wireModel, opts.SystemPrompt, opts.Tools)
 		}
+		// chat_template_kwargs is consumed by vLLM (and compatible servers) to render
+		// the server-side Jinja2 chat template. Only emit it for local/vLLM-style
+		// endpoints so we never send the field to hosted OpenAI, which would reject
+		// it. Nemotron-class models additionally require force_nonempty_content.
+		if (c.localOpenAICompatible || c.goaiVLLMAPI || isLocalOpenAICompatibleBaseURL(c.baseURL)) && len(c.chatTemplateKwargs) > 0 {
+			kwargs := cloneStringKeyedMap(c.chatTemplateKwargs)
+			if isNemotronModel(wireModel) {
+				if _, ok := kwargs["enable_thinking"]; !ok {
+					kwargs["enable_thinking"] = true
+				}
+				if _, ok := kwargs["force_nonempty_content"]; !ok {
+					kwargs["force_nonempty_content"] = true
+				}
+			}
+			reqBody["chat_template_kwargs"] = kwargs
+		}
 	}
 
 	return json.Marshal(reqBody)
+}
+
+// cloneStringKeyedMap returns a shallow defensive copy of a map[string]interface{}
+// so callers can mutate the copy (e.g. to inject Nemotron defaults) without touching
+// the shared Client field. Nil input returns nil.
+func cloneStringKeyedMap(in map[string]interface{}) map[string]interface{} {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]interface{}, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func shouldSendOpenAICompatibleToolChoice(c *Client) bool {
@@ -1827,10 +1877,7 @@ func openAICompatibleSystemPrompt(systemPrompt string, tools []ToolDef, promptBa
 	if strings.TrimSpace(systemPrompt) == "" {
 		return toolPrompt
 	}
-	return strings.TrimRight(systemPrompt, "
-") + "
-
-" + toolPrompt
+	return strings.TrimRight(systemPrompt, "\n") + "\n\n" + toolPrompt
 }
 
 func promptBasedToolInstructions(tools []ToolDef) string {
@@ -1857,12 +1904,9 @@ func promptBasedToolInstructions(tools []ToolDef) string {
 	if err != nil {
 		data = []byte("[]")
 	}
-	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using vLLM's qwen3xml format:
-" +
-		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter></function></tool_call>
-" +
-		"Use only tool names and argument names from the schemas. Tool schemas:
-" + string(data)
+	return "Available tools are described below. When you need to call a tool, do not write prose. Emit exactly one XML tool call using vLLM's qwen3xml format:\n" +
+		"<tool_call><function=TOOL_NAME><parameter=ARG_NAME>ARG_VALUE</parameter></function></tool_call>\n" +
+		"Use only tool names and argument names from the schemas. Tool schemas:\n" + string(data)
 }
 
 func (c *Client) usesOpenAIChatCompletionsAPI() bool {
@@ -2058,9 +2102,7 @@ func normalizeOpenAIResponsesSystemMessageOrdering(input []map[string]interface{
 		return rest
 	}
 	normalized := make([]map[string]interface{}, 0, len(rest)+1)
-	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "
-
-")})
+	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
 	normalized = append(normalized, rest...)
 	return normalized
 }
@@ -2852,8 +2894,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 		}
 		if !strings.HasPrefix(line, "data:") {
 			rawBody.WriteString(line)
-			rawBody.WriteByte('
-')
+			rawBody.WriteByte('\n')
 			return true, nil
 		}
 		sawDataFrame = true
@@ -3372,13 +3413,11 @@ func jsonStringFromUntypedProviderContent(value interface{}) string {
 
 // emitOpenAIResponsesCompletedText implements the emit open ai responses completed text operation.
 func emitOpenAIResponsesCompletedText(events chan<- types.AssistantEvent, currentText *strings.Builder, text string) {
-	text = strings.TrimRight(text, "
-")
+	text = strings.TrimRight(text, "\n")
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	emitted := strings.TrimRight(currentText.String(), "
-")
+	emitted := strings.TrimRight(currentText.String(), "\n")
 	if emitted == text {
 		return
 	}
@@ -4405,10 +4444,7 @@ func extractDeepSeekV3ToolCalls(text string) []extractedToolCall {
 	if !strings.Contains(text, "<｜tool▁calls▁begin｜>") {
 		return nil
 	}
-	re := regexp.MustCompile("(?s)<｜tool▁call▁begin｜>.*?<｜tool▁sep｜>(.*?)\
-```json\
-(.*?)\
-```<｜tool▁call▁end｜>")
+	re := regexp.MustCompile("(?s)<｜tool▁call▁begin｜>.*?<｜tool▁sep｜>(.*?)\\n```json\\n(.*?)\\n```<｜tool▁call▁end｜>")
 	matches := re.FindAllStringSubmatch(text, -1)
 	out := make([]extractedToolCall, 0, len(matches))
 	for _, m := range matches {
@@ -4575,8 +4611,7 @@ func extractJSONArrayBetweenTags(text, startTag, endTag string) []extractedToolC
 func extractLineJSONObjectsBetweenTags(text, startTag, endTag string) []extractedToolCall {
 	var out []extractedToolCall
 	for _, content := range extractTaggedContent(text, startTag, endTag) {
-		for _, line := range strings.Split(content, "
-") {
+		for _, line := range strings.Split(content, "\n") {
 			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "{") && strings.HasSuffix(line, "}") {
 				out = append(out, parseJSONFunctionObject(line, len(out))...)
@@ -4653,8 +4688,7 @@ func functionGemmaArgsToJSON(body string) string {
 
 func nonEmptyLines(text string) []string {
 	var lines []string
-	for _, line := range strings.Split(text, "
-") {
+	for _, line := range strings.Split(text, "\n") {
 		if t := strings.TrimSpace(line); t != "" {
 			lines = append(lines, t)
 		}
@@ -4995,8 +5029,7 @@ func skipSpaceAndMaskedProtocolChannels(text string, start int) int {
 	for start < len(text) {
 		for start < len(text) {
 			switch text[start] {
-			case ' ', '\t', '
-', '\r':
+			case ' ', '\t', '\n', '\r':
 				start++
 			default:
 				goto spacesDone
@@ -5076,8 +5109,7 @@ func findPythonicCallCandidates(text string) []string {
 			i++
 		}
 		j := i
-		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '
-' || text[j] == '\r') {
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '\n' || text[j] == '\r') {
 			j++
 		}
 		if j >= len(text) || text[j] != '(' {

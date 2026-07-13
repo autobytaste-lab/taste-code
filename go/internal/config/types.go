@@ -891,6 +891,9 @@ func providerEndpointSettingsMap(endpoint ProviderEndpointConfig) map[string]int
 	if endpoint.ToolCallParser != "" {
 		out["toolCallParser"] = endpoint.ToolCallParser
 	}
+	if len(endpoint.ChatTemplateKwargs) > 0 {
+		out["chatTemplateKwargs"] = endpoint.ChatTemplateKwargs
+	}
 	if endpoint.ConversationDisplay != "" {
 		out["conversationDisplay"] = endpoint.ConversationDisplay
 	}
@@ -1486,6 +1489,13 @@ type ProviderEndpointConfig struct {
 	Enabled             *bool
 	Priority            int
 	Local               bool
+
+	// ChatTemplateKwargs is an optional map of chat_template_kwargs forwarded to
+	// OpenAI-compatible providers (primarily vLLM) so the server-side Jinja2 chat
+	// template renders correctly. Common keys include "enable_thinking" and
+	// "force_nonempty_content". Keys with non-string values are dropped during
+	// normalization so the field remains JSON-marshallable.
+	ChatTemplateKwargs map[string]interface{}
 }
 
 // ModelRegistryEntryConfig configures one named model entry for agent routing.
@@ -2586,6 +2596,9 @@ func parseProviderEndpointConfigs(raw map[string]interface{}) map[string]Provide
 		}
 		cfg.OpenAIAPI = firstStringValue(obj, "openAIAPI", "openaiAPI", "openai_api", "api")
 		cfg.ToolCallParser = firstStringValue(obj, "toolCallParser", "tool_call_parser")
+		if kwargs, ok := firstStringKeyedMapValue(obj, "chatTemplateKwargs", "chat_template_kwargs"); ok && len(kwargs) > 0 {
+			cfg.ChatTemplateKwargs = kwargs
+		}
 		cfg.APIKey = firstStringValue(obj, "apiKey", "api_key")
 		cfg.ConversationDisplay = firstStringValue(obj, "conversationDisplay", "conversation_display", "chatDisplay", "chat_display")
 		if auth, ok := obj["auth"].(string); ok {
@@ -3294,9 +3307,52 @@ func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]
 			}
 		}
 		return result, true
-	default:
+		default:
+			return nil, false
+		}
+}
+
+// firstStringKeyedMapValue returns the first non-nil map value for the given keys,
+// coerced to map[string]interface{}. This is used for chat_template_kwargs, which
+// vLLM expects as a flat JSON object with string keys (e.g. {"enable_thinking": true}).
+// Nested non-string-keyed maps are normalized; values that cannot be represented as
+// map[string]interface{} (including deeply nested non-string-keyed entries) are dropped.
+func firstStringKeyedMapValue(values map[string]interface{}, keys ...string) (map[string]interface{}, bool) {
+	value, ok := firstMapValue(values, keys...)
+	if !ok {
 		return nil, false
 	}
+	coerced, ok := normalizeStringKeyedMap(value)
+	if !ok {
+		return nil, false
+	}
+	return coerced, true
+}
+
+// normalizeStringKeyedMap recursively coerces a map to map[string]interface{},
+// so the result stays JSON-marshallable when round-tripped through settings.json.
+func normalizeStringKeyedMap(value interface{}) (map[string]interface{}, bool) {
+	switch v := value.(type) {
+	case map[string]interface{}: // also covers map[string]any (type alias)
+		out := make(map[string]interface{}, len(v))
+		for k, val := range v {
+			out[k] = normalizeStringKeyedValue(val)
+		}
+		return out, true
+	default:
+		// JSON decodes objects as map[string]interface{}; scalars/arrays are not a
+		// valid chat_template_kwargs shape, so reject them.
+		return nil, false
+	}
+}
+
+// normalizeStringKeyedValue recursively normalizes nested map values so the whole
+// chat_template_kwargs object is JSON-marshallable.
+func normalizeStringKeyedValue(value interface{}) interface{} {
+	if m, ok := normalizeStringKeyedMap(value); ok {
+		return m
+	}
+	return value
 }
 
 // parseRuntimeAuthConfig implements the parse runtime auth config operation.

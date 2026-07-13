@@ -265,8 +265,7 @@ func normalizeDescriptionForSearch(desc string) string {
 func toolSearchTokens(value string) []string {
 	return strings.FieldsFunc(strings.TrimSpace(value), func(ch rune) bool {
 		switch ch {
-		case ' ', '\t', '
-', '\r', ',', '.', ':', ';', '(', ')', '[', ']', '{', '}', '"', '\'', '`', '/', '\\', '|':
+		case ' ', '\t', '\n', '\r', ',', '.', ':', ';', '(', ')', '[', ']', '{', '}', '"', '\'', '`', '/', '\\', '|':
 			return true
 		default:
 			return false

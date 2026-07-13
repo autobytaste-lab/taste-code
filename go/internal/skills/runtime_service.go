@@ -83,9 +83,7 @@ func (s Service) Create(req CreateRequest) (CatalogEntry, error) {
 	}
 	markdown := strings.TrimSpace(req.Markdown)
 	if markdown == "" {
-		markdown = "# " + name + "
-
-Describe when and how to use this skill."
+		markdown = "# " + name + "\n\nDescribe when and how to use this skill."
 	}
 	content := skillMarkdownWithFrontmatter(name, req.Description, markdown)
 	if err := os.WriteFile(targetFile, []byte(content), 0o644); err != nil {
@@ -145,8 +143,7 @@ func (s Service) Update(id string, req UpdateRequest) (CatalogDetail, error) {
 	if markdown == "" {
 		return CatalogDetail{}, fmt.Errorf("markdown must not be empty")
 	}
-	if err := os.WriteFile(skill.Path, []byte(markdown+"
-"), 0o644); err != nil {
+	if err := os.WriteFile(skill.Path, []byte(markdown+"\n"), 0o644); err != nil {
 		return CatalogDetail{}, fmt.Errorf("write skill file: %w", err)
 	}
 	return s.Get(entry.ID)
@@ -441,30 +438,22 @@ func (s Service) isTasteCodeProjectSkillPath(path string) bool {
 // skillMarkdownWithFrontmatter implements the skill markdown with frontmatter operation.
 func skillMarkdownWithFrontmatter(name, description, markdown string) string {
 	markdown = strings.TrimSpace(markdown)
-	if strings.HasPrefix(markdown, "---
-") {
-		return markdown + "
-"
+	if strings.HasPrefix(markdown, "---\n") {
+		return markdown + "\n"
 	}
 	var b strings.Builder
-	b.WriteString("---
-")
+	b.WriteString("---\n")
 	b.WriteString("name: ")
 	b.WriteString(name)
-	b.WriteString("
-")
+	b.WriteString("\n")
 	if strings.TrimSpace(description) != "" {
 		b.WriteString("description: ")
 		b.WriteString(strings.TrimSpace(description))
-		b.WriteString("
-")
+		b.WriteString("\n")
 	}
-	b.WriteString("---
-
-")
+	b.WriteString("---\n\n")
 	b.WriteString(markdown)
-	b.WriteString("
-")
+	b.WriteString("\n")
 	return b.String()
 }
 

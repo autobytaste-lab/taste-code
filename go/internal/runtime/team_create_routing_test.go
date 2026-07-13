@@ -361,15 +361,13 @@ func TestTeamCreateHonorsIsolationWhenWorkspaceDirProvided(t *testing.T) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v
-%s", args, err, string(output))
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
 		}
 	}
 	runGit("init")
 	runGit("config", "user.email", "team-isolation@example.com")
 	runGit("config", "user.name", "Team Isolation")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", "README.md")
@@ -423,16 +421,14 @@ func TestTeamDeleteCleansManagedAgentWorktrees(t *testing.T) {
 		cmd.Dir = dir
 		output, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("git %v failed: %v
-%s", args, err, string(output))
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
 		}
 		return string(output)
 	}
 	runGit(repo, "init")
 	runGit(repo, "config", "user.email", "team-cleanup@example.com")
 	runGit(repo, "config", "user.name", "Team Cleanup")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	runGit(repo, "add", "README.md")
@@ -552,16 +548,7 @@ func TestTeamCreatePlanningPhaseFilter(t *testing.T) {
 	if err := os.MkdirAll(planningDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	roadmap := "# Roadmap
-
-## Phase 1: Baseline
-
-- Map the code.
-
-## Phase 2: Implementation
-
-- Build the workflow.
-"
+	roadmap := "# Roadmap\n\n## Phase 1: Baseline\n\n- Map the code.\n\n## Phase 2: Implementation\n\n- Build the workflow.\n"
 	if err := os.WriteFile(filepath.Join(planningDir, "ROADMAP.md"), []byte(roadmap), 0644); err != nil {
 		t.Fatal(err)
 	}

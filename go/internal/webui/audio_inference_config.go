@@ -134,8 +134,7 @@ func parseAudioInferenceCommand(raw string) []string {
 			}
 		case r == '\'' || r == '"':
 			quote = r
-		case r == ' ' || r == '\t' || r == '
-':
+		case r == ' ' || r == '\t' || r == '\n':
 			if current.Len() > 0 {
 				out = append(out, current.String())
 				current.Reset()

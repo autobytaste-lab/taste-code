@@ -151,8 +151,7 @@ func TestCoordinatorServesPrometheusMetrics(t *testing.T) {
 		"tastecode_monitor_project_llm_tokens_total{project=\"project-a\",direction=\"total\"} 150",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("metrics missing %q:
-%s", want, body)
+			t.Fatalf("metrics missing %q:\n%s", want, body)
 		}
 	}
 }

@@ -119,8 +119,7 @@ func (l *Ledger) Append(event Event) (Event, error) {
 		return Event{}, fmt.Errorf("open work ledger: %w", err)
 	}
 	defer file.Close()
-	if _, err := file.Write(append(line, '
-')); err != nil {
+	if _, err := file.Write(append(line, '\n')); err != nil {
 		return Event{}, fmt.Errorf("append work ledger event: %w", err)
 	}
 	return event, nil
@@ -360,8 +359,7 @@ func (l *Ledger) Prune(opts PruneOptions) (PruneResult, error) {
 			_ = tmp.Close()
 			return PruneResult{}, fmt.Errorf("marshal retained work ledger event: %w", err)
 		}
-		line = append(line, '
-')
+		line = append(line, '\n')
 		if _, err := writer.Write(line); err != nil {
 			_ = tmp.Close()
 			return PruneResult{}, fmt.Errorf("write retained work ledger event: %w", err)

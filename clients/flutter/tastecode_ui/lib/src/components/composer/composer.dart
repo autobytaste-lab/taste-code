@@ -10,9 +10,7 @@ const _tcNeoDarkShadow = Color(0x1f8aa8c2);
 const _tcInputBlackGray = Color(0xff0d0d0d);
 
 Color _tcComposerPromptFillColor(TasteCodePalette palette) {
-  return palette.darkPanels
-      ? _tcInputBlackGray.withValues(alpha: 0.55)
-      : tcLightSoftGrey;
+  return Colors.transparent;
 }
 
 List<BoxShadow> _tcRaisedSoftShadows(

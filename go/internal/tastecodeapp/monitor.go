@@ -88,9 +88,7 @@ func runMonitor(ctx context.Context, action *cli.Monitor) error {
 		}
 		_ = httpServer.Shutdown(shutdownCtx)
 	}()
-	fmt.Printf("TasteCode runtime monitor
-  URL http://%s/admin/monitor
-", addr)
+	fmt.Printf("TasteCode runtime monitor\n  URL http://%s/admin/monitor\n", addr)
 	if action.RetentionDays > 0 {
 		_, _ = store.CleanupBefore(time.Now().UTC().Add(-time.Duration(action.RetentionDays) * 24 * time.Hour))
 	}
@@ -114,8 +112,7 @@ func startTailnetMonitorServer(ctx context.Context, handler http.Handler, status
 			if ctx.Err() == nil {
 				logger.Default().Error("tailnet.monitor_listen_failed", err)
 				if out != nil {
-					fmt.Fprintf(out, "  Tailnet monitor unavailable: %v
-", err)
+					fmt.Fprintf(out, "  Tailnet monitor unavailable: %v\n", err)
 				}
 			}
 			return
@@ -131,8 +128,7 @@ func startTailnetMonitorServer(ctx context.Context, handler http.Handler, status
 		mu.Unlock()
 		if out != nil && status != nil {
 			if current := status(); strings.TrimSpace(current.RemoteURL) != "" {
-				fmt.Fprintf(out, "  Tailnet monitor URL %s/admin/monitor
-", strings.TrimRight(current.RemoteURL, "/"))
+				fmt.Fprintf(out, "  Tailnet monitor URL %s/admin/monitor\n", strings.TrimRight(current.RemoteURL, "/"))
 			}
 		}
 		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {

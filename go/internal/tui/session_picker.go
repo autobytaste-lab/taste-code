@@ -97,9 +97,7 @@ func (sp *SessionPicker) Render() string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString("=== Sessions ===
-
-")
+	sb.WriteString("=== Sessions ===\n\n")
 
 	for i := start; i < end; i++ {
 		item := visible[i]
@@ -113,15 +111,12 @@ func (sp *SessionPicker) Render() string {
 			idShort = item.ID[:8]
 		}
 
-		sb.WriteString(fmt.Sprintf("%s%s  \"%s\"  %d msgs  %s
-",
+		sb.WriteString(fmt.Sprintf("%s%s  \"%s\"  %d msgs  %s\n",
 			prefix, idShort, item.Title, item.MessageCount, item.LastUpdated))
 	}
 
 	if sp.filter != "" {
-		sb.WriteString(fmt.Sprintf("
-Filter: %s_
-", sp.filter))
+		sb.WriteString(fmt.Sprintf("\nFilter: %s_\n", sp.filter))
 	}
 
 	totalPages := (len(visible) + sp.pageSize - 1) / sp.pageSize
@@ -202,8 +197,7 @@ func (gh *GradientHeader) Render() string {
 	titleLine := fmt.Sprintf(" %s ", gh.title)
 	padding := (gh.width - len(titleLine)) / 2
 	if padding > 0 {
-		sb.WriteString("
-")
+		sb.WriteString("\n")
 		for i := 0; i < padding; i++ {
 			sb.WriteString(" ")
 		}
@@ -213,8 +207,7 @@ func (gh *GradientHeader) Render() string {
 	// Subtitle line (optional)
 	if gh.subtitle != "" {
 		subLine := fmt.Sprintf(" %s ", gh.subtitle)
-		sb.WriteString("
-")
+		sb.WriteString("\n")
 		padding = (gh.width - len(subLine)) / 2
 		if padding > 0 {
 			for i := 0; i < padding; i++ {
@@ -225,8 +218,7 @@ func (gh *GradientHeader) Render() string {
 	}
 
 	// Bottom border
-	sb.WriteString("
-")
+	sb.WriteString("\n")
 	sb.WriteString(strings.Repeat("─", gh.width))
 
 	return sb.String()

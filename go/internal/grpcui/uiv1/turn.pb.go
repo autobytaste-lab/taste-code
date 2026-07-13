@@ -1023,214 +1023,110 @@ func (x *SubmitTurnResponse) GetDurationMs() int64 {
 var File_proto_tastecode_ui_v1_turn_proto protoreflect.FileDescriptor
 
 const file_proto_tastecode_ui_v1_turn_proto_rawDesc = "" +
-	"
-" +
-	" proto/tastecode/ui/v1/turn.proto\x12\x0ftastecode.ui.v1\x1a proto/tastecode/ui/v1/chat.proto\"\x93\x02
-" +
-	"\x0eTurnAttachment\x12\x12
-" +
-	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12
-" +
-	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12
-" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x19
-" +
-	"\bis_image\x18\x04 \x01(\bR\aisImage\x12\x1c
-" +
-	"\ttemporary\x18\x05 \x01(\bR\ttemporary\x12\x0e
-" +
-	"\x02id\x18\x06 \x01(\tR\x02id\x12\x18
-" +
-	"\aversion\x18\a \x01(\tR\aversion\x12\x12
-" +
-	"\x04kind\x18\b \x01(\tR\x04kind\x12 
-" +
-	"\vdescription\x18\t \x01(\tR\vdescription\x12\x12
-" +
-	"\x04icon\x18
-" +
-	" \x01(\tR\x04icon\x12\x18
-" +
-	"\aenabled\x18\v \x01(\bR\aenabled\"\xcf\x03
-" +
-	"\x11SubmitTurnRequest\x12\x14
-" +
-	"\x05input\x18\x01 \x01(\tR\x05input\x12\x17
-" +
-	"\achat_id\x18\x02 \x01(\tR\x06chatId\x12%
-" +
-	"\x0eworkspace_root\x18\x03 \x01(\tR\rworkspaceRoot\x12@
-" +
-	"\vmodel_route\x18\x04 \x01(\v2\x1f.tastecode.ui.v1.ChatModelRouteR
-" +
-	"modelRoute\x12A
-" +
-	"\vattachments\x18\x05 \x03(\v2\x1f.tastecode.ui.v1.TurnAttachmentR\vattachments\x12*
-" +
-	"\x11turn_economy_mode\x18\x06 \x01(\tR\x0fturnEconomyMode\x12\x1b
-" +
-	"\tturn_mode\x18\a \x01(\tR\bturnMode\x12!
-" +
-	"\fsteer_prompt\x18\b \x01(\tR\vsteerPrompt\x12>
-" +
-	"\x1bdangerously_disable_sandbox\x18\t \x01(\bR\x19dangerouslyDisableSandbox\x12\x16
-" +
-	"\x06resume\x18
-" +
-	" \x01(\bR\x06resume\x12\x1b
-" +
-	"\tafter_seq\x18\v \x01(\x03R\bafterSeq\"Q
-" +
-	"\x0fStopTurnRequest\x12\x17
-" +
-	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12%
-" +
-	"\x0eworkspace_root\x18\x02 \x01(\tR\rworkspaceRoot\",
-" +
-	"\x10StopTurnResponse\x12\x18
-" +
-	"\astopped\x18\x01 \x01(\bR\astopped\"\xd1\x01
-" +
-	"\bTurnTool\x12\x0e
-" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12
-" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14
-" +
-	"\x05input\x18\x03 \x01(\tR\x05input\x12\x16
-" +
-	"\x06output\x18\x04 \x01(\tR\x06output\x12\x1f
-" +
-	"\vimage_paths\x18\x05 \x03(\tR
-" +
-	"imagePaths\x12\x1d
-" +
-	"
-" +
-	"image_urls\x18\x06 \x03(\tR\timageUrls\x12\x19
-" +
-	"\bis_error\x18\a \x01(\bR\aisError\x12\x18
-" +
-	"\arunning\x18\b \x01(\bR\arunning\"k
-" +
-	"\aTurnAsk\x12\x0e
-" +
-	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a
-" +
-	"\bquestion\x18\x02 \x01(\tR\bquestion\x12\x18
-" +
-	"\aoptions\x18\x03 \x03(\tR\aoptions\x12\x1a
-" +
-	"\bmultiple\x18\x04 \x01(\bR\bmultiple\"m
-" +
-	"\vTurnContext\x12\x12
-" +
-	"\x04used\x18\x01 \x01(\rR\x04used\x12\x10
-" +
-	"\x03max\x18\x02 \x01(\rR\x03max\x12\x19
-" +
-	"\braw_used\x18\x03 \x01(\rR\arawUsed\x12\x1d
-" +
-	"
-" +
-	"over_limit\x18\x04 \x01(\bR\toverLimit\"\xe4\x01
-" +
-	"\x0eTurnTokenSpeed\x12#
-" +
-	"\routput_tokens\x18\x01 \x01(\rR\foutputTokens\x12*
-" +
-	"\x11tokens_per_second\x18\x02 \x01(\x01R\x0ftokensPerSecond\x120
-" +
-	"\x14prompt_processing_ms\x18\x03 \x01(\x03R\x12promptProcessingMs\x122
-" +
-	"\x16time_to_first_token_ms\x18\x04 \x01(\x03R\x12timeToFirstTokenMs\x12\x1b
-" +
-	"\tdecode_ms\x18\x05 \x01(\x03R\bdecodeMs\"\xde\x01
-" +
-	"\x0eTurnCompaction\x12\x16
-" +
-	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x1b
-" +
-	"\ttask_kind\x18\x02 \x01(\tR\btaskKind\x12\x1b
-" +
-	"\tbackup_id\x18\x03 \x01(\tR\bbackupId\x122
-" +
-	"\x15removed_message_count\x18\x04 \x01(\x05R\x13removedMessageCount\x12#
-" +
-	"\rbefore_tokens\x18\x05 \x01(\x05R\fbeforeTokens\x12!
-" +
-	"\fafter_tokens\x18\x06 \x01(\x05R\vafterTokens\"\xb1\x01
-" +
-	"\fTurnProvider\x12\x14
-" +
-	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1a
-" +
-	"\bprovider\x18\x02 \x01(\tR\bprovider\x12'
-" +
-	"\x0fprovider_health\x18\x03 \x01(\tR\x0eproviderHealth\x12%
-" +
-	"\x0eprovider_error\x18\x04 \x01(\tR\rproviderError\x12\x1f
-" +
-	"\vcontext_max\x18\x05 \x01(\rR
-" +
-	"contextMax\"\xca\x05
-" +
-	"\x12SubmitTurnResponse\x12\x10
-" +
-	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12
-" +
-	"\x04type\x18\x02 \x01(\tR\x04type\x12\x12
-" +
-	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1c
-" +
-	"\treasoning\x18\x04 \x01(\tR\treasoning\x12\x16
-" +
-	"\x06status\x18\x05 \x01(\tR\x06status\x12#
-" +
-	"\rfinish_reason\x18\x06 \x01(\tR\ffinishReason\x12-
-" +
-	"\x04tool\x18\a \x01(\v2\x19.tastecode.ui.v1.TurnToolR\x04tool\x12*
-" +
-	"\x03ask\x18\b \x01(\v2\x18.tastecode.ui.v1.TurnAskR\x03ask\x126
-" +
-	"\acontext\x18\t \x01(\v2\x1c.tastecode.ui.v1.TurnContextR\acontext\x12@
-" +
-	"\vtoken_speed\x18
-" +
-	" \x01(\v2\x1f.tastecode.ui.v1.TurnTokenSpeedR
-" +
-	"tokenSpeed\x12?
-" +
-	"
-" +
-	"compaction\x18\v \x01(\v2\x1f.tastecode.ui.v1.TurnCompactionR
-" +
-	"compaction\x129
-" +
-	"\bprovider\x18\f \x01(\v2\x1d.tastecode.ui.v1.TurnProviderR\bprovider\x12\x1f
-" +
-	"\vresult_json\x18\r \x01(\tR
-" +
-	"resultJson\x12%
-" +
-	"\x0eworkforce_json\x18\x0e \x01(\tR\rworkforceJson\x12)
-" +
-	"\x10autobytaste_json\x18\x0f \x01(\tR\x0fautobytasteJson\x12$
-" +
-	"\x0eui_errors_json\x18\x10 \x01(\tR\fuiErrorsJson\x12\x14
-" +
-	"\x05error\x18\x11 \x01(\tR\x05error\x12\x1f
-" +
-	"\vduration_ms\x18\x12 \x01(\x03R
-" +
-	"durationMs2\xb7\x01
-" +
-	"\vTurnService\x12W
-" +
-	"
-" +
-	"SubmitTurn\x12\".tastecode.ui.v1.SubmitTurnRequest\x1a#.tastecode.ui.v1.SubmitTurnResponse0\x01\x12O
-" +
+	"\n" +
+	" proto/tastecode/ui/v1/turn.proto\x12\x0ftastecode.ui.v1\x1a proto/tastecode/ui/v1/chat.proto\"\x93\x02\n" +
+	"\x0eTurnAttachment\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x19\n" +
+	"\bis_image\x18\x04 \x01(\bR\aisImage\x12\x1c\n" +
+	"\ttemporary\x18\x05 \x01(\bR\ttemporary\x12\x0e\n" +
+	"\x02id\x18\x06 \x01(\tR\x02id\x12\x18\n" +
+	"\aversion\x18\a \x01(\tR\aversion\x12\x12\n" +
+	"\x04kind\x18\b \x01(\tR\x04kind\x12 \n" +
+	"\vdescription\x18\t \x01(\tR\vdescription\x12\x12\n" +
+	"\x04icon\x18\n" +
+	" \x01(\tR\x04icon\x12\x18\n" +
+	"\aenabled\x18\v \x01(\bR\aenabled\"\xcf\x03\n" +
+	"\x11SubmitTurnRequest\x12\x14\n" +
+	"\x05input\x18\x01 \x01(\tR\x05input\x12\x17\n" +
+	"\achat_id\x18\x02 \x01(\tR\x06chatId\x12%\n" +
+	"\x0eworkspace_root\x18\x03 \x01(\tR\rworkspaceRoot\x12@\n" +
+	"\vmodel_route\x18\x04 \x01(\v2\x1f.tastecode.ui.v1.ChatModelRouteR\n" +
+	"modelRoute\x12A\n" +
+	"\vattachments\x18\x05 \x03(\v2\x1f.tastecode.ui.v1.TurnAttachmentR\vattachments\x12*\n" +
+	"\x11turn_economy_mode\x18\x06 \x01(\tR\x0fturnEconomyMode\x12\x1b\n" +
+	"\tturn_mode\x18\a \x01(\tR\bturnMode\x12!\n" +
+	"\fsteer_prompt\x18\b \x01(\tR\vsteerPrompt\x12>\n" +
+	"\x1bdangerously_disable_sandbox\x18\t \x01(\bR\x19dangerouslyDisableSandbox\x12\x16\n" +
+	"\x06resume\x18\n" +
+	" \x01(\bR\x06resume\x12\x1b\n" +
+	"\tafter_seq\x18\v \x01(\x03R\bafterSeq\"Q\n" +
+	"\x0fStopTurnRequest\x12\x17\n" +
+	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12%\n" +
+	"\x0eworkspace_root\x18\x02 \x01(\tR\rworkspaceRoot\",\n" +
+	"\x10StopTurnResponse\x12\x18\n" +
+	"\astopped\x18\x01 \x01(\bR\astopped\"\xd1\x01\n" +
+	"\bTurnTool\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05input\x18\x03 \x01(\tR\x05input\x12\x16\n" +
+	"\x06output\x18\x04 \x01(\tR\x06output\x12\x1f\n" +
+	"\vimage_paths\x18\x05 \x03(\tR\n" +
+	"imagePaths\x12\x1d\n" +
+	"\n" +
+	"image_urls\x18\x06 \x03(\tR\timageUrls\x12\x19\n" +
+	"\bis_error\x18\a \x01(\bR\aisError\x12\x18\n" +
+	"\arunning\x18\b \x01(\bR\arunning\"k\n" +
+	"\aTurnAsk\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bquestion\x18\x02 \x01(\tR\bquestion\x12\x18\n" +
+	"\aoptions\x18\x03 \x03(\tR\aoptions\x12\x1a\n" +
+	"\bmultiple\x18\x04 \x01(\bR\bmultiple\"m\n" +
+	"\vTurnContext\x12\x12\n" +
+	"\x04used\x18\x01 \x01(\rR\x04used\x12\x10\n" +
+	"\x03max\x18\x02 \x01(\rR\x03max\x12\x19\n" +
+	"\braw_used\x18\x03 \x01(\rR\arawUsed\x12\x1d\n" +
+	"\n" +
+	"over_limit\x18\x04 \x01(\bR\toverLimit\"\xe4\x01\n" +
+	"\x0eTurnTokenSpeed\x12#\n" +
+	"\routput_tokens\x18\x01 \x01(\rR\foutputTokens\x12*\n" +
+	"\x11tokens_per_second\x18\x02 \x01(\x01R\x0ftokensPerSecond\x120\n" +
+	"\x14prompt_processing_ms\x18\x03 \x01(\x03R\x12promptProcessingMs\x122\n" +
+	"\x16time_to_first_token_ms\x18\x04 \x01(\x03R\x12timeToFirstTokenMs\x12\x1b\n" +
+	"\tdecode_ms\x18\x05 \x01(\x03R\bdecodeMs\"\xde\x01\n" +
+	"\x0eTurnCompaction\x12\x16\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x1b\n" +
+	"\ttask_kind\x18\x02 \x01(\tR\btaskKind\x12\x1b\n" +
+	"\tbackup_id\x18\x03 \x01(\tR\bbackupId\x122\n" +
+	"\x15removed_message_count\x18\x04 \x01(\x05R\x13removedMessageCount\x12#\n" +
+	"\rbefore_tokens\x18\x05 \x01(\x05R\fbeforeTokens\x12!\n" +
+	"\fafter_tokens\x18\x06 \x01(\x05R\vafterTokens\"\xb1\x01\n" +
+	"\fTurnProvider\x12\x14\n" +
+	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1a\n" +
+	"\bprovider\x18\x02 \x01(\tR\bprovider\x12'\n" +
+	"\x0fprovider_health\x18\x03 \x01(\tR\x0eproviderHealth\x12%\n" +
+	"\x0eprovider_error\x18\x04 \x01(\tR\rproviderError\x12\x1f\n" +
+	"\vcontext_max\x18\x05 \x01(\rR\n" +
+	"contextMax\"\xca\x05\n" +
+	"\x12SubmitTurnResponse\x12\x10\n" +
+	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1c\n" +
+	"\treasoning\x18\x04 \x01(\tR\treasoning\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x12#\n" +
+	"\rfinish_reason\x18\x06 \x01(\tR\ffinishReason\x12-\n" +
+	"\x04tool\x18\a \x01(\v2\x19.tastecode.ui.v1.TurnToolR\x04tool\x12*\n" +
+	"\x03ask\x18\b \x01(\v2\x18.tastecode.ui.v1.TurnAskR\x03ask\x126\n" +
+	"\acontext\x18\t \x01(\v2\x1c.tastecode.ui.v1.TurnContextR\acontext\x12@\n" +
+	"\vtoken_speed\x18\n" +
+	" \x01(\v2\x1f.tastecode.ui.v1.TurnTokenSpeedR\n" +
+	"tokenSpeed\x12?\n" +
+	"\n" +
+	"compaction\x18\v \x01(\v2\x1f.tastecode.ui.v1.TurnCompactionR\n" +
+	"compaction\x129\n" +
+	"\bprovider\x18\f \x01(\v2\x1d.tastecode.ui.v1.TurnProviderR\bprovider\x12\x1f\n" +
+	"\vresult_json\x18\r \x01(\tR\n" +
+	"resultJson\x12%\n" +
+	"\x0eworkforce_json\x18\x0e \x01(\tR\rworkforceJson\x12)\n" +
+	"\x10autobytaste_json\x18\x0f \x01(\tR\x0fautobytasteJson\x12$\n" +
+	"\x0eui_errors_json\x18\x10 \x01(\tR\fuiErrorsJson\x12\x14\n" +
+	"\x05error\x18\x11 \x01(\tR\x05error\x12\x1f\n" +
+	"\vduration_ms\x18\x12 \x01(\x03R\n" +
+	"durationMs2\xb7\x01\n" +
+	"\vTurnService\x12W\n" +
+	"\n" +
+	"SubmitTurn\x12\".tastecode.ui.v1.SubmitTurnRequest\x1a#.tastecode.ui.v1.SubmitTurnResponse0\x01\x12O\n" +
 	"\bStopTurn\x12 .tastecode.ui.v1.StopTurnRequest\x1a!.tastecode.ui.v1.StopTurnResponseBCZAgithub.com/autobytaste-lab/tastecode-go/internal/grpcui/uiv1;uiv1b\x06proto3"
 
 var (

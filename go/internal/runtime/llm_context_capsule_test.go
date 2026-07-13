@@ -117,8 +117,7 @@ func TestRunTurnIntegrationLLMContextCapsuleCompactsThenStreams(t *testing.T) {
 		}
 		var payload map[string]interface{}
 		if err := json.Unmarshal(body, &payload); err != nil {
-			t.Fatalf("decode request: %v
-%s", err, string(body))
+			t.Fatalf("decode request: %v\n%s", err, string(body))
 		}
 		stream, _ := payload["stream"].(bool)
 		requests = append(requests, requestRecord{stream: stream, body: string(body)})

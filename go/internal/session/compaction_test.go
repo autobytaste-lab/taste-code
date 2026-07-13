@@ -272,54 +272,32 @@ func TestCompactSessionMultipleTimes(t *testing.T) {
 }
 
 func TestMergeCompactSummariesCapsAndFlattensNestedHistory(t *testing.T) {
-	existing := "<summary>
-Conversation summary:
-- Previously compacted context:
-  - Scope: 100 earlier messages compacted.
-  - Key files referenced: /tmp/a.go, /tmp/b.go.
-- Newly compacted context:
-  - Current work: continue fixing token growth.
-  - Pending work:
-    - reduce summaries.
-- Key timeline:
-  - user: old request
-</summary>"
+	existing := "<summary>\nConversation summary:\n- Previously compacted context:\n  - Scope: 100 earlier messages compacted.\n  - Key files referenced: /tmp/a.go, /tmp/b.go.\n- Newly compacted context:\n  - Current work: continue fixing token growth.\n  - Pending work:\n    - reduce summaries.\n- Key timeline:\n  - user: old request\n</summary>"
 	var newBuilder strings.Builder
-	newBuilder.WriteString("<summary>
-Conversation summary:
-")
+	newBuilder.WriteString("<summary>\nConversation summary:\n")
 	for i := 0; i < 40; i++ {
 		newBuilder.WriteString("- Key files referenced: /very/long/path/file")
 		newBuilder.WriteString(string(rune('a' + rune(i%26))))
-		newBuilder.WriteString(".go, /another/long/path/file.go.
-")
+		newBuilder.WriteString(".go, /another/long/path/file.go.\n")
 	}
-	newBuilder.WriteString("- Key timeline:
-")
+	newBuilder.WriteString("- Key timeline:\n")
 	for i := 0; i < 20; i++ {
-		newBuilder.WriteString("  - assistant: repeated implementation detail that should not all survive.
-")
+		newBuilder.WriteString("  - assistant: repeated implementation detail that should not all survive.\n")
 	}
 	newBuilder.WriteString("</summary>")
 
 	merged := mergeCompactSummaries(existing, newBuilder.String())
-	if len([]rune(merged)) > maxCompactSummaryChars+len("<summary>
-
-</summary>") {
-		t.Fatalf("merged summary too large: %d chars
-%s", len([]rune(merged)), merged)
+	if len([]rune(merged)) > maxCompactSummaryChars+len("<summary>\n\n</summary>") {
+		t.Fatalf("merged summary too large: %d chars\n%s", len([]rune(merged)), merged)
 	}
 	if strings.Count(merged, "Previously compacted context") > 1 || strings.Count(merged, "Newly compacted context") > 1 {
-		t.Fatalf("merged summary should not nest previous/new sections:
-%s", merged)
+		t.Fatalf("merged summary should not nest previous/new sections:\n%s", merged)
 	}
 	if strings.Contains(merged, "  - - Previously compacted context") || strings.Contains(merged, "  - - Newly compacted context") {
-		t.Fatalf("merged summary contains nested section bullets:
-%s", merged)
+		t.Fatalf("merged summary contains nested section bullets:\n%s", merged)
 	}
 	if !strings.Contains(merged, "additional summary line(s) omitted") {
-		t.Fatalf("merged summary should report omitted summary lines:
-%s", merged)
+		t.Fatalf("merged summary should report omitted summary lines:\n%s", merged)
 	}
 }
 
@@ -355,16 +333,13 @@ func TestCompactSessionWithPlanPreservesSelectedRanges(t *testing.T) {
 	}
 	text := messagesText(sess.Messages[1:])
 	if !strings.Contains(text, "important planner decision") {
-		t.Fatalf("selected range was not preserved:
-%s", text)
+		t.Fatalf("selected range was not preserved:\n%s", text)
 	}
 	if !strings.Contains(text, "recent answer") {
-		t.Fatalf("recent tail was not preserved:
-%s", text)
+		t.Fatalf("recent tail was not preserved:\n%s", text)
 	}
 	if strings.Contains(text, "old billing answer") || strings.Contains(text, "more unrelated answer") {
-		t.Fatalf("unrelated compact ranges leaked into preserved transcript:
-%s", text)
+		t.Fatalf("unrelated compact ranges leaked into preserved transcript:\n%s", text)
 	}
 	if sess.Compaction == nil || !strings.Contains(sess.Compaction.Summary, "Context capsule:") || !strings.Contains(sess.Compaction.Summary, "/tmp/context-backup.json") {
 		t.Fatalf("task capsule missing backup metadata: %#v", sess.Compaction)
@@ -406,8 +381,7 @@ func messagesText(messages []types.ConversationMessage) string {
 	var b strings.Builder
 	for _, msg := range messages {
 		b.WriteString(msg.TextContent())
-		b.WriteByte('
-')
+		b.WriteByte('\n')
 	}
 	return b.String()
 }
@@ -443,9 +417,7 @@ func TestCompactSessionPreservesImportantContextLedger(t *testing.T) {
 	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "text", Text: "Acknowledged the constraint."}}))
 	sess.Messages = append(sess.Messages, types.NewUserText("TODO next: update go/internal/session/compaction.go and run go test ./internal/session."))
 	sess.Messages = append(sess.Messages, types.NewAssistant([]types.ContentBlock{{Type: "tool_use", ToolName: "bash", ToolInput: "go test ./internal/session"}}))
-	sess.Messages = append(sess.Messages, types.NewToolResult("tool-1", "bash", "--- FAIL: TestCompactSessionPreservesConstraints
-error: expected constraint in summary
-exit code 1", true))
+	sess.Messages = append(sess.Messages, types.NewToolResult("tool-1", "bash", "--- FAIL: TestCompactSessionPreservesConstraints\nerror: expected constraint in summary\nexit code 1", true))
 	sess.Messages = append(sess.Messages, types.NewUserText("continue"))
 
 	result, err := CompactSession(sess, cfg)
@@ -469,9 +441,7 @@ exit code 1", true))
 		"TestCompactSessionPreservesConstraints",
 	} {
 		if !strings.Contains(summary, want) {
-			t.Fatalf("compacted summary missing %q
-summary:
-%s", want, summary)
+			t.Fatalf("compacted summary missing %q\nsummary:\n%s", want, summary)
 		}
 	}
 }
@@ -503,9 +473,7 @@ func TestCompactSessionMergesContextLedgerAcrossCompactions(t *testing.T) {
 		"go/internal/runtime/conversation.go",
 	} {
 		if !strings.Contains(summary, want) {
-			t.Fatalf("merged compacted summary missing %q
-summary:
-%s", want, summary)
+			t.Fatalf("merged compacted summary missing %q\nsummary:\n%s", want, summary)
 		}
 	}
 }

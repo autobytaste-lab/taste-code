@@ -220,14 +220,11 @@ func readExploreSnippet(root string, rel string, lineHint int) string {
 	if err != nil || len(data) == 0 || len(data) > 1_000_000 {
 		return ""
 	}
-	text := strings.ReplaceAll(string(data), "\r
-", "
-")
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	if strings.Contains(text, "\x00") {
 		return ""
 	}
-	lines := strings.Split(text, "
-")
+	lines := strings.Split(text, "\n")
 	start := 0
 	end := len(lines)
 	if lineHint > 0 {
@@ -242,11 +239,9 @@ func readExploreSnippet(root string, rel string, lineHint int) string {
 	} else if end > 40 {
 		end = 40
 	}
-	snippet := strings.Join(lines[start:end], "
-")
+	snippet := strings.Join(lines[start:end], "\n")
 	if len(snippet) > maxCodebaseExploreSnippetChars {
-		snippet = snippet[:maxCodebaseExploreSnippetChars] + "
-... truncated ..."
+		snippet = snippet[:maxCodebaseExploreSnippetChars] + "\n... truncated ..."
 	}
 	return snippet
 }

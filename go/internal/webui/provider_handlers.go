@@ -200,8 +200,7 @@ func writeSettingsMap(configDir string, settings map[string]interface{}) error {
 	if err != nil {
 		return fmt.Errorf("marshal settings: %w", err)
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
 		return fmt.Errorf("write settings: %w", err)
 	}

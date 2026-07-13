@@ -502,8 +502,7 @@ func writeJSON0600(path string, v interface{}) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	return os.WriteFile(path, data, 0o600)
 }
 

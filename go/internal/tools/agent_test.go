@@ -183,8 +183,7 @@ func TestBuildAgentSystemPromptUsesWorkspaceInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildAgentSystemPrompt error: %v", err)
 	}
-	joined := strings.Join(prompt, "
-")
+	joined := strings.Join(prompt, "\n")
 	if !strings.Contains(joined, "workspace instructions") {
 		t.Fatalf("expected workspace instructions in prompt, got %q", joined)
 	}
@@ -1104,15 +1103,13 @@ func TestExecuteAgentCanCreateIsolatedGitWorktree(t *testing.T) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v
-%s", args, err, string(output))
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
 		}
 	}
 	runGit("init")
 	runGit("config", "user.email", "agent-test@example.com")
 	runGit("config", "user.name", "Agent Test")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", "README.md")
@@ -1167,15 +1164,13 @@ func TestExecuteAgentIsolatesWhenWorkspaceDirProvided(t *testing.T) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
 		if output, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v failed: %v
-%s", args, err, string(output))
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(output))
 		}
 	}
 	runGit("init")
 	runGit("config", "user.email", "agent-test@example.com")
 	runGit("config", "user.name", "Agent Test")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root
-"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("root\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", "README.md")

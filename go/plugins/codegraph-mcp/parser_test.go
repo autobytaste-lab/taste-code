@@ -11,12 +11,7 @@ import (
 )
 
 func TestGoParserEmitsPackageFunctionAndImport(t *testing.T) {
-	candidate := writeCandidate(t, "main.go", "go", "package main
-
-import \"fmt\"
-
-func Serve() { fmt.Println(\"ok\") }
-")
+	candidate := writeCandidate(t, "main.go", "go", "package main\n\nimport \"fmt\"\n\nfunc Serve() { fmt.Println(\"ok\") }\n")
 	parsed, err := NewGoParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -26,10 +21,7 @@ func Serve() { fmt.Println(\"ok\") }
 }
 
 func TestScriptParserEmitsImportsClassesAndFunctions(t *testing.T) {
-	candidate := writeCandidate(t, "src/app.ts", "typescript", "import {x} from './x';
-export class App {}
-export function start() { return x; }
-")
+	candidate := writeCandidate(t, "src/app.ts", "typescript", "import {x} from './x';\nexport class App {}\nexport function start() { return x; }\n")
 	parsed, err := NewScriptParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -40,11 +32,7 @@ export function start() { return x; }
 }
 
 func TestPythonParserEmitsImportsClassesAndFunctions(t *testing.T) {
-	candidate := writeCandidate(t, "pkg/app.py", "python", "import os
-class App:
-    def run(self):
-        return os.getcwd()
-")
+	candidate := writeCandidate(t, "pkg/app.py", "python", "import os\nclass App:\n    def run(self):\n        return os.getcwd()\n")
 	parsed, err := NewPythonParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -140,13 +128,7 @@ goto build
 }
 
 func TestMarkdownParserEmitsDocumentSectionsAndMentions(t *testing.T) {
-	candidate := writeCandidate(t, "README.md", "markdown", "# Project
-
-See `pkg/app.py` and Serve for details.
-
-## Usage
-Run it.
-")
+	candidate := writeCandidate(t, "README.md", "markdown", "# Project\n\nSee `pkg/app.py` and Serve for details.\n\n## Usage\nRun it.\n")
 	parsed, err := NewMarkdownParser().Parse(context.Background(), RepoRecord{Name: "repo"}, candidate)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)

@@ -20,8 +20,7 @@ func appendEvent(path string, event Event) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(append(data, '
-'))
+	_, err = file.Write(append(data, '\n'))
 	return err
 }
 
@@ -102,8 +101,7 @@ func writeSummary(path string, summary Summary) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '
-')
+	data = append(data, '\n')
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".issues-*.json")
 	if err != nil {
 		return err

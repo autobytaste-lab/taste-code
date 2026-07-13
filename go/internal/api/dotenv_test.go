@@ -253,10 +253,7 @@ NO_EQUALS_LINE
 func TestLoadDotenvFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	envPath := filepath.Join(tmpDir, ".env")
-	err := os.WriteFile(envPath, []byte("ANTHROPIC_API_KEY=secret-from-file
-# comment
-XAI_API_KEY=\"xai-secret\"
-"), 0644)
+	err := os.WriteFile(envPath, []byte("ANTHROPIC_API_KEY=secret-from-file\n# comment\nXAI_API_KEY=\"xai-secret\"\n"), 0644)
 	if err != nil {
 		t.Fatalf("failed to write .env: %v", err)
 	}

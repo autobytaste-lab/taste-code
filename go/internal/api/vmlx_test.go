@@ -32,12 +32,8 @@ func TestClientVMLXDefaultsToChatCompletionsWithoutAuth(t *testing.T) {
 			t.Fatalf("decode request: %v", err)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"
-
-")
-		fmt.Fprint(w, "data: [DONE]
-
-")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
 	defer server.Close()
 	t.Setenv("VMLX_BASE_URL", server.URL+"/v1")

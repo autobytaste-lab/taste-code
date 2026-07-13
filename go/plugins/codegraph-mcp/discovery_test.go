@@ -13,34 +13,18 @@ import (
 func TestDiscoverFilesSkipsSecretsBuildOutputsAndOversizedFiles(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
-		"main.go":                                "package main
-func main() {}
-",
-		"README.md":                              "# Project
-",
-		"/Users/dev/autobytaste/taste-code/.env": "TOKEN=secret
-",
-		"dist/app.js":                            "console.log('built')
-",
-		"node_modules/pkg/index.js":              "module.exports = {}
-",
-		"src/app.ts":                             "export function app() {}
-",
-		"src/native.c":                           "#include <stdio.h>
-int native(void) { return 0; }
-",
-		"include/native.hpp":                     "class Native {};
-",
-		"scripts/deploy.sh":                      "#!/usr/bin/env bash
-deploy() { echo ok; }
-",
-		"scripts/setup.ps1":                      "function Install-App { Write-Host ok }
-",
-		"scripts/build.cmd":                      ":build
-echo ok
-",
-		"scripts/run.command":                    "echo run
-",
+		"main.go":                                "package main\nfunc main() {}\n",
+		"README.md":                              "# Project\n",
+		"/Users/dev/autobytaste/taste-code/.env": "TOKEN=secret\n",
+		"dist/app.js":                            "console.log('built')\n",
+		"node_modules/pkg/index.js":              "module.exports = {}\n",
+		"src/app.ts":                             "export function app() {}\n",
+		"src/native.c":                           "#include <stdio.h>\nint native(void) { return 0; }\n",
+		"include/native.hpp":                     "class Native {};\n",
+		"scripts/deploy.sh":                      "#!/usr/bin/env bash\ndeploy() { echo ok; }\n",
+		"scripts/setup.ps1":                      "function Install-App { Write-Host ok }\n",
+		"scripts/build.cmd":                      ":build\necho ok\n",
+		"scripts/run.command":                    "echo run\n",
 	}
 	for rel, content := range files {
 		path := filepath.Join(root, rel)

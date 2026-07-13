@@ -19,21 +19,18 @@ func runChat() {
 	configDir := findConfigDir()
 	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "working directory error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
 		os.Exit(1)
 	}
 	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "config error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
 	}
 
 	client, err := api.NewClient(cfg)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "api client error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "api client error: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -48,8 +45,7 @@ func runChat() {
 	}
 	sess.WithPersistencePath(sessionPath)
 
-	fmt.Printf("Connected to %s (%s)
-", client.Model(), client.Provider())
+	fmt.Printf("Connected to %s (%s)\n", client.Model(), client.Provider())
 	fmt.Println("Type your message (or 'quit' to exit):")
 
 	for {
@@ -64,8 +60,7 @@ func runChat() {
 		}
 
 		if err := sess.PushUserText(input); err != nil {
-			fmt.Fprintf(os.Stderr, "error saving message: %v
-", err)
+			fmt.Fprintf(os.Stderr, "error saving message: %v\n", err)
 			continue
 		}
 
@@ -88,8 +83,7 @@ func runChat() {
 			MaxTokens:        4096,
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error sending message: %v
-", err)
+			fmt.Fprintf(os.Stderr, "error sending message: %v\n", err)
 			continue
 		}
 
@@ -104,8 +98,7 @@ func runChat() {
 
 		// Save session after turn completes
 		if err := sess.SaveToPath(sessionPath); err != nil {
-			fmt.Fprintf(os.Stderr, "error saving session: %v
-", err)
+			fmt.Fprintf(os.Stderr, "error saving session: %v\n", err)
 		}
 	}
 }
@@ -130,12 +123,10 @@ func handleSessionCommand() {
 		}
 		sess, err := session.LoadFromPath(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error loading session: %v
-", err)
+			fmt.Fprintf(os.Stderr, "error loading session: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("Session: %s (%d messages)
-", sess.SessionID, sess.MessageCount())
+		fmt.Printf("Session: %s (%d messages)\n", sess.SessionID, sess.MessageCount())
 	default:
 		fmt.Println("Unknown session command. Use 'list' or 'load'.")
 	}
@@ -145,42 +136,33 @@ func handleSessionCommand() {
 func handleConfigCommand() {
 	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "working directory error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "working directory error: %v\n", err)
 		os.Exit(1)
 	}
 	cfg, err := config.LoadFromDir(cwd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "config error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "config error: %v\n", err)
 		os.Exit(1)
 	}
 
 	if cfg.FeatureConfig.DefaultProvider != nil {
-		fmt.Printf("Provider:  %s
-", *cfg.FeatureConfig.DefaultProvider)
+		fmt.Printf("Provider:  %s\n", *cfg.FeatureConfig.DefaultProvider)
 	} else {
 		fmt.Println("Provider:  (not set)")
 	}
 	if cfg.FeatureConfig.Model != nil {
-		fmt.Printf("Model:     %s
-", *cfg.FeatureConfig.Model)
+		fmt.Printf("Model:     %s\n", *cfg.FeatureConfig.Model)
 	}
 	if cfg.FeatureConfig.BaseURL != nil {
-		fmt.Printf("Base URL:  %s
-", *cfg.FeatureConfig.BaseURL)
+		fmt.Printf("Base URL:  %s\n", *cfg.FeatureConfig.BaseURL)
 	}
-	fmt.Printf("Threshold: %d tokens
-", cfg.FeatureConfig.Compaction.InputTokenThreshold)
+	fmt.Printf("Threshold: %d tokens\n", cfg.FeatureConfig.Compaction.InputTokenThreshold)
 
 	if err := cfg.Validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "
-Validation error: %v
-", err)
+		fmt.Fprintf(os.Stderr, "\nValidation error: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Println("
-Configuration is valid.")
+	fmt.Println("\nConfiguration is valid.")
 }
 
 // findConfigDir implements the find config dir operation.
@@ -228,12 +210,10 @@ func listSessions(configDir string) {
 			path := filepath.Join(sessionDir, e.Name())
 			sess, err := session.LoadFromPath(path)
 			if err != nil {
-				fmt.Printf("  %s (parse error)
-", e.Name())
+				fmt.Printf("  %s (parse error)\n", e.Name())
 				continue
 			}
-			fmt.Printf("  %-40s (%d messages)
-", sess.SessionID, sess.MessageCount())
+			fmt.Printf("  %-40s (%d messages)\n", sess.SessionID, sess.MessageCount())
 			count++
 		}
 	}
@@ -241,8 +221,6 @@ func listSessions(configDir string) {
 	if count == 0 {
 		fmt.Println("No sessions found.")
 	} else {
-		fmt.Printf("
-%d session(s) total.
-", count)
+		fmt.Printf("\n%d session(s) total.\n", count)
 	}
 }
