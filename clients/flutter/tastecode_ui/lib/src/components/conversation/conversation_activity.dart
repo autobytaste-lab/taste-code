@@ -514,9 +514,13 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
             ],
             if (assistantPreview.isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text(
+              _SmoothWordRevealText(
                 assistantPreview,
                 key: const ValueKey('turn-activity-assistant-summary'),
+                revealKey: Object.hash(
+                  summaryRevealKey,
+                  assistantPreview.length,
+                ),
                 softWrap: true,
                 style: TextStyle(
                   color: context.tcPalette.text,

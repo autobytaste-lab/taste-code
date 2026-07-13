@@ -2168,7 +2168,8 @@ List<_AssistantMarkdownLine> _assistantMarkdownLines(String text) {
     if (raw.isEmpty && match.start == text.length) {
       continue;
     }
-    final terminator = _assistantLineTerminatorRe.firstMatch(raw)?.group(0) ?? '';
+    final terminator =
+        _assistantLineTerminatorRe.firstMatch(raw)?.group(0) ?? '';
     final content = terminator.isEmpty
         ? raw
         : raw.substring(0, raw.length - terminator.length);
@@ -2206,8 +2207,7 @@ final RegExp _assistantTableSeparatorAlignedRe = RegExp(r'^:?-{3,}:?$');
 final RegExp _assistantTableSeparatorDashedRe = RegExp(r'^-{1,}$');
 // Used by linkifyBareHttpUrlsForMarkdown and its trailing-punctuation trim,
 // which run on markdown rebuilds whenever the assistant text contains URLs.
-final RegExp _linkifyUrlRe =
-    RegExp(r'''https?://[^\s<>()\[\]{}"']+''');
+final RegExp _linkifyUrlRe = RegExp(r'''https?://[^\s<>()\[\]{}"']+''');
 final RegExp _trailingUrlPunctRe = RegExp(r'[.,!?;:]');
 // Used by _assistantMarkdownLines, which walks the full accumulated streaming
 // text on every flush to split it into lines.
@@ -2477,7 +2477,7 @@ class _StreamingAnswerGlowState extends State<_StreamingAnswerGlow>
 
 typedef _StreamingSectionChildBuilder = Widget Function(String text);
 
-class _StreamingSectionContainer extends StatelessWidget {
+class _StreamingSectionContainer extends StatefulWidget {
   const _StreamingSectionContainer({
     super.key,
     required this.text,
@@ -2492,20 +2492,222 @@ class _StreamingSectionContainer extends StatelessWidget {
   final _StreamingSectionChildBuilder childBuilder;
 
   @override
-  Widget build(BuildContext context) {
-    final localTailStart = (tailStart - sectionStart).clamp(0, text.length);
-    final shouldSmoothAppend =
-        localTailStart > 0 && localTailStart < text.length;
-    final child = childBuilder(text);
-    if (!shouldSmoothAppend) {
-      return child;
+  State<_StreamingSectionContainer> createState() =>
+      _StreamingSectionContainerState();
+}
+
+class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  List<int> _revealStops = const <int>[];
+  var _revealStart = 0;
+  var _lastText = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+    _lastText = widget.text;
+  }
+
+  @override
+  void didUpdateWidget(covariant _StreamingSectionContainer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text == oldWidget.text) {
+      return;
     }
-    return _StreamingDeltaReveal(
-      key: ValueKey(
-          'stream-delta-${sectionStart + localTailStart}-${text.length}'),
-      child: child,
+    final localTailStart =
+        (widget.tailStart - widget.sectionStart).clamp(0, widget.text.length);
+    final shouldSmoothAppend = localTailStart > 0 &&
+        localTailStart < widget.text.length &&
+        widget.text.startsWith(oldWidget.text.substring(
+          0,
+          math.min(oldWidget.text.length, localTailStart),
+        ));
+    _lastText = widget.text;
+    if (!shouldSmoothAppend) {
+      _revealStops = const <int>[];
+      _revealStart = widget.text.length;
+      _controller.stop();
+      return;
+    }
+    _revealStart = localTailStart;
+    _revealStops = _wordRevealStops(widget.text, localTailStart);
+    if (_revealStops.isEmpty) {
+      _revealStops = <int>[widget.text.length];
+    }
+    _controller
+      ..duration = _wordRevealDuration(_revealStops.length)
+      ..reset()
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_revealStops.isEmpty || _lastText != widget.text) {
+      return widget.childBuilder(widget.text);
+    }
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final eased = Curves.easeOutCubic.transform(
+          _controller.value.clamp(0.0, 1.0),
+        );
+        final stopIndex =
+            (eased * _revealStops.length).ceil().clamp(0, _revealStops.length);
+        final visibleEnd = stopIndex <= 0
+            ? _revealStart
+            : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
+        final visibleText = widget.text.substring(0, visibleEnd);
+        final child = widget.childBuilder(visibleText);
+        final tailProgress = stopIndex <= 0 ? 0.0 : eased;
+        final blur = (1 - tailProgress) * 0.75;
+        final revealedChild = blur <= 0.01
+            ? child
+            : ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                child: child,
+              );
+        return Transform.translate(
+          offset: Offset(0, (1 - tailProgress) * 1.5),
+          child: Opacity(
+            opacity: (0.72 + tailProgress * 0.28).clamp(0.0, 1.0),
+            child: revealedChild,
+          ),
+        );
+      },
     );
   }
+}
+
+class _SmoothWordRevealText extends StatefulWidget {
+  const _SmoothWordRevealText(
+    this.text, {
+    super.key,
+    required this.revealKey,
+    this.style,
+    this.softWrap,
+  });
+
+  final String text;
+  final Object revealKey;
+  final TextStyle? style;
+  final bool? softWrap;
+
+  @override
+  State<_SmoothWordRevealText> createState() => _SmoothWordRevealTextState();
+}
+
+class _SmoothWordRevealTextState extends State<_SmoothWordRevealText>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  List<int> _revealStops = const <int>[];
+  var _previousText = '';
+  var _stablePrefixEnd = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this);
+    _previousText = widget.text;
+    _configureReveal(from: 0, animate: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SmoothWordRevealText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text == oldWidget.text &&
+        widget.revealKey == oldWidget.revealKey) {
+      return;
+    }
+    final prefix = widget.revealKey == oldWidget.revealKey
+        ? _commonPrefixLength(oldWidget.text, widget.text)
+        : 0;
+    _previousText = widget.text;
+    _configureReveal(from: prefix, animate: true);
+  }
+
+  void _configureReveal({required int from, required bool animate}) {
+    _stablePrefixEnd = from.clamp(0, widget.text.length);
+    _revealStops = _wordRevealStops(widget.text, _stablePrefixEnd);
+    if (_revealStops.isEmpty && _stablePrefixEnd < widget.text.length) {
+      _revealStops = <int>[widget.text.length];
+    }
+    if (!animate || _revealStops.isEmpty) {
+      _controller.stop();
+      _controller.value = 1;
+      return;
+    }
+    _controller
+      ..duration = _wordRevealDuration(_revealStops.length)
+      ..reset()
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_revealStops.isEmpty || _previousText != widget.text) {
+      return Text(
+        widget.text,
+        style: widget.style,
+        softWrap: widget.softWrap,
+      );
+    }
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final eased = Curves.easeOutCubic.transform(
+          _controller.value.clamp(0.0, 1.0),
+        );
+        final stopIndex =
+            (eased * _revealStops.length).ceil().clamp(0, _revealStops.length);
+        final visibleEnd = stopIndex <= 0
+            ? _stablePrefixEnd
+            : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
+        return Text(
+          widget.text.substring(0, visibleEnd),
+          style: widget.style,
+          softWrap: widget.softWrap,
+        );
+      },
+    );
+  }
+}
+
+List<int> _wordRevealStops(String text, int start) {
+  final safeStart = start.clamp(0, text.length);
+  final tail = text.substring(safeStart);
+  if (tail.isEmpty) {
+    return const <int>[];
+  }
+  final stops = <int>[];
+  for (final match in RegExp(r'\S+\s*').allMatches(tail)) {
+    stops.add(safeStart + match.end);
+  }
+  if (stops.isEmpty || stops.last != text.length) {
+    stops.add(text.length);
+  }
+  return stops;
+}
+
+Duration _wordRevealDuration(int wordCount) {
+  if (wordCount <= 0) {
+    return const Duration(milliseconds: 120);
+  }
+  final millis = (wordCount * 34).clamp(180, 1600).toInt();
+  return Duration(milliseconds: millis);
 }
 
 class _StreamingRevealSection extends StatefulWidget {
@@ -2571,38 +2773,6 @@ class _StreamingRevealSectionState extends State<_StreamingRevealSection>
         );
       },
       child: widget.child,
-    );
-  }
-}
-
-class _StreamingDeltaReveal extends StatelessWidget {
-  const _StreamingDeltaReveal({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) {
-        final blur = (1 - value) * 0.9;
-        final revealedChild = blur <= 0.01
-            ? child
-            : ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                child: child,
-              );
-        return Transform.translate(
-          offset: Offset(0, (1 - value) * 2),
-          child: Opacity(
-            opacity: (0.62 + value * 0.38).clamp(0.0, 1.0),
-            child: revealedChild,
-          ),
-        );
-      },
-      child: child,
     );
   }
 }

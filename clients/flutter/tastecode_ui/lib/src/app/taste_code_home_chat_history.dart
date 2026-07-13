@@ -239,6 +239,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         final shouldFollowLiveChat = cached.hasLiveWork || item.running;
         unawaited(_refreshTodos());
         unawaited(_refreshChatDisplayState(chatId));
+        _notifyConversationSummariesChanged();
+        _notifyActiveConversationChanged();
+        _syncTurnElapsedTimer();
         _resetConversationScrollForSelectedChat(
           scrollToBottom: shouldFollowLiveChat,
         );
@@ -317,6 +320,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
     final shouldFollowLiveChat = selectedChat.hasLiveWork || item.running;
+    _notifyConversationSummariesChanged();
+    _notifyActiveConversationChanged();
+    _syncTurnElapsedTimer();
     _resetConversationScrollForSelectedChat(
       scrollToBottom: shouldFollowLiveChat,
     );
@@ -575,6 +581,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         final resolved = reconcileRefreshedChatInPlace(
           existingLiveChat,
           detail.chat,
+          backendRunning: item.running || existingLiveChat.hasLiveWork,
         );
         detail = ConversationDetail(
           chat: resolved,
@@ -640,6 +647,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         }
         _hydratingChatIds.remove(chatId);
       });
+      _notifyConversationSummariesChanged();
+      if (canonicalChatHistoryId(_activeChatId) == chatId) {
+        _notifyActiveConversationChanged();
+        _syncTurnElapsedTimer();
+      }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat replaying buffered events for: $chatId');
       _replayBufferedHydrationEvents(

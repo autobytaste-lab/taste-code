@@ -44,8 +44,10 @@ class ChatConversation {
   /// were compacted out of memory. Lets the sidebar keep showing a stable title
   /// for an inactive chat whose [messages] have been cleared.
   String? compactedTitle;
+
   /// Snapshot of [preview] captured at compaction time (see [compactedTitle]).
   String? compactedPreview;
+
   /// When true, [messages]/[toolFeed]/[activeAssistant] have been cleared to
   /// reclaim memory; the chat will re-hydrate from the store when reopened.
   bool get isBodyCompacted => _bodyCompacted;
@@ -324,6 +326,9 @@ ChatConversation reconcileRefreshedChatInPlace(
   existing.toolFeed
     ..clear()
     ..addAll(refreshed.toolFeed);
+  final preservedModelRoute = existing.modelRoute.isNotEmpty
+      ? existing.modelRoute
+      : refreshed.modelRoute;
   existing
     ..activeSkills = List<ActiveSkillRef>.from(refreshed.activeSkills)
     ..queuedInputs = List<QueuedChatInput>.from(refreshed.queuedInputs)
@@ -331,7 +336,7 @@ ChatConversation reconcileRefreshedChatInPlace(
     ..activeTurnDone = refreshed.activeTurnDone
     ..activeAssistant = refreshed.activeAssistant
     ..context = refreshed.context
-    ..modelRoute = refreshed.modelRoute
+    ..modelRoute = preservedModelRoute
     ..busy = refreshed.busy
     ..stopRequested = refreshed.stopRequested
     ..inactiveStreamTextCompacted = refreshed.inactiveStreamTextCompacted
