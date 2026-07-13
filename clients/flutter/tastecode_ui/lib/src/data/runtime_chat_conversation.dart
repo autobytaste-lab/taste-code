@@ -171,38 +171,49 @@ void preserveLiveRuntimeStateForRefreshedChat(
   ChatConversation target, {
   bool backendRunning = true,
 }) {
+  // When the source has live work (active turn, queued inputs, workforce), the
+  // display state may be stale — for example after the app resumes from
+  // background, when switching chats, or during long-running turns where the
+  // display-state endpoint has not yet caught up.  Preserve live state
+  // regardless of what the display state reports so the UI never loses the
+  // running conversation.
+  if (source.hasLiveWork) {
+    target
+      ..activeSkills = source.activeSkills
+      ..busy = source.busy
+      ..stopRequested = source.stopRequested
+      ..activeInput = source.activeInput
+      ..status = source.status.trim().isEmpty ? target.status : source.status
+      ..queuedInputs = source.queuedInputs
+      ..activeTurnSubscription = source.activeTurnSubscription
+      ..activeTurnDone = source.activeTurnDone
+      ..activeAssistant = source.activeAssistant
+      ..inactiveStreamTextCompacted = source.inactiveStreamTextCompacted
+      ..AutoByTasteBootstrapped =
+          source.AutoByTasteBootstrapped || target.AutoByTasteBootstrapped
+      ..contextOverLimitNoticeShown = source.contextOverLimitNoticeShown;
+    target.compactionNoticeKeys
+      ..clear()
+      ..addAll(source.compactionNoticeKeys);
+    target.toolFeed
+      ..clear()
+      ..addAll(source.toolFeed);
+
+    final activeAssistant = source.activeAssistant;
+    if (activeAssistant != null) {
+      replaceRefreshedActiveAssistantMessage(target, activeAssistant);
+    }
+    return;
+  }
+
+  // Source has no live work: only mark idle if the backend actually says not
+  // running, otherwise leave the target unchanged.
   if (!backendRunning) {
     markConversationRuntimeIdle(target);
-    return;
   }
-  if (!source.hasLiveWork) {
-    return;
-  }
-  target
-    ..activeSkills = source.activeSkills
-    ..busy = source.busy
-    ..stopRequested = source.stopRequested
-    ..activeInput = source.activeInput
-    ..status = source.status.trim().isEmpty ? target.status : source.status
-    ..queuedInputs = source.queuedInputs
-    ..activeTurnSubscription = source.activeTurnSubscription
-    ..activeTurnDone = source.activeTurnDone
-    ..activeAssistant = source.activeAssistant
-    ..inactiveStreamTextCompacted = source.inactiveStreamTextCompacted
-    ..AutoByTasteBootstrapped =
-        source.AutoByTasteBootstrapped || target.AutoByTasteBootstrapped
-    ..contextOverLimitNoticeShown = source.contextOverLimitNoticeShown;
-  target.compactionNoticeKeys
-    ..clear()
-    ..addAll(source.compactionNoticeKeys);
-  target.toolFeed
-    ..clear()
-    ..addAll(source.toolFeed);
-
-  final activeAssistant = source.activeAssistant;
-  if (activeAssistant != null) {
-    replaceRefreshedActiveAssistantMessage(target, activeAssistant);
-  }
+  // If backendRunning is true but source has no live work there is nothing to
+  // preserve; leave the target (which already reflects the fresh backend
+  // projection) as-is.
 }
 
 /// Reconciles a fetched projection without replacing the object owned by a
