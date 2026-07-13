@@ -225,14 +225,23 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           }
           _activeChatId = chatId;
           _compactHistoryChatId = cached.hasLiveWork ? '' : chatId;
+          if (item.running && !cached.busy) {
+            cached
+              ..busy = true
+              ..status =
+                  item.status.trim().isEmpty ? cached.status : item.status;
+          }
           _conversationStore.activateHydrated(cached);
           _flushPendingAssistantText(chat: cached, force: true);
           _workspaceTodos = const [];
           _chatHydrationErrors.remove(chatId);
         });
+        final shouldFollowLiveChat = cached.hasLiveWork || item.running;
         unawaited(_refreshTodos());
         unawaited(_refreshChatDisplayState(chatId));
-        _resetConversationScrollForSelectedChat(scrollToBottom: false);
+        _resetConversationScrollForSelectedChat(
+          scrollToBottom: shouldFollowLiveChat,
+        );
         _focusNode.requestFocus();
         debugPrint(
             '[TasteCode ChatHistory] _openProjectHistory completed (cached path): $chatId');
@@ -296,12 +305,21 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       _activeChatId = chatId;
       _compactHistoryChatId = selectedChat.hasLiveWork ? '' : chatId;
+      if (item.running && !selectedChat.busy) {
+        selectedChat
+          ..busy = true
+          ..status =
+              item.status.trim().isEmpty ? selectedChat.status : item.status;
+      }
       _conversationStore.activateHydrated(selectedChat);
       _flushPendingAssistantText(chat: selectedChat, force: true);
       _workspaceTodos = const [];
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
-    _resetConversationScrollForSelectedChat(scrollToBottom: false);
+    final shouldFollowLiveChat = selectedChat.hasLiveWork || item.running;
+    _resetConversationScrollForSelectedChat(
+      scrollToBottom: shouldFollowLiveChat,
+    );
     _focusNode.requestFocus();
   }
 
@@ -317,10 +335,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       id: chatId,
       title: title,
       workspacePath: _workspacePath,
-      status: 'loading chat',
+      status: item.running && item.status.trim().isNotEmpty
+          ? item.status
+          : 'loading chat',
       createdAt: item.createdAt,
       context: freshChatRuntimeContext(_session),
-    );
+    )..busy = item.running;
     _chats.add(chat);
     _conversationStore.upsertSummary(
       ConversationSummary.fromChat(chat, active: chatId == _activeChatId)
@@ -516,7 +536,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     });
     _notifyConversationSummariesChanged();
     _notifyActiveConversationChanged();
-    _resetConversationScrollForSelectedChat(scrollToBottom: false);
+    _resetConversationScrollForSelectedChat(scrollToBottom: item.running);
     if (alreadyHydrating) {
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat reselected while hydration is in flight: $chatId');

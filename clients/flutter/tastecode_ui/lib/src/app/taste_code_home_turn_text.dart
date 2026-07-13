@@ -593,22 +593,23 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (scrollToBottom) {
       _scheduleScrollToBottom(immediate: true);
     } else {
-      // For sidebar chat selection, scroll to top so the user can see the
-      // full conversation from the beginning. This is especially important
-      // for running chats where clicking the sidebar item should show the
-      // conversation context rather than jumping to the latest message.
+      // For completed sidebar chat selection, scroll to top so the user can see
+      // the full conversation from the beginning. Running chats pass
+      // scrollToBottom=true so reopened background work shows the latest user
+      // prompt and live assistant response.
       _scrollToTop(immediate: true);
     }
   }
 
   void _scrollToTop({bool immediate = false}) {
-    if (!_scrollController.hasClients) {
-      return;
-    }
     _scrollToBottomScheduled = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottomScheduled = false;
-      if (!mounted || !_scrollController.hasClients) {
+      if (!mounted) {
+        return;
+      }
+      if (!_scrollController.hasClients) {
+        _scrollToTop(immediate: immediate);
         return;
       }
       if (immediate) {
@@ -638,9 +639,6 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scheduleScrollToBottom({required bool immediate}) {
-    if (!_scrollController.hasClients) {
-      return;
-    }
     if (_scrollToBottomScheduled && !immediate) {
       _chatPerformanceProbe.recordScrollToBottom(
         immediate: false,
@@ -652,24 +650,49 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     _scrollToBottomScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToBottomScheduled = false;
-      if (!mounted || !_scrollController.hasClients) {
+      if (!mounted) {
         return;
       }
-      final target = _scrollController.position.maxScrollExtent;
-      if (immediate) {
-        _scrollController.jumpTo(target);
-        _syncConversationScrollIntent();
+      if (!_scrollController.hasClients) {
+        _scheduleScrollToBottom(immediate: immediate);
         return;
       }
-      unawaited(_scrollController
-          .animateTo(
-            target,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-          )
-          .then((_) => _syncConversationScrollIntent())
-          .catchError((_) => null));
+      _scrollToLatestExtent(immediate: immediate);
+      // Newly appended chat rows use entrance/size transitions, so the first
+      // post-frame maxScrollExtent can still be stale. Re-check on the next
+      // frame while auto-follow is attached so the submitted user prompt and
+      // the freshly-created assistant row cannot settle below the visible
+      // conversation viewport.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) {
+          return;
+        }
+        if (!_conversationAutoScrollAttached && !_isScrollNearBottom()) {
+          return;
+        }
+        _scrollToLatestExtent(immediate: true);
+      });
     });
+  }
+
+  void _scrollToLatestExtent({required bool immediate}) {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+    final target = _scrollController.position.maxScrollExtent;
+    if (immediate) {
+      _scrollController.jumpTo(target);
+      _syncConversationScrollIntent();
+      return;
+    }
+    unawaited(_scrollController
+        .animateTo(
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        )
+        .then((_) => _syncConversationScrollIntent())
+        .catchError((_) => null));
   }
 
   bool _isScrollNearBottom() {

@@ -61,12 +61,12 @@ class _ComposerTextInput extends StatelessWidget {
         voiceRecording ||
         voiceTranscribing;
 
-    // Open WebUI-inspired input: borderless rounded field with a
-    // translucent neutral fill inside the larger glass composer.
+    // Open WebUI-inspired input: borderless rounded field matching the
+    // composer background, full-width, no border.
     BoxDecoration inputDecoration() {
       return BoxDecoration(
+        color: _tcComposerPromptFillColor(palette),
         borderRadius: BorderRadius.circular(20),
-        // color removed - transparent/no background
       );
     }
 

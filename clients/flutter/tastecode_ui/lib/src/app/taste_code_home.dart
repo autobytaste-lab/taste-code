@@ -289,10 +289,27 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   /// Called when the browser tab becomes visible again.
   void _onBrowserTabVisible() {
     if (!mounted) return;
+    _restoreVisibleRunningChatScroll();
     // Force an immediate server status check to detect any connection that
     // silently died while the tab was backgrounded. This also triggers
     // reconnect logic in the turn stream for active conversations.
     unawaited(_refreshServerStatus());
+  }
+
+  void _restoreVisibleRunningChatScroll() {
+    if (!mounted) {
+      return;
+    }
+    final chatId = canonicalChatHistoryId(_activeChatId);
+    final chat = _chatByIdAnyScope(chatId);
+    final summary = _conversationStore.summaryFor(chatId);
+    if (chat == null || !(chat.hasLiveWork || summary?.running == true)) {
+      return;
+    }
+    _flushPendingAssistantText(chat: chat, force: true);
+    _conversationAutoScrollAttached = true;
+    _resetConversationScrollForSelectedChat(scrollToBottom: true);
+    unawaited(_refreshChatDisplayState(chat.id));
   }
 
   void _startDeepLinkBridge() {
@@ -375,6 +392,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       _scheduleGitStatusRefresh(force: true);
+      _restoreVisibleRunningChatScroll();
       // When the browser tab becomes interactive again, force an immediate
       // server status check to detect any connection that silently died while
       // the tab was backgrounded. This also triggers reconnect logic in the

@@ -569,9 +569,16 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
             _markTurnDoneForChat(chat);
             chat.status = 'error';
           } else if (chat.status != 'error') {
-            // Collapse inline text when turn completes successfully (not error/stopped).
-            // The final summary/activity widget will be shown instead of streamed text.
-            if (!chat.stopRequested && chat.activeAssistant != null) {
+            // Collapse inline text when turn completes successfully (not
+            // error/stopped) and the assistant message has tool activity.
+            // The final summary/activity widget is shown instead of streamed
+            // text when there are tools to report.  For assistant messages
+            // that have no tool activity (pure text responses) the inline
+            // text must remain visible because there is no final-summary
+            // widget to replace it.
+            if (!chat.stopRequested &&
+                chat.activeAssistant != null &&
+                chat.activeAssistant!.tools.isNotEmpty) {
               chat.activeAssistant!.collapseInlineText();
             }
             _markTurnDoneForChat(chat);
