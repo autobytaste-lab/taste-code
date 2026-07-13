@@ -59,14 +59,12 @@ bool _chatMessageHasTranscriptContent(ChatMessage message) {
   }
   for (final element in message.displayElements) {
     switch (element.kind) {
-      case ConversationElementKind.steerPrompt:
       case ConversationElementKind.text:
         if (element.text.trim().isNotEmpty) {
           return true;
         }
         break;
       case ConversationElementKind.steerPrompt:
-        break;
       case ConversationElementKind.reasoning:
         break;
       case ConversationElementKind.tool:
@@ -91,7 +89,6 @@ String formatChatMessageTranscript(ChatMessage message) {
   final lines = <String>[];
   for (final element in message.displayElements) {
     switch (element.kind) {
-      case ConversationElementKind.steerPrompt:
       case ConversationElementKind.text:
         final text = element.text.trimRight();
         if (text.isNotEmpty) {
@@ -99,7 +96,6 @@ String formatChatMessageTranscript(ChatMessage message) {
         }
         break;
       case ConversationElementKind.steerPrompt:
-        break;
       case ConversationElementKind.reasoning:
         break;
       case ConversationElementKind.tool:

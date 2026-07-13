@@ -311,33 +311,6 @@ String _workspaceEntryOpenPath(FileEntry entry) {
   return path.isEmpty ? '.' : path;
 }
 
-IconData _workspaceFileIcon(String name) {
-  final lower = name.toLowerCase();
-  if (lower.endsWith('.md') || lower.endsWith('.txt')) {
-    return Icons.description_outlined;
-  }
-  if (lower.endsWith('.png') ||
-      lower.endsWith('.jpg') ||
-      lower.endsWith('.jpeg') ||
-      lower.endsWith('.gif') ||
-      lower.endsWith('.webp')) {
-    return Icons.image_outlined;
-  }
-  if (lower.endsWith('.json') ||
-      lower.endsWith('.yaml') ||
-      lower.endsWith('.yml')) {
-    return Icons.data_object;
-  }
-  if (lower.endsWith('.dart') ||
-      lower.endsWith('.go') ||
-      lower.endsWith('.js') ||
-      lower.endsWith('.ts') ||
-      lower.endsWith('.py')) {
-    return Icons.code;
-  }
-  return Icons.insert_drive_file_outlined;
-}
-
 String _formatWorkspaceFileSize(int bytes) {
   if (bytes < 1024) {
     return '${bytes}B';

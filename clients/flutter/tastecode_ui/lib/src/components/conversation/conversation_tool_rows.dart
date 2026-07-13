@@ -531,6 +531,10 @@ class _ToolChip extends StatelessWidget {
     final summary = buildToolLineSummary(tool);
     final fontSize = responsiveToolCallFontSize(context);
     final label = _toolChipLabel(summary);
+    // File-targeted tools (read/write/edit/create/update/search) prefix the
+    // filename with a per-extension file icon so a glance identifies the file
+    // type (e.g. the Dart leaf for foo.dart, the Markdown leaf for README.md).
+    final fileIconPrefix = _ToolFileIconPrefix.from(tool: tool);
     final labelWidget = tool.running
         ? _RunningToolRevealText(
             label,
@@ -565,6 +569,10 @@ class _ToolChip extends StatelessWidget {
         children: [
           _ToolIcon(tool: tool, color: titleColor),
           const SizedBox(width: 5),
+          if (fileIconPrefix != null) ...[
+            fileIconPrefix,
+            const SizedBox(width: 4),
+          ],
           Flexible(
             child: labelWidget,
           ),
@@ -580,6 +588,48 @@ class _ToolChip extends StatelessWidget {
       ),
     );
     return Tooltip(message: summary.title, child: core);
+  }
+}
+
+/// Renders the per-extension file icon (e.g. Dart, Markdown, TypeScript leaf)
+/// that prefixes the filename inside a [_ToolChip] for file-targeted tools.
+///
+/// Returns null for tools that don't target a specific file (e.g. terminal
+/// runs, MCP tools without a path), so the chip omits the prefix entirely.
+class _ToolFileIconPrefix extends StatelessWidget {
+  const _ToolFileIconPrefix({required this.fileName});
+
+  final String fileName;
+
+  /// Resolves the prefix for a tool, or null when the tool isn't a
+  /// file-targeted operation or has no extractable filename.
+  static _ToolFileIconPrefix? from({required RuntimeTool tool}) {
+    final simple = simplifyToolName(tool.name);
+    final isFileTargeted = simple == 'read' ||
+        simple == 'edit' ||
+        simple == 'write' ||
+        simple == 'create' ||
+        simple == 'update' ||
+        simple == 'search';
+    if (!isFileTargeted) {
+      return null;
+    }
+    final summary = buildToolLineSummary(tool);
+    final path = summary.filePath.trim();
+    if (path.isEmpty) {
+      return null;
+    }
+    final name = basenamePath(path);
+    if (name.isEmpty) {
+      return null;
+    }
+    return _ToolFileIconPrefix(fileName: name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = getFileIcon(fileName);
+    return icon.toIcon(size: 12);
   }
 }
 

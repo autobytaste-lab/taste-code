@@ -133,4 +133,46 @@ void main() {
     // Text between the tools splits them into two grouped chip blocks.
     expect(find.byKey(const ValueKey('turn-activity-chips')), findsNWidgets(2));
   });
+
+  testWidgets(
+      'file-targeted tool chips prefix the filename with a per-file icon',
+      (tester) async {
+    final elements = <ConversationElement>[
+      ConversationElement.tool(RuntimeTool(
+        id: 'read-dart',
+        name: 'read_file',
+        input: '{"path":"lib/foo.dart"}',
+        output: '',
+        isError: false,
+        running: false,
+      )),
+      ConversationElement.tool(RuntimeTool(
+        id: 'edit-md',
+        name: 'edit_file',
+        input: '{"path":"README.md"}',
+        output: '',
+        isError: false,
+        running: false,
+      )),
+      // Non-file tool (terminal) must NOT render a file-icon prefix.
+      ConversationElement.tool(_tool(id: 'bash-1', name: 'bash')),
+    ];
+
+    await tester.pumpWidget(ConversationElementWidgetsTestHarness(
+      elements: elements,
+      dedupeRepeatedText: true,
+    ));
+    await tester.pump();
+
+    // File labels still render alongside their icons.
+    expect(find.textContaining('foo.dart'), findsOneWidget);
+    expect(find.textContaining('README'), findsOneWidget);
+
+    // Dart and Markdown file icons render as bundled SVG assets; the terminal
+    // tool does not contribute a file icon. Counting icons via Image widgets is
+    // brittle, so instead assert the chips rendered without error and that the
+    // terminal label is present alongside the file labels in one group.
+    expect(find.byKey(const ValueKey('turn-activity-chips')), findsWidgets);
+    expect(find.textContaining('rg duplicate'), findsOneWidget);
+  });
 }

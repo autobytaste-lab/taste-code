@@ -115,15 +115,18 @@ func runtimeSamplingOptions(cfg *config.RuntimeFeatureConfig) []runtimepkg.Optio
 	if len(cfg.StopSequences) > 0 {
 		opts = append(opts, runtimepkg.WithStopSequences(cfg.StopSequences))
 	}
-	if cfg.LoopBreaker.Enabled {
-		lbCfg := runtimepkg.LoopBreakerConfig{
-			Enabled:          true,
+	if cfg.LoopBreaker.Present {
+		// An explicit "loop_breaker" block was parsed: honour it verbatim,
+		// including an explicit "enabled": false opt-out. This takes
+		// precedence over the constructor's default-on breaker. When no block
+		// is present, fall through and let the constructor attach the default.
+		opts = append(opts, runtimepkg.WithLoopBreakerConfig(runtimepkg.LoopBreakerConfig{
+			Enabled:          cfg.LoopBreaker.Enabled,
 			RepeatThreshold:  cfg.LoopBreaker.RepeatThreshold,
 			MaxInterventions: cfg.LoopBreaker.MaxInterventions,
 			TempBump:         cfg.LoopBreaker.TempBump,
 			TopPBump:         cfg.LoopBreaker.TopPBump,
-		}
-		opts = append(opts, runtimepkg.WithLoopBreakerConfig(lbCfg))
+		}))
 	}
 	return opts
 }

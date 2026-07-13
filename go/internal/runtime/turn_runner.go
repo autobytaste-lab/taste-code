@@ -448,25 +448,43 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 		progressOnlyContinuations = 0
 		pendingToolUses = r.dedupeAssistantToolUseEvents(pendingToolUses)
 
-		// Circuit breaker: detect repeated actions across iterations and
-		// intervene before executing the tools again.
-		if intervention := r.observeLoopBreaker(pendingToolUses); intervention != nil {
+		// Circuit breaker: detect repeated assistant thoughts or repeated
+		// tool actions across iterations and intervene before executing the
+		// tools again. Thoughts are observed first so an agent stuck restating
+		// the same reasoning is caught even when its tool calls vary.
+		intervention := r.observeLoopBreakerThought(assistantMsg)
+		if intervention == nil {
+			intervention = r.observeLoopBreaker(pendingToolUses)
+		}
+		if intervention != nil {
 			r.recordTurnLoopTrace("loop_breaker_intervention", map[string]interface{}{
 				"iteration":          r.currentIteration,
+				"repeat_kind":        intervention.RepeatKind,
 				"repeat_tool_name":   intervention.RepeatToolName,
+				"repeat_snippet":     intervention.RepeatSnippet,
 				"repeat_count":       intervention.RepeatCount,
 				"hard_stop":          intervention.HardStop,
 				"intervention_index": r.loopBreaker.Interventions(),
 			})
 			if intervention.HardStop {
-				err := fmt.Errorf(
-					"agent loop breaker: action %q repeated %d times across iterations after %d interventions; aborting turn to avoid a stuck loop",
-					intervention.RepeatToolName, intervention.RepeatCount, r.loopBreaker.Interventions(),
-				)
+				var err error
+				switch intervention.RepeatKind {
+				case RepeatKindThought:
+					err = fmt.Errorf(
+						"agent loop breaker: assistant reasoning repeated %d times across iterations after %d interventions; aborting turn to avoid a stuck loop",
+						intervention.RepeatCount, r.loopBreaker.Interventions(),
+					)
+				default:
+					err = fmt.Errorf(
+						"agent loop breaker: action %q repeated %d times across iterations after %d interventions; aborting turn to avoid a stuck loop",
+						intervention.RepeatToolName, intervention.RepeatCount, r.loopBreaker.Interventions(),
+					)
+				}
 				r.recordTurnFailed("loop_breaker_hard_stop", r.currentIteration, err.Error())
 				r.logError("turn.loop_breaker_hard_stop", err,
 					"session_id", r.session.SessionID,
 					"iteration", r.currentIteration,
+					"repeat_kind", intervention.RepeatKind,
 					"repeat_tool_name", intervention.RepeatToolName,
 					"repeat_count", intervention.RepeatCount,
 				)
@@ -474,12 +492,14 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				attachCurrentAutoCompaction()
 				return &summary, err
 			}
-			// Soft intervention: the assistant's tool_use blocks are already
-			// in the session, so synthesize "skipped" tool_result messages to
-			// keep the transcript well-formed (a tool_use without a matching
-			// tool_result is rejected by provider APIs). Then inject a steering
-			// user message and bump sampling params for the next request.
-			skipNote := fmt.Sprintf("Loop breaker: this action was repeated %d times. The call was skipped — do not repeat it. %s", intervention.RepeatCount, intervention.InjectMessage)
+			// Soft intervention. When the agent emitted tool_use blocks, they are
+			// already in the session, so synthesize "skipped" tool_result messages
+			// to keep the transcript well-formed (a tool_use without a matching
+			// tool_result is rejected by provider APIs). For thought-repetition
+			// interventions there may be no pending tool uses, so the loop is a
+			// no-op. Then inject the steering prompt as a transient SYSTEM message
+			// (a "system prompt can thiệp") and bump sampling for the next request.
+			skipNote := fmt.Sprintf("Loop breaker: this %s was repeated %d times. It was skipped — do not repeat it. %s", intervention.RepeatKind, intervention.RepeatCount, intervention.InjectMessage)
 			for _, tu := range pendingToolUses {
 				skipped := types.NewToolResult(tu.ToolUseID, tu.ToolName, skipNote, true)
 				if err := r.pushSessionMessage(ctx, skipped); err != nil {
@@ -489,10 +509,11 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 				}
 			}
 			r.setSamplingOverrides(intervention.NewTemp, intervention.NewTopP)
-			transientProviderMessages = []types.ConversationMessage{types.NewUserText(intervention.InjectMessage)}
+			transientProviderMessages = []types.ConversationMessage{types.NewSystem([]types.ContentBlock{types.NewTextBlock(intervention.InjectMessage)})}
 			r.logInfo("turn.loop_breaker_intervention",
 				"session_id", r.session.SessionID,
 				"iteration", r.currentIteration,
+				"repeat_kind", intervention.RepeatKind,
 				"repeat_tool_name", intervention.RepeatToolName,
 				"repeat_count", intervention.RepeatCount,
 			)
@@ -671,4 +692,20 @@ func (r *ConversationRuntime) observeLoopBreaker(pendingToolUses []types.Assista
 		}
 	}
 	return nil
+}
+
+// observeLoopBreaker feeds the assistant's visible text/reasoning into the
+// circuit breaker and returns an intervention if the same content has recurred
+// past the threshold. This catches agents that loop on restating the same
+// reasoning without (necessarily) repeating an identical tool call. A nil
+// assistant message or empty text yields no intervention.
+func (r *ConversationRuntime) observeLoopBreakerThought(assistantMsg types.ConversationMessage) *Intervention {
+	if r.loopBreaker == nil {
+		return nil
+	}
+	text := assistantMsg.TextContent()
+	if text == "" {
+		return nil
+	}
+	return r.loopBreaker.ObserveThought(text)
 }

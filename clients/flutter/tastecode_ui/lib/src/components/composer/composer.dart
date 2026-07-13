@@ -3,7 +3,6 @@ part of '../../tastecode_ui.dart';
 
 const _tcNeoLightShadow = Color(0xc8ffffff);
 const _tcNeoDarkShadow = Color(0x1f8aa8c2);
-const _tcLightComposerBackdrop = Color(0x00ffffff);
 
 Color _tcComposerPromptFillColor(TasteCodePalette palette) {
   return palette.darkPanels
@@ -81,6 +80,238 @@ BoxDecoration _tcNeoKeyDecoration({
   );
 }
 
+class _PendingAskAnswerPopup extends StatefulWidget {
+  const _PendingAskAnswerPopup({
+    required this.ask,
+    required this.assistantText,
+    required this.compact,
+    required this.onAnswer,
+  });
+
+  final RuntimeAsk ask;
+  final String assistantText;
+  final bool compact;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswer;
+
+  @override
+  State<_PendingAskAnswerPopup> createState() => _PendingAskAnswerPopupState();
+}
+
+class _PendingAskAnswerPopupState extends State<_PendingAskAnswerPopup> {
+  final _selected = <String>{};
+  bool _submitting = false;
+
+  @override
+  void didUpdateWidget(covariant _PendingAskAnswerPopup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ask.id != widget.ask.id ||
+        oldWidget.ask.question != widget.ask.question) {
+      _selected.clear();
+      _submitting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ask = widget.ask;
+    final palette = context.tcPalette;
+    final answers = _pendingAskAnswers(ask, widget.assistantText);
+    if (ask.answered || answers.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB(
+          widget.compact ? 10 : 14,
+          widget.compact ? 9 : 11,
+          widget.compact ? 10 : 14,
+          widget.compact ? 9 : 11,
+        ),
+        decoration: BoxDecoration(
+          color: palette.elevatedPanel
+              .withValues(alpha: palette.darkPanels ? 0.94 : 0.98),
+          borderRadius: BorderRadius.circular(widget.compact ? 16 : 18),
+          border:
+              Border.all(color: palette.selectedBorder.withValues(alpha: 0.55)),
+          boxShadow: [
+            BoxShadow(
+              color: palette.shadow
+                  .withValues(alpha: palette.darkPanels ? 0.22 : 0.65),
+              blurRadius: widget.compact ? 14 : 18,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.quiz_outlined,
+                    size: 17, color: palette.selectedBorder),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    ask.question.trim().isEmpty
+                        ? 'Assistant is waiting for a quiz answer'
+                        : ask.question.trim(),
+                    maxLines: widget.compact ? 2 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.text,
+                      fontSize: widget.compact ? 12 : 13,
+                      height: 1.25,
+                      fontWeight: tcAppStrongFontWeight,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: [
+                for (final answer in answers)
+                  _PendingAskAnswerChip(
+                    label: answer,
+                    selected: _selected.contains(answer),
+                    disabled: _submitting,
+                    onTap: () => _choose(answer),
+                  ),
+                if (ask.multiple && _selected.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: _submitting
+                        ? null
+                        : () => _submit(_selected.join(', ')),
+                    icon: _submitting
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check, size: 16),
+                    label: const Text('Submit selected'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<String> _pendingAskAnswers(RuntimeAsk ask, String assistantText) {
+    final seen = <String>{};
+    final answers = <String>[];
+    void add(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty) return;
+      final key = trimmed.toLowerCase();
+      if (seen.add(key)) answers.add(trimmed);
+    }
+
+    for (final option in ask.options) {
+      add(option);
+    }
+    for (final suggestion in askQuickAnswerSuggestions(
+      ask,
+      assistantText: assistantText,
+    )) {
+      add(suggestion);
+    }
+    return answers;
+  }
+
+  void _choose(String answer) {
+    if (_submitting || widget.ask.answered) {
+      return;
+    }
+    if (widget.ask.multiple) {
+      setState(() {
+        if (_selected.contains(answer)) {
+          _selected.remove(answer);
+        } else {
+          _selected.add(answer);
+        }
+      });
+      return;
+    }
+    unawaited(_submit(answer));
+  }
+
+  Future<void> _submit(String answer) async {
+    final trimmed = answer.trim();
+    if (trimmed.isEmpty || _submitting || widget.ask.answered) {
+      return;
+    }
+    setState(() {
+      _submitting = true;
+    });
+    await widget.onAnswer(widget.ask, trimmed);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _submitting = false;
+    });
+  }
+}
+
+class _PendingAskAnswerChip extends StatelessWidget {
+  const _PendingAskAnswerChip({
+    required this.label,
+    required this.selected,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: disabled ? null : onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? palette.selectedBorder.withValues(alpha: 0.14)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? palette.selectedBorder
+                : palette.line.withValues(alpha: 0.78),
+          ),
+        ),
+        child: Text(
+          label,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: disabled ? palette.muted : palette.text,
+            fontSize: 12,
+            height: 1.15,
+            fontWeight: tcAppFontWeight,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
@@ -103,6 +334,8 @@ class _Composer extends StatelessWidget {
     required this.modelError,
     required this.showProviderAndModel,
     required this.todos,
+    this.pendingAsk,
+    this.pendingAskAssistantText = '',
     required this.attachments,
     required this.queuedInputs,
     required this.skills,
@@ -127,6 +360,7 @@ class _Composer extends StatelessWidget {
     required this.onRemoveAttachment,
     required this.onRemoveQueuedInput,
     required this.onSendQueuedInputAsSteer,
+    required this.onAnswerAsk,
     this.onRemoveActiveSkill,
     required this.onDropActiveChanged,
     required this.onSelectPermissionMode,
@@ -161,6 +395,8 @@ class _Composer extends StatelessWidget {
   final bool showProviderAndModel;
   final bool isNewChat;
   final List<TodoListItem> todos;
+  final RuntimeAsk? pendingAsk;
+  final String pendingAskAssistantText;
   final List<ChatAttachment> attachments;
   final List<QueuedChatInput> queuedInputs;
   final List<SkillCatalogEntry> skills;
@@ -185,6 +421,7 @@ class _Composer extends StatelessWidget {
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
   final ValueChanged<QueuedChatInput> onSendQueuedInputAsSteer;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
   final ValueChanged<ActiveSkillRef>? onRemoveActiveSkill;
   final ValueChanged<bool> onDropActiveChanged;
   final ValueChanged<String> onSelectPermissionMode;
@@ -215,6 +452,15 @@ class _Composer extends StatelessWidget {
                   queuedInputs: queuedInputs,
                   onRemove: onRemoveQueuedInput,
                   onSendAsSteer: onSendQueuedInputAsSteer,
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (pendingAsk != null) ...[
+                _PendingAskAnswerPopup(
+                  ask: pendingAsk!,
+                  assistantText: pendingAskAssistantText,
+                  compact: false,
+                  onAnswer: onAnswerAsk,
                 ),
                 const SizedBox(height: 8),
               ],
@@ -436,6 +682,15 @@ class _Composer extends StatelessWidget {
               queuedInputs: queuedInputs,
               onRemove: onRemoveQueuedInput,
               onSendAsSteer: onSendQueuedInputAsSteer,
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (pendingAsk != null) ...[
+            _PendingAskAnswerPopup(
+              ask: pendingAsk!,
+              assistantText: pendingAskAssistantText,
+              compact: true,
+              onAnswer: onAnswerAsk,
             ),
             const SizedBox(height: 6),
           ],

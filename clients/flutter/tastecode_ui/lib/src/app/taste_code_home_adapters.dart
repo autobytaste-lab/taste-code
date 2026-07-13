@@ -434,6 +434,44 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     }
   }
 
+  RuntimeAsk? get _activePendingQuizAsk {
+    if (_activeChatId.isEmpty) {
+      return null;
+    }
+    for (final message in _activeChat.messages.reversed) {
+      if (message.role != MessageRole.assistant) {
+        continue;
+      }
+      for (final ask in message.asks.reversed) {
+        if (!ask.answered &&
+            (ask.options.isNotEmpty ||
+                askQuickAnswerSuggestions(ask, assistantText: message.copyText)
+                    .isNotEmpty)) {
+          return ask;
+        }
+      }
+    }
+    return null;
+  }
+
+  String get _activePendingQuizAskAssistantText {
+    final pending = _activePendingQuizAsk;
+    if (pending == null) {
+      return '';
+    }
+    for (final message in _activeChat.messages.reversed) {
+      if (message.role != MessageRole.assistant) {
+        continue;
+      }
+      if (message.asks.any((ask) =>
+          identical(ask, pending) ||
+          (pending.id.trim().isNotEmpty && ask.id == pending.id))) {
+        return message.copyText;
+      }
+    }
+    return '';
+  }
+
   Widget _buildComposer({
     EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(28, 8, 28, 20),
     bool mobileLayout = false,
@@ -461,6 +499,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       showProviderAndModel: _showProviderAndModel,
       isNewChat: isNewChat,
       todos: _activeTodoPopupTodos,
+      pendingAsk: _activePendingQuizAsk,
+      pendingAskAssistantText: _activePendingQuizAskAssistantText,
       attachments: _pendingAttachments,
       queuedInputs: _queuedInputs,
       skills: List.unmodifiable(_skills),
@@ -485,6 +525,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onRemoveAttachment: _removeAttachment,
       onRemoveQueuedInput: _removeQueuedInput,
       onSendQueuedInputAsSteer: _sendQueuedInputAsSteer,
+      onAnswerAsk: _answerAsk,
       onRemoveActiveSkill: _removeActiveSkillFromChat,
       onDropActiveChanged: _setAttachmentDropActive,
       onSelectPermissionMode: _setPermissionMode,

@@ -200,3 +200,128 @@ func TestLoopBreakerEmptyInputResetsStreak(t *testing.T) {
 		t.Errorf("after streak reset, first repeat should not trip, got %+v", iv)
 	}
 }
+
+func TestLoopBreakerObserveThoughtTripsOnRepeatedText(t *testing.T) {
+	lb := NewLoopBreaker(LoopBreakerConfig{Enabled: true, RepeatThreshold: 3}, floatPtr(0.3), nil)
+	thought := "I need to read the config file before I can proceed."
+	// Two observations: below threshold.
+	if iv := lb.ObserveThought(thought); iv != nil {
+		t.Fatalf("below-threshold thought returned intervention: %+v", iv)
+	}
+	if iv := lb.ObserveThought(thought); iv != nil {
+		t.Fatalf("below-threshold thought returned intervention: %+v", iv)
+	}
+	if lb.Tripped() {
+		t.Fatal("breaker should not trip below threshold")
+	}
+	// Third identical observation: trip.
+	iv := lb.ObserveThought(thought)
+	if iv == nil {
+		t.Fatal("expected intervention for repeated thought at threshold")
+	}
+	if iv.HardStop {
+		t.Error("first intervention should be soft")
+	}
+	if iv.RepeatKind != RepeatKindThought {
+		t.Errorf("RepeatKind = %q, want %q", iv.RepeatKind, RepeatKindThought)
+	}
+	if iv.RepeatCount != 3 {
+		t.Errorf("RepeatCount = %d, want 3", iv.RepeatCount)
+	}
+	if iv.RepeatSnippet == "" {
+		t.Error("RepeatSnippet should be non-empty for a thought intervention")
+	}
+	if iv.InjectMessage == "" {
+		t.Error("InjectMessage should be non-empty on soft intervention")
+	}
+	if !strings.Contains(strings.ToLower(iv.InjectMessage), "conclusion") {
+		t.Errorf("thought InjectMessage should push toward a conclusion: %q", iv.InjectMessage)
+	}
+}
+
+func TestLoopBreakerObserveThoughtIgnoresTrivialDifferences(t *testing.T) {
+	// The breaker must treat case/whitespace/punctuation variants as the same
+	// thought so trivial rephrasing does not mask a loop.
+	lb := NewLoopBreaker(LoopBreakerConfig{Enabled: true, RepeatThreshold: 3}, floatPtr(0.3), nil)
+	variants := []string{
+		"I need to read the config file.",
+		"i NEED to READ the config FILE!",
+		"i need to read the config, file...",
+	}
+	var iv *Intervention
+	for _, v := range variants {
+		iv = lb.ObserveThought(v)
+	}
+	if iv == nil {
+		t.Fatal("expected intervention across punctuation/case variants")
+	}
+	if iv.RepeatCount != 3 {
+		t.Errorf("RepeatCount = %d, want 3 (variants normalize to same key)", iv.RepeatCount)
+	}
+}
+
+func TestLoopBreakerObserveThoughtDifferentTextResetsStreak(t *testing.T) {
+	lb := NewLoopBreaker(LoopBreakerConfig{Enabled: true, RepeatThreshold: 3}, floatPtr(0.3), nil)
+	lb.ObserveThought("thinking about step one")
+	lb.ObserveThought("thinking about step one")
+	// A different thought resets the streak; the original must not carry over.
+	if iv := lb.ObserveThought("now considering a completely different idea"); iv != nil {
+		t.Fatalf("different thought should not trip, got %+v", iv)
+	}
+	// Two more of the new thought stay below threshold.
+	if iv := lb.ObserveThought("now considering a completely different idea"); iv != nil {
+		t.Fatalf("streak 2 should not trip, got %+v", iv)
+	}
+	if lb.Tripped() {
+		t.Fatal("breaker should not trip on distinct thoughts")
+	}
+}
+
+func TestLoopBreakerThoughtAndToolStreaksAreIndependent(t *testing.T) {
+	// A turn that alternates two distinct tools while repeating one thought
+	// must still trip on the thought streak (and vice versa).
+	lb := NewLoopBreaker(LoopBreakerConfig{Enabled: true, RepeatThreshold: 3}, floatPtr(0.3), nil)
+	thought := "Let me check the same thing again."
+	for i := 0; i < 3; i++ {
+		// Alternate tool calls so the tool streak never exceeds 1.
+		if i%2 == 0 {
+			lb.Observe("read_file", `{"path":"a"}`)
+		} else {
+			lb.Observe("read_file", `{"path":"b"}`)
+		}
+		// Same thought every iteration.
+		if iv := lb.ObserveThought(thought); iv != nil && i == 2 {
+			// Third thought observation trips even though tools varied.
+			if iv.RepeatKind != RepeatKindThought {
+				t.Errorf("expected thought intervention, RepeatKind = %q", iv.RepeatKind)
+			}
+			return
+		}
+	}
+	t.Fatal("expected a thought intervention despite varying tool calls")
+}
+
+func TestLoopBreakerObserveThoughtEmptyResetsStreak(t *testing.T) {
+	lb := NewLoopBreaker(LoopBreakerConfig{Enabled: true, RepeatThreshold: 2}, floatPtr(0.3), nil)
+	lb.ObserveThought("some reasoning here")
+	// Empty / whitespace-only thought is not fingerprintable: resets streak.
+	if iv := lb.ObserveThought("   "); iv != nil {
+		t.Errorf("empty thought should not intervene, got %+v", iv)
+	}
+	// First real repeat after reset should not trip (streak back to 1).
+	if iv := lb.ObserveThought("some reasoning here"); iv != nil {
+		t.Errorf("after reset, first repeat should not trip, got %+v", iv)
+	}
+}
+
+func TestLoopBreakerObserveThoughtNilSafe(t *testing.T) {
+	var lb *LoopBreaker
+	if iv := lb.ObserveThought("anything"); iv != nil {
+		t.Errorf("nil breaker ObserveThought = %+v, want nil", iv)
+	}
+	// A disabled breaker also returns nil.
+	on := NewLoopBreaker(LoopBreakerConfig{Enabled: false}, floatPtr(0.3), nil)
+	if iv := on.ObserveThought("anything"); iv != nil {
+		t.Errorf("disabled breaker ObserveThought = %+v, want nil", iv)
+	}
+}

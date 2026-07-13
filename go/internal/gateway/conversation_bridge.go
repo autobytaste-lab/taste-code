@@ -96,6 +96,12 @@ func (b *ConversationRuntimeBridge) StartSession(ctx context.Context, projectID 
 		runtime.WithPermissionPolicy(
 			runtime.NewPermissionPolicy(runtime.PermissionWorkspaceWrite, nil, nil, nil)),
 	}
+	// Inherit sampling parameters and (when explicitly configured) the
+	// circuit-breaker settings from the loaded config. The constructor also
+	// attaches a default-on breaker, so sessions are protected even when the
+	// config omits these keys; applying them here only lets the file settings
+	// take precedence.
+	opts = append(opts, gatewayRuntimeFeatureOptions(&b.cfg.FeatureConfig)...)
 	if workspaceRoot != "" {
 		opts = append(opts, runtime.WithWorkspacePromptContext(workspaceRoot))
 	}
@@ -305,4 +311,50 @@ func (b *ConversationRuntimeBridge) publish(sessionID SessionID, event RuntimeEv
 		default:
 		}
 	}
+}
+
+// gatewayRuntimeFeatureOptions translates the parsed feature-config sampling
+// parameters (temperature, top_p, frequency/presence penalty, stop sequences)
+// and, when explicitly set, the loop-breaker settings into runtime Options for
+// a gateway-backed session. Returns nil when cfg is nil so callers can spread
+// the result unconditionally.
+//
+// The circuit breaker is enabled by default by the runtime constructor; this
+// helper only applies it when the config explicitly opts in (Enabled=true) or
+// out (Enabled=false), so a bare config still yields a protected session.
+func gatewayRuntimeFeatureOptions(cfg *config.RuntimeFeatureConfig) []runtime.Option {
+	if cfg == nil {
+		return nil
+	}
+	opts := make([]runtime.Option, 0, 7)
+	if cfg.Temperature != nil {
+		opts = append(opts, runtime.WithTemperature(cfg.Temperature))
+	}
+	if cfg.TopP != nil {
+		opts = append(opts, runtime.WithTopP(cfg.TopP))
+	}
+	if cfg.FrequencyPenalty != nil {
+		opts = append(opts, runtime.WithFrequencyPenalty(cfg.FrequencyPenalty))
+	}
+	if cfg.PresencePenalty != nil {
+		opts = append(opts, runtime.WithPresencePenalty(cfg.PresencePenalty))
+	}
+	if len(cfg.StopSequences) > 0 {
+		opts = append(opts, runtime.WithStopSequences(cfg.StopSequences))
+	}
+	if cfg.LoopBreaker.Present {
+		// An explicit "loop_breaker" block was parsed: honour it verbatim,
+		// including an explicit opt-out. This takes precedence over the
+		// constructor's default-on breaker.
+		opts = append(opts, runtime.WithLoopBreakerConfig(runtime.LoopBreakerConfig{
+			Enabled:          cfg.LoopBreaker.Enabled,
+			RepeatThreshold:  cfg.LoopBreaker.RepeatThreshold,
+			MaxInterventions: cfg.LoopBreaker.MaxInterventions,
+			TempBump:         cfg.LoopBreaker.TempBump,
+			TopPBump:         cfg.LoopBreaker.TopPBump,
+		}))
+	}
+	// When no "loop_breaker" block exists, fall through: the runtime
+	// constructor attaches a default-on breaker by itself.
+	return opts
 }

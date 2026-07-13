@@ -115,6 +115,7 @@ class WorkspaceSettingsBody {
 class ChatDisplaySettings {
   const ChatDisplaySettings({
     this.showPerformanceMetrics = true,
+    this.defaultTemperature,
   });
 
   factory ChatDisplaySettings.defaults() =>
@@ -127,22 +128,32 @@ class ChatDisplaySettings {
         json['showPerformanceMetrics'],
         fallback: defaults.showPerformanceMetrics,
       ),
+      defaultTemperature: _jsonDouble(json['defaultTemperature']),
     );
   }
 
   final bool showPerformanceMetrics;
 
+  /// Default temperature to send to the vLLM inference provider.
+  /// null means the provider's own default will be used.
+  /// Range: 0.0 to 2.0 (vLLM typically accepts 0.0–2.0, most models 0.0–1.0).
+  final double? defaultTemperature;
+
   ChatDisplaySettings copyWith({
     bool? showPerformanceMetrics,
+    double? defaultTemperature,
   }) {
     return ChatDisplaySettings(
       showPerformanceMetrics:
           showPerformanceMetrics ?? this.showPerformanceMetrics,
+      defaultTemperature: defaultTemperature ?? this.defaultTemperature,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'showPerformanceMetrics': showPerformanceMetrics,
+        if (defaultTemperature != null)
+          'defaultTemperature': defaultTemperature,
       };
 }
 

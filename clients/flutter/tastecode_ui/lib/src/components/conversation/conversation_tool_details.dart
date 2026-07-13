@@ -86,16 +86,6 @@ Widget _buildFileLink({
   required Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact,
 }) {
-  final linkedFile = diffFiles.firstWhere(
-    (f) => f.path == filePath,
-    orElse: () => ReviewDiffFile(
-      path: filePath,
-      added: 0,
-      removed: 0,
-      lines: const [],
-    ),
-  );
-  final isEdited = linkedFile.added > 0 && linkedFile.removed > 0;
   final linkColor = tcChatAccentBlue;
   return _InlineArtifactFileLink(
     link: ArtifactFileLink.fromPath(filePath, workspacePath),
@@ -362,7 +352,6 @@ class _ToolDiffFilePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lines = file.lines.take(18).toList();
-    final isEdited = file.added > 0 && file.removed > 0;
     final fileNameColor = tcChatAccentBlue;
     final fileIcon = getFileIcon(file.path);
     final language = getLanguageForExtension(file.path);

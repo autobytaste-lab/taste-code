@@ -93,9 +93,15 @@ type ConversationRuntime struct {
 	// parameters when the agent is stuck repeating an action. When non-nil
 	// these take precedence over the configured defaults above. They are
 	// cleared at the start of each iteration by the turn loop.
-	tempOverride             *float64
-	topPOverride             *float64
-	loopBreaker              *LoopBreaker
+	tempOverride *float64
+	topPOverride *float64
+	// loopBreaker, when non-nil, guards the agent loop against repeated
+	// actions/thoughts. It is attached by default (see NewWithDependencies) so
+	// every entry point — gateway/Flutter, TUI, sub-agent — is protected.
+	// loopBreakerDisabled records an explicit opt-out (WithLoopBreakerConfig
+	// with Enabled: false) so the default-on behaviour can be suppressed.
+	loopBreaker         *LoopBreaker
+	loopBreakerDisabled bool
 	allowedTools             []string
 	pluginTools              []PluginTool
 	pluginToolProvider       func() []PluginTool
@@ -225,17 +231,20 @@ func WithStopSequences(seqs []string) Option {
 }
 
 // WithLoopBreakerConfig configures the agent-loop circuit breaker that detects
-// when the agent repeats the same action across iterations and intervenes by
-// injecting a steering prompt and temporarily nudging sampling parameters.
-// Passing Enabled=false disables the breaker entirely.
+// when the agent repeats the same action or reasoning across iterations and
+// intervenes by injecting a steering prompt and temporarily nudging sampling
+// parameters. Passing Enabled=false explicitly disables the breaker, including
+// the default-on behaviour applied by NewWithDependencies.
 func WithLoopBreakerConfig(cfg LoopBreakerConfig) Option {
 	return func(r *ConversationRuntime) {
 		cfg = cfg.withDefaults()
 		if !cfg.Enabled {
 			r.loopBreaker = nil
+			r.loopBreakerDisabled = true
 			return
 		}
 		r.loopBreaker = NewLoopBreaker(cfg, r.temperature, r.topP)
+		r.loopBreakerDisabled = false
 	}
 }
 

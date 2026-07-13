@@ -485,10 +485,13 @@ class _AssistantTextBlock extends StatelessWidget {
         .toList(growable: false);
     Widget body;
     if (deferRichContent) {
-      body = Text(
-        renderText,
-        key: const ValueKey('cheap-streaming-assistant-text'),
-        style: style,
+      body = _StreamingAssistantMarkdownBlock(
+        text: renderText,
+        baseStyle: style,
+        workspacePath: workspacePath,
+        onShowArtifactInReview: onShowArtifactInReview,
+        onOpenBrowserTarget: onOpenBrowserTarget,
+        onOpenArtifact: onOpenArtifact,
       );
     } else if (selectable) {
       body = _AssistantMarkdownBlock(

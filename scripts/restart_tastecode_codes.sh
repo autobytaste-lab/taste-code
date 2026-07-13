@@ -73,7 +73,7 @@ sleep 2
 # Start the local TasteCode web runtime. This rebuilds the Flutter web bundle and starts the
 # runtime API on 127.0.0.1:8765 plus the local web UI on 127.0.0.1:8780.
 echo "Starting TasteCode web runtime screen: tastecode-web-local"
-screen -dmS tastecode-web-local bash -lc 'cd /Users/dev/autobytaste/taste-code && : > logs/tastecode-web-local.log && exec bash ./web.sh --no-tunnel --api-base=https://backends.autobytaste.uk > logs/tastecode-web-local.log 2>&1'
+screen -dmS tastecode-web-local bash -lc 'cd /Users/dev/autobytaste/taste-code && : > logs/tastecode-web-local.log && exec bash ./web.sh --no-tunnel --api-base=https://codes.autobytaste.uk > logs/tastecode-web-local.log 2>&1'
 
 wait_http "http://127.0.0.1:8765/api/health" 180 || true
 wait_http "http://127.0.0.1:8780/" 180 || true

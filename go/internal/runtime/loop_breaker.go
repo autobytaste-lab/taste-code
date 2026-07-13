@@ -2,7 +2,17 @@ package runtime
 
 import (
 	"fmt"
+	"strings"
 	"sync"
+	"unicode"
+)
+
+// RepeatKind labels what the breaker observed repeating. It is carried on an
+// Intervention so callers (turn loop, telemetry, user-facing messages) can
+// distinguish a repeated tool action from repeated assistant reasoning.
+const (
+	RepeatKindTool   = "tool"
+	RepeatKindThought = "thought"
 )
 
 // LoopBreakerConfig configures the agent-loop circuit breaker. The breaker
@@ -64,26 +74,46 @@ type Intervention struct {
 	NewTemp *float64
 	NewTopP *float64
 	// RepeatToolName names the tool that triggered the intervention, for the
-	// user-facing message.
+	// user-facing message. Empty for thought-repetition interventions.
 	RepeatToolName string
+	// RepeatKind labels whether the intervention was triggered by a repeated
+	// tool action (RepeatKindTool) or repeated assistant thought/text
+	// (RepeatKindThought). See the RepeatKind* constants.
+	RepeatKind string
+	// RepeatSnippet is a short preview of the repeated content — the tool name
+	// for tool repetitions, or a truncated excerpt of the assistant text for
+	// thought repetitions — for telemetry and user-facing messages.
+	RepeatSnippet string
 	// RepeatCount is how many consecutive times the action has recurred.
 	RepeatCount int
 	// HardStop ends the turn with an error once MaxInterventions is exceeded.
 	HardStop bool
 }
 
-// LoopBreaker tracks repeated actions within a single RunTurn and emits
-// interventions when the repetition threshold is crossed.
+// thoughtSnippetMax is the maximum length of the preview excerpt stored on a
+// thought-repetition Intervention (and surfaced in telemetry/messages).
+const thoughtSnippetMax = 80
+
+// LoopBreaker tracks repeated actions and repeated assistant thoughts within a
+// single RunTurn and emits interventions when the repetition threshold is
+// crossed. Tool actions and thoughts are tracked on independent streaks, so a
+// turn that alternates between two different tools while repeating the same
+// reasoning still trips on the reasoning streak.
 type LoopBreaker struct {
 	cfg     LoopBreakerConfig
 	baseTemp *float64
 	baseTopP *float64
 
-	mu             sync.Mutex
-	lastKey        string
-	repeatStreak   int
-	interventions  int
-	tripped        bool
+	mu sync.Mutex
+	// Tool-action streak.
+	lastToolKey      string
+	repeatToolStreak int
+	// Thought/text streak (independent of the tool streak).
+	lastThoughtKey      string
+	repeatThoughtStreak int
+	lastThoughtSnippet  string
+	interventions       int
+	tripped             bool
 }
 
 // NewLoopBreaker constructs a breaker bound to the runtime's configured
@@ -103,8 +133,11 @@ func (lb *LoopBreaker) Reset() {
 	}
 	lb.mu.Lock()
 	defer lb.mu.Unlock()
-	lb.lastKey = ""
-	lb.repeatStreak = 0
+	lb.lastToolKey = ""
+	lb.repeatToolStreak = 0
+	lb.lastThoughtKey = ""
+	lb.lastThoughtSnippet = ""
+	lb.repeatThoughtStreak = 0
 	lb.interventions = 0
 	lb.tripped = false
 }
@@ -122,20 +155,62 @@ func (lb *LoopBreaker) Observe(toolName, toolInput string) *Intervention {
 		// Cannot fingerprint (e.g. empty input) — reset streak to avoid a
 		// false positive on the previous repeated action.
 		lb.mu.Lock()
-		lb.lastKey = ""
-		lb.repeatStreak = 0
+		lb.lastToolKey = ""
+		lb.repeatToolStreak = 0
 		lb.mu.Unlock()
 		return nil
 	}
 	lb.mu.Lock()
 	defer lb.mu.Unlock()
-	if key == lb.lastKey {
-		lb.repeatStreak++
+	if key == lb.lastToolKey {
+		lb.repeatToolStreak++
 	} else {
-		lb.lastKey = key
-		lb.repeatStreak = 1
+		lb.lastToolKey = key
+		lb.repeatToolStreak = 1
 	}
-	if lb.repeatStreak < lb.cfg.RepeatThreshold {
+	return lb.escalateLocked(RepeatKindTool, toolName, toolName, lb.repeatToolStreak)
+}
+
+// ObserveThought records an assistant text/reasoning turn and returns an
+// intervention if the same content has recurred past the configured threshold.
+// The thought streak is tracked independently from the tool streak, so an agent
+// that keeps emitting the same explanation without acting (or while acting
+// differently each time) is still caught. text is normalized before comparison
+// so trivial differences (case, whitespace, punctuation) don't mask a loop.
+func (lb *LoopBreaker) ObserveThought(text string) *Intervention {
+	if lb == nil || !lb.cfg.Enabled {
+		return nil
+	}
+	key := thoughtDedupeKey(text)
+	if key == "" {
+		// Empty/non-fingerprintable thought — reset the streak rather than
+		// risk a false positive on the next real thought.
+		lb.mu.Lock()
+		lb.lastThoughtKey = ""
+		lb.lastThoughtSnippet = ""
+		lb.repeatThoughtStreak = 0
+		lb.mu.Unlock()
+		return nil
+	}
+	snippet := thoughtSnippet(text)
+	lb.mu.Lock()
+	defer lb.mu.Unlock()
+	if key == lb.lastThoughtKey {
+		lb.repeatThoughtStreak++
+	} else {
+		lb.lastThoughtKey = key
+		lb.lastThoughtSnippet = snippet
+		lb.repeatThoughtStreak = 1
+	}
+	return lb.escalateLocked(RepeatKindThought, "", lb.lastThoughtSnippet, lb.repeatThoughtStreak)
+}
+
+// escalateLocked builds and records an intervention once a streak has crossed
+// the threshold. The lb.mu mutex must already be held by the caller. kind is
+// RepeatKindTool or RepeatKindThought; snippet is a short preview of the
+// repeated content (tool name for tools, text excerpt for thoughts).
+func (lb *LoopBreaker) escalateLocked(kind, toolName, snippet string, streak int) *Intervention {
+	if streak < lb.cfg.RepeatThreshold {
 		return nil
 	}
 	// Threshold crossed — emit (or escalate) an intervention.
@@ -146,17 +221,21 @@ func (lb *LoopBreaker) Observe(toolName, toolInput string) *Intervention {
 		return &Intervention{
 			InjectMessage:  "",
 			RepeatToolName: toolName,
-			RepeatCount:    lb.repeatStreak,
+			RepeatKind:     kind,
+			RepeatSnippet:  snippet,
+			RepeatCount:    streak,
 			HardStop:       true,
 		}
 	}
 	temp, topP := lb.bumpedSampling()
 	return &Intervention{
-		InjectMessage:  lb.interventionMessage(toolName, lb.repeatStreak, lb.interventions),
+		InjectMessage:  lb.interventionMessage(kind, toolName, snippet, streak, lb.interventions),
 		NewTemp:        temp,
 		NewTopP:        topP,
 		RepeatToolName: toolName,
-		RepeatCount:    lb.repeatStreak,
+		RepeatKind:     kind,
+		RepeatSnippet:  snippet,
+		RepeatCount:    streak,
 		HardStop:       false,
 	}
 }
@@ -185,13 +264,76 @@ func (lb *LoopBreaker) bumpedSampling() (*float64, *float64) {
 	return temp, topP
 }
 
-func (lb *LoopBreaker) interventionMessage(toolName string, repeatCount, intervention int) string {
-	return fmt.Sprintf(
-		"You are repeating the same action (%q — %d consecutive times, intervention %d of %d). "+
-			"This indicates a stuck loop. Skip this step and draw a conclusion based on the data you already have. "+
-			"If a different action is genuinely required, change your approach rather than re-running the identical call.",
-		toolName, repeatCount, intervention, lb.cfg.MaxInterventions,
-	)
+// interventionMessage builds the steering text injected (as a transient
+// system message) on a soft intervention. The wording depends on whether the
+// breaker caught a repeated tool action or repeated assistant reasoning.
+func (lb *LoopBreaker) interventionMessage(kind, toolName, snippet string, repeatCount, intervention int) string {
+	max := lb.cfg.MaxInterventions
+	switch kind {
+	case RepeatKindThought:
+		preview := truncateSnippet(snippet)
+		return fmt.Sprintf(
+			"You are repeating the same reasoning (%q — %d consecutive times, intervention %d of %d). "+
+				"This indicates a stuck loop. Stop restating this point and draw a conclusion based on the facts you already have. "+
+				"If a different step is genuinely required, take that step rather than rephrasing the same thought.",
+			preview, repeatCount, intervention, max,
+		)
+	default: // RepeatKindTool
+		return fmt.Sprintf(
+			"You are repeating the same action (%q — %d consecutive times, intervention %d of %d). "+
+				"This indicates a stuck loop. Skip this step and draw a conclusion based on the data you already have. "+
+				"If a different action is genuinely required, change your approach rather than re-running the identical call.",
+			toolName, repeatCount, intervention, max,
+		)
+	}
+}
+
+// thoughtDedupeKey derives a fingerprint for assistant text/reasoning so the
+// breaker can detect when the model emits near-identical thoughts across
+// iterations. The text is lowercased and stripped of whitespace/punctuation so
+// trivial rephrasing (formatting, casing) does not mask a loop; long inputs are
+// truncated before hashing-ish comparison so a runaway stream does not inflate
+// the key. Returns "" for empty/whitespace-only input.
+func thoughtDedupeKey(text string) string {
+	var b strings.Builder
+	b.Grow(256)
+	var n int
+	for _, r := range text {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		if unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			continue
+		}
+		// Lowercase ASCII letters; leave other runes (digits, letters in other
+		// scripts) as-is to remain locale-safe.
+		if r >= 'A' && r <= 'Z' {
+			r = r + ('a' - 'A')
+		}
+		b.WriteRune(r)
+		n++
+		if n >= 256 {
+			break
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return b.String()
+}
+
+// thoughtSnippet returns a single-line, length-capped preview of an assistant
+// thought for telemetry and the intervention message.
+func thoughtSnippet(text string) string {
+	oneLine := strings.Join(strings.Fields(text), " ")
+	return truncateSnippet(oneLine)
+}
+
+func truncateSnippet(s string) string {
+	if len(s) <= thoughtSnippetMax {
+		return s
+	}
+	return s[:thoughtSnippetMax-1] + "…"
 }
 
 // Tripped reports whether the breaker has fired at least once during the

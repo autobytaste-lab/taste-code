@@ -51,6 +51,14 @@ func NewWithDependencies(deps ConversationRuntimeDependencies, opts ...Option) *
 	for _, opt := range opts {
 		opt(r)
 	}
+	// Attach a default circuit breaker when the caller neither configured nor
+	// explicitly disabled one, so every entry point (gateway/Flutter, TUI,
+	// sub-agent) is protected against the agent looping on the same action or
+	// the same reasoning. Callers can still opt out via
+	// WithLoopBreakerConfig{Enabled: false}.
+	if r.loopBreaker == nil && !r.loopBreakerDisabled {
+		r.loopBreaker = NewLoopBreaker(LoopBreakerConfig{Enabled: true}, r.temperature, r.topP)
+	}
 	r.bindSessionTodoStore()
 
 	return r

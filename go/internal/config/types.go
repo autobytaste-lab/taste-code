@@ -1270,13 +1270,19 @@ func (c *CompactionConfig) IsEmpty() bool {
 
 // RuntimeLoopBreakerConfig configures the agent-loop circuit breaker that
 // detects repeated actions and intervenes (steering prompt + sampling nudge)
-// before hard-stopping a stuck turn. A zero value leaves the breaker disabled.
+// before hard-stopping a stuck turn. The breaker is enabled by default; a
+// parsed config with no "loop_breaker" map (or an absent "enabled" key) yields
+// Enabled=true. Set "enabled": false to opt out.
 type RuntimeLoopBreakerConfig struct {
 	Enabled          bool    `json:"enabled,omitempty"`
 	RepeatThreshold  int     `json:"repeat_threshold,omitempty"`
 	MaxInterventions int     `json:"max_interventions,omitempty"`
 	TempBump         float64 `json:"temp_bump,omitempty"`
 	TopPBump         float64 `json:"top_p_bump,omitempty"`
+	// Present is true when a "loop_breaker" map was parsed from config. It lets
+	// composition roots distinguish "no config" (fall back to the runtime's
+	// default-on breaker) from an explicit "enabled": false opt-out.
+	Present bool `json:"-"`
 }
 
 // HTTPClientConfig holds process-wide API HTTP client settings.
@@ -2486,10 +2492,17 @@ func parseKnowledgeGraphEmbeddingConfig(raw map[string]interface{}) KnowledgeGra
 }
 
 // parseRuntimeLoopBreakerConfig implements the parse runtime loop breaker config operation.
+// The breaker is enabled by default: when the "enabled" key is absent the parsed
+// config reports Enabled=true, matching the default-on behaviour of the runtime
+// constructor. Callers opt out by setting "enabled": false explicitly.
 func parseRuntimeLoopBreakerConfig(raw map[string]interface{}) RuntimeLoopBreakerConfig {
 	var cfg RuntimeLoopBreakerConfig
+	cfg.Present = true
 	if enabled, ok := raw["enabled"].(bool); ok {
 		cfg.Enabled = enabled
+	} else {
+		// Absent key → default on (consistent with NewWithDependencies).
+		cfg.Enabled = true
 	}
 	if n, ok := raw["repeat_threshold"].(float64); ok {
 		cfg.RepeatThreshold = int(n)

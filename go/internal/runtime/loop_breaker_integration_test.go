@@ -13,20 +13,22 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
 
-// capturingProvider records the last SendOptions it received and emits a
-// fixed sequence of events per SendMessage call.
+// capturingProvider records the last SendOptions and request messages it
+// received and emits a fixed sequence of events per SendMessage call.
 type capturingProvider struct {
 	providerPortStub
-	mu       sync.Mutex
-	lastOpts api.SendOptions
-	calls    int
+	mu            sync.Mutex
+	lastOpts      api.SendOptions
+	lastMessages  []types.ConversationMessage
+	calls         int
 	// script returns the events to emit for the given call index (1-based).
 	script func(call int) []types.AssistantEvent
 }
 
-func (p *capturingProvider) SendMessage(ctx context.Context, _ []types.ConversationMessage, opts api.SendOptions) (<-chan types.AssistantEvent, error) {
+func (p *capturingProvider) SendMessage(ctx context.Context, messages []types.ConversationMessage, opts api.SendOptions) (<-chan types.AssistantEvent, error) {
 	p.mu.Lock()
 	p.lastOpts = opts
+	p.lastMessages = append([]types.ConversationMessage(nil), messages...)
 	p.calls++
 	call := p.calls
 	p.mu.Unlock()
@@ -42,6 +44,14 @@ func (p *capturingProvider) lastOptions() api.SendOptions {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastOpts
+}
+
+// lastMessagesSnapshot returns a copy of the messages from the most recent
+// SendMessage call.
+func (p *capturingProvider) lastMessagesSnapshot() []types.ConversationMessage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]types.ConversationMessage(nil), p.lastMessages...)
 }
 
 func (p *capturingProvider) callCount() int {
@@ -207,6 +217,117 @@ func TestLoopBreakerDisabledDoesNotStopTurn(t *testing.T) {
 	if rt.loopBreaker != nil {
 		t.Errorf("disabled breaker should leave r.loopBreaker nil, got %v", rt.loopBreaker)
 	}
+}
+
+// TestLoopBreakerCatchesRepeatedThoughts runs a full RunTurn in which the
+// provider keeps emitting the identical assistant text while calling a
+// different tool each iteration. The tool-action streak never grows (different
+// tools), so only the thought-detection path of the breaker can catch this —
+// and it should, escalating to a hard stop after MaxInterventions.
+func TestLoopBreakerCatchesRepeatedThoughts(t *testing.T) {
+	tools := []string{"read_file", "grep_search", "glob_search", "ls"}
+	provider := &capturingProvider{
+		script: func(call int) []types.AssistantEvent {
+			tool := tools[(call-1)%len(tools)]
+			return []types.AssistantEvent{
+				types.NewTextDeltaEvent("I think I should look at the main file first."),
+				types.AssistantEvent{Type: types.EventToolUse, ToolUseID: "tu_1", ToolName: tool, ToolInput: `{"q":"x"}`},
+				types.NewMessageStopEvent(),
+			}
+		},
+	}
+	rt := New(session.New(), provider,
+		WithToolExecutor(fakeToolExecutor{output: "ok"}),
+		WithMaxIterations(50),
+		WithLoopBreakerConfig(LoopBreakerConfig{
+			Enabled:          true,
+			RepeatThreshold:  3,
+			MaxInterventions: 2,
+		}),
+	)
+	_, err := rt.RunTurn(context.Background(), "run it")
+	if err == nil {
+		t.Fatal("RunTurn returned nil error, expected loop-breaker hard stop on repeated thought")
+	}
+	if !strings.Contains(err.Error(), "loop breaker") {
+		t.Fatalf("error should mention loop breaker, got: %v", err)
+	}
+	if rt.loopBreaker == nil || rt.loopBreaker.Interventions() == 0 {
+		t.Fatalf("expected thought interventions, got breaker=%v", rt.loopBreaker)
+	}
+}
+
+// TestLoopBreakerInterventionInjectedAsSystemMessage verifies that a soft
+// intervention is delivered to the provider as a transient SYSTEM message (a
+// "system prompt can thiệp") rather than a user message, while never being
+// persisted into the session history.
+func TestLoopBreakerInterventionInjectedAsSystemMessage(t *testing.T) {
+	toolInput := `{"command":"echo stuck"}`
+	provider := &capturingProvider{
+		script: func(call int) []types.AssistantEvent {
+			// After a few repeated tool calls, emit a plain answer so the turn
+			// completes before a hard stop.
+			if call > 3 {
+				return []types.AssistantEvent{
+					types.NewTextDeltaEvent("done"),
+					types.NewMessageStopEvent(),
+				}
+			}
+			return []types.AssistantEvent{
+				types.AssistantEvent{Type: types.EventToolUse, ToolUseID: "tu_1", ToolName: "bash", ToolInput: toolInput},
+				types.NewMessageStopEvent(),
+			}
+		},
+	}
+	rt := New(session.New(), provider,
+		WithToolExecutor(fakeToolExecutor{output: "stuck"}),
+		WithMaxIterations(50),
+		WithLoopBreakerConfig(LoopBreakerConfig{
+			Enabled:          true,
+			RepeatThreshold:  2,
+			MaxInterventions: 5, // high so we observe a soft intervention, not a hard stop
+			TempBump:         0.15,
+		}),
+	)
+	if _, err := rt.RunTurn(context.Background(), "run it"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if rt.loopBreaker == nil || rt.loopBreaker.Interventions() < 1 {
+		t.Fatalf("expected at least 1 intervention, got breaker=%v", rt.loopBreaker)
+	}
+	// The intervention message must be a system role, not user role, and must
+	// not be persisted into the session (the session should hold no system
+	// messages originating from the breaker).
+	hasSystemIntervention := false
+	for _, msg := range provider.lastMessagesSnapshot() {
+		if msg.Role != types.MessageRoleSystem {
+			continue
+		}
+		text := msg.TextContent()
+		if strings.Contains(strings.ToLower(text), "repeating") {
+			hasSystemIntervention = true
+			break
+		}
+	}
+	if !hasSystemIntervention {
+		t.Errorf("expected a transient SYSTEM message containing the intervention; last provider messages roles = %v",
+			rolesOf(provider.lastMessagesSnapshot()))
+	}
+	// Session history must NOT contain the breaker's system intervention —
+	// transient messages are never pushed to the session.
+	for _, msg := range rt.session.Messages {
+		if msg.Role == types.MessageRoleSystem && strings.Contains(strings.ToLower(msg.TextContent()), "you are repeating") {
+			t.Errorf("intervention system message was persisted into the session: %q", msg.TextContent())
+		}
+	}
+}
+
+func rolesOf(msgs []types.ConversationMessage) []string {
+	out := make([]string, len(msgs))
+	for i, m := range msgs {
+		out[i] = string(m.Role)
+	}
+	return out
 }
 
 // Compile-time check that capturingProvider satisfies the Provider port.
