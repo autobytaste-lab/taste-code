@@ -22,12 +22,12 @@ const tcMacDarkBase = Color(0xff1c1e26);        // macOS "underPageBackgroundCol
 const tcMacDarkSurface = Color(0xff22242c);      // elevated surface
 const tcMacDarkElevated = Color(0xff2a2d36);     // popover/dialog surface
 const tcMacDarkSidebar = Color(0xff1a1c23);      // sidebar/nav background
-const tcMacDarkConversation = Color(0xff181a22); // chat area base
+const tcMacDarkConversation = Color(0xff000000); // chat area base
 
 // Legacy app colors (kept for compatibility, but now non-black)
 const tcAppBackground = Color(0xff1c1e26);
 const tcSurface = Color(0xff22242c);
-const tcConversationBackground = Color(0xff181a22);
+const tcConversationBackground = Color(0xff000000);
 const tcSidebarBackground = Color(0xff1a1c23);
 
 // Input & form backgrounds

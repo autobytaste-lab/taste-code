@@ -2019,6 +2019,7 @@ class TasteCodeApi implements RuntimeApiClient {
     String turnMode = '',
     String steerPrompt = '',
     ChatThinkingMode thinkingMode = ChatThinkingMode.general,
+    Map<String, double> inferenceParameters = const <String, double>{},
     bool resume = false,
     int afterSeq = 0,
   }) async* {
@@ -2047,7 +2048,10 @@ class TasteCodeApi implements RuntimeApiClient {
       body['steerPrompt'] = normalizedSteerPrompt;
     }
     body['thinkingMode'] = thinkingMode.wireValue;
-    body['inferenceParameters'] = thinkingMode.preset;
+    body['inferenceParameters'] = <String, double>{
+      ...thinkingMode.preset,
+      ...inferenceParameters,
+    };
     if (resume) {
       body['resume'] = true;
     }

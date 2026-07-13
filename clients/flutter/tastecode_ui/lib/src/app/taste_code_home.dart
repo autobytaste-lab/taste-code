@@ -184,6 +184,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   String _selectedPluginTabId = '';
   String _turnEconomyMode = tcTurnEconomyModeOff;
   ChatThinkingMode _chatThinkingMode = ChatThinkingMode.general;
+  double _vllmTemperature = 0.7;
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
   Timer? _streamTextFlushTimer;

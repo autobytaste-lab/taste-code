@@ -7,9 +7,11 @@ part of '../../tastecode_ui.dart';
 const _tcNeoLightShadow = Color(0xc8ffffff);
 const _tcNeoDarkShadow = Color(0x1f8aa8c2);
 
+const _tcInputBlackGray = Color(0xff0d0d0d);
+
 Color _tcComposerPromptFillColor(TasteCodePalette palette) {
   return palette.darkPanels
-      ? Colors.white.withValues(alpha: 0.035)
+      ? _tcInputBlackGray.withValues(alpha: 0.55)
       : tcLightSoftGrey;
 }
 
@@ -327,6 +329,7 @@ class _Composer extends StatelessWidget {
     required this.permissionMode,
     required this.turnEconomyMode,
     required this.chatThinkingMode,
+    required this.vllmTemperature,
     required this.contextWindow,
     required this.status,
     required this.providerChoices,
@@ -369,6 +372,7 @@ class _Composer extends StatelessWidget {
     required this.onSelectPermissionMode,
     required this.onSelectTurnEconomyMode,
     required this.onSelectChatThinkingMode,
+    required this.onSelectVllmTemperature,
     required this.onSelectProvider,
     required this.onSelectModel,
     required this.onCheckoutBranch,
@@ -387,6 +391,7 @@ class _Composer extends StatelessWidget {
   final String permissionMode;
   final String turnEconomyMode;
   final ChatThinkingMode chatThinkingMode;
+  final double vllmTemperature;
   final RuntimeContext? contextWindow;
   final String status;
   final List<RuntimeProviderChoice> providerChoices;
@@ -430,6 +435,7 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<String> onSelectTurnEconomyMode;
   final ValueChanged<ChatThinkingMode> onSelectChatThinkingMode;
+  final ValueChanged<double> onSelectVllmTemperature;
   final ValueChanged<RuntimeProviderChoice> onSelectProvider;
   final ValueChanged<String> onSelectModel;
   final ValueChanged<String> onCheckoutBranch;
@@ -443,11 +449,10 @@ class _Composer extends StatelessWidget {
     if (mobileLayout) {
       return _buildMobileComposer(context, composerBorder);
     }
-    final composer = Container(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 980),
-          child: Column(
+    final composer = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 980),
+        child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (queuedInputs.isNotEmpty) ...[
@@ -570,6 +575,9 @@ class _Composer extends StatelessWidget {
                             permissionMode: permissionMode,
                             turnEconomyMode: turnEconomyMode,
                             chatThinkingMode: chatThinkingMode,
+                            vllmTemperature: vllmTemperature,
+                            showVllmTemperature:
+                                _composerRouteIsVllm(activeModelRoute),
                             showChatThinkingMode:
                                 shouldShowChatThinkingModeMenu(
                                     activeModelRoute, uiMode),
@@ -588,6 +596,7 @@ class _Composer extends StatelessWidget {
                             onSelectPermissionMode: onSelectPermissionMode,
                             onSelectTurnEconomyMode: onSelectTurnEconomyMode,
                             onSelectChatThinkingMode: onSelectChatThinkingMode,
+                            onSelectVllmTemperature: onSelectVllmTemperature,
                             onSelectUIMode: onSelectUIMode,
                             onStopTurn: onStopTurn,
                             onSubmit: onSubmit,
@@ -619,8 +628,7 @@ class _Composer extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
     return DropTarget(
       onDragEntered: (_) => onDropActiveChanged(true),
       onDragExited: (_) => onDropActiveChanged(false),
@@ -828,27 +836,31 @@ class _Composer extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.start,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 5,
                         children: [
                           _WorkflowModeMenu(
                             value: uiMode,
                             onSelected: onSelectUIMode,
                             compact: true,
                           ),
-                          const SizedBox(width: 6),
                           _PermissionModeMenu(
                             value: permissionMode,
                             onSelected: onSelectPermissionMode,
                             compact: true,
                           ),
-                          const SizedBox(width: 6),
                           _TurnEconomyModeMenu(
                             value: turnEconomyMode,
                             onSelected: onSelectTurnEconomyMode,
                             compact: true,
                           ),
-                          const SizedBox(width: 6),
+                          if (_composerRouteIsVllm(activeModelRoute))
+                            _VllmTemperatureMenu(
+                              value: vllmTemperature,
+                              onSelected: onSelectVllmTemperature,
+                              compact: true,
+                            ),
                           _MobileAttachSkillMenu(
                             busy: busy,
                             attachments: attachments,
@@ -859,23 +871,9 @@ class _Composer extends StatelessWidget {
                             onOpenPlugins: onOpenPlugins,
                             onRefreshSkills: onRefreshSkills,
                             onAddSkill: onAddSkillToChat,
-                          ),
-                          const SizedBox(width: 6),
-                          _MobileComposerIconButton(
-                            tooltip: voiceTranscribing
-                                ? 'Processing voice audio'
-                                : voiceRecording
-                                    ? 'Stop recording and send to chat'
-                                    : 'Record voice and send to chat',
-                            icon: voiceTranscribing
-                                ? Icons.graphic_eq
-                                : voiceRecording
-                                    ? Icons.stop_circle_outlined
-                                    : Icons.mic_none_outlined,
-                            selected: voiceRecording || voiceTranscribing,
-                            selectedColor: palette.text,
-                            selectedBackground: const Color(0xffe7ebf0),
-                            onTap: voiceTranscribing ? null : onPickVoiceAudio,
+                            onPickVoiceAudio: onPickVoiceAudio,
+                            voiceRecording: voiceRecording,
+                            voiceTranscribing: voiceTranscribing,
                           ),
                         ],
                       ),
@@ -909,6 +907,12 @@ class _Composer extends StatelessWidget {
       ),
     );
   }
+}
+
+bool _composerRouteIsVllm(ChatModelRoute route) {
+  final provider = route.providerId.trim().toLowerCase();
+  final label = route.providerLabel.trim().toLowerCase();
+  return provider == 'vllm' || label == 'vllm' || label.contains('vllm');
 }
 
 class _ComposerFileChangeStatusPopup extends StatelessWidget {

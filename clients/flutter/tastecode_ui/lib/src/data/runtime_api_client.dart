@@ -229,6 +229,7 @@ abstract interface class RuntimeTurnApiClient {
     String turnMode = '',
     String steerPrompt = '',
     ChatThinkingMode thinkingMode = ChatThinkingMode.general,
+    Map<String, double> inferenceParameters = const <String, double>{},
     bool resume = false,
     int afterSeq = 0,
   });
@@ -491,6 +492,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
     String turnMode = '',
     String steerPrompt = '',
     ChatThinkingMode thinkingMode = ChatThinkingMode.general,
+    Map<String, double> inferenceParameters = const <String, double>{},
     bool resume = false,
     int afterSeq = 0,
   }) async* {

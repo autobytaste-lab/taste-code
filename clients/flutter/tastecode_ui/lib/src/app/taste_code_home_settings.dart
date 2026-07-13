@@ -441,7 +441,12 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   void _syncReusableChatModelRouteWithProviderManager() {
     final route = _currentGlobalModelRoute();
     _setHomeState(() {
-      _syncChatModelRoutesForCurrentProvider(route, includeOpenChats: true);
+      // Provider-manager saves/refreshes should only seed reusable empty chats.
+      // Open chats may already carry an explicit route selected in the
+      // composer; rewriting them here makes the composer appear to
+      // auto-switch back to the globally active provider (for example
+      // Anthropic) and its default model after unrelated settings refreshes.
+      _syncChatModelRoutesForCurrentProvider(route, includeOpenChats: false);
       _status = 'provider settings saved';
     });
   }
@@ -577,6 +582,13 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   void _setChatThinkingMode(ChatThinkingMode mode) {
     _setHomeState(() {
       _chatThinkingMode = mode;
+    });
+  }
+
+  void _setVllmTemperature(double value) {
+    _setHomeState(() {
+      _vllmTemperature = value.clamp(0.0, 2.0).toDouble();
+      _status = 'vLLM temperature ${_vllmTemperature.toStringAsFixed(2)}';
     });
   }
 

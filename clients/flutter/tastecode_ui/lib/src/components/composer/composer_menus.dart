@@ -247,6 +247,8 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
             if (skill != null) {
               onAddSkill(skill);
             }
+          case _SkillPickerActionKind.pickVoice:
+            // Voice recording not available on desktop
         }
       },
       itemBuilder: (context) => [
@@ -407,6 +409,7 @@ class _ComposerAttachSkillMenu extends StatelessWidget {
 
 enum _SkillPickerActionKind {
   attachFile,
+  pickVoice,
   openMarketplace,
   refreshSkills,
   addSkill
@@ -415,6 +418,10 @@ enum _SkillPickerActionKind {
 class _SkillPickerAction {
   const _SkillPickerAction.attachFile()
       : kind = _SkillPickerActionKind.attachFile,
+        skill = null;
+
+  const _SkillPickerAction.pickVoice()
+      : kind = _SkillPickerActionKind.pickVoice,
         skill = null;
 
   const _SkillPickerAction.openMarketplace()
@@ -764,6 +771,82 @@ String _chatThinkingModeDescription(ChatThinkingMode mode) {
       return 'Lower temperature for code and edits';
     case ChatThinkingMode.precise:
       return 'Deterministic, focused responses';
+  }
+}
+
+class _VllmTemperatureMenu extends StatelessWidget {
+  const _VllmTemperatureMenu({
+    required this.value,
+    required this.onSelected,
+    this.compact = false,
+  });
+
+  final double value;
+  final ValueChanged<double> onSelected;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final controlColor = context.tcPalette.darkPanels
+        ? _tcPremiumMenuPrimaryText
+        : context.tcPalette.text;
+    final normalized = value.clamp(0.0, 2.0).toDouble();
+    final label = normalized.toStringAsFixed(2);
+    return Tooltip(
+      message: 'vLLM temperature sent as inferenceParameters.temperature',
+      child: PopupMenuButton<double>(
+        tooltip: 'Set vLLM temperature',
+        color: _tcPremiumPopupColor,
+        surfaceTintColor: Colors.transparent,
+        elevation: 24,
+        shadowColor: Colors.black.withValues(alpha: 0.55),
+        shape: _tcPremiumPopupShape,
+        constraints: const BoxConstraints(minWidth: 220, maxWidth: 260),
+        onSelected: onSelected,
+        itemBuilder: (context) => [
+          for (final option in const <double>[
+            0.0,
+            0.2,
+            0.4,
+            0.7,
+            1.0,
+            1.3,
+            1.6,
+            2.0
+          ])
+            _premiumPopupItem<double>(
+              value: option,
+              icon: Icons.thermostat_outlined,
+              title: option.toStringAsFixed(2),
+              subtitle: option == 0.0
+                  ? 'Deterministic'
+                  : option == 0.7
+                      ? 'Default balanced'
+                      : option >= 1.3
+                          ? 'More creative'
+                          : 'Lower randomness',
+              selected: (option - normalized).abs() < 0.001,
+              accent: _tcPremiumMenuPrimaryText,
+            ),
+        ],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.thermostat_outlined, color: controlColor, size: 14),
+            const SizedBox(width: 3),
+            Text(
+              compact ? label : 'Temp $label',
+              style: TextStyle(
+                color: controlColor,
+                fontWeight: tcAppFontWeight,
+                fontSize: 11,
+              ),
+            ),
+            Icon(Icons.expand_more, color: controlColor, size: 13),
+          ],
+        ),
+      ),
+    );
   }
 }
 

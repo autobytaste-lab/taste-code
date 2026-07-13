@@ -343,6 +343,9 @@ class _MobileAttachSkillMenu extends StatelessWidget {
     required this.onOpenPlugins,
     required this.onRefreshSkills,
     required this.onAddSkill,
+    required this.onPickVoiceAudio,
+    required this.voiceRecording,
+    required this.voiceTranscribing,
   });
 
   final bool busy;
@@ -354,6 +357,9 @@ class _MobileAttachSkillMenu extends StatelessWidget {
   final VoidCallback onOpenPlugins;
   final Future<void> Function() onRefreshSkills;
   final ValueChanged<SkillCatalogEntry> onAddSkill;
+  final VoidCallback onPickVoiceAudio;
+  final bool voiceRecording;
+  final bool voiceTranscribing;
 
   @override
   Widget build(BuildContext context) {
@@ -366,6 +372,7 @@ class _MobileAttachSkillMenu extends StatelessWidget {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final selected = attachments.isNotEmpty || activeSkills.isNotEmpty;
     final selectedColor = palette.darkPanels ? palette.green : palette.text;
+    final isRecordingOrTranscribing = voiceRecording || voiceTranscribing;
     return PopupMenuButton<_SkillPickerAction>(
       tooltip: busy
           ? 'Attach files, plugins, or skills to the next queued message'
@@ -389,6 +396,10 @@ class _MobileAttachSkillMenu extends StatelessWidget {
             if (skill != null) {
               onAddSkill(skill);
             }
+          case _SkillPickerActionKind.pickVoice:
+            if (!voiceTranscribing) {
+              onPickVoiceAudio();
+            }
         }
       },
       itemBuilder: (context) => [
@@ -403,6 +414,35 @@ class _MobileAttachSkillMenu extends StatelessWidget {
                   busy
                       ? 'Attach image or file to queued message'
                       : 'Attach image or file',
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuItem<_SkillPickerAction>(
+          value: const _SkillPickerAction.pickVoice(),
+          child: Row(
+            children: [
+              Icon(
+                isRecordingOrTranscribing
+                    ? Icons.stop_circle
+                    : Icons.mic_none_outlined,
+                color: context.tcPalette.text,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  isRecordingOrTranscribing
+                      ? 'Stop recording'
+                      : voiceTranscribing
+                          ? 'Processing voice…'
+                          : 'Record voice',
                   style: TextStyle(
                     color: context.tcPalette.text,
                     fontSize: 13,
@@ -511,12 +551,22 @@ class _MobileAttachSkillMenu extends StatelessWidget {
         height: 28,
         decoration: _tcNeoKeyDecoration(
           palette: palette,
-          selected: selected,
-          selectedColor: selectedColor,
+          selected: selected || isRecordingOrTranscribing,
+          selectedColor: isRecordingOrTranscribing
+              ? (palette.darkPanels ? palette.green : palette.text)
+              : selectedColor,
         ),
         child: Icon(
-          activeSkills.isNotEmpty ? Icons.extension_outlined : Icons.add,
-          color: selected ? selectedColor : palette.muted,
+          activeSkills.isNotEmpty
+              ? Icons.extension_outlined
+              : voiceRecording || voiceTranscribing
+                  ? Icons.stop_circle_outlined
+                  : Icons.add,
+          color: isRecordingOrTranscribing
+              ? (palette.darkPanels ? palette.green : palette.text)
+              : selected
+                  ? selectedColor
+                  : palette.muted,
           size: 15,
         ),
       ),

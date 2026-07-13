@@ -145,6 +145,7 @@ class QueuedChatInput {
     this.steerPrompt = '',
     this.modelRoute = ChatModelRoute.empty,
     this.thinkingMode = ChatThinkingMode.general,
+    this.inferenceParameters = const <String, double>{},
   });
 
   final int id;
@@ -156,6 +157,7 @@ class QueuedChatInput {
   final String steerPrompt;
   final ChatModelRoute modelRoute;
   final ChatThinkingMode thinkingMode;
+  final Map<String, double> inferenceParameters;
 
   String get preview {
     if (displayText.trim().isNotEmpty) {

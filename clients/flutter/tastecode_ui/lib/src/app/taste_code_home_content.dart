@@ -583,6 +583,7 @@ class _CompactHistoryAssistantTurnState
     }
     final summary =
         _historyTurnSummaryFor(widget.message, widget.workspacePath);
+    final compactDetail = _compactTurnDetailText(widget.message);
     return _MessageTimestampOnHover(
       message: widget.message,
       alignment: CrossAxisAlignment.start,
@@ -618,6 +619,19 @@ class _CompactHistoryAssistantTurnState
                     ),
                   ],
                 ),
+                if (compactDetail.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    compactDetail,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: context.tcPalette.muted,
+                      fontSize: 11,
+                      fontWeight: tcAppFontWeight,
+                    ),
+                  ),
+                ],
                 if (summary != null) ...[
                   const SizedBox(height: 8),
                   _TurnActivitySummary(
@@ -658,6 +672,36 @@ TurnActivitySummaryDisplay? _historyTurnSummaryFor(
     workspacePath: workspacePath,
   );
   return display.hasActivity ? display : null;
+}
+
+String _compactTurnDetailText(ChatMessage message) {
+  final parts = <String>[];
+  final toolCount = message.tools.length;
+  if (toolCount > 0) {
+    parts.add('$toolCount tool ${toolCount == 1 ? 'activity' : 'activities'}');
+  }
+  if (message.reasoningText.trim().isNotEmpty ||
+      message.displayElements.any(
+        (element) => element.kind == ConversationElementKind.reasoning,
+      )) {
+    parts.add('reasoning');
+  }
+  if (message.copyText.trim().isNotEmpty ||
+      message.displayElements.any(
+        (element) => element.kind == ConversationElementKind.text,
+      )) {
+    parts.add('text');
+  }
+  if (message.asks.isNotEmpty ||
+      message.displayElements.any(
+        (element) => element.kind == ConversationElementKind.ask,
+      )) {
+    parts.add('asks');
+  }
+  if (parts.isEmpty) {
+    return '';
+  }
+  return '${parts.join(' · ')} hidden in compact view';
 }
 
 /// A banner shown at the top of a windowed conversation list when there are

@@ -10,6 +10,8 @@ class _ComposerFooter extends StatelessWidget {
     required this.permissionMode,
     required this.turnEconomyMode,
     required this.chatThinkingMode,
+    required this.vllmTemperature,
+    required this.showVllmTemperature,
     required this.showChatThinkingMode,
     required this.uiMode,
     required this.contextWindow,
@@ -26,6 +28,7 @@ class _ComposerFooter extends StatelessWidget {
     required this.onSelectPermissionMode,
     required this.onSelectTurnEconomyMode,
     required this.onSelectChatThinkingMode,
+    required this.onSelectVllmTemperature,
     required this.onSelectUIMode,
     required this.onStopTurn,
     required this.onSubmit,
@@ -36,6 +39,8 @@ class _ComposerFooter extends StatelessWidget {
   final String permissionMode;
   final String turnEconomyMode;
   final ChatThinkingMode chatThinkingMode;
+  final double vllmTemperature;
+  final bool showVllmTemperature;
   final bool showChatThinkingMode;
   final TasteCodeUIMode uiMode;
   final RuntimeContext? contextWindow;
@@ -52,6 +57,7 @@ class _ComposerFooter extends StatelessWidget {
   final ValueChanged<String> onSelectPermissionMode;
   final ValueChanged<String> onSelectTurnEconomyMode;
   final ValueChanged<ChatThinkingMode> onSelectChatThinkingMode;
+  final ValueChanged<double> onSelectVllmTemperature;
   final ValueChanged<TasteCodeUIMode> onSelectUIMode;
   final VoidCallback onStopTurn;
   final VoidCallback onSubmit;
@@ -89,6 +95,11 @@ class _ComposerFooter extends StatelessWidget {
           _ChatThinkingModeMenu(
             value: chatThinkingMode,
             onSelected: onSelectChatThinkingMode,
+          ),
+        if (showVllmTemperature)
+          _VllmTemperatureMenu(
+            value: vllmTemperature,
+            onSelected: onSelectVllmTemperature,
           ),
       ],
     );

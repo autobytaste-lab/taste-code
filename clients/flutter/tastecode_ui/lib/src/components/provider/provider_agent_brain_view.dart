@@ -4,6 +4,55 @@
 part of '../../tastecode_ui.dart';
 
 extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
+  // MARK: - macOS Helper
+
+  Widget _macPanel({
+    required Widget child,
+    double? padding,
+    bool elevated = false,
+  }) {
+    return Container(
+      padding: EdgeInsets.all(padding ?? 16),
+      decoration: BoxDecoration(
+        color: context.tcPalette.surface,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: elevated
+              ? [
+                  context.tcPalette.selectedFill.withValues(alpha: 0.06),
+                  context.tcPalette.surface,
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.012),
+                  Colors.transparent,
+                ],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: context.tcPalette.line.withValues(alpha: elevated ? 0.60 : 0.42),
+          width: elevated ? 1.0 : 0.8,
+        ),
+        boxShadow: [
+          if (elevated)
+            BoxShadow(
+              color: context.tcPalette.selectedFill.withValues(alpha: 0.10),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  // MARK: - Main Section Builder
+
   Widget _buildAgentBrainsSection() {
     final disabled = widget.disabled || widget.saving;
     final configured =
@@ -23,20 +72,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: EdgeInsets.fromLTRB(
-                compact ? 12 : 16,
-                12,
-                compact ? 12 : 16,
-                12,
-              ),
-              decoration: BoxDecoration(
-                color: context.tcPalette.surface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: context.tcPalette.line.withValues(alpha: 0.58),
-                ),
-              ),
+            _macPanel(
+              elevated: true,
               child: Row(
                 children: [
                   Expanded(
@@ -47,19 +84,22 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                           'Agent Brains',
                           style: TextStyle(
                             color: context.tcPalette.text,
-                            fontSize: 14,
-                            fontWeight: context.tcPalette.strongFontWeight,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
+                            fontFeatures: const [FontFeature.enable('calt')],
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           'Route each kind of work to a primary model and ordered fallbacks.',
                           maxLines: compact ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: context.tcPalette.muted,
-                            fontSize: 11.5,
-                            height: 1.25,
+                            fontSize: 12,
+                            height: 1.35,
+                            fontFeatures: const [FontFeature.enable('calt')],
                           ),
                         ),
                       ],
@@ -71,12 +111,12 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                       label: '$configured/${_roleDrafts.length} ready',
                       icon: Icons.task_alt_rounded,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     _AgentBrainSummaryPill(
                       label: '$totalFallbacks assigned',
                       icon: Icons.layers_rounded,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 12),
                   ],
                   _ProviderActionButton(
                     tooltip: 'Choose recommended models for empty agents',
@@ -147,6 +187,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
     );
   }
 
+  // MARK: - Agent Role Row
+
   Widget _buildAgentRoleRow(
     _AgentRoleDraft draft, {
     required bool disabled,
@@ -162,28 +204,40 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
         border: showDivider
             ? Border(
                 bottom: BorderSide(
-                  color: context.tcPalette.line.withValues(alpha: 0.46),
+                  color: context.tcPalette.line.withValues(alpha: 0.25),
                 ),
               )
             : null,
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 760;
-          final content = compact
-              ? Column(
+          final content = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 240,
+                child: _macPanel(
+                  padding: 14,
+                  child: _buildAgentRoleHeader(draft, configured: configured),
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                flex: 5,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _buildAgentRoleHeader(draft, configured: configured),
-                    const SizedBox(height: 10),
-                    _buildAgentPrimarySelector(
-                      draft,
-                      options: options,
-                      primary: primary,
-                      disabled: disabled,
+                    _macPanel(
+                      padding: 12,
+                      child: _buildAgentPrimarySelector(
+                        draft,
+                        options: options,
+                        primary: primary,
+                        disabled: disabled,
+                      ),
                     ),
                     if (recommended != null) ...[
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 10),
                       _AgentBrainSuggestion(
                         label: recommended.label,
                         onTap: disabled
@@ -194,73 +248,27 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                                 ),
                       ),
                     ],
-                    const SizedBox(height: 10),
-                    _buildAgentFallbackPriorityList(
-                      draft,
-                      byId,
-                      options: options,
-                      disabled: disabled,
-                    ),
                   ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 220,
-                      child:
-                          _buildAgentRoleHeader(draft, configured: configured),
-                    ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      flex: 5,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildAgentPrimarySelector(
-                            draft,
-                            options: options,
-                            primary: primary,
-                            disabled: disabled,
-                          ),
-                          if (recommended != null) ...[
-                            const SizedBox(height: 7),
-                            _AgentBrainSuggestion(
-                              label: recommended.label,
-                              onTap: disabled
-                                  ? null
-                                  : () => _setRolePrimaryModel(
-                                        draft.role,
-                                        recommended.id,
-                                      ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      flex: 6,
-                      child: _buildAgentFallbackPriorityList(
-                        draft,
-                        byId,
-                        options: options,
-                        disabled: disabled,
-                      ),
-                    ),
-                  ],
-                );
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                flex: 6,
+                child: _macPanel(
+                  padding: 14,
+                  child: _buildAgentFallbackPriorityList(
+                    draft,
+                    byId,
+                    options: options,
+                    disabled: disabled,
+                  ),
+                ),
+              ),
+            ],
+          );
           return AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: EdgeInsets.fromLTRB(
-              compact ? 12 : 16,
-              compact ? 12 : 14,
-              compact ? 12 : 16,
-              compact ? 12 : 14,
-            ),
-            color: configured
-                ? context.tcPalette.selectedFill.withValues(alpha: 0.18)
-                : Colors.transparent,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeInOut,
             child: content,
           );
         },
@@ -275,23 +283,37 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
     return Row(
       children: [
         Container(
-          width: 28,
-          height: 28,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             color: configured
-                ? context.tcPalette.selectedFill.withValues(alpha: 0.82)
-                : context.tcPalette.softGrey.withValues(alpha: 0.48),
-            borderRadius: BorderRadius.circular(7),
+                ? context.tcPalette.selectedFill.withValues(alpha: 0.70)
+                : context.tcPalette.softGrey.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: configured
+                  ? context.tcPalette.selectedBorder.withValues(alpha: 0.35)
+                  : context.tcPalette.line.withValues(alpha: 0.15),
+            ),
+            boxShadow: configured
+                ? [
+                    BoxShadow(
+                      color: context.tcPalette.selectedFill.withValues(alpha: 0.15),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
           child: Icon(
             _roleIcon(draft),
-            size: 15,
+            size: 16,
             color: configured
                 ? context.tcPalette.rightPanelTabSelectedForeground
                 : context.tcPalette.muted,
           ),
         ),
-        const SizedBox(width: 9),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -305,25 +327,29 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: context.tcPalette.text,
-                        fontSize: 13,
-                        fontWeight: context.tcPalette.strongFontWeight,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.15,
+                        fontFeatures: const [FontFeature.enable('calt')],
                       ),
                     ),
                   ),
-                  const SizedBox(width: 7),
+                  const SizedBox(width: 8),
                   _AgentBrainCountBadge(count: draft.modelEntryIds.length),
                 ],
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 _roleHint(draft),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: configured
-                      ? context.tcPalette.text
-                      : context.tcPalette.muted,
-                  fontSize: 10.5,
+                      ? context.tcPalette.muted
+                      : context.tcPalette.muted.withValues(alpha: 0.65),
+                  fontSize: 11.5,
+                  height: 1.3,
+                  fontFeatures: const [FontFeature.enable('calt')],
                 ),
               ),
             ],
@@ -363,29 +389,49 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
           ),
       ],
       child: Container(
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+        constraints: const BoxConstraints(minHeight: 46),
+        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
-          color: context.tcPalette.softGrey.withValues(alpha: 0.42),
-          borderRadius: BorderRadius.circular(8),
+          color: context.tcPalette.softGrey.withValues(alpha: enabled ? 0.38 : 0.28),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: primary == null
-                ? context.tcPalette.line.withValues(alpha: 0.44)
-                : context.tcPalette.selectedBorder.withValues(alpha: 0.34),
+                ? context.tcPalette.line.withValues(alpha: 0.38)
+                : context.tcPalette.selectedBorder.withValues(alpha: 0.45),
+            width: primary != null ? 1.0 : 0.8,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: primary != null
+                  ? context.tcPalette.selectedFill.withValues(alpha: 0.08)
+                  : Colors.transparent,
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
           children: [
-            Icon(
-              primary == null
-                  ? Icons.add_circle_outline_rounded
-                  : Icons.smart_toy_rounded,
-              size: 17,
-              color: primary == null
-                  ? context.tcPalette.muted
-                  : context.tcPalette.rightPanelTabSelectedForeground,
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: primary != null
+                    ? context.tcPalette.selectedFill.withValues(alpha: 0.15)
+                    : context.tcPalette.softGrey.withValues(alpha: 0.25),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                primary == null
+                    ? Icons.add_circle_outline_rounded
+                    : Icons.auto_awesome_rounded,
+                size: 18,
+                color: primary == null
+                    ? context.tcPalette.muted
+                    : context.tcPalette.rightPanelTabSelectedForeground,
+              ),
             ),
-            const SizedBox(width: 9),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -399,8 +445,9 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                       color: primary == null
                           ? context.tcPalette.muted
                           : context.tcPalette.text,
-                      fontSize: 12,
-                      fontWeight: context.tcPalette.strongFontWeight,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.enable('calt')],
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -412,7 +459,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: context.tcPalette.muted,
-                      fontSize: 10.5,
+                      fontSize: 11,
+                      height: 1.25,
                     ),
                   ),
                 ],
@@ -421,24 +469,36 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
             Icon(
               Icons.expand_more_rounded,
               color: context.tcPalette.muted,
-              size: 16,
+              size: 17,
             ),
             if (primary != null) ...[
               if (!primary.enabled || primary.missing) ...[
                 const SizedBox(width: 6),
-                Text(
-                  primary.missing
-                      ? 'missing'
-                      : primary.disabledReason.isEmpty
-                          ? 'off'
-                          : primary.disabledReason,
-                  style: TextStyle(
-                    color: primary.missing ? tcRed : context.tcPalette.muted,
-                    fontSize: 9,
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: primary.missing
+                        ? context.tcPalette.red.withValues(alpha: 0.15)
+                        : context.tcPalette.softGrey.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    primary.missing
+                        ? 'missing'
+                        : primary.disabledReason.isEmpty
+                            ? 'off'
+                            : primary.disabledReason,
+                    style: TextStyle(
+                      color: primary.missing
+                          ? context.tcPalette.red
+                          : context.tcPalette.muted,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
-              const SizedBox(width: 2),
+              const SizedBox(width: 6),
               _AgentBrainMiniIconButton(
                 key: ValueKey(
                   'agent-role-remove-${draft.role}-${primary.id}',
@@ -474,15 +534,27 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
       children: [
         Row(
           children: [
-            Icon(Icons.low_priority_rounded,
-                size: 13, color: context.tcPalette.muted),
-            const SizedBox(width: 5),
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: context.tcPalette.line.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.low_priority_rounded,
+                size: 16,
+                color: context.tcPalette.muted,
+              ),
+            ),
+            const SizedBox(width: 8),
             Text(
               'Fallbacks',
               style: TextStyle(
                 color: context.tcPalette.muted,
-                fontSize: 10.5,
-                fontWeight: tcAppFontWeight,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.1,
               ),
             ),
             const SizedBox(width: 6),

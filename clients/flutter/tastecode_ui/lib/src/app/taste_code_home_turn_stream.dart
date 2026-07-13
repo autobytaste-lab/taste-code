@@ -312,6 +312,12 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     }).toList(growable: false);
   }
 
+  bool _isVllmRoute(ChatModelRoute route) {
+    final provider = route.providerId.trim().toLowerCase();
+    final label = route.providerLabel.trim().toLowerCase();
+    return provider == 'vllm' || label == 'vllm' || label.contains('vllm');
+  }
+
   Future<void> _queueInputForActiveChat({
     required String input,
     required String displayText,
@@ -319,6 +325,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     String? steerPromptOverride,
   }) async {
     final chat = _activeChat;
+    final routeForInput = chat.modelRoute;
     final queued = QueuedChatInput(
       id: _nextQueuedInputId++,
       input: input,
@@ -328,7 +335,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       turnMode: _uiMode.name,
       steerPrompt: steerPromptOverride ?? _steerPromptController.text.trim(),
       thinkingMode: _chatThinkingMode,
-      modelRoute: chat.modelRoute,
+      modelRoute: routeForInput,
+      inferenceParameters: _isVllmRoute(routeForInput)
+          ? <String, double>{'temperature': _vllmTemperature}
+          : const <String, double>{},
     );
     _inputController.clear();
     _setHomeState(() {
@@ -370,6 +380,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       steerPrompt: steerText,
       thinkingMode: queued.thinkingMode,
       modelRoute: queued.modelRoute,
+      inferenceParameters: queued.inferenceParameters,
     );
     _mutateChatAndSummary(chat, () {
       final updatedQueue = List<QueuedChatInput>.from(chat.queuedInputs);
@@ -575,6 +586,12 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
             chat.status = 'ready';
           }
         });
+        // Exit compact mode when the active turn completes so the latest
+        // assistant message renders with full detail rather than the
+        // compact history card.
+        _setHomeState(() {
+          _compactHistoryChatId = '';
+        });
         _syncTurnElapsedTimer();
         if (_chatIsActive(chat)) {
           unawaited(_refreshTodos());
@@ -649,6 +666,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           turnMode: queued.turnMode,
           steerPrompt: queued.steerPrompt,
           thinkingMode: queued.thinkingMode,
+          inferenceParameters: queued.inferenceParameters,
           resume: resume,
           afterSeq: lastSeq,
         )) {
