@@ -6,6 +6,11 @@ part of '../tastecode_ui.dart';
 /// Directory where TasteCode UI logs are written.
 const String _tastecodeUiLogDir = '.tastecode/ui';
 
+/// Soft cap beyond which the active UI log file is rotated. Without rotation
+/// the file grew unbounded for the app lifetime and appends got slower over a
+/// long session — it is written on the streaming hot path.
+const int _uiLogRotateBytes = 5 * 1024 * 1024; // 5 MB
+
 /// Global log file handle for appending UI diagnostics.
 io.File? _uiLogFile;
 
@@ -33,8 +38,39 @@ Future<void> _ensureUiLogFile() async {
   _uiLogFile = file;
 }
 
-/// Appends [line] to the UI log file on disk with a timestamp.
+/// Rotates the log file if it has grown past [_uiLogRotateBytes] by renaming
+/// the current file to a single archived slot (`logs.log.1`), overwriting any
+/// previous archive. Keeps the file from growing without bound across a long
+/// session. Failures are swallowed (logging is best-effort).
+void _rotateUiLogFileIfNeeded(io.File file) {
+  try {
+    final length = file.lengthSync();
+    if (length < _uiLogRotateBytes) return;
+    final rotated = io.File('${file.path}.1');
+    if (rotated.existsSync()) {
+      rotated.deleteSync();
+    }
+    file.renameSync(rotated.path);
+    // Re-create an empty active file so subsequent appends succeed.
+    file.createSync(recursive: true);
+  } catch (_) {
+    // Rotation is best-effort; never let it break logging.
+  }
+}
+
+/// Appends [line] to the UI log file on disk with a timestamp. Used for
+/// unconditional records (errors, lifecycle, app-level diagnostics).
 Future<void> _writeUiLog(String line) async {
+  _uiLogWriteQueue = _uiLogWriteQueue.then((_) => _writeUiLogNow(line));
+  return _uiLogWriteQueue;
+}
+
+/// Appends a per-event trace line (tool/message traces emitted on the
+/// streaming hot path). These fire on every tool and message phase during a
+/// turn, so they are only written in debug builds to avoid unbounded disk I/O
+/// and queue buildup in release profiles.
+Future<void> _writeUiLogTrace(String line) async {
+  if (!kDebugMode) return;
   _uiLogWriteQueue = _uiLogWriteQueue.then((_) => _writeUiLogNow(line));
   return _uiLogWriteQueue;
 }
@@ -45,6 +81,9 @@ Future<void> _writeUiLogNow(String line) async {
     final file = _uiLogFile;
     if (file == null) return;
 
+    // Rotate before appending so a long-running session never lets the file
+    // grow past the cap. lengthSync() is cheap relative to the write itself.
+    _rotateUiLogFileIfNeeded(file);
     await file.writeAsString('${_timestampUiLogLine(line)}\n',
         mode: io.FileMode.append);
   } catch (_) {

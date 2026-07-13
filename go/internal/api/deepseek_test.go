@@ -203,6 +203,72 @@ func TestDeepSeekBuildRequestDropsUnpairedToolHistoryAfterProviderSwitch(t *test
 	}
 }
 
+func TestDeepSeekBuildRequestCollapsesSystemMessagesToLeading(t *testing.T) {
+	// DeepSeek can be pointed at a local vLLM server via DEEPSEEK_BASE_URL.
+	// vLLM chat templates reject any request where a system message is not at
+	// index 0 ("System message must be at the beginning."). A compaction
+	// summary or renewed system context can leave a system-role message
+	// mid-history; the request builder must fold every system message into one
+	// leading message.
+	client := NewDeepSeekClient("test-key")
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("compaction summary")}),
+		types.NewUserText("first turn"),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first answer")}),
+		// Mid-history system message: this is the shape vLLM rejects.
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("renewed system context")}),
+		types.NewUserText("follow up"),
+	}, SendOptions{
+		Model:        "deepseek-chat",
+		SystemPrompt: "runtime system prompt",
+		MaxTokens:    64,
+	}, false)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	got := decodeDeepSeekRequestForTest(t, body)
+	messages := got["messages"].([]interface{})
+
+	// Exactly one system message, and it must be at index 0.
+	systemCount := 0
+	for i, item := range messages {
+		msg := item.(map[string]interface{})
+		if msg["role"] == "system" {
+			systemCount++
+			if i != 0 {
+				t.Fatalf("system message found at index %d, want 0: %#v", i, messages)
+			}
+		}
+	}
+	if systemCount != 1 {
+		t.Fatalf("system message count = %d, want 1: %#v", systemCount, messages)
+	}
+
+	// All system content (runtime prompt + both history system messages) is
+	// merged into the leading system message, preserving order.
+	leading := messages[0].(map[string]interface{})
+	wantContent := "runtime system prompt\n\ncompaction summary\n\nrenewed system context"
+	if leading["content"] != wantContent {
+		t.Fatalf("leading system content = %q, want %q", leading["content"], wantContent)
+	}
+
+	// Non-system messages keep their original relative order.
+	restRoles := make([]string, 0, len(messages)-1)
+	for _, item := range messages[1:] {
+		msg := item.(map[string]interface{})
+		restRoles = append(restRoles, msg["role"].(string))
+	}
+	wantRoles := []string{"user", "assistant", "user"}
+	if len(restRoles) != len(wantRoles) {
+		t.Fatalf("non-system message count = %d, want %d: %#v", len(restRoles), len(wantRoles), messages)
+	}
+	for i, role := range restRoles {
+		if role != wantRoles[i] {
+			t.Fatalf("non-system role[%d] = %q, want %q: %#v", i, role, wantRoles[i], messages)
+		}
+	}
+}
+
 func TestDeepSeekClientFromEnvMissingCredentials(t *testing.T) {
 	t.Setenv(DeepSeekAPIKeyEnv, "")
 	_, err := NewDeepSeekClientFromEnv()

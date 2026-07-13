@@ -40,6 +40,17 @@ class ChatConversation {
   String status;
   final compactionNoticeKeys = <String>{};
 
+  /// Snapshot of [resolvedTitle] captured before this chat's message bodies
+  /// were compacted out of memory. Lets the sidebar keep showing a stable title
+  /// for an inactive chat whose [messages] have been cleared.
+  String? compactedTitle;
+  /// Snapshot of [preview] captured at compaction time (see [compactedTitle]).
+  String? compactedPreview;
+  /// When true, [messages]/[toolFeed]/[activeAssistant] have been cleared to
+  /// reclaim memory; the chat will re-hydrate from the store when reopened.
+  bool get isBodyCompacted => _bodyCompacted;
+  bool _bodyCompacted = false;
+
   /// Whether there are more messages before the current window (truncated view).
   bool hasMoreBefore;
 
@@ -55,6 +66,12 @@ class ChatConversation {
   int get messageCount => userCount + assistantCount;
 
   String get resolvedTitle {
+    if (messages.isEmpty) {
+      final compacted = compactedTitle;
+      if (compacted != null && compacted.isNotEmpty) {
+        return compacted;
+      }
+    }
     for (final message in messages) {
       if (message.role == MessageRole.user && message.text.trim().isNotEmpty) {
         return previewText(message.text, max: 72);
@@ -64,6 +81,12 @@ class ChatConversation {
   }
 
   String get preview {
+    if (messages.isEmpty) {
+      final compacted = compactedPreview;
+      if (compacted != null && compacted.isNotEmpty) {
+        return compacted;
+      }
+    }
     for (final message in messages.reversed) {
       final text = chatMessagePreviewSource(message);
       if (text.trim().isNotEmpty) {
@@ -110,6 +133,31 @@ class ChatConversation {
         activeAssistant == null &&
         !AutoByTasteBootstrapped &&
         !busy;
+  }
+
+  /// Drops the heavy in-memory message bodies, tool feed and active assistant
+  /// to reclaim memory for an inactive chat. Captures a title/preview snapshot
+  /// first so the sidebar continues to show this chat until it is reopened,
+  /// at which point the caller re-hydrates from the conversation store/server.
+  /// No-op when already compacted or while there is live work in flight.
+  void compactBody() {
+    if (_bodyCompacted) {
+      return;
+    }
+    if (hasLiveWork) {
+      return;
+    }
+    compactedTitle = resolvedTitle;
+    compactedPreview = preview;
+    messages.clear();
+    toolFeed.clear();
+    activeAssistant = null;
+    _bodyCompacted = true;
+  }
+
+  /// Marks this chat as re-hydrated (its message bodies are populated again).
+  void markBodyHydrated() {
+    _bodyCompacted = false;
   }
 }
 

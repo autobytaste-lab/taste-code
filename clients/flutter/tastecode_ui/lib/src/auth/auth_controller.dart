@@ -33,6 +33,11 @@ abstract class RuntimeAuthApi {
   Future<RuntimeAuthState> fetchAuthState();
   Future<RuntimeAuthExchangeResult> exchangeClerkToken(String token);
   Future<void> logoutRuntimeAuth();
+
+  /// Releases any underlying HTTP resources. Implementations that own an
+  /// [http.Client] (e.g. [TasteCodeRuntimeAuthApi]) override this; the default
+  /// is a no-op so other implementations are not forced to comply.
+  void dispose() {}
 }
 
 class TasteCodeRuntimeAuthApi implements RuntimeAuthApi {
@@ -49,6 +54,12 @@ class TasteCodeRuntimeAuthApi implements RuntimeAuthApi {
 
   @override
   Future<void> logoutRuntimeAuth() => _api.logoutRuntimeAuth();
+
+  /// Releases the underlying [http.Client]. The factory creates a fresh
+  /// [TasteCodeApi] (and thus a new HTTP client) per call, so each one must be
+  /// disposed to avoid leaking connection pools across auth refreshes.
+  @override
+  void dispose() => _api.dispose();
 }
 
 enum AuthMode { clerk, password }
@@ -102,8 +113,9 @@ class TasteCodeAuthController extends ChangeNotifier
 
     final runtimeToken = await tokenStore.read();
     if (runtimeToken != null) {
+      final api = apiFactory(runtimeToken);
       try {
-        final authState = await apiFactory(runtimeToken).fetchAuthState();
+        final authState = await api.fetchAuthState();
         if (authState.authenticated) {
           _set(TasteCodeAuthState(
             AuthStateKind.authenticated,
@@ -114,6 +126,10 @@ class TasteCodeAuthController extends ChangeNotifier
         }
       } catch (_) {
         // A stale or rejected runtime token is replaced by a fresh Clerk exchange.
+      } finally {
+        // apiFactory builds a fresh TasteCodeApi (and http.Client) per call;
+        // release it so the connection pool isn't leaked on every auth check.
+        api.dispose();
       }
     }
 
@@ -255,14 +271,18 @@ class TasteCodeAuthController extends ChangeNotifier
   Future<void> logout() async {
     final token = await tokenStore.read();
     if (token != null && token.trim().isNotEmpty) {
+      RuntimeAuthApi? disposable;
       try {
         if (authMode == AuthMode.password && baseApi != null) {
           await baseApi!.withRuntimeAuthToken(token).logoutRuntimeAuth();
         } else {
-          await apiFactory(token).logoutRuntimeAuth();
+          disposable = apiFactory(token);
+          await disposable.logoutRuntimeAuth();
         }
       } catch (_) {
         // Local sign-out must succeed even if the runtime is unavailable.
+      } finally {
+        disposable?.dispose();
       }
     }
     await _safeClearToken();
@@ -281,13 +301,18 @@ class TasteCodeAuthController extends ChangeNotifier
         _set(const TasteCodeAuthState(AuthStateKind.signedOut));
         return;
       }
-      final result = await apiFactory(null).exchangeClerkToken(clerkToken);
-      await tokenStore.write(result.token);
-      _set(TasteCodeAuthState(
-        AuthStateKind.authenticated,
-        account: await clerk.currentAccount(),
-        runtimeToken: result.token,
-      ));
+      final exchangeApi = apiFactory(null);
+      try {
+        final result = await exchangeApi.exchangeClerkToken(clerkToken);
+        await tokenStore.write(result.token);
+        _set(TasteCodeAuthState(
+          AuthStateKind.authenticated,
+          account: await clerk.currentAccount(),
+          runtimeToken: result.token,
+        ));
+      } finally {
+        exchangeApi.dispose();
+      }
     } catch (_) {
       await _safeClearToken();
       _set(const TasteCodeAuthState(

@@ -1731,9 +1731,8 @@ String _linkifyBareHttpUrlsInLine(String line) {
     return line;
   }
   final buffer = StringBuffer();
-  final urlPattern = RegExp(r'''https?://[^\s<>()\[\]{}"']+''');
   var index = 0;
-  for (final match in urlPattern.allMatches(line)) {
+  for (final match in _linkifyUrlRe.allMatches(line)) {
     final start = match.start;
     final end = match.end;
     if (_isInsideInlineCode(line, start) ||
@@ -1772,7 +1771,7 @@ String _linkifyBareHttpUrlsInLine(String line) {
 (String, String) _splitTrailingUrlPunctuation(String rawUrl) {
   var url = rawUrl;
   var trailing = '';
-  while (url.isNotEmpty && RegExp(r'[.,!?;:]').hasMatch(url[url.length - 1])) {
+  while (url.isNotEmpty && _trailingUrlPunctRe.hasMatch(url[url.length - 1])) {
     trailing = url[url.length - 1] + trailing;
     url = url.substring(0, url.length - 1);
   }
@@ -2164,14 +2163,12 @@ class _AssistantMarkdownLine {
 
 List<_AssistantMarkdownLine> _assistantMarkdownLines(String text) {
   final lines = <_AssistantMarkdownLine>[];
-  final pattern = RegExp(r'[^\r\n]*(?:\r\n|\n|\r|$)');
-  final terminatorPattern = RegExp(r'(\r\n|\n|\r)$');
-  for (final match in pattern.allMatches(text)) {
+  for (final match in _assistantLineRe.allMatches(text)) {
     final raw = match.group(0) ?? '';
     if (raw.isEmpty && match.start == text.length) {
       continue;
     }
-    final terminator = terminatorPattern.firstMatch(raw)?.group(0) ?? '';
+    final terminator = _assistantLineTerminatorRe.firstMatch(raw)?.group(0) ?? '';
     final content = terminator.isEmpty
         ? raw
         : raw.substring(0, raw.length - terminator.length);
@@ -2197,21 +2194,41 @@ String _assistantFenceMarker(String line) {
   return '';
 }
 
+// Compiled once and reused across streaming flushes. These helpers run
+// per-line on every coalesced text flush (~80-160ms), so recompiling the
+// patterns each call was a meaningful source of jank on long replies.
+final RegExp _assistantHeadingRe = RegExp(r'^\s{0,3}#{1,6}\s+\S');
+final RegExp _assistantThematicBreakRe = RegExp(r'^([-*_])(?:\s*\1){2,}$');
+final RegExp _assistantListLineRe =
+    RegExp(r'^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+)\S');
+final RegExp _assistantBlockquoteRe = RegExp(r'^\s{0,3}>\s?.*');
+final RegExp _assistantTableSeparatorAlignedRe = RegExp(r'^:?-{3,}:?$');
+final RegExp _assistantTableSeparatorDashedRe = RegExp(r'^-{1,}$');
+// Used by linkifyBareHttpUrlsForMarkdown and its trailing-punctuation trim,
+// which run on markdown rebuilds whenever the assistant text contains URLs.
+final RegExp _linkifyUrlRe =
+    RegExp(r'''https?://[^\s<>()\[\]{}"']+''');
+final RegExp _trailingUrlPunctRe = RegExp(r'[.,!?;:]');
+// Used by _assistantMarkdownLines, which walks the full accumulated streaming
+// text on every flush to split it into lines.
+final RegExp _assistantLineRe = RegExp(r'[^\r\n]*(?:\r\n|\n|\r|$)');
+final RegExp _assistantLineTerminatorRe = RegExp(r'(\r\n|\n|\r)$');
+
 bool _assistantIsHeading(String line) {
-  return RegExp(r'^\s{0,3}#{1,6}\s+\S').hasMatch(line);
+  return _assistantHeadingRe.hasMatch(line);
 }
 
 bool _assistantIsThematicBreak(String line) {
   final trimmed = line.trim();
-  return RegExp(r'^([-*_])(?:\s*\1){2,}$').hasMatch(trimmed);
+  return _assistantThematicBreakRe.hasMatch(trimmed);
 }
 
 bool _assistantIsListLine(String line) {
-  return RegExp(r'^\s{0,3}(?:[-*+]\s+|\d+[.)]\s+)\S').hasMatch(line);
+  return _assistantListLineRe.hasMatch(line);
 }
 
 bool _assistantIsBlockquoteLine(String line) {
-  return RegExp(r'^\s{0,3}>\s?.*').hasMatch(line);
+  return _assistantBlockquoteRe.hasMatch(line);
 }
 
 bool _assistantIsTableLine(String line) {
@@ -2232,8 +2249,8 @@ bool _assistantIsTableSeparator(String line) {
   }
   return cells.every((cell) {
     final value = cell.trim();
-    return RegExp(r'^:?-{3,}:?$').hasMatch(value) ||
-        RegExp(r'^-{1,}$').hasMatch(value);
+    return _assistantTableSeparatorAlignedRe.hasMatch(value) ||
+        _assistantTableSeparatorDashedRe.hasMatch(value);
   });
 }
 

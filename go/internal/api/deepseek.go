@@ -134,13 +134,30 @@ func (c *DeepSeekClient) buildChatCompletionRequest(messages []types.Conversatio
 	}
 	wireModel := stripRoutingPrefix(model)
 	msgArray := make([]map[string]interface{}, 0, len(messages)+1)
-	if strings.TrimSpace(opts.SystemPrompt) != "" {
-		msgArray = append(msgArray, map[string]interface{}{"role": "system", "content": opts.SystemPrompt})
+	// Merge the runtime system prompt with any system messages already present
+	// in the conversation history (e.g. compaction summaries) into a single
+	// leading system message. DeepSeek can be pointed at a local vLLM server
+	// via DEEPSEEK_BASE_URL, and vLLM chat templates reject any request where a
+	// system message is not at index 0 ("System message must be at the beginning.").
+	systemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
+	if strings.TrimSpace(systemPrompt) != "" {
+		msgArray = append(msgArray, map[string]interface{}{"role": "system", "content": systemPrompt})
 	}
 	for _, msg := range messages {
+		// System messages from history are folded into systemPrompt above.
+		// Re-emitting them here would place a second system message mid-array,
+		// which vLLM rejects.
+		if msg.Role == types.MessageRoleSystem {
+			continue
+		}
 		msgArray = append(msgArray, translateDeepSeekMessage(&msg, wireModel)...)
 	}
 	msgArray = sanitizeToolMessagePairing(msgArray)
+	// Final safety pass: queued continuations and compatibility rewrites can
+	// leave a system message after the latest user prompt. Collapse every
+	// system/developer message into one leading system message, matching the
+	// OpenAI-compatible and OpenAiCompatClient request builders.
+	msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 	if len(msgArray) == 0 {
 		msgArray = append(msgArray, map[string]interface{}{"role": "user", "content": ""})
 	}

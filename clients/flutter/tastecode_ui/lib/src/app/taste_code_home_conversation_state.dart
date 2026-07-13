@@ -169,6 +169,37 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     });
   }
 
+  /// Soft cap on how many inactive chats keep their full message bodies in
+  /// memory. Chats beyond this cap have their [ChatConversation.messages] /
+  /// tool feed cleared (a title/preview snapshot is retained for the sidebar)
+  /// and re-hydrate from the conversation store when reopened. Active, busy,
+  /// or live-work chats are always protected.
+  static const int _maxInactiveChatsWithBodies = 20;
+
+  /// Compacts the oldest inactive chats once the in-memory body count exceeds
+  /// [_maxInactiveChatsWithBodies]. Safe to call frequently: it short-circuits
+  /// when under the cap. The currently active chat and any chat with live work
+  /// in flight are never compacted.
+  void _compactInactiveChats() {
+    final activeId = canonicalChatHistoryId(_activeChatId);
+    // Collect compaction candidates: chats with bodies that are not active and
+    // have no live work. Ordered oldest-first by updatedAt so we evict the
+    // least-recently-used bodies first.
+    final candidates = <ChatConversation>[];
+    for (final chat in _chats) {
+      if (chat.isBodyCompacted) continue;
+      if (canonicalChatHistoryId(chat.id) == activeId) continue;
+      if (chat.hasLiveWork) continue;
+      candidates.add(chat);
+    }
+    final excess = candidates.length - _maxInactiveChatsWithBodies;
+    if (excess <= 0) return;
+    candidates.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+    for (var i = 0; i < excess; i++) {
+      candidates[i].compactBody();
+    }
+  }
+
   bool _chatBelongsToActiveWorkspace(ChatConversation chat) {
     return sameWorkspacePath(chat.workspacePath, _workspacePath);
   }

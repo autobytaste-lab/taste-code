@@ -321,6 +321,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       scrollToBottom: shouldFollowLiveChat,
     );
     _focusNode.requestFocus();
+    // Now that the active chat has switched, reclaim memory from the oldest
+    // inactive chats that exceed the in-memory body cap.
+    _compactInactiveChats();
   }
 
   ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
@@ -597,7 +600,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           }
         }
       }
-      unawaited(_writeUiLog(
+      unawaited(_writeUiLogTrace(
         'message-trace phase=hydrated chat=$chatId '
         'messages=${detail.chat.messages.length} '
         'minSeq=$hydrateMinSeq maxSeq=$hydrateMaxSeq '

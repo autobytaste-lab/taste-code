@@ -9,12 +9,10 @@ usage: stage_runtime_bundle.sh --platform PLATFORM --arch ARCH --output DIR [--e
 Builds and stages a self-contained TasteCode runtime bundle containing:
   - Go runtime / CLI / TUI executable
   - bundled plugins from go/plugins
-  - vendored inference sources from go/internal/inference
 
 The output layout is:
   DIR/tastecode[.exe]
   DIR/plugins/...
-  DIR/inference/...
   DIR/runtime-bundle.json
 EOF
   exit "$status"
@@ -57,7 +55,7 @@ if [[ -z "$exe_name" ]]; then
 fi
 
 mkdir -p "$output"
-rm -rf "$output/plugins" "$output/inference"
+rm -rf "$output/plugins"
 
 cgo_enabled="0"
 if [[ "$goos" == "darwin" ]]; then
@@ -178,10 +176,6 @@ if [[ "$goos" != "windows" ]]; then
   ln -sf "$plugin_platform/tastecode-AutoByTaste-skills-mcp" "$output/plugins/superpower/bin/tastecode-AutoByTaste-skills-mcp"
 fi
 
-echo "==> Staging vendored inference sources"
-copy_tree "$GO_APP/internal/inference" "$output/inference"
-
-
 echo "==> Staging runtime dependency installer"
 cp "$ROOT/scripts/release/install_runtime_dependencies.sh" "$output/install_runtime_dependencies.sh"
 chmod +x "$output/install_runtime_dependencies.sh"
@@ -195,7 +189,7 @@ data = {
     "goos": "$goos",
     "goarch": "$goarch",
     "executable": "$exe_name",
-    "includes": ["go-runtime", "tui", "bundled-plugins", "inference", "dependency-installer"],
+    "includes": ["go-runtime", "tui", "bundled-plugins", "dependency-installer"],
 }
 with open(path, "w", encoding="utf-8") as fh:
     json.dump(data, fh, indent=2)

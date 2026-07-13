@@ -40,7 +40,7 @@ TasteCode already has several pieces this design can build on:
 - Audio attachment mode for recorded voice files.
 - Synthesized speech playback for assistant text/audio responses.
 - A Go/plugin voice area for STT/TTS/audio workflows.
-- Local inference audio code under `go/internal/inference/vllm_mlx/audio` that can become the first Apple Silicon optimized engine path.
+- Local inference audio code (previously under `go/internal/inference/vllm_mlx/audio`) as a candidate Apple Silicon optimized engine path; this vendored tree has been removed and any future local inference audio work will need a replacement source.
 - Existing TasteCode conversation runtime ownership of chat turns, tool execution, permission mode, model routing, streaming events, cancellation, and persistence.
 
 The new realtime voice mode should be a streaming transport around the existing conversation runtime, not a second assistant brain.

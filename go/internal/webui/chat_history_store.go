@@ -1216,6 +1216,8 @@ func toolDTOFromContentBlock(block types.ContentBlock) toolDTO {
 		ID:      strings.TrimSpace(block.ToolUseID),
 		Name:    name,
 		Input:   block.ToolInput,
+		Output:  block.Output,
+		IsError: block.IsError,
 		Running: false,
 	}
 }
@@ -1242,6 +1244,11 @@ func chatHistoryVisibleMessages(messages []types.ConversationMessage) []types.Co
 	out := make([]types.ConversationMessage, 0, len(messages))
 	canSupersedeLast := false
 	for _, message := range messages {
+		if message.Role == types.MessageRoleTool {
+			chatHistoryAttachToolResults(out, message)
+			canSupersedeLast = false
+			continue
+		}
 		if message.Role != types.MessageRoleUser && message.Role != types.MessageRoleAssistant {
 			canSupersedeLast = false
 			continue
@@ -1258,6 +1265,42 @@ func chatHistoryVisibleMessages(messages []types.ConversationMessage) []types.Co
 		canSupersedeLast = true
 	}
 	return out
+}
+
+func chatHistoryAttachToolResults(messages []types.ConversationMessage, toolMessage types.ConversationMessage) {
+	if len(messages) == 0 {
+		return
+	}
+	for _, result := range toolMessage.Blocks {
+		if result.Type != "tool_result" || strings.TrimSpace(result.ToolUseID) == "" {
+			continue
+		}
+		for index := len(messages) - 1; index >= 0; index-- {
+			if messages[index].Role != types.MessageRoleAssistant {
+				continue
+			}
+			if chatHistoryAttachToolResultToAssistant(&messages[index], result) {
+				break
+			}
+		}
+	}
+}
+
+func chatHistoryAttachToolResultToAssistant(message *types.ConversationMessage, result types.ContentBlock) bool {
+	if message == nil || len(message.Blocks) == 0 {
+		return false
+	}
+	toolUseID := strings.TrimSpace(result.ToolUseID)
+	for index := range message.Blocks {
+		block := &message.Blocks[index]
+		if block.Type != "tool_use" || strings.TrimSpace(block.ToolUseID) != toolUseID {
+			continue
+		}
+		block.Output = result.Output
+		block.IsError = result.IsError
+		return true
+	}
+	return false
 }
 
 func chatHistoryMessageSupersedes(existing types.ConversationMessage, next types.ConversationMessage) bool {

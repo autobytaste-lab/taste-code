@@ -430,7 +430,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     );
     final duplicate = duplicateSuspected ? ' duplicate=true' : '';
     final fingerprint = diagnosticsToolInputFingerprint(tool);
-    unawaited(_writeUiLog(
+    unawaited(_writeUiLogTrace(
       'tool-trace phase=$phase seq=${event?.seq ?? 0} chat=${chat.id} '
       'active=${_chatIsActive(chat)} key=${tool.key} id=${tool.id} fp=$fingerprint '
       'name=${tool.name} running=${tool.running} input=${tool.input.length} '
@@ -452,7 +452,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     String note = '',
   }) {
     final msg = message;
-    unawaited(_writeUiLog(
+    unawaited(_writeUiLogTrace(
       'message-trace phase=$phase '
       'seq=${msg?.seq ?? event?.seq ?? 0} '
       'chat=${chat.id} '
@@ -522,6 +522,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (assistant != null && identical(chat.activeAssistant, assistant)) {
       chat.activeAssistant = null;
     }
+    // A turn just finished: the active chat may now be a compaction candidate
+    // and other inactive chats may have grown during the turn. Trim the oldest
+    // bodies back under the cap. No-op when already under cap.
+    _compactInactiveChats();
   }
 
   void _scrollToBottomIfActive(

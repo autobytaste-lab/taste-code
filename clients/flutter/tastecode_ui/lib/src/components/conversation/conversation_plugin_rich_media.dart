@@ -162,6 +162,8 @@ class _PluginRichMediaPreview extends StatelessWidget {
         );
       case PluginRichMediaKind.image:
         final imageSource = result.display.source.trim();
+        final cacheHeight =
+            (180 * MediaQuery.devicePixelRatioOf(context)).round();
         if (result.sourceType == PluginRichMediaSourceType.remoteUrl) {
           return ClipRRect(
             borderRadius: BorderRadius.circular(10),
@@ -169,6 +171,7 @@ class _PluginRichMediaPreview extends StatelessWidget {
               imageSource,
               height: 180,
               fit: BoxFit.contain,
+              cacheHeight: cacheHeight,
               loadingBuilder: (context, child, progress) {
                 if (progress == null) return child;
                 return _PluginRichMediaShell(
@@ -186,33 +189,61 @@ class _PluginRichMediaPreview extends StatelessWidget {
             ),
           );
         } else {
-          final file = io.File(imageSource);
-          if (!file.existsSync()) {
-            return ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: _PluginRichMediaShell(
-                icon: Icons.broken_image_outlined,
-                title: 'Image preview',
-                source: _safeSourceLabel(imageSource),
-              ),
-            );
-          }
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.file(
-              file,
-              height: 180,
-              fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) =>
-                  _PluginRichMediaShell(
-                icon: Icons.broken_image_outlined,
-                title: 'Image preview',
-                source: _safeSourceLabel(imageSource),
-              ),
-            ),
+          return _PluginLocalImagePreview(
+            source: imageSource,
+            cacheHeight: cacheHeight,
           );
         }
     }
+  }
+}
+
+/// Renders a plugin rich-media image sourced from the local filesystem.
+/// Resolves [io.File.existsSync] once in [initState] instead of on every
+/// build so the UI isolate isn't blocked.
+class _PluginLocalImagePreview extends StatefulWidget {
+  const _PluginLocalImagePreview({
+    required this.source,
+    required this.cacheHeight,
+  });
+
+  final String source;
+  final int cacheHeight;
+
+  @override
+  State<_PluginLocalImagePreview> createState() =>
+      _PluginLocalImagePreviewState();
+}
+
+class _PluginLocalImagePreviewState extends State<_PluginLocalImagePreview> {
+  late final bool _exists = !kIsWeb && io.File(widget.source).existsSync();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_exists) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: _PluginRichMediaShell(
+          icon: Icons.broken_image_outlined,
+          title: 'Image preview',
+          source: _safeSourceLabel(widget.source),
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.file(
+        io.File(widget.source),
+        height: 180,
+        fit: BoxFit.contain,
+        cacheHeight: widget.cacheHeight,
+        errorBuilder: (context, error, stackTrace) => _PluginRichMediaShell(
+          icon: Icons.broken_image_outlined,
+          title: 'Image preview',
+          source: _safeSourceLabel(widget.source),
+        ),
+      ),
+    );
   }
 }
 

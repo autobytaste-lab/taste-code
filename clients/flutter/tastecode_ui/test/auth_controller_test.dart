@@ -217,4 +217,7 @@ class _FakeRuntimeAuthApi implements RuntimeAuthApi {
   Future<void> logoutRuntimeAuth() async {
     logoutCount += 1;
   }
+
+  @override
+  void dispose() {}
 }

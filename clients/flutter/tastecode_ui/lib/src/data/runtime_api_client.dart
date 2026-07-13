@@ -375,7 +375,7 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
   Future<ChatDisplayState> fetchChatDisplayState(
     String chatId, {
     String? cwd,
-  }) {
+  }) async {
     final baseUrl = httpBaseUrl.trim();
     if (baseUrl.isEmpty) {
       throw UnsupportedError(
@@ -387,9 +387,14 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       pairingToken: pairingToken,
       runtimeAuthToken: runtimeAuthToken,
     );
-    return httpApi
-        .fetchChatDisplayState(chatId, cwd: cwd)
-        .whenComplete(httpApi.dispose);
+    // Use try/finally rather than .whenComplete: if the returned future is
+    // cancelled by the caller (which can happen in the turn-stream path),
+    // whenComplete does not run and the underlying http.Client would leak.
+    try {
+      return await httpApi.fetchChatDisplayState(chatId, cwd: cwd);
+    } finally {
+      httpApi.dispose();
+    }
   }
 
   @override

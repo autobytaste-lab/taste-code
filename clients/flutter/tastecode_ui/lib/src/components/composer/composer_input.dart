@@ -65,7 +65,7 @@ class _ComposerTextInput extends StatelessWidget {
     // composer background, full-width, no border.
     BoxDecoration inputDecoration() {
       return BoxDecoration(
-        color: _tcComposerPromptFillColor(palette),
+        color: Colors.black,
         borderRadius: BorderRadius.circular(20),
       );
     }

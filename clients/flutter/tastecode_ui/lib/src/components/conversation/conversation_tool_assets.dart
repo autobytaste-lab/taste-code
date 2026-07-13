@@ -158,12 +158,17 @@ class _ToolImageAssetCard extends StatelessWidget {
       height: compact ? 96.0 : 120.0,
     );
     Widget preview;
+    // Decode image to display height rather than native resolution. Width is
+    // unconstrained so we only cap the height; aspect ratio is preserved.
+    final cacheHeight =
+        (previewHeight * MediaQuery.devicePixelRatioOf(context)).round();
     if (exists && file != null) {
       preview = Image.file(
         file,
         width: double.infinity,
         height: previewHeight,
         fit: compact ? BoxFit.cover : BoxFit.contain,
+        cacheHeight: cacheHeight,
         errorBuilder: (context, error, stackTrace) => fallback,
       );
     } else if (imageUrl.isNotEmpty) {
@@ -172,6 +177,7 @@ class _ToolImageAssetCard extends StatelessWidget {
         width: double.infinity,
         height: previewHeight,
         fit: compact ? BoxFit.cover : BoxFit.contain,
+        cacheHeight: cacheHeight,
         errorBuilder: (context, error, stackTrace) => fallback,
       );
     } else {

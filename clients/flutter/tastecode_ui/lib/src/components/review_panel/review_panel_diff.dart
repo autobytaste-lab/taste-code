@@ -3,6 +3,18 @@
 // found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
+// Compiled once and reused. parseReviewDiffFiles runs the hunk/git-line
+// patterns once per diff line and _diffCodeSpans runs the token pattern once
+// per rendered code line, so compiling them per call was costly on big diffs.
+final RegExp _diffHunkHeaderRe =
+    RegExp(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@');
+final RegExp _diffGitPathRe = RegExp(r' b/(.+)$');
+final RegExp _diffCodeTokenRe = RegExp(
+  r'''(`[^`]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|//.*|\b(?:package|import|func|type|struct|interface|return|if|else|for|range|switch|case|default|var|const|final|class|extends|required|async|await|try|catch|new|nil|null|true|false)\b|\b[A-Z][A-Za-z0-9_]*\??\b|\b\d+(?:\.\d+)?\b)''',
+);
+final RegExp _tokenStartsWithDigitRe = RegExp(r'^\d');
+final RegExp _tokenStartsWithUpperRe = RegExp(r'^[A-Z]');
+
 class _ReviewDiffView extends StatelessWidget {
   const _ReviewDiffView({
     required this.scope,
@@ -144,6 +156,22 @@ class _DiffCodeReviewView extends StatefulWidget {
 class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
   final _scrollController = ScrollController();
 
+  // Memoize the (relatively expensive) diff parse across rebuilds. The raw
+  // diff string is unchanged between most rebuilds (scroll, tab switches,
+  // selection changes), so re-parsing every build was the main source of
+  // review-panel jank on large diffs.
+  String? _parsedDiffSource;
+  List<ReviewDiffFile> _parsedFiles = const [];
+
+  List<ReviewDiffFile> _parsedDiffFiles() {
+    final source = widget.diff.diff;
+    if (identical(source, _parsedDiffSource) || source == _parsedDiffSource) {
+      return _parsedFiles;
+    }
+    _parsedDiffSource = source;
+    return _parsedFiles = parseReviewDiffFiles(source);
+  }
+
   @override
   void dispose() {
     _scrollController.dispose();
@@ -152,7 +180,7 @@ class _DiffCodeReviewViewState extends State<_DiffCodeReviewView> {
 
   @override
   Widget build(BuildContext context) {
-    final files = parseReviewDiffFiles(widget.diff.diff);
+    final files = _parsedDiffFiles();
     final fallbackFiles = widget.fallbackFiles;
     final selectedArtifactPath = widget.selectedArtifactPath;
     final orderedFiles = orderReviewDiffFilesBySelection(
@@ -915,9 +943,7 @@ List<ReviewDiffFile> parseReviewDiffFiles(String rawDiff) {
       continue;
     }
     if (line.startsWith('@@ ')) {
-      final hunk = RegExp(
-        r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@',
-      ).firstMatch(line);
+      final hunk = _diffHunkHeaderRe.firstMatch(line);
       if (hunk == null) {
         rows.add(ReviewDiffLine(
           kind: ReviewDiffLineKind.meta,
@@ -990,7 +1016,7 @@ List<ReviewDiffFile> parseReviewDiffFiles(String rawDiff) {
 }
 
 String _reviewDiffPathFromGitLine(String line) {
-  final marker = RegExp(r' b/(.+)$').firstMatch(line);
+  final marker = _diffGitPathRe.firstMatch(line);
   if (marker != null) {
     return marker.group(1)?.replaceAll('"', '').trim() ?? '';
   }
@@ -1039,12 +1065,9 @@ double _diffLineNumberGutterWidth(List<ReviewDiffLine> lines) {
 List<TextSpan> _diffCodeSpans(String code, [TasteCodePalette? palette]) {
   final effectivePalette = palette ?? tasteCodeDarkPanelsPalette;
   final text = code.isEmpty ? ' ' : code;
-  final pattern = RegExp(
-    r'''(`[^`]*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|//.*|\b(?:package|import|func|type|struct|interface|return|if|else|for|range|switch|case|default|var|const|final|class|extends|required|async|await|try|catch|new|nil|null|true|false)\b|\b[A-Z][A-Za-z0-9_]*\??\b|\b\d+(?:\.\d+)?\b)''',
-  );
   final spans = <TextSpan>[];
   var index = 0;
-  for (final match in pattern.allMatches(text)) {
+  for (final match in _diffCodeTokenRe.allMatches(text)) {
     if (match.start > index) {
       spans.add(TextSpan(text: text.substring(index, match.start)));
     }
@@ -1084,12 +1107,12 @@ Color _diffCodeTokenColor(String token, TasteCodePalette palette) {
         ? const Color(0xff8b949e)
         : const Color(0xff6e7781);
   }
-  if (RegExp(r'^\d').hasMatch(token)) {
+  if (_tokenStartsWithDigitRe.hasMatch(token)) {
     return palette.darkPanels
         ? const Color(0xff79c0ff)
         : const Color(0xff0550ae);
   }
-  if (RegExp(r'^[A-Z]').hasMatch(token)) {
+  if (_tokenStartsWithUpperRe.hasMatch(token)) {
     return palette.darkPanels
         ? const Color(0xffd2a8ff)
         : const Color(0xff8250df);

@@ -57,7 +57,6 @@ if [[ "$platform" == "windows" ]]; then
   [[ -f "$runtime_dir/install_runtime_dependencies.ps1" ]] || { echo "error: Windows runtime dependency installer missing: $runtime_dir/install_runtime_dependencies.ps1" >&2; exit 1; }
 fi
 [[ -d "$runtime_dir/plugins" ]] || { echo "error: bundled plugins directory missing: $runtime_dir/plugins" >&2; exit 1; }
-[[ -d "$runtime_dir/inference" ]] || { echo "error: bundled inference directory missing: $runtime_dir/inference" >&2; exit 1; }
 if ! find "$runtime_dir/plugins" -name plugin.json -type f -print -quit | grep -q .; then
   echo "error: bundled plugins contain no plugin.json manifests: $runtime_dir/plugins" >&2
   exit 1
@@ -74,7 +73,6 @@ if [[ -n "$plugin_source_leaks" ]]; then
   echo "$plugin_source_leaks" >&2
   exit 1
 fi
-[[ -f "$runtime_dir/inference/pyproject.toml" ]] || { echo "error: bundled inference pyproject.toml missing: $runtime_dir/inference/pyproject.toml" >&2; exit 1; }
 
 case "$platform" in
   macos)

@@ -75,3 +75,52 @@ func TestChatMessageDTOSeqSortOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestChatMessageDTOMergesToolResultIntoAssistantToolUse(t *testing.T) {
+	assistant := types.NewAssistant([]types.ContentBlock{
+		types.NewTextBlock("I'll inspect the files."),
+		types.NewToolUseBlock("toolu-1", "bash", `{"command":"ls"}`),
+	})
+	assistant.Seq = 2
+	toolResult := types.NewToolResult("toolu-1", "bash", "README.md\n", false)
+	toolResult.Seq = 3
+
+	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
+	sess.SessionID = "tool-result-test"
+	sess.Messages = []types.ConversationMessage{
+		types.NewUserText("list files"),
+		assistant,
+		toolResult,
+	}
+
+	dtos := chatMessagesFromSessionWithBounds(sess, 0, 0)
+	if len(dtos) != 2 {
+		t.Fatalf("dto count = %d, want 2 (tool result should hydrate onto assistant, not display separately)", len(dtos))
+	}
+	assistantDTO := dtos[1]
+	if len(assistantDTO.Tools) != 1 {
+		t.Fatalf("assistant tool count = %d, want 1", len(assistantDTO.Tools))
+	}
+	tool := assistantDTO.Tools[0]
+	if tool.ID != "toolu-1" || tool.Name != "bash" {
+		t.Fatalf("tool identity = (%q, %q), want (toolu-1, bash)", tool.ID, tool.Name)
+	}
+	if tool.Input != `{"command":"ls"}` {
+		t.Fatalf("tool input = %q", tool.Input)
+	}
+	if tool.Output != "README.md\n" {
+		t.Fatalf("tool output = %q, want persisted result output", tool.Output)
+	}
+	if tool.IsError {
+		t.Fatal("tool IsError = true, want false")
+	}
+	if len(assistantDTO.Elements) != 2 {
+		t.Fatalf("assistant element count = %d, want text + tool", len(assistantDTO.Elements))
+	}
+	if assistantDTO.Elements[1].Tool == nil {
+		t.Fatal("tool element has nil tool payload")
+	}
+	if assistantDTO.Elements[1].Tool.Output != "README.md\n" {
+		t.Fatalf("tool element output = %q, want persisted result output", assistantDTO.Elements[1].Tool.Output)
+	}
+}

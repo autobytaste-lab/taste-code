@@ -1352,3 +1352,77 @@ func TestVLLMIntegration_NonStreamingRequest(t *testing.T) {
 		t.Fatal("no output from non-streaming request")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// DeepSeek adapter against a vLLM endpoint.
+//
+// DeepSeekClient can be pointed at any OpenAI-compatible server via
+// DEEPSEEK_BASE_URL, including a local vLLM server. This exercises the fixed
+// buildChatCompletionRequest path: a mid-history system message (e.g. a
+// compaction summary or renewed system context) must be collapsed into one
+// leading system message, otherwise vLLM rejects the request with
+// "System message must be at the beginning." (HTTP 400 BadRequestError).
+// ---------------------------------------------------------------------------
+
+func TestVLLMIntegration_DeepSeekAdapterMidHistorySystemMessage(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test in short mode")
+	}
+	baseURL := vllmTestURL(t)
+	// Point the DeepSeek client at the vLLM endpoint (mirrors DEEPSEEK_BASE_URL).
+	client := NewDeepSeekClient("not-needed").
+		WithBaseURL(strings.TrimRight(baseURL, "/")).
+		WithRetryPolicy(0, time.Millisecond, time.Millisecond)
+	model := vllmTestModel(t)
+
+	// Pathological shape that previously triggered HTTP 400:
+	// - a system message mid-history (compaction summary), AND
+	// - a second system message later (renewed system context), AND
+	// - a runtime SystemPrompt in opts.
+	// The builder must fold all three into one leading system message.
+	events, err := client.SendMessage([]types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("Compaction summary: the user is testing system message ordering.")}),
+		types.NewUserText("First turn. Do not answer yet."),
+		types.NewAssistant([]types.ContentBlock{types.NewTextBlock("Acknowledged.")}),
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("Renewed system context: answer tersely.")}),
+		types.NewUserText("Reply with exactly: pong"),
+	}, SendOptions{
+		Model:        model,
+		SystemPrompt: "Runtime instruction: follow the user's latest request.",
+		MaxTokens:    512,
+	})
+	if err != nil {
+		t.Fatalf("DeepSeek SendMessage error against vLLM: %v", err)
+	}
+
+	var textParts []string
+	var sawError bool
+	for _, event := range events {
+		switch event.Type {
+		case types.EventTextDelta:
+			textParts = append(textParts, event.TextDelta)
+		case "error":
+			sawError = true
+			t.Logf("error event: %s", event.TextDelta)
+		default:
+			t.Logf("event type: %s", event.Type)
+		}
+	}
+	output := strings.Join(textParts, "")
+	t.Logf("DeepSeek/vLLM output: %q", output)
+	// The decisive assertion: no error event means vLLM accepted the request
+	// (HTTP 200). Before the fix, the mid-history system message produced
+	// "System message must be at the beginning." (HTTP 400 BadRequestError),
+	// surfaced here as a stream error event.
+	if sawError {
+		t.Fatal("DeepSeek path produced an error against vLLM; system message ordering regression present")
+	}
+	// nul content with reasoning tokens only is valid for a reasoning model at
+	// low budgets, but with adequate MaxTokens we expect visible text.
+	if strings.TrimSpace(output) == "" {
+		t.Fatal("DeepSeek path produced no text output against vLLM")
+	}
+	if !strings.Contains(strings.ToLower(output), "pong") {
+		t.Fatalf("DeepSeek/vLLM output %q does not contain expected 'pong'", output)
+	}
+}

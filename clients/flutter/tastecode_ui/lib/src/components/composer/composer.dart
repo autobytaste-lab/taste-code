@@ -524,7 +524,7 @@ class _Composer extends StatelessWidget {
                   filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: _tcComposerPromptFillColor(palette),
+                      color: palette.inputBackground,
                       borderRadius: BorderRadius.circular(24),
                       boxShadow: [
                         BoxShadow(

@@ -583,7 +583,30 @@ class _UserMessageAttachmentsPreview extends StatelessWidget {
   }
 }
 
-class _UserMessageImageAttachmentCard extends StatelessWidget {
+/// Result of resolving a user-message image attachment's file path once,
+/// kept off the build() path so [io.File.existsSync] doesn't block the UI
+/// isolate on every rebuild.
+class _AttachmentImageResolve {
+  const _AttachmentImageResolve({
+    required this.path,
+    required this.previewPath,
+    required this.displayPath,
+    required this.file,
+    required this.exists,
+    required this.openPath,
+    required this.label,
+  });
+
+  final String path;
+  final String previewPath;
+  final String displayPath;
+  final io.File? file;
+  final bool exists;
+  final String openPath;
+  final String label;
+}
+
+class _UserMessageImageAttachmentCard extends StatefulWidget {
   const _UserMessageImageAttachmentCard({
     required this.attachment,
     required this.onOpenArtifact,
@@ -594,9 +617,20 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
       onOpenArtifact;
 
   @override
-  Widget build(BuildContext context) {
-    final path = attachment.path.trim();
-    final previewPath = attachment.previewPath.trim();
+  State<_UserMessageImageAttachmentCard> createState() =>
+      _UserMessageImageAttachmentCardState();
+}
+
+class _UserMessageImageAttachmentCardState
+    extends State<_UserMessageImageAttachmentCard> {
+  // File existence is stable for a given path during this widget's lifetime,
+  // so resolve it once up-front instead of calling existsSync() on every
+  // build (which blocks the UI isolate).
+  late _AttachmentImageResolve _resolved;
+
+  _AttachmentImageResolve _resolveAttachment() {
+    final path = widget.attachment.path.trim();
+    final previewPath = widget.attachment.previewPath.trim();
     final displayPath = path.isNotEmpty ? path : previewPath;
     final primaryFile = !kIsWeb && path.isNotEmpty ? io.File(path) : null;
     final primaryExists = primaryFile?.existsSync() ?? false;
@@ -607,13 +641,45 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
         ? io.File(previewPath)
         : null;
     final fallbackExists = fallbackFile?.existsSync() ?? false;
-    final file =
-        primaryExists ? primaryFile! : (fallbackExists ? fallbackFile! : null);
-    final exists = file != null;
-    final openPath =
-        primaryExists ? path : (fallbackExists ? previewPath : displayPath);
-    final label =
-        attachment.name.trim().isEmpty ? displayPath : attachment.name.trim();
+    final file = primaryExists
+        ? primaryFile!
+        : (fallbackExists ? fallbackFile! : null);
+    return _AttachmentImageResolve(
+      path: path,
+      previewPath: previewPath,
+      displayPath: displayPath,
+      file: file,
+      exists: file != null,
+      openPath:
+          primaryExists ? path : (fallbackExists ? previewPath : displayPath),
+      label: widget.attachment.name.trim().isEmpty
+          ? displayPath
+          : widget.attachment.name.trim(),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _resolved = _resolveAttachment();
+  }
+
+  @override
+  void didUpdateWidget(covariant _UserMessageImageAttachmentCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.attachment.path != widget.attachment.path ||
+        oldWidget.attachment.previewPath != widget.attachment.previewPath ||
+        oldWidget.attachment.name != widget.attachment.name) {
+      _resolved = _resolveAttachment();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _resolved.label;
+    final file = _resolved.file;
+    final exists = _resolved.exists;
+    final openPath = _resolved.openPath;
     return Container(
       width: 190,
       decoration: BoxDecoration(
@@ -629,15 +695,23 @@ class _UserMessageImageAttachmentCard extends StatelessWidget {
         children: [
           InkWell(
             onTap: exists
-                ? () => onOpenArtifact(openPath, ArtifactOpenAction.finder)
+                ? () =>
+                    widget.onOpenArtifact(openPath, ArtifactOpenAction.finder)
                 : null,
             child: SizedBox(
               width: double.infinity,
               height: 128,
               child: exists
                   ? Image.file(
-                      file,
+                      file!,
                       fit: BoxFit.cover,
+                      // Decode at display resolution instead of native. The tile
+                      // is 190x128 logical px, so a 2000x1500 screenshot was
+                      // previously decoded full-size on the UI isolate.
+                      cacheWidth: (190 * MediaQuery.devicePixelRatioOf(context))
+                          .round(),
+                      cacheHeight: (128 * MediaQuery.devicePixelRatioOf(context))
+                          .round(),
                       errorBuilder: (context, error, stackTrace) =>
                           _UserMessageAttachmentFallback(
                         icon: Icons.broken_image_outlined,
