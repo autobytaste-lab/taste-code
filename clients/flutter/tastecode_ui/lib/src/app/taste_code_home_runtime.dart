@@ -3,15 +3,17 @@ part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   Future<void> _loadSession() async {
+    final generation = ++_sessionLoadGeneration;
     _setHomeState(() {
       _status = 'connecting';
     });
     try {
       final session = await _api.fetchSession();
-      if (!mounted) {
+      if (!mounted || generation != _sessionLoadGeneration) {
         return;
       }
       _markServerOnline(session);
+      late final String workspaceToHydrate;
       _setHomeState(() {
         _session = session;
         if (_activeWorkspacePath.trim().isEmpty) {
@@ -20,9 +22,11 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
             _activeWorkspacePath = runtimeWorkspace;
           }
         }
-        _expandedProjectPaths
-          ..clear()
-          ..add(_workspacePath);
+        workspaceToHydrate = _workspacePath;
+        final normalizedWorkspace = normalizeWorkspacePath(workspaceToHydrate);
+        if (normalizedWorkspace.isNotEmpty && _expandedProjectPaths.isEmpty) {
+          _expandedProjectPaths.add(normalizedWorkspace);
+        }
         final activeChat = _activeChat;
         activeChat.context = activeChat.isReusableEmptyChat
             ? freshChatRuntimeContext(session)
@@ -33,7 +37,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
         _status = 'ready';
       });
       unawaited(_loadWorkspacePanels());
-      unawaited(_hydrateWorkforceSnapshotForWorkspace(_workspacePath));
+      unawaited(_hydrateWorkforceSnapshotForWorkspace(workspaceToHydrate));
       unawaited(_loadSettings());
       unawaited(_loadOnboardingStatus());
       unawaited(_loadProviders());
@@ -41,7 +45,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       unawaited(_loadSkills().catchError((_) {}));
       unawaited(_loadWorkspaces());
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || generation != _sessionLoadGeneration) {
         return;
       }
       _markServerOffline(error);
@@ -447,9 +451,8 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       return;
     }
     _adminLoginAttempted = false;
-    final endpointLabel = _api.baseUrl.isEmpty
-        ? 'browser proxy (/api)'
-        : _api.baseUrl;
+    final endpointLabel =
+        _api.baseUrl.isEmpty ? 'browser proxy (/api)' : _api.baseUrl;
     final detail = session == null
         ? 'Runtime connected at $endpointLabel'
         : 'Runtime connected at $endpointLabel\n${session.model} via ${session.provider}';
@@ -478,9 +481,8 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     }
     _setHomeState(() {
       _serverOnline = false;
-      final endpointLabel = _api.baseUrl.isEmpty
-          ? 'browser proxy (/api)'
-          : _api.baseUrl;
+      final endpointLabel =
+          _api.baseUrl.isEmpty ? 'browser proxy (/api)' : _api.baseUrl;
       _serverStatusDetail = 'Runtime unavailable at $endpointLabel\n$error';
     });
     _diagnosticsProbe.setConnection(

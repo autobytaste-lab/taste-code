@@ -216,7 +216,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         });
         unawaited(_refreshTodos());
         unawaited(_refreshChatDisplayState(chatId));
-        _scrollToBottom(immediate: true);
+        _resetConversationScrollForSelectedChat();
         _focusNode.requestFocus();
         debugPrint(
             '[TasteCode ChatHistory] _openProjectHistory completed (cached path): $chatId');
@@ -285,7 +285,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _workspaceTodos = const [];
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
-    _scrollToBottom(immediate: true);
+    _resetConversationScrollForSelectedChat();
     _focusNode.requestFocus();
   }
 
@@ -498,6 +498,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     });
     _notifyConversationSummariesChanged();
     _notifyActiveConversationChanged();
+    _resetConversationScrollForSelectedChat();
     if (alreadyHydrating) {
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat reselected while hydration is in flight: $chatId');

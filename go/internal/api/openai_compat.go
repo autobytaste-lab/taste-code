@@ -760,7 +760,14 @@ func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{})
 	rest := make([]map[string]interface{}, 0, len(messages))
 	for _, msg := range messages {
 		role, _ := msg["role"].(string)
-		if role != "system" {
+		role = strings.ToLower(strings.TrimSpace(role))
+		if !isOpenAIInstructionRole(role) {
+			// Normalize benign role casing/spacing while preserving the original map.
+			// Some local OpenAI-compatible servers are stricter than OpenAI and treat
+			// role strings literally when validating chat-template ordering.
+			if role != "" {
+				msg["role"] = role
+			}
 			rest = append(rest, msg)
 			continue
 		}
@@ -775,6 +782,15 @@ func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{})
 	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
 	normalized = append(normalized, rest...)
 	return normalized
+}
+
+func isOpenAIInstructionRole(role string) bool {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "system", "developer":
+		return true
+	default:
+		return false
+	}
 }
 
 func historySystemPromptFromMessages(messages []types.ConversationMessage) string {

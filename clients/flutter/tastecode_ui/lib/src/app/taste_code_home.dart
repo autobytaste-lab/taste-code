@@ -99,6 +99,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final ChatPerformanceGovernor _chatPerformanceGovernor =
       const ChatPerformanceGovernor();
   late final DiagnosticsProbe _diagnosticsProbe;
+  int _workspacePanelsLoadGeneration = 0;
+  final _projectHistoryLoadGeneration = <String, int>{};
+  int _workspaceRegistryLoadGeneration = 0;
+  int _sessionLoadGeneration = 0;
   RuntimeSession? _session;
   RuntimeSettings? _settings;
   RuntimeOnboardingStatus? _onboardingStatus;

@@ -577,6 +577,17 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     _scheduleScrollToBottom(immediate: immediate);
   }
 
+  void _resetConversationScrollForSelectedChat() {
+    _conversationAutoScrollAttached = true;
+    _scrollToBottomScheduled = false;
+    if (_showScrollToBottomButton && mounted) {
+      _setHomeState(() {
+        _showScrollToBottomButton = false;
+      });
+    }
+    _scheduleScrollToBottom(immediate: true);
+  }
+
   void _jumpToLatestMessage() {
     _conversationAutoScrollAttached = true;
     if (_showScrollToBottomButton && mounted) {

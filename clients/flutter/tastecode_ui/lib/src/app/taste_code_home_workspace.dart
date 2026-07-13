@@ -3,9 +3,11 @@ part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
   Future<void> _loadWorkspacePanels() async {
+    final generation = ++_workspacePanelsLoadGeneration;
     final workspacePath = _workspacePath;
-    if (workspacePath.trim().isEmpty) {
-      if (!mounted) {
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.trim().isEmpty) {
+      if (!mounted || generation != _workspacePanelsLoadGeneration) {
         return;
       }
       _setHomeState(() {
@@ -18,21 +20,19 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     }
     try {
       final activeChatId = _activeChat.id;
+      _setHomeState(() {
+        _chatHistoryLoadingWorkspaces.add(workspace);
+      });
       final files = await _api.fetchFiles(cwd: workspacePath);
-      if (!mounted) {
+      if (!mounted || generation != _workspacePanelsLoadGeneration) {
         return;
       }
       if (!sameWorkspacePath(workspacePath, _workspacePath)) {
         _setHomeState(() {
-          _chatHistoryLoadingWorkspaces
-              .remove(normalizeWorkspacePath(workspacePath));
+          _chatHistoryLoadingWorkspaces.remove(workspace);
         });
         return;
       }
-      _setHomeState(() {
-        _chatHistoryLoadingWorkspaces
-            .add(normalizeWorkspacePath(workspacePath));
-      });
       final chatHistory = await _fetchVisibleProjectChatHistory(workspacePath);
       var todos = _workspaceTodos;
       try {
@@ -53,10 +53,13 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
       } catch (_) {
         // Git status is optional for the composer branch control.
       }
-      if (!mounted) {
+      if (!mounted || generation != _workspacePanelsLoadGeneration) {
         return;
       }
       if (!sameWorkspacePath(workspacePath, _workspacePath)) {
+        _setHomeState(() {
+          _chatHistoryLoadingWorkspaces.remove(workspace);
+        });
         return;
       }
       unawaited(_loadProjectAutoByTaste());
@@ -69,12 +72,11 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         _gitStatus = gitStatus;
       });
     } catch (error) {
-      if (!mounted) {
+      if (!mounted || generation != _workspacePanelsLoadGeneration) {
         return;
       }
       _setHomeState(() {
-        _chatHistoryLoadingWorkspaces
-            .remove(normalizeWorkspacePath(workspacePath));
+        _chatHistoryLoadingWorkspaces.remove(workspace);
         _status = 'workspace panel error';
       });
     }
@@ -93,24 +95,28 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         _chatHistoryLoadingWorkspaces.contains(workspace)) {
       return;
     }
+    final generation = (_projectHistoryLoadGeneration[workspace] ?? 0) + 1;
+    _projectHistoryLoadGeneration[workspace] = generation;
     _setHomeState(() {
       _chatHistoryLoadingWorkspaces.add(workspace);
     });
     try {
       final history = await _fetchVisibleProjectChatHistory(workspace);
-      if (!mounted) {
+      if (!mounted || _projectHistoryLoadGeneration[workspace] != generation) {
         return;
       }
       _setHomeState(() {
         _setSavedChatHistoryForWorkspace(workspace, history);
       });
     } catch (_) {
-      if (!mounted) {
+      if (!mounted || _projectHistoryLoadGeneration[workspace] != generation) {
         return;
       }
       _setHomeState(() {
         _chatHistoryLoadingWorkspaces.remove(workspace);
-        _chatHistoryByWorkspace[workspace] = const [];
+        // Preserve the last known sidebar history on transient failures instead
+        // of replacing it with an empty list and making chats disappear.
+        _chatHistoryByWorkspace.putIfAbsent(workspace, () => const []);
       });
     }
   }
@@ -123,8 +129,8 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     if (workspace.isEmpty) {
       return;
     }
-    _chatHistoryByWorkspace[workspace] =
-        sortProjectChatHistoryByTimestampDesc(dedupeProjectChatHistory(history));
+    _chatHistoryByWorkspace[workspace] = sortProjectChatHistoryByTimestampDesc(
+        dedupeProjectChatHistory(history));
     _chatHistoryLoadingWorkspaces.remove(workspace);
   }
 

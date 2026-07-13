@@ -127,9 +127,10 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   }
 
   Future<void> _loadWorkspaces() async {
+    final generation = ++_workspaceRegistryLoadGeneration;
     try {
       final workspaceList = await _api.fetchWorkspaces();
-      if (!mounted) {
+      if (!mounted || generation != _workspaceRegistryLoadGeneration) {
         return;
       }
       // Filter out the default session.cwd workspace from both the server list
@@ -158,12 +159,16 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         runtimeProjects,
         filteredPersistedProjects,
       );
+      if (!mounted || generation != _workspaceRegistryLoadGeneration) {
+        return;
+      }
       _setHomeState(() {
         _extraProjects = mergedProjects;
       });
       unawaited(_persistSidebarProjects(mergedProjects));
     } catch (_) {
-      // Workspace registry is optional for older runtimes.
+      // Workspace registry is optional for older runtimes. Keep the current
+      // sidebar projects instead of clearing user-persisted entries.
     }
   }
 

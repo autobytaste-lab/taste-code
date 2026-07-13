@@ -92,6 +92,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _monitorEnabled = false;
   bool _audioInferenceEnabled = true;
   bool _audioSpeakAloudTurnActivitySummary = false;
+  double? _chatDefaultTemperature;
   bool _showProviderAndModel = true;
   bool _tailscaleEnabled = false;
   bool _tailscaleEphemeral = true;

@@ -535,6 +535,9 @@ class _ToolChip extends StatelessWidget {
     // filename with a per-extension file icon so a glance identifies the file
     // type (e.g. the Dart leaf for foo.dart, the Markdown leaf for README.md).
     final fileIconPrefix = _ToolFileIconPrefix.from(tool: tool);
+    // In compact mode, split the chip label into an action verb and a filename
+    // so the file-type icon renders between them (e.g. "read [icon] file.dart").
+    final labelParts = _splitChipLabel(label);
     final labelWidget = tool.running
         ? _RunningToolRevealText(
             label,
@@ -558,6 +561,22 @@ class _ToolChip extends StatelessWidget {
               letterSpacing: 0,
             ),
           );
+
+    final fileIconWidget = fileIconPrefix != null
+        ? _FileIconInLabel(
+            prefix: fileIconPrefix,
+            actionPrefix: labelParts.actionPrefix,
+            fileName: labelParts.fileName,
+            style: TextStyle(
+              color: titleColor,
+              fontSize: fontSize,
+              fontWeight: tcAppFontWeight,
+              letterSpacing: 0,
+            ),
+            running: tool.running,
+          )
+        : null;
+
     final core = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
@@ -569,13 +588,13 @@ class _ToolChip extends StatelessWidget {
         children: [
           _ToolIcon(tool: tool, color: titleColor),
           const SizedBox(width: 5),
-          if (fileIconPrefix != null) ...[
-            fileIconPrefix,
-            const SizedBox(width: 4),
+          if (fileIconWidget != null)
+            fileIconWidget
+          else ...[
+            Flexible(
+              child: labelWidget,
+            ),
           ],
-          Flexible(
-            child: labelWidget,
-          ),
           if (summary.added > 0) ...[
             const SizedBox(width: 5),
             _ToolDeltaChip(value: '+${summary.added}', color: tcGreen),
@@ -588,6 +607,126 @@ class _ToolChip extends StatelessWidget {
       ),
     );
     return Tooltip(message: summary.title, child: core);
+  }
+}
+
+/// Holds the split parts of a compact chip label.
+class _ChipLabelParts {
+  const _ChipLabelParts({required this.actionPrefix, required this.fileName});
+  final String actionPrefix;
+  final String fileName;
+}
+
+/// Splits a chip label like "read file.dart" into its action verb prefix and
+/// the filename component.
+_ChipLabelParts _splitChipLabel(String label) {
+  final trimmed = label.trim();
+  if (trimmed.isEmpty) {
+    return const _ChipLabelParts(actionPrefix: '', fileName: '');
+  }
+
+  // Extract the file basename if present (last path component after space or slash).
+  String fileName = '';
+  String actionPrefix = '';
+
+  // Check if title has a slash-separated path component (e.g., "read src/file.dart").
+  final lastSlash = trimmed.lastIndexOf('/');
+  if (lastSlash >= 0 && lastSlash < trimmed.length - 1) {
+    final afterSlash = trimmed.substring(lastSlash + 1);
+    final spaceIndex = afterSlash.indexOf(' ');
+    if (spaceIndex < 0) {
+      // All text after slash is the filename.
+      fileName = afterSlash;
+      actionPrefix = lastSlash > 0 ? trimmed.substring(0, lastSlash).trimRight() : '';
+    } else {
+      fileName = afterSlash.substring(0, spaceIndex);
+      actionPrefix = lastSlash > 0 ? trimmed.substring(0, lastSlash).trimRight() : '';
+    }
+  } else {
+    // No slash — check for space-separated action + filename.
+    final spaceIndex = trimmed.indexOf(' ');
+    if (spaceIndex > 0) {
+      final tail = trimmed.substring(spaceIndex + 1);
+      // Check if tail looks like a filename (no spaces, or only one space-separated token).
+      final secondSpace = tail.indexOf(' ');
+      if (secondSpace < 0) {
+        fileName = tail;
+        actionPrefix = trimmed.substring(0, spaceIndex);
+      }
+    }
+  }
+
+  // If we couldn't extract a filename, treat the whole label as the action prefix.
+  if (fileName.isEmpty) {
+    fileName = '';
+    actionPrefix = trimmed;
+  }
+
+  return _ChipLabelParts(actionPrefix: actionPrefix, fileName: fileName);
+}
+
+/// Renders the action verb, file icon, and filename as a single row so the
+/// file icon appears between the verb and the filename (e.g. "read [icon] file.dart").
+class _FileIconInLabel extends StatelessWidget {
+  const _FileIconInLabel({
+    required this.prefix,
+    required this.actionPrefix,
+    required this.fileName,
+    required this.style,
+    required this.running,
+  });
+
+  final _ToolFileIconPrefix prefix;
+  final String actionPrefix;
+  final String fileName;
+  final TextStyle style;
+  final bool running;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (actionPrefix.isNotEmpty) ...[
+          Flexible(
+            child: running
+                ? _RunningToolRevealText(
+                    actionPrefix,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  )
+                : Text(
+                    actionPrefix,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+          ),
+        ],
+        if (actionPrefix.isNotEmpty) const SizedBox(width: 4),
+        prefix,
+        if (fileName.isNotEmpty) const SizedBox(width: 4),
+        if (fileName.isNotEmpty)
+          Flexible(
+            child: running
+                ? _RunningToolRevealText(
+                    fileName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  )
+                : Text(
+                    fileName,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+          ),
+      ],
+    );
   }
 }
 

@@ -134,14 +134,43 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
                   },
           ),
         ),
+        _SettingsControlCard(
+          icon: Icons.terminal_outlined,
+          title: 'Default temperature',
+          subtitle: _chatDefaultTemperature == null
+              ? 'Use provider default'
+              : 'Temperature: ${_chatDefaultTemperature!.toStringAsFixed(2)} (0.0–2.0)',
+          trailing: _TemperatureSlider(
+            value: _chatDefaultTemperature,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _chatDefaultTemperature;
+                    _setSettingsState(() {
+                      _chatDefaultTemperature = value;
+                      _inlineSaveState = _SettingsInlineSaveState.saving;
+                      _inlineSaveLabel = 'Saving…';
+                    });
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _chatDefaultTemperature = value,
+                      revert: () => _chatDefaultTemperature = previous,
+                    ));
+                  },
+          ),
+        ),
         _SettingsAdvancedDisclosure(
           title: 'Advanced notification settings',
           subtitle: 'Lower-level display preferences',
           children: [
             Text(
-              'No additional notification settings are currently exposed.',
+              'Temperature controls sampling randomness. Lower values (0.0–0.3) produce more deterministic, focused responses. Higher values (0.7–1.0) produce more varied, creative responses. Set to null to use the vLLM provider\'s default.',
               style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
             ),
+            const SizedBox(height: 8),
+            _settingsInfoRow(
+                'chatDisplay.defaultTemperature',
+                _chatDefaultTemperature?.toStringAsFixed(2) ??
+                    'null (provider default)'),
           ],
         ),
       ],
@@ -618,6 +647,77 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A compact temperature slider for the settings panel.
+/// Range: 0.0 (deterministic) to 2.0 (maximum randomness).
+class _TemperatureSlider extends StatelessWidget {
+  const _TemperatureSlider({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final double? value;
+  final ValueChanged<double>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 160, maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.softGrey.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: palette.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            value == null ? '—' : value!.toStringAsFixed(2),
+            style: TextStyle(
+              color: palette.text,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: SliderTheme(
+              data: SliderThemeData(
+                activeTrackColor: palette.blue,
+                inactiveTrackColor: palette.softGrey,
+                thumbColor: palette.blue,
+                overlayColor: palette.blue.withValues(alpha: 0.2),
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                tickMarkShape: SliderTickMarkShape.noTickMark,
+                valueIndicatorShape: const PaddleSliderValueIndicatorShape(),
+                valueIndicatorTextStyle: TextStyle(
+                  color: palette.text,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'monospace',
+                ),
+              ),
+              child: Slider(
+                value: value ?? 0.7,
+                min: 0.0,
+                max: 2.0,
+                divisions: 20,
+                label: value == null ? null : value!.toStringAsFixed(2),
+                onChanged: onChanged,
+                onChangeEnd: onChanged,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

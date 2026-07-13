@@ -49,6 +49,7 @@ extension _SettingsDialogFormState on _SettingsDialogState {
     _audioInferenceEnabled = audioInference.enabled;
     _audioSpeakAloudTurnActivitySummary =
         audioInference.speakAloudTurnActivitySummary;
+    _chatDefaultTemperature = workspace.chatDisplay.defaultTemperature;
     _showProviderAndModel = widget.showProviderAndModel;
     _monitorCoordinatorController.text = monitor.coordinatorURL;
     _monitorRuntimeIdController.text = monitor.runtimeID;
@@ -252,6 +253,15 @@ extension _SettingsDialogFormState on _SettingsDialogState {
           scopes: _splitSettingsList(_tailscaleAdminScopesController.text),
         ),
       ),
+      audioInference: current.audioInference.copyWith(
+        enabled: _audioInferenceEnabled,
+        speakAloudTurnActivitySummary: _audioSpeakAloudTurnActivitySummary,
+      ),
+      chatDisplay: current.chatDisplay.copyWith(
+        showPerformanceMetrics: current.chatDisplay.showPerformanceMetrics,
+        defaultTemperature: _chatDefaultTemperature,
+      ),
+      activeRuntime: current.activeRuntime,
       agentModelRouting: current.agentModelRouting,
       providers: current.providers,
       models: current.models,

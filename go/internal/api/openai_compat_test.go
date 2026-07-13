@@ -68,6 +68,101 @@ func TestOpenAICompatBuildRequestNormalizesSystemAfterProviderTransform(t *testi
 	}
 }
 
+func TestOpenAICompatBuildRequestNormalizesLateInstructionRoleVariants(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+		TransformRequestBody: func(payload map[string]interface{}) map[string]interface{} {
+			payload["messages"] = []interface{}{
+				map[string]interface{}{"role": "USER", "content": "queued prompt"},
+				map[string]interface{}{"role": " developer ", "content": "late developer instruction"},
+				map[string]interface{}{"role": " System ", "content": "late mixed-case system"},
+				map[string]interface{}{"role": "Assistant", "content": "previous answer"},
+			}
+			return payload
+		},
+	}).WithBaseURL("http://127.0.0.1:8000/v1")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("active prompt"),
+	}, SendOptions{Model: "local-model", SystemPrompt: "base system", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest returned error: %v", err)
+	}
+
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if len(payload.Messages) != 3 {
+		t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
+	}
+	if payload.Messages[0].Role != "system" {
+		t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+	}
+	if !strings.Contains(payload.Messages[0].Content, "late developer instruction") ||
+		!strings.Contains(payload.Messages[0].Content, "late mixed-case system") {
+		t.Fatalf("normalized system content = %q, want late instruction text", payload.Messages[0].Content)
+	}
+	for i, msg := range payload.Messages[1:] {
+		if msg.Role == "system" || msg.Role == "developer" {
+			t.Fatalf("instruction role at non-leading index %d after normalization: %#v", i+1, payload.Messages)
+		}
+		if msg.Role != strings.ToLower(strings.TrimSpace(msg.Role)) {
+			t.Fatalf("role at index %d was not normalized: %#v", i+1, payload.Messages)
+		}
+	}
+}
+
+func TestOpenAICompatBuildRequestHoistsLatePersistedSystemSummary(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
+		ProviderName:        "vLLM",
+		DefaultBaseURL:      "http://127.0.0.1:8000/v1",
+		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
+	}).WithBaseURL("http://127.0.0.1:8000/v1")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("before compact"),
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "previous response"}}},
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "compaction summary"}}},
+		types.NewUserText("continue after compact"),
+	}, SendOptions{Model: "local-model", SystemPrompt: "base system", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest returned error: %v", err)
+	}
+
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if len(payload.Messages) != 4 {
+		t.Fatalf("messages len = %d, want 4: %#v", len(payload.Messages), payload.Messages)
+	}
+	if payload.Messages[0].Role != "system" {
+		t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+	}
+	if !strings.Contains(payload.Messages[0].Content, "base system") ||
+		!strings.Contains(payload.Messages[0].Content, "compaction summary") {
+		t.Fatalf("leading system content = %q, want base prompt and compaction summary", payload.Messages[0].Content)
+	}
+	for i := 1; i < len(payload.Messages); i++ {
+		if payload.Messages[i].Role == "system" || payload.Messages[i].Role == "developer" {
+			t.Fatalf("instruction role at index %d after normalization: %#v", i, payload.Messages)
+		}
+	}
+}
+
 func TestOpenAICompatStreamFinalizesWhenVLLMClosesWithoutDone(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
