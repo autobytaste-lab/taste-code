@@ -518,6 +518,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     _markTurnDoneForChat(chat);
     chat.status = 'ready';
+    _markSidebarChatUnreadCompleted(chat.id);
     unawaited(_speakTurnActivitySummaryIfEnabled(chat, assistant));
   }
 
@@ -670,6 +671,14 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     if (event.type == 'text') {
       _queueAssistantText(chat, event.text);
+      if (_chatIsActive(chat)) {
+        _recordConversationOrderTrace(
+          chat: chat,
+          phase: 'active-running-text-queued',
+          event: event,
+          note: 'queuedChars=${event.text.length}',
+        );
+      }
       return;
     }
     _chatPerformanceProbe.recordChatEvent(
@@ -974,6 +983,16 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           break;
       }
     });
+    _recordConversationOrderTrace(
+      chat: chat,
+      phase: 'active-running-event-applied',
+      event: event,
+    );
+    _recordRunningVsHydratedConversationTrace(
+      chat: chat,
+      phase: 'active-running-event-applied',
+      event: event,
+    );
     _upsertSummaryForChat(chat);
     _notifyConversationSummariesChanged();
     if (_chatIsActive(chat)) {

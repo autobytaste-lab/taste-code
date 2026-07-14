@@ -84,6 +84,8 @@ class _MessageView extends StatelessWidget {
     final hasToolActivity = displayElements.any(
       (element) => element.kind == ConversationElementKind.tool,
     );
+    final hasLiveToolActivity =
+        hasToolActivity || (!message.turnDone && message.tools.isNotEmpty);
     TurnToolSummary? turnSummary;
     if (message.turnDone) {
       turnSummary = message.turnSummary;
@@ -103,7 +105,8 @@ class _MessageView extends StatelessWidget {
     final clearOldActivityForFinalOutput = !isUser &&
         message.turnDone &&
         hasToolActivity &&
-        completedFinalOutputElements.isNotEmpty;
+        completedFinalOutputElements.isNotEmpty &&
+        (turnSummary?.hasChanges ?? false);
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
       final steerPromptText = displayElements
@@ -293,10 +296,8 @@ class _MessageView extends StatelessWidget {
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
-            hideStreamingAssistantText: isLatestAssistant &&
-                !message.turnDone &&
-                !hasToolActivity ||
-                message.hideInlineText,
+            hideStreamingAssistantText:
+                isLatestAssistant && !message.turnDone && !hasLiveToolActivity,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
@@ -641,9 +642,8 @@ class _UserMessageImageAttachmentCardState
         ? io.File(previewPath)
         : null;
     final fallbackExists = fallbackFile?.existsSync() ?? false;
-    final file = primaryExists
-        ? primaryFile!
-        : (fallbackExists ? fallbackFile! : null);
+    final file =
+        primaryExists ? primaryFile! : (fallbackExists ? fallbackFile! : null);
     return _AttachmentImageResolve(
       path: path,
       previewPath: previewPath,
@@ -710,8 +710,9 @@ class _UserMessageImageAttachmentCardState
                       // previously decoded full-size on the UI isolate.
                       cacheWidth: (190 * MediaQuery.devicePixelRatioOf(context))
                           .round(),
-                      cacheHeight: (128 * MediaQuery.devicePixelRatioOf(context))
-                          .round(),
+                      cacheHeight:
+                          (128 * MediaQuery.devicePixelRatioOf(context))
+                              .round(),
                       errorBuilder: (context, error, stackTrace) =>
                           _UserMessageAttachmentFallback(
                         icon: Icons.broken_image_outlined,
@@ -1382,7 +1383,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                       'Thought ${math.max(0, _thoughtDuration.inMilliseconds)}ms',
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDark ? Colors.white54 : const Color(0xFF6B7280),
+                        color:
+                            isDark ? Colors.white54 : const Color(0xFF6B7280),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1574,7 +1576,8 @@ class _CompactWorkerCard extends StatefulWidget {
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action) onOpenArtifact;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
   final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
 
@@ -1601,13 +1604,16 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
   Widget build(BuildContext context) {
     final displayElements = widget.message.displayElements;
     final reasoningElements = displayElements
-        .where((e) => e.kind == ConversationElementKind.reasoning && e.text.trim().isNotEmpty)
+        .where((e) =>
+            e.kind == ConversationElementKind.reasoning &&
+            e.text.trim().isNotEmpty)
         .toList();
     final toolElements = displayElements
         .where((e) => e.kind == ConversationElementKind.tool && e.tool != null)
         .toList();
     final textElements = displayElements
-        .where((e) => e.kind == ConversationElementKind.text && e.text.trim().isNotEmpty)
+        .where((e) =>
+            e.kind == ConversationElementKind.text && e.text.trim().isNotEmpty)
         .toList();
     final hasReasoning = reasoningElements.isNotEmpty;
     final hasToolActivity = toolElements.isNotEmpty;
@@ -1631,7 +1637,9 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
               Row(
                 children: [
                   Icon(
-                    widget.message.turnDone ? Icons.check_circle_outline : Icons.task_alt_rounded,
+                    widget.message.turnDone
+                        ? Icons.check_circle_outline
+                        : Icons.task_alt_rounded,
                     size: 13,
                     color: context.tcPalette.muted,
                   ),
@@ -1668,13 +1676,16 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
                   elements: reasoningElements,
                   duration: widget.message.elapsed(),
                   expanded: _expandedReasoning,
-                  onToggle: () => setState(() => _expandedReasoning = !_expandedReasoning),
+                  onToggle: () =>
+                      setState(() => _expandedReasoning = !_expandedReasoning),
                 ),
               ],
 
               // Assistant text output
-              if (textElements.isNotEmpty || widget.message.text.trim().isNotEmpty) ...[
-                if (hasReasoning && widget.message.turnDone) const SizedBox(height: 6),
+              if (textElements.isNotEmpty ||
+                  widget.message.text.trim().isNotEmpty) ...[
+                if (hasReasoning && widget.message.turnDone)
+                  const SizedBox(height: 6),
                 _CompactAssistantTextBlock(
                   text: textElements.isNotEmpty
                       ? textElements.map((e) => e.text).join('\n\n')
@@ -1711,7 +1722,8 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
               // Final text summary (if available and separate from inline text)
               if (widget.message.turnDone &&
                   widget.message.copyText.trim().isNotEmpty &&
-                  (textElements.isEmpty && widget.message.text.trim().isEmpty)) ...[
+                  (textElements.isEmpty &&
+                      widget.message.text.trim().isEmpty)) ...[
                 const SizedBox(height: 6),
                 _CompactAssistantTextBlock(
                   text: widget.message.copyText,
@@ -1745,9 +1757,8 @@ class _CompactThinkingBlock extends StatelessWidget {
     final trimmed = _normalizeLMStudioReasoningText(allReasoning);
     if (trimmed.isEmpty) return const SizedBox.shrink();
 
-    final previewText = trimmed.length > 200
-        ? '${trimmed.substring(0, 200)}…'
-        : trimmed;
+    final previewText =
+        trimmed.length > 200 ? '${trimmed.substring(0, 200)}…' : trimmed;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const accentGreen = Color(0xFF07C05F);
@@ -1763,7 +1774,9 @@ class _CompactThinkingBlock extends StatelessWidget {
           maxHeight: expanded ? 300.0 : 40.0,
         ),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E2328).withValues(alpha: 0.6) : const Color(0xFFF9F9F9),
+          color: isDark
+              ? const Color(0xFF1E2328).withValues(alpha: 0.6)
+              : const Color(0xFFF9F9F9),
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: isDark
@@ -1795,7 +1808,9 @@ class _CompactThinkingBlock extends StatelessWidget {
                   ),
                   const Spacer(),
                   Icon(
-                    expanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                    expanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
                     size: 12,
                     color: accent,
                   ),
@@ -1873,9 +1888,8 @@ class _CompactAssistantTextBlock extends StatelessWidget {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return const SizedBox.shrink();
 
-    final preview = trimmed.length > 500
-        ? '${trimmed.substring(0, 500)}…'
-        : trimmed;
+    final preview =
+        trimmed.length > 500 ? '${trimmed.substring(0, 500)}…' : trimmed;
 
     return Container(
       constraints: const BoxConstraints(maxWidth: 760),
@@ -1902,7 +1916,8 @@ class _CompactToolChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final isError = tool.isError || tool.output.trim().isNotEmpty && !tool.running;
+    final isError =
+        tool.isError || tool.output.trim().isNotEmpty && !tool.running;
     final isRunning = tool.running;
     final chipColor = isError
         ? Colors.red
@@ -1922,7 +1937,9 @@ class _CompactToolChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                isRunning ? Icons.hourglass_empty : (isError ? Icons.error : Icons.play_arrow),
+                isRunning
+                    ? Icons.hourglass_empty
+                    : (isError ? Icons.error : Icons.play_arrow),
                 size: 10,
                 color: chipColor,
               ),
@@ -1974,7 +1991,8 @@ class _CompactChangeSummaryBadge extends StatelessWidget {
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
   final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action) onOpenArtifact;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
@@ -1995,10 +2013,12 @@ class _CompactChangeSummaryBadge extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: palette.surface.withValues(alpha: palette.darkPanels ? 0.2 : 0.5),
+          color:
+              palette.surface.withValues(alpha: palette.darkPanels ? 0.2 : 0.5),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: palette.line.withValues(alpha: palette.darkPanels ? 0.3 : 0.5),
+            color:
+                palette.line.withValues(alpha: palette.darkPanels ? 0.3 : 0.5),
           ),
         ),
         child: Row(

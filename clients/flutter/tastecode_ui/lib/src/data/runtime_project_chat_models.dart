@@ -113,6 +113,16 @@ class ProjectChatConversation {
         AutoByTasteBootstrapped = true;
       }
     }
+    assert(() {
+      final summary = chatMessageOrderSummary(chat.messages);
+      if (!summary.inDisplayOrder) {
+        debugPrint(
+          '[TasteCode ChatOrder] ProjectChatConversation.toChatConversation '
+          'chat=$chatId $summary',
+        );
+      }
+      return true;
+    }());
     chat.AutoByTasteBootstrapped = AutoByTasteBootstrapped;
     chat.hasMoreBefore = hasMoreBefore;
     chat.totalBackendMessages = totalMessages;

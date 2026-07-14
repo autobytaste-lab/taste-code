@@ -5555,6 +5555,7 @@ func (c *Client) streamOpenAICompatibleFallback(ctx context.Context, messages []
 // Client.doOpenAICompatibleRequest implements the do open ai compatible request operation for
 // the Client receiver.
 func (c *Client) doOpenAICompatibleRequest(ctx context.Context, bodyBytes []byte) (*http.Response, error) {
+	bodyBytes = normalizeOpenAICompatibleRequestBodySystemMessageOrdering(bodyBytes)
 	return c.doRequestWithRetry(ctx, func(ctx context.Context) (*http.Response, error) {
 		url := chatCompletionsEndpoint(c.baseURL)
 		if c.usesOpenAIResponsesAPI() {

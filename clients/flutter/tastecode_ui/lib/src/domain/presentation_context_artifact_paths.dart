@@ -112,9 +112,13 @@ String formatContextTokens(int tokens) {
 }
 
 String assistantTurnStatusLabel(ChatMessage message, DateTime now) {
-  final durationText = formatTurnDuration(message.elapsed(now));
+  final elapsed = message.elapsed(now);
+  final durationText = formatTurnDuration(elapsed);
   if (!message.turnDone) {
     return 'Working for $durationText';
+  }
+  if (elapsed <= Duration.zero) {
+    return 'Worked';
   }
   return 'Worked for $durationText';
 }

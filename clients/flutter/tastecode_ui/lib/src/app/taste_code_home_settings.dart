@@ -232,6 +232,32 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     }
   }
 
+  Future<void> _loadPersistedSidebarUnreadCompletedChats() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final raw = preferences.getString(sidebarUnreadCompletedChatsKey) ?? '';
+      if (raw.trim().isEmpty) {
+        return;
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        return;
+      }
+      final unread = decoded
+          .map((item) => canonicalChatHistoryId('$item'))
+          .where((id) => id.trim().isNotEmpty)
+          .toSet();
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _unreadCompletedSidebarChatIds = unread;
+      });
+    } catch (_) {
+      // Ignore malformed local unread-completed cache.
+    }
+  }
+
   Future<void> _persistSidebarPinnedChats(Set<String> chatIds) async {
     try {
       final preferences = await SharedPreferences.getInstance();
@@ -243,6 +269,23 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       await preferences.setString(sidebarPinnedChatsKey, jsonEncode(payload));
     } catch (_) {
       // Pinned chats are a local convenience; ignore preference failures.
+    }
+  }
+
+  Future<void> _persistSidebarUnreadCompletedChats(Set<String> chatIds) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final payload = chatIds
+          .map(canonicalChatHistoryId)
+          .where((id) => id.trim().isNotEmpty)
+          .toList()
+        ..sort();
+      await preferences.setString(
+        sidebarUnreadCompletedChatsKey,
+        jsonEncode(payload),
+      );
+    } catch (_) {
+      // Unread completion badges are local UI state; ignore preference failures.
     }
   }
 

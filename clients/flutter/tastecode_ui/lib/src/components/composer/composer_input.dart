@@ -176,6 +176,10 @@ class _ComposerTextInput extends StatelessWidget {
                               : palette.neutralTertiary,
                         ),
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        errorBorder: InputBorder.none,
                         isDense: true,
                         contentPadding: EdgeInsets.fromLTRB(
                           12,

@@ -8076,11 +8076,7 @@ func TestSkillsAPIListCreateGetUpdateCopyDelete(t *testing.T) {
 		t.Fatalf("get status/body = %d %s", getRec.Code, getRec.Body.String())
 	}
 
-	updateReq := httptest.NewRequest(http.MethodPut, "/api/skills/project:api-reviewer", strings.NewReader(`{"markdown":"---
-name: API Reviewer
----
-
-# Changed"}`))
+	updateReq := httptest.NewRequest(http.MethodPut, "/api/skills/project:api-reviewer", strings.NewReader(`{"markdown":"---\nname: API Reviewer\n---\n\n# Changed"}`))
 	updateReq.Header.Set("Content-Type", "application/json")
 	updateRec := httptest.NewRecorder()
 	handler.ServeHTTP(updateRec, updateReq)

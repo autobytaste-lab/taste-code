@@ -11,6 +11,7 @@ class _ProjectSidebar extends StatelessWidget {
     required this.historyByWorkspace,
     required this.expandedProjectPaths,
     required this.pinnedChatIds,
+    required this.unreadCompletedChatIds,
     required this.historyLoadingWorkspaces,
     required this.searchController,
     required this.searchFocusNode,
@@ -43,6 +44,7 @@ class _ProjectSidebar extends StatelessWidget {
   final Map<String, List<ProjectChatHistoryItem>> historyByWorkspace;
   final Set<String> expandedProjectPaths;
   final Set<String> pinnedChatIds;
+  final Set<String> unreadCompletedChatIds;
   final Set<String> historyLoadingWorkspaces;
   final TextEditingController searchController;
   final FocusNode searchFocusNode;
@@ -160,6 +162,8 @@ class _ProjectSidebar extends StatelessWidget {
                         'pinned-history-${canonicalChatHistoryId(item.chatId)}',
                       ),
                       item: item,
+                      unreadCompleted: unreadCompletedChatIds
+                          .contains(canonicalChatHistoryId(item.chatId)),
                       pinned: true,
                       onTap: standaloneChatIds
                               .contains(canonicalChatHistoryId(item.chatId))
@@ -205,6 +209,7 @@ class _ProjectSidebar extends StatelessWidget {
                             onOpenHistory: onOpenHistory,
                             onArchiveHistory: onArchiveHistory,
                             onArchiveAllHistory: onArchiveAllHistory,
+                            unreadCompletedChatIds: unreadCompletedChatIds,
                             onTogglePinned: onTogglePinnedChat,
                             isPinned: isChatPinned,
                           ),
@@ -250,6 +255,8 @@ class _ProjectSidebar extends StatelessWidget {
                         'standalone-history-${canonicalChatHistoryId(item.chatId)}',
                       ),
                       item: item,
+                      unreadCompleted: unreadCompletedChatIds
+                          .contains(canonicalChatHistoryId(item.chatId)),
                       pinned: isChatPinned(item),
                       onTap: onOpenStandaloneChat,
                       onTogglePinned: onTogglePinnedChat,

@@ -15,3 +15,4 @@ const pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
 const sidebarProjectsKey = 'tastecode.sidebarProjects.v1';
 const sidebarPinnedChatsKey = 'tastecode.sidebarPinnedChats.v1';
+const sidebarUnreadCompletedChatsKey = 'tastecode.sidebarUnreadCompletedChats.v1';

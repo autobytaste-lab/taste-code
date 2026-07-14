@@ -478,14 +478,11 @@ func TestClientStreamsNativeLMStudioChatDedupesOverlappingMessageDeltas(t *testi
 		fmt.Fprint(w, "event: message.delta\n")
 		fmt.Fprint(w, `data: {"content":"Let me grab the rest of "}`+"\n\n")
 		fmt.Fprint(w, "event: message.delta\n")
-		fmt.Fprint(w, `data: {"content":"the rest of the truncated files:
-"}`+"\n\n")
+		fmt.Fprint(w, `data: {"content":"the rest of the truncated files:\n"}`+"\n\n")
 		fmt.Fprint(w, "event: message.delta\n")
-		fmt.Fprint(w, `data: {"content":"the truncated files:
-"}`+"\n\n")
+		fmt.Fprint(w, `data: {"content":"the truncated files:\n"}`+"\n\n")
 		fmt.Fprint(w, "event: chat.end\n")
-		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest of the truncated files:
-"}]}}`+"\n\n")
+		fmt.Fprint(w, `data: {"result":{"output":[{"type":"message","content":"Let me grab the rest of the truncated files:\n"}]}}`+"\n\n")
 	}))
 	defer server.Close()
 

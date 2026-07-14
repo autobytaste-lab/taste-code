@@ -366,6 +366,8 @@ func (c *OpenAiCompatClient) StreamMessage(messages []types.ConversationMessage,
 
 // doRawRequest performs a single HTTP POST with retry-aware body size check.
 func (c *OpenAiCompatClient) doRawRequest(body []byte) (*http.Response, error) {
+	body = normalizeOpenAICompatibleRequestBodySystemMessageOrdering(body)
+
 	// Pre-flight: check request body size against provider limits (0 = no limit)
 	if c.config.MaxRequestBodyBytes > 0 && len(body) > c.config.MaxRequestBodyBytes {
 		return nil, RequestBodySizeExceeded(len(body), c.config.MaxRequestBodyBytes, c.config.ProviderName)
@@ -838,6 +840,19 @@ func normalizeOpenAIChatPayloadSystemMessageOrdering(payload map[string]interfac
 
 	payload["messages"] = normalizeOpenAIChatSystemMessageOrdering(messages)
 	return payload
+}
+
+func normalizeOpenAICompatibleRequestBodySystemMessageOrdering(body []byte) []byte {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return body
+	}
+	payload = normalizeOpenAIChatPayloadSystemMessageOrdering(payload)
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return normalized
 }
 
 func normalizeOpenAIChatSystemMessageOrdering(messages []map[string]interface{}) []map[string]interface{} {

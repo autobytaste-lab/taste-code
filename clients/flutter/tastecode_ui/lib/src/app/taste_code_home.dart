@@ -126,6 +126,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   List<TodoListItem> _workspaceTodos = const [];
   List<SidebarProject> _extraProjects = const [];
   Set<String> _pinnedSidebarChatIds = const {};
+  Set<String> _unreadCompletedSidebarChatIds = const {};
   List<PluginSummaryItem> _plugins = const [];
   List<SkillCatalogEntry> _skills = const [];
   SkillDetail? _selectedSkill;
@@ -149,7 +150,6 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
   String _activeChatId = '';
-  String _compactHistoryChatId = '';
   String _activeWorkspacePath = '';
   String? _activeEmbeddedTerminalId;
   int _nextChatId = 1;
@@ -273,6 +273,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
     unawaited(_loadPersistedSidebarPinnedChats());
+    unawaited(_loadPersistedSidebarUnreadCompletedChats());
     _loadSession();
     _startServerStatusPolling();
     _startGitStatusRefreshPolling();

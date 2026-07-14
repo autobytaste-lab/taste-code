@@ -151,6 +151,15 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       ChatPerformanceGovernorDecision? lastDecision;
       for (final entry in activeEntries) {
         _ensureAssistantForChat(entry.key).appendText(entry.value);
+        _recordConversationOrderTrace(
+          chat: entry.key,
+          phase: 'active-running-text-flush',
+          note: 'flushedChars=${entry.value.length}',
+        );
+        _recordRunningVsHydratedConversationTrace(
+          chat: entry.key,
+          phase: 'active-running-text-flush',
+        );
         lastDecision = _chatPerformanceGovernor.evaluate(
           _chatPerformanceSnapshotFor(entry.key),
           eventKind: ChatPerformanceEventKind.text,
@@ -464,6 +473,63 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       'textChars=${msg?.text.length ?? 0} '
       'toolCount=${msg?.tools.length ?? 0}'
       '${note.isEmpty ? '' : ' note=$note'}',
+    ));
+  }
+
+  void _recordConversationOrderTrace({
+    required ChatConversation chat,
+    required String phase,
+    RuntimeEvent? event,
+    String note = '',
+  }) {
+    final activeId = canonicalChatHistoryId(chat.id);
+    final pendingChars = _pendingAssistantText[activeId]?.length ?? 0;
+    final activeAssistant = chat.activeAssistant;
+    final order = chatMessageOrderSummary(chat.messages);
+    unawaited(_writeUiLogTrace(
+      'message-trace phase=$phase '
+      'chat=${chat.id} active=${_chatIsActive(chat)} '
+      'busy=${chat.busy} status=${chat.status.replaceAll(' ', '_')} '
+      'eventType=${event?.type ?? ''} eventSeq=${event?.seq ?? 0} '
+      'activeAssistant=${activeAssistant != null} '
+      'activeAssistantInMessages=${activeAssistant == null ? false : chat.messages.contains(activeAssistant)} '
+      'activeAssistantChars=${activeAssistant?.text.length ?? 0} '
+      'pendingChars=$pendingChars '
+      '$order trace=${chatMessageOrderTrace(chat.messages)}'
+      '${note.isEmpty ? '' : ' note=$note'}',
+    ));
+  }
+
+  void _recordRunningVsHydratedConversationTrace({
+    required ChatConversation chat,
+    required String phase,
+    RuntimeEvent? event,
+  }) {
+    final activeId = canonicalChatHistoryId(chat.id);
+    final hydrated = _conversationStore.detailFor(activeId)?.chat ??
+        (activeId == chat.id
+            ? null
+            : _conversationStore.detailFor(chat.id)?.chat);
+    if (hydrated == null) {
+      unawaited(_writeUiLogTrace(
+        'message-trace phase=$phase.compare chat=${chat.id} '
+        'hydrated=false runningCount=${chat.messages.length} '
+        'running=${chatMessageOrderSummary(chat.messages)}',
+      ));
+      return;
+    }
+    final runningOrder = chatMessageOrderSummary(chat.messages);
+    final hydratedOrder = chatMessageOrderSummary(hydrated.messages);
+    final sameCount = chat.messages.length == hydrated.messages.length;
+    final sameTrace = chatMessageOrderTrace(chat.messages) ==
+        chatMessageOrderTrace(hydrated.messages);
+    unawaited(_writeUiLogTrace(
+      'message-trace phase=$phase.compare chat=${chat.id} hydrated=true '
+      'eventType=${event?.type ?? ''} eventSeq=${event?.seq ?? 0} '
+      'sameCount=$sameCount sameTrace=$sameTrace '
+      'running={$runningOrder} hydrated={$hydratedOrder} '
+      'runningTrace=${chatMessageOrderTrace(chat.messages)} '
+      'hydratedTrace=${chatMessageOrderTrace(hydrated.messages)}',
     ));
   }
 

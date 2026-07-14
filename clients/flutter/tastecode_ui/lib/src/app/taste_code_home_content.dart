@@ -278,6 +278,174 @@ class ActiveTurnRevisionBuilder extends StatelessWidget {
   }
 }
 
+/// A wrapper widget that provides stable structure for the latest streaming
+/// assistant message while allowing it to rebuild on revision changes.
+///
+/// This widget keeps a consistent `RepaintBoundary` wrapper regardless of the
+/// message's `turnDone` state, preventing widget tree structure changes at
+/// turn boundaries that cause visual flash. When `isLatestStreaming` is true,
+/// the child is wrapped in `ActiveTurnRevisionBuilder` to update on each
+/// stream event without rebuilding the entire conversation list.
+class _StreamRevisionAwareMessage extends StatelessWidget {
+  const _StreamRevisionAwareMessage({
+    super.key,
+    required this.activeTurnRevision,
+    required this.isLatestStreaming,
+    required this.message,
+    required this.messages,
+    required this.messageIndex,
+    required this.messageCount,
+    required this.compactAssistantHistory,
+    required this.performanceProbe,
+    required this.onAnswerAsk,
+    required this.onStopTurn,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onRightPanelCommand,
+    required this.onOpenArtifact,
+    required this.turnChangeControlsForMessage,
+    required this.deferLatestAssistantRichContent,
+  });
+
+  final ValueListenable<int> activeTurnRevision;
+  final bool isLatestStreaming;
+  final ChatMessage message;
+  final List<ChatMessage> messages;
+  final int messageIndex;
+  final int messageCount;
+  final bool compactAssistantHistory;
+  final ChatPerformanceProbe? performanceProbe;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<RightPanelCommand> onRightPanelCommand;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final TurnChangeSummaryControls? Function(ChatMessage message)
+      turnChangeControlsForMessage;
+  final bool deferLatestAssistantRichContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final isLatestAssistant = message.role == MessageRole.assistant &&
+        messageIndex == messageCount - 1;
+
+    Widget buildRow() {
+      return _ConversationEntrance(
+        key: key,
+        animateSize: isLatestAssistant || message.turnDone,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 850),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _MessageView(
+                  message: message,
+                  messageIndex: messageIndex,
+                  performanceProbe: performanceProbe,
+                  onAnswerAsk: onAnswerAsk,
+                  onStopTurn: onStopTurn,
+                  workspacePath: workspacePath,
+                  runtimeBaseUrl: runtimeBaseUrl,
+                  onShowArtifactInReview: (path) => onRightPanelCommand(
+                    RightPanelCommand.openArtifact(path: path),
+                  ),
+                  onOpenBrowserTarget: (target) => onRightPanelCommand(
+                    isHttpUrl(target)
+                        ? RightPanelCommand.openUrl(url: target)
+                        : RightPanelCommand.openArtifact(
+                            path: target,
+                            preferredSurface: 'browser',
+                          ),
+                  ),
+                  onOpenArtifact: onOpenArtifact,
+                  turnChangeControls: turnChangeControlsForMessage(message),
+                  isLatestAssistant: isLatestAssistant,
+                  deferLatestAssistantRichContent:
+                      deferLatestAssistantRichContent &&
+                          isLatestAssistant &&
+                          !message.turnDone,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Use a stable RepaintBoundary wrapper that doesn't change structure at
+    // turn boundaries. When streaming, the inner ActiveTurnRevisionBuilder
+    // will rebuild the content without changing the outer widget structure.
+    return RepaintBoundary(
+      child: isLatestStreaming
+          ? ActiveTurnRevisionBuilder(
+              revision: activeTurnRevision,
+              childBuilder: (_) => buildRow(),
+            )
+          : buildRow(),
+    );
+  }
+}
+
+@visibleForTesting
+class ConversationSurfaceTestHarness extends StatefulWidget {
+  const ConversationSurfaceTestHarness({
+    super.key,
+    required this.messages,
+    this.compactAssistantHistory = false,
+    this.workspacePath = '',
+  });
+
+  final List<ChatMessage> messages;
+  final bool compactAssistantHistory;
+  final String workspacePath;
+
+  @override
+  State<ConversationSurfaceTestHarness> createState() =>
+      _ConversationSurfaceTestHarnessState();
+}
+
+class _ConversationSurfaceTestHarnessState
+    extends State<ConversationSurfaceTestHarness> {
+  final _scrollController = ScrollController();
+  final _revision = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _revision.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        body: _TasteCodeConversationSurface(
+          chatId: 'test-chat',
+          hydrationError: null,
+          hydrating: false,
+          messages: widget.messages,
+          compactAssistantHistory: widget.compactAssistantHistory,
+          activeTurnRevision: _revision,
+          scrollController: _scrollController,
+          showScrollToBottomButton: false,
+          workspacePath: widget.workspacePath,
+          runtimeBaseUrl: '',
+          onAnswerAsk: (_, __) async {},
+          onStopTurn: () {},
+          onScrollToBottom: () {},
+          onRightPanelCommand: (_) {},
+          onOpenArtifact: (_, __) async {},
+          turnChangeControlsForMessage: (_) => null,
+        ),
+      ),
+    );
+  }
+}
+
 class _TasteCodeConversationSurface extends StatelessWidget {
   const _TasteCodeConversationSurface({
     required this.chatId,
@@ -285,7 +453,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.hydrating,
     required this.messages,
     this.compactAssistantHistory = false,
-    required this.revision,
     required this.activeTurnRevision,
     required this.scrollController,
     required this.showScrollToBottomButton,
@@ -309,7 +476,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool hydrating;
   final List<ChatMessage> messages;
   final bool compactAssistantHistory;
-  final ValueListenable<int> revision;
   final ValueListenable<int> activeTurnRevision;
   final ScrollController scrollController;
   final bool showScrollToBottomButton;
@@ -341,6 +507,16 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     performanceProbe?.recordConversationSurfaceBuild(
       messageCount: messages.length,
     );
+    assert(() {
+      final summary = chatMessageOrderSummary(messages);
+      if (!summary.inDisplayOrder) {
+        debugPrint(
+          '[TasteCode ChatOrder] ConversationSurface.render chat=$chatId '
+          '$summary trace=${chatMessageOrderTrace(messages)}',
+        );
+      }
+      return true;
+    }());
     final error = hydrationError;
     if (error != null) {
       return _TasteCodeConversationStatus(
@@ -363,135 +539,60 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       color: palette.conversationBackground,
       child: Stack(
         children: [
-          ValueListenableBuilder<int>(
-            valueListenable: revision,
-            builder: (context, _, __) {
-              return Column(
-                children: [
-                  Expanded(
-                    child: ListView.builder(
-                      key: ValueKey('conversation-list-$chatId'),
-                      controller: scrollController,
-                      padding: EdgeInsets.fromLTRB(
-                        isMobileLayout(context) ? 14 : 24,
-                        isMobileLayout(context) ? 16 : 26,
-                        isMobileLayout(context) ? 14 : 24,
-                        isMobileLayout(context) ? 76 : 88,
-                      ),
-                      itemCount: _totalItemCount,
-                      itemBuilder: (context, listIndex) {
-                        // Leading "Load earlier messages" slot when windowed.
-                        if (hasMoreBefore && listIndex == 0) {
-                          return _LoadEarlierMessagesBanner(
-                            loading: loadingEarlierMessages,
-                            onLoad: onLoadEarlierMessages ?? () {},
-                          );
-                        }
-                        final index = _messageIndex(listIndex);
-                        final message = messages[index];
-                        final isLatestAssistant =
-                            message.role == MessageRole.assistant &&
-                                index == messages.length - 1;
-                        final messageKey = ValueKey(
-                          'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
-                        );
-                        Widget buildRow() {
-                          return _ConversationEntrance(
-                            key: messageKey,
-                            animateSize: isLatestAssistant || message.turnDone,
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 850),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (compactAssistantHistory &&
-                                        message.role == MessageRole.assistant &&
-                                        message.turnDone &&
-                                        !isLatestAssistant)
-                                      _CompactHistoryAssistantTurn(
-                                        message: message,
-                                        messageIndex: index,
-                                        performanceProbe: performanceProbe,
-                                        onAnswerAsk: onAnswerAsk,
-                                        onStopTurn: onStopTurn,
-                                        workspacePath: workspacePath,
-                                        runtimeBaseUrl: runtimeBaseUrl,
-                                        onShowArtifactInReview: (path) =>
-                                            onRightPanelCommand(
-                                          RightPanelCommand.openArtifact(
-                                              path: path),
-                                        ),
-                                        onOpenBrowserTarget: (target) =>
-                                            onRightPanelCommand(
-                                          isHttpUrl(target)
-                                              ? RightPanelCommand.openUrl(
-                                                  url: target)
-                                              : RightPanelCommand.openArtifact(
-                                                  path: target,
-                                                  preferredSurface: 'browser',
-                                                ),
-                                        ),
-                                        onOpenArtifact: onOpenArtifact,
-                                        turnChangeControls:
-                                            turnChangeControlsForMessage(
-                                                message),
-                                      )
-                                    else
-                                      _MessageView(
-                                        message: message,
-                                        messageIndex: index,
-                                        performanceProbe: performanceProbe,
-                                        onAnswerAsk: onAnswerAsk,
-                                        onStopTurn: onStopTurn,
-                                        workspacePath: workspacePath,
-                                        runtimeBaseUrl: runtimeBaseUrl,
-                                        onShowArtifactInReview: (path) =>
-                                            onRightPanelCommand(
-                                          RightPanelCommand.openArtifact(
-                                              path: path),
-                                        ),
-                                        onOpenBrowserTarget: (target) =>
-                                            onRightPanelCommand(
-                                          isHttpUrl(target)
-                                              ? RightPanelCommand.openUrl(
-                                                  url: target)
-                                              : RightPanelCommand.openArtifact(
-                                                  path: target,
-                                                  preferredSurface: 'browser',
-                                                ),
-                                        ),
-                                        onOpenArtifact: onOpenArtifact,
-                                        turnChangeControls:
-                                            turnChangeControlsForMessage(
-                                                message),
-                                        isLatestAssistant: isLatestAssistant,
-                                        deferLatestAssistantRichContent:
-                                            deferLatestAssistantRichContent &&
-                                                isLatestAssistant &&
-                                                !message.turnDone,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-
-                        if (isLatestAssistant && !message.turnDone) {
-                          return ActiveTurnRevisionBuilder(
-                            revision: activeTurnRevision,
-                            childBuilder: (_) => buildRow(),
-                          );
-                        }
-                        return RepaintBoundary(child: buildRow());
-                      },
-                    ),
+          Column(
+            children: [
+              Expanded(
+                child: ListView.builder(
+                  key: ValueKey('conversation-list-$chatId'),
+                  controller: scrollController,
+                  padding: EdgeInsets.fromLTRB(
+                    isMobileLayout(context) ? 14 : 24,
+                    isMobileLayout(context) ? 16 : 26,
+                    isMobileLayout(context) ? 14 : 24,
+                    isMobileLayout(context) ? 76 : 88,
                   ),
-                ],
-              );
-            },
+                  itemCount: _totalItemCount,
+                  itemBuilder: (context, listIndex) {
+                    // Leading "Load earlier messages" slot when windowed.
+                    if (hasMoreBefore && listIndex == 0) {
+                      return _LoadEarlierMessagesBanner(
+                        loading: loadingEarlierMessages,
+                        onLoad: onLoadEarlierMessages ?? () {},
+                      );
+                    }
+                    final index = _messageIndex(listIndex);
+                    final message = messages[index];
+                    final isLatestAssistant =
+                        message.role == MessageRole.assistant &&
+                            index == messages.length - 1;
+                    final messageKey = ValueKey(
+                      'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
+                    );
+                    return _StreamRevisionAwareMessage(
+                      key: messageKey,
+                      activeTurnRevision: activeTurnRevision,
+                      isLatestStreaming: isLatestAssistant && !message.turnDone,
+                      message: message,
+                      messages: messages,
+                      messageIndex: index,
+                      messageCount: messages.length,
+                      compactAssistantHistory: compactAssistantHistory,
+                      performanceProbe: performanceProbe,
+                      onAnswerAsk: onAnswerAsk,
+                      onStopTurn: onStopTurn,
+                      workspacePath: workspacePath,
+                      runtimeBaseUrl: runtimeBaseUrl,
+                      onRightPanelCommand: onRightPanelCommand,
+                      onOpenArtifact: onOpenArtifact,
+                      turnChangeControlsForMessage:
+                          turnChangeControlsForMessage,
+                      deferLatestAssistantRichContent:
+                          deferLatestAssistantRichContent,
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
           Positioned(
             left: 0,
@@ -525,183 +626,6 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       ),
     );
   }
-}
-
-class _CompactHistoryAssistantTurn extends StatefulWidget {
-  const _CompactHistoryAssistantTurn({
-    required this.message,
-    required this.messageIndex,
-    required this.onAnswerAsk,
-    required this.onStopTurn,
-    required this.workspacePath,
-    required this.runtimeBaseUrl,
-    required this.onShowArtifactInReview,
-    required this.onOpenBrowserTarget,
-    required this.onOpenArtifact,
-    this.performanceProbe,
-    this.turnChangeControls,
-  });
-
-  final ChatMessage message;
-  final int messageIndex;
-  final ChatPerformanceProbe? performanceProbe;
-  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
-  final VoidCallback onStopTurn;
-  final String workspacePath;
-  final String runtimeBaseUrl;
-  final ValueChanged<String> onShowArtifactInReview;
-  final ValueChanged<String> onOpenBrowserTarget;
-  final Future<void> Function(String path, ArtifactOpenAction action)
-      onOpenArtifact;
-  final TurnChangeSummaryControls? turnChangeControls;
-
-  @override
-  State<_CompactHistoryAssistantTurn> createState() =>
-      _CompactHistoryAssistantTurnState();
-}
-
-class _CompactHistoryAssistantTurnState
-    extends State<_CompactHistoryAssistantTurn> {
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    if (_expanded) {
-      return _MessageView(
-        message: widget.message,
-        messageIndex: widget.messageIndex,
-        performanceProbe: widget.performanceProbe,
-        onAnswerAsk: widget.onAnswerAsk,
-        onStopTurn: widget.onStopTurn,
-        workspacePath: widget.workspacePath,
-        runtimeBaseUrl: widget.runtimeBaseUrl,
-        onShowArtifactInReview: widget.onShowArtifactInReview,
-        onOpenBrowserTarget: widget.onOpenBrowserTarget,
-        onOpenArtifact: widget.onOpenArtifact,
-        turnChangeControls: widget.turnChangeControls,
-      );
-    }
-    final summary =
-        _historyTurnSummaryFor(widget.message, widget.workspacePath);
-    final compactDetail = _compactTurnDetailText(widget.message);
-    return _MessageTimestampOnHover(
-      message: widget.message,
-      alignment: CrossAxisAlignment.start,
-      timestampPadding: const EdgeInsets.only(top: 6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
-        child: InkWell(
-          key: const ValueKey('compact-history-assistant-turn'),
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _expanded = true),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.task_alt_rounded,
-                        size: 13, color: context.tcPalette.muted),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Worked · tap to expand full history',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.tcPalette.muted,
-                          fontSize: 12,
-                          fontWeight: tcAppFontWeight,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (compactDetail.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    compactDetail,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.tcPalette.muted,
-                      fontSize: 11,
-                      fontWeight: tcAppFontWeight,
-                    ),
-                  ),
-                ],
-                if (summary != null) ...[
-                  const SizedBox(height: 8),
-                  _TurnActivitySummary(
-                    display: summary,
-                    turnChangeControls: widget.turnChangeControls,
-                    allowExpandedDetails: false,
-                    workspacePath: widget.workspacePath,
-                    runtimeBaseUrl: widget.runtimeBaseUrl,
-                    onShowArtifactInReview: widget.onShowArtifactInReview,
-                    onOpenBrowserTarget: widget.onOpenBrowserTarget,
-                    onOpenArtifact: widget.onOpenArtifact,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-TurnActivitySummaryDisplay? _historyTurnSummaryFor(
-  ChatMessage message,
-  String workspacePath,
-) {
-  var summary = message.turnSummary;
-  if (summary == null && message.tools.isNotEmpty) {
-    summary = buildTurnToolSummary(
-      message.tools.values.toList(),
-      workspacePath: workspacePath,
-    );
-    message.turnSummary = summary;
-  }
-  final display = buildTurnActivitySummaryDisplay(
-    tools: message.tools.values.toList(),
-    summary: summary,
-    workspacePath: workspacePath,
-  );
-  return display.hasActivity ? display : null;
-}
-
-String _compactTurnDetailText(ChatMessage message) {
-  final parts = <String>[];
-  final toolCount = message.tools.length;
-  if (toolCount > 0) {
-    parts.add('$toolCount tool ${toolCount == 1 ? 'activity' : 'activities'}');
-  }
-  if (message.reasoningText.trim().isNotEmpty ||
-      message.displayElements.any(
-        (element) => element.kind == ConversationElementKind.reasoning,
-      )) {
-    parts.add('reasoning');
-  }
-  if (message.copyText.trim().isNotEmpty ||
-      message.displayElements.any(
-        (element) => element.kind == ConversationElementKind.text,
-      )) {
-    parts.add('text');
-  }
-  if (message.asks.isNotEmpty ||
-      message.displayElements.any(
-        (element) => element.kind == ConversationElementKind.ask,
-      )) {
-    parts.add('asks');
-  }
-  if (parts.isEmpty) {
-    return '';
-  }
-  return '${parts.join(' · ')} hidden in compact view';
 }
 
 /// A banner shown at the top of a windowed conversation list when there are

@@ -8,12 +8,14 @@ class _StandaloneChatRow extends StatefulWidget {
     super.key,
     required this.item,
     required this.pinned,
+    required this.unreadCompleted,
     required this.onTap,
     required this.onTogglePinned,
   });
 
   final ProjectChatHistoryItem item;
   final bool pinned;
+  final bool unreadCompleted;
   final ValueChanged<ProjectChatHistoryItem> onTap;
   final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
 
@@ -38,7 +40,10 @@ class _StandaloneChatRowState extends State<_StandaloneChatRow> {
           },
           child: Row(
             children: [
-              _InlineChatStatusIndicator(item: widget.item),
+              _InlineChatStatusIndicator(
+                item: widget.item,
+                unreadCompleted: widget.unreadCompleted,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -66,9 +71,13 @@ class _StandaloneChatRowState extends State<_StandaloneChatRow> {
 }
 
 class _InlineChatStatusIndicator extends StatelessWidget {
-  const _InlineChatStatusIndicator({required this.item});
+  const _InlineChatStatusIndicator({
+    required this.item,
+    this.unreadCompleted = false,
+  });
 
   final ProjectChatHistoryItem item;
+  final bool unreadCompleted;
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +89,16 @@ class _InlineChatStatusIndicator extends StatelessWidget {
           strokeWidth: 1.5,
           color: context.tcPalette.text,
           backgroundColor: const Color(0x223b4352),
+        ),
+      );
+    }
+    if (unreadCompleted) {
+      return Tooltip(
+        message: 'Completed while you were away',
+        child: Icon(
+          Icons.check_circle_rounded,
+          size: 14,
+          color: context.tcPalette.green,
         ),
       );
     }
@@ -154,6 +173,7 @@ class _ProjectHistoryTree extends StatefulWidget {
     required this.onArchiveAllHistory,
     required this.onTogglePinned,
     required this.isPinned,
+    required this.unreadCompletedChatIds,
   });
 
   final List<ProjectChatHistoryItem> history;
@@ -165,6 +185,7 @@ class _ProjectHistoryTree extends StatefulWidget {
   final VoidCallback onArchiveAllHistory;
   final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
   final bool Function(ProjectChatHistoryItem) isPinned;
+  final Set<String> unreadCompletedChatIds;
 
   @override
   State<_ProjectHistoryTree> createState() => _ProjectHistoryTreeState();
@@ -345,6 +366,9 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
           onTap: widget.onOpenHistory,
           onArchive: widget.onArchiveHistory,
           pinned: widget.isPinned(item),
+          unreadCompleted: widget.unreadCompletedChatIds.contains(
+            canonicalProjectChatHistoryId(item.chatId),
+          ),
           onTogglePinned: widget.onTogglePinned,
         ),
       );
@@ -401,6 +425,7 @@ class _ProjectHistoryRow extends StatefulWidget {
     required this.onTap,
     required this.onArchive,
     required this.pinned,
+    required this.unreadCompleted,
     required this.onTogglePinned,
   });
 
@@ -408,6 +433,7 @@ class _ProjectHistoryRow extends StatefulWidget {
   final ValueChanged<ProjectChatHistoryItem> onTap;
   final ValueChanged<ProjectChatHistoryItem> onArchive;
   final bool pinned;
+  final bool unreadCompleted;
   final ValueChanged<ProjectChatHistoryItem> onTogglePinned;
 
   @override
@@ -473,7 +499,10 @@ class _ProjectHistoryRowState extends State<_ProjectHistoryRow> {
               padding: const EdgeInsets.fromLTRB(6, 6, 4, 6),
               child: Row(
                 children: [
-                  _InlineChatStatusIndicator(item: item),
+                  _InlineChatStatusIndicator(
+                    item: item,
+                    unreadCompleted: widget.unreadCompleted,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

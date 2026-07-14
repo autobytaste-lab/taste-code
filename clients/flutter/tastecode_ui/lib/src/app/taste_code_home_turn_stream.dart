@@ -204,7 +204,6 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     if (typedInput.isEmpty && attachments.isEmpty) {
       return;
     }
-    _compactHistoryChatId = '';
     final mentionedSkills = _skillsMentionedInInput(typedInput);
     final promptInput = _inputWithoutRecognizedSkillMentions(
       typedInput,
@@ -673,18 +672,6 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
             _markTurnDoneForChat(chat);
             chat.status = 'error';
           } else if (chat.status != 'error') {
-            // Collapse inline text when turn completes successfully (not
-            // error/stopped) and the assistant message has tool activity.
-            // The final summary/activity widget is shown instead of streamed
-            // text when there are tools to report.  For assistant messages
-            // that have no tool activity (pure text responses) the inline
-            // text must remain visible because there is no final-summary
-            // widget to replace it.
-            if (!chat.stopRequested &&
-                chat.activeAssistant != null &&
-                chat.activeAssistant!.tools.isNotEmpty) {
-              chat.activeAssistant!.collapseInlineText();
-            }
             _markTurnDoneForChat(chat);
           }
           if (chat.queuedInputs.isNotEmpty) {
@@ -700,9 +687,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         // Exit compact mode when the active turn completes so the latest
         // assistant message renders with full detail rather than the
         // compact history card.
-        _setHomeState(() {
-          _compactHistoryChatId = '';
-        });
+        _setHomeState(() {});
         _syncTurnElapsedTimer();
         if (_chatIsActive(chat)) {
           unawaited(_refreshTodos());

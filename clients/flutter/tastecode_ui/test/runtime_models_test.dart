@@ -9,6 +9,7 @@ import 'package:tastecode_ui/main.dart';
 
 void main() {
   _toolParserDisplayAdapterTests();
+  _runningChatReselectionReconciliationTests();
 
   group('tool call display formatting', () {
     test('prettyPrintCompactToolCallText expands compact JSON', () {
@@ -75,6 +76,10 @@ void main() {
         ],
       ).toChatConversation();
 
+      final summary = chatMessageOrderSummary(conversation.messages);
+      expect(summary.inDisplayOrder, isTrue);
+      expect(summary.seqInversions, 0);
+      expect(summary.timeInversions, greaterThan(0));
       expect(
         conversation.messages.map((message) => message.text).toList(),
         [
@@ -82,6 +87,27 @@ void main() {
           'assistant response second in backend order',
           'follow-up third in backend order',
         ],
+      );
+    });
+
+    test('ProjectChatConversation sorts fully-sequenced history by seq', () {
+      final conversation = ProjectChatConversation(
+        chatId: 'chat-1',
+        title: 'Chat history',
+        messages: [
+          ProjectChatMessage(role: 'assistant', text: 'second', seq: 2),
+          ProjectChatMessage(role: 'user', text: 'first', seq: 1),
+          ProjectChatMessage(role: 'assistant', text: 'third', seq: 3),
+        ],
+      ).toChatConversation();
+
+      final summary = chatMessageOrderSummary(conversation.messages);
+      expect(summary.inDisplayOrder, isTrue);
+      expect(summary.allSequenced, isTrue);
+      expect(summary.seqInversions, 0);
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['first', 'second', 'third'],
       );
     });
 
@@ -224,6 +250,324 @@ void main() {
       );
     });
 
+    test(
+        'reconcileRefreshedChatInPlace keeps unacked prompt if absent from refresh',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user(
+          'still local prompt',
+          startedAt: DateTime.parse('2026-01-01T00:00:05Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          '',
+          turnDone: false,
+          startedAt: DateTime.parse('2026-01-01T00:00:06Z'),
+        ))
+        ..busy = true;
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.assistant(
+          'streaming answer',
+          turnDone: false,
+          startedAt: DateTime.parse('2026-01-01T00:00:06Z'),
+        ))
+        ..busy = true
+        ..status = 'running';
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        ['still local prompt', 'streaming answer'],
+      );
+      expect(existing.userCount, 1);
+    });
+
+    test(
+        'reconcileRefreshedChatInPlace does not duplicate active prompt from running refresh',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user(
+          'fix the sidebar chat',
+          startedAt: DateTime.parse('2026-01-01T00:00:10Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          '',
+          turnDone: false,
+          startedAt: DateTime.parse('2026-01-01T00:00:11Z'),
+        ))
+        ..busy = true;
+      final refreshedAssistant = ChatMessage.assistant(
+        'working on it',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+      );
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user(
+          'fix the sidebar chat',
+          startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+        ))
+        ..messages.add(refreshedAssistant)
+        ..activeAssistant = refreshedAssistant
+        ..busy = true
+        ..status = 'running';
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      expect(existing.userCount, 1);
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        ['fix the sidebar chat', 'working on it'],
+      );
+      expect(existing.messages.last.role, MessageRole.assistant);
+    });
+
+    test(
+        'reconcileRefreshedChatInPlace prefers persisted prompt over local duplicate',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user(
+          'persist this prompt',
+          startedAt: DateTime.parse('2026-01-01T00:00:10Z'),
+        ))
+        ..busy = true;
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user(
+          'persist this prompt',
+          id: 'msg-user-1',
+          seq: 1,
+          startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          'persisted answer',
+          id: 'msg-assistant-1',
+          seq: 2,
+          startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+        ));
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: false);
+
+      expect(existing.userCount, 1);
+      expect(existing.messages.first.id, 'msg-user-1');
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        ['persist this prompt', 'persisted answer'],
+      );
+    });
+
+    test(
+        'reconcile keeps fuller running transcript when display state is truncated',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+        totalBackendMessages: 4,
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user(
+          'original prompt',
+          id: 'msg-1',
+          seq: 1,
+          startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          'original answer',
+          id: 'msg-2',
+          seq: 2,
+          startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+        ))
+        ..messages.add(ChatMessage.user(
+          'follow up',
+          id: 'msg-3',
+          seq: 3,
+          startedAt: DateTime.parse('2026-01-01T00:00:03Z'),
+        ));
+      final activeAssistant = ChatMessage.assistant(
+        'streaming tail',
+        id: 'msg-4',
+        seq: 4,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+      );
+      existing
+        ..messages.add(activeAssistant)
+        ..activeAssistant = activeAssistant;
+
+      final refreshedAssistant = ChatMessage.assistant(
+        'streaming tail plus backend update',
+        id: 'msg-4',
+        seq: 4,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+        hasMoreBefore: true,
+        totalBackendMessages: 4,
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user(
+          'follow up',
+          id: 'msg-3',
+          seq: 3,
+          startedAt: DateTime.parse('2026-01-01T00:00:03Z'),
+        ))
+        ..messages.add(refreshedAssistant)
+        ..activeAssistant = refreshedAssistant;
+
+      final reconciled = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(reconciled, same(existing));
+      expect(
+        reconciled.messages.map((message) => message.text).toList(),
+        [
+          'original prompt',
+          'original answer',
+          'follow up',
+          'streaming tail plus backend update',
+        ],
+      );
+      expect(reconciled.activeAssistant, same(reconciled.messages.last));
+      expect(reconciled.hasMoreBefore, isTrue);
+      expect(reconciled.totalBackendMessages, 4);
+    });
+
+    test('reconcile inserts newer display-state messages by backend sequence',
+        () {
+      final existing = ChatConversation(id: 'chat-running', title: 'Running')
+        ..messages.add(ChatMessage.user(
+          'first prompt',
+          id: 'msg-1',
+          seq: 1,
+          startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          'first answer',
+          id: 'msg-2',
+          seq: 2,
+          startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          'fourth message already present',
+          id: 'msg-4',
+          seq: 4,
+          startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+        ));
+
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running',
+        hasMoreBefore: true,
+      )
+        ..messages.add(ChatMessage.user(
+          'third message arrives late',
+          id: 'msg-3',
+          seq: 3,
+          startedAt: DateTime.parse('2026-01-01T00:00:03Z'),
+        ))
+        ..messages.add(ChatMessage.assistant(
+          'fourth message updated',
+          id: 'msg-4',
+          seq: 4,
+          startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+        ));
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        [
+          'first prompt',
+          'first answer',
+          'third message arrives late',
+          'fourth message updated',
+        ],
+      );
+      expect(existing.messages.map((message) => message.seq).toList(),
+          [1, 2, 3, 4]);
+    });
+
+    test('running cached chat can be selected even when summary count is ahead',
+        () {
+      final running = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..messages.add(ChatMessage.user('hello'))
+        ..messages.add(ChatMessage.assistant(
+          'streaming partial answer',
+          turnDone: false,
+        ));
+      running.activeAssistant = running.messages.last;
+
+      final historyRow = ProjectChatHistoryItem(
+        chatId: 'chat-1',
+        title: 'Chat',
+        preview: 'backend has one more event projected',
+        turnCount: 2,
+        userCount: 1,
+        assistantCount: 2,
+        messageCount: 3,
+        active: false,
+        running: true,
+        status: 'running',
+      );
+
+      expect(
+        chatConversationCanOpenFromHistorySummary(running, historyRow),
+        isTrue,
+      );
+      expect(
+        chatConversationSatisfiesHistorySummary(running, historyRow),
+        isFalse,
+      );
+    });
+
+    test('hydrate failure keeps existing running transcript intact', () {
+      final running = ChatConversation(
+        id: 'chat-fail',
+        title: 'Chat',
+        status: 'running',
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user('keep this prompt'));
+      final assistant = ChatMessage.assistant(
+        'keep this partial answer',
+        turnDone: false,
+      );
+      running
+        ..messages.add(assistant)
+        ..activeAssistant = assistant;
+
+      applyChatHydrationFailureState(running, 'network failed');
+
+      expect(running.busy, isTrue);
+      expect(running.status, 'running');
+      expect(running.activeAssistant, same(assistant));
+      expect(
+        running.messages.map((message) => message.text).toList(),
+        ['keep this prompt', 'keep this partial answer'],
+      );
+    });
+
+    test('hydrate failure shows failure notice when no transcript exists', () {
+      final empty = ChatConversation(id: 'chat-fail', title: 'Chat');
+
+      applyChatHydrationFailureState(empty, 'network failed');
+
+      expect(empty.busy, isFalse);
+      expect(empty.status, 'chat load failed');
+      expect(empty.messages.single.role, MessageRole.assistant);
+      expect(
+        empty.messages.single.text,
+        contains('chat load failed: network failed'),
+      );
+    });
+
     test('cached history conversation must satisfy saved assistant count', () {
       final cached = ChatConversation(id: 'chat-1', title: 'Chat')
         ..messages.add(ChatMessage.user('hello'));
@@ -315,6 +659,54 @@ void main() {
       expect(refreshed.hasLiveWork, isFalse);
       expect(refreshed.messages.single.turnDone, isTrue);
       expect(refreshed.messages.single.text, 'completed text');
+    });
+
+    test('reconcile keeps just-sent prompt when display state is briefly empty',
+        () {
+      final live = ChatConversation(
+        id: 'chat-new-turn',
+        title: 'New turn',
+        status: 'running',
+      )..busy = true;
+      final user = ChatMessage.user('new prompt from composer');
+      final assistant = ChatMessage.assistant('', turnDone: false);
+      live.messages
+        ..add(user)
+        ..add(assistant);
+      live.activeAssistant = assistant;
+      live.activeTurnDone = Completer<void>();
+      live.activeInput = 'new prompt from composer';
+
+      // This mirrors the race after sending a prompt: the optimistic local turn
+      // is visible immediately, but an opportunistic display-state refresh can
+      // arrive before the backend has persisted/projected any messages yet and
+      // may report idle/empty. The refresh must not blank the active chat or its
+      // sidebar summary while the prompt is still unpersisted.
+      final staleProjection = ChatConversation(
+        id: 'chat-new-turn',
+        title: 'New turn',
+        status: 'ready',
+      );
+
+      final reconciled = reconcileRefreshedChatInPlace(
+        live,
+        staleProjection,
+        backendRunning: false,
+      );
+
+      expect(reconciled, same(live));
+      expect(reconciled.busy, isTrue);
+      expect(reconciled.status, 'running');
+      expect(reconciled.activeInput, 'new prompt from composer');
+      expect(reconciled.activeAssistant, same(assistant));
+      expect(
+        reconciled.messages.map((message) => message.text).toList(),
+        ['new prompt from composer', ''],
+      );
+      final summary = ConversationSummary.fromChat(reconciled, active: true);
+      expect(summary.title, 'new prompt from composer');
+      expect(summary.preview, 'new prompt from composer');
+      expect(summary.running, isTrue);
     });
 
     test('refresh preserves live assistant state for running chats', () {
@@ -465,6 +857,76 @@ void main() {
       );
       // The live assistant message must still be present too.
       expect(reconciled.messages, contains(same(assistant)));
+    });
+
+    test(
+        'reconcile keeps fuller running transcript when display-state refresh '
+        'is truncated', () {
+      final existing = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+        totalBackendMessages: 5,
+      )
+        ..busy = true
+        ..hasMoreBefore = false;
+      final activeAssistant = ChatMessage.assistant(
+        'live response still streaming',
+        turnDone: false,
+        seq: 5,
+      );
+      existing.messages
+        ..add(ChatMessage.user('first prompt', seq: 1))
+        ..add(ChatMessage.assistant('first answer', seq: 2))
+        ..add(ChatMessage.user('second prompt', seq: 3))
+        ..add(ChatMessage.assistant('second answer', seq: 4))
+        ..add(activeAssistant);
+      existing.activeAssistant = activeAssistant;
+
+      // A bounded display-state refresh may only contain the tail window while
+      // the chat is running. It should update the active assistant/status, not
+      // make older visible messages disappear from the main chat.
+      final refreshedActive = ChatMessage.assistant(
+        'live response still streaming plus more text',
+        turnDone: false,
+        seq: 5,
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'reasoning',
+        hasMoreBefore: true,
+        totalBackendMessages: 5,
+      )
+        ..busy = true
+        ..messages.addAll([
+          ChatMessage.user('second prompt', seq: 3),
+          ChatMessage.assistant('second answer', seq: 4),
+          refreshedActive,
+        ])
+        ..activeAssistant = refreshedActive;
+
+      final reconciled = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(reconciled, same(existing));
+      expect(
+        reconciled.messages.map((message) => message.text).toList(),
+        [
+          'first prompt',
+          'first answer',
+          'second prompt',
+          'second answer',
+          'live response still streaming plus more text',
+        ],
+      );
+      expect(reconciled.activeAssistant, same(refreshedActive));
+      expect(reconciled.status, 'reasoning');
+      expect(reconciled.busy, isTrue);
+      expect(reconciled.hasMoreBefore, isTrue);
     });
 
     test(
@@ -6818,6 +7280,19 @@ Selected browser element context:
     );
   });
 
+  test('assistant turn status suppresses unavailable completed duration', () {
+    final startedAt = DateTime.utc(2026, 5, 6, 10);
+    final message = ChatMessage.assistant(
+      'Hydrated historical response',
+      startedAt: startedAt,
+    );
+
+    expect(
+      assistantTurnStatusLabel(message, startedAt),
+      'Worked',
+    );
+  });
+
   test('RuntimeEvent parses streamed text events', () {
     final event = RuntimeEvent.fromJson({
       'seq': 7,
@@ -11562,6 +12037,86 @@ void _toolParserDisplayAdapterTests() {
       expect(elements.single.kind, ConversationElementKind.tool);
       expect(elements.single.tool?.name, 'read_file');
       expect(elements.single.tool?.input, '{}');
+    });
+  });
+}
+
+void _runningChatReselectionReconciliationTests() {
+  group('running chat reselection reconciliation', () {
+    test(
+        'partial running refresh keeps local stream assistant text when backend lags',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+      )
+        ..busy = true
+        ..status = 'running';
+      existing.messages.addAll([
+        ChatMessage.user('Please build the feature', seq: 1),
+        ChatMessage.assistant('I will start now.', seq: 2),
+      ]);
+      final active = ChatMessage.assistant(
+        'I am halfway through the implementation',
+        seq: 3,
+        turnDone: false,
+      );
+      existing.messages.add(active);
+      existing.activeAssistant = active;
+
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+        hasMoreBefore: true,
+        totalBackendMessages: 3,
+      )
+        ..busy = true
+        ..status = 'running';
+      refreshed.messages.addAll([
+        ChatMessage.user('Please build the feature', seq: 1),
+        ChatMessage.assistant('', seq: 3, turnDone: false),
+      ]);
+
+      final resolved = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(identical(resolved, existing), isTrue);
+      expect(existing.busy, isTrue);
+      expect(existing.activeAssistant, same(active));
+      expect(existing.messages.map((message) => message.text),
+          contains(active.text));
+      expect(
+        existing.messages
+            .where((message) => message.role == MessageRole.assistant),
+        hasLength(2),
+      );
+    });
+
+    test('cached running chat can open even when sidebar summary is ahead', () {
+      final chat = ChatConversation(id: 'chat-running', title: 'Running chat')
+        ..busy = true
+        ..status = 'running';
+      chat.messages.add(ChatMessage.user('Start long task'));
+
+      final summary = ProjectChatHistoryItem(
+        chatId: 'chat-running',
+        title: 'Running chat',
+        preview: 'working',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: true,
+        status: 'running',
+      );
+
+      expect(chatConversationCanOpenFromHistorySummary(chat, summary), isTrue);
     });
   });
 }

@@ -1148,10 +1148,21 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 		}
 		messages = append(messages, dto)
 	}
-	// Stable sort by Seq so windowed/rotated families render in canonical order regardless of
-	// file load order. Messages with Seq==0 (legacy/live) keep their relative insertion order
-	// via sort.Slice stability.
-	sort.SliceStable(messages, func(i, j int) bool { return messages[i].Seq < messages[j].Seq })
+	seqMessages := 0
+	for _, message := range messages {
+		if message.Seq > 0 {
+			seqMessages++
+		}
+	}
+	// Stable sort by Seq only when every visible message has a backend-assigned
+	// sequence. Mixed legacy/current histories can contain Seq==0 messages; a
+	// naive numeric sort puts those zero-seq assistant messages before later
+	// user prompts, making the main conversation render the assistant above the
+	// prompt that produced it. When any message lacks Seq, preserve repository
+	// order instead of inventing a cross-era order.
+	if len(messages) > 0 && seqMessages == len(messages) {
+		sort.SliceStable(messages, func(i, j int) bool { return messages[i].Seq < messages[j].Seq })
+	}
 	logger.Default().Debug("webui.chat_messages_built",
 		"chat_id", sess.SessionID,
 		"visible_count", len(visibleMessages),

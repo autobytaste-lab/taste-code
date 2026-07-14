@@ -183,6 +183,130 @@ bool chatConversationSatisfiesHistorySummary(
       expectedMessages == 0 && expectedUsers == 0 && expectedAssistants == 0;
 }
 
+bool chatConversationCanOpenFromHistorySummary(
+  ChatConversation chat,
+  ProjectChatHistoryItem summary,
+) {
+  if (chatConversationSatisfiesHistorySummary(chat, summary)) {
+    return true;
+  }
+  // A running/live chat is the authoritative local object for stream callbacks.
+  // It may temporarily lag the sidebar summary because the backend has counted
+  // a message or tool projection before the local display-state refresh catches
+  // up. Reopening must still select this object immediately and then merge the
+  // backend projection in place.
+  if ((summary.running || chat.hasLiveWork) && chat.messages.isNotEmpty) {
+    return true;
+  }
+  return false;
+}
+
+/// Compact diagnostics for the order in which chat messages will render.
+class ChatMessageOrderSummary {
+  const ChatMessageOrderSummary({
+    required this.count,
+    required this.inDisplayOrder,
+    required this.allSequenced,
+    required this.mixedSequenced,
+    required this.minSeq,
+    required this.maxSeq,
+    required this.seqInversions,
+    required this.timeInversions,
+    required this.first,
+    required this.last,
+  });
+
+  final int count;
+  final bool inDisplayOrder;
+  final bool allSequenced;
+  final bool mixedSequenced;
+  final int minSeq;
+  final int maxSeq;
+  final int seqInversions;
+  final int timeInversions;
+  final String first;
+  final String last;
+
+  @override
+  String toString() {
+    return 'count=$count inOrder=$inDisplayOrder allSeq=$allSequenced '
+        'mixedSeq=$mixedSequenced minSeq=$minSeq maxSeq=$maxSeq '
+        'seqInversions=$seqInversions timeInversions=$timeInversions '
+        'first=[$first] last=[$last]';
+  }
+}
+
+ChatMessageOrderSummary chatMessageOrderSummary(List<ChatMessage> messages) {
+  var minSeq = 0;
+  var maxSeq = 0;
+  var sequenced = 0;
+  var seqInversions = 0;
+  var timeInversions = 0;
+  for (var index = 0; index < messages.length; index += 1) {
+    final message = messages[index];
+    if (message.seq > 0) {
+      sequenced += 1;
+      if (minSeq == 0 || message.seq < minSeq) {
+        minSeq = message.seq;
+      }
+      if (message.seq > maxSeq) {
+        maxSeq = message.seq;
+      }
+    }
+    if (index > 0) {
+      final previous = messages[index - 1];
+      if (previous.seq > 0 && message.seq > 0) {
+        if (previous.seq > message.seq) {
+          seqInversions += 1;
+        }
+      } else if (previous.startedAt.isAfter(message.startedAt)) {
+        timeInversions += 1;
+      }
+    }
+  }
+  return ChatMessageOrderSummary(
+    count: messages.length,
+    inDisplayOrder: seqInversions == 0,
+    allSequenced: messages.isNotEmpty && sequenced == messages.length,
+    mixedSequenced: sequenced > 0 && sequenced < messages.length,
+    minSeq: minSeq,
+    maxSeq: maxSeq,
+    seqInversions: seqInversions,
+    timeInversions: timeInversions,
+    first: messages.isEmpty ? '' : _chatMessageOrderDebugLabel(messages.first),
+    last: messages.isEmpty ? '' : _chatMessageOrderDebugLabel(messages.last),
+  );
+}
+
+String chatMessageOrderTrace(
+  List<ChatMessage> messages, {
+  int maxItems = 12,
+}) {
+  if (messages.isEmpty) {
+    return '[]';
+  }
+  final clampedMax = math.max(1, maxItems);
+  final visible = messages.length <= clampedMax
+      ? messages
+      : <ChatMessage>[
+          ...messages.take(clampedMax ~/ 2),
+          ...messages.skip(messages.length - (clampedMax - clampedMax ~/ 2)),
+        ];
+  final labels = visible.map(_chatMessageOrderDebugLabel).join(' | ');
+  return messages.length <= clampedMax
+      ? labels
+      : '$labels | … omitted=${messages.length - visible.length}';
+}
+
+String _chatMessageOrderDebugLabel(ChatMessage message) {
+  final preview = previewText(chatMessagePreviewSource(message), max: 36)
+      .replaceAll('\n', r'\n');
+  return '${message.role.name}'
+      '#seq=${message.seq}'
+      '#at=${message.startedAt.toIso8601String()}'
+      '#text=$preview';
+}
+
 /// Inserts [message] into [messages] at the correct display position.
 ///
 /// Ordering priority:
@@ -224,10 +348,11 @@ void preserveLiveRuntimeStateForRefreshedChat(
   // When the source has live work (active turn, queued inputs, workforce), the
   // display state may be stale — for example after the app resumes from
   // background, when switching chats, or during long-running turns where the
-  // display-state endpoint has not yet caught up.  Preserve live state
-  // regardless of what the display state reports so the UI never loses the
-  // running conversation.
-  if (source.hasLiveWork) {
+  // display-state endpoint has not yet caught up. Preserve live state only
+  // while the backend still reports this chat as running; an idle backend
+  // projection is authoritative and should clear stale in-memory state.
+  final sourceHasOptimisticPrompt = _chatHasUnpersistedUserPrompt(source);
+  if (source.hasLiveWork && (backendRunning || sourceHasOptimisticPrompt)) {
     target
       ..activeSkills = source.activeSkills
       ..busy = source.busy
@@ -281,6 +406,66 @@ ChatConversation reconcileRefreshedChatInPlace(
     }
     return existing;
   }
+  // A bounded display-state refresh can be intentionally truncated while a turn
+  // is running. It is useful for restoring status/active-turn data, but it must
+  // not replace a fuller hydrated in-memory transcript with only the newest
+  // window. Doing so makes older messages in the currently visible running chat
+  // appear to vanish until a later full hydration. Keep the fuller transcript
+  // and merge any refreshed messages that are genuinely new.
+  final refreshedIsPartialWindow = refreshed.hasMoreBefore ||
+      (refreshed.totalBackendMessages > 0 &&
+          refreshed.messages.length < refreshed.totalBackendMessages);
+  final preserveFullerExistingWindow = refreshedIsPartialWindow &&
+      existing.messages.isNotEmpty &&
+      existing.messages.length >= refreshed.messages.length;
+  if (preserveFullerExistingWindow) {
+    _mergeRefreshedMessagesIntoExistingWindow(existing, refreshed.messages);
+    existing.toolFeed
+      ..clear()
+      ..addAll(refreshed.toolFeed);
+    final preservedModelRoute = existing.modelRoute.isNotEmpty
+        ? existing.modelRoute
+        : refreshed.modelRoute;
+    existing
+      ..activeSkills = List<ActiveSkillRef>.from(refreshed.activeSkills)
+      ..queuedInputs = List<QueuedChatInput>.from(refreshed.queuedInputs)
+      ..activeTurnSubscription = refreshed.activeTurnSubscription
+      ..activeTurnDone = refreshed.activeTurnDone
+      ..context = refreshed.context
+      ..modelRoute = preservedModelRoute
+      ..busy = refreshed.busy
+      ..stopRequested = refreshed.stopRequested
+      ..inactiveStreamTextCompacted = refreshed.inactiveStreamTextCompacted
+      ..AutoByTasteBootstrapped = refreshed.AutoByTasteBootstrapped
+      ..contextOverLimitNoticeShown = refreshed.contextOverLimitNoticeShown
+      ..activeInput = refreshed.activeInput
+      ..status = refreshed.status
+      ..hasMoreBefore = existing.hasMoreBefore || refreshed.hasMoreBefore
+      ..totalBackendMessages = math.max(
+        existing.totalBackendMessages,
+        refreshed.totalBackendMessages,
+      );
+    existing.compactionNoticeKeys
+      ..clear()
+      ..addAll(refreshed.compactionNoticeKeys);
+    final activeAssistant = refreshed.activeAssistant;
+    if (activeAssistant != null) {
+      replaceRefreshedActiveAssistantMessage(existing, activeAssistant);
+      ChatMessage? reboundAssistant;
+      for (final message in existing.messages) {
+        if (_chatMessagesRepresentSameBackendMessage(
+            message, activeAssistant)) {
+          reboundAssistant = message;
+          break;
+        }
+      }
+      existing.activeAssistant = reboundAssistant ?? activeAssistant;
+    }
+    if (!backendRunning) {
+      markConversationRuntimeIdle(existing);
+    }
+    return existing;
+  }
   preserveLiveRuntimeStateForRefreshedChat(
     existing,
     refreshed,
@@ -294,12 +479,23 @@ ChatConversation reconcileRefreshedChatInPlace(
   // from the conversation until the next full hydration — which is the
   // "switching chats loses the user prompt" bug. We mirror the existing
   // assistant-message preservation done by replaceRefreshedActiveAssistantMessage.
+  //
+  // Display-state refreshes can also include the same active prompt before it
+  // receives a backend id/seq (for example when reselecting a running chat from
+  // the sidebar). In that case the refreshed copy usually has the backend turn
+  // timestamp while the local optimistic copy has the client timestamp; blindly
+  // preserving both makes the older/newer optimistic prompt render again at the
+  // bottom of the active conversation. Only preserve a local prompt when the
+  // refreshed projection does not already contain that prompt text.
   final localOnlyUserMessages = <ChatMessage>[];
   for (final message in existing.messages) {
     if (message.role == MessageRole.user &&
         message.id.isEmpty &&
         message.seq == 0 &&
-        message.text.trim().isNotEmpty) {
+        message.text.trim().isNotEmpty &&
+        !refreshed.messages.any(
+          (item) => _chatUserMessagesHaveSameDisplayPrompt(item, message),
+        )) {
       localOnlyUserMessages.add(message);
     }
   }
@@ -310,19 +506,14 @@ ChatConversation reconcileRefreshedChatInPlace(
     if (existing.messages.any((item) => identical(item, message))) {
       continue;
     }
-    // If the refresh already persisted this prompt, keep the persisted copy so
-    // we don't duplicate it; only re-insert when the backend still lacks it.
-    final alreadyPersisted = existing.messages.any(
-      (item) =>
-          item.role == MessageRole.user &&
-          (item.id.isNotEmpty || item.seq > 0) &&
-          item.text.trim() == message.text.trim(),
-    );
-    if (alreadyPersisted) {
+    if (existing.messages.any(
+      (item) => _chatUserMessagesHaveSameDisplayPrompt(item, message),
+    )) {
       continue;
     }
     insertChatMessageInDisplayOrder(existing.messages, message);
   }
+  _dedupeLocalOnlyUserPromptMessages(existing.messages);
   existing.toolFeed
     ..clear()
     ..addAll(refreshed.toolFeed);
@@ -350,6 +541,126 @@ ChatConversation reconcileRefreshedChatInPlace(
     ..clear()
     ..addAll(refreshed.compactionNoticeKeys);
   return existing;
+}
+
+void _mergeRefreshedMessagesIntoExistingWindow(
+  ChatConversation existing,
+  List<ChatMessage> refreshedMessages,
+) {
+  for (final refreshed in refreshedMessages) {
+    final matchIndex = existing.messages.indexWhere(
+      (candidate) => _chatMessagesRepresentSameBackendMessage(
+        candidate,
+        refreshed,
+      ),
+    );
+    if (matchIndex >= 0) {
+      final existingMessage = existing.messages[matchIndex];
+      if (_refreshedMessageWouldDowngradeLiveMessage(
+        existingMessage,
+        refreshed,
+        existing.activeAssistant,
+      )) {
+        continue;
+      }
+      existing.messages[matchIndex] = refreshed;
+      continue;
+    }
+    insertChatMessageInDisplayOrder(existing.messages, refreshed);
+  }
+}
+
+bool _refreshedMessageWouldDowngradeLiveMessage(
+  ChatMessage existing,
+  ChatMessage refreshed,
+  ChatMessage? activeAssistant,
+) {
+  if (existing.role != MessageRole.assistant ||
+      refreshed.role != MessageRole.assistant ||
+      activeAssistant == null ||
+      !identical(existing, activeAssistant) ||
+      existing.turnDone) {
+    return false;
+  }
+  final existingText = existing.text.trim();
+  if (existingText.isEmpty) {
+    return false;
+  }
+  final refreshedText = refreshed.text.trim();
+  final refreshedReasoning = refreshed.reasoningText.trim();
+  if (refreshedText.isEmpty && refreshedReasoning.isEmpty) {
+    return true;
+  }
+  return existingText.length > refreshedText.length + 128 &&
+      !existingText.startsWith(refreshedText);
+}
+
+bool _chatMessagesRepresentSameBackendMessage(ChatMessage a, ChatMessage b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a.seq > 0 && b.seq > 0) {
+    return a.seq == b.seq;
+  }
+  if (a.id.trim().isNotEmpty && b.id.trim().isNotEmpty) {
+    return a.id == b.id;
+  }
+  return a.role == b.role &&
+      a.text.trim() == b.text.trim() &&
+      a.reasoningText.trim() == b.reasoningText.trim() &&
+      a.startedAt == b.startedAt;
+}
+
+bool _chatHasUnpersistedUserPrompt(ChatConversation chat) {
+  return chat.messages.any((message) =>
+      message.role == MessageRole.user &&
+      message.id.isEmpty &&
+      message.seq == 0 &&
+      message.text.trim().isNotEmpty);
+}
+
+bool _chatUserMessagesHaveSameDisplayPrompt(ChatMessage a, ChatMessage b) {
+  if (a.role != MessageRole.user || b.role != MessageRole.user) {
+    return false;
+  }
+  final aText = a.text.trim();
+  final bText = b.text.trim();
+  return aText.isNotEmpty && aText == bText;
+}
+
+void _dedupeLocalOnlyUserPromptMessages(List<ChatMessage> messages) {
+  final seenPromptTexts = <String>{};
+  for (var index = messages.length - 1; index >= 0; index -= 1) {
+    final message = messages[index];
+    if (message.role != MessageRole.user) {
+      continue;
+    }
+    final text = message.text.trim();
+    if (text.isEmpty) {
+      continue;
+    }
+    if (seenPromptTexts.add(text)) {
+      continue;
+    }
+    if (message.id.isEmpty && message.seq == 0) {
+      messages.removeAt(index);
+    }
+  }
+}
+
+void applyChatHydrationFailureState(ChatConversation chat, String error) {
+  if (chat.hasLiveWork && chat.messages.isNotEmpty) {
+    if (chat.status.trim().isEmpty || chat.status == 'loading chat') {
+      chat.status = 'running';
+    }
+    return;
+  }
+  chat.status = 'chat load failed';
+  chat.busy = false;
+  chat.activeAssistant = null;
+  if (chat.messages.isEmpty) {
+    chat.messages.add(ChatMessage.assistant('chat load failed: $error'));
+  }
 }
 
 void markConversationRuntimeIdle(

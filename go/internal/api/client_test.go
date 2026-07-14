@@ -185,6 +185,60 @@ func TestClientBuildRequestNormalizesLateSystemMessageForVLLMQueuedInput(t *test
 	}
 }
 
+func TestDoOpenAICompatibleRequestNormalizesLateSystemBeforeHTTP(t *testing.T) {
+	requestSeen := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		var payload struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(payload.Messages) != 3 {
+			t.Fatalf("messages len = %d, want 3: %#v", len(payload.Messages), payload.Messages)
+		}
+		if payload.Messages[0].Role != "system" {
+			t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+		}
+		if !strings.Contains(payload.Messages[0].Content, "base system") || !strings.Contains(payload.Messages[0].Content, "late system") {
+			t.Fatalf("system content = %q, want merged system content", payload.Messages[0].Content)
+		}
+		for i := 1; i < len(payload.Messages); i++ {
+			if payload.Messages[i].Role == "system" || payload.Messages[i].Role == "developer" {
+				t.Fatalf("instruction message at index %d after send-time normalization: %#v", i, payload.Messages)
+			}
+		}
+		requestSeen <- struct{}{}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer server.Close()
+
+	client := newTestClientWithModel(t, config.ProviderOpenAI, server.URL+"/v1", "local-model")
+	client.httpClient = server.Client()
+	body := []byte(`{"model":"local-model","messages":[{"role":"user","content":"first"},{"role":"system","content":"late system"},{"role":"developer","content":"base system"},{"role":"user","content":"next"}],"stream":true}`)
+	resp, err := client.doOpenAICompatibleRequest(context.Background(), body)
+	if err != nil {
+		t.Fatalf("doOpenAICompatibleRequest error: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	select {
+	case <-requestSeen:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive request")
+	}
+}
+
 func TestClientBuildLocalResponsesRequestAddsNonEmptyUserQuery(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
 	client.openAIAPI = "responses"
@@ -3222,9 +3276,7 @@ func TestClientGenerateTextOpenAICompatibleAcceptsArrayContentWithoutUsage(t *te
 func TestClientGenerateTextOpenAICompatibleExtractsQuestionFromReasoningOnlyResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"1. Analyze
-2. Final Selection:
-\"What single friction point should the CLI notes app remove first?\""},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":256}}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"1. Analyze\n2. Final Selection:\n\"What single friction point should the CLI notes app remove first?\""},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":256}}`))
 	}))
 	defer server.Close()
 
@@ -4474,10 +4526,10 @@ func TestNewClientAppliesVLLMDefaultChatTemplateKwargs(t *testing.T) {
 			DefaultProvider: &providerID,
 			Providers: map[string]config.ProviderEndpointConfig{
 				providerID: {
-					Type:       "vllm",
-					BaseURL:    "http://localhost:8000/v1",
-					OpenAIAPI:  "chat_completions",
-					Auth:       "none",
+					Type:      "vllm",
+					BaseURL:   "http://localhost:8000/v1",
+					OpenAIAPI: "chat_completions",
+					Auth:      "none",
 				},
 			},
 		},

@@ -11,7 +11,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _providerManagerPageVisible = false;
       _selectedSkill = null;
       _createFreshLocalChat(activate: true);
-      _compactHistoryChatId = '';
       _workspaceTodos = const [];
     });
     unawaited(_refreshTodos());
@@ -23,7 +22,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
       _createFreshStandaloneChat(activate: true);
-      _compactHistoryChatId = '';
       _workspaceTodos = const [];
     });
     _focusNode.requestFocus();
@@ -56,6 +54,38 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         pinned ? 'Pinned chat' : 'Unpinned chat',
       );
     }
+  }
+
+  void _clearSidebarUnreadCompletedChat(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical.isEmpty ||
+        !_unreadCompletedSidebarChatIds.contains(canonical)) {
+      return;
+    }
+    _setHomeState(() {
+      final next = Set<String>.from(_unreadCompletedSidebarChatIds)
+        ..remove(canonical);
+      _unreadCompletedSidebarChatIds = next;
+    });
+    unawaited(
+      _persistSidebarUnreadCompletedChats(_unreadCompletedSidebarChatIds),
+    );
+  }
+
+  void _markSidebarChatUnreadCompleted(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical.isEmpty ||
+        canonical == canonicalChatHistoryId(_activeChatId)) {
+      return;
+    }
+    _setHomeState(() {
+      final next = Set<String>.from(_unreadCompletedSidebarChatIds)
+        ..add(canonical);
+      _unreadCompletedSidebarChatIds = next;
+    });
+    unawaited(
+      _persistSidebarUnreadCompletedChats(_unreadCompletedSidebarChatIds),
+    );
   }
 
   void _insertPrompt(String prompt) {
@@ -157,7 +187,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
     final existing = _chatById(id);
     if (existing != null && existing.messages.isNotEmpty) {
-      if (chatConversationSatisfiesHistorySummary(existing, item)) {
+      if (chatConversationCanOpenFromHistorySummary(existing, item)) {
         debugPrint(
             '[TasteCode ChatHistory] _cachedHistoryChat found in _chats: $id (${existing.messages.length} messages)');
         return existing;
@@ -183,7 +213,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           '[TasteCode ChatHistory] _cachedHistoryChat workspace mismatch for: $id (stored=${chat.workspacePath}, current=$_workspacePath, match=$workspaceMatch)');
       return null;
     }
-    if (!chatConversationSatisfiesHistorySummary(chat, item)) {
+    if (!chatConversationCanOpenFromHistorySummary(chat, item)) {
       debugPrint(
           '[TasteCode ChatHistory] _cachedHistoryChat ignoring incomplete store entry: $id '
           '(cached=${chat.messageCount}, users=${chat.userCount}, assistants=${chat.assistantCount}; '
@@ -198,6 +228,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   void _openProjectHistory(ProjectChatHistoryItem item) {
     final chatId = canonicalChatHistoryId(item.chatId);
     if (chatId.isNotEmpty) {
+      _clearSidebarUnreadCompletedChat(chatId);
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory called: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
       final cached = _cachedHistoryChat(item);
@@ -224,7 +255,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
                 '[TasteCode ChatHistory] _openProjectHistory added new chat to _chats: $chatId');
           }
           _activeChatId = chatId;
-          _compactHistoryChatId = cached.hasLiveWork ? '' : chatId;
           if (item.running && !cached.busy) {
             cached
               ..busy = true
@@ -268,6 +298,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     if (chatId.isEmpty) {
       return;
     }
+    _clearSidebarUnreadCompletedChat(chatId);
     // A standalone chat's workspace path is either empty (web) or carries the
     // standalone marker (desktop on-disk path). Match on the scope, not on an
     // empty path, so desktop standalone chats can be reselected after they have
@@ -307,7 +338,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         _chats.add(selectedChat);
       }
       _activeChatId = chatId;
-      _compactHistoryChatId = selectedChat.hasLiveWork ? '' : chatId;
       if (item.running && !selectedChat.busy) {
         selectedChat
           ..busy = true
@@ -400,6 +430,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           backendRunning: displayState.running,
         );
       }
+      final refreshedOrder = chatMessageOrderSummary(refreshed.messages);
+      unawaited(_writeUiLogTrace(
+        'message-trace phase=display-refresh-fetched chat=$id '
+        '$refreshedOrder trace=${chatMessageOrderTrace(refreshed.messages)}',
+      ));
       final existingDetail = _conversationStore.detailFor(id);
       if (existingDetail != null &&
           _displayStateWouldDowngradeHydratedChat(
@@ -454,7 +489,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         if (wasActive) {
           _conversationStore.hydrate(detail);
           _activeChatId = id;
-          _compactHistoryChatId = resolved.hasLiveWork ? '' : id;
           _status = resolved.busy ? resolved.status : 'ready';
         } else {
           _conversationStore.cacheHydratedDetail(detail);
@@ -609,9 +643,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       unawaited(_writeUiLogTrace(
         'message-trace phase=hydrated chat=$chatId '
-        'messages=${detail.chat.messages.length} '
-        'minSeq=$hydrateMinSeq maxSeq=$hydrateMaxSeq '
-        'loadedThroughSeq=${detail.hydratedThroughSeq}',
+        '${chatMessageOrderSummary(detail.chat.messages)} '
+        'loadedThroughSeq=${detail.hydratedThroughSeq} '
+        'trace=${chatMessageOrderTrace(detail.chat.messages)}',
       ));
       final retainedTextChars = detail.chat.messages.fold<int>(
         0,
@@ -681,14 +715,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         _chatHydrationErrors[chatId] = error.toString();
         final failed = _chatById(chatId);
         if (failed != null) {
-          failed.status = 'chat load failed';
-          failed.busy = false;
-          failed.activeAssistant = null;
-          if (failed.messages.isEmpty) {
-            failed.messages.add(
-              ChatMessage.assistant('chat load failed: $error'),
-            );
-          }
+          applyChatHydrationFailureState(failed, error.toString());
           _conversationStore.upsertSummary(
             ConversationSummary.fromChat(failed, active: wasActive)
                 .copyWith(hydrated: false, status: 'chat load failed'),

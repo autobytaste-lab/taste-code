@@ -21,6 +21,73 @@ import (
 
 // TestOpenAiCompatConfig verifies the behavior covered by open ai compat config.
 
+func TestOpenAICompatStreamRawRequestNormalizesLateSystemBeforeHTTP(t *testing.T) {
+	requestSeen := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("path = %q, want /v1/chat/completions", r.URL.Path)
+		}
+		var payload struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(payload.Messages) != 4 {
+			t.Fatalf("messages len = %d, want 4: %#v", len(payload.Messages), payload.Messages)
+		}
+		if payload.Messages[0].Role != "system" {
+			t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+		}
+		systemContent := payload.Messages[0].Content
+		for _, want := range []string{"base runtime prompt", "turn complete summary"} {
+			if !strings.Contains(systemContent, want) {
+				t.Fatalf("system content = %q, missing %q", systemContent, want)
+			}
+		}
+		for i := 1; i < len(payload.Messages); i++ {
+			if payload.Messages[i].Role == "system" || payload.Messages[i].Role == "developer" {
+				t.Fatalf("instruction message at index %d after raw-request normalization: %#v", i, payload.Messages)
+			}
+		}
+		requestSeen <- struct{}{}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	client := NewOpenAiCompatClient("not-needed", OpenAiCompatConfigVLLM()).WithBaseURL(server.URL + "/v1")
+	client.httpClient = server.Client()
+	events, err := client.StreamMessage([]types.ConversationMessage{
+		types.NewUserText("first"),
+		{Role: types.MessageRoleAssistant, Blocks: []types.ContentBlock{{Type: "text", Text: "done"}}},
+		{Role: types.MessageRoleSystem, Blocks: []types.ContentBlock{{Type: "text", Text: "turn complete summary"}}},
+		types.NewUserText("next prompt"),
+	}, SendOptions{
+		Model:        "local-model",
+		SystemPrompt: "base runtime prompt",
+		MaxTokens:    64,
+	})
+	if err != nil {
+		t.Fatalf("StreamMessage error: %v", err)
+	}
+	for evt := range events {
+		if evt.Type == "error" {
+			t.Fatalf("unexpected stream error: %s", evt.TextDelta)
+		}
+	}
+	select {
+	case <-requestSeen:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive request")
+	}
+}
+
 func TestOpenAICompatVLLMAntiLoopDefaultsInRequest(t *testing.T) {
 	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfigVLLM()).WithBaseURL("http://192.168.100.103:8000/v1")
 

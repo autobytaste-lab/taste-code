@@ -24,11 +24,19 @@ RuntimeTool _tool({
 
 ChatMessage _completedToolMessage({
   String finalText = 'FINAL ASSISTANT OUTPUT should be clear',
+  bool withFileChanges = true,
 }) {
   final message = ChatMessage.assistant('', turnDone: false);
   message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
   message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
   message.appendText(finalText);
+  if (withFileChanges) {
+    message.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+      ],
+    );
+  }
   message.markTurnDone();
   return message;
 }
@@ -85,11 +93,35 @@ void main() {
       find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
       findsNothing,
     );
-    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('turn-activity-assistant-summary')),
       findsNothing,
     );
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+      'completed assistant tool turn without file changes keeps inline activity summary',
+      (tester) async {
+    final message = _completedToolMessage(withFileChanges: false);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
     expect(
       find.textContaining('RAW_TOOL_RESULT', findRichText: true),
@@ -107,6 +139,11 @@ void main() {
       'POST-TOOL THINKING BLOCK should be cleared before the final answer',
     );
     message.appendText('FINAL ASSISTANT OUTPUT should be clear');
+    message.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+      ],
+    );
     message.markTurnDone();
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
@@ -121,7 +158,7 @@ void main() {
       find.textContaining('POST-TOOL THINKING BLOCK'),
       findsNothing,
     );
-    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
   });
 
   testWidgets(
@@ -131,6 +168,11 @@ void main() {
     message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
     message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
     message.text = 'FINAL ASSISTANT OUTPUT should be clear';
+    message.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+      ],
+    );
     message.markTurnDone();
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
@@ -144,7 +186,7 @@ void main() {
       find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
       findsNothing,
     );
-    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);
     expect(
       find.textContaining('RAW_TOOL_RESULT', findRichText: true),
@@ -168,7 +210,7 @@ void main() {
 
     expect(find.textContaining('Detailed final answer'), findsOneWidget);
     expect(find.textContaining(tail), findsOneWidget);
-    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
   });
 
   testWidgets('running assistant tool turn keeps live mixed rendering',
@@ -591,5 +633,101 @@ void main() {
     expect(find.textContaining('Final answer after tool.'), findsOneWidget);
     expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
         findsNothing);
+  });
+
+  testWidgets(
+      'compact conversation keeps latest completed assistant work visible under prompt',
+      (tester) async {
+    final assistant = _completedToolMessage(
+      finalText: 'FINAL ASSISTANT OUTPUT remains visible in compact mode',
+    );
+    assistant.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ConversationSurfaceTestHarness(
+        compactAssistantHistory: true,
+        messages: [
+          ChatMessage.user('Build the generated file.'),
+          assistant,
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Build the generated file.'), findsOneWidget);
+    expect(find.textContaining('Worked · tap'), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT remains visible'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+        findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+  });
+
+  testWidgets(
+      'compact conversation renders all completed assistant final outputs',
+      (tester) async {
+    final first = _completedToolMessage(finalText: 'FIRST FINAL visible');
+    first.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/first.dart', added: 1, removed: 0),
+      ],
+    );
+    final second = _completedToolMessage(finalText: 'SECOND FINAL visible');
+    second.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/second.dart', added: 2, removed: 0),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ConversationSurfaceTestHarness(
+        compactAssistantHistory: true,
+        messages: [
+          ChatMessage.user('First prompt'),
+          first,
+          ChatMessage.user('Second prompt'),
+          second,
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('First prompt'), findsOneWidget);
+    expect(find.text('Second prompt'), findsOneWidget);
+    expect(find.textContaining('Worked · tap'), findsNothing);
+    expect(
+        find.byKey(const ValueKey('turn-activity-summary')), findsNWidgets(2));
+    expect(find.textContaining('FIRST FINAL visible'), findsOneWidget);
+    expect(find.textContaining('SECOND FINAL visible'), findsOneWidget);
+  });
+
+  testWidgets(
+      'compact conversation keeps loaded assistant history visible without prompt owner',
+      (tester) async {
+    final orphan = _completedToolMessage(finalText: 'ORPHAN FINAL visible');
+    orphan.turnSummary = const TurnToolSummary(
+      changedFiles: [
+        DiffFileSummary(path: 'lib/orphan.dart', added: 3, removed: 0),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ConversationSurfaceTestHarness(
+        compactAssistantHistory: true,
+        messages: [orphan],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Worked · tap'), findsNothing);
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
+    expect(find.textContaining('ORPHAN FINAL visible'), findsOneWidget);
   });
 }

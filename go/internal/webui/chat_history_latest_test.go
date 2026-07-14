@@ -265,6 +265,55 @@ func TestProjectChatHistoryFromFileScansPastInitialMessages(t *testing.T) {
 	}
 }
 
+func TestChatMessagesFromSessionPreservesOrderWhenSeqIsMixed(t *testing.T) {
+	sess := sessionpkg.New()
+	sess.SessionID = "mixed-seq-history"
+
+	legacyAssistant := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("legacy assistant answer")})
+	legacyAssistant.Seq = 0
+	legacyAssistant.CreatedAt = 1000
+	prompt := types.NewUserText("follow-up prompt")
+	prompt.Seq = 2
+	prompt.CreatedAt = 2000
+	answer := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("follow-up answer")})
+	answer.Seq = 3
+	answer.CreatedAt = 3000
+	sess.Messages = []types.ConversationMessage{legacyAssistant, prompt, answer}
+
+	messages := chatMessagesFromSession(sess)
+	if len(messages) != 3 {
+		t.Fatalf("messages length = %d, want 3: %#v", len(messages), messages)
+	}
+	if got := messages[0].Text; got != "legacy assistant answer" {
+		t.Fatalf("message[0] = %q, want legacy assistant answer", got)
+	}
+	if got := messages[1].Text; got != "follow-up prompt" {
+		t.Fatalf("message[1] = %q, want follow-up prompt", got)
+	}
+	if got := messages[2].Text; got != "follow-up answer" {
+		t.Fatalf("message[2] = %q, want follow-up answer", got)
+	}
+}
+
+func TestChatMessagesFromSessionSortsWhenAllSeqPresent(t *testing.T) {
+	sess := sessionpkg.New()
+	sess.SessionID = "all-seq-history"
+
+	answer := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("answer")})
+	answer.Seq = 2
+	prompt := types.NewUserText("prompt")
+	prompt.Seq = 1
+	sess.Messages = []types.ConversationMessage{answer, prompt}
+
+	messages := chatMessagesFromSession(sess)
+	if len(messages) != 2 {
+		t.Fatalf("messages length = %d, want 2: %#v", len(messages), messages)
+	}
+	if messages[0].Text != "prompt" || messages[1].Text != "answer" {
+		t.Fatalf("messages order = %q then %q, want prompt then answer", messages[0].Text, messages[1].Text)
+	}
+}
+
 func TestChatHistoryAPIListsBadgerBackedSessions(t *testing.T) {
 	workspace := t.TempDir()
 	badgerPath := filepath.Join(t.TempDir(), "badger-sessions")

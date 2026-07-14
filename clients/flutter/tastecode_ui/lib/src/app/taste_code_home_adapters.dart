@@ -23,6 +23,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       },
       expandedProjectPaths: _expandedProjectPaths,
       pinnedChatIds: _pinnedSidebarChatIds,
+      unreadCompletedChatIds: _unreadCompletedSidebarChatIds,
       historyLoadingWorkspaces: _chatHistoryLoadingWorkspaces,
       searchController: _sidebarSearchController,
       searchFocusNode: _sidebarSearchFocusNode,
@@ -556,19 +557,28 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
   }
 
   Widget _buildConversation() {
-    final performanceDecision = _evaluateChatPerformance(_activeChat);
+    final activeChat = _activeChat;
+    final performanceDecision = _evaluateChatPerformance(activeChat);
+    if (activeChat.hasLiveWork || activeChat.busy) {
+      _recordConversationOrderTrace(
+        chat: activeChat,
+        phase: 'active-running-build',
+      );
+      _recordRunningVsHydratedConversationTrace(
+        chat: activeChat,
+        phase: 'active-running-build',
+      );
+    }
     return _TasteCodeConversationSurface(
-      chatId: canonicalChatHistoryId(_activeChat.id),
+      chatId: canonicalChatHistoryId(activeChat.id),
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
-      messages: _messages,
-      compactAssistantHistory:
-          _compactHistoryChatId == canonicalChatHistoryId(_activeChat.id),
-      revision: _activeConversationRevision,
+      messages: activeChat.messages,
+      compactAssistantHistory: true,
       activeTurnRevision: _activeTurnRevision,
       scrollController: _scrollController,
       showScrollToBottomButton: _showScrollToBottomButton,
-      workspacePath: _activeChat.workspacePath,
+      workspacePath: activeChat.workspacePath,
       runtimeBaseUrl: _api.baseUrl,
       onAnswerAsk: _answerAsk,
       onStopTurn: _stopActiveChatTurn,
@@ -579,7 +589,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       performanceProbe: _chatPerformanceProbe,
       deferLatestAssistantRichContent:
           performanceDecision.deferLatestAssistantRichContent,
-      hasMoreBefore: _activeChat.hasMoreBefore,
+      hasMoreBefore: activeChat.hasMoreBefore,
       loadingEarlierMessages: _loadingEarlierMessageIds
           .contains(canonicalChatHistoryId(_activeChatId)),
       onLoadEarlierMessages: _loadEarlierMessagesForActiveChat,

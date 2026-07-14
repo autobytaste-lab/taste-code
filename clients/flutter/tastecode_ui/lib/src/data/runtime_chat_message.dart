@@ -625,13 +625,26 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
       if (element.kind == ConversationElementKind.reasoning) {
         final existingText = out.last.text.trim();
         final newText = element.text.trim();
-        if (existingText != newText &&
-            !existingText.contains(newText) &&
-            !newText.contains(existingText)) {
-          out.last.appendText('\n${element.text}');
+        if (existingText == newText) {
+          // Identical text — already coalesced, skip.
+          changed = true;
+          return;
         }
-        changed = true;
-        return;
+        if (newText.startsWith(existingText)) {
+          // Cumulative streaming delta — append only the new suffix.
+          out.last.appendText(newText.substring(existingText.length));
+          changed = true;
+          return;
+        }
+        if (existingText.startsWith(newText)) {
+          // New text is a prefix of existing — the delta arrived out of
+          // order or was overwritten; treat as a no-op since the existing
+          // content already covers it.
+          changed = true;
+          return;
+        }
+        // Completely unrelated reasoning blocks — start a new element so
+        // that separate thoughts are never merged together.
       }
       if (element.kind == ConversationElementKind.text) {
         out.last.appendText(element.text);

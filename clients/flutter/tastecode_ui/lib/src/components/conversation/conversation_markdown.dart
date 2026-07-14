@@ -488,13 +488,10 @@ class _AssistantTextBlock extends StatelessWidget {
         .toList(growable: false);
     Widget body;
     if (deferRichContent) {
-      body = _StreamingAssistantMarkdownBlock(
-        text: renderText,
-        baseStyle: style,
-        workspacePath: workspacePath,
-        onShowArtifactInReview: onShowArtifactInReview,
-        onOpenBrowserTarget: onOpenBrowserTarget,
-        onOpenArtifact: onOpenArtifact,
+      body = Text(
+        renderText,
+        key: const ValueKey('cheap-streaming-assistant-text'),
+        style: style,
       );
     } else if (selectable) {
       body = _AssistantMarkdownBlock(
@@ -2585,12 +2582,29 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
                 imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
                 child: child,
               );
-        return Transform.translate(
+        final animatedChild = Transform.translate(
           offset: Offset(0, (1 - easedTailProgress) * 2.0),
           child: Opacity(
             opacity: (0.58 + easedTailProgress * 0.42).clamp(0.0, 1.0),
             child: revealedChild,
           ),
+        );
+        if (visibleEnd >= widget.text.length) {
+          return animatedChild;
+        }
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            animatedChild,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0,
+                  child: Text(widget.text),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
