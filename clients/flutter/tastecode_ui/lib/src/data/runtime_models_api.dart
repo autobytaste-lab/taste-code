@@ -903,6 +903,29 @@ class TasteCodeApi implements RuntimeApiClient {
   }
 
   @override
+  Future<ProjectChatHistoryItem> createProjectChat({
+    String? cwd,
+    String title = 'New chat',
+    ChatModelRoute modelRoute = ChatModelRoute.empty,
+  }) async {
+    final body = <String, dynamic>{
+      'action': 'create',
+      'title': title.trim().isEmpty ? 'New chat' : title.trim(),
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+      if (modelRoute.isNotEmpty) 'modelRoute': modelRoute.toJson(),
+    };
+    final response = await _client.post(
+      _uri(_withWorkspaceQuery('/api/chat-history', cwd)),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return ProjectChatHistoryItem.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  @override
   Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory(
       {String? cwd}) async {
     final response =

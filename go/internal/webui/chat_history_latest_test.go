@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -307,6 +308,52 @@ func TestChatHistoryAPIListsBadgerBackedSessions(t *testing.T) {
 	item := body.History[0]
 	if item.ChatID != "badger-sidebar-chat" || item.Title != "badger prompt appears in sidebar" || item.Preview != "badger prompt appears in sidebar" {
 		t.Fatalf("history item = %#v, want badger sidebar chat", item)
+	}
+}
+
+func TestChatHistoryAPICreatesBadgerBackedSession(t *testing.T) {
+	workspace := t.TempDir()
+	badgerPath := filepath.Join(t.TempDir(), "badger-sessions")
+	repo, err := badgerrepo.Open(badgerPath, workspace)
+	if err != nil {
+		t.Fatalf("open badger repo: %v", err)
+	}
+	defer repo.Close()
+
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    workspace,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+	body := strings.NewReader(`{"action":"create","title":"first prompt title","modelRoute":{"providerId":"anthropic","model":"claude-3-5-sonnet"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/chat-history?cwd="+url.QueryEscape(workspace), body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var item chatHistoryDTO
+	if err := json.NewDecoder(rec.Body).Decode(&item); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if item.ChatID == "" {
+		t.Fatalf("created item has empty chat id: %#v", item)
+	}
+	if item.Title != "first prompt title" || item.Preview != "No messages yet" || item.MessageCount != 0 {
+		t.Fatalf("created item = %#v, want empty titled history item", item)
+	}
+	if item.ModelRoute.ProviderID != "anthropic" || item.ModelRoute.Model != "claude-3-5-sonnet" {
+		t.Fatalf("model route = %#v", item.ModelRoute)
+	}
+
+	loaded, err := repo.Load(context.Background(), persist.SessionRef{ID: item.ChatID})
+	if err != nil {
+		t.Fatalf("load created session: %v", err)
+	}
+	if loaded.Session == nil || loaded.Session.Title != "first prompt title" {
+		t.Fatalf("loaded session = %#v", loaded.Session)
 	}
 }
 

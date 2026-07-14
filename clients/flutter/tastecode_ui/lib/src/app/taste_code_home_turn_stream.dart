@@ -418,10 +418,96 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     _focusNode.requestFocus();
   }
 
+  Future<ChatConversation> _ensureBackendChatForOutgoingTurn(
+    ChatConversation chat,
+    QueuedChatInput queued,
+  ) async {
+    final localId = canonicalChatHistoryId(chat.id);
+    if (!localId.startsWith('local-') || !chat.isReusableEmptyChat) {
+      return chat;
+    }
+
+    try {
+      final created = await _chatApi.createProjectChat(
+        cwd: chat.workspacePath,
+        title: queued.input.trim().isEmpty
+            ? chat.title
+            : previewText(queued.input, max: 72),
+        modelRoute:
+            queued.modelRoute.isNotEmpty ? queued.modelRoute : chat.modelRoute,
+      );
+      if (!mounted) {
+        return chat;
+      }
+      final backendId = canonicalChatHistoryId(created.chatId);
+      if (backendId.isEmpty || backendId == localId) {
+        return chat;
+      }
+
+      final promoted = ChatConversation(
+        id: backendId,
+        title: created.title.trim().isEmpty ? chat.title : created.title,
+        workspacePath: chat.workspacePath,
+        context: chat.context,
+        modelRoute: created.modelRoute.isNotEmpty
+            ? created.modelRoute
+            : (queued.modelRoute.isNotEmpty
+                ? queued.modelRoute
+                : chat.modelRoute),
+        status: chat.status,
+        activeSkills: chat.activeSkills,
+        createdAt: created.createdAt,
+      )
+        ..queuedInputs = chat.queuedInputs
+        ..activeTurnSubscription = chat.activeTurnSubscription
+        ..activeTurnDone = chat.activeTurnDone
+        ..activeAssistant = chat.activeAssistant
+        ..busy = chat.busy
+        ..stopRequested = chat.stopRequested
+        ..inactiveStreamTextCompacted = chat.inactiveStreamTextCompacted
+        ..AutoByTasteBootstrapped = chat.AutoByTasteBootstrapped
+        ..contextOverLimitNoticeShown = chat.contextOverLimitNoticeShown
+        ..activeInput = chat.activeInput;
+      promoted.compactionNoticeKeys.addAll(chat.compactionNoticeKeys);
+      promoted.messages.addAll(chat.messages);
+      promoted.toolFeed.addAll(chat.toolFeed);
+
+      _setHomeState(() {
+        final index = _chats.indexWhere(
+          (item) => canonicalChatHistoryId(item.id) == localId,
+        );
+        if (index >= 0) {
+          _chats[index] = promoted;
+        } else {
+          _chats.add(promoted);
+        }
+        if (canonicalChatHistoryId(_activeChatId) == localId) {
+          _activeChatId = backendId;
+        }
+        _conversationStore.remove(localId);
+        _conversationStore.activateHydrated(promoted);
+        final workspaceKey = normalizeWorkspacePath(promoted.workspacePath);
+        final history = _chatHistoryByWorkspace[workspaceKey];
+        if (history != null &&
+            !history.any(
+                (item) => canonicalChatHistoryId(item.chatId) == backendId)) {
+          _chatHistoryByWorkspace[workspaceKey] = [created, ...history];
+        }
+      });
+      _notifyConversationSummariesChanged();
+      _notifyActiveConversationChanged();
+      return promoted;
+    } catch (error) {
+      debugPrint('[TasteCode Chat] failed to create backend chat: $error');
+      return chat;
+    }
+  }
+
   Future<void> _runQueuedInputForChat(
     ChatConversation chat,
     QueuedChatInput queued,
   ) async {
+    chat = await _ensureBackendChatForOutgoingTurn(chat, queued);
     _activateChatForOutgoingTurn(chat);
     if (chat.busy) {
       _mutateChatAndSummary(chat, () {

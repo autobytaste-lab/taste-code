@@ -44,22 +44,52 @@ func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root is invalid"})
 		return
 	}
-	if r.Method == http.MethodDelete || r.Method == http.MethodPost {
-		if r.Method == http.MethodPost {
-			action, err := parseChatHistoryMutationAction(r)
+	if r.Method == http.MethodPost {
+		req, action, err := parseChatHistoryPostRequest(r)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+			return
+		}
+		if action == "create" || action == "new" {
+			created, err := s.createChatHistoryView(r.Context(), workspaceRoot, req)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("invalid JSON: %v", err)})
+				logger.Default().Error("webui.chat_history_create_failed", err,
+					"workspace_root", workspaceRoot,
+				)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 				return
 			}
-			if action != "clear" && action != "delete" && action != "archive" && action != "archive_all" {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be archive"})
-				return
-			}
-			logger.Default().Info("webui.chat_history_mutation",
-				"action", action,
+			logger.Default().Info("webui.chat_history_create_success",
+				"workspace_root", workspaceRoot,
+				"chat_id", created.ChatID,
+			)
+			writeJSON(w, http.StatusCreated, created)
+			return
+		}
+		if action != "clear" && action != "delete" && action != "archive" && action != "archive_all" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be create or archive"})
+			return
+		}
+		logger.Default().Info("webui.chat_history_mutation",
+			"action", action,
+			"workspace_root", workspaceRoot,
+		)
+		result, err := s.archiveAllChatHistoryView(workspaceRoot)
+		if err != nil {
+			logger.Default().Error("webui.chat_history_archive_failed", err,
 				"workspace_root", workspaceRoot,
 			)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
 		}
+		logger.Default().Info("webui.chat_history_archive_success",
+			"workspace_root", workspaceRoot,
+			"archived_count", result.Archived,
+		)
+		writeJSON(w, http.StatusOK, result)
+		return
+	}
+	if r.Method == http.MethodDelete {
 		result, err := s.archiveAllChatHistoryView(workspaceRoot)
 		if err != nil {
 			logger.Default().Error("webui.chat_history_archive_failed", err,
@@ -189,6 +219,25 @@ func (s *Server) handleChatHistoryItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
+}
+
+// parseChatHistoryPostRequest implements create/archive parsing for the chat-history collection.
+func parseChatHistoryPostRequest(r *http.Request) (chatHistoryCreateRequest, string, error) {
+	action := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("action")))
+	if r.Body == nil {
+		return chatHistoryCreateRequest{}, action, nil
+	}
+	var req chatHistoryCreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err == io.EOF {
+			return req, action, nil
+		}
+		return req, "", err
+	}
+	if action == "" {
+		action = strings.ToLower(strings.TrimSpace(req.Action))
+	}
+	return req, action, nil
 }
 
 // parseChatHistoryMutationAction implements the parse chat history mutation action operation.

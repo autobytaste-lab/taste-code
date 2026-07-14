@@ -161,6 +161,12 @@ RuntimeTurnApiClient runtimeTurnApiClientFor(
 }
 
 abstract interface class RuntimeChatApiClient {
+  Future<ProjectChatHistoryItem> createProjectChat({
+    String? cwd,
+    String title = 'New chat',
+    ChatModelRoute modelRoute = ChatModelRoute.empty,
+  });
+
   Future<List<ProjectChatHistoryItem>> fetchProjectChatHistory({String? cwd});
 
   Future<ProjectChatConversation> fetchProjectChatConversation(
@@ -298,6 +304,28 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
   Future<void> dispose() async {
     if (_ownsChannel) {
       await _channel.shutdown();
+    }
+  }
+
+  @override
+  Future<ProjectChatHistoryItem> createProjectChat({
+    String? cwd,
+    String title = 'New chat',
+    ChatModelRoute modelRoute = ChatModelRoute.empty,
+  }) async {
+    final httpApi = TasteCodeApi(
+      baseUrl: httpBaseUrl,
+      pairingToken: pairingToken,
+      runtimeAuthToken: runtimeAuthToken,
+    );
+    try {
+      return await httpApi.createProjectChat(
+        cwd: cwd,
+        title: title,
+        modelRoute: modelRoute,
+      );
+    } finally {
+      httpApi.dispose();
     }
   }
 

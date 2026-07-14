@@ -613,6 +613,13 @@ type chatHistoryMutationRequest struct {
 	Action string `json:"action"`
 }
 
+type chatHistoryCreateRequest struct {
+	Action        string         `json:"action,omitempty"`
+	WorkspaceRoot string         `json:"workspaceRoot,omitempty"`
+	Title         string         `json:"title,omitempty"`
+	ModelRoute    ChatModelRoute `json:"modelRoute,omitempty"`
+}
+
 type fileEntryDTO struct {
 	Name     string         `json:"name"`
 	Path     string         `json:"path"`

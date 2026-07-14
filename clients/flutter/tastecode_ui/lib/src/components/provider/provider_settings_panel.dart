@@ -360,7 +360,7 @@ List<String> _defaultModelTemplates(String providerId) {
     case 'openai':
       return const ['gpt-5.4', 'gpt-5.4-mini'];
     case 'codex':
-      return const ['gpt-5.4', 'gpt-5.4-mini'];
+      return const ['gpt-5.5', 'gpt-5.5-mini'];
     case 'local':
       return const ['qwopus3.6-27b-v1-preview', 'llama-local'];
     case 'vmlx':

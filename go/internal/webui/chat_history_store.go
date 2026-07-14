@@ -219,6 +219,58 @@ func canonicalChatHistoryID(chatID string) string {
 	return strings.TrimSpace(id)
 }
 
+// Server.createChatHistoryView creates an empty persisted chat session and returns
+// the backend-authoritative history projection. The caller must use the returned
+// ChatID for subsequent turns; clients should not mint their own chat ids.
+func (s *Server) createChatHistoryView(ctx context.Context, workspaceRoot string, req chatHistoryCreateRequest) (chatHistoryDTO, error) {
+	workspaceRoot = firstNonEmpty(strings.TrimSpace(req.WorkspaceRoot), workspaceRoot, strings.TrimSpace(s.cfg.CWD))
+	repo, err := s.chatHistoryRepository(ctx, workspaceRoot)
+	if err != nil {
+		return chatHistoryDTO{}, err
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = "New chat"
+	}
+	loaded, err := repo.Create(ctx, persist.CreateSessionRequest{
+		WorkspaceRoot: workspaceRoot,
+		Title:         title,
+		Model:         strings.TrimSpace(req.ModelRoute.Model),
+	})
+	if err != nil {
+		return chatHistoryDTO{}, err
+	}
+	chatID := canonicalChatHistoryID(loaded.Handle.ID)
+	if chatID == "" && loaded.Session != nil {
+		chatID = canonicalChatHistoryID(loaded.Session.SessionID)
+	}
+	if chatID == "" {
+		return chatHistoryDTO{}, fmt.Errorf("created chat session has no id")
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if loaded.Session != nil {
+		if created := timestampMSRFC3339(loaded.Session.CreatedAtMS); created != "" {
+			now = created
+		}
+	}
+	return chatHistoryDTO{
+		ChatID:         chatID,
+		SessionGroupID: chatID,
+		Title:          title,
+		Preview:        "No messages yet",
+		CreatedAt:      now,
+		Updated:        now,
+		TurnCount:      0,
+		UserCount:      0,
+		AssistantCount: 0,
+		MessageCount:   0,
+		Active:         true,
+		Running:        false,
+		Status:         "ready",
+		ModelRoute:     req.ModelRoute,
+	}, nil
+}
+
 // chatHistoryTitleFromSession implements the chat history title from session operation.
 func chatHistoryTitleFromSession(sess *sessionpkg.Session, sessionID string, fallback string) string {
 	if sess == nil {
@@ -704,10 +756,13 @@ func chatSummaryCacheFingerprint(summary persist.SessionSummary) string {
 
 // chatHistoryDTOFromSummary implements the chat history dto from summary operation.
 func chatHistoryDTOFromSummary(summary persist.SessionSummary) (chatHistoryDTO, bool) {
-	if summary.MessageCount == 0 || summary.UserMessageCount == 0 {
+	if summary.UserMessageCount == 0 {
 		return chatHistoryDTO{}, false
 	}
 	title := chatHistorySummaryTitle(summary.Title, summary.ID)
+	if summary.MessageCount == 0 && strings.TrimSpace(title) == "" {
+		return chatHistoryDTO{}, false
+	}
 	preview := strings.TrimSpace(summary.Preview)
 	if title == "" {
 		return chatHistoryDTO{}, false
