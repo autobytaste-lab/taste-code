@@ -90,7 +90,7 @@ wait_http "http://127.0.0.1:8780/" 180 || true
 
 # Expose the same built web app on the codes origin port used by tmp/cloudflared-tastecode-codes.yml.
 echo "Starting codes web static screen: tastecode-codes-web"
-screen -dmS tastecode-codes-web bash -lc 'cd /Users/dev/autobytaste/taste-code && exec python3 "/Users/dev/Library/Application Support/TasteCode/cache-bust-server.py" 127.0.0.1 8782 clients/flutter/tastecode_ui/build/web > logs/tastecode-codes-web-static.log 2>&1'
+screen -dmS tastecode-codes-web bash -lc 'cd /Users/dev/autobytaste/taste-code && exec python3 scripts/cache-bust-server.py 127.0.0.1 8782 clients/flutter/tastecode_ui/build/web > logs/tastecode-codes-web-static.log 2>&1'
 
 wait_http "http://127.0.0.1:8782/" 60 || true
 

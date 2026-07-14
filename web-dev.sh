@@ -297,7 +297,9 @@ echo "=== Starting Flutter Web UI (Dev) ==="
 echo "  Host: ${WEB_APP_HOST}"
 echo "  Port: ${WEB_APP_PORT}"
 
-python3 -m http.server "$WEB_APP_PORT" --bind "$WEB_APP_HOST" --directory "$APP_DIR/build/web" \
+# Use hardened cache-busting server to prevent stale UI and block dotfiles/internal paths
+CACHE_BUST_SERVER="$ROOT_DIR/scripts/cache-bust-server.py"
+python3 "$CACHE_BUST_SERVER" "$WEB_APP_HOST" "$WEB_APP_PORT" "$APP_DIR/build/web" \
   > "$TASTECODE_STATE_DIR/flutter-web-dev.log" 2>&1 &
 FLUTTER_STATIC_PID=$!
 

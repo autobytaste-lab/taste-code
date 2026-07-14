@@ -1026,17 +1026,29 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 	go func() {
 		defer close(events)
 
-		model := c.model
-		if opts.Model != "" {
-			model = opts.Model
+		adapter := c.providerAdapter()
+		if adapter == nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: "API error: provider adapter is nil"}
+			return
 		}
 
-		if c.goaiVLLMAPI {
-			goaiOpts := opts
-			if goaiOpts.Model == "" {
-				goaiOpts.Model = model
+		model := effectiveModel(c, opts)
+		adapterOpts := opts
+		if adapterOpts.Model == "" {
+			adapterOpts.Model = model
+		}
+
+		if direct, ok := adapter.(directStreamProviderAdapter); ok {
+			// Preserve the previous DeepSeek preflight behavior. goai-vLLM historically
+			// performs its own compatibility preflight before falling back, so do not add
+			// a new high-level preflight there in this adapter migration step.
+			if adapter.Name() == "deepseek" {
+				if err := PreflightMessageRequest(adapter.PreflightRequest(messages, adapterOpts, model)); err != nil {
+					events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("preflight check failed: %v", err)}
+					return
+				}
 			}
-			ch, err := c.streamGoAIVLLMOrFallback(ctx, messages, goaiOpts)
+			ch, err := direct.StreamMessage(ctx, messages, adapterOpts)
 			if err != nil {
 				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
 				return
@@ -1047,135 +1059,57 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			return
 		}
 
-		if c.provider == config.ProviderDeepSeek {
-			deepSeekOpts := opts
-			if deepSeekOpts.Model == "" {
-				deepSeekOpts.Model = model
-			}
-			preflightReq := &MessageRequest{
-				Model:                  model,
-				MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
-				Messages:               messagesToInputMessages(messages),
-				EffectiveContextWindow: opts.EffectiveContextWindow,
-			}
-			if opts.SystemPrompt != "" {
-				preflightReq.System = &opts.SystemPrompt
-			}
-			if err := PreflightMessageRequest(preflightReq); err != nil {
-				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("preflight check failed: %v", err)}
-				return
-			}
-			ch, err := c.deepSeekClient().StreamMessage(messages, deepSeekOpts)
-			if err != nil {
-				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
-				return
-			}
-			for event := range ch {
-				events <- event
-			}
-			return
-		}
-
-		reqBody, err := c.buildRequest(messages, opts)
+		reqBody, err := adapter.BuildRequest(messages, adapterOpts, true)
 		if err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("build request: %v", err)}
 			return
 		}
-
-		// Preflight check: estimate input tokens and reject if context window would be exceeded.
-		// This mirrors Rust's provider-level preflight_message_request() call inside
-		// AnthropicClient::send_message / stream_message before the HTTP request.
-		preflightReq := &MessageRequest{
-			Model:                  model,
-			MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
-			EffectiveContextWindow: opts.EffectiveContextWindow,
-		}
-		switch {
-		case c.usesLMStudioAPI():
-			if opts.SystemPrompt != "" {
-				preflightReq.System = &opts.SystemPrompt
-			}
-			preflightReq.Messages = messagesToInputMessages(messages)
-		case c.provider == config.ProviderAnthropic:
-			if opts.SystemPrompt != "" {
-				preflightReq.System = &opts.SystemPrompt
-			}
-			preflightReq.Messages = messagesToInputMessages(messages)
-		default:
-			// For OpenAI-compatible providers, send a single leading system
-			// message. vLLM rejects system-role messages anywhere else in the
-			// chat history.
-			preflightSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
-			if preflightSystemPrompt != "" {
-				sysMsg := InputMessage{
-					Role:    "system",
-					Content: []InputContentBlock{{Type: "text", Text: &preflightSystemPrompt}},
-				}
-				inputMessages := make([]InputMessage, 0, len(messages)+1)
-				inputMessages = append(inputMessages, sysMsg)
-				for _, msg := range messages {
-					if msg.Role == types.MessageRoleSystem {
-						continue
-					}
-					inputMessages = append(inputMessages, conversationToInputMessage(msg))
-				}
-				preflightReq.Messages = inputMessages
-			} else {
-				preflightReq.Messages = messagesToInputMessages(messages)
-			}
-		}
-
-		if err := PreflightMessageRequest(preflightReq); err != nil {
+		if err := PreflightMessageRequest(adapter.PreflightRequest(messages, adapterOpts, model)); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("preflight check failed: %v", err)}
 			return
 		}
 
-		var resp *http.Response
-		switch {
-		case c.provider == config.ProviderAnthropic:
-			resp, err = c.doAnthropicRequest(ctx, reqBody)
-		case c.usesLMStudioAPI():
-			resp, err = c.doLMStudioChatRequest(ctx, reqBody)
-		case c.usesOpenAICodexBackend():
-			resp, err = c.doOpenAICodexBackendRequestWithNoResponseRetry(ctx, reqBody)
-		default:
-			resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
-		}
-
+		resp, err := adapter.DoRequest(ctx, reqBody)
 		if err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("API error: %v", err)}
 			return
 		}
-		if resp.StatusCode >= 500 && c.provider != config.ProviderAnthropic && len(opts.Tools) > 0 {
+		if resp.StatusCode >= 500 && adapter.CanFallbackTools() && len(adapterOpts.Tools) > 0 {
 			originalStatus := resp.StatusCode
 			bodyBytes, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			for _, fallbackTools := range openAICompatibleFallbackToolSets(messages, opts.Tools) {
-				if len(fallbackTools) == 0 || len(fallbackTools) >= len(opts.Tools) {
+			var recovered bool
+			for _, fallbackTools := range openAICompatibleFallbackToolSets(messages, adapterOpts.Tools) {
+				if len(fallbackTools) == 0 || len(fallbackTools) >= len(adapterOpts.Tools) {
 					continue
 				}
-				fallbackOpts := opts
+				fallbackOpts := adapterOpts
 				fallbackOpts.Tools = fallbackTools
 				for _, fallbackStream := range []bool{true, false} {
-					reqBody, err = c.buildRequestWithStream(messages, fallbackOpts, fallbackStream)
+					reqBody, err = adapter.BuildRequest(messages, fallbackOpts, fallbackStream)
 					if err != nil {
 						continue
 					}
-					fallbackResp, fallbackErr := c.doOpenAICompatibleRequest(ctx, reqBody)
+					fallbackResp, fallbackErr := adapter.DoRequest(ctx, reqBody)
 					if fallbackErr == nil && fallbackResp != nil && fallbackResp.StatusCode < 500 {
 						resp = fallbackResp
-						goto handleResponse
+						recovered = true
+						break
 					}
 					if fallbackResp != nil {
 						fallbackResp.Body.Close()
 					}
 				}
+				if recovered {
+					break
+				}
 			}
-			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", originalStatus, string(bodyBytes))}
-			return
+			if !recovered {
+				events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("HTTP %d: %s", originalStatus, string(bodyBytes))}
+				return
+			}
 		}
 
-	handleResponse:
 		defer resp.Body.Close()
 		if resp.StatusCode >= 400 {
 			bodyBytes, _ := io.ReadAll(resp.Body)
@@ -1183,15 +1117,7 @@ func (c *Client) SendMessage(ctx context.Context, messages []types.ConversationM
 			return
 		}
 
-		switch {
-		case c.provider == config.ProviderAnthropic:
-			c.streamAnthropicResponse(ctx, events, resp.Body)
-		case c.usesLMStudioAPI():
-			c.streamLMStudioChatResponse(ctx, events, resp.Body)
-		default:
-			c.streamOpenAICompatibleResponse(ctx, events, resp.Body)
-		}
-
+		adapter.StreamResponse(ctx, events, resp.Body)
 		events <- types.NewMessageStopEvent()
 	}()
 
@@ -1209,75 +1135,40 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	model := c.model
-	if opts.Model != "" {
-		model = opts.Model
+
+	adapter := c.providerAdapter()
+	if adapter == nil {
+		return "", fmt.Errorf("provider adapter is nil")
 	}
-	if c.provider == config.ProviderDeepSeek {
-		deepSeekOpts := opts
-		if deepSeekOpts.Model == "" {
-			deepSeekOpts.Model = model
-		}
-		events, err := c.deepSeekClient().SendMessage(messages, deepSeekOpts)
+	model := effectiveModel(c, opts)
+	adapterOpts := opts
+	if adapterOpts.Model == "" {
+		adapterOpts.Model = model
+	}
+
+	if adapter.Name() == "deepseek" {
+		events, err := c.deepSeekClient().SendMessage(messages, adapterOpts)
 		if err != nil {
 			return "", err
 		}
 		return textFromAssistantTextEvents(events), nil
 	}
+	if _, ok := adapter.(goaiVLLMProviderAdapter); ok {
+		// goai-vLLM is stream-native in this codebase; keep non-streaming text on
+		// the stable OpenAI-compatible fallback path until the goai provider exposes
+		// an equivalent non-streaming response parser.
+		adapter = openAICompatibleProviderAdapter{client: c}
+	}
 
-	reqBody, err := c.buildRequestWithStream(messages, opts, false)
+	reqBody, err := adapter.BuildRequest(messages, adapterOpts, false)
 	if err != nil {
 		return "", fmt.Errorf("build request: %w", err)
 	}
-	preflightReq := &MessageRequest{
-		Model:                  model,
-		MaxTokens:              uint32(effectiveMaxTokens(opts.MaxTokens)),
-		EffectiveContextWindow: opts.EffectiveContextWindow,
-	}
-	switch {
-	case c.usesLMStudioAPI():
-		if opts.SystemPrompt != "" {
-			preflightReq.System = &opts.SystemPrompt
-		}
-		preflightReq.Messages = messagesToInputMessages(messages)
-	case c.provider == config.ProviderAnthropic:
-		if opts.SystemPrompt != "" {
-			preflightReq.System = &opts.SystemPrompt
-		}
-		preflightReq.Messages = messagesToInputMessages(messages)
-	default:
-		preflightSystemPrompt := mergeOpenAICompatibleSystemPrompts(opts.SystemPrompt, historySystemPromptFromMessages(messages))
-		if preflightSystemPrompt != "" {
-			sysMsg := InputMessage{
-				Role:    "system",
-				Content: []InputContentBlock{{Type: "text", Text: &preflightSystemPrompt}},
-			}
-			inputMessages := make([]InputMessage, 0, len(messages)+1)
-			inputMessages = append(inputMessages, sysMsg)
-			for _, msg := range messages {
-				if msg.Role == types.MessageRoleSystem {
-					continue
-				}
-				inputMessages = append(inputMessages, conversationToInputMessage(msg))
-			}
-			preflightReq.Messages = inputMessages
-		} else {
-			preflightReq.Messages = messagesToInputMessages(messages)
-		}
-	}
-	if err := PreflightMessageRequest(preflightReq); err != nil {
+	if err := PreflightMessageRequest(adapter.PreflightRequest(messages, adapterOpts, model)); err != nil {
 		return "", fmt.Errorf("preflight check failed: %w", err)
 	}
 
-	var resp *http.Response
-	switch {
-	case c.provider == config.ProviderAnthropic:
-		resp, err = c.doAnthropicRequest(ctx, reqBody)
-	case c.usesLMStudioAPI():
-		resp, err = c.doLMStudioChatRequest(ctx, reqBody)
-	default:
-		resp, err = c.doOpenAICompatibleRequest(ctx, reqBody)
-	}
+	resp, err := adapter.DoRequest(ctx, reqBody)
 	if err != nil {
 		return "", fmt.Errorf("API error: %w", err)
 	}
@@ -1292,22 +1183,7 @@ func (c *Client) GenerateText(ctx context.Context, messages []types.Conversation
 	if isSSEPayload(resp.Header.Get("Content-Type"), bodyBytes) {
 		return textFromStreamingPayload(bodyBytes)
 	}
-	switch c.provider {
-	case config.ProviderAnthropic:
-		return textFromAnthropicMessageResponse(bodyBytes)
-	default:
-		if c.usesLMStudioAPI() {
-			return textFromLMStudioChatResponse(bodyBytes)
-		}
-		if c.usesOpenAIResponsesAPI() {
-			return textFromOpenAIResponsesResponse(bodyBytes)
-		}
-		events, err := parseChatCompletionResponse(string(bodyBytes), opts.MaxTokens)
-		if err != nil {
-			return "", err
-		}
-		return textFromAssistantEvents(events), nil
-	}
+	return adapter.TextFromResponse(bodyBytes, adapterOpts)
 }
 
 func (c *Client) deepSeekClient() *DeepSeekClient {
@@ -1754,18 +1630,22 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 		if effort := normalizeReasoningEffort(opts.ReasoningEffort); effort != "" && isReasoningModel(wireModel) {
 			reqBody["reasoning_effort"] = effort
 		}
-		// Sampling parameters that reduce repetition. top_p is gated on
-		// non-reasoning models (matching temperature above); frequency and
-		// presence penalty are safe on reasoning models and directly
-		// counteract the token/phrase repetition the loop breaker guards.
-		if opts.TopP != nil && !isReasoningModel(wireModel) {
-			reqBody["top_p"] = *opts.TopP
-		}
-		if opts.FrequencyPenalty != nil {
-			reqBody["frequency_penalty"] = *opts.FrequencyPenalty
-		}
-		if opts.PresencePenalty != nil {
-			reqBody["presence_penalty"] = *opts.PresencePenalty
+		// Sampling parameters that reduce repetition. Apply conservative vLLM
+		// anti-loop defaults for explicitly detected vLLM chat-completions clients
+		// while preserving caller/model-profile overrides. Generic OpenAI-compatible
+		// providers keep the previous opt-in behavior below.
+		if c.isVLLMOpenAICompatibleAdapter() {
+			applyVLLMAntiLoopDefaults(reqBody, opts)
+		} else {
+			if opts.TopP != nil && !isReasoningModel(wireModel) {
+				reqBody["top_p"] = *opts.TopP
+			}
+			if opts.FrequencyPenalty != nil {
+				reqBody["frequency_penalty"] = *opts.FrequencyPenalty
+			}
+			if opts.PresencePenalty != nil {
+				reqBody["presence_penalty"] = *opts.PresencePenalty
+			}
 		}
 		if stream && c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
@@ -2868,6 +2748,7 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 	// Without dedup, Flutter appends each snapshot and displays stacked supersets.
 	var textForwarder streamDeltaForwarder
 	var reasoningForwarder streamDeltaForwarder
+	var repeatBreaker streamRepeatBreaker
 	toolCalls := make(map[uint32]*openAICompatibleToolCallState)
 	emittedToolCalls := make(map[string]struct{})
 
@@ -2911,9 +2792,12 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 			return false, nil
 		}
 
-		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls, &textForwarder, &reasoningForwarder); err != nil {
+		if err := c.processOpenAICompatibleChunk(dataStr, currentEvent, events, &currentText, &totalPromptTokens, &totalCompletionTokens, &stopReasonEmitted, &qwenReasoningState, toolCalls, emittedToolCalls, &textForwarder, &reasoningForwarder, &repeatBreaker); err != nil {
 			events <- types.AssistantEvent{Type: "error", TextDelta: fmt.Sprintf("SSE parse error: %v", err)}
 			return true, nil
+		}
+		if repeatBreaker.tripped {
+			return false, nil
 		}
 		return true, nil
 	})
@@ -2963,7 +2847,11 @@ func (c *Client) streamOpenAICompatibleResponse(ctx context.Context, events chan
 
 // Client.processOpenAICompatibleChunk implements the process open ai compatible chunk
 // operation for the Client receiver.
-func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, textForwarder *streamDeltaForwarder, reasoningForwarder *streamDeltaForwarder) error {
+func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events chan<- types.AssistantEvent, currentText *strings.Builder, totalPromptTokens, totalCompletionTokens *int, stopReasonEmitted *bool, qwenReasoningState *qwenReasoningTagStreamState, toolCalls map[uint32]*openAICompatibleToolCallState, emittedToolCalls map[string]struct{}, textForwarder *streamDeltaForwarder, reasoningForwarder *streamDeltaForwarder, repeatBreakers ...*streamRepeatBreaker) error {
+	var repeatBreaker *streamRepeatBreaker
+	if len(repeatBreakers) > 0 {
+		repeatBreaker = repeatBreakers[0]
+	}
 	var frame map[string]interface{}
 	if err := json.Unmarshal([]byte(dataStr), &frame); err != nil {
 		return err
@@ -2990,6 +2878,11 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		// snapshot; reasoningForwarder strips already-emitted prefixes so the
 		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(choice.Delta.ReasoningContent, choice.Delta.Reasoning, choice.Delta.ReasoningText); reasoningContent != "" {
+			if repeatBreaker != nil && repeatBreaker.shouldTrip("reasoning", reasoningContent) {
+				emitVLLMRepeatBreakerIntervention(events, "reasoning")
+				*stopReasonEmitted = true
+				return nil
+			}
 			if reasoningForwarder != nil {
 				reasoningContent = reasoningForwarder.delta(reasoningContent)
 			}
@@ -3005,6 +2898,11 @@ func (c *Client) processOpenAICompatibleChunk(dataStr, eventName string, events 
 		}
 
 		if content := textFromOpenAIContent(choice.Delta.Content); content != "" {
+			if repeatBreaker != nil && repeatBreaker.shouldTrip("text", content) {
+				emitVLLMRepeatBreakerIntervention(events, "text")
+				*stopReasonEmitted = true
+				return nil
+			}
 			if textForwarder != nil {
 				content = textForwarder.delta(content)
 			}

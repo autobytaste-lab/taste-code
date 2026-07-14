@@ -88,7 +88,7 @@ List<Widget> _buildConversationElementWidgets(
     }
     addGap(
       height: lastContentBlockKind == 'reasoning'
-          ? 8
+          ? 12
           : lastContentBlockKind == 'text'
               ? 0
               : 12,

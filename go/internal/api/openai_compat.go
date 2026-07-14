@@ -41,6 +41,12 @@ const (
 
 	requestIDHeader    = "request-id"
 	altRequestIDHeader = "x-request-id"
+
+	vLLMDefaultFrequencyPenalty = 0.35
+	vLLMDefaultPresencePenalty  = 0.20
+	vLLMDefaultTemperature      = 0.70
+	vLLMDefaultTopP             = 0.90
+	vLLMRepeatBreakerLimit      = 4
 )
 
 // OpenAiCompatConfig holds configuration for an OpenAI-compatible provider.
@@ -416,6 +422,8 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		}
 	}
 	wireModel = stripRoutingPrefix(wireModel)
+	isVLLMProvider := strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm")
+	isLocalCompat := isLocalOpenAICompatibleBaseURL(c.baseURL)
 
 	// Build messages array
 	var msgArray []map[string]interface{}
@@ -452,7 +460,7 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 
 	// Sanitize: drop orphaned tool messages
 	msgArray = sanitizeToolMessagePairing(msgArray)
-	if strings.Contains(strings.ToLower(strings.TrimSpace(c.config.ProviderName)), "vllm") || isLocalOpenAICompatibleBaseURL(c.baseURL) {
+	if isVLLMProvider || isLocalCompat {
 		msgArray = ensureOpenAICompatibleUserQuery(msgArray)
 	}
 
@@ -476,11 +484,28 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 		payload["tool_choice"] = openAICompatibleToolChoice(opts.ToolChoice)
 	}
 
-	// Add tuning parameters only for non-reasoning models
-	if !isReasoningModel(wireModel) {
+	// Add tuning parameters. For vLLM/local OpenAI-compatible servers, apply
+	// conservative anti-repetition defaults when the caller did not specify
+	// values. This directly mitigates thinking/text loops observed on real
+	// vLLM providers while preserving explicit user/model-profile settings.
+	if isVLLMProvider {
+		applyVLLMAntiLoopDefaults(payload, opts)
+	} else if !isReasoningModel(wireModel) {
 		if opts.Temperature != nil {
 			payload["temperature"] = *opts.Temperature
 		}
+		if opts.TopP != nil {
+			payload["top_p"] = *opts.TopP
+		}
+		if opts.FrequencyPenalty != nil {
+			payload["frequency_penalty"] = *opts.FrequencyPenalty
+		}
+		if opts.PresencePenalty != nil {
+			payload["presence_penalty"] = *opts.PresencePenalty
+		}
+	}
+	if !isVLLMProvider && len(opts.StopSequences) > 0 {
+		payload["stop"] = append([]string(nil), opts.StopSequences...)
 	}
 
 	// Add reasoning_effort for reasoning models (matching @ai-sdk/openai-compatible behavior)
@@ -558,6 +583,61 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	payload = normalizeOpenAIChatPayloadSystemMessageOrdering(payload)
 
 	return json.Marshal(payload)
+}
+
+func applyVLLMAntiLoopDefaults(payload map[string]interface{}, opts SendOptions) {
+	if opts.Temperature != nil {
+		payload["temperature"] = *opts.Temperature
+	} else {
+		payload["temperature"] = vLLMDefaultTemperature
+	}
+	if opts.TopP != nil {
+		payload["top_p"] = *opts.TopP
+	} else {
+		payload["top_p"] = vLLMDefaultTopP
+	}
+	if opts.FrequencyPenalty != nil {
+		payload["frequency_penalty"] = *opts.FrequencyPenalty
+	} else {
+		payload["frequency_penalty"] = vLLMDefaultFrequencyPenalty
+	}
+	if opts.PresencePenalty != nil {
+		payload["presence_penalty"] = *opts.PresencePenalty
+	} else {
+		payload["presence_penalty"] = vLLMDefaultPresencePenalty
+	}
+
+	stop := append([]string(nil), opts.StopSequences...)
+	stop = appendUniqueStopSequences(stop,
+		"<|im_end|>",
+		"<|endoftext|>",
+		"</tool_call>",
+		"\nObservation:",
+		"\nFinal answer:",
+	)
+	if len(stop) > 0 {
+		payload["stop"] = stop
+	}
+}
+
+func appendUniqueStopSequences(existing []string, candidates ...string) []string {
+	seen := make(map[string]bool, len(existing)+len(candidates))
+	out := make([]string, 0, len(existing)+len(candidates))
+	for _, seq := range existing {
+		if seq == "" || seen[seq] {
+			continue
+		}
+		seen[seq] = true
+		out = append(out, seq)
+	}
+	for _, seq := range candidates {
+		if seq == "" || seen[seq] {
+			continue
+		}
+		seen[seq] = true
+		out = append(out, seq)
+	}
+	return out
 }
 
 func (c *OpenAiCompatClient) shouldUsePromptBasedOpenAICompatTools() bool {
@@ -1051,6 +1131,44 @@ type streamState struct {
 	// reasoningForwarder strips cumulative-snapshot prefixes from reasoning_content
 	// so the thinking block doesn't display stacked supersets.
 	reasoningForwarder streamDeltaForwarder
+	repeatBreaker      streamRepeatBreaker
+}
+
+type streamRepeatBreaker struct {
+	lastKind string
+	lastText string
+	count    int
+	tripped  bool
+}
+
+func (b *streamRepeatBreaker) shouldTrip(kind, text string) bool {
+	if b == nil || b.tripped {
+		return b != nil && b.tripped
+	}
+	normalized := normalizeStreamRepeatSegment(text)
+	if normalized == "" || len([]rune(normalized)) < 24 {
+		return false
+	}
+	if b.lastKind == kind && b.lastText == normalized {
+		b.count++
+	} else {
+		b.lastKind = kind
+		b.lastText = normalized
+		b.count = 1
+	}
+	if b.count >= vLLMRepeatBreakerLimit {
+		b.tripped = true
+		return true
+	}
+	return false
+}
+
+func normalizeStreamRepeatSegment(text string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+}
+
+func emitVLLMRepeatBreakerIntervention(events chan<- types.AssistantEvent, kind string) {
+	events <- types.NewTextDeltaEvent("\n\n[Đã ngắt vòng lặp suy nghĩ/nội dung lặp lại từ vLLM. Bỏ qua bước bị lặp và kết luận dựa trên dữ kiện hiện có.]\n")
 }
 
 type pendingToolCall struct {
@@ -1149,6 +1267,9 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 		}
 
 		p.processChunk(chunk, events)
+		if p.state.repeatBreaker.tripped {
+			return false, nil
+		}
 		return true, nil
 	}); err != nil {
 		return err
@@ -1165,6 +1286,10 @@ func (p *openAISSEMParser) parseStream(body io.ReadCloser, events chan<- types.A
 // openAISSEMParser.processChunk implements the process chunk operation for the
 // openAISSEMParser receiver.
 func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<- types.AssistantEvent) {
+	if p.state.repeatBreaker.tripped {
+		return
+	}
+
 	// Start message if not started
 	if !p.state.messageStarted {
 		p.state.messageStarted = true
@@ -1189,6 +1314,12 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		// snapshot; the forwarder strips already-emitted prefixes so the
 		// thinking block doesn't display stacked supersets.
 		if reasoningContent := openAIReasoningText(delta.ReasoningContent, delta.Reasoning, delta.ReasoningText); reasoningContent != "" {
+			if p.state.repeatBreaker.shouldTrip("reasoning", reasoningContent) {
+				emitVLLMRepeatBreakerIntervention(events, "reasoning")
+				reason := "stop"
+				p.state.stopReason = &reason
+				return
+			}
 			if deduped := p.state.reasoningForwarder.delta(reasoningContent); deduped != "" {
 				events <- types.NewReasoningDeltaEvent(deduped)
 				if p.toolCallParser == ToolCallParserQwen3XML {
@@ -1201,6 +1332,12 @@ func (p *openAISSEMParser) processChunk(chunk chatCompletionChunk, events chan<-
 		// Handle text content. Some OpenAI-compatible vLLM adapters send
 		// delta.content as a cumulative snapshot instead of a true delta.
 		if delta.Content != "" {
+			if p.state.repeatBreaker.shouldTrip("text", delta.Content) {
+				emitVLLMRepeatBreakerIntervention(events, "text")
+				reason := "stop"
+				p.state.stopReason = &reason
+				return
+			}
 			if !p.state.textStarted {
 				p.state.textStarted = true
 			}

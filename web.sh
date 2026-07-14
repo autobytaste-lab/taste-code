@@ -367,8 +367,9 @@ echo "=== Starting Flutter Web UI ==="
 echo "  Host: ${WEB_APP_HOST}"
 echo "  Port: ${WEB_APP_PORT}"
 
-# Use cache-busting server to prevent stale UI after rebuilds
-python3 "$TASTECODE_CONFIG_DIR/cache-bust-server.py" "$WEB_APP_HOST" "$WEB_APP_PORT" "$APP_DIR/build/web" \
+# Use hardened cache-busting server to prevent stale UI and block dotfiles/internal paths
+CACHE_BUST_SERVER="$ROOT_DIR/scripts/cache-bust-server.py"
+python3 "$CACHE_BUST_SERVER" "$WEB_APP_HOST" "$WEB_APP_PORT" "$APP_DIR/build/web" \
   > "$TASTECODE_STATE_DIR/flutter-web.log" 2>&1 &
 FLUTTER_STATIC_PID=$!
 

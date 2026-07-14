@@ -21,6 +21,114 @@ import (
 
 // TestOpenAiCompatConfig verifies the behavior covered by open ai compat config.
 
+func TestOpenAICompatVLLMAntiLoopDefaultsInRequest(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfigVLLM()).WithBaseURL("http://192.168.100.103:8000/v1")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("Solve the task"),
+	}, SendOptions{Model: "qwen3-local", MaxTokens: 128}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest returned error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if got := payload["frequency_penalty"]; got != vLLMDefaultFrequencyPenalty {
+		t.Fatalf("frequency_penalty = %#v, want %#v", got, vLLMDefaultFrequencyPenalty)
+	}
+	if got := payload["presence_penalty"]; got != vLLMDefaultPresencePenalty {
+		t.Fatalf("presence_penalty = %#v, want %#v", got, vLLMDefaultPresencePenalty)
+	}
+	if got := payload["temperature"]; got != vLLMDefaultTemperature {
+		t.Fatalf("temperature = %#v, want %#v", got, vLLMDefaultTemperature)
+	}
+	if got := payload["top_p"]; got != vLLMDefaultTopP {
+		t.Fatalf("top_p = %#v, want %#v", got, vLLMDefaultTopP)
+	}
+	stops, ok := payload["stop"].([]interface{})
+	if !ok {
+		t.Fatalf("stop = %#v, want array", payload["stop"])
+	}
+	joined := fmt.Sprint(stops)
+	for _, want := range []string{"<|im_end|>", "<|endoftext|>", "</tool_call>", "\nObservation:", "\nFinal answer:"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("stop sequences %v missing %q", stops, want)
+		}
+	}
+}
+
+func TestOpenAICompatVLLMAntiLoopDefaultsPreserveExplicitOptions(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfigVLLM()).WithBaseURL("http://192.168.100.103:8000/v1")
+	temperature := 0.82
+	topP := 0.77
+	frequency := 0.55
+	presence := 0.44
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewUserText("Solve the task"),
+	}, SendOptions{
+		Model:            "qwen3-local",
+		MaxTokens:        128,
+		Temperature:      &temperature,
+		TopP:             &topP,
+		FrequencyPenalty: &frequency,
+		PresencePenalty:  &presence,
+		StopSequences:    []string{"CUSTOM_STOP"},
+	}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest returned error: %v", err)
+	}
+
+	var payload map[string]interface{}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	for key, want := range map[string]float64{
+		"temperature":       temperature,
+		"top_p":             topP,
+		"frequency_penalty": frequency,
+		"presence_penalty":  presence,
+	} {
+		if got := payload[key]; got != want {
+			t.Fatalf("%s = %#v, want %#v", key, got, want)
+		}
+	}
+	joined := fmt.Sprint(payload["stop"])
+	if !strings.Contains(joined, "CUSTOM_STOP") || !strings.Contains(joined, "<|im_end|>") {
+		t.Fatalf("stop sequences = %v, want custom and hard vLLM stops", payload["stop"])
+	}
+}
+
+func TestOpenAICompatStreamRepeatBreakerStopsRepeatedReasoning(t *testing.T) {
+	parser := newOpenAISSEMParser("vLLM", "qwen3-local", "", ToolCallParserAuto)
+	events := make(chan types.AssistantEvent, 32)
+	repeated := "I am repeating the exact same thinking step without progress."
+	for i := 0; i < vLLMRepeatBreakerLimit+2; i++ {
+		parser.processChunk(chatCompletionChunk{Choices: []chunkChoice{{Delta: chunkDelta{ReasoningContent: repeated}}}}, events)
+	}
+	parser.finalize(events)
+	close(events)
+
+	var text string
+	var stops int
+	for event := range events {
+		if event.Type == types.EventTextDelta {
+			text += event.TextDelta
+		}
+		if event.Type == types.EventMessageStop {
+			stops++
+		}
+	}
+	if !strings.Contains(text, "Đã ngắt vòng lặp") {
+		t.Fatalf("breaker intervention text = %q, want loop interruption", text)
+	}
+	if stops != 1 {
+		t.Fatalf("message_stop count = %d, want 1", stops)
+	}
+}
+
 func TestOpenAICompatBuildRequestNormalizesSystemAfterProviderTransform(t *testing.T) {
 	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfig{
 		ProviderName:        "vLLM",

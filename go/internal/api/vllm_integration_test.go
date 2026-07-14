@@ -17,9 +17,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -1424,5 +1426,150 @@ func TestVLLMIntegration_DeepSeekAdapterMidHistorySystemMessage(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(output), "pong") {
 		t.Fatalf("DeepSeek/vLLM output %q does not contain expected 'pong'", output)
+	}
+}
+
+// TestVLLMIntegration_MockThinkingLoopIsInterrupted exercises the full Client
+// -> vLLM provider adapter -> HTTP SSE parser path against a mock OpenAI-compat
+// vLLM server. The server intentionally emits the same reasoning delta many
+// times without [DONE], matching the failure mode where a vLLM/Qwen thinking
+// stream loops forever. The client must trip its repeat breaker, emit the
+// Vietnamese intervention text, finalize the message, and return promptly.
+func TestVLLMIntegration_MockThinkingLoopIsInterrupted(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration-style test in short mode")
+	}
+
+	requestSeen := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			t.Fatalf("unexpected request path %q", r.URL.Path)
+		}
+		defer r.Body.Close()
+		var req struct {
+			Model            string   `json:"model"`
+			Stream           bool     `json:"stream"`
+			Stop             []string `json:"stop"`
+			FrequencyPenalty *float64 `json:"frequency_penalty"`
+			PresencePenalty  *float64 `json:"presence_penalty"`
+			Temperature      *float64 `json:"temperature"`
+			TopP             *float64 `json:"top_p"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode request body: %v", err)
+		}
+		if req.Model != "mock-qwen3-vllm" {
+			t.Fatalf("model = %q, want mock-qwen3-vllm", req.Model)
+		}
+		if !req.Stream {
+			t.Fatal("request stream = false, want true")
+		}
+		if req.FrequencyPenalty == nil || *req.FrequencyPenalty != vLLMDefaultFrequencyPenalty {
+			t.Fatalf("frequency_penalty = %v, want %v", req.FrequencyPenalty, vLLMDefaultFrequencyPenalty)
+		}
+		if req.PresencePenalty == nil || *req.PresencePenalty != vLLMDefaultPresencePenalty {
+			t.Fatalf("presence_penalty = %v, want %v", req.PresencePenalty, vLLMDefaultPresencePenalty)
+		}
+		if req.Temperature == nil || *req.Temperature != vLLMDefaultTemperature {
+			t.Fatalf("temperature = %v, want %v", req.Temperature, vLLMDefaultTemperature)
+		}
+		if req.TopP == nil || *req.TopP != vLLMDefaultTopP {
+			t.Fatalf("top_p = %v, want %v", req.TopP, vLLMDefaultTopP)
+		}
+		joinedStops := strings.Join(req.Stop, "\n")
+		for _, want := range []string{"<|im_end|>", "<|endoftext|>", "</tool_call>", "\nObservation:", "\nFinal answer:"} {
+			if !strings.Contains(joinedStops, want) {
+				t.Fatalf("stop sequences %q missing %q", joinedStops, want)
+			}
+		}
+		select {
+		case requestSeen <- struct{}{}:
+		default:
+		}
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Fatal("response writer does not support flushing")
+		}
+
+		repeatedThinking := "I am stuck repeating this exact same thinking step without making progress."
+		for i := 0; i < vLLMRepeatBreakerLimit+20; i++ {
+			_, _ = fmt.Fprintf(w, "data: {\"id\":\"chatcmpl-loop\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":%q}}]}\n\n", repeatedThinking)
+			flusher.Flush()
+			time.Sleep(5 * time.Millisecond)
+		}
+		// Deliberately do not send data: [DONE]. Without the repeat breaker this
+		// shape used to keep the stream alive until the server/client timed out.
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	model := "mock-qwen3-vllm"
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: stringPtr("vllm"),
+			Model:           &model,
+			Providers: map[string]config.ProviderEndpointConfig{
+				"vllm": {
+					Type:      "vllm",
+					BaseURL:   server.URL + "/v1",
+					Auth:      "none",
+					OpenAIAPI: "chat_completions",
+				},
+			},
+		},
+	}
+	client := vllmClientFromConfig(t, cfg)
+	client.httpClient = server.Client()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	events, err := client.SendMessage(ctx, []types.ConversationMessage{
+		types.NewUserText("Answer directly; do not repeat your thinking."),
+	}, SendOptions{MaxTokens: 128})
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+
+	done := make(chan struct{})
+	var output string
+	var reasoningChunks int
+	var errStr string
+	go func() {
+		defer close(done)
+		for event := range events {
+			switch event.Type {
+			case types.EventTextDelta:
+				output += event.TextDelta
+			case types.EventReasoningDelta:
+				reasoningChunks++
+			case "error":
+				errStr += event.TextDelta
+			}
+		}
+	}()
+
+	select {
+	case <-requestSeen:
+	case <-time.After(time.Second):
+		t.Fatal("mock vLLM server did not receive chat completion request")
+	}
+
+	select {
+	case <-done:
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("vLLM thinking loop was not interrupted before timeout")
+	}
+	if errStr != "" {
+		t.Fatalf("unexpected stream error: %s", errStr)
+	}
+	if !strings.Contains(output, "Đã ngắt vòng lặp") {
+		t.Fatalf("output = %q, want repeat-breaker intervention text", output)
+	}
+	if reasoningChunks == 0 {
+		t.Fatal("expected at least one reasoning chunk before breaker intervention")
 	}
 }

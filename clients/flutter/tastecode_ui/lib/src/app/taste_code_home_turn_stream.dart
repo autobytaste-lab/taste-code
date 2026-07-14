@@ -27,13 +27,31 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       // Older runtime servers may not expose explicit stop yet.
     }
     if (subscription == null) {
+      _mutateChatAndSummary(chat, () {
+        chat.activeTurnSubscription = null;
+        chat.activeTurnDone = null;
+        chat.activeInput = '';
+        chat.busy = false;
+        chat.stopRequested = false;
+        final assistant = chat.activeAssistant;
+        if (assistant != null) {
+          if (assistant.text.trim().isEmpty) {
+            assistant.setText('Stopped.');
+          } else {
+            assistant.appendText('\nStopped.\n');
+          }
+          assistant.setFinishReason('stopped by user');
+          _markTurnDoneForChat(chat);
+        }
+        chat.status = 'stopped';
+      });
+      _syncTurnElapsedTimer();
       return;
     }
-    try {
-      await subscription.cancel();
-    } catch (_) {
-      // The stream may already be closing after a network abort.
-    }
+    // Start transport teardown, but do not await it. Some HTTP/proxy/client
+    // stacks keep the cancellation future pending until EOF, which leaves the
+    // conversation visibly stuck in "stopping" with no usable stop control.
+    unawaited(subscription.cancel().catchError((_) {}));
     final done = chat.activeTurnDone;
     if (done != null && !done.isCompleted) {
       done.complete();
@@ -218,14 +236,14 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         );
       }
     }
-    final AutoByTasteMode = _uiMode == TasteCodeUIMode.AutoByTaste;
+    final autoByTasteMode = _uiMode == TasteCodeUIMode.AutoByTaste;
     final pluginMcpMode = _uiMode == TasteCodeUIMode.pluginMcp;
     final featureManagerMode = _uiMode == TasteCodeUIMode.featureManager;
     final mcpConnectMode = _uiMode == TasteCodeUIMode.mcpConnect;
     final explicitAutoByTastePrompt = isAutoByTastelashPrompt(typedInput);
     final projectAutoByTasteActive = _projectAutoByTaste.active;
     final injectBrainstorming = shouldInjectAutoByTasteBrainstormingPrompt(
-      AutoByTasteMode: AutoByTasteMode,
+      AutoByTasteMode: autoByTasteMode,
       chatAutoByTasteBootstrapped: chat.AutoByTasteBootstrapped,
       projectAutoByTasteActive: projectAutoByTasteActive,
       input: promptInput,
@@ -241,7 +259,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       input: promptInput,
       hasAttachments: attachments.isNotEmpty,
     );
-    final modeInput = AutoByTasteMode
+    final modeInput = autoByTasteMode
         ? AutoByTasteModePromptForInput(
             promptInput,
             injectBrainstorming: injectBrainstorming,
@@ -264,13 +282,13 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         injectPluginMcpBuilder ||
         injectFeatureManager ||
         explicitAutoByTastePrompt ||
-        ((AutoByTasteMode || pluginMcpMode || featureManagerMode) &&
+        ((autoByTasteMode || pluginMcpMode || featureManagerMode) &&
             projectAutoByTasteActive)) {
       chat.AutoByTasteBootstrapped = true;
     }
     await _queueInputForActiveChat(
       input: rawInput,
-      displayText: AutoByTasteMode
+      displayText: autoByTasteMode
           ? AutoByTasteModeDisplayText(
               promptInput,
               injectedBrainstorming: injectBrainstorming,

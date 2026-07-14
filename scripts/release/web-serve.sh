@@ -157,23 +157,14 @@ if [[ "$start_runtime" == "1" ]]; then
   wait_for_port "runtime API" "127.0.0.1" "$api_port" "$api_pid" "$api_log" 80
 fi
 
-cache_bust_server="$ROOT/.tastecode/cache-bust-server.py"
+cache_bust_server="$ROOT/scripts/cache-bust-server.py"
 if [[ ! -f "$cache_bust_server" ]]; then
-  cache_bust_server="$ROOT/scripts/cache-bust-server.py"
+  release_error "hardened web static server not found: $cache_bust_server"
 fi
 
-if [[ -f "$cache_bust_server" ]]; then
-  echo "==> Starting release web static server"
-  echo "    http://${web_host}:${web_port}"
-  python3 "$cache_bust_server" "$web_host" "$web_port" "$release_dir" >"$web_log" 2>&1 &
-else
-  echo "==> Starting release web static server with python -m http.server"
-  echo "    http://${web_host}:${web_port}"
-  (
-    cd "$release_dir"
-    exec python3 -m http.server "$web_port" --bind "$web_host"
-  ) >"$web_log" 2>&1 &
-fi
+echo "==> Starting release web static server"
+echo "    http://${web_host}:${web_port}"
+python3 "$cache_bust_server" "$web_host" "$web_port" "$release_dir" >"$web_log" 2>&1 &
 web_pid=$!
 wait_for_port "web static server" "127.0.0.1" "$web_port" "$web_pid" "$web_log" 60
 

@@ -109,15 +109,51 @@ import functools
 import http.client
 import http.server
 import os
+import posixpath
 import socketserver
 import sys
 import urllib.parse
+from pathlib import Path
 
 WEB_HOST = sys.argv[1]
 WEB_PORT = int(sys.argv[2])
 ROOT = sys.argv[3]
 API_HOST = sys.argv[4]
 API_PORT = int(sys.argv[5])
+
+DENIED_SEGMENTS = {
+    ".git", ".hg", ".svn", ".env", ".tastecode", ".dart_tool",
+    ".flutter-plugins", ".flutter-plugins-dependencies", ".packages",
+    ".metadata", ".idea", ".vscode", "android", "ios", "macos",
+    "linux", "windows", "go", "clients", "scripts", "logs", "tmp", "secrets",
+}
+DENIED_SUFFIXES = (".pem", ".key", ".crt", ".p12", ".pfx", ".sqlite", ".db", ".log")
+ALLOWED_DOTFILES = {".well-known"}
+
+
+def request_parts(raw_path):
+    decoded = urllib.parse.unquote(urllib.parse.urlsplit(raw_path).path)
+    normalized = posixpath.normpath(decoded)
+    if decoded.startswith("/") and not normalized.startswith("/"):
+        normalized = "/" + normalized
+    parts = [part for part in normalized.split("/") if part and part != "."]
+    if any(part == ".." for part in parts):
+        return None
+    return parts
+
+
+def denied_path(raw_path):
+    parts = request_parts(raw_path)
+    if parts is None:
+        return True
+    for part in parts:
+        lower = part.lower()
+        if lower in ALLOWED_DOTFILES:
+            continue
+        if lower in DENIED_SEGMENTS or lower.startswith(".") or lower.endswith(DENIED_SUFFIXES):
+            return True
+    return False
+
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {
@@ -135,7 +171,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api" or self.path.startswith("/api/"):
             return self.proxy_api()
+        if denied_path(self.path):
+            self.send_error(404)
+            return
         return super().do_GET()
+
+    def do_HEAD(self):
+        if denied_path(self.path):
+            self.send_error(404)
+            return
+        return super().do_HEAD()
+
+    def list_directory(self, path):
+        self.send_error(404)
+        return None
+
+    def translate_path(self, path):
+        translated = Path(super().translate_path(path)).resolve()
+        root = Path(self.directory).resolve()
+        try:
+            translated.relative_to(root)
+        except ValueError:
+            return str(root / "__blocked__")
+        return str(translated)
 
     def do_POST(self): return self.proxy_api()
     def do_PUT(self): return self.proxy_api()
