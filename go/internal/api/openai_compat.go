@@ -463,6 +463,11 @@ func (c *OpenAiCompatClient) buildChatCompletionRequest(messages []types.Convers
 	if isVLLMProvider || isLocalCompat {
 		msgArray = ensureOpenAICompatibleUserQuery(msgArray)
 	}
+	// Keep this as the final message-array safety pass. Compatibility rewrites
+	// above (especially local/vLLM user-query insertion) can mutate the array after
+	// the first normalization. vLLM validates the final serialized payload and
+	// rejects any system/developer message that is not the first item.
+	msgArray = normalizeOpenAIChatSystemMessageOrdering(msgArray)
 
 	// Determine max_tokens key based on model name
 	maxTokensKey := "max_tokens"

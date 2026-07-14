@@ -1970,7 +1970,11 @@ func normalizeOpenAIResponsesSystemMessageOrdering(input []map[string]interface{
 	rest := make([]map[string]interface{}, 0, len(input))
 	for _, item := range input {
 		role, _ := item["role"].(string)
-		if role != "system" {
+		role = strings.ToLower(strings.TrimSpace(role))
+		if !isOpenAIInstructionRole(role) {
+			if role != "" {
+				item["role"] = role
+			}
 			rest = append(rest, item)
 			continue
 		}

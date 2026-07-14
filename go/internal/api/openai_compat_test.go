@@ -3916,3 +3916,67 @@ func TestOpenAICompatVLLMTransformRequestBody(t *testing.T) {
 		t.Error("TransformRequestBody was not called")
 	}
 }
+
+func TestOpenAICompatVLLMFinalSystemOrderingAfterLocalRewrites(t *testing.T) {
+	client := NewOpenAiCompatClient("test-key", OpenAiCompatConfigVLLM()).WithBaseURL("http://127.0.0.1:8000/v1")
+
+	body, err := client.buildChatCompletionRequest([]types.ConversationMessage{
+		types.NewSystem([]types.ContentBlock{types.NewTextBlock("late history system")}),
+	}, SendOptions{Model: "qwen3-local", SystemPrompt: "base system", MaxTokens: 64}, true)
+	if err != nil {
+		t.Fatalf("buildChatCompletionRequest returned error: %v", err)
+	}
+
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if len(payload.Messages) < 2 {
+		t.Fatalf("messages len = %d, want at least system + continuation: %#v", len(payload.Messages), payload.Messages)
+	}
+	if payload.Messages[0].Role != "system" {
+		t.Fatalf("first role = %q, want system; messages=%#v", payload.Messages[0].Role, payload.Messages)
+	}
+	if !strings.Contains(payload.Messages[0].Content, "base system") || !strings.Contains(payload.Messages[0].Content, "late history system") {
+		t.Fatalf("system content = %q, want merged base and history system", payload.Messages[0].Content)
+	}
+	for i := 1; i < len(payload.Messages); i++ {
+		if payload.Messages[i].Role == "system" || payload.Messages[i].Role == "developer" {
+			t.Fatalf("instruction role at index %d after normalization: %#v", i, payload.Messages)
+		}
+	}
+}
+
+func TestNormalizeOpenAIResponsesSystemMessageOrderingHandlesDeveloperAndRoleCase(t *testing.T) {
+	input := []map[string]interface{}{
+		{"role": " user ", "content": "first"},
+		{"role": "Developer", "content": "developer instruction"},
+		{"role": "SYSTEM", "content": "system instruction"},
+		{"role": "ASSISTANT", "content": "answer"},
+	}
+
+	normalized := normalizeOpenAIResponsesSystemMessageOrdering(input)
+	if len(normalized) != 3 {
+		t.Fatalf("normalized len = %d, want 3: %#v", len(normalized), normalized)
+	}
+	if got := normalized[0]["role"]; got != "system" {
+		t.Fatalf("first role = %#v, want system; normalized=%#v", got, normalized)
+	}
+	content, _ := normalized[0]["content"].(string)
+	if !strings.Contains(content, "developer instruction") || !strings.Contains(content, "system instruction") {
+		t.Fatalf("system content = %q, want developer and system instructions", content)
+	}
+	for i := 1; i < len(normalized); i++ {
+		if role, _ := normalized[i]["role"].(string); role == "system" || role == "developer" {
+			t.Fatalf("instruction role at index %d after normalization: %#v", i, normalized)
+		}
+	}
+	if normalized[1]["role"] != "user" || normalized[2]["role"] != "assistant" {
+		t.Fatalf("non-system roles not normalized/preserved: %#v", normalized)
+	}
+}
