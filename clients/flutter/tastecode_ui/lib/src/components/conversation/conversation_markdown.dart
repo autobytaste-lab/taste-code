@@ -2508,6 +2508,24 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
     super.initState();
     _controller = AnimationController(vsync: this);
     _lastText = widget.text;
+    _configureReveal(from: 0, animate: widget.text.trim().isNotEmpty);
+  }
+
+  void _configureReveal({required int from, required bool animate}) {
+    _revealStart = from.clamp(0, widget.text.length);
+    _revealStops = _wordRevealStops(widget.text, _revealStart);
+    if (_revealStops.isEmpty && _revealStart < widget.text.length) {
+      _revealStops = <int>[widget.text.length];
+    }
+    if (!animate || _revealStops.isEmpty) {
+      _controller.stop();
+      _controller.value = 1;
+      return;
+    }
+    _controller
+      ..duration = _wordRevealDuration(_revealStops.length)
+      ..reset()
+      ..forward();
   }
 
   @override
@@ -2526,20 +2544,10 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
         ));
     _lastText = widget.text;
     if (!shouldSmoothAppend) {
-      _revealStops = const <int>[];
-      _revealStart = widget.text.length;
-      _controller.stop();
+      _configureReveal(from: 0, animate: widget.text.trim().isNotEmpty);
       return;
     }
-    _revealStart = localTailStart;
-    _revealStops = _wordRevealStops(widget.text, localTailStart);
-    if (_revealStops.isEmpty) {
-      _revealStops = <int>[widget.text.length];
-    }
-    _controller
-      ..duration = _wordRevealDuration(_revealStops.length)
-      ..reset()
-      ..forward();
+    _configureReveal(from: localTailStart, animate: true);
   }
 
   @override
@@ -2566,8 +2574,11 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
             : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
         final visibleText = widget.text.substring(0, visibleEnd);
         final child = widget.childBuilder(visibleText);
-        final tailProgress = stopIndex <= 0 ? 0.0 : eased;
-        final blur = (1 - tailProgress) * 0.75;
+        final tailProgress = _revealStops.isEmpty
+            ? 1.0
+            : (stopIndex / _revealStops.length).clamp(0.0, 1.0);
+        final easedTailProgress = Curves.easeOutCubic.transform(tailProgress);
+        final blur = (1 - easedTailProgress) * 1.35;
         final revealedChild = blur <= 0.01
             ? child
             : ImageFiltered(
@@ -2575,9 +2586,9 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
                 child: child,
               );
         return Transform.translate(
-          offset: Offset(0, (1 - tailProgress) * 1.5),
+          offset: Offset(0, (1 - easedTailProgress) * 2.0),
           child: Opacity(
-            opacity: (0.72 + tailProgress * 0.28).clamp(0.0, 1.0),
+            opacity: (0.58 + easedTailProgress * 0.42).clamp(0.0, 1.0),
             child: revealedChild,
           ),
         );

@@ -760,9 +760,11 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
             collapsedRow,
             if (assistantPreview.isNotEmpty) ...[
               const SizedBox(height: 6),
-              Text(
+              _SmoothWordRevealText(
                 assistantPreview,
                 key: const ValueKey('turn-activity-assistant-summary'),
+                revealKey: Object.hash('turn-activity-assistant-summary',
+                    widget.assistantText, assistantPreview),
                 softWrap: true,
                 style: TextStyle(
                   color: palette.text,

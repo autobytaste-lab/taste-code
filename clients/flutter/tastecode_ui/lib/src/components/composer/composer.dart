@@ -757,8 +757,7 @@ class _Composer extends StatelessWidget {
               filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: (palette.darkPanels ? Colors.black : Colors.white)
-                      .withValues(alpha: palette.darkPanels ? 0.82 : 0.94),
+                  color: palette.inputBackground,
                   borderRadius: BorderRadius.circular(24),
                   boxShadow: [
                     BoxShadow(
