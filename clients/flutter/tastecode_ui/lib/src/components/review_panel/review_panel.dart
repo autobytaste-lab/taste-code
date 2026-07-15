@@ -24,6 +24,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.reviewTabOpen,
     required this.filesTabOpen,
     required this.workforce,
+    required this.turnWorkSummaries,
     required this.workforceTabOpen,
     required this.onStopTeam,
     required this.settingsTabOpen,
@@ -119,6 +120,7 @@ class _ReviewPanel extends StatelessWidget {
   final bool reviewTabOpen;
   final bool filesTabOpen;
   final RuntimeWorkforce? workforce;
+  final List<ChatTurnWorkSummary> turnWorkSummaries;
   final bool workforceTabOpen;
   final ValueChanged<String> onStopTeam;
   final bool settingsTabOpen;
@@ -669,7 +671,10 @@ class _ReviewPanel extends StatelessWidget {
                         ],
                       )
                     else if (effectiveMode == ReviewPanelMode.workforce)
-                      _WorkforceMonitorHeader(workforce: workforce)
+                      _WorkforceMonitorHeader(
+                        workforce: workforce,
+                        turnWorkSummaries: turnWorkSummaries,
+                      )
                     else if (effectiveMode == ReviewPanelMode.settings)
                       Row(
                         children: [
@@ -857,6 +862,7 @@ class _ReviewPanel extends StatelessWidget {
                                 : effectiveMode == ReviewPanelMode.workforce
                                     ? _WorkforceMonitorView(
                                         workforce: workforce,
+                                        turnWorkSummaries: turnWorkSummaries,
                                         onStopTeam: onStopTeam,
                                       )
                                     : effectiveMode == ReviewPanelMode.gsd
