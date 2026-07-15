@@ -130,6 +130,25 @@ String readComponentFeatureSource(String entryFile, String featureDirectory) {
 }
 
 void main() {
+  testWidgets(
+      'user message renders attached context chips without raw steering text',
+      (tester) async {
+    final message = ChatMessage.user('Build the provider status view.');
+    message.elements.add(ConversationElement.text(message.text));
+    message.elements.add(ConversationElement.steerPrompt(
+      'SECRET SYSTEM PROMPT: AutoByTaste workflow mode with MCP context.',
+    ));
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+
+    expect(find.text('Build the provider status view.'), findsOneWidget);
+    expect(find.text('AutoByTaste'), findsOneWidget);
+    expect(find.text('MCP'), findsOneWidget);
+    expect(find.text('Workflow'), findsOneWidget);
+    expect(find.textContaining('SECRET SYSTEM PROMPT'), findsNothing);
+    expect(find.text('Steering'), findsNothing);
+  });
+
   test('composeSkillPrompt prefixes skills in stack order', () {
     final prompt = composeSkillPrompt(
       userPrompt: 'Review this endpoint.',
@@ -1727,6 +1746,96 @@ void main() {
         findsNothing);
     expect(projectHistoryRunningIndicator(chatId), findsNothing);
     expect(client.turnStreamOpen, isTrue);
+
+    await client.closeTurnStream();
+  });
+
+  testWidgets(
+      'background running chat with turn summary switches back and displays output',
+      (tester) async {
+    final client = _StreamingTurnClient(
+      events: [
+        {'type': 'start'},
+        {
+          'type': 'tool',
+          'tool': {
+            'id': 'tool-change-file',
+            'name': 'write_file',
+            'input': '{"path":"lib/main.dart"}',
+            'output': '',
+            'isError': false,
+            'running': true,
+          },
+        },
+      ],
+      keepTurnStreamOpen: true,
+    );
+    addTearDown(client.closeTurnStream);
+    await pumpDesktopTasteCodeApp(
+      tester,
+      api: TasteCodeApi(
+        baseUrl: 'http://runtime.test',
+        client: client,
+        streamClientFactory: () => client,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-workspace-chat')));
+    await pumpUiTick(tester);
+
+    final composer = find.byType(TextField).last;
+    await tester.enterText(composer, 'Patch the app while I inspect history');
+    await tester.tap(find.byTooltip('Send').last);
+    await pumpUiTick(tester);
+    await pumpUiTick(tester);
+
+    final chatId = client.turnRequests.single['chatId'] as String;
+    if (projectHistoryRow(chatId).evaluate().isEmpty) {
+      await openProjectHistoryTree(tester);
+      await pumpUiTick(tester);
+    }
+    expect(projectHistoryRunningIndicator(chatId), findsOneWidget);
+
+    final otherHistoryChatId = chatId == 'chat-2' ? 'chat-1' : 'chat-2';
+    final otherHistoryText = chatId == 'chat-2'
+        ? 'Dashboard plan is ready.'
+        : 'Auth redirect patch is ready.';
+    await tapProjectHistoryChat(tester, otherHistoryChatId);
+    expect(find.text(otherHistoryText), findsWidgets);
+    expect(conversationMessageText('Patch complete with one file changed.'),
+        findsNothing);
+
+    client.addTurnEvent({
+      'type': 'done',
+      'result': {
+        'output': 'Patch complete with one file changed.',
+        'turn_summary': {
+          'changed_files': [
+            {
+              'path': 'lib/main.dart',
+              'additions': 3,
+              'deletions': 1,
+            },
+          ],
+        },
+      },
+    });
+    for (var i = 0;
+        i < 6 &&
+            find
+                .textContaining('Patch complete with one file changed.')
+                .evaluate()
+                .isEmpty;
+        i += 1) {
+      await tester.pump();
+    }
+
+    expect(projectHistoryRunningIndicator(chatId), findsNothing);
+    expect(
+      find.textContaining('Patch complete with one file changed.'),
+      findsWidgets,
+    );
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
 
     await client.closeTurnStream();
   });

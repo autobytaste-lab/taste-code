@@ -119,13 +119,7 @@ class _MessageView extends StatelessWidget {
     }
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
-      final steerPromptText = displayElements
-          .where((element) =>
-              element.kind == ConversationElementKind.steerPrompt &&
-              element.text.trim().isNotEmpty)
-          .map((element) => element.text.trim())
-          .join('\n\n')
-          .trim();
+      final attachedContextChips = attachedContextChipsForMessage(message);
       final userTextImageLinks = message.attachments.isEmpty
           ? extractArtifactFileLinks(message.text, workspacePath)
               .where(_artifactLinkIsImage)
@@ -184,50 +178,11 @@ class _MessageView extends StatelessWidget {
                                   height: 1.35,
                                 ),
                               ),
-                            if (steerPromptText.isNotEmpty) ...[
+                            if (attachedContextChips.isNotEmpty) ...[
                               if (message.text.trim().isNotEmpty)
                                 const SizedBox(height: 10),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: context.tcPalette.surface.withValues(
-                                    alpha: context.tcPalette.darkPanels
-                                        ? 0.28
-                                        : 0.55,
-                                  ),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: context.tcPalette.line
-                                        .withValues(alpha: 0.55),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      'Steering',
-                                      style: TextStyle(
-                                        color: context.tcPalette.muted,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 0.2,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    SelectableText(
-                                      steerPromptText,
-                                      style: TextStyle(
-                                        color: context
-                                            .tcPalette.conversationText
-                                            .withValues(alpha: 0.84),
-                                        fontSize: 12.5,
-                                        height: 1.35,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              _AttachedContextChipRow(
+                                chips: attachedContextChips,
                               ),
                             ],
                             if (message.attachments.isNotEmpty) ...[
@@ -940,6 +895,76 @@ class _UserMessageAttachmentFallback extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AttachedContextChipRow extends StatelessWidget {
+  const _AttachedContextChipRow({required this.chips});
+
+  final List<AttachedContextChip> chips;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final chip in chips) _AttachedContextChipView(chip: chip),
+      ],
+    );
+  }
+}
+
+class _AttachedContextChipView extends StatelessWidget {
+  const _AttachedContextChipView({required this.chip});
+
+  final AttachedContextChip chip;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: palette.surface.withValues(
+          alpha: palette.darkPanels ? 0.30 : 0.58,
+        ),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: palette.line.withValues(alpha: 0.55),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            _attachedContextChipIcon(chip.kind),
+            size: 13,
+            color: palette.muted,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            chip.label,
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.15,
+              height: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+IconData _attachedContextChipIcon(AttachedContextChipKind kind) {
+  return switch (kind) {
+    AttachedContextChipKind.autoByTaste => Icons.auto_awesome_outlined,
+    AttachedContextChipKind.mcp => Icons.extension_outlined,
+    AttachedContextChipKind.workflow => Icons.account_tree_outlined,
+    AttachedContextChipKind.generic => Icons.info_outline,
+  };
 }
 
 class _MessageCopyButton extends StatelessWidget {
