@@ -7,9 +7,120 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
+void _turnWorkSummaryTests() {
+  group('turn work summaries', () {
+    test('returns one summary for each loaded assistant workforce turn', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat');
+      chat.messages.addAll([
+        ChatMessage.user('first prompt'),
+        ChatMessage.assistant(
+          'first answer',
+          startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+        )
+          ..completedAt = DateTime.parse('2026-07-15T00:00:08Z')
+          ..workforce = _testWorkforce('team-a', 'agent-a', 'completed'),
+        ChatMessage.user('second prompt'),
+        ChatMessage.assistant(
+          'second answer',
+          startedAt: DateTime.parse('2026-07-15T00:01:00Z'),
+        )
+          ..completedAt = DateTime.parse('2026-07-15T00:01:12Z')
+          ..workforce = _testWorkforce('team-b', 'agent-b', 'completed'),
+      ]);
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(2));
+      expect(summaries.map((summary) => summary.message.text).toList(), [
+        'first answer',
+        'second answer',
+      ]);
+      expect(summaries.map((summary) => summary.workforce.teamIds).toList(), [
+        ['team-a'],
+        ['team-b'],
+      ]);
+      expect(summaries.map((summary) => summary.completed).toList(), [
+        isTrue,
+        isTrue,
+      ]);
+    });
+
+    test('includes active assistant work without dropping completed turns', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat');
+      final active = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:02:00Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('first prompt'),
+        ChatMessage.assistant(
+          'first answer',
+          startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+        )
+          ..completedAt = DateTime.parse('2026-07-15T00:00:08Z')
+          ..workforce = _testWorkforce('team-a', 'agent-a', 'completed'),
+        ChatMessage.user('second prompt'),
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(2));
+      expect(summaries.first.workforce.teamIds, ['team-active']);
+      expect(summaries.first.completed, isFalse);
+      expect(summaries.last.workforce.teamIds, ['team-a']);
+      expect(summaries.last.completed, isTrue);
+    });
+
+    test('skips plain text-only assistant turns', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat');
+      chat.messages.addAll([
+        ChatMessage.user('first prompt'),
+        ChatMessage.assistant('plain answer'),
+        ChatMessage.user('second prompt'),
+        ChatMessage.assistant('worked answer')
+          ..workforce = _testWorkforce('team-b', 'agent-b', 'completed'),
+      ]);
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(1));
+      expect(summaries.single.message.text, 'worked answer');
+      expect(summaries.single.workforce.teamIds, ['team-b']);
+    });
+  });
+}
+
+RuntimeWorkforce _testWorkforce(
+  String teamId,
+  String agentId,
+  String status,
+) {
+  return RuntimeWorkforce.fromJson({
+    'source': 'test',
+    'teams': [
+      {
+        'id': teamId,
+        'name': teamId,
+        'agents': [
+          {
+            'id': agentId,
+            'name': agentId,
+            'status': status,
+            'role': 'implement',
+            'summary': '$agentId summary',
+          },
+        ],
+      },
+    ],
+  });
+}
+
 void main() {
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
+  _turnWorkSummaryTests();
   _attachedContextChipTests();
 
   group('tool call display formatting', () {
