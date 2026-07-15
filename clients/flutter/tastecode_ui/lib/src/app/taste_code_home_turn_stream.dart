@@ -390,7 +390,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     final steerQueued = QueuedChatInput(
       id: queued.id,
       input: '',
-      displayText: '',
+      displayText: steerText,
       attachments: const [],
       turnEconomyMode: queued.turnEconomyMode,
       turnMode: queued.turnMode,
@@ -399,21 +399,41 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       modelRoute: queued.modelRoute,
       inferenceParameters: queued.inferenceParameters,
     );
-    _mutateChatAndSummary(chat, () {
-      final updatedQueue = List<QueuedChatInput>.from(chat.queuedInputs);
-      updatedQueue[queueIndex] = steerQueued;
-      chat.queuedInputs = updatedQueue;
-      chat.status = chat.busy ? '${chat.queuedInputs.length} queued' : 'ready';
-    });
-    if (!chat.busy) {
+    if (chat.busy) {
+      final user = ChatMessage.user(
+        steerText,
+        thinkingMode: queued.thinkingMode,
+        hasExplicitThinkingMode: shouldShowChatThinkingModeMenu(
+          queued.modelRoute.isNotEmpty ? queued.modelRoute : chat.modelRoute,
+          _uiMode,
+        ),
+      );
       _mutateChatAndSummary(chat, () {
         chat.queuedInputs = chat.queuedInputs
-            .where((item) => item.id != steerQueued.id)
+            .where((item) => item.id != queued.id)
             .toList(growable: false);
-        chat.status = 'running queued';
+        chat.messages.add(user);
+        chat.status = chat.queuedInputs.isEmpty
+            ? 'steer sent'
+            : '${chat.queuedInputs.length} queued';
       });
-      unawaited(_runQueuedInputForChat(chat, steerQueued));
+      _recordMessageTrace(
+        chat: chat,
+        phase: 'queued_steer_user_appended',
+        message: user,
+        note: 'inputChars=${steerText.length}',
+      );
+      _scrollToBottomIfActive(chat);
+      _focusNode.requestFocus();
+      return;
     }
+    _mutateChatAndSummary(chat, () {
+      chat.queuedInputs = chat.queuedInputs
+          .where((item) => item.id != steerQueued.id)
+          .toList(growable: false);
+      chat.status = 'running queued';
+    });
+    unawaited(_runQueuedInputForChat(chat, steerQueued));
     _focusNode.requestFocus();
   }
 

@@ -419,6 +419,18 @@ ChatConversation reconcileRefreshedChatInPlace(
       existing.messages.isNotEmpty &&
       existing.messages.length >= refreshed.messages.length;
   if (preserveFullerExistingWindow) {
+    final sourceHadLiveWork = existing.hasLiveWork;
+    final sourceActiveTurnSubscription = existing.activeTurnSubscription;
+    final sourceActiveTurnDone = existing.activeTurnDone;
+    final sourceActiveInput = existing.activeInput;
+    final sourceStopRequested = existing.stopRequested;
+    final sourceQueuedInputs =
+        List<QueuedChatInput>.from(existing.queuedInputs);
+    final sourceInactiveStreamTextCompacted =
+        existing.inactiveStreamTextCompacted;
+    final sourceContextOverLimitNoticeShown =
+        existing.contextOverLimitNoticeShown;
+    final sourceStatus = existing.status;
     _mergeRefreshedMessagesIntoExistingWindow(existing, refreshed.messages);
     existing.toolFeed
       ..clear()
@@ -449,7 +461,34 @@ ChatConversation reconcileRefreshedChatInPlace(
       ..clear()
       ..addAll(refreshed.compactionNoticeKeys);
     _dedupeLocalOnlyUserPromptMessages(existing.messages);
+    final previousActiveAssistant = existing.activeAssistant;
     _rebindRefreshedActiveAssistant(existing, refreshed.activeAssistant);
+    if (backendRunning &&
+        previousActiveAssistant != null &&
+        !previousActiveAssistant.turnDone &&
+        existing.activeAssistant != null &&
+        !identical(existing.activeAssistant, previousActiveAssistant) &&
+        _refreshedMessageWouldDowngradeLiveMessage(
+          previousActiveAssistant,
+          existing.activeAssistant!,
+          previousActiveAssistant,
+        )) {
+      replaceRefreshedActiveAssistantMessage(existing, previousActiveAssistant);
+      existing.activeAssistant = previousActiveAssistant;
+    }
+    if (sourceHadLiveWork && backendRunning) {
+      existing
+        ..activeTurnSubscription = sourceActiveTurnSubscription
+        ..activeTurnDone = sourceActiveTurnDone
+        ..activeInput = sourceActiveInput
+        ..stopRequested = sourceStopRequested
+        ..queuedInputs = sourceQueuedInputs
+        ..inactiveStreamTextCompacted = sourceInactiveStreamTextCompacted
+        ..contextOverLimitNoticeShown = sourceContextOverLimitNoticeShown;
+      if (sourceStatus.trim().isNotEmpty && existing.status.trim().isEmpty) {
+        existing.status = sourceStatus;
+      }
+    }
     if (!backendRunning) {
       markConversationRuntimeIdle(existing);
     }
@@ -579,6 +618,19 @@ void _rebindRefreshedActiveAssistant(
   if (refreshedActiveAssistant == null) {
     return;
   }
+  final existingMatch = _findMatchingChatMessageInList(
+    existing.messages,
+    refreshedActiveAssistant,
+  );
+  if (existingMatch != null &&
+      _refreshedMessageWouldDowngradeLiveMessage(
+        existingMatch,
+        refreshedActiveAssistant,
+        existingMatch,
+      )) {
+    existing.activeAssistant = existingMatch;
+    return;
+  }
   replaceRefreshedActiveAssistantMessage(existing, refreshedActiveAssistant);
   var reboundAssistant = _findMatchingChatMessageInList(
     existing.messages,
@@ -610,16 +662,32 @@ bool _refreshedMessageWouldDowngradeLiveMessage(
     return false;
   }
   final existingText = existing.text.trim();
+  final existingReasoning = existing.reasoningText.trim();
+  final refreshedText = refreshed.text.trim();
+  final refreshedReasoning = refreshed.reasoningText.trim();
+  if (existingText.isNotEmpty && refreshedText.isEmpty) {
+    return true;
+  }
+  if (existingText.isNotEmpty &&
+      refreshedText.isNotEmpty &&
+      existingText.length > refreshedText.length &&
+      existingText.startsWith(refreshedText)) {
+    return true;
+  }
+  if (existingReasoning.isNotEmpty && refreshedReasoning.isEmpty) {
+    return true;
+  }
+  if (existing.tools.length > refreshed.tools.length) {
+    return true;
+  }
+  if (existing.displayElements.length > refreshed.displayElements.length &&
+      refreshed.displayElements.isEmpty) {
+    return true;
+  }
   if (existingText.isEmpty) {
     return false;
   }
-  final refreshedText = refreshed.text.trim();
-  final refreshedReasoning = refreshed.reasoningText.trim();
-  if (refreshedText.isEmpty && refreshedReasoning.isEmpty) {
-    return true;
-  }
-  return existingText.length > refreshedText.length + 128 &&
-      !existingText.startsWith(refreshedText);
+  return existingText.length > refreshedText.length;
 }
 
 bool _chatMessagesRepresentSameBackendMessage(ChatMessage a, ChatMessage b) {

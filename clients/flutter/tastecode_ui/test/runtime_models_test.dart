@@ -120,8 +120,9 @@ RuntimeWorkforce _testWorkforce(
 void main() {
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
-  _turnWorkSummaryTests();
+  _backgroundChatCompletionActivationTests();
   _attachedContextChipTests();
+  _turnWorkSummaryTests();
 
   group('tool call display formatting', () {
     test('prettyPrintCompactToolCallText expands compact JSON', () {
@@ -184,6 +185,98 @@ void main() {
           lessThanOrEqualTo(
             'run '.length + toolCommandCompactPreviewMax + '...'.length,
           ));
+    });
+  });
+
+  group('loaded assistant tool payload suppression', () {
+    RuntimeTool tool([String id = 'tool-1']) => RuntimeTool(
+          id: id,
+          name: 'bash',
+          input: '{"command":"echo ok"}',
+          output: 'ok',
+          isError: false,
+          running: false,
+        );
+
+    test('suppresses standalone XML payload when structured tool exists', () {
+      final message = ProjectChatMessage(
+        role: 'assistant',
+        text:
+            '<tool_call><name>bash</name><arguments>{"command":"echo ok"}</arguments></tool_call>',
+        tools: [tool()],
+      ).toChatMessage();
+
+      expect(message.text.trim(), isEmpty);
+      expect(message.tools, hasLength(1));
+      expect(message.tools.values.single.name, 'bash');
+    });
+
+    test('suppresses standalone JSON payload when structured tool exists', () {
+      final message = ProjectChatMessage(
+        role: 'assistant',
+        text: '{"name":"bash","arguments":{"command":"echo ok"}}',
+        tools: [tool()],
+      ).toChatMessage();
+
+      expect(message.text.trim(), isEmpty);
+      expect(message.tools, hasLength(1));
+    });
+
+    test('preserves final assistant prose even when structured tool exists',
+        () {
+      final message = ProjectChatMessage(
+        role: 'assistant',
+        text: 'I ran the command and updated the file.',
+        tools: [tool()],
+      ).toChatMessage();
+
+      expect(message.text, 'I ran the command and updated the file.');
+      expect(message.tools, hasLength(1));
+    });
+
+    test('preserves mixed prose and payload text as ambiguous', () {
+      const text =
+          'I will run this: <tool_call><name>bash</name><arguments>{"command":"echo ok"}</arguments></tool_call>';
+      final message = ProjectChatMessage(
+        role: 'assistant',
+        text: text,
+        tools: [tool()],
+      ).toChatMessage();
+
+      expect(message.text, text);
+      expect(message.tools, hasLength(1));
+    });
+
+    test('preserves payload-looking text without structured activity', () {
+      const text =
+          '<tool_call><name>bash</name><arguments>{"command":"echo ok"}</arguments></tool_call>';
+      final message = ProjectChatMessage(
+        role: 'assistant',
+        text: text,
+      ).toChatMessage();
+
+      expect(message.text, text);
+      expect(message.tools, isEmpty);
+    });
+
+    test(
+        'suppresses standalone payload when structured activity is a tool element',
+        () {
+      final runtimeTool = tool();
+      final message = ProjectChatMessage(
+        role: 'assistant',
+        text:
+            '<tool_call><name>bash</name><arguments>{"command":"echo ok"}</arguments></tool_call>',
+        elements: [ConversationElement.tool(runtimeTool)],
+      ).toChatMessage();
+
+      expect(message.text.trim(), isEmpty);
+      expect(message.tools, hasLength(1));
+      expect(
+        message.displayElements
+            .where((element) => element.kind == ConversationElementKind.tool),
+        hasLength(1),
+      );
     });
   });
 
@@ -287,6 +380,59 @@ void main() {
           ConversationElementKind.text,
         ],
       );
+    });
+
+    test('ProjectChatConversation does not replay element tools twice', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'title': 'Inspect project',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'I will inspect.\nSummary after tool.',
+            'elements': [
+              {'kind': 'text', 'text': 'I will inspect.'},
+              {
+                'kind': 'tool',
+                'tool': {
+                  'id': 'tool-1',
+                  'name': 'read_file',
+                  'input': '{"path":"lib/main.dart"}',
+                  'output': 'file contents',
+                  'running': false,
+                }
+              },
+              {'kind': 'text', 'text': 'Summary after tool.'},
+            ],
+            'tools': [
+              {
+                'id': 'tool-1',
+                'name': 'read_file',
+                'input': '{"path":"lib/main.dart"}',
+                'output': 'file contents',
+                'running': false,
+              }
+            ],
+          },
+        ],
+      }).toChatConversation();
+
+      final elements = conversation.messages.single.displayElements;
+
+      expect(
+        elements.map((element) => element.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(
+        elements
+            .where((element) => element.kind == ConversationElementKind.tool),
+        hasLength(1),
+      );
+      expect(conversation.messages.single.tools, hasLength(1));
     });
 
     test('ChatDisplayState inserts active background turn chronologically', () {
@@ -686,6 +832,86 @@ void main() {
       expect(reconciled.activeAssistant, same(reconciled.messages.last));
       expect(reconciled.hasMoreBefore, isTrue);
       expect(reconciled.totalBackendMessages, 4);
+    });
+
+    test(
+        'reconcile keeps fuller active assistant when truncated display state has preview',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+        totalBackendMessages: 4,
+      )..busy = true;
+      existing.messages.addAll([
+        ChatMessage.user(
+          'original prompt',
+          id: 'msg-1',
+          seq: 1,
+          startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+        ),
+        ChatMessage.assistant(
+          'original answer',
+          id: 'msg-2',
+          seq: 2,
+          startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+        ),
+        ChatMessage.user(
+          'follow up',
+          id: 'msg-3',
+          seq: 3,
+          startedAt: DateTime.parse('2026-01-01T00:00:03Z'),
+        ),
+      ]);
+      final fullActive = ChatMessage.assistant(
+        'full streamed assistant response with important details that must not '
+        'be replaced by a short web display-state preview',
+        id: 'msg-4',
+        seq: 4,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+      );
+      existing
+        ..messages.add(fullActive)
+        ..activeAssistant = fullActive;
+
+      final truncatedActive = ChatMessage.assistant(
+        'short preview',
+        id: 'msg-4',
+        seq: 4,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+        hasMoreBefore: true,
+        totalBackendMessages: 4,
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user(
+          'follow up',
+          id: 'msg-3',
+          seq: 3,
+          startedAt: DateTime.parse('2026-01-01T00:00:03Z'),
+        ))
+        ..messages.add(truncatedActive)
+        ..activeAssistant = truncatedActive;
+
+      reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(existing.messages, hasLength(4));
+      expect(existing.activeAssistant, same(fullActive));
+      expect(existing.messages.last, same(fullActive));
+      expect(existing.messages.last.text, contains('important details'));
+      expect(existing.messages.last.text, isNot('short preview'));
+      expect(existing.hasMoreBefore, isTrue);
+      expect(existing.totalBackendMessages, 4);
     });
 
     test('reconcile inserts newer display-state messages by backend sequence',
@@ -3076,6 +3302,19 @@ Selected browser element context:
 
       expect(visibleQueuedInputText(queued), 'Plain user request');
     });
+
+    test('uses steer prompt for steer-only queued input display', () {
+      final queued = QueuedChatInput(
+        id: 44,
+        input: '',
+        displayText: '',
+        attachments: const [],
+        steerPrompt: 'Adjust the running plan.',
+      );
+
+      expect(queued.preview, 'Adjust the running plan.');
+      expect(visibleQueuedInputText(queued), 'Adjust the running plan.');
+    });
   });
 
   group('assistant turn text separation', () {
@@ -3135,8 +3374,8 @@ Selected browser element context:
 
     test('parses delimiter-wrapped XML tool calls into display tools', () {
       final assistant = ChatMessage.assistant(
-        'before ${start}<function_name>execute_command</function_name>'
-        '<parameters>{"command":"ls -la"}</parameters>${end} after',
+        'before $start<function_name>execute_command</function_name>'
+        '<parameters>{"command":"ls -la"}</parameters>$end after',
         toolCallParser: 'qwen-tool-parser',
       );
 
@@ -3156,10 +3395,10 @@ Selected browser element context:
 
     test('handles multiple calls and malformed parameters forgivingly', () {
       final assistant = ChatMessage.assistant(
-        '${start}<function_name>get_weather</function_name>'
-        '<parameters>{"city":"NYC"}</parameters>${end}'
-        '${start}<function_name>get_time</function_name>'
-        '<parameters>{bad json</parameters>${end}',
+        '$start<function_name>get_weather</function_name>'
+        '<parameters>{"city":"NYC"}</parameters>$end'
+        '$start<function_name>get_time</function_name>'
+        '<parameters>{bad json</parameters>$end',
         toolCallParser: 'pi-qwen-tool-parser',
       );
 
@@ -3177,7 +3416,7 @@ Selected browser element context:
 
     test('hides partial delimiter-wrapped XML while streaming', () {
       final assistant = ChatMessage.assistant(
-        'visible text ${start}<function_name>execute_command</function_name>',
+        'visible text $start<function_name>execute_command</function_name>',
         turnDone: false,
         toolCallParser: 'qwen-tool-parser',
       );
@@ -12249,6 +12488,87 @@ class _CaptureTurnStreamClient extends http.BaseClient {
   }
 }
 
+void _backgroundChatCompletionActivationTests() {
+  group('background chat completion activation policy', () {
+    test('canonical active chat comparison handles history file suffixes', () {
+      expect(
+        chatIdsReferToSameActiveConversation(
+          chatId: 'sess_123.jsonl',
+          activeChatId: 'sess_123',
+        ),
+        isTrue,
+      );
+      expect(
+        chatIdsReferToSameActiveConversation(
+          chatId: 'sess_123.rot-1',
+          activeChatId: 'sess_123.json',
+        ),
+        isTrue,
+      );
+      expect(
+        chatIdsReferToSameActiveConversation(
+          chatId: 'sess_background',
+          activeChatId: 'sess_visible',
+        ),
+        isFalse,
+      );
+    });
+
+    test('inactive display refresh should stay passive at apply time', () {
+      expect(
+        refreshedChatMayUpdateActiveConversation(
+          refreshedChatId: 'chat-b.jsonl',
+          activeChatIdAtApplyTime: 'chat-a',
+        ),
+        isFalse,
+      );
+      expect(
+        refreshedChatMayUpdateActiveConversation(
+          refreshedChatId: 'chat-b.rot-2',
+          activeChatIdAtApplyTime: 'chat-b',
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+        'cacheHydratedDetail updates inactive summary without changing active chat',
+        () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 2),
+      );
+      final visible = ChatConversation(
+        id: 'chat-a',
+        title: 'Visible chat',
+        status: 'ready',
+      )..messages.add(ChatMessage.user('visible prompt'));
+      final background = ChatConversation(
+        id: 'chat-b',
+        title: 'Background chat',
+        status: 'ready',
+      )
+        ..messages.add(ChatMessage.user('background prompt'))
+        ..messages.add(ChatMessage.assistant('background answer'));
+
+      store.activateHydrated(visible);
+      store.cacheHydratedDetail(
+        ConversationDetail(
+          chat: background,
+          originalMessageCount: background.messages.length,
+        ),
+      );
+
+      expect(store.activeChatId, 'chat-a');
+      expect(store.summaryFor('chat-a')?.active, isTrue);
+      expect(store.summaryFor('chat-b')?.active, isFalse);
+      expect(store.summaryFor('chat-b')?.running, isFalse);
+      expect(store.summaryFor('chat-b')?.status, 'ready');
+      expect(store.detailFor('chat-b')?.chat, same(background));
+    });
+  });
+}
+
 void _attachedContextChipTests() {
   group('attached context chips', () {
     ChatMessage userWithSteering(String steeringText,
@@ -12455,6 +12775,145 @@ void _runningChatReselectionReconciliationTests() {
             .where((message) => message.role == MessageRole.assistant),
         hasLength(2),
       );
+    });
+
+    test(
+        'partial running refresh preserves richer live assistant text and tools',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-running-tools',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+      )
+        ..busy = true
+        ..status = 'using tools';
+      existing.messages.add(ChatMessage.user('Inspect project', seq: 1));
+      final active = ChatMessage.assistant(
+        'I inspected the project and found the issue.',
+        seq: 2,
+        turnDone: false,
+      );
+      active.upsertTool(RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: 'rg unstable',
+        output: 'match A\nmatch B',
+        isError: false,
+        running: false,
+      ));
+      existing.messages.add(active);
+      existing.activeAssistant = active;
+
+      final refreshed = ChatConversation(
+        id: 'chat-running-tools',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+        hasMoreBefore: true,
+        totalBackendMessages: 4,
+      )
+        ..busy = true
+        ..status = 'running';
+      refreshed.messages.addAll([
+        ChatMessage.user('Inspect project', seq: 1),
+        ChatMessage.assistant(
+          'I inspected',
+          seq: 2,
+          turnDone: false,
+        ),
+      ]);
+
+      final resolved = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(identical(resolved, existing), isTrue);
+      expect(existing.activeAssistant, same(active));
+      expect(existing.messages.last, same(active));
+      expect(existing.messages.last.text,
+          'I inspected the project and found the issue.');
+      expect(existing.messages.last.tools, hasLength(1));
+      expect(
+          existing.messages.last.displayElements
+              .where((element) => element.kind == ConversationElementKind.tool),
+          hasLength(1));
+    });
+
+    test(
+        'partial running refresh preserves live turn state when chat is reselected',
+        () {
+      final liveTurnDone = Completer<void>();
+      final existing = ChatConversation(
+        id: 'chat-background-running',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+      )
+        ..busy = true
+        ..status = 'using tools'
+        ..activeInput = 'Please keep running in background'
+        ..activeTurnDone = liveTurnDone;
+      existing.messages.addAll([
+        ChatMessage.user('Please keep running in background', seq: 1),
+      ]);
+      final active = ChatMessage.assistant(
+        'I am still working in the live stream',
+        seq: 2,
+        turnDone: false,
+      );
+      active.upsertTool(RuntimeTool(
+        id: 'tool-live',
+        name: 'bash',
+        input: 'echo working',
+        output: 'working',
+        isError: false,
+        running: true,
+      ));
+      existing
+        ..messages.add(active)
+        ..activeAssistant = active;
+
+      final refreshedActive = ChatMessage.assistant(
+        'I am still working in the live stream and backend caught up',
+        seq: 2,
+        turnDone: false,
+      );
+      refreshedActive.upsertTool(RuntimeTool(
+        id: 'tool-live',
+        name: 'bash',
+        input: 'echo working',
+        output: 'working',
+        isError: false,
+        running: true,
+      ));
+      final refreshed = ChatConversation(
+        id: 'chat-background-running',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+        hasMoreBefore: true,
+        totalBackendMessages: 3,
+      )
+        ..busy = true
+        ..status = 'running';
+      refreshed.messages.addAll([
+        ChatMessage.user('Please keep running in background', seq: 1),
+        refreshedActive,
+      ]);
+      refreshed.activeAssistant = refreshedActive;
+
+      final resolved = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(resolved, same(existing));
+      expect(existing.busy, isTrue);
+      expect(existing.activeTurnDone, same(liveTurnDone));
+      expect(existing.activeInput, 'Please keep running in background');
+      expect(existing.activeAssistant, same(existing.messages.last));
+      expect(existing.messages.last.text, contains('backend caught up'));
+      expect(existing.hasLiveWork, isTrue);
     });
 
     test('cached running chat can open even when sidebar summary is ahead', () {

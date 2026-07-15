@@ -104,6 +104,8 @@ List<String> _contentDiffLines(String value) {
   return lines;
 }
 
+const int toolCommandCompactPreviewMax = 120;
+
 ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   final simple = simplifyToolName(tool.name);
   final inputMap = _decodeToolMap(tool.input);
@@ -156,7 +158,7 @@ ToolLineSummary buildToolLineSummary(RuntimeTool tool) {
   final title = readableTitle.isNotEmpty
       ? readableTitle
       : simple == 'terminal' && command.isNotEmpty
-          ? 'Run ${previewText(command, max: 56)}'
+          ? 'Run ${previewText(command, max: toolCommandCompactPreviewMax)}'
           : hasFileChange
               ? '${_titleCase(patchVerb.isNotEmpty ? patchVerb : _fileToolVerb(simple, outputMap))} ${basenamePath(filePath.isEmpty ? summarizeToolInput(tool.input) : filePath)}'
               : hasFileTarget
@@ -230,7 +232,9 @@ String _toolTargetLabel(
   final simple = simplifyToolName(tool.name);
   if (simple == 'terminal') {
     final command = toolCommand(tool.input).trim();
-    return command.isEmpty ? '' : previewText(command, max: 56);
+    return command.isEmpty
+        ? ''
+        : previewText(command, max: toolCommandCompactPreviewMax);
   }
   var path = _toolFilePath(inputMap, outputMap);
   if (path.isEmpty) {

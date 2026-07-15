@@ -103,14 +103,14 @@ class ProjectChatConversation {
       activeSkills: activeSkills,
       createdAt: messages.isEmpty ? null : messages.first.createdAt,
     );
-    var AutoByTasteBootstrapped = false;
+    var autobytasteBootstrapped = false;
     final displayMode = _conversationDisplayModeForRoute(modelRoute);
     for (final message in messages) {
       chat.messages.add(message.toChatMessage(
         fallbackDisplayMode: displayMode,
       ));
       if (_messageBootstrapsAutoByTaste(message)) {
-        AutoByTasteBootstrapped = true;
+        autobytasteBootstrapped = true;
       }
     }
     assert(() {
@@ -123,7 +123,7 @@ class ProjectChatConversation {
       }
       return true;
     }());
-    chat.AutoByTasteBootstrapped = AutoByTasteBootstrapped;
+    chat.AutoByTasteBootstrapped = autobytasteBootstrapped;
     chat.hasMoreBefore = hasMoreBefore;
     chat.totalBackendMessages = totalMessages;
     return chat;
@@ -266,9 +266,11 @@ class ProjectChatMessage {
     final displayMode = conversationDisplayMode == ConversationDisplayMode.auto
         ? fallbackDisplayMode
         : conversationDisplayMode;
+    final displayText =
+        _shouldSuppressLoadedAssistantToolPayloadText(this) ? '' : text;
     if (elements.isEmpty) {
       final assistant = ChatMessage.assistant(
-        text,
+        displayText,
         startedAt: createdAt,
         reasoningText: reasoningText,
         conversationDisplayMode: displayMode,
@@ -311,18 +313,116 @@ class ProjectChatMessage {
           break;
       }
     }
-    if (assistant.text.trim().isEmpty && text.trim().isNotEmpty) {
-      assistant.insertTextBeforeToolsWhenEmpty(text);
+    if (assistant.text.trim().isEmpty && displayText.trim().isNotEmpty) {
+      assistant.insertTextBeforeToolsWhenEmpty(displayText);
     }
     if (assistant.reasoningText.trim().isEmpty &&
         reasoningText.trim().isNotEmpty) {
       assistant.appendReasoning(reasoningText);
     }
+    final elementToolKeys = elements
+        .where((element) => element.kind == ConversationElementKind.tool)
+        .map((element) => element.tool)
+        .whereType<RuntimeTool>()
+        .map((tool) => tool.key)
+        .where((key) => key.trim().isNotEmpty)
+        .toSet();
     for (final tool in tools) {
+      if (elementToolKeys.contains(tool.key)) {
+        continue;
+      }
       assistant.upsertTool(tool);
     }
     return assistant;
   }
+}
+
+bool _shouldSuppressLoadedAssistantToolPayloadText(ProjectChatMessage message) {
+  if (message.role.trim().toLowerCase() != 'assistant') {
+    return false;
+  }
+  if (!_projectMessageHasStructuredToolActivity(message)) {
+    return false;
+  }
+  return _looksLikeStandaloneLoadedToolPayloadText(message.text);
+}
+
+bool _projectMessageHasStructuredToolActivity(ProjectChatMessage message) {
+  return message.tools.isNotEmpty ||
+      message.elements.any(
+        (element) => element.kind == ConversationElementKind.tool,
+      );
+}
+
+bool _looksLikeStandaloneLoadedToolPayloadText(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  if (_looksLikeStandaloneXmlToolPayloadText(trimmed)) {
+    return true;
+  }
+  if (!_looksLikeCompleteJsonContainer(trimmed)) {
+    return false;
+  }
+  try {
+    return _decodedJsonLooksLikeToolPayload(jsonDecode(trimmed));
+  } catch (_) {
+    return false;
+  }
+}
+
+bool _looksLikeStandaloneXmlToolPayloadText(String trimmed) {
+  final lower = trimmed.toLowerCase();
+  if (lower.startsWith('<tool_call') || lower.startsWith('<function=')) {
+    return true;
+  }
+  if (lower.startsWith('<arguments>')) {
+    return true;
+  }
+  return lower.startsWith('<name>') && lower.contains('<arguments>');
+}
+
+bool _looksLikeCompleteJsonContainer(String trimmed) {
+  return (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+      (trimmed.startsWith('[') && trimmed.endsWith(']'));
+}
+
+bool _decodedJsonLooksLikeToolPayload(dynamic decoded) {
+  if (decoded is Map<String, dynamic>) {
+    return _jsonMapLooksLikeToolPayload(decoded);
+  }
+  if (decoded is List) {
+    return decoded.isNotEmpty &&
+        decoded.every(_decodedJsonLooksLikeToolPayload);
+  }
+  return false;
+}
+
+bool _jsonMapLooksLikeToolPayload(Map<String, dynamic> json) {
+  final keys = json.keys.map((key) => key.trim().toLowerCase()).toSet();
+  final hasToolName = keys.contains('tool') ||
+      keys.contains('tool_name') ||
+      keys.contains('function') ||
+      keys.contains('function_name') ||
+      keys.contains('name');
+  final hasPayload = keys.contains('arguments') ||
+      keys.contains('args') ||
+      keys.contains('input') ||
+      keys.contains('parameters') ||
+      keys.contains('params');
+  if (hasToolName && hasPayload) {
+    return true;
+  }
+  final function = json['function'];
+  if (function is Map<String, dynamic>) {
+    return _jsonMapLooksLikeToolPayload(function);
+  }
+  final toolCall = json['tool_call'] ?? json['toolCall'];
+  if (toolCall is Map<String, dynamic>) {
+    return _jsonMapLooksLikeToolPayload(toolCall);
+  }
+  return false;
 }
 
 ConversationElement? _projectConversationElementFromJson(

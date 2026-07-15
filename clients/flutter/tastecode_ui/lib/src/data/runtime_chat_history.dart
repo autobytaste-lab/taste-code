@@ -40,6 +40,25 @@ String canonicalChatHistoryId(String value) {
   return id.trim();
 }
 
+bool chatIdsReferToSameActiveConversation({
+  required String chatId,
+  required String activeChatId,
+}) {
+  final chatCanonical = canonicalChatHistoryId(chatId);
+  final activeCanonical = canonicalChatHistoryId(activeChatId);
+  return chatCanonical.isNotEmpty && chatCanonical == activeCanonical;
+}
+
+bool refreshedChatMayUpdateActiveConversation({
+  required String refreshedChatId,
+  required String activeChatIdAtApplyTime,
+}) {
+  return chatIdsReferToSameActiveConversation(
+    chatId: refreshedChatId,
+    activeChatId: activeChatIdAtApplyTime,
+  );
+}
+
 String canonicalProjectChatHistoryId(String chatId) =>
     canonicalChatHistoryId(chatId);
 

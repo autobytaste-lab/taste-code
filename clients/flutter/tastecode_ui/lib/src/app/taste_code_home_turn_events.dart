@@ -10,7 +10,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   // id ("sess_abc"). A raw == here misroutes live events to the inactive/summary
   // path, which rebuilds the conversation in the wrong format and drops messages.
   bool _chatIsActive(ChatConversation chat) =>
-      canonicalChatHistoryId(chat.id) == canonicalChatHistoryId(_activeChatId);
+      chatIdsReferToSameActiveConversation(
+        chatId: chat.id,
+        activeChatId: _activeChatId,
+      );
 
   bool _shouldBufferHydrationEvent(ChatConversation chat, RuntimeEvent event) {
     return _hydratingChatIds.contains(canonicalChatHistoryId(chat.id));
@@ -194,12 +197,14 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     ChatMessage assistant,
     String output,
   ) {
+    if (chat.inactiveStreamTextCompacted && output.trim().isNotEmpty) {
+      assistant.setText(output.trim());
+      chat.inactiveStreamTextCompacted = false;
+      return;
+    }
     final outputToInsert = finalAssistantOutputToInsert(assistant, output);
     if (outputToInsert.trim().isNotEmpty) {
       assistant.insertTextBeforeToolsWhenEmpty(outputToInsert);
-    }
-    if (chat.inactiveStreamTextCompacted && output.trim().isNotEmpty) {
-      chat.inactiveStreamTextCompacted = false;
     }
   }
 
@@ -477,6 +482,9 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     final changed = previousSummary == null ||
         conversationSummaryVisibleFieldsChanged(previousSummary, summary);
     if (changed) {
+      _notifyConversationSummariesChanged();
+    }
+    if (event.type == 'done' || event.type == 'error') {
       _notifyConversationSummariesChanged();
     }
     if ((event.type == 'done' || event.type == 'error') &&
@@ -828,13 +836,13 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           break;
         case 'AutoByTaste_state_changed':
-          final AutoByTaste = event.AutoByTaste;
+          final autobytaste = event.AutoByTaste;
           final session = _session;
-          if (AutoByTaste != null && session != null) {
-            _session = session.copyWith(AutoByTaste: AutoByTaste);
-            _applyRuntimeAutoByTastetatus(AutoByTaste);
+          if (autobytaste != null && session != null) {
+            _session = session.copyWith(AutoByTaste: autobytaste);
+            _applyRuntimeAutoByTastetatus(autobytaste);
             chat.status =
-                AutoByTaste.active ? AutoByTaste.label : 'AutoByTaste inactive';
+                autobytaste.active ? autobytaste.label : 'AutoByTaste inactive';
           }
           break;
         case 'provider':

@@ -436,7 +436,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
             refreshed,
           )) {
         _setHomeState(() {
-          final wasActive = canonicalChatHistoryId(_activeChatId) == id;
+          final wasActive = refreshedChatMayUpdateActiveConversation(
+            refreshedChatId: id,
+            activeChatIdAtApplyTime: _activeChatId,
+          );
           if (displayState.running) {
             existingDetail.chat
               ..busy = true
@@ -452,7 +455,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         });
         _upsertSummaryForChat(existingDetail.chat);
         _notifyConversationSummariesChanged();
-        if (canonicalChatHistoryId(_activeChatId) == id) {
+        if (refreshedChatMayUpdateActiveConversation(
+          refreshedChatId: id,
+          activeChatIdAtApplyTime: _activeChatId,
+        )) {
           _notifyActiveConversationChanged();
         }
         return;
@@ -470,7 +476,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         originalMessageCount: displayState.metrics.messageCount,
       );
       _setHomeState(() {
-        final wasActive = canonicalChatHistoryId(_activeChatId) == id;
+        final wasActive = refreshedChatMayUpdateActiveConversation(
+          refreshedChatId: id,
+          activeChatIdAtApplyTime: _activeChatId,
+        );
         final existingIndex = _chats.indexWhere(
           (chat) => canonicalChatHistoryId(chat.id) == id,
         );
@@ -489,7 +498,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         _chatHydrationErrors.remove(id);
       });
       _notifyConversationSummariesChanged();
-      if (canonicalChatHistoryId(_activeChatId) == id) {
+      if (refreshedChatMayUpdateActiveConversation(
+        refreshedChatId: id,
+        activeChatIdAtApplyTime: _activeChatId,
+      )) {
         _notifyActiveConversationChanged();
         if (resolved.hasLiveWork) {
           _scrollToBottom();
@@ -653,7 +665,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat updating state: chatId=$chatId, messageCount=${detail.chat.messages.length}');
       _setHomeState(() {
-        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
+        final wasActive = chatIdsReferToSameActiveConversation(
+          chatId: chatId,
+          activeChatId: _activeChatId,
+        );
         final existingIndex = _chats.indexWhere(
           (chat) => canonicalChatHistoryId(chat.id) == chatId,
         );
@@ -675,7 +690,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         _hydratingChatIds.remove(chatId);
       });
       _notifyConversationSummariesChanged();
-      if (canonicalChatHistoryId(_activeChatId) == chatId) {
+      if (chatIdsReferToSameActiveConversation(
+        chatId: chatId,
+        activeChatId: _activeChatId,
+      )) {
         _notifyActiveConversationChanged();
         _syncTurnElapsedTimer();
       }
@@ -685,7 +703,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         detail.chat,
         loadedThroughSeq: detail.hydratedThroughSeq,
       );
-      if (canonicalChatHistoryId(_activeChatId) == chatId) {
+      if (chatIdsReferToSameActiveConversation(
+        chatId: chatId,
+        activeChatId: _activeChatId,
+      )) {
         debugPrint(
             '[TasteCode ChatHistory] _hydrateProjectChat refreshing todos and scrolling to bottom');
         unawaited(_refreshTodos());
@@ -703,7 +724,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        final wasActive = canonicalChatHistoryId(_activeChatId) == chatId;
+        final wasActive = chatIdsReferToSameActiveConversation(
+          chatId: chatId,
+          activeChatId: _activeChatId,
+        );
         _hydratingChatIds.remove(chatId);
         _chatHydrationErrors[chatId] = error.toString();
         final failed = _chatById(chatId);

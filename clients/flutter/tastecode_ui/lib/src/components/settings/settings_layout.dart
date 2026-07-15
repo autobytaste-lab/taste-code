@@ -209,9 +209,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: Row(
                     children: [
-                      Icon(Icons.search,
-                          color: palette.muted,
-                          size: 14),
+                      Icon(Icons.search, color: palette.muted, size: 14),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -487,6 +485,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
 
   Widget _buildSettingsFooter({required bool standalone}) {
     final palette = context.tcPalette;
+    final versionLabel = _managerVersionLabel();
     return Container(
       decoration: BoxDecoration(
         color: palette.elevatedSurface,
@@ -502,6 +501,24 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             state: _inlineSaveState,
           ),
           const SizedBox(width: 10),
+          Flexible(
+            fit: FlexFit.loose,
+            child: Tooltip(
+              message: versionLabel,
+              waitDuration: const Duration(milliseconds: 400),
+              child: Text(
+                versionLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.muted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  letterSpacing: 0.1,
+                ),
+              ),
+            ),
+          ),
           const Spacer(),
           TextButton.icon(
             onPressed: _saving ? null : _reloadSettings,
@@ -531,5 +548,17 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         ],
       ),
     );
+  }
+
+  String _managerVersionLabel() {
+    final version = tasteCodeAppVersion.trim().isEmpty
+        ? 'unknown'
+        : tasteCodeAppVersion.trim();
+    final commit = tasteCodeAppCommit.trim();
+    if (commit.isEmpty) {
+      return 'Manager v$version';
+    }
+    final shortCommit = commit.length > 12 ? commit.substring(0, 12) : commit;
+    return 'Manager v$version · $shortCommit';
   }
 }

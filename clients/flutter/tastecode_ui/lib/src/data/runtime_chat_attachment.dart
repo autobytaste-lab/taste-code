@@ -163,6 +163,9 @@ class QueuedChatInput {
     if (displayText.trim().isNotEmpty) {
       return previewText(displayText, max: 140);
     }
+    if (steerPrompt.trim().isNotEmpty) {
+      return previewText(steerPrompt, max: 140);
+    }
     if (attachments.isNotEmpty) {
       final pluginCount = attachments.where((item) => item.isPlugin).length;
       final imageCount =
@@ -185,6 +188,10 @@ String visibleQueuedInputText(QueuedChatInput queued) {
   final displayText = chatEndUserDisplayText(queued.displayText);
   if (displayText.isNotEmpty) {
     return displayText;
+  }
+  final steerText = chatEndUserDisplayText(queued.steerPrompt);
+  if (steerText.isNotEmpty) {
+    return steerText;
   }
   return queued.attachments.isEmpty ? chatEndUserDisplayText(queued.input) : '';
 }
