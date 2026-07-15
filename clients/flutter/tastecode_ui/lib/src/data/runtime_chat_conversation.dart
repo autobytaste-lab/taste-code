@@ -448,24 +448,14 @@ ChatConversation reconcileRefreshedChatInPlace(
     existing.compactionNoticeKeys
       ..clear()
       ..addAll(refreshed.compactionNoticeKeys);
-    final activeAssistant = refreshed.activeAssistant;
-    if (activeAssistant != null) {
-      replaceRefreshedActiveAssistantMessage(existing, activeAssistant);
-      ChatMessage? reboundAssistant;
-      for (final message in existing.messages) {
-        if (_chatMessagesRepresentSameBackendMessage(
-            message, activeAssistant)) {
-          reboundAssistant = message;
-          break;
-        }
-      }
-      existing.activeAssistant = reboundAssistant ?? activeAssistant;
-    }
+    _dedupeLocalOnlyUserPromptMessages(existing.messages);
+    _rebindRefreshedActiveAssistant(existing, refreshed.activeAssistant);
     if (!backendRunning) {
       markConversationRuntimeIdle(existing);
     }
     return existing;
   }
+  final refreshedActiveAssistant = refreshed.activeAssistant;
   preserveLiveRuntimeStateForRefreshedChat(
     existing,
     refreshed,
@@ -525,7 +515,6 @@ ChatConversation reconcileRefreshedChatInPlace(
     ..queuedInputs = List<QueuedChatInput>.from(refreshed.queuedInputs)
     ..activeTurnSubscription = refreshed.activeTurnSubscription
     ..activeTurnDone = refreshed.activeTurnDone
-    ..activeAssistant = refreshed.activeAssistant
     ..context = refreshed.context
     ..modelRoute = preservedModelRoute
     ..busy = refreshed.busy
@@ -540,6 +529,7 @@ ChatConversation reconcileRefreshedChatInPlace(
   existing.compactionNoticeKeys
     ..clear()
     ..addAll(refreshed.compactionNoticeKeys);
+  _rebindRefreshedActiveAssistant(existing, refreshedActiveAssistant);
   return existing;
 }
 
@@ -568,6 +558,43 @@ void _mergeRefreshedMessagesIntoExistingWindow(
     }
     insertChatMessageInDisplayOrder(existing.messages, refreshed);
   }
+}
+
+ChatMessage? _findMatchingChatMessageInList(
+  List<ChatMessage> messages,
+  ChatMessage target,
+) {
+  for (final message in messages) {
+    if (_chatMessagesRepresentSameBackendMessage(message, target)) {
+      return message;
+    }
+  }
+  return null;
+}
+
+void _rebindRefreshedActiveAssistant(
+  ChatConversation existing,
+  ChatMessage? refreshedActiveAssistant,
+) {
+  if (refreshedActiveAssistant == null) {
+    return;
+  }
+  replaceRefreshedActiveAssistantMessage(existing, refreshedActiveAssistant);
+  var reboundAssistant = _findMatchingChatMessageInList(
+    existing.messages,
+    refreshedActiveAssistant,
+  );
+  if (reboundAssistant == null) {
+    insertChatMessageInDisplayOrder(
+      existing.messages,
+      refreshedActiveAssistant,
+    );
+    reboundAssistant = _findMatchingChatMessageInList(
+      existing.messages,
+      refreshedActiveAssistant,
+    );
+  }
+  existing.activeAssistant = reboundAssistant ?? refreshedActiveAssistant;
 }
 
 bool _refreshedMessageWouldDowngradeLiveMessage(

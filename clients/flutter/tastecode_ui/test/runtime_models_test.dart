@@ -355,6 +355,117 @@ void main() {
     });
 
     test(
+        'reconcile merges display-state assistant into prompt-only running chat',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user(
+          'why does the conversation only show my prompt?',
+          startedAt: DateTime.parse('2026-01-01T00:00:10Z'),
+        ));
+
+      final refreshedAssistant = ChatMessage.assistant(
+        'I am checking the background run and found the latest turn state.',
+        id: 'msg-assistant-2',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:12Z'),
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        status: 'running',
+        hasMoreBefore: true,
+        totalBackendMessages: 2,
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user(
+          'why does the conversation only show my prompt?',
+          id: 'msg-user-1',
+          seq: 1,
+          startedAt: DateTime.parse('2026-01-01T00:00:01Z'),
+        ))
+        ..messages.add(refreshedAssistant)
+        ..activeAssistant = refreshedAssistant;
+
+      final reconciled = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(reconciled, same(existing));
+      expect(existing.busy, isTrue);
+      expect(existing.status, 'running');
+      expect(existing.userCount, 1);
+      expect(existing.assistantCount, 1);
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        [
+          'why does the conversation only show my prompt?',
+          'I am checking the background run and found the latest turn state.',
+        ],
+      );
+      expect(existing.messages.first.id, 'msg-user-1');
+      expect(existing.messages.first.seq, 1);
+      expect(existing.activeAssistant, same(existing.messages.last));
+    });
+
+    test(
+        'reconcile inserts refreshed active assistant when prompt-only chat has no assistant',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-active-turn',
+        title: 'Running chat',
+        status: 'running',
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user(
+          'continue running in the background',
+          startedAt: DateTime.parse('2026-01-01T00:00:10Z'),
+        ));
+
+      final refreshedAssistant = ChatMessage.assistant(
+        'Still working from the background turn.',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-01-01T00:00:11Z'),
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-active-turn',
+        title: 'Running chat',
+        status: 'running',
+        hasMoreBefore: true,
+        totalBackendMessages: 2,
+      )
+        ..busy = true
+        ..messages.add(refreshedAssistant)
+        ..activeAssistant = refreshedAssistant;
+
+      reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(existing.userCount, 1);
+      expect(existing.assistantCount, 1);
+      expect(
+        existing.messages.map((message) => message.text).toList(),
+        [
+          'continue running in the background',
+          'Still working from the background turn.'
+        ],
+      );
+      expect(existing.activeAssistant, same(existing.messages.last));
+      expect(existing.hasMoreBefore, isTrue);
+      expect(existing.totalBackendMessages, 2);
+    });
+
+    test(
         'reconcile keeps fuller running transcript when display state is truncated',
         () {
       final existing = ChatConversation(

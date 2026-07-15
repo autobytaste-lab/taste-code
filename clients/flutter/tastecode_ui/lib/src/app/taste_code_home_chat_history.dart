@@ -423,13 +423,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         fallbackContext: existing?.context ?? freshChatRuntimeContext(_session),
         fallbackWorkspacePath: existing?.workspacePath ?? workspacePath,
       );
-      if (existing != null) {
-        preserveLiveRuntimeStateForRefreshedChat(
-          existing,
-          refreshed,
-          backendRunning: displayState.running,
-        );
-      }
       final refreshedOrder = chatMessageOrderSummary(refreshed.messages);
       unawaited(_writeUiLogTrace(
         'message-trace phase=display-refresh-fetched chat=$id '
