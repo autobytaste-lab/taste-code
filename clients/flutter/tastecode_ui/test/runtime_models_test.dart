@@ -10,6 +10,7 @@ import 'package:tastecode_ui/main.dart';
 void main() {
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
+  _attachedContextChipTests();
 
   group('tool call display formatting', () {
     test('prettyPrintCompactToolCallText expands compact JSON', () {
@@ -45,6 +46,33 @@ void main() {
 
       expect(preview, contains('\n'));
       expect(preview, contains('    "timeout": 5'));
+    });
+
+    test('bash compact summary uses wider command preview with ellipsis', () {
+      final command = [
+        'rg -n "compact|tool|bash|command|truncate|ellipsis|summary|worked"',
+        '/Users/dev/autobytaste/taste-code/clients/flutter/tastecode_ui/lib/src',
+        '--glob "*.dart" --context 4 --hidden',
+      ].join(' ');
+      final tool = RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: jsonEncode({'command': command}),
+        output: '{}',
+        isError: false,
+        running: false,
+      );
+
+      final summary = buildToolLineSummary(tool);
+
+      expect(summary.title, startsWith('run rg -n'));
+      expect(summary.title, endsWith('...'));
+      expect(summary.title.length, greaterThan(80));
+      expect(
+          summary.title.length,
+          lessThanOrEqualTo(
+            'run '.length + toolCommandCompactPreviewMax + '...'.length,
+          ));
     });
   });
 
@@ -12108,6 +12136,86 @@ class _CaptureTurnStreamClient extends http.BaseClient {
       headers: const {'content-type': 'application/x-ndjson'},
     );
   }
+}
+
+void _attachedContextChipTests() {
+  group('attached context chips', () {
+    ChatMessage userWithSteering(String steeringText,
+        {String text = 'Build it'}) {
+      final message = ChatMessage.user(text);
+      message.elements.add(ConversationElement.text(text));
+      message.elements.add(ConversationElement.steerPrompt(steeringText));
+      return message;
+    }
+
+    List<String> labelsFor(ChatMessage message) =>
+        attachedContextChipsForMessage(message)
+            .map((chip) => chip.label)
+            .toList();
+
+    test('derive AutoByTaste chip from attached steering context', () {
+      final message = userWithSteering(
+        'Use the AutoByTaste brainstorming workflow before implementation.',
+      );
+
+      expect(labelsFor(message), ['AutoByTaste', 'Workflow']);
+    });
+
+    test('derive MCP chip from attached steering context', () {
+      final message = userWithSteering(
+        'Attach the MCP provider mode and available MCP tools.',
+      );
+
+      expect(labelsFor(message), ['MCP']);
+    });
+
+    test('derive Workflow chip from attached steering context', () {
+      final message = userWithSteering(
+        'Run this request in workflow mode with planning gates.',
+      );
+
+      expect(labelsFor(message), ['Workflow']);
+    });
+
+    test('dedupe multiple known signals in stable order', () {
+      final message = userWithSteering(
+        'MCP mode is enabled. AutoByTaste workflow mode is attached. MCP remains enabled.',
+      );
+
+      expect(labelsFor(message), ['AutoByTaste', 'MCP', 'Workflow']);
+    });
+
+    test('show generic chip for unknown attached context', () {
+      final message = userWithSteering(
+        'Use private repository-specific steering instructions.',
+      );
+
+      expect(labelsFor(message), ['Context attached']);
+    });
+
+    test('show no chips when there is no attached context', () {
+      final message =
+          ChatMessage.user('Please configure MCP in the visible prompt only.');
+
+      expect(labelsFor(message), isEmpty);
+    });
+
+    test('do not infer chips from visible prompt text', () {
+      final message =
+          ChatMessage.user('Please configure MCP and AutoByTaste settings.');
+      message.elements.add(ConversationElement.text(message.text));
+
+      expect(labelsFor(message), isEmpty);
+    });
+
+    test('assistant messages never derive attached context chips', () {
+      final message = ChatMessage.assistant('Done');
+      message.elements
+          .add(ConversationElement.steerPrompt('AutoByTaste MCP workflow'));
+
+      expect(labelsFor(message), isEmpty);
+    });
+  });
 }
 
 void _toolParserDisplayAdapterTests() {

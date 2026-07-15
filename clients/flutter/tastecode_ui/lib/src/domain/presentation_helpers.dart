@@ -25,6 +25,7 @@ part 'presentation_tool_change_details.dart';
 part 'presentation_tool_friendly_details.dart';
 part 'presentation_terminal_output.dart';
 part 'presentation_transcript_logs.dart';
+part 'presentation_attached_context_chips.dart';
 part 'presentation_tool_output_preview.dart';
 part 'presentation_tool_dialog_todos.dart';
 part 'presentation_tool_identity_artifacts.dart';
