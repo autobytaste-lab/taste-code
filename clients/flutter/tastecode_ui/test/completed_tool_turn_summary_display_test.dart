@@ -106,6 +106,11 @@ ChatMessage _completedExpandableEditToolMessage() {
   return message;
 }
 
+double _topOf(WidgetTester tester, Finder finder) {
+  expect(finder, findsOneWidget);
+  return tester.getTopLeft(finder).dy;
+}
+
 void main() {
   testWidgets(
       'completed assistant tool turn clears old activity when final output is visible',
@@ -148,6 +153,14 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.textContaining('echo visible'), findsNothing);
+
+    final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
+    final finalAnswerTop = _topOf(
+      tester,
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+    );
+    expect(summaryTop, lessThan(finalAnswerTop));
     expect(find.textContaining('1 file changed'), findsNothing);
     expect(find.textContaining('+12'), findsNothing);
     expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
@@ -157,6 +170,32 @@ void main() {
       find.textContaining('RAW_TOOL_RESULT', findRichText: true),
       findsNothing,
     );
+  });
+
+  testWidgets(
+      'collapsed worked-for summary owns old assistant and tool activity',
+      (tester) async {
+    final message = _completedWorkedForTranscriptMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
+    expect(find.textContaining('THINKING DETAIL'), findsNothing);
+    expect(find.textContaining('echo visible'), findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+
+    final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
+    final finalAnswerTop = _topOf(
+      tester,
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+    );
+    expect(summaryTop, lessThan(finalAnswerTop));
   });
 
   testWidgets(
@@ -174,6 +213,15 @@ void main() {
     expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
     expect(find.textContaining('echo visible'), findsOneWidget);
+    expect(
+        find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsOneWidget);
+
+    final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
+    final finalAnswerTop = _topOf(
+      tester,
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+    );
+    expect(summaryTop, lessThan(finalAnswerTop));
 
     final reasoningTop =
         tester.getTopLeft(find.byKey(const ValueKey('reasoning-block'))).dy;
@@ -243,6 +291,22 @@ void main() {
     expect(
       find.textContaining('RAW_TOOL_RESULT', findRichText: true),
       findsNothing,
+    );
+  });
+
+  testWidgets(
+      'non-worked-for completed tool turn keeps inline activity before final text',
+      (tester) async {
+    final message = _completedToolMessage(withFileChanges: false);
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Worked for 1m 24s'), findsNothing);
+    expect(find.textContaining('echo visible'), findsOneWidget);
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
     );
   });
 

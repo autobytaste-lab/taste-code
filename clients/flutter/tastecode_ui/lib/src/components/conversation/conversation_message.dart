@@ -329,6 +329,8 @@ class _MessageView extends StatelessWidget {
             onOpenArtifact: onOpenArtifact,
           )
         : null;
+    final workedForSummaryActive =
+        finalChangeSummaryWidget != null && hasCompletedWorkTranscript;
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,
@@ -352,9 +354,7 @@ class _MessageView extends StatelessWidget {
                       child: _AssistantTurnStatusLine(
                         message: message,
                         now: now,
-                        compactWorkSummaryActive:
-                            finalChangeSummaryWidget != null &&
-                                hasCompletedWorkTranscript,
+                        compactWorkSummaryActive: workedForSummaryActive,
                       ),
                     ),
                     if (copyText.trim().isNotEmpty) ...[
@@ -370,17 +370,28 @@ class _MessageView extends StatelessWidget {
                     ],
                   ],
                 ),
-                if (renderedElementWidgets.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  ...renderedElementWidgets,
-                ] else if (!message.turnDone &&
-                    _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
+                if (workedForSummaryActive) ...[
                   const SizedBox(height: 12),
-                  const _AssistantThinkingLine(),
-                ],
-                if (finalChangeSummaryWidget != null) ...[
-                  SizedBox(height: renderedElementWidgets.isNotEmpty ? 10 : 12),
                   finalChangeSummaryWidget,
+                  if (renderedElementWidgets.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ...renderedElementWidgets,
+                  ],
+                ] else ...[
+                  if (renderedElementWidgets.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ...renderedElementWidgets,
+                  ] else if (!message.turnDone &&
+                      _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
+                    const SizedBox(height: 12),
+                    const _AssistantThinkingLine(),
+                  ],
+                  if (finalChangeSummaryWidget != null) ...[
+                    SizedBox(
+                      height: renderedElementWidgets.isNotEmpty ? 10 : 12,
+                    ),
+                    finalChangeSummaryWidget,
+                  ],
                 ],
                 if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
                   const SizedBox(height: 8),
@@ -1657,8 +1668,6 @@ class _CompactWorkerCard extends StatefulWidget {
     required this.onShowArtifactInReview,
     required this.onOpenBrowserTarget,
     required this.onOpenArtifact,
-    this.turnChangeControls,
-    this.isLatestAssistant = false,
   });
 
   final ChatMessage message;
@@ -1671,8 +1680,6 @@ class _CompactWorkerCard extends StatefulWidget {
   final ValueChanged<String> onOpenBrowserTarget;
   final Future<void> Function(String path, ArtifactOpenAction action)
       onOpenArtifact;
-  final TurnChangeSummaryControls? turnChangeControls;
-  final bool isLatestAssistant;
 
   @override
   State<_CompactWorkerCard> createState() => _CompactWorkerCardState();
