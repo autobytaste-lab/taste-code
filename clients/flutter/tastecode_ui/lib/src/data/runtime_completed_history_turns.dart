@@ -1,0 +1,270 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
+part of 'runtime_models.dart';
+
+enum CompletedHistoryWorkedItemKind {
+  tool,
+  agent,
+  testRun,
+  status,
+  summary,
+  other
+}
+
+class CompletedHistoryWorkedItem {
+  const CompletedHistoryWorkedItem({
+    required this.kind,
+    required this.title,
+    this.detail = '',
+    this.timestamp,
+  });
+
+  final CompletedHistoryWorkedItemKind kind;
+  final String title;
+  final String detail;
+  final DateTime? timestamp;
+}
+
+class CompletedHistoryWorkedCounts {
+  const CompletedHistoryWorkedCounts({
+    this.tools = 0,
+    this.agents = 0,
+    this.testRuns = 0,
+    this.statuses = 0,
+    this.summaries = 0,
+    this.other = 0,
+  });
+
+  final int tools;
+  final int agents;
+  final int testRuns;
+  final int statuses;
+  final int summaries;
+  final int other;
+
+  bool get isEmpty =>
+      tools == 0 &&
+      agents == 0 &&
+      testRuns == 0 &&
+      statuses == 0 &&
+      summaries == 0 &&
+      other == 0;
+
+  int get total => tools + agents + testRuns + statuses + summaries + other;
+
+  String get label {
+    final parts = <String>[];
+    if (tools > 0) parts.add(_plural(tools, 'tool'));
+    if (agents > 0) parts.add(_plural(agents, 'agent'));
+    if (testRuns > 0) parts.add(_plural(testRuns, 'test run'));
+    if (statuses > 0) parts.add(_plural(statuses, 'status update'));
+    if (summaries > 0) parts.add(_plural(summaries, 'summary'));
+    if (other > 0) parts.add(_plural(other, 'item'));
+    return parts.isEmpty
+        ? 'Worked • completed'
+        : 'Worked • ${parts.join(' • ')}';
+  }
+
+  static String _plural(int count, String noun) =>
+      count == 1 ? '1 $noun' : '$count ${noun}s';
+}
+
+class CompletedHistoryTurn {
+  const CompletedHistoryTurn({
+    required this.userMessage,
+    required this.workedItems,
+    required this.assistantMessages,
+    required this.counts,
+  });
+
+  final ChatMessage? userMessage;
+  final List<CompletedHistoryWorkedItem> workedItems;
+  final List<ChatMessage> assistantMessages;
+  final CompletedHistoryWorkedCounts counts;
+}
+
+List<CompletedHistoryTurn> completedHistoryTurnsForMessages(
+  List<ChatMessage> messages,
+) {
+  final turns = <CompletedHistoryTurn>[];
+  _CompletedHistoryTurnBuilder? current;
+
+  void flushCurrent() {
+    final built = current?.build();
+    if (built != null &&
+        (built.userMessage != null || built.assistantMessages.isNotEmpty)) {
+      turns.add(built);
+    }
+  }
+
+  for (final message in messages) {
+    if (message.role == MessageRole.user) {
+      flushCurrent();
+      current = _CompletedHistoryTurnBuilder(userMessage: message);
+      continue;
+    }
+
+    current ??= _CompletedHistoryTurnBuilder(userMessage: null);
+    if (message.role == MessageRole.assistant) {
+      current.addAssistant(message);
+    }
+  }
+
+  flushCurrent();
+  return List.unmodifiable(turns);
+}
+
+class _CompletedHistoryTurnBuilder {
+  _CompletedHistoryTurnBuilder({required this.userMessage});
+
+  final ChatMessage? userMessage;
+  final _assistantMessages = <ChatMessage>[];
+
+  void addAssistant(ChatMessage message) {
+    _assistantMessages.add(message);
+  }
+
+  CompletedHistoryTurn build() {
+    final items = <CompletedHistoryWorkedItem>[];
+    for (final message in _assistantMessages) {
+      items.addAll(_workedItemsForAssistantMessage(message));
+    }
+    final ordered = items.toList(growable: false)
+      ..sort((a, b) {
+        final left = a.timestamp;
+        final right = b.timestamp;
+        if (left == null && right == null) return 0;
+        if (left == null) return 1;
+        if (right == null) return -1;
+        return left.compareTo(right);
+      });
+    return CompletedHistoryTurn(
+      userMessage: userMessage,
+      workedItems: List.unmodifiable(ordered),
+      assistantMessages: List.unmodifiable(_assistantMessages),
+      counts: _countsForWorkedItems(ordered),
+    );
+  }
+}
+
+List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(
+  ChatMessage message,
+) {
+  final items = <CompletedHistoryWorkedItem>[];
+
+  for (final tool in message.tools.values) {
+    final title =
+        tool.displayName.trim().isEmpty ? tool.name : tool.displayName;
+    items.add(CompletedHistoryWorkedItem(
+      kind: _toolKind(tool),
+      title: title.trim().isEmpty ? 'Tool call' : title.trim(),
+      detail: tool.shortOutput,
+      timestamp: tool.createdAt ?? message.startedAt,
+    ));
+  }
+
+  final workforce = message.workforce;
+  if (workforce != null && !workforce.isEmpty) {
+    final agents = <RuntimeWorkforceAgent>[
+      for (final team in workforce.teams) ...team.agents,
+      ...workforce.agents,
+    ];
+    if (agents.isEmpty) {
+      for (final team in workforce.teams) {
+        final teamId = team.teamId.trim();
+        items.add(CompletedHistoryWorkedItem(
+          kind: CompletedHistoryWorkedItemKind.agent,
+          title: teamId.isEmpty ? 'Agent team' : 'Team $teamId',
+          detail: team.status.trim(),
+          timestamp: message.startedAt,
+        ));
+      }
+    } else {
+      for (final agent in agents) {
+        final name = agent.displayName.trim().isNotEmpty
+            ? agent.displayName.trim()
+            : agent.agentId.trim();
+        final role = agent.responsibility.trim();
+        final status = agent.status.trim();
+        items.add(CompletedHistoryWorkedItem(
+          kind: CompletedHistoryWorkedItemKind.agent,
+          title: name.isEmpty ? 'Agent' : name,
+          detail: [
+            if (role.isNotEmpty) role,
+            if (status.isNotEmpty) status,
+            if (agent.displayActivity.trim().isNotEmpty)
+              agent.displayActivity.trim(),
+          ].join(' • '),
+          timestamp: message.startedAt,
+        ));
+      }
+    }
+  }
+
+  final activity = message.activity.trim();
+  if (activity.isNotEmpty) {
+    items.add(CompletedHistoryWorkedItem(
+      kind: CompletedHistoryWorkedItemKind.status,
+      title: activity,
+      timestamp: message.startedAt,
+    ));
+  }
+
+  final summary = message.turnSummary;
+  if (summary != null && summary.hasChanges) {
+    items.add(CompletedHistoryWorkedItem(
+      kind: CompletedHistoryWorkedItemKind.summary,
+      title: 'Changed ${summary.changedFiles.length} files',
+      detail: summary.changedFiles.map((file) => file.path).take(3).join(', '),
+      timestamp: message.completedAt ?? message.startedAt,
+    ));
+  }
+
+  return items;
+}
+
+CompletedHistoryWorkedItemKind _toolKind(RuntimeTool tool) {
+  final haystack = '${tool.name} ${tool.input}'.toLowerCase();
+  if (haystack.contains('test') ||
+      haystack.contains('pytest') ||
+      haystack.contains('flutter test')) {
+    return CompletedHistoryWorkedItemKind.testRun;
+  }
+  return CompletedHistoryWorkedItemKind.tool;
+}
+
+CompletedHistoryWorkedCounts _countsForWorkedItems(
+  List<CompletedHistoryWorkedItem> items,
+) {
+  var tools = 0;
+  var agents = 0;
+  var testRuns = 0;
+  var statuses = 0;
+  var summaries = 0;
+  var other = 0;
+  for (final item in items) {
+    switch (item.kind) {
+      case CompletedHistoryWorkedItemKind.tool:
+        tools++;
+      case CompletedHistoryWorkedItemKind.agent:
+        agents++;
+      case CompletedHistoryWorkedItemKind.testRun:
+        testRuns++;
+      case CompletedHistoryWorkedItemKind.status:
+        statuses++;
+      case CompletedHistoryWorkedItemKind.summary:
+        summaries++;
+      case CompletedHistoryWorkedItemKind.other:
+        other++;
+    }
+  }
+  return CompletedHistoryWorkedCounts(
+    tools: tools,
+    agents: agents,
+    testRuns: testRuns,
+    statuses: statuses,
+    summaries: summaries,
+    other: other,
+  );
+}

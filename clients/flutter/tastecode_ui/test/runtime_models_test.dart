@@ -92,6 +92,88 @@ void _turnWorkSummaryTests() {
   });
 }
 
+void _completedHistoryTurnTests() {
+  group('completed history turns', () {
+    test('groups a simple user assistant exchange into one turn', () {
+      final messages = [
+        ChatMessage.user('first prompt'),
+        ChatMessage.assistant('first answer'),
+      ];
+
+      final turns = completedHistoryTurnsForMessages(messages);
+
+      expect(turns, hasLength(1));
+      expect(turns.single.userMessage?.text, 'first prompt');
+      expect(
+          turns.single.assistantMessages.map((m) => m.text), ['first answer']);
+      expect(turns.single.workedItems, isEmpty);
+      expect(turns.single.counts.label, 'Worked • completed');
+    });
+
+    test('keeps multiple assistant messages in one user-bounded turn', () {
+      final messages = [
+        ChatMessage.user('prompt'),
+        ChatMessage.assistant('first answer'),
+        ChatMessage.assistant('second answer'),
+      ];
+
+      final turns = completedHistoryTurnsForMessages(messages);
+
+      expect(turns, hasLength(1));
+      expect(turns.single.assistantMessages.map((m) => m.text), [
+        'first answer',
+        'second answer',
+      ]);
+    });
+
+    test('creates one turn per user-message boundary', () {
+      final messages = [
+        ChatMessage.user('first prompt'),
+        ChatMessage.assistant('first answer'),
+        ChatMessage.user('second prompt'),
+        ChatMessage.assistant('second answer'),
+      ];
+
+      final turns = completedHistoryTurnsForMessages(messages);
+
+      expect(turns, hasLength(2));
+      expect(turns[0].userMessage?.text, 'first prompt');
+      expect(turns[0].assistantMessages.single.text, 'first answer');
+      expect(turns[1].userMessage?.text, 'second prompt');
+      expect(turns[1].assistantMessages.single.text, 'second answer');
+    });
+
+    test('derives visible tool and agent worked items from assistant message',
+        () {
+      final tool = RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo ok'}),
+        output: 'ok',
+        isError: false,
+        running: false,
+      );
+      final assistant = ChatMessage.assistant(
+        'answer',
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )
+        ..tools['tool-1'] = tool
+        ..workforce = _testWorkforce('team-a', 'agent-a', 'completed');
+      final messages = [ChatMessage.user('prompt'), assistant];
+
+      final turn = completedHistoryTurnsForMessages(messages).single;
+
+      expect(turn.workedItems.map((item) => item.kind), [
+        CompletedHistoryWorkedItemKind.tool,
+        CompletedHistoryWorkedItemKind.agent,
+      ]);
+      expect(turn.workedItems.first.title, contains('bash'));
+      expect(turn.workedItems.last.title, contains('agent-a'));
+      expect(turn.counts.label, 'Worked • 1 tool • 1 agent');
+    });
+  });
+}
+
 RuntimeWorkforce _testWorkforce(
   String teamId,
   String agentId,
@@ -123,6 +205,7 @@ void main() {
   _backgroundChatCompletionActivationTests();
   _attachedContextChipTests();
   _turnWorkSummaryTests();
+  _completedHistoryTurnTests();
 
   group('tool call display formatting', () {
     test('prettyPrintCompactToolCallText expands compact JSON', () {

@@ -41,6 +41,7 @@ part 'runtime_conversation_tool_parser.dart';
 part 'runtime_assistant_text_dedupe.dart';
 part 'runtime_chat_attachment.dart';
 part 'runtime_chat_workforce_scope.dart';
+part 'runtime_completed_history_turns.dart';
 part 'runtime_chat_attachment_prompts.dart';
 part 'runtime_temporary_attachment_store.dart';
 part 'runtime_chat_attachment_media.dart';

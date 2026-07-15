@@ -389,17 +389,108 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
   }
 }
 
+class _CompletedHistoryTurnView extends StatelessWidget {
+  const _CompletedHistoryTurnView({
+    super.key,
+    required this.turn,
+    required this.turnIndex,
+    required this.activeTurnRevision,
+    required this.messages,
+    required this.compactAssistantHistory,
+    required this.performanceProbe,
+    required this.onAnswerAsk,
+    required this.onStopTurn,
+    required this.workspacePath,
+    required this.runtimeBaseUrl,
+    required this.onRightPanelCommand,
+    required this.onOpenArtifact,
+    required this.turnChangeControlsForMessage,
+    required this.deferLatestAssistantRichContent,
+  });
+
+  final CompletedHistoryTurn turn;
+  final int turnIndex;
+  final ValueListenable<int> activeTurnRevision;
+  final List<ChatMessage> messages;
+  final bool compactAssistantHistory;
+  final ChatPerformanceProbe? performanceProbe;
+  final Future<void> Function(RuntimeAsk ask, String answer) onAnswerAsk;
+  final VoidCallback onStopTurn;
+  final String workspacePath;
+  final String runtimeBaseUrl;
+  final ValueChanged<RightPanelCommand> onRightPanelCommand;
+  final Future<void> Function(String path, ArtifactOpenAction action)
+      onOpenArtifact;
+  final TurnChangeSummaryControls? Function(ChatMessage message)
+      turnChangeControlsForMessage;
+  final bool deferLatestAssistantRichContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final children = <Widget>[];
+    final user = turn.userMessage;
+    if (user != null) {
+      children.add(_completedHistoryMessage(user, 0));
+    }
+    children.add(_CompletedHistoryWorkedCard(turn: turn));
+    for (var index = 0; index < turn.assistantMessages.length; index++) {
+      children.add(_completedHistoryMessage(
+        turn.assistantMessages[index],
+        index + 1,
+      ));
+    }
+
+    return _ConversationEntrance(
+      animateSize: true,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 850),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _completedHistoryMessage(ChatMessage message, int localIndex) {
+    final globalIndex = messages.indexOf(message);
+    final messageIndex = globalIndex >= 0 ? globalIndex : localIndex;
+    return _StreamRevisionAwareMessage(
+      activeTurnRevision: activeTurnRevision,
+      isLatestStreaming: false,
+      message: message,
+      messages: messages,
+      messageIndex: messageIndex,
+      messageCount: messages.length,
+      compactAssistantHistory: compactAssistantHistory,
+      performanceProbe: performanceProbe,
+      onAnswerAsk: onAnswerAsk,
+      onStopTurn: onStopTurn,
+      workspacePath: workspacePath,
+      runtimeBaseUrl: runtimeBaseUrl,
+      onRightPanelCommand: onRightPanelCommand,
+      onOpenArtifact: onOpenArtifact,
+      turnChangeControlsForMessage: turnChangeControlsForMessage,
+      deferLatestAssistantRichContent: deferLatestAssistantRichContent,
+    );
+  }
+}
+
 @visibleForTesting
 class ConversationSurfaceTestHarness extends StatefulWidget {
   const ConversationSurfaceTestHarness({
     super.key,
     required this.messages,
     this.compactAssistantHistory = false,
+    this.completedHistoryReplay = false,
     this.workspacePath = '',
   });
 
   final List<ChatMessage> messages;
   final bool compactAssistantHistory;
+  final bool completedHistoryReplay;
   final String workspacePath;
 
   @override
@@ -429,6 +520,7 @@ class _ConversationSurfaceTestHarnessState
           hydrating: false,
           messages: widget.messages,
           compactAssistantHistory: widget.compactAssistantHistory,
+          completedHistoryReplay: widget.completedHistoryReplay,
           activeTurnRevision: _revision,
           scrollController: _scrollController,
           showScrollToBottomButton: false,
@@ -453,6 +545,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.hydrating,
     required this.messages,
     this.compactAssistantHistory = false,
+    this.completedHistoryReplay = false,
     required this.activeTurnRevision,
     required this.scrollController,
     required this.showScrollToBottomButton,
@@ -476,6 +569,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool hydrating;
   final List<ChatMessage> messages;
   final bool compactAssistantHistory;
+  final bool completedHistoryReplay;
   final ValueListenable<int> activeTurnRevision;
   final ScrollController scrollController;
   final bool showScrollToBottomButton;
@@ -535,6 +629,12 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       );
     }
     final palette = context.tcPalette;
+    final completedHistoryTurns = completedHistoryReplay
+        ? completedHistoryTurnsForMessages(messages)
+        : const <CompletedHistoryTurn>[];
+    final itemCount = completedHistoryReplay
+        ? completedHistoryTurns.length + (hasMoreBefore ? 1 : 0)
+        : _totalItemCount;
     return Container(
       color: palette.conversationBackground,
       child: Stack(
@@ -551,13 +651,38 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                     isMobileLayout(context) ? 14 : 24,
                     isMobileLayout(context) ? 76 : 88,
                   ),
-                  itemCount: _totalItemCount,
+                  itemCount: itemCount,
                   itemBuilder: (context, listIndex) {
                     // Leading "Load earlier messages" slot when windowed.
                     if (hasMoreBefore && listIndex == 0) {
                       return _LoadEarlierMessagesBanner(
                         loading: loadingEarlierMessages,
                         onLoad: onLoadEarlierMessages ?? () {},
+                      );
+                    }
+                    if (completedHistoryReplay) {
+                      final turnIndex =
+                          hasMoreBefore ? listIndex - 1 : listIndex;
+                      final turn = completedHistoryTurns[turnIndex];
+                      return _CompletedHistoryTurnView(
+                        key: ValueKey(
+                            'completed-history-turn-$chatId-$turnIndex'),
+                        turn: turn,
+                        turnIndex: turnIndex,
+                        activeTurnRevision: activeTurnRevision,
+                        messages: messages,
+                        compactAssistantHistory: compactAssistantHistory,
+                        performanceProbe: performanceProbe,
+                        onAnswerAsk: onAnswerAsk,
+                        onStopTurn: onStopTurn,
+                        workspacePath: workspacePath,
+                        runtimeBaseUrl: runtimeBaseUrl,
+                        onRightPanelCommand: onRightPanelCommand,
+                        onOpenArtifact: onOpenArtifact,
+                        turnChangeControlsForMessage:
+                            turnChangeControlsForMessage,
+                        deferLatestAssistantRichContent:
+                            deferLatestAssistantRichContent,
                       );
                     }
                     final index = _messageIndex(listIndex);
