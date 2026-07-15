@@ -102,11 +102,21 @@ class _MessageView extends StatelessWidget {
       displayElements,
       finalText: message.text,
     );
+    final completedWorkTranscriptElements =
+        _completedWorkTranscriptElementsBeforeFinalOutput(
+      displayElements,
+      finalOutputElements: completedFinalOutputElements,
+    );
+    final hasCompletedWorkTranscript =
+        _hasCompletedWorkTranscript(completedWorkTranscriptElements);
     final clearOldActivityForFinalOutput = !isUser &&
         message.turnDone &&
         hasToolActivity &&
         completedFinalOutputElements.isNotEmpty &&
         (turnSummary?.hasChanges ?? false);
+    if (clearOldActivityForFinalOutput) {
+      message.collapseInlineText();
+    }
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
       final steerPromptText = displayElements
@@ -309,6 +319,9 @@ class _MessageView extends StatelessWidget {
             ),
             turnChangeControls: turnChangeControls,
             allowExpandedDetails: true,
+            completedWorkDuration:
+                hasCompletedWorkTranscript ? message.elapsed(now) : null,
+            completedWorkTranscriptElements: completedWorkTranscriptElements,
             workspacePath: workspacePath,
             runtimeBaseUrl: runtimeBaseUrl,
             onShowArtifactInReview: onShowArtifactInReview,
@@ -336,8 +349,13 @@ class _MessageView extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child:
-                          _AssistantTurnStatusLine(message: message, now: now),
+                      child: _AssistantTurnStatusLine(
+                        message: message,
+                        now: now,
+                        compactWorkSummaryActive:
+                            finalChangeSummaryWidget != null &&
+                                hasCompletedWorkTranscript,
+                      ),
                     ),
                     if (copyText.trim().isNotEmpty) ...[
                       _MessageCopyButton(
@@ -412,6 +430,77 @@ bool _turnIsAwaitingFirstContent(List<ConversationElement> elements) {
     }
   }
   return true;
+}
+
+List<ConversationElement> _completedWorkTranscriptElementsBeforeFinalOutput(
+  List<ConversationElement> elements, {
+  required List<ConversationElement> finalOutputElements,
+}) {
+  if (elements.isEmpty) {
+    return const <ConversationElement>[];
+  }
+  final finalOutputIdentities = finalOutputElements.toSet();
+  final transcript = <ConversationElement>[];
+  for (final element in elements) {
+    if (finalOutputIdentities.contains(element)) {
+      continue;
+    }
+    switch (element.kind) {
+      case ConversationElementKind.steerPrompt:
+        continue;
+      case ConversationElementKind.text:
+        if (element.text.trim().isEmpty) {
+          continue;
+        }
+        transcript.add(element);
+        break;
+      case ConversationElementKind.reasoning:
+        if (element.text.trim().isEmpty) {
+          continue;
+        }
+        transcript.add(element);
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool == null) {
+          continue;
+        }
+        transcript.add(element);
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask == null) {
+          continue;
+        }
+        transcript.add(element);
+        break;
+    }
+  }
+  return transcript;
+}
+
+bool _hasCompletedWorkTranscript(List<ConversationElement> elements) {
+  for (final element in elements) {
+    switch (element.kind) {
+      case ConversationElementKind.reasoning:
+        if (element.text.trim().isNotEmpty) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool != null) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask != null) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.steerPrompt:
+      case ConversationElementKind.text:
+        break;
+    }
+  }
+  return false;
 }
 
 List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
@@ -1033,14 +1122,18 @@ class _AssistantTurnStatusLine extends StatelessWidget {
   const _AssistantTurnStatusLine({
     required this.message,
     required this.now,
+    this.compactWorkSummaryActive = false,
   });
 
   final ChatMessage message;
   final DateTime now;
+  final bool compactWorkSummaryActive;
 
   @override
   Widget build(BuildContext context) {
-    final label = assistantTurnStatusLabel(message, now);
+    final label = compactWorkSummaryActive
+        ? 'Worked'
+        : assistantTurnStatusLabel(message, now);
     final active = !message.turnDone;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),

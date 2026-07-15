@@ -78,10 +78,39 @@ void main() {
       expect(msg.id, 'msg-abc123');
       expect(msg.seq, 42);
       expect(msg.role, 'user');
+      expect(msg.createdAt.toUtc(), DateTime.utc(2024, 1, 1));
+    });
+
+    test('ProjectChatMessage.fromJson parses prompt date-time aliases', () {
+      final msg = ProjectChatMessage.fromJson({
+        'role': 'user',
+        'text': 'new prompt',
+        'userPromptCreatedAtMs': 1706745600000,
+      });
+      expect(msg.createdAt.toUtc(), DateTime.utc(2024, 2, 1));
+    });
+
+    test('prompt date-time alias drives legacy chronological insertion', () {
+      final messages = <ChatMessage>[
+        ChatMessage.assistant(
+          'assistant reply',
+          startedAt: DateTime.utc(2024, 2, 1, 0, 0, 2),
+        ),
+      ];
+      final prompt = ProjectChatMessage.fromJson({
+        'role': 'user',
+        'text': 'user prompt',
+        'user_prompt_created_at': '2024-02-01T00:00:01.000Z',
+      }).toChatMessage();
+
+      insertChatMessageInDisplayOrder(messages, prompt);
+
+      expect(messages.map((m) => m.text), ['user prompt', 'assistant reply']);
     });
 
     test('ProjectChatMessage.toChatMessage propagates id and seq', () {
-      final msg = ProjectChatMessage(role: 'user', text: 'hi', id: 'msg-xyz', seq: 7);
+      final msg =
+          ProjectChatMessage(role: 'user', text: 'hi', id: 'msg-xyz', seq: 7);
       final chat = msg.toChatMessage();
       expect(chat.id, 'msg-xyz');
       expect(chat.seq, 7);

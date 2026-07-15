@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
@@ -174,5 +175,40 @@ void main() {
     // terminal label is present alongside the file labels in one group.
     expect(find.byKey(const ValueKey('turn-activity-chips')), findsWidgets);
     expect(find.textContaining('rg duplicate'), findsOneWidget);
+  });
+
+  testWidgets('running bash chip is capped to the visible activity width',
+      (tester) async {
+    const viewportWidth = 320.0;
+    final elements = <ConversationElement>[
+      ConversationElement.tool(_tool(
+        id: 'long-running-bash',
+        name: 'bash',
+        running: true,
+        input:
+            '{"command":"python scripts/build_everything_with_a_very_long_argument_name.dart --target tastecode-ui --configuration debug --watch --verbose"}',
+      )),
+    ];
+
+    await tester.pumpWidget(
+      Center(
+        child: SizedBox(
+          width: viewportWidth,
+          child: ConversationElementWidgetsTestHarness(
+            elements: elements,
+            dedupeRepeatedText: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final activity = find.byKey(const ValueKey('turn-activity-summary'));
+    final chips = find.byKey(const ValueKey('turn-activity-chips'));
+
+    expect(activity, findsOneWidget);
+    expect(chips, findsOneWidget);
+    expect(tester.getSize(activity).width, lessThanOrEqualTo(viewportWidth));
+    expect(tester.getSize(chips).width, lessThanOrEqualTo(viewportWidth));
   });
 }

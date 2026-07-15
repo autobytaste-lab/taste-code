@@ -197,7 +197,20 @@ class ProjectChatMessage {
           .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
           .toList(),
       conversationDisplayMode: mode,
-      createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
+      createdAt: _dateTime(
+        json['createdAt'] ??
+            json['created_at'] ??
+            json['createdAtMs'] ??
+            json['created_at_ms'] ??
+            json['promptCreatedAt'] ??
+            json['prompt_created_at'] ??
+            json['promptCreatedAtMs'] ??
+            json['prompt_created_at_ms'] ??
+            json['userPromptCreatedAt'] ??
+            json['user_prompt_created_at'] ??
+            json['userPromptCreatedAtMs'] ??
+            json['user_prompt_created_at_ms'],
+      ),
       attachments: _list(json['attachments'])
           .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
           .where((attachment) =>

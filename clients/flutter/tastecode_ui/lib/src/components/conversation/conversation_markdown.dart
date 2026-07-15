@@ -28,6 +28,8 @@ List<Widget> _buildConversationElementWidgets(
   Duration? reasoningDuration,
   bool showAssistantTextInTurnSummary = false,
   bool allowExpandedToolDetails = true,
+  bool expandToolActivityDetails = false,
+  bool showCollapsedRowWhenExpanded = true,
   bool deferRichContent = false,
   bool hideStreamingAssistantText = false,
   Set<String> suppressedArtifactPathKeys = const <String>{},
@@ -104,6 +106,8 @@ List<Widget> _buildConversationElementWidgets(
         assistantPreviewText:
             showAssistantPreview ? assistantTurnSummaryText : '',
         allowExpandedDetails: allowExpandedToolDetails && !dedupeRepeatedText,
+        initiallyExpanded: expandToolActivityDetails,
+        showCollapsedRowWhenExpanded: showCollapsedRowWhenExpanded,
         workspacePath: workspacePath,
         runtimeBaseUrl: runtimeBaseUrl,
         onShowArtifactInReview: onShowArtifactInReview,

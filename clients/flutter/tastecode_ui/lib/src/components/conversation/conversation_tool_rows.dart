@@ -523,10 +523,12 @@ class _ToolChip extends StatelessWidget {
   const _ToolChip({
     required this.tool,
     required this.titleColor,
+    this.maxWidth,
   });
 
   final RuntimeTool tool;
   final Color titleColor;
+  final double? maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -609,7 +611,13 @@ class _ToolChip extends StatelessWidget {
         ],
       ),
     );
-    return Tooltip(message: summary.title, child: core);
+    final constrainedCore = maxWidth == null
+        ? core
+        : ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth!),
+            child: core,
+          );
+    return Tooltip(message: summary.title, child: constrainedCore);
   }
 }
 
@@ -640,10 +648,12 @@ _ChipLabelParts _splitChipLabel(String label) {
     if (spaceIndex < 0) {
       // All text after slash is the filename.
       fileName = afterSlash;
-      actionPrefix = lastSlash > 0 ? trimmed.substring(0, lastSlash).trimRight() : '';
+      actionPrefix =
+          lastSlash > 0 ? trimmed.substring(0, lastSlash).trimRight() : '';
     } else {
       fileName = afterSlash.substring(0, spaceIndex);
-      actionPrefix = lastSlash > 0 ? trimmed.substring(0, lastSlash).trimRight() : '';
+      actionPrefix =
+          lastSlash > 0 ? trimmed.substring(0, lastSlash).trimRight() : '';
     }
   } else {
     // No slash — check for space-separated action + filename.

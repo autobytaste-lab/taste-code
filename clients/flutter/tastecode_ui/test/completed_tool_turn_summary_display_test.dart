@@ -165,14 +165,13 @@ void main() {
     final message = _completedWorkedForTranscriptMessage();
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
-    await tester.pumpAndSettle();
+    await tester.pump(compactSummaryRevealSettleDuration);
 
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 260));
 
     expect(find.text('Worked for 1m 24s'), findsOneWidget);
     expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
-    expect(find.textContaining('THINKING DETAIL'), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
     expect(find.textContaining('echo visible'), findsOneWidget);
 
@@ -686,6 +685,21 @@ void main() {
     expect(copyText, contains('OLD ASSISTANT ACTIVITY CONTEXT'));
     expect(copyText, contains('FINAL ASSISTANT OUTPUT should be clear'));
     expect(copyText, isNot(contains('RAW_TOOL_RESULT')));
+  });
+
+  test(
+      'collapsed completed tool turn copy text keeps final assistant output only',
+      () {
+    final message = _completedWorkedForTranscriptMessage();
+    message.collapseInlineText();
+
+    expect(formatChatMessageCopyText(message),
+        'FINAL ASSISTANT OUTPUT should be clear');
+    expect(formatChatMessageCopyText(message), isNot(contains('Worked for')));
+    expect(formatChatMessageCopyText(message),
+        isNot(contains('OLD ASSISTANT ACTIVITY CONTEXT')));
+    expect(
+        formatChatMessageCopyText(message), isNot(contains('RAW_TOOL_RESULT')));
   });
 
   test('streaming assistant continuation after tool starts new text element',

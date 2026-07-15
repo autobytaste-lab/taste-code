@@ -307,6 +307,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
     this.workspacePath = '',
     this.runtimeBaseUrl = '',
     this.allowExpandedDetails = true,
+    this.initiallyExpanded = false,
     this.onOpenBrowserTarget,
     this.onOpenArtifact,
   });
@@ -315,6 +316,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
   final String assistantText;
   final String assistantPreviewText;
   final bool allowExpandedDetails;
+  final bool initiallyExpanded;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String>? onOpenBrowserTarget;
@@ -328,6 +330,7 @@ class TurnActivitySummaryTestHarness extends StatelessWidget {
       assistantText: assistantText,
       assistantPreviewText: assistantPreviewText,
       allowExpandedDetails: allowExpandedDetails,
+      initiallyExpanded: initiallyExpanded,
       workspacePath: workspacePath,
       runtimeBaseUrl: runtimeBaseUrl,
       onShowArtifactInReview: (_) {},
@@ -344,6 +347,9 @@ class _TurnActivitySummary extends StatefulWidget {
     this.assistantText = '',
     this.assistantPreviewText = '',
     this.allowExpandedDetails = true,
+    this.initiallyExpanded = false,
+    this.completedWorkDuration,
+    this.completedWorkTranscriptElements = const <ConversationElement>[],
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
@@ -356,6 +362,9 @@ class _TurnActivitySummary extends StatefulWidget {
   final String assistantText;
   final String assistantPreviewText;
   final bool allowExpandedDetails;
+  final bool initiallyExpanded;
+  final Duration? completedWorkDuration;
+  final List<ConversationElement> completedWorkTranscriptElements;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
@@ -368,7 +377,7 @@ class _TurnActivitySummary extends StatefulWidget {
 }
 
 class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
-  bool _expanded = false;
+  late bool _expanded = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -404,6 +413,20 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final hasExpandedDetails = widget.allowExpandedDetails &&
         (display.tools.isNotEmpty || display.changedFiles.isNotEmpty);
     final collapsedLabel = _statuslessTurnActivityLabel(display.collapsedLabel);
+    final controls = widget.turnChangeControls;
+    final completedWorkDuration = widget.completedWorkDuration;
+    final completedWorkMode = completedWorkDuration != null;
+    final completedWorkTranscriptElements =
+        widget.completedWorkTranscriptElements;
+    final hasWorkTranscriptDetails =
+        _hasRenderableWorkTranscript(completedWorkTranscriptElements);
+    final effectiveHasExpandedDetails =
+        completedWorkMode ? hasWorkTranscriptDetails : hasExpandedDetails;
+    final effectiveCollapsedLabel = completedWorkMode
+        ? 'Worked for ${_formatWorkedForDuration(completedWorkDuration)}'
+        : collapsedLabel;
+    final assistantPreview =
+        completedWorkMode ? '' : widget.assistantPreviewText.trim();
     final expandedChangedFiles =
         _expandedChangedFilesForDisplay(display, widget.workspacePath);
     final changedFiles = expandedChangedFiles.take(8).toList();
@@ -412,10 +435,8 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       display.tools.map((toolDisplay) => toolDisplay.tool),
       workspacePath: widget.workspacePath,
     );
-    final assistantPreview = widget.assistantPreviewText.trim();
-    final controls = widget.turnChangeControls;
     final summaryRevealKey = Object.hash(
-      display.collapsedLabel,
+      effectiveCollapsedLabel,
       display.status,
       latestTool?.id,
       display.changedFiles.length,
@@ -423,7 +444,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final summaryRow = Row(
       key: const ValueKey('turn-activity-summary-row'),
       children: [
-        if (hasExpandedDetails && _expanded) ...[
+        if (effectiveHasExpandedDetails && _expanded) ...[
           Icon(
             Icons.keyboard_arrow_down,
             size: 12,
@@ -442,7 +463,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         Expanded(
           child: toolLoopActive
               ? _RunningToolRevealText(
-                  collapsedLabel,
+                  effectiveCollapsedLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -452,9 +473,9 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                   ),
                 )
               : _TurnActivityCollapsedLabelText(
-                  label: collapsedLabel,
-                  added: display.added,
-                  removed: display.removed,
+                  label: effectiveCollapsedLabel,
+                  added: completedWorkMode ? 0 : display.added,
+                  removed: completedWorkMode ? 0 : display.removed,
                   color: titleColor,
                 ),
         ),
@@ -473,7 +494,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     );
     return InkWell(
       key: const ValueKey('turn-activity-summary'),
-      onTap: !hasExpandedDetails
+      onTap: !effectiveHasExpandedDetails
           ? null
           : () {
               setState(() {
@@ -539,47 +560,73 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
                 onOpenArtifact: widget.onOpenArtifact,
               ),
             ],
-            if (_expanded) ...[
+            if (effectiveHasExpandedDetails && _expanded) ...[
               const SizedBox(height: 8),
-              for (final toolDisplay in display.tools) ...[
-                KeyedSubtree(
-                  key: ValueKey('tool-row-${toolDisplay.tool.id}'),
-                  child: KeyedSubtree(
-                    key: const ValueKey('tool-row'),
-                    child: _ToolRow(
-                      tool: toolDisplay.tool,
+              if (completedWorkMode) ...[
+                ..._buildConversationElementWidgets(
+                  completedWorkTranscriptElements,
+                  messageRevealKey: Object.hash(
+                    'completed-work-transcript',
+                    completedWorkTranscriptElements.length,
+                    effectiveCollapsedLabel,
+                  ),
+                  onAnswerAsk: (_, __) async {},
+                  onStopTurn: () {},
+                  selectableText: true,
+                  workspacePath: widget.workspacePath,
+                  runtimeBaseUrl: widget.runtimeBaseUrl,
+                  onShowArtifactInReview: widget.onShowArtifactInReview,
+                  onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                  onOpenArtifact: widget.onOpenArtifact,
+                  isLatestAssistant: false,
+                  renderReasoningBlocks: true,
+                  reasoningDuration: completedWorkDuration,
+                  showAssistantTextInTurnSummary: false,
+                  allowExpandedToolDetails: true,
+                  expandToolActivityDetails: true,
+                  showCollapsedRowWhenExpanded: false,
+                ),
+              ] else ...[
+                for (final toolDisplay in display.tools) ...[
+                  KeyedSubtree(
+                    key: ValueKey('tool-row-${toolDisplay.tool.id}'),
+                    child: KeyedSubtree(
+                      key: const ValueKey('tool-row'),
+                      child: _ToolRow(
+                        tool: toolDisplay.tool,
+                        workspacePath: widget.workspacePath,
+                        runtimeBaseUrl: widget.runtimeBaseUrl,
+                        onShowArtifactInReview: widget.onShowArtifactInReview,
+                        onOpenBrowserTarget: widget.onOpenBrowserTarget,
+                        onOpenArtifact: widget.onOpenArtifact,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                ],
+                if (changedFiles.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  for (var index = 0; index < changedFiles.length; index++) ...[
+                    _TurnSummaryFileRow(
+                      file: changedFiles[index],
                       workspacePath: widget.workspacePath,
-                      runtimeBaseUrl: widget.runtimeBaseUrl,
                       onShowArtifactInReview: widget.onShowArtifactInReview,
                       onOpenBrowserTarget: widget.onOpenBrowserTarget,
                       onOpenArtifact: widget.onOpenArtifact,
                     ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-              ],
-              if (changedFiles.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                for (var index = 0; index < changedFiles.length; index++) ...[
-                  _TurnSummaryFileRow(
-                    file: changedFiles[index],
-                    workspacePath: widget.workspacePath,
-                    onShowArtifactInReview: widget.onShowArtifactInReview,
-                    onOpenBrowserTarget: widget.onOpenBrowserTarget,
-                    onOpenArtifact: widget.onOpenArtifact,
-                  ),
-                  if (index != changedFiles.length - 1)
+                    if (index != changedFiles.length - 1)
+                      const SizedBox(height: 6),
+                  ],
+                  if (extraFiles > 0) ...[
                     const SizedBox(height: 6),
-                ],
-                if (extraFiles > 0) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    '+$extraFiles more files',
-                    style: TextStyle(
-                      color: context.tcPalette.muted,
-                      fontSize: responsiveToolCallFontSize(context),
+                    Text(
+                      '+$extraFiles more files',
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: responsiveToolCallFontSize(context),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ],
             ],
@@ -588,6 +635,47 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
       ),
     );
   }
+}
+
+String _formatWorkedForDuration(Duration duration) {
+  final safe = duration.isNegative ? Duration.zero : duration;
+  final totalSeconds = safe.inSeconds;
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return '${hours}h ${minutes}m ${seconds}s';
+  }
+  if (minutes > 0) {
+    return '${minutes}m ${seconds}s';
+  }
+  return '${seconds}s';
+}
+
+bool _hasRenderableWorkTranscript(List<ConversationElement> elements) {
+  for (final element in elements) {
+    switch (element.kind) {
+      case ConversationElementKind.steerPrompt:
+        break;
+      case ConversationElementKind.text:
+      case ConversationElementKind.reasoning:
+        if (element.text.trim().isNotEmpty) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.tool:
+        if (element.tool != null) {
+          return true;
+        }
+        break;
+      case ConversationElementKind.ask:
+        if (element.ask != null) {
+          return true;
+        }
+        break;
+    }
+  }
+  return false;
 }
 
 /// Renders a run of tool calls as compact inline chips laid out on a single
@@ -603,6 +691,8 @@ class _TurnActivityChips extends StatefulWidget {
     this.assistantText = '',
     this.assistantPreviewText = '',
     this.allowExpandedDetails = true,
+    this.initiallyExpanded = false,
+    this.showCollapsedRowWhenExpanded = true,
     required this.workspacePath,
     required this.runtimeBaseUrl,
     required this.onShowArtifactInReview,
@@ -617,6 +707,8 @@ class _TurnActivityChips extends StatefulWidget {
   final String assistantText;
   final String assistantPreviewText;
   final bool allowExpandedDetails;
+  final bool initiallyExpanded;
+  final bool showCollapsedRowWhenExpanded;
   final String workspacePath;
   final String runtimeBaseUrl;
   final ValueChanged<String> onShowArtifactInReview;
@@ -629,7 +721,7 @@ class _TurnActivityChips extends StatefulWidget {
 }
 
 class _TurnActivityChipsState extends State<_TurnActivityChips> {
-  bool _expanded = false;
+  late bool _expanded = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -652,40 +744,47 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
       display.changedFiles.length,
     );
 
-    final chips = <Widget>[
-      for (final toolDisplay in display.tools) ...[
-        _toolChipForDisplay(toolDisplay, context),
-        const SizedBox(width: 6),
-      ],
-    ];
+    List<Widget> buildChips(double? maxToolChipWidth) {
+      final chips = <Widget>[
+        for (final toolDisplay in display.tools) ...[
+          _toolChipForDisplay(
+            toolDisplay,
+            context,
+            maxWidth: maxToolChipWidth,
+          ),
+          const SizedBox(width: 6),
+        ],
+      ];
 
-    final groupSummary = _toolGroupSummaryLabel(display);
-    if (groupSummary.isNotEmpty) {
-      chips.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
-          child: Text(
-            groupSummary,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.muted,
-              fontSize: responsiveToolCallFontSize(context) - 1,
-              fontWeight: tcAppFontWeight,
+      final groupSummary = _toolGroupSummaryLabel(display);
+      if (groupSummary.isNotEmpty) {
+        chips.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 0),
+            child: Text(
+              groupSummary,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.muted,
+                fontSize: responsiveToolCallFontSize(context) - 1,
+                fontWeight: tcAppFontWeight,
+              ),
             ),
           ),
-        ),
-      );
-    }
-    if (running && widget.onStopRunningTool != null) {
-      chips.add(_ToolStopButton(onStop: widget.onStopRunningTool!));
-    } else if (controls != null) {
-      chips.add(_TurnChangeSummaryButton(controls: controls));
-    }
-    // Drop any trailing spacer so the row doesn't carry extra width at the end.
-    if (chips.isNotEmpty && chips.last is SizedBox) {
-      chips.removeLast();
+        );
+      }
+      if (running && widget.onStopRunningTool != null) {
+        chips.add(_ToolStopButton(onStop: widget.onStopRunningTool!));
+      } else if (controls != null) {
+        chips.add(_TurnChangeSummaryButton(controls: controls));
+      }
+      // Drop any trailing spacer so the row doesn't carry extra width at the end.
+      if (chips.isNotEmpty && chips.last is SizedBox) {
+        chips.removeLast();
+      }
+      return chips;
     }
 
     // Tool chips render on a single line inside a horizontally scrollable row
@@ -694,18 +793,31 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
     // SizedBox(width: double.infinity) stretches the scroll track to the full
     // conversation width (capped by the chat's max width upstream) so a short
     // tool group still spans the whole line instead of hugging its content.
-    final wrappedChips = SizedBox(
-      width: double.infinity,
-      child: SingleChildScrollView(
-        key: const ValueKey('turn-activity-chips'),
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.zero,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: chips,
-        ),
-      ),
+    //
+    // The scroll view gives its child unbounded horizontal space. Without an
+    // explicit per-chip cap, a long running bash command can measure at its full
+    // text width and make the visible row feel much wider than the conversation.
+    // Cap each chip to the viewport so the command ellipsizes first; users can
+    // still expand the row for full details.
+    final wrappedChips = LayoutBuilder(
+      builder: (context, constraints) {
+        final maxToolChipWidth = constraints.maxWidth.isFinite
+            ? math.max(144.0, constraints.maxWidth - 12.0)
+            : null;
+        return SizedBox(
+          width: double.infinity,
+          child: SingleChildScrollView(
+            key: const ValueKey('turn-activity-chips'),
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.zero,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: buildChips(maxToolChipWidth),
+            ),
+          ),
+        );
+      },
     );
     final collapsedRow = toolLoopActive
         ? wrappedChips
@@ -757,7 +869,7 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
                 ),
               ),
             ],
-            collapsedRow,
+            if (!_expanded || widget.showCollapsedRowWhenExpanded) collapsedRow,
             if (assistantPreview.isNotEmpty) ...[
               const SizedBox(height: 6),
               _SmoothWordRevealText(
@@ -836,8 +948,9 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
 
   Widget _toolChipForDisplay(
     TurnActivityToolDisplay toolDisplay,
-    BuildContext context,
-  ) {
+    BuildContext context, {
+    double? maxWidth,
+  }) {
     final palette = context.tcPalette;
     final tool = toolDisplay.tool;
     final changeTitleColor = toolDisplay.summary.color == tcMuted
@@ -857,6 +970,7 @@ class _TurnActivityChipsState extends State<_TurnActivityChips> {
     return _ToolChip(
       tool: tool,
       titleColor: titleColor,
+      maxWidth: maxWidth,
     );
   }
 }

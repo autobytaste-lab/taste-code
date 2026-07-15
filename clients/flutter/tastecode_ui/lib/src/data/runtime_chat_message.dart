@@ -145,6 +145,9 @@ class ChatMessage {
       if (segment.trim().isEmpty) {
         continue;
       }
+      if (hideInlineText && index != elementsForCopy.length - 1) {
+        continue;
+      }
       var copySegment = segment;
       if (usesLMStudioConversationDisplay) {
         copySegment =
@@ -416,9 +419,7 @@ class ChatMessage {
     // add a duplicate element.
     final existing = tools[newKey];
     final elementByKey = existing != null;
-    if (!forkedFreshInvocation &&
-        !elementByKey &&
-        newKey != merged.name) {
+    if (!forkedFreshInvocation && !elementByKey && newKey != merged.name) {
       final nameKeyPrevious = tools[merged.name];
       // Only migrate a name-keyed entry onto an id-keyed one when this is the
       // same invocation completing (incoming carries an id/output, i.e. it is
@@ -497,7 +498,8 @@ String? _findEquivalentRuntimeToolKey(
     // Two fresh in-flight starts with the same name/input are distinct
     // invocations (e.g. the model calls Bash twice in one turn). Don't merge
     // them — let the caller append the incoming tool as its own element.
-    if (_runtimeToolIsFreshStart(existing) && _runtimeToolIsFreshStart(incoming)) {
+    if (_runtimeToolIsFreshStart(existing) &&
+        _runtimeToolIsFreshStart(incoming)) {
       continue;
     }
     if (!_runtimeToolCanMergeEquivalent(existing, incoming)) {
