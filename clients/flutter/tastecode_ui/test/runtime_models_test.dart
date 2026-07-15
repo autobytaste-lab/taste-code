@@ -12215,6 +12215,36 @@ void _attachedContextChipTests() {
 
       expect(labelsFor(message), isEmpty);
     });
+
+    test('copy text includes attached mode labels for user prompts', () {
+      final message = userWithSteering(
+        'AutoByTaste workflow mode with MCP context is attached.',
+        text: 'Build the provider status view.',
+      );
+
+      expect(
+        formatChatMessageCopyText(message),
+        'Build the provider status view.\n\nAttached modes: AutoByTaste, MCP, Workflow',
+      );
+    });
+
+    test('copy text does not include raw attached steering text', () {
+      final message = userWithSteering(
+        'SECRET SYSTEM PROMPT: AutoByTaste workflow mode with MCP context.',
+        text: 'Build the provider status view.',
+      );
+
+      final copyText = formatChatMessageCopyText(message);
+
+      expect(copyText, contains('Attached modes: AutoByTaste, MCP, Workflow'));
+      expect(copyText, isNot(contains('SECRET SYSTEM PROMPT')));
+    });
+
+    test('copy text is unchanged when no attached context chips exist', () {
+      final message = ChatMessage.user('Plain visible prompt.');
+
+      expect(formatChatMessageCopyText(message), 'Plain visible prompt.');
+    });
   });
 }
 

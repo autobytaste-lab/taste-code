@@ -33,7 +33,15 @@ String formatChatConversationTranscript(ChatConversation chat) {
 
 String formatChatMessageCopyText(ChatMessage message) {
   if (message.role == MessageRole.user) {
-    return chatEndUserDisplayText(message.text).trimRight();
+    final promptText = chatEndUserDisplayText(message.text).trimRight();
+    final attachedModesLine = attachedContextModesCopyLine(message);
+    if (attachedModesLine.isEmpty) {
+      return promptText;
+    }
+    if (promptText.trim().isEmpty) {
+      return attachedModesLine;
+    }
+    return '$promptText\n\n$attachedModesLine';
   }
   return message.copyText.trimRight();
 }
