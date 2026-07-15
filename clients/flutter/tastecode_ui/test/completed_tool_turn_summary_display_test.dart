@@ -25,8 +25,14 @@ RuntimeTool _tool({
 ChatMessage _completedToolMessage({
   String finalText = 'FINAL ASSISTANT OUTPUT should be clear',
   bool withFileChanges = true,
+  DateTime? startedAt,
+  DateTime? completedAt,
 }) {
-  final message = ChatMessage.assistant('', turnDone: false);
+  final message = ChatMessage.assistant(
+    '',
+    turnDone: false,
+    startedAt: startedAt,
+  );
   message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
   message.upsertTool(_tool(output: 'RAW_TOOL_RESULT should stay hidden'));
   message.appendText(finalText);
@@ -37,7 +43,31 @@ ChatMessage _completedToolMessage({
       ],
     );
   }
-  message.markTurnDone();
+  message.markTurnDone(completedAt);
+  return message;
+}
+
+ChatMessage _completedWorkedForTranscriptMessage() {
+  final startedAt = DateTime(2026, 7, 15, 12, 0, 0);
+  final completedAt = startedAt.add(const Duration(minutes: 1, seconds: 24));
+  final message = ChatMessage.assistant(
+    '',
+    turnDone: false,
+    startedAt: startedAt,
+  );
+  message.appendText('OLD ASSISTANT ACTIVITY CONTEXT should be hidden');
+  message.appendReasoning('THINKING DETAIL should appear after expansion');
+  message.upsertTool(_tool(
+    id: 'tool-worked-for',
+    output: 'RAW_TOOL_RESULT should stay hidden until expansion',
+  ));
+  message.appendText('FINAL ASSISTANT OUTPUT should be clear');
+  message.turnSummary = const TurnToolSummary(
+    changedFiles: [
+      DiffFileSummary(path: 'lib/generated.dart', added: 12, removed: 0),
+    ],
+  );
+  message.markTurnDone(completedAt);
   return message;
 }
 
@@ -103,6 +133,94 @@ void main() {
       find.textContaining('RAW_TOOL_RESULT', findRichText: true),
       findsNothing,
     );
+  });
+
+  testWidgets(
+      'completed qualifying tool turn shows worked-for duration while collapsed',
+      (tester) async {
+    final message = _completedWorkedForTranscriptMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
+      findsOneWidget,
+    );
+    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.textContaining('1 file changed'), findsNothing);
+    expect(find.textContaining('+12'), findsNothing);
+    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
+    expect(find.textContaining('THINKING DETAIL'), findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(
+      find.textContaining('RAW_TOOL_RESULT', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets(
+      'tapping worked-for row reveals chronological reasoning and tool details',
+      (tester) async {
+    final message = _completedWorkedForTranscriptMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.textContaining('THINKING DETAIL'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
+    expect(find.textContaining('echo visible'), findsOneWidget);
+
+    final reasoningTop =
+        tester.getTopLeft(find.byKey(const ValueKey('reasoning-block'))).dy;
+    final toolTop =
+        tester.getTopLeft(find.byKey(const ValueKey('tool-row'))).dy;
+    expect(reasoningTop, lessThan(toolTop));
+  });
+
+  testWidgets('worked-for summary does not change assistant copy text',
+      (tester) async {
+    final message = _completedWorkedForTranscriptMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(message.copyText, 'FINAL ASSISTANT OUTPUT should be clear');
+    expect(message.copyText.contains('Worked for'), isFalse);
+    expect(message.copyText.contains('THINKING DETAIL'), isFalse);
+    expect(message.copyText.contains('RAW_TOOL_RESULT'), isFalse);
+  });
+
+  testWidgets('worked-for summary keeps undo control reachable',
+      (tester) async {
+    var pressed = false;
+    final message = _completedWorkedForTranscriptMessage();
+
+    await tester.pumpWidget(ConversationMessageTestHarness(
+      message: message,
+      turnChangeControls: TurnChangeSummaryControls(
+        reverted: false,
+        busy: false,
+        error: '',
+        onPressed: () {
+          pressed = true;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Worked for 1m 24s'), findsOneWidget);
+    expect(find.byIcon(Icons.undo), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.undo));
+    await tester.pump();
+
+    expect(pressed, isTrue);
   });
 
   testWidgets(
@@ -253,6 +371,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(
+      find.textContaining('Plain assistant response remains visible'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('plain completed assistant response does not show worked-for row',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      'Plain assistant response remains visible.',
+      turnDone: true,
+    );
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('turn-activity-summary')), findsNothing);
+    expect(find.textContaining('Worked for'), findsNothing);
     expect(
       find.textContaining('Plain assistant response remains visible'),
       findsOneWidget,
