@@ -125,6 +125,11 @@ class RuntimeWorkforce {
   final List<RuntimeWorkforceTeam> teams;
   final List<RuntimeWorkforceAgent> agents;
 
+  List<String> get teamIds => teams
+      .map((team) => team.teamId.trim())
+      .where((teamId) => teamId.isNotEmpty)
+      .toList(growable: false);
+
   int get totalAgents {
     final nested = teams.fold<int>(0, (total, team) => total + team.agentCount);
     return nested + agents.length;

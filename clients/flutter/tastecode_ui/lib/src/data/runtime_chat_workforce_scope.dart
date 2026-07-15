@@ -3,6 +3,58 @@
 // found in the LICENSE file.
 part of 'runtime_models.dart';
 
+class ChatTurnWorkSummary {
+  const ChatTurnWorkSummary({
+    required this.message,
+    required this.workforce,
+    required this.completed,
+    required this.active,
+  });
+
+  final ChatMessage message;
+  final RuntimeWorkforce workforce;
+  final bool completed;
+  final bool active;
+
+  Duration elapsed([DateTime? now]) => message.elapsed(now);
+}
+
+List<ChatTurnWorkSummary> turnWorkSummariesForChat(ChatConversation chat) {
+  final summaries = <ChatTurnWorkSummary>[];
+  final activeAssistant = chat.activeAssistant;
+  final activeWorkforce = activeAssistant?.workforce;
+  if (activeAssistant != null &&
+      activeWorkforce != null &&
+      !activeWorkforce.isEmpty) {
+    summaries.add(ChatTurnWorkSummary(
+      message: activeAssistant,
+      workforce: activeWorkforce,
+      completed: activeAssistant.turnDone,
+      active: true,
+    ));
+  }
+
+  for (final message in chat.messages) {
+    if (message.role != MessageRole.assistant) {
+      continue;
+    }
+    if (identical(message, activeAssistant)) {
+      continue;
+    }
+    final workforce = message.workforce;
+    if (workforce == null || workforce.isEmpty) {
+      continue;
+    }
+    summaries.add(ChatTurnWorkSummary(
+      message: message,
+      workforce: workforce,
+      completed: message.turnDone,
+      active: false,
+    ));
+  }
+  return List.unmodifiable(summaries);
+}
+
 RuntimeWorkforce? trackedWorkforceForChat(ChatConversation chat) {
   final activeWorkforce = chat.activeAssistant?.workforce;
   if (activeWorkforce != null && !activeWorkforce.isEmpty) {
