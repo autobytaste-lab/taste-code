@@ -199,28 +199,36 @@ void main() {
   });
 
   testWidgets(
-      'worked-for row does not expand redundant old assistant activity',
+      'worked-for row expands old assistant activity only inside the row',
       (tester) async {
     final message = _completedWorkedForTranscriptMessage();
 
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pump(compactSummaryRevealSettleDuration);
 
+    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
+    expect(find.textContaining('THINKING DETAIL'), findsNothing);
+    expect(find.textContaining('echo visible'), findsNothing);
+
     await tester.tap(find.byKey(const ValueKey('turn-activity-summary')));
     await tester.pump(const Duration(milliseconds: 260));
 
     expect(find.text('Worked for 1m 24s'), findsOneWidget);
-    expect(find.byKey(const ValueKey('reasoning-block')), findsNothing);
-    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
-    expect(find.textContaining('echo visible'), findsNothing);
-    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.textContaining('echo visible'), findsOneWidget);
+    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsOneWidget);
 
     final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
+    final activityTop = _topOf(
+      tester,
+      find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
+    );
     final finalAnswerTop = _topOf(
       tester,
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
     );
-    expect(summaryTop, lessThan(finalAnswerTop));
+    expect(summaryTop, lessThan(activityTop));
+    expect(activityTop, lessThan(finalAnswerTop));
   });
 
   testWidgets('worked-for summary does not change assistant copy text',
