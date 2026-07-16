@@ -24,8 +24,7 @@ class _SettingsFooter extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 7, 10, 12),
           child: Row(
             children: [
-              Icon(Icons.settings_outlined,
-                  size: 16, color: palette.muted),
+              Icon(Icons.settings_outlined, size: 16, color: palette.muted),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -83,10 +82,10 @@ class _SettingsSection extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: context.tcPalette.inputBackground,
-                borderRadius: BorderRadius.circular(8),
+                color: context.tcPalette.elevatedSurface,
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: context.tcPalette.lineSubtle,
+                  color: context.tcPalette.lineSubtle.withValues(alpha: 0.76),
                   width: 0.5,
                 ),
               ),
@@ -113,13 +112,12 @@ class _SettingsCategoryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
-    final background = selected ? palette.softBlue : Colors.transparent;
-    final hoverColor = palette.softGrey.withValues(alpha: 0.3);
+    final background = selected ? palette.selectedFill : Colors.transparent;
+    final hoverColor = palette.inputBackground.withValues(alpha: 0.58);
     final foreground =
-        selected ? palette.text : palette.text.withValues(alpha: 0.78);
-    final iconColor =
-        selected ? palette.blue : palette.muted;
-    final radius = BorderRadius.circular(compact ? 999 : 6);
+        selected ? palette.text : palette.text.withValues(alpha: 0.76);
+    final iconColor = selected ? palette.yellow : palette.muted;
+    final radius = BorderRadius.circular(compact ? 999 : 7);
     return Padding(
       padding: EdgeInsets.only(right: compact ? 4 : 0, bottom: compact ? 0 : 4),
       child: Material(
@@ -134,15 +132,15 @@ class _SettingsCategoryButton extends StatelessWidget {
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOutCubic,
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 8 : 10,
-              vertical: compact ? 5 : 8,
+              horizontal: compact ? 10 : 10,
+              vertical: compact ? 5 : 7,
             ),
             decoration: selected
                 ? BoxDecoration(
-                    color: palette.softBlue.withValues(alpha: 0.15),
+                    color: palette.selectedFill,
                     borderRadius: radius,
                     border: Border.all(
-                      color: palette.blue.withValues(alpha: 0.25),
+                      color: palette.selectedBorder,
                       width: 0.5,
                     ),
                   )
@@ -332,10 +330,10 @@ class _SettingsSummaryTile extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 90, maxWidth: 160),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
-        borderRadius: BorderRadius.circular(6),
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(7),
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.72),
           width: 0.5,
         ),
       ),
@@ -398,14 +396,21 @@ class _SettingsControlCard extends StatelessWidget {
     final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
-        borderRadius: BorderRadius.circular(8),
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(9),
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 8,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -469,11 +474,12 @@ class _SettingsAdvancedDisclosure extends StatelessWidget {
       child: Container(
         key: ValueKey('settings-advanced-$title'),
         decoration: BoxDecoration(
-          color: palette.inputBackground,
-          borderRadius: BorderRadius.circular(8),
+          color: palette.elevatedSurface,
+          borderRadius: BorderRadius.circular(9),
           border: Border.all(
             color: (hasError ? palette.red : palette.lineSubtle)
-                .withValues(alpha: hasError ? 0.74 : 0.5),
+                .withValues(alpha: hasError ? 0.74 : 0.74),
+            width: 0.5,
           ),
         ),
         child: ExpansionTile(

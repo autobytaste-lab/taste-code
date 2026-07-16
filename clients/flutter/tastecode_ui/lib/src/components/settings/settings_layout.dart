@@ -60,7 +60,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         );
         if (compact) {
           return Container(
-            color: palette.sidebarBackground,
+            color: palette.appBackground,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -68,9 +68,19 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                 nav,
                 const SizedBox(height: 12),
                 Expanded(
-                  child: Container(
-                    color: palette.surface,
-                    child: content,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: palette.lineSubtle.withValues(alpha: 0.65),
+                        width: 0.5,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+                      child: content,
+                    ),
                   ),
                 ),
               ],
@@ -79,8 +89,11 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         }
         return DecoratedBox(
           decoration: BoxDecoration(
-            color: palette.surface,
-            border: Border.all(color: palette.lineSubtle, width: 0.5),
+            color: palette.appBackground,
+            border: Border.all(
+              color: palette.lineSubtle.withValues(alpha: 0.72),
+              width: 0.5,
+            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,7 +102,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
               Expanded(
                 child: Container(
                   color: palette.surface,
-                  padding: const EdgeInsets.fromLTRB(28, 54, 28, 28),
+                  padding: const EdgeInsets.fromLTRB(28, 34, 28, 28),
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
@@ -149,12 +162,20 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     final palette = context.tcPalette;
     return Container(
       key: const ValueKey('settings-category-nav'),
-      color: palette.sidebarBackground,
+      decoration: BoxDecoration(
+        color: palette.sidebarBackground,
+        border: Border(
+          right: BorderSide(
+            color: palette.lineSubtle.withValues(alpha: 0.72),
+            width: 0.5,
+          ),
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -199,10 +220,10 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                 Container(
                   height: 28,
                   decoration: BoxDecoration(
-                    color: palette.inputBackground,
-                    borderRadius: BorderRadius.circular(6),
+                    color: palette.appBackground.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(7),
                     border: Border.all(
-                      color: palette.lineSubtle,
+                      color: palette.lineSubtle.withValues(alpha: 0.82),
                       width: 0.5,
                     ),
                   ),
@@ -490,7 +511,10 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       decoration: BoxDecoration(
         color: palette.elevatedSurface,
         border: Border(
-          top: BorderSide(color: palette.lineSubtle, width: 0.5),
+          top: BorderSide(
+            color: palette.lineSubtle.withValues(alpha: 0.75),
+            width: 0.5,
+          ),
         ),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),

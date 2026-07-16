@@ -38,7 +38,10 @@ List<ChatTurnWorkSummary> turnWorkSummariesForChat(ChatConversation chat) {
     if (message.role != MessageRole.assistant) {
       continue;
     }
-    if (identical(message, activeAssistant)) {
+    if (identical(message, activeAssistant) ||
+        activeAssistant != null &&
+            _chatMessagesRepresentSameBackendMessage(
+                message, activeAssistant)) {
       continue;
     }
     final workforce = message.workforce;

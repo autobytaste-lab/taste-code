@@ -88,7 +88,7 @@ extension _SettingsDialogStructureActions on _SettingsDialogState {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<_SettingsValueType>(
-                    dropdownColor: context.tcPalette.surface,
+                    dropdownColor: context.tcPalette.elevatedSurface,
                     initialValue: type,
                     decoration: InputDecoration(
                       labelText: 'Type',

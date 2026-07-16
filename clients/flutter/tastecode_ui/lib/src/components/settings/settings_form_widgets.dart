@@ -33,10 +33,10 @@ class _SettingsFormTextField extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
-        borderRadius: BorderRadius.circular(8),
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(9),
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
       ),
@@ -178,8 +178,7 @@ class _SettingsInlineMessage extends StatelessWidget {
                 },
                 child: Padding(
                   padding: const EdgeInsets.all(4),
-                  child:
-                      Icon(Icons.copy, size: 13, color: palette.muted),
+                  child: Icon(Icons.copy, size: 13, color: palette.muted),
                 ),
               ),
             ),
@@ -200,10 +199,10 @@ class _SettingsMetaPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
       decoration: BoxDecoration(
-        color: context.tcPalette.inputBackground,
+        color: context.tcPalette.elevatedSurface,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: context.tcPalette.lineSubtle,
+          color: context.tcPalette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
       ),

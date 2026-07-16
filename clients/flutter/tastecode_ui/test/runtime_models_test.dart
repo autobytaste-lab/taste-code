@@ -73,6 +73,37 @@ void _turnWorkSummaryTests() {
       expect(summaries.last.completed, isTrue);
     });
 
+    test('dedupes active assistant work against same persisted backend turn',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat');
+      final persisted = ChatMessage.assistant(
+        'working',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..workforce = _testWorkforce('team-a', 'agent-a', 'running');
+      final active = ChatMessage.assistant(
+        'working with more detail',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..workforce = _testWorkforce('team-a', 'agent-a', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('background prompt'),
+        persisted,
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(1));
+      expect(summaries.single.active, isTrue);
+      expect(summaries.single.message, same(active));
+      expect(summaries.single.workforce.teamIds, ['team-a']);
+    });
+
     test('skips plain text-only assistant turns', () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat');
       chat.messages.addAll([
@@ -141,6 +172,78 @@ void _completedHistoryTurnTests() {
       expect(turns[0].assistantMessages.single.text, 'first answer');
       expect(turns[1].userMessage?.text, 'second prompt');
       expect(turns[1].assistantMessages.single.text, 'second answer');
+    });
+
+    test('loads project chat history JSON into canonical completed turns', () {
+      final history = ProjectChatConversation.fromJson({
+        'chatId': 'history-chat.jsonl',
+        'title': 'Loaded history',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'second final answer',
+            'seq': 4,
+          },
+          {
+            'role': 'user',
+            'text': 'first prompt',
+            'seq': 1,
+          },
+          {
+            'role': 'assistant',
+            'text': 'first final answer',
+            'seq': 2,
+            'elements': [
+              {'kind': 'text', 'text': 'draft before tool'},
+              {
+                'kind': 'tool',
+                'tool': {
+                  'id': 'tool-1',
+                  'name': 'bash',
+                  'input': jsonEncode({'command': 'echo ok'}),
+                  'output': 'ok',
+                  'running': false,
+                },
+              },
+              {'kind': 'text', 'text': 'stale post-tool transcript'},
+            ],
+            'tools': [
+              {
+                'id': 'tool-1',
+                'name': 'bash',
+                'input': jsonEncode({'command': 'echo ok'}),
+                'output': 'ok',
+                'running': false,
+              },
+            ],
+          },
+          {
+            'role': 'user',
+            'text': 'second prompt',
+            'seq': 3,
+          },
+        ],
+      });
+
+      final chat = history.toChatConversation(workspacePath: '/workspace');
+      final turns = completedHistoryTurnsForMessages(chat.messages);
+
+      expect(chat.id, 'history-chat');
+      expect(chat.messages.map((message) => message.text), [
+        'first prompt',
+        'first final answer',
+        'second prompt',
+        'second final answer',
+      ]);
+      expect(turns, hasLength(2));
+      expect(turns[0].userMessage?.text, 'first prompt');
+      expect(turns[0].assistantMessages.single.text, 'first final answer');
+      expect(turns[0].workedItems.map((item) => item.title).join('\n'),
+          contains('bash'));
+      expect(turns[0].counts.label, 'Worked • 1 tool');
+      expect(turns[1].userMessage?.text, 'second prompt');
+      expect(turns[1].assistantMessages.single.text, 'second final answer');
+      expect(turns[1].workedItems, isEmpty);
     });
 
     test('derives visible tool and agent worked items from assistant message',
@@ -451,7 +554,14 @@ void main() {
 
       expect(
         conversation.messages.map((message) => message.text).toList(),
-        ['Inspect project', 'I will inspect.\nSummary after tool.'],
+        ['Inspect project', 'I will inspect then summarize.'],
+      );
+      expect(
+        conversation.messages.last.displayElements
+            .where((element) => element.kind == ConversationElementKind.text)
+            .map((element) => element.text)
+            .toList(),
+        ['I will inspect.', 'Summary after tool.'],
       );
       expect(
         conversation.messages.last.displayElements
@@ -591,6 +701,143 @@ void main() {
       );
       expect(conversation.assistantCount, 1);
       expect(conversation.activeAssistant, same(conversation.messages.last));
+    });
+
+    test(
+        'ChatDisplayState prefers fresher active turn over stale persisted active row',
+        () {
+      final startedAt = DateTime.parse('2026-01-01T00:00:02Z');
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'keep building in background',
+            createdAt: DateTime.parse('2026-01-01T00:00:01Z'),
+            seq: 11,
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'I am still',
+            createdAt: startedAt,
+            seq: 12,
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: startedAt,
+          seq: 12,
+          text: 'I am still working after tab resume',
+          reasoning: 'Checking the project state',
+          status: 'running',
+          tools: [
+            RuntimeTool(
+              id: 'tool-1',
+              name: 'bash',
+              input: jsonEncode({'command': 'git status'}),
+              output: 'On branch feature',
+              isError: false,
+              running: false,
+            ),
+          ],
+        ),
+      ).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['keep building in background', 'I am still working after tab resume'],
+      );
+      expect(conversation.assistantCount, 1);
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+      expect(conversation.activeAssistant?.reasoningText,
+          'Checking the project state');
+      expect(conversation.activeAssistant?.tools, hasLength(1));
+      expect(
+        conversation.activeAssistant?.displayElements
+            .map((element) => element.kind)
+            .toList(),
+        containsAllInOrder([
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ]),
+      );
+    });
+
+    test(
+        'ChatDisplayState preserves persisted stream/tool order for background active turn',
+        () {
+      final startedAt = DateTime.parse('2026-01-01T00:00:02Z');
+      final tool = RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo before-summary'}),
+        output: 'ok',
+        isError: false,
+        running: false,
+      );
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'run this in the background',
+            createdAt: DateTime.parse('2026-01-01T00:00:01Z'),
+            seq: 11,
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'I checked the repo and found the issue.',
+            createdAt: startedAt,
+            seq: 12,
+            elements: [
+              ConversationElement.text('I will inspect the repo.'),
+              ConversationElement.tool(tool),
+              ConversationElement.text('I checked the repo and found'),
+            ],
+            tools: [tool],
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: startedAt,
+          seq: 12,
+          text: 'I checked the repo and found the issue.',
+          reasoning: 'Thinking before tool',
+          status: 'running',
+          tools: [tool],
+        ),
+      ).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        [
+          'run this in the background',
+          'I checked the repo and found the issue.'
+        ],
+      );
+      expect(conversation.assistantCount, 1);
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+      expect(
+        conversation.activeAssistant?.displayElements
+            .map((element) => element.kind)
+            .toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+          ConversationElementKind.reasoning,
+        ],
+      );
+      expect(
+        conversation.activeAssistant?.displayElements
+            .where((element) => element.kind == ConversationElementKind.tool),
+        hasLength(1),
+      );
     });
 
     test('ChatDisplayState ignores stale active turn when backend is idle', () {
@@ -12924,6 +13171,59 @@ void _runningChatReselectionReconciliationTests() {
     });
 
     test(
+        'full running refresh keeps richer live assistant text when backend lags',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-running-full-refresh',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+      )
+        ..busy = true
+        ..status = 'running';
+      existing.messages.add(ChatMessage.user('Build the UI', seq: 1));
+      final active = ChatMessage.assistant(
+        'I updated the chat history display and am verifying the final state.',
+        seq: 2,
+        turnDone: false,
+      );
+      existing.messages.add(active);
+      existing.activeAssistant = active;
+
+      final staleActive = ChatMessage.assistant(
+        'I updated the chat history display',
+        seq: 2,
+        turnDone: false,
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-running-full-refresh',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+        totalBackendMessages: 2,
+      )
+        ..busy = true
+        ..status = 'running';
+      refreshed.messages.addAll([
+        ChatMessage.user('Build the UI', seq: 1),
+        staleActive,
+      ]);
+      refreshed.activeAssistant = staleActive;
+
+      final resolved = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(resolved, same(existing));
+      expect(existing.activeAssistant, same(active));
+      expect(existing.messages.last, same(active));
+      expect(
+        existing.messages.last.text,
+        'I updated the chat history display and am verifying the final state.',
+      );
+    });
+
+    test(
         'partial running refresh preserves live turn state when chat is reselected',
         () {
       final liveTurnDone = Completer<void>();
@@ -12997,6 +13297,53 @@ void _runningChatReselectionReconciliationTests() {
       expect(existing.activeAssistant, same(existing.messages.last));
       expect(existing.messages.last.text, contains('backend caught up'));
       expect(existing.hasLiveWork, isTrue);
+    });
+
+    test('display state does not reopen an old repeated answer as active turn',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-background-running',
+        'status': 'running',
+        'running': true,
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'first prompt',
+            'seq': 1,
+            'createdAt': '2026-01-01T00:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'same answer',
+            'seq': 2,
+            'createdAt': '2026-01-01T00:00:02Z',
+          },
+          {
+            'role': 'user',
+            'text': 'second prompt',
+            'seq': 3,
+            'createdAt': '2026-01-01T00:00:03Z',
+          },
+        ],
+        'activeTurn': {
+          // Legacy/lagging display-state payload has no stable seq/id yet and
+          // happens to repeat the earlier assistant text. It must be inserted
+          // as the active latest turn instead of reopening seq 2.
+          'text': 'same answer',
+          'status': 'running',
+          'startedAt': '2026-01-01T00:00:04Z',
+        },
+      });
+
+      final chat = state.toChatConversation(title: 'Running chat');
+
+      expect(chat.busy, isTrue);
+      expect(chat.messages, hasLength(4));
+      expect(chat.messages[1].turnDone, isTrue);
+      expect(chat.messages[1].seq, 2);
+      expect(chat.messages.last.text, 'same answer');
+      expect(chat.messages.last.turnDone, isFalse);
+      expect(chat.activeAssistant, same(chat.messages.last));
     });
 
     test('cached running chat can open even when sidebar summary is ahead', () {

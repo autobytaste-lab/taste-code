@@ -3,31 +3,7 @@
 // found in the LICENSE file.
 part of '../../tastecode_ui.dart';
 
-const _settingsDialogPalette = TasteCodePalette(
-  brightness: Brightness.light,
-  blue: Color(0xff2563eb),
-  appBackground: Color(0xfff7f7f4),
-  surface: Color(0xffffffff),
-  elevatedSurface: Color(0xfffcfcfa),
-  inputBackground: Color(0xffeff0f4),
-  lineSubtle: Color(0xffe0e0dc),
-  conversationBackground: Color(0xfffcfcfa),
-  sidebarBackground: Color(0xfff3f3f0),
-  userPromptBackground: Color(0xffececea),
-  line: Color(0xffdeded9),
-  text: Color(0xff0d0d0d),
-  conversationText: Color(0xff0d0d0d),
-  muted: Color(0xff5f6368),
-  toolRunningText: Color(0xff8a8f98),
-  toolDoneText: Color(0xff8a8f98),
-  softGrey: Color(0xfff1f1ee),
-  softBlue: Color(0xffeef4ff),
-  green: Color(0xff10a37f),
-  red: Color(0xffd93025),
-  yellow: Color(0xffb7791f),
-  fontFamily: '.SF Pro Text',
-  strongFontWeight: FontWeight.w500,
-);
+const _settingsDialogPalette = tasteCodeDarkPanelsPalette;
 
 class _SettingsDialogStyle extends StatelessWidget {
   const _SettingsDialogStyle({required this.child});
@@ -72,17 +48,25 @@ class _SettingsModalScaffold extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: palette.line),
+              color: palette.appBackground,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: palette.lineSubtle.withValues(alpha: 0.82),
+                width: 0.5,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.16),
-                  blurRadius: 34,
-                  offset: const Offset(0, 18),
+                  color: Colors.black.withValues(alpha: 0.58),
+                  blurRadius: 42,
+                  offset: const Offset(0, 24),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.24),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
@@ -92,60 +76,72 @@ class _SettingsModalScaffold extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 12, 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: palette.softBlue,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: palette.blue.withValues(alpha: 0.12),
-                            ),
-                          ),
-                          child: Icon(icon, color: palette.blue, size: 16),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.elevatedSurface,
+                      border: Border(
+                        bottom: BorderSide(
+                          color: palette.lineSubtle.withValues(alpha: 0.75),
+                          width: 0.5,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: palette.text,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 13, 12, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: palette.inputBackground,
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(
+                                color:
+                                    palette.lineSubtle.withValues(alpha: 0.9),
+                                width: 0.5,
                               ),
-                              if (subtitleText.isNotEmpty) ...[
-                                const SizedBox(height: 3),
+                            ),
+                            child: Icon(icon, color: palette.blue, size: 16),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  subtitleText,
-                                  maxLines: 2,
+                                  title,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: palette.muted,
-                                    fontSize: 11.5,
-                                    height: 1.25,
+                                    color: palette.text,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                                if (subtitleText.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    subtitleText,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.muted,
+                                      fontSize: 11.5,
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        tcMiniCloseButton(context),
-                      ],
+                          const SizedBox(width: 8),
+                          tcMiniCloseButton(context),
+                        ],
+                      ),
                     ),
                   ),
-                  Divider(height: 1, color: palette.line),
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
@@ -155,8 +151,13 @@ class _SettingsModalScaffold extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
                     decoration: BoxDecoration(
-                      color: palette.appBackground,
-                      border: Border(top: BorderSide(color: palette.line)),
+                      color: palette.elevatedSurface,
+                      border: Border(
+                        top: BorderSide(
+                          color: palette.lineSubtle.withValues(alpha: 0.75),
+                          width: 0.5,
+                        ),
+                      ),
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,

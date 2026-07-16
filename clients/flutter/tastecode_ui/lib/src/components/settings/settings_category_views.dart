@@ -22,9 +22,12 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: context.tcPalette.elevatedPanel,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: context.tcPalette.line),
+              color: context.tcPalette.elevatedSurface,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: context.tcPalette.lineSubtle.withValues(alpha: 0.74),
+                width: 0.5,
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,9 +54,11 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
                     onPressed: widget.onSignOut,
                     icon: const Icon(Icons.logout, size: 18),
                     label: const Text('Sign out'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: tcRed,
-                      side: BorderSide(color: tcRed.withValues(alpha: 0.5)),
+                    style: tcMiniOutlinedButtonStyle(context).copyWith(
+                      foregroundColor: WidgetStateProperty.all(tcRed),
+                      side: WidgetStateProperty.all(
+                        BorderSide(color: tcRed.withValues(alpha: 0.46)),
+                      ),
                     ),
                   ),
                 ),
@@ -67,7 +72,7 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
           subtitle: 'Save changes to user or project config.',
           trailing: DropdownButton<String>(
             value: _settingsScope,
-            dropdownColor: context.tcPalette.elevatedPanel,
+            dropdownColor: context.tcPalette.elevatedSurface,
             underline: const SizedBox.shrink(),
             items: const [
               DropdownMenuItem(value: _settingsScopeUser, child: Text('User')),
@@ -250,7 +255,7 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
           subtitle: 'Default routing.',
           trailing: DropdownButton<String>(
             value: _teamPrivacy,
-            dropdownColor: context.tcPalette.elevatedPanel,
+            dropdownColor: context.tcPalette.elevatedSurface,
             underline: const SizedBox.shrink(),
             items: const [
               DropdownMenuItem(value: 'local_only', child: Text('Local only')),
@@ -562,8 +567,11 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
               Container(
                 decoration: BoxDecoration(
                   color: context.tcPalette.conversationBackground,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: context.tcPalette.line),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: context.tcPalette.lineSubtle.withValues(alpha: 0.78),
+                    width: 0.5,
+                  ),
                 ),
                 child: TextField(
                   key: const ValueKey('advanced-settings-raw-json-editor'),
@@ -672,9 +680,12 @@ class _TemperatureSlider extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 160, maxWidth: 220),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: palette.softGrey.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: palette.line),
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: palette.lineSubtle.withValues(alpha: 0.74),
+          width: 0.5,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -692,10 +703,10 @@ class _TemperatureSlider extends StatelessWidget {
           Expanded(
             child: SliderTheme(
               data: SliderThemeData(
-                activeTrackColor: palette.blue,
-                inactiveTrackColor: palette.softGrey,
-                thumbColor: palette.blue,
-                overlayColor: palette.blue.withValues(alpha: 0.2),
+                activeTrackColor: palette.yellow,
+                inactiveTrackColor: palette.appBackground,
+                thumbColor: palette.yellow,
+                overlayColor: palette.yellow.withValues(alpha: 0.18),
                 trackHeight: 4,
                 thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
@@ -713,7 +724,7 @@ class _TemperatureSlider extends StatelessWidget {
                 min: 0.0,
                 max: 2.0,
                 divisions: 20,
-                label: value == null ? null : value!.toStringAsFixed(2),
+                label: value?.toStringAsFixed(2),
                 onChanged: onChanged,
                 onChangeEnd: onChanged,
               ),

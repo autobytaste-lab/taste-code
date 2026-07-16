@@ -37,6 +37,7 @@ stop_managed_processes() {
   pkill -TERM -f '/Users/dev/Library/Application Support/TasteCode/tastecode-web web .*--port 8765' || true
   pkill -TERM -f 'bash ./web.sh --no-tunnel --api-base=https://codes.autobytaste.uk' || true
   pkill -TERM -f 'cache-bust-server.py .*127[.]0[.]0[.]1 8780 ' || true
+  pkill -TERM -f 'cache-bust-server.py .*0[.]0[.]0[.]0 8780 ' || true
   pkill -TERM -f 'cache-bust-server.py .*127[.]0[.]0[.]1 8782 ' || true
   pkill -TERM -f 'cloudflared tunnel --config tmp/cloudflared-tastecode-codes.yml run' || true
 }

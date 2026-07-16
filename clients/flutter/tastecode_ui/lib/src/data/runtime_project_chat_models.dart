@@ -105,13 +105,26 @@ class ProjectChatConversation {
     );
     var autobytasteBootstrapped = false;
     final displayMode = _conversationDisplayModeForRoute(modelRoute);
-    for (final message in messages) {
-      chat.messages.add(message.toChatMessage(
+    var index = 0;
+    while (index < messages.length) {
+      final message = messages[index];
+      final chatMessage = message.toChatMessage(
         fallbackDisplayMode: displayMode,
-      ));
+      );
+      if (_loadedAssistantToolActivityIsFollowedByFinalResponse(
+        messages,
+        index,
+      )) {
+        final finalMessage = messages[index + 1];
+        chatMessage.text = finalMessage.text;
+        chatMessage.completedAt = finalMessage.createdAt;
+        index++;
+      }
+      chat.messages.add(chatMessage);
       if (_messageBootstrapsAutoByTaste(message)) {
         autobytasteBootstrapped = true;
       }
+      index++;
     }
     assert(() {
       final summary = chatMessageOrderSummary(chat.messages);
@@ -143,6 +156,30 @@ bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
   }
   final text = message.text.trim();
   return isAutoByTastelashPrompt(text) || text.startsWith('AutoByTaste: "');
+}
+
+bool _loadedAssistantToolActivityIsFollowedByFinalResponse(
+  List<ProjectChatMessage> messages,
+  int index,
+) {
+  if (index < 0 || index + 1 >= messages.length) {
+    return false;
+  }
+  final message = messages[index];
+  if (message.role.trim().toLowerCase() != 'assistant') {
+    return false;
+  }
+  if (!_projectMessageHasStructuredToolActivity(message)) {
+    return false;
+  }
+  final next = messages[index + 1];
+  if (next.role.trim().toLowerCase() != 'assistant') {
+    return false;
+  }
+  if (_projectMessageHasStructuredToolActivity(next)) {
+    return false;
+  }
+  return next.text.trim().isNotEmpty || next.reasoningText.trim().isNotEmpty;
 }
 
 List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
@@ -300,7 +337,7 @@ class ProjectChatMessage {
         case ConversationElementKind.tool:
           final tool = element.tool;
           if (tool != null) {
-            assistant.upsertTool(tool);
+            _addLoadedHistoryToolElement(assistant, tool);
           }
           break;
         case ConversationElementKind.steerPrompt:
@@ -312,6 +349,14 @@ class ProjectChatMessage {
           }
           break;
       }
+    }
+    if (displayText.trim().isNotEmpty) {
+      // Loaded history carries `text` as the backend's canonical final
+      // assistant response, while `elements` may contain the streamed work
+      // transcript around tool calls. Preserve both: keep elements for the
+      // Worked card/transcript, but keep message.text as the final answer used
+      // by completed-history replay and copy/title logic.
+      assistant.text = displayText;
     }
     if (assistant.text.trim().isEmpty && displayText.trim().isNotEmpty) {
       assistant.insertTextBeforeToolsWhenEmpty(displayText);
@@ -335,6 +380,20 @@ class ProjectChatMessage {
     }
     return assistant;
   }
+}
+
+void _addLoadedHistoryToolElement(ChatMessage assistant, RuntimeTool tool) {
+  final key = tool.key.trim();
+  if (key.isEmpty) {
+    assistant.upsertTool(tool);
+    return;
+  }
+  if (assistant.tools.containsKey(key)) {
+    assistant.upsertTool(tool);
+    return;
+  }
+  assistant.tools[key] = tool;
+  assistant.elements.add(ConversationElement.tool(tool));
 }
 
 bool _shouldSuppressLoadedAssistantToolPayloadText(ProjectChatMessage message) {

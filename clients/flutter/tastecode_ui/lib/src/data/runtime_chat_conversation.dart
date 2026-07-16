@@ -495,9 +495,15 @@ ChatConversation reconcileRefreshedChatInPlace(
     return existing;
   }
   final refreshedActiveAssistant = refreshed.activeAssistant;
+  final liveActiveAssistant = existing.activeAssistant;
   preserveLiveRuntimeStateForRefreshedChat(
     existing,
     refreshed,
+    backendRunning: backendRunning,
+  );
+  final activeAssistantForRebind = _activeAssistantForRefreshedRebind(
+    liveActiveAssistant: liveActiveAssistant,
+    refreshedActiveAssistant: refreshedActiveAssistant,
     backendRunning: backendRunning,
   );
   // Capture local-only user messages before the wipe below. A user prompt is
@@ -568,8 +574,30 @@ ChatConversation reconcileRefreshedChatInPlace(
   existing.compactionNoticeKeys
     ..clear()
     ..addAll(refreshed.compactionNoticeKeys);
-  _rebindRefreshedActiveAssistant(existing, refreshedActiveAssistant);
+  _rebindRefreshedActiveAssistant(existing, activeAssistantForRebind);
   return existing;
+}
+
+ChatMessage? _activeAssistantForRefreshedRebind({
+  required ChatMessage? liveActiveAssistant,
+  required ChatMessage? refreshedActiveAssistant,
+  required bool backendRunning,
+}) {
+  if (!backendRunning ||
+      liveActiveAssistant == null ||
+      liveActiveAssistant.turnDone) {
+    return refreshedActiveAssistant;
+  }
+  if (refreshedActiveAssistant == null) {
+    return liveActiveAssistant;
+  }
+  return _refreshedMessageWouldDowngradeLiveMessage(
+    liveActiveAssistant,
+    refreshedActiveAssistant,
+    liveActiveAssistant,
+  )
+      ? liveActiveAssistant
+      : refreshedActiveAssistant;
 }
 
 void _mergeRefreshedMessagesIntoExistingWindow(

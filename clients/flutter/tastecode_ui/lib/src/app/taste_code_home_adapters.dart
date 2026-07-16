@@ -570,12 +570,16 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
         phase: 'active-running-build',
       );
     }
+    final completedHistoryReplay = !activeChat.hasLiveWork &&
+        !activeChat.busy &&
+        activeChat.messages.any(chatMessageHasCompletedHistoryWork);
     return _TasteCodeConversationSurface(
       chatId: canonicalChatHistoryId(activeChat.id),
       hydrationError: _chatHydrationErrors[_activeChatId],
       hydrating: _hydratingChatIds.contains(_activeChatId),
       messages: activeChat.messages,
       compactAssistantHistory: true,
+      completedHistoryReplay: completedHistoryReplay,
       activeTurnRevision: _activeTurnRevision,
       scrollController: _scrollController,
       showScrollToBottomButton: _showScrollToBottomButton,

@@ -21,9 +21,12 @@ extension _SettingsDialogTailscaleConfiguration on _SettingsDialogState {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: context.tcPalette.softGrey.withValues(alpha: 0.82),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: context.tcPalette.line),
+        color: context.tcPalette.elevatedSurface,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: context.tcPalette.lineSubtle.withValues(alpha: 0.74),
+          width: 0.5,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -140,9 +143,12 @@ extension _SettingsDialogTailscaleConfiguration on _SettingsDialogState {
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: Container(
         decoration: BoxDecoration(
-          color: context.tcPalette.softGrey.withValues(alpha: 0.82),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: context.tcPalette.line),
+          color: context.tcPalette.elevatedSurface,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: context.tcPalette.lineSubtle.withValues(alpha: 0.74),
+            width: 0.5,
+          ),
         ),
         child: ExpansionTile(
           initiallyExpanded: !_tailscaleEnabled,

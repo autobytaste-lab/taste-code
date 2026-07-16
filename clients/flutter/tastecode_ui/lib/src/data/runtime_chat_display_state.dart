@@ -107,7 +107,26 @@ class ChatDisplayState {
         active,
       );
       if (persistedActive != null) {
-        conversation.activeAssistant = persistedActive;
+        final mergedIntoPersisted = _mergeActiveTurnIntoPersistedAssistant(
+          active: active,
+          persisted: persistedActive,
+        );
+        if (mergedIntoPersisted) {
+          conversation.activeAssistant = persistedActive;
+        } else if (_activeTurnShouldReplacePersistedAssistant(
+          active: active,
+          persisted: persistedActive,
+        )) {
+          final index = conversation.messages.indexWhere(
+            (message) => identical(message, persistedActive),
+          );
+          if (index >= 0) {
+            conversation.messages[index] = active;
+          }
+          conversation.activeAssistant = active;
+        } else {
+          conversation.activeAssistant = persistedActive;
+        }
       } else {
         conversation.activeAssistant = active;
         insertChatMessageInDisplayOrder(conversation.messages, active);
@@ -121,23 +140,161 @@ ChatMessage? _matchingPersistedActiveAssistant(
   List<ChatMessage> messages,
   ChatMessage active,
 ) {
+  var inspectedLatestAssistant = false;
+  var sawNewerMessage = false;
   for (final message in messages.reversed) {
     if (message.role != MessageRole.assistant) {
+      sawNewerMessage = true;
       continue;
     }
     if (active.seq > 0 && message.seq == active.seq) {
       return message;
     }
-    if (active.id.trim().isNotEmpty && message.id == active.id) {
+    if (active.id.trim().isNotEmpty &&
+        message.id.trim().isNotEmpty &&
+        message.id == active.id) {
       return message;
     }
-    if (active.text.trim().isNotEmpty &&
+    // Text-only matching is only a last-resort compatibility fallback for
+    // running display-state payloads that predate stable seq/id fields. Keep it
+    // scoped to the newest persisted assistant row, and only when that assistant
+    // is the latest persisted message. Otherwise, a background running turn whose
+    // active payload happens to repeat an older answer after a newer user prompt
+    // can reopen that old row, marking it streaming and applying latest-assistant
+    // reveal/glow effects to the wrong message.
+    if (!inspectedLatestAssistant &&
+        !sawNewerMessage &&
+        active.text.trim().isNotEmpty &&
         message.text.trim() == active.text.trim() &&
         message.reasoningText.trim() == active.reasoningText.trim()) {
       return message;
     }
+    inspectedLatestAssistant = true;
+    sawNewerMessage = true;
   }
   return null;
+}
+
+bool _mergeActiveTurnIntoPersistedAssistant({
+  required ChatMessage active,
+  required ChatMessage persisted,
+}) {
+  if (active.turnDone) {
+    return false;
+  }
+  // Loaded persisted rows default to turnDone even when they are the persisted
+  // projection of the still-running active turn. Reopen the matched row so the
+  // UI keeps the active spinner/state without throwing away its ordered
+  // streamed elements.
+  // If the persisted row already has ordered stream elements (text/tool/text),
+  // do not replace it with the active-turn projection. Active display-state
+  // payloads summarize text/reasoning/tools as separate buckets and cannot
+  // reconstruct the original interleaving, which made background-running chats
+  // reopen with assistant text and tool calls in a different order. Instead,
+  // enrich the persisted row with any newer active payload while preserving the
+  // persisted element chronology.
+  if (persisted.elements.isEmpty) {
+    return false;
+  }
+
+  persisted.turnDone = false;
+  persisted.completedAt = null;
+  var changed = false;
+  final activeReasoning = active.reasoningText.trim();
+  if (activeReasoning.isNotEmpty &&
+      persisted.reasoningText.trim().isEmpty &&
+      !persisted.elements.any((element) =>
+          element.kind == ConversationElementKind.reasoning &&
+          element.text.trim() == activeReasoning)) {
+    persisted.appendReasoning(active.reasoningText);
+    changed = true;
+  }
+
+  final activeText = active.text.trim();
+  final persistedText = persisted.text.trim();
+  if (activeText.isNotEmpty && activeText != persistedText) {
+    if (persistedText.isEmpty) {
+      if (!persisted.elements.any((element) =>
+          element.kind == ConversationElementKind.text &&
+          element.text.trim() == activeText)) {
+        persisted.appendText(active.text);
+      }
+      changed = true;
+    } else if (activeText.length > persistedText.length &&
+        activeText.startsWith(persistedText)) {
+      final suffix = active.text.substring(persistedText.length);
+      persisted.appendText(suffix);
+      changed = true;
+    }
+  }
+
+  for (final tool in active.tools.values) {
+    final before = persisted.tools.length;
+    final existing = persisted.tools[tool.key];
+    if (existing == null || existing != tool) {
+      persisted.upsertTool(tool);
+      changed = changed || persisted.tools.length != before || existing != tool;
+    }
+  }
+  for (final ask in active.asks) {
+    final alreadyPresent = persisted.asks.any((existing) =>
+        existing.id.trim().isNotEmpty && existing.id == ask.id ||
+        existing.question.trim().isNotEmpty &&
+            existing.question == ask.question);
+    if (!alreadyPresent) {
+      persisted.appendAsk(ask);
+      changed = true;
+    }
+  }
+  if (active.activity.trim().isNotEmpty) {
+    persisted.setActivity(active.activity);
+    changed = true;
+  }
+  if (active.finishReason.trim().isNotEmpty) {
+    persisted.setFinishReason(active.finishReason);
+    changed = true;
+  }
+  persisted.ttftMs = active.ttftMs == 0 ? persisted.ttftMs : active.ttftMs;
+  persisted.tokensPerSecond = active.tokensPerSecond == 0
+      ? persisted.tokensPerSecond
+      : active.tokensPerSecond;
+  return changed || persisted.elements.isNotEmpty;
+}
+
+bool _activeTurnShouldReplacePersistedAssistant({
+  required ChatMessage active,
+  required ChatMessage persisted,
+}) {
+  // Running display-state responses can include both a persisted assistant row
+  // and a fresher active-turn projection for the same seq/id. When reopening a
+  // chat that kept running in the background, using the persisted row makes the
+  // conversation look older than it did while actively streaming. Prefer the
+  // active turn whenever it carries strictly richer visible state.
+  if (active.turnDone) {
+    return false;
+  }
+  final activeText = active.text.trim();
+  final persistedText = persisted.text.trim();
+  if (activeText.isNotEmpty && activeText != persistedText) {
+    return persistedText.isEmpty || activeText.length >= persistedText.length;
+  }
+  final activeReasoning = active.reasoningText.trim();
+  final persistedReasoning = persisted.reasoningText.trim();
+  if (activeReasoning.isNotEmpty && activeReasoning != persistedReasoning) {
+    return persistedReasoning.isEmpty ||
+        activeReasoning.length >= persistedReasoning.length;
+  }
+  if (active.tools.length > persisted.tools.length) {
+    return true;
+  }
+  if (active.asks.length > persisted.asks.length) {
+    return true;
+  }
+  if (active.displayElements.length > persisted.displayElements.length &&
+      persisted.displayElements.isEmpty) {
+    return true;
+  }
+  return false;
 }
 
 class ChatDisplayTurnState {

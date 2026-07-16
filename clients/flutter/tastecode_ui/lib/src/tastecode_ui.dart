@@ -113,6 +113,7 @@ part 'design/button_styles.dart';
 part 'features/server/pair_runtime_dialog.dart';
 part 'domain/chat_update_classification.dart';
 part 'domain/chat_thinking_mode_visibility.dart';
+part 'domain/completed_conversation_turn_segments.dart';
 // Components are grouped by domain subfolder. Subfolders carry no dependency-
 // rule meaning — the layer is still `components` (see ARCHITECTURE.md).
 

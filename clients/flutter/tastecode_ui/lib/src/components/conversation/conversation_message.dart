@@ -54,6 +54,7 @@ class _MessageView extends StatelessWidget {
     this.turnChangeControls,
     this.isLatestAssistant = false,
     this.deferLatestAssistantRichContent = false,
+    this.completedHistoryFinalResponseOnly = false,
   });
 
   final ChatMessage message;
@@ -70,6 +71,7 @@ class _MessageView extends StatelessWidget {
   final TurnChangeSummaryControls? turnChangeControls;
   final bool isLatestAssistant;
   final bool deferLatestAssistantRichContent;
+  final bool completedHistoryFinalResponseOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -97,18 +99,21 @@ class _MessageView extends StatelessWidget {
         message.turnSummary = turnSummary;
       }
     }
-    final completedFinalOutputElements =
-        _completedFinalOutputElementsAfterLastTool(
+    final completedTurnSegments =
+        CompletedConversationTurnSegments.fromElements(
       displayElements,
       finalText: message.text,
     );
+    final completedFinalOutputElements =
+        completedTurnSegments.finalOutputElements;
     final completedWorkTranscriptElements =
-        _completedWorkTranscriptElementsBeforeFinalOutput(
-      displayElements,
-      finalOutputElements: completedFinalOutputElements,
-    );
-    final hasCompletedWorkTranscript =
-        _hasCompletedWorkTranscript(completedWorkTranscriptElements);
+        completedTurnSegments.workTranscriptElements;
+    final hasCompletedWorkTranscript = completedTurnSegments.hasWorkTranscript;
+    final hasLoadedFinalResponseAfterToolActivity = !isUser &&
+        message.turnDone &&
+        hasToolActivity &&
+        completedFinalOutputElements.isNotEmpty &&
+        message.text.trim().isNotEmpty;
     final clearOldActivityForFinalOutput = !isUser &&
         message.turnDone &&
         hasToolActivity &&
@@ -215,9 +220,16 @@ class _MessageView extends StatelessWidget {
         ),
       );
     }
-    final visibleDisplayElements = clearOldActivityForFinalOutput
-        ? completedFinalOutputElements
-        : displayElements;
+    final visibleDisplayElements = completedHistoryFinalResponseOnly
+        ? completedTurnSegments.visibleFinalResponseElements(
+            finalText: message.text,
+          )
+        : clearOldActivityForFinalOutput ||
+                hasLoadedFinalResponseAfterToolActivity
+            ? completedTurnSegments.visibleFinalResponseElements(
+                finalText: message.text,
+              )
+            : displayElements;
     final hasVisibleReasoning = visibleDisplayElements.any((element) =>
         element.kind == ConversationElementKind.reasoning &&
         element.text.trim().isNotEmpty);
@@ -284,6 +296,25 @@ class _MessageView extends StatelessWidget {
             onOpenArtifact: onOpenArtifact,
           )
         : null;
+    final loadedToolActivitySummaryWidget =
+        !completedHistoryFinalResponseOnly &&
+        hasLoadedFinalResponseAfterToolActivity &&
+                finalChangeSummaryWidget == null
+            ? _TurnActivitySummary(
+                display: buildTurnActivitySummaryDisplay(
+                  tools: message.tools.values.toList(),
+                  summary: turnSummary,
+                  workspacePath: workspacePath,
+                ),
+                turnChangeControls: turnChangeControls,
+                allowExpandedDetails: true,
+                workspacePath: workspacePath,
+                runtimeBaseUrl: runtimeBaseUrl,
+                onShowArtifactInReview: onShowArtifactInReview,
+                onOpenBrowserTarget: onOpenBrowserTarget,
+                onOpenArtifact: onOpenArtifact,
+              )
+            : null;
     final workedForSummaryActive =
         finalChangeSummaryWidget != null && hasCompletedWorkTranscript;
     return _MessageTimestampOnHover(
@@ -333,8 +364,14 @@ class _MessageView extends StatelessWidget {
                     ...renderedElementWidgets,
                   ],
                 ] else ...[
+                  if (loadedToolActivitySummaryWidget != null) ...[
+                    const SizedBox(height: 12),
+                    loadedToolActivitySummaryWidget,
+                  ],
                   if (renderedElementWidgets.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: loadedToolActivitySummaryWidget != null ? 10 : 10,
+                    ),
                     ...renderedElementWidgets,
                   ] else if (!message.turnDone &&
                       _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
@@ -396,127 +433,6 @@ bool _turnIsAwaitingFirstContent(List<ConversationElement> elements) {
     }
   }
   return true;
-}
-
-List<ConversationElement> _completedWorkTranscriptElementsBeforeFinalOutput(
-  List<ConversationElement> elements, {
-  required List<ConversationElement> finalOutputElements,
-}) {
-  if (elements.isEmpty) {
-    return const <ConversationElement>[];
-  }
-  final finalOutputIdentities = finalOutputElements.toSet();
-  final transcript = <ConversationElement>[];
-  for (final element in elements) {
-    if (finalOutputIdentities.contains(element)) {
-      continue;
-    }
-    switch (element.kind) {
-      case ConversationElementKind.steerPrompt:
-        continue;
-      case ConversationElementKind.text:
-        if (element.text.trim().isEmpty) {
-          continue;
-        }
-        transcript.add(element);
-        break;
-      case ConversationElementKind.reasoning:
-        if (element.text.trim().isEmpty) {
-          continue;
-        }
-        transcript.add(element);
-        break;
-      case ConversationElementKind.tool:
-        if (element.tool == null) {
-          continue;
-        }
-        transcript.add(element);
-        break;
-      case ConversationElementKind.ask:
-        if (element.ask == null) {
-          continue;
-        }
-        transcript.add(element);
-        break;
-    }
-  }
-  return transcript;
-}
-
-bool _hasCompletedWorkTranscript(List<ConversationElement> elements) {
-  for (final element in elements) {
-    switch (element.kind) {
-      case ConversationElementKind.reasoning:
-        if (element.text.trim().isNotEmpty) {
-          return true;
-        }
-        break;
-      case ConversationElementKind.tool:
-        if (element.tool != null) {
-          return true;
-        }
-        break;
-      case ConversationElementKind.ask:
-        if (element.ask != null) {
-          return true;
-        }
-        break;
-      case ConversationElementKind.steerPrompt:
-      case ConversationElementKind.text:
-        break;
-    }
-  }
-  return false;
-}
-
-List<ConversationElement> _completedFinalOutputElementsAfterLastTool(
-  List<ConversationElement> elements, {
-  String finalText = '',
-}) {
-  var lastToolIndex = -1;
-  for (var index = 0; index < elements.length; index++) {
-    final element = elements[index];
-    if (element.kind == ConversationElementKind.tool && element.tool != null) {
-      lastToolIndex = index;
-    }
-  }
-  if (lastToolIndex < 0) {
-    return const <ConversationElement>[];
-  }
-  final postToolElements = elements.skip(lastToolIndex + 1).toList();
-  // Deduplicate consecutive text elements after the last tool that contain the
-  // same normalized text. vLLM can emit the same final output text in both
-  // the text stream and the done-event result, creating duplicate text blocks.
-  final deduped = <ConversationElement>[];
-  var lastText = '';
-  var hasFinalTextElement = false;
-  for (final element in postToolElements) {
-    // Completed tool turns replace the live activity transcript with the
-    // final assistant output. Reasoning is part of that live transcript and
-    // must not survive beside the final answer as a stale thinking block.
-    if (element.kind == ConversationElementKind.reasoning) {
-      continue;
-    }
-    if (element.kind == ConversationElementKind.text) {
-      final current = element.text.trim();
-      if (current.isEmpty || current == lastText) {
-        continue;
-      }
-      lastText = current;
-      hasFinalTextElement = true;
-    }
-    deduped.add(element);
-  }
-  if (hasFinalTextElement) {
-    return deduped;
-  }
-  final fallbackFinalText = finalText.trim();
-  if (fallbackFinalText.isNotEmpty) {
-    return <ConversationElement>[
-      ConversationElement.text(fallbackFinalText),
-    ];
-  }
-  return deduped;
 }
 
 Set<String> _turnSummaryArtifactPathKeys(

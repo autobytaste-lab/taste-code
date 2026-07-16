@@ -74,12 +74,14 @@ class CompletedHistoryTurn {
   const CompletedHistoryTurn({
     required this.userMessage,
     required this.workedItems,
+    required this.workedMessages,
     required this.assistantMessages,
     required this.counts,
   });
 
   final ChatMessage? userMessage;
   final List<CompletedHistoryWorkedItem> workedItems;
+  final List<ChatMessage> workedMessages;
   final List<ChatMessage> assistantMessages;
   final CompletedHistoryWorkedCounts counts;
 }
@@ -126,6 +128,17 @@ class _CompletedHistoryTurnBuilder {
   }
 
   CompletedHistoryTurn build() {
+    final workedMessages = _assistantMessages
+        .where(_assistantMessageHasWorkedTranscript)
+        .toList(growable: false);
+    final finalMessages = _assistantMessages
+        .where((message) => !_assistantMessageHasWorkedTranscript(message))
+        .toList(growable: false);
+    final assistantMessages = finalMessages.isNotEmpty
+        ? finalMessages
+        : _assistantMessages.isNotEmpty
+            ? <ChatMessage>[_assistantMessages.last]
+            : const <ChatMessage>[];
     final items = <CompletedHistoryWorkedItem>[];
     for (final message in _assistantMessages) {
       items.addAll(_workedItemsForAssistantMessage(message));
@@ -142,10 +155,40 @@ class _CompletedHistoryTurnBuilder {
     return CompletedHistoryTurn(
       userMessage: userMessage,
       workedItems: List.unmodifiable(ordered),
-      assistantMessages: List.unmodifiable(_assistantMessages),
+      workedMessages: List.unmodifiable(workedMessages),
+      assistantMessages: List.unmodifiable(assistantMessages),
       counts: _countsForWorkedItems(ordered),
     );
   }
+}
+
+bool chatMessageHasCompletedHistoryWork(ChatMessage message) {
+  return _assistantMessageHasWorkedTranscript(message);
+}
+
+bool _assistantMessageHasWorkedTranscript(ChatMessage message) {
+  if (message.role != MessageRole.assistant) {
+    return false;
+  }
+  final elements = message.displayElements;
+  final hasToolElement = elements.any(
+    (element) =>
+        element.kind == ConversationElementKind.tool && element.tool != null,
+  );
+  if (hasToolElement || message.tools.isNotEmpty) {
+    return true;
+  }
+  if (message.workforce != null && !message.workforce!.isEmpty) {
+    return true;
+  }
+  if (message.activity.trim().isNotEmpty) {
+    return true;
+  }
+  final summary = message.turnSummary;
+  if (summary != null && summary.hasChanges) {
+    return true;
+  }
+  return false;
 }
 
 List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(

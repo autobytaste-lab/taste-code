@@ -25,14 +25,17 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
           labelStyle: TextStyle(color: palette.muted),
           isDense: true,
           filled: true,
-          fillColor: palette.inputBackground,
+          fillColor: palette.elevatedSurface,
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: palette.lineSubtle, width: 0.5),
+            borderRadius: BorderRadius.circular(7),
+            borderSide: BorderSide(
+              color: palette.lineSubtle.withValues(alpha: 0.74),
+              width: 0.5,
+            ),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(color: palette.blue, width: 0.8),
+            borderRadius: BorderRadius.circular(7),
+            borderSide: BorderSide(color: palette.yellow, width: 0.8),
           ),
         ),
         onChanged: (_) => _setSettingsState(() {}),
@@ -80,10 +83,10 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     return Container(
       margin: EdgeInsets.only(bottom: depth == 0 ? 10 : 6),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
-        borderRadius: BorderRadius.circular(8),
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(9),
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
       ),
@@ -112,8 +115,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
-                  icon: Icon(Icons.close,
-                      size: 15, color: palette.muted),
+                  icon: Icon(Icons.close, size: 15, color: palette.muted),
                   style: _compactIconButtonStyle(),
                 ),
             ],
@@ -167,12 +169,12 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
+        color: palette.elevatedSurface,
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -194,8 +196,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                 IconButton(
                   tooltip: 'Remove ${_settingsPathLabel(path)}',
                   onPressed: () => _removeValue(path),
-                  icon: Icon(Icons.close,
-                      size: 15, color: palette.muted),
+                  icon: Icon(Icons.close, size: 15, color: palette.muted),
                 ),
             ],
           ),
@@ -239,8 +240,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
                   IconButton(
                     tooltip: 'Remove item',
                     onPressed: () => _removeValue([...path, index]),
-                    icon: Icon(Icons.close,
-                        color: palette.muted, size: 15),
+                    icon: Icon(Icons.close, color: palette.muted, size: 15),
                   ),
                 ],
               ),
@@ -287,12 +287,12 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
+        color: palette.elevatedSurface,
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
       ),
       child: Row(
         children: [
@@ -342,8 +342,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
             IconButton(
               tooltip: 'Remove ${_settingsPathLabel(path)}',
               onPressed: () => _removeValue(path),
-              icon: Icon(Icons.close,
-                  color: palette.muted, size: 15),
+              icon: Icon(Icons.close, color: palette.muted, size: 15),
             ),
         ],
       ),
@@ -360,12 +359,12 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: palette.inputBackground,
+        color: palette.elevatedSurface,
         border: Border.all(
-          color: palette.lineSubtle,
+          color: palette.lineSubtle.withValues(alpha: 0.74),
           width: 0.5,
         ),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(9),
       ),
       child: SwitchListTile(
         dense: true,
@@ -397,8 +396,7 @@ extension _SettingsDialogDynamicForm on _SettingsDialogState {
             ? IconButton(
                 tooltip: 'Remove ${_settingsPathLabel(path)}',
                 onPressed: () => _removeValue(path),
-                icon:
-                    Icon(Icons.close, color: palette.muted, size: 15),
+                icon: Icon(Icons.close, color: palette.muted, size: 15),
               )
             : null,
       ),

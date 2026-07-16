@@ -2759,7 +2759,7 @@ void main() {
     );
     await pumpUiTick(tester);
 
-    await tester.tap(find.byTooltip('Server control').first);
+    await _tapServerControl(tester);
     await pumpUiTick(tester);
 
     expect(find.text('Mobile Diagnostics'), findsOneWidget);
@@ -2780,7 +2780,7 @@ void main() {
     );
     await pumpUiTick(tester);
 
-    await tester.tap(find.byTooltip('Server control').first);
+    await _tapServerControl(tester);
     await pumpUiTick(tester);
 
     expect(find.text('Server Control'), findsOneWidget);
@@ -2791,6 +2791,16 @@ void main() {
       isNot(contains('RenderFlex overflowed')),
     );
   });
+}
+
+Future<void> _tapServerControl(WidgetTester tester) async {
+  final serverControl = find.byWidgetPredicate(
+    (widget) =>
+        widget is Tooltip && widget.message?.contains('Server control') == true,
+    description: 'server control tooltip',
+  );
+  expect(serverControl, findsOneWidget);
+  await tester.tap(serverControl);
 }
 
 class _ChatHistoryClient extends http.BaseClient {

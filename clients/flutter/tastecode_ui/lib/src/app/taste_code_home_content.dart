@@ -305,6 +305,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     required this.onOpenArtifact,
     required this.turnChangeControlsForMessage,
     required this.deferLatestAssistantRichContent,
+    this.completedHistoryFinalResponseOnly = false,
   });
 
   final ValueListenable<int> activeTurnRevision;
@@ -325,6 +326,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
   final TurnChangeSummaryControls? Function(ChatMessage message)
       turnChangeControlsForMessage;
   final bool deferLatestAssistantRichContent;
+  final bool completedHistoryFinalResponseOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -367,6 +369,8 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
                       deferLatestAssistantRichContent &&
                           isLatestAssistant &&
                           !message.turnDone,
+                  completedHistoryFinalResponseOnly:
+                      completedHistoryFinalResponseOnly,
                 ),
               ],
             ),
@@ -432,11 +436,32 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     if (user != null) {
       children.add(_completedHistoryMessage(user, 0));
     }
-    children.add(_CompletedHistoryWorkedCard(turn: turn));
+    if (turn.workedItems.isNotEmpty) {
+      children.add(_CompletedHistoryWorkedCard(
+        turn: turn,
+        onAnswerAsk: onAnswerAsk,
+        onStopTurn: onStopTurn,
+        workspacePath: workspacePath,
+        runtimeBaseUrl: runtimeBaseUrl,
+        onShowArtifactInReview: (path) => onRightPanelCommand(
+          RightPanelCommand.openArtifact(path: path),
+        ),
+        onOpenBrowserTarget: (target) => onRightPanelCommand(
+          isHttpUrl(target)
+              ? RightPanelCommand.openUrl(url: target)
+              : RightPanelCommand.openArtifact(
+                  path: target,
+                  preferredSurface: 'browser',
+                ),
+        ),
+        onOpenArtifact: onOpenArtifact,
+      ));
+    }
     for (var index = 0; index < turn.assistantMessages.length; index++) {
       children.add(_completedHistoryMessage(
         turn.assistantMessages[index],
         index + 1,
+        finalResponseOnly: true,
       ));
     }
 
@@ -454,7 +479,11 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     );
   }
 
-  Widget _completedHistoryMessage(ChatMessage message, int localIndex) {
+  Widget _completedHistoryMessage(
+    ChatMessage message,
+    int localIndex, {
+    bool finalResponseOnly = false,
+  }) {
     final globalIndex = messages.indexOf(message);
     final messageIndex = globalIndex >= 0 ? globalIndex : localIndex;
     return _StreamRevisionAwareMessage(
@@ -474,6 +503,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       onOpenArtifact: onOpenArtifact,
       turnChangeControlsForMessage: turnChangeControlsForMessage,
       deferLatestAssistantRichContent: deferLatestAssistantRichContent,
+      completedHistoryFinalResponseOnly: finalResponseOnly,
     );
   }
 }
