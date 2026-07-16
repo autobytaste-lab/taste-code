@@ -36,6 +36,22 @@ Selected browser element context:
     expect(find.textContaining(fullInspectPrompt), findsNothing);
   });
 
+  testWidgets('AutoByTaste workflow prompt renders as compact chip',
+      (tester) async {
+    const rawWorkflowPrompt =
+        '/AutoByTaste Build a focused roadmap for the selected project';
+
+    await tester.pumpWidget(
+      ConversationMessageTestHarness(
+        message: ChatMessage.user(rawWorkflowPrompt),
+      ),
+    );
+
+    expect(find.text('AutoByTaste'), findsOneWidget);
+    expect(find.text(rawWorkflowPrompt), findsNothing);
+    expect(find.byIcon(Icons.bolt_outlined), findsOneWidget);
+  });
+
   testWidgets(
       'markdown-formatted assistant text renders without dark background panel',
       (tester) async {

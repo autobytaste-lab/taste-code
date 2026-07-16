@@ -124,9 +124,12 @@ class _MessageView extends StatelessWidget {
     }
     final copyText = formatChatMessageCopyText(message);
     if (isUser) {
+      final userDisplayText = chatEndUserDisplayText(message.text);
+      final isAutoByTasteWorkflowPrompt =
+          chatTextIsAutoByTasteWorkflowPrompt(message.text);
       final attachedContextChips = attachedContextChipsForMessage(message);
       final userTextImageLinks = message.attachments.isEmpty
-          ? extractArtifactFileLinks(message.text, workspacePath)
+          ? extractArtifactFileLinks(userDisplayText, workspacePath)
               .where(_artifactLinkIsImage)
               .toList(growable: false)
           : const <ArtifactFileLink>[];
@@ -174,24 +177,27 @@ class _MessageView extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (message.text.trim().isNotEmpty)
-                              SelectableText(
-                                message.text,
-                                style: TextStyle(
-                                  color: context.tcPalette.conversationText,
-                                  fontWeight: tcConversationFontWeight,
-                                  height: 1.35,
-                                ),
-                              ),
+                            if (userDisplayText.trim().isNotEmpty)
+                              isAutoByTasteWorkflowPrompt
+                                  ? const _AutoByTasteWorkflowPromptChip()
+                                  : SelectableText(
+                                      userDisplayText,
+                                      style: TextStyle(
+                                        color:
+                                            context.tcPalette.conversationText,
+                                        fontWeight: tcConversationFontWeight,
+                                        height: 1.35,
+                                      ),
+                                    ),
                             if (attachedContextChips.isNotEmpty) ...[
-                              if (message.text.trim().isNotEmpty)
+                              if (userDisplayText.trim().isNotEmpty)
                                 const SizedBox(height: 10),
                               _AttachedContextChipRow(
                                 chips: attachedContextChips,
                               ),
                             ],
                             if (message.attachments.isNotEmpty) ...[
-                              if (message.text.trim().isNotEmpty)
+                              if (userDisplayText.trim().isNotEmpty)
                                 const SizedBox(height: 10),
                               _UserMessageAttachmentsPreview(
                                 attachments: message.attachments,
@@ -199,7 +205,7 @@ class _MessageView extends StatelessWidget {
                               ),
                             ],
                             if (userTextImageLinks.isNotEmpty) ...[
-                              if (message.text.trim().isNotEmpty)
+                              if (userDisplayText.trim().isNotEmpty)
                                 const SizedBox(height: 10),
                               _ArtifactLinkWrap(
                                 links: userTextImageLinks,
@@ -448,6 +454,48 @@ Set<String> _turnSummaryArtifactPathKeys(
       .map((link) => normalizeArtifactComparePath(link.reviewPath))
       .where((path) => path.isNotEmpty)
       .toSet();
+}
+
+class _AutoByTasteWorkflowPromptChip extends StatelessWidget {
+  const _AutoByTasteWorkflowPromptChip();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Semantics(
+      label: 'AutoByTaste workflow prompt',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: palette.selectedBorder.withValues(alpha: 0.14),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: palette.selectedBorder.withValues(alpha: 0.38),
+              ),
+            ),
+            child: Icon(
+              Icons.bolt_outlined,
+              size: 15,
+              color: palette.selectedBorder,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            autoByTasteWorkflowDisplayLabel,
+            style: TextStyle(
+              color: palette.conversationText,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MessageTimestampOnHover extends StatefulWidget {

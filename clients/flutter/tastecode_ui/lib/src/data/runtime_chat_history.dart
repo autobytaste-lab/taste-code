@@ -420,8 +420,24 @@ String _normalizedHistoryText(String value) {
   return value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 }
 
+const String autoByTasteWorkflowDisplayLabel = 'AutoByTaste';
+
+bool chatTextIsAutoByTasteWorkflowPrompt(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  if (isAutoByTastelashPrompt(trimmed)) {
+    return true;
+  }
+  return trimmed.startsWith('AutoByTaste: "');
+}
+
 String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final trimmed = text.trim();
+  if (chatTextIsAutoByTasteWorkflowPrompt(trimmed)) {
+    return autoByTasteWorkflowDisplayLabel;
+  }
   final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
   for (final pattern in const [
     r'^Start brainstorming:\s*(.+)$',

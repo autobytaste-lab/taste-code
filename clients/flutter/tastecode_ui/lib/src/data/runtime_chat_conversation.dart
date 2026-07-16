@@ -183,24 +183,6 @@ bool chatConversationSatisfiesHistorySummary(
       expectedMessages == 0 && expectedUsers == 0 && expectedAssistants == 0;
 }
 
-bool chatConversationCanOpenFromHistorySummary(
-  ChatConversation chat,
-  ProjectChatHistoryItem summary,
-) {
-  if (chatConversationSatisfiesHistorySummary(chat, summary)) {
-    return true;
-  }
-  // A running/live chat is the authoritative local object for stream callbacks.
-  // It may temporarily lag the sidebar summary because the backend has counted
-  // a message or tool projection before the local display-state refresh catches
-  // up. Reopening must still select this object immediately and then merge the
-  // backend projection in place.
-  if ((summary.running || chat.hasLiveWork) && chat.messages.isNotEmpty) {
-    return true;
-  }
-  return false;
-}
-
 /// Compact diagnostics for the order in which chat messages will render.
 class ChatMessageOrderSummary {
   const ChatMessageOrderSummary({

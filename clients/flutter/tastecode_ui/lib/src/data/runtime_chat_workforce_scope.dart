@@ -38,10 +38,8 @@ List<ChatTurnWorkSummary> turnWorkSummariesForChat(ChatConversation chat) {
     if (message.role != MessageRole.assistant) {
       continue;
     }
-    if (identical(message, activeAssistant) ||
-        activeAssistant != null &&
-            _chatMessagesRepresentSameBackendMessage(
-                message, activeAssistant)) {
+    if (activeAssistant != null &&
+        _messageDuplicatesActiveWorkSummary(message, activeAssistant)) {
       continue;
     }
     final workforce = message.workforce;
@@ -56,6 +54,107 @@ List<ChatTurnWorkSummary> turnWorkSummariesForChat(ChatConversation chat) {
     ));
   }
   return List.unmodifiable(summaries);
+}
+
+bool _messageDuplicatesActiveWorkSummary(
+  ChatMessage message,
+  ChatMessage activeAssistant,
+) {
+  if (identical(message, activeAssistant) ||
+      _chatMessagesRepresentSameBackendMessage(message, activeAssistant)) {
+    return true;
+  }
+  if (message.role != MessageRole.assistant ||
+      activeAssistant.role != MessageRole.assistant ||
+      activeAssistant.turnDone) {
+    return false;
+  }
+  final messageWorkforce = message.workforce;
+  final activeWorkforce = activeAssistant.workforce;
+  if (messageWorkforce == null ||
+      messageWorkforce.isEmpty ||
+      activeWorkforce == null ||
+      activeWorkforce.isEmpty) {
+    return false;
+  }
+  final messageId = message.id.trim();
+  final activeId = activeAssistant.id.trim();
+  if (messageId.isNotEmpty && activeId.isNotEmpty && messageId != activeId) {
+    return false;
+  }
+  if (message.seq > 0 &&
+      activeAssistant.seq > 0 &&
+      message.seq != activeAssistant.seq) {
+    return false;
+  }
+  return _workforcesOverlapForActiveSummaryDedupe(
+    messageWorkforce,
+    activeWorkforce,
+  );
+}
+
+bool _workforcesOverlapForActiveSummaryDedupe(
+  RuntimeWorkforce a,
+  RuntimeWorkforce b,
+) {
+  final aTeamTokens = _workforceTeamTokens(a);
+  final bTeamTokens = _workforceTeamTokens(b);
+  if (_setsOverlap(aTeamTokens, bTeamTokens)) {
+    return true;
+  }
+  final aAgentTokens = _workforceAgentTokens(a);
+  final bAgentTokens = _workforceAgentTokens(b);
+  if (_setsOverlap(aAgentTokens, bAgentTokens)) {
+    return true;
+  }
+  final hasStableWorkforceTokens = aTeamTokens.isNotEmpty ||
+      bTeamTokens.isNotEmpty ||
+      aAgentTokens.isNotEmpty ||
+      bAgentTokens.isNotEmpty;
+  if (hasStableWorkforceTokens) {
+    return false;
+  }
+  final aSource = a.source.trim().toLowerCase();
+  final bSource = b.source.trim().toLowerCase();
+  return aSource.isNotEmpty && aSource == bSource;
+}
+
+Set<String> _workforceTeamTokens(RuntimeWorkforce workforce) {
+  return workforce.teams
+      .map((team) => team.teamId.trim().toLowerCase())
+      .where((teamId) => teamId.isNotEmpty)
+      .toSet();
+}
+
+Set<String> _workforceAgentTokens(RuntimeWorkforce workforce) {
+  final tokens = <String>{};
+  for (final team in workforce.teams) {
+    for (final agent in team.agents) {
+      final agentId = agent.agentId.trim().toLowerCase();
+      if (agentId.isNotEmpty) {
+        tokens.add(agentId);
+      }
+    }
+  }
+  for (final agent in workforce.agents) {
+    final agentId = agent.agentId.trim().toLowerCase();
+    if (agentId.isNotEmpty) {
+      tokens.add(agentId);
+    }
+  }
+  return tokens;
+}
+
+bool _setsOverlap(Set<String> a, Set<String> b) {
+  if (a.isEmpty || b.isEmpty) {
+    return false;
+  }
+  for (final item in a) {
+    if (b.contains(item)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 RuntimeWorkforce? trackedWorkforceForChat(ChatConversation chat) {

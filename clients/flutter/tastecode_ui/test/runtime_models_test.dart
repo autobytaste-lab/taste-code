@@ -104,6 +104,126 @@ void _turnWorkSummaryTests() {
       expect(summaries.single.workforce.teamIds, ['team-a']);
     });
 
+    test(
+        'dedupes active assistant work against refreshed projection without backend identity',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final active = ChatMessage.assistant(
+        'live streamed answer with more detail',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      final refreshedProjection = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('background prompt'),
+        refreshedProjection,
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(1));
+      expect(summaries.single.active, isTrue);
+      expect(summaries.single.message, same(active));
+      expect(summaries.single.workforce.teamIds, ['team-active']);
+    });
+
+    test(
+        'keeps separate active and historical workforce turns with different workforce identity',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final historical = ChatMessage.assistant(
+        'previous answer',
+        startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+      )
+        ..completedAt = DateTime.parse('2026-07-15T00:00:08Z')
+        ..workforce =
+            _testWorkforce('team-history', 'agent-history', 'completed');
+      final active = ChatMessage.assistant(
+        'live answer',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:01:00Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('previous prompt'),
+        historical,
+        ChatMessage.user('active prompt'),
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(2));
+      expect(summaries.first.message, same(active));
+      expect(summaries.first.active, isTrue);
+      expect(summaries.first.workforce.teamIds, ['team-active']);
+      expect(summaries.last.message, same(historical));
+      expect(summaries.last.active, isFalse);
+      expect(summaries.last.workforce.teamIds, ['team-history']);
+    });
+
+    test(
+        'keeps active and message workforce summaries with conflicting backend ids',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final messageBacked = ChatMessage.assistant(
+        'other backend answer',
+        id: 'msg-other',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      final active = ChatMessage.assistant(
+        'active backend answer',
+        id: 'msg-active',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('prompt'),
+        messageBacked,
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(2));
+      expect(summaries.first.message, same(active));
+      expect(summaries.last.message, same(messageBacked));
+    });
+
+    test(
+        'keeps active and message workforce summaries with conflicting backend seq values',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final messageBacked = ChatMessage.assistant(
+        'other sequenced answer',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      final active = ChatMessage.assistant(
+        'active sequenced answer',
+        seq: 4,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('prompt'),
+        messageBacked,
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForChat(chat);
+
+      expect(summaries, hasLength(2));
+      expect(summaries.first.message, same(active));
+      expect(summaries.last.message, same(messageBacked));
+    });
+
     test('skips plain text-only assistant turns', () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat');
       chat.messages.addAll([
@@ -1323,10 +1443,9 @@ void main() {
         status: 'running',
       );
 
-      expect(
-        chatConversationCanOpenFromHistorySummary(running, historyRow),
-        isTrue,
-      );
+      // Opening project history no longer trusts cached/local transcripts; the
+      // backend fetch path should be used because this local chat is behind the
+      // sidebar summary.
       expect(
         chatConversationSatisfiesHistorySummary(running, historyRow),
         isFalse,
@@ -3303,6 +3422,28 @@ void main() {
       expect(visible.map((item) => item.chatId), ['chat-456']);
     });
 
+    test('chatEndUserDisplayText hides raw AutoByTaste workflow prompts', () {
+      expect(chatTextIsAutoByTasteWorkflowPrompt('/AutoByTaste'), isTrue);
+      expect(
+        chatTextIsAutoByTasteWorkflowPrompt(
+          'AutoByTaste: "Build a focused roadmap"',
+        ),
+        isTrue,
+      );
+      expect(
+        chatEndUserDisplayText('/AutoByTaste Build a focused roadmap'),
+        autoByTasteWorkflowDisplayLabel,
+      );
+      expect(
+        chatEndUserDisplayText('AutoByTaste: "Build a focused roadmap"'),
+        autoByTasteWorkflowDisplayLabel,
+      );
+      expect(
+        chatEndUserDisplayText('Start AutoByTaste workflow: Build roadmap'),
+        'Build roadmap',
+      );
+    });
+
     test('canonicalChatHistoryId strips terminal rotation suffixes', () {
       final cases = <String, String>{
         'chat-a.jsonl': 'chat-a',
@@ -3380,6 +3521,26 @@ void main() {
       store.cacheHydratedDetail(detail);
       expect(store.detailFor('chat-a.r0001')?.chat.id, 'chat-a');
       expect(store.summaryFor('chat-a.r0001')?.chatId, 'chat-a');
+    });
+
+    test('ConversationStore activate drops stale hydrated detail while loading',
+        () {
+      final store = ConversationStore();
+      final chat = ChatConversation(
+        id: 'chat-stale',
+        title: 'Stale chat',
+        workspacePath: '/tmp/project',
+      )..messages.add(ChatMessage.user('old cached prompt'));
+      store.cacheHydratedDetail(ConversationDetail(chat: chat));
+      expect(store.detailFor('chat-stale'), isNotNull);
+      expect(store.summaryFor('chat-stale')?.hydrated, isTrue);
+
+      store.activate('chat-stale.r0001');
+
+      expect(store.activeChatId, 'chat-stale');
+      expect(store.detailFor('chat-stale'), isNull);
+      expect(store.summaryFor('chat-stale')?.active, isTrue);
+      expect(store.summaryFor('chat-stale')?.hydrated, isFalse);
     });
 
     test('filterArchivedChatHistory hides archived saved history ids', () {
@@ -13346,51 +13507,7 @@ void _runningChatReselectionReconciliationTests() {
       expect(chat.activeAssistant, same(chat.messages.last));
     });
 
-    test('cached running chat can open even when sidebar summary is ahead', () {
-      final chat = ChatConversation(id: 'chat-running', title: 'Running chat')
-        ..busy = true
-        ..status = 'running';
-      chat.messages.add(ChatMessage.user('Start long task'));
-
-      final summary = ProjectChatHistoryItem(
-        chatId: 'chat-running',
-        title: 'Running chat',
-        preview: 'working',
-        turnCount: 1,
-        userCount: 1,
-        assistantCount: 1,
-        messageCount: 2,
-        active: false,
-        running: true,
-        status: 'running',
-      );
-
-      expect(chatConversationSatisfiesHistorySummary(chat, summary), isFalse);
-      expect(chatConversationCanOpenFromHistorySummary(chat, summary), isTrue);
-    });
-
-    test('cached stopped chat cannot open when sidebar summary is ahead', () {
-      final chat = ChatConversation(id: 'chat-stopped', title: 'Stopped chat');
-      chat.messages.add(ChatMessage.user('Start long task'));
-
-      final summary = ProjectChatHistoryItem(
-        chatId: 'chat-stopped',
-        title: 'Stopped chat',
-        preview: 'finished elsewhere',
-        turnCount: 1,
-        userCount: 1,
-        assistantCount: 1,
-        messageCount: 2,
-        active: false,
-        running: false,
-        status: 'ready',
-      );
-
-      expect(chatConversationSatisfiesHistorySummary(chat, summary), isFalse);
-      expect(chatConversationCanOpenFromHistorySummary(chat, summary), isFalse);
-    });
-
-    test('cached complete chat can open when it satisfies sidebar summary', () {
+    test('chat summary satisfaction detects complete backend projection', () {
       final chat =
           ChatConversation(id: 'chat-complete', title: 'Complete chat');
       chat.messages.addAll([
@@ -13412,7 +13529,6 @@ void _runningChatReselectionReconciliationTests() {
       );
 
       expect(chatConversationSatisfiesHistorySummary(chat, summary), isTrue);
-      expect(chatConversationCanOpenFromHistorySummary(chat, summary), isTrue);
     });
   });
 }

@@ -180,114 +180,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     return null;
   }
 
-  ChatConversation? _cachedHistoryChat(ProjectChatHistoryItem item) {
-    final id = canonicalChatHistoryId(item.chatId);
-    if (id.isEmpty) {
-      return null;
-    }
-    final existing = _chatById(id);
-    if (existing != null && existing.messages.isNotEmpty) {
-      if (chatConversationCanOpenFromHistorySummary(existing, item)) {
-        debugPrint(
-            '[TasteCode ChatHistory] _cachedHistoryChat found in _chats: $id (${existing.messages.length} messages)');
-        return existing;
-      }
-      debugPrint(
-          '[TasteCode ChatHistory] _cachedHistoryChat ignoring incomplete _chats entry: $id '
-          '(cached=${existing.messageCount}, users=${existing.userCount}, assistants=${existing.assistantCount}; '
-          'history=${item.messageCount}, users=${item.userCount}, assistants=${item.assistantCount})');
-    }
-    final detail = _conversationStore.detailFor(id);
-    final chat = detail?.chat;
-    if (chat == null) {
-      debugPrint(
-          '[TasteCode ChatHistory] _cachedHistoryChat no cached detail for: $id (detail=${detail != null}, chat is null)');
-      return null;
-    }
-    final workspaceMatch = sameWorkspacePath(
-      normalizeWorkspacePath(chat.workspacePath),
-      normalizeWorkspacePath(_workspacePath),
-    );
-    if (!workspaceMatch) {
-      debugPrint(
-          '[TasteCode ChatHistory] _cachedHistoryChat workspace mismatch for: $id (stored=${chat.workspacePath}, current=$_workspacePath, match=$workspaceMatch)');
-      return null;
-    }
-    if (!chatConversationCanOpenFromHistorySummary(chat, item)) {
-      debugPrint(
-          '[TasteCode ChatHistory] _cachedHistoryChat ignoring incomplete store entry: $id '
-          '(cached=${chat.messageCount}, users=${chat.userCount}, assistants=${chat.assistantCount}; '
-          'history=${item.messageCount}, users=${item.userCount}, assistants=${item.assistantCount})');
-      return null;
-    }
-    debugPrint(
-        '[TasteCode ChatHistory] _cachedHistoryChat found in store: $id (messages=${chat.messages.length})');
-    return chat;
-  }
-
   void _openProjectHistory(ProjectChatHistoryItem item) {
     final chatId = canonicalChatHistoryId(item.chatId);
     if (chatId.isNotEmpty) {
       _clearSidebarUnreadCompletedChat(chatId);
       debugPrint(
-          '[TasteCode ChatHistory] _openProjectHistory called: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
-      final cached = _cachedHistoryChat(item);
-      // Reuse the canonical in-memory object on every revisit so stream
-      // callbacks, selection state, and the visible conversation cannot split
-      // across copies. The bounded display-state refresh below reconciles any
-      // newer backend projection in place.
-      if (cached != null) {
-        debugPrint(
-            '[TasteCode ChatHistory] _openProjectHistory using cached chat: $chatId (${cached.messages.length} messages)');
-        _setHomeState(() {
-          _pluginsPageVisible = false;
-          _providerManagerPageVisible = false;
-          final existingIndex = _chats.indexWhere(
-            (chat) => canonicalChatHistoryId(chat.id) == chatId,
-          );
-          debugPrint(
-              '[TasteCode ChatHistory] _openProjectHistory existingIndex in _chats: $existingIndex');
-          if (existingIndex >= 0) {
-            _chats[existingIndex] = cached;
-          } else {
-            _chats.add(cached);
-            debugPrint(
-                '[TasteCode ChatHistory] _openProjectHistory added new chat to _chats: $chatId');
-          }
-          _activeChatId = chatId;
-          if (item.running && !cached.busy) {
-            cached
-              ..busy = true
-              ..status =
-                  item.status.trim().isEmpty ? cached.status : item.status;
-          }
-          _conversationStore.activateHydrated(cached);
-          _flushPendingAssistantText(chat: cached, force: true);
-          _workspaceTodos = const [];
-          _chatHydrationErrors.remove(chatId);
-        });
-        final shouldFollowLiveChat = cached.hasLiveWork || item.running;
-        final needsFullHydration =
-            !chatConversationSatisfiesHistorySummary(cached, item);
-        unawaited(_refreshTodos());
-        if (needsFullHydration) {
-          unawaited(_hydrateProjectChat(item, showLoading: false));
-        } else {
-          unawaited(_refreshChatDisplayState(chatId));
-        }
-        _notifyConversationSummariesChanged();
-        _notifyActiveConversationChanged();
-        _syncTurnElapsedTimer();
-        _resetConversationScrollForSelectedChat(
-          scrollToBottom: shouldFollowLiveChat,
-        );
-        _focusNode.requestFocus();
-        debugPrint(
-            '[TasteCode ChatHistory] _openProjectHistory completed (cached path): $chatId');
-        return;
-      }
-      debugPrint(
-          '[TasteCode ChatHistory] _openProjectHistory no cached chat, hydrating: $chatId');
+          '[TasteCode ChatHistory] _openProjectHistory fetching backend state: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
       unawaited(_hydrateProjectChat(item));
       _focusNode.requestFocus();
       return;
@@ -370,26 +268,33 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
 
   ChatConversation _ensureHistoryPlaceholder(ProjectChatHistoryItem item) {
     final chatId = canonicalChatHistoryId(item.chatId);
-    final existing = _chatById(chatId);
-    if (existing != null) {
-      return existing;
-    }
     final title =
         item.title.trim().isEmpty ? 'Chat history' : item.title.trim();
+    final status = item.running && item.status.trim().isNotEmpty
+        ? item.status
+        : currentHydrationStatus;
+    final existingIndex = _chats.indexWhere(
+      (chat) =>
+          canonicalChatHistoryId(chat.id) == chatId &&
+          _chatBelongsToActiveWorkspace(chat),
+    );
     final chat = ChatConversation(
       id: chatId,
       title: title,
       workspacePath: _workspacePath,
-      status: item.running && item.status.trim().isNotEmpty
-          ? item.status
-          : 'loading chat',
+      status: status,
       createdAt: item.createdAt,
       context: freshChatRuntimeContext(_session),
     )..busy = item.running;
-    _chats.add(chat);
+    if (existingIndex >= 0) {
+      _chats[existingIndex] = chat;
+    } else {
+      _chats.add(chat);
+    }
     _conversationStore.upsertSummary(
       ConversationSummary.fromChat(chat, active: chatId == _activeChatId)
           .copyWith(
+        title: title,
         preview: item.preview,
         messageCount: item.messageCount,
         userCount: item.userCount,
