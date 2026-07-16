@@ -46,6 +46,52 @@ void main() {
     },
   );
 
+  test(
+    'completed turn domain segments exclude canonical final response from work transcript',
+    () {
+      final tool = RuntimeTool(
+        id: 'tool-final-dedupe',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo ok'}),
+        output: 'ok',
+        isError: false,
+        running: false,
+      );
+      final segments = CompletedConversationTurnSegments.fromElements(
+        [
+          ConversationElement.text('I will inspect the project.'),
+          ConversationElement.tool(tool),
+          ConversationElement.text(
+            'Final answer: completed history now replays correctly.',
+          ),
+        ],
+        finalText: 'Final answer: completed history now replays correctly.',
+      );
+
+      expect(segments.hasWorkTranscript, isTrue);
+      expect(
+        segments.workTranscriptElements.map((element) => element.text).toList(),
+        ['I will inspect the project.'],
+      );
+      expect(
+        segments.workTranscriptElements.map((element) => element.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ],
+      );
+      expect(
+        segments
+            .visibleFinalResponseElements(
+              finalText: 'Final answer: completed history now replays correctly.',
+            )
+            .single
+            .text,
+        'Final answer: completed history now replays correctly.',
+      );
+    },
+  );
+
   testWidgets(
     'completed history replay inserts collapsed Worked card before assistant answer',
     (tester) async {
