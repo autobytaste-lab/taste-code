@@ -140,10 +140,23 @@ List<ConversationElement> completedHistoryFinalResponseElements(
   required String finalText,
 }) {
   final canonicalFinalText = finalText.trim();
+  final finalOutputText = completedFinalOutputElements
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => element.text.trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n\n')
+      .trim();
   if (canonicalFinalText.isNotEmpty) {
-    // Hydrated history can contain stale streamed text elements after the last
-    // tool call. The message text is the backend's canonical final assistant
-    // response, so completed-history replay should prefer it.
+    // Live turns can leave earlier assistant activity in message.text while the
+    // ordered elements still identify the real post-tool final answer. Prefer
+    // that post-tool suffix when it is contained in the canonical text; otherwise
+    // hydrated history can contain stale streamed text elements after the last
+    // tool call, so prefer the backend's canonical final assistant response.
+    if (finalOutputText.isNotEmpty &&
+        canonicalFinalText != finalOutputText &&
+        canonicalFinalText.endsWith(finalOutputText)) {
+      return completedFinalOutputElements;
+    }
     return <ConversationElement>[
       ConversationElement.text(canonicalFinalText),
     ];

@@ -199,7 +199,7 @@ void main() {
   });
 
   testWidgets(
-      'tapping worked-for row reveals chronological reasoning and tool details',
+      'worked-for row does not expand redundant old assistant activity',
       (tester) async {
     final message = _completedWorkedForTranscriptMessage();
 
@@ -210,11 +210,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 260));
 
     expect(find.text('Worked for 1m 24s'), findsOneWidget);
-    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tool-row')), findsOneWidget);
-    expect(find.textContaining('echo visible'), findsOneWidget);
-    expect(
-        find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reasoning-block')), findsNothing);
+    expect(find.byKey(const ValueKey('tool-row')), findsNothing);
+    expect(find.textContaining('echo visible'), findsNothing);
+    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsNothing);
 
     final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
     final finalAnswerTop = _topOf(
@@ -222,12 +221,6 @@ void main() {
       find.textContaining('FINAL ASSISTANT OUTPUT should be clear'),
     );
     expect(summaryTop, lessThan(finalAnswerTop));
-
-    final reasoningTop =
-        tester.getTopLeft(find.byKey(const ValueKey('reasoning-block'))).dy;
-    final toolTop =
-        tester.getTopLeft(find.byKey(const ValueKey('tool-row'))).dy;
-    expect(reasoningTop, lessThan(toolTop));
   });
 
   testWidgets('worked-for summary does not change assistant copy text',
@@ -284,7 +277,7 @@ void main() {
     );
     expect(
       find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(find.byKey(const ValueKey('tool-row')), findsNothing);

@@ -418,10 +418,8 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final completedWorkMode = completedWorkDuration != null;
     final completedWorkTranscriptElements =
         widget.completedWorkTranscriptElements;
-    final hasWorkTranscriptDetails =
-        _hasRenderableWorkTranscript(completedWorkTranscriptElements);
     final effectiveHasExpandedDetails =
-        completedWorkMode ? hasWorkTranscriptDetails : hasExpandedDetails;
+        completedWorkMode ? false : hasExpandedDetails;
     final effectiveCollapsedLabel = completedWorkMode
         ? 'Worked for ${_formatWorkedForDuration(completedWorkDuration)}'
         : collapsedLabel;
