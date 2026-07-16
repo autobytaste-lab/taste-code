@@ -70,7 +70,10 @@ void main() {
 
       expect(segments.hasWorkTranscript, isTrue);
       expect(
-        segments.workTranscriptElements.map((element) => element.text).toList(),
+        segments.workTranscriptElements
+            .where((element) => element.kind == ConversationElementKind.text)
+            .map((element) => element.text)
+            .toList(),
         ['I will inspect the project.'],
       );
       expect(
@@ -83,7 +86,8 @@ void main() {
       expect(
         segments
             .visibleFinalResponseElements(
-              finalText: 'Final answer: completed history now replays correctly.',
+              finalText:
+                  'Final answer: completed history now replays correctly.',
             )
             .single
             .text,

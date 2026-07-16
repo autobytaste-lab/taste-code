@@ -23,6 +23,7 @@ class CompletedConversationTurnSegments {
         completedWorkTranscriptElementsBeforeFinalOutput(
       elements,
       finalOutputElements: finalOutputElements,
+      finalText: finalText,
     );
     return CompletedConversationTurnSegments(
       finalOutputElements: finalOutputElements,
@@ -48,6 +49,7 @@ class CompletedConversationTurnSegments {
 List<ConversationElement> completedWorkTranscriptElementsBeforeFinalOutput(
   List<ConversationElement> elements, {
   required List<ConversationElement> finalOutputElements,
+  String finalText = '',
 }) {
   if (elements.isEmpty) {
     return const <ConversationElement>[];
@@ -62,6 +64,12 @@ List<ConversationElement> completedWorkTranscriptElementsBeforeFinalOutput(
       case ConversationElementKind.steerPrompt:
         continue;
       case ConversationElementKind.text:
+        if (element.text.trim().isEmpty ||
+            _isCanonicalCompletedFinalTextElement(element, finalText)) {
+          continue;
+        }
+        transcript.add(element);
+        break;
       case ConversationElementKind.reasoning:
         if (element.text.trim().isEmpty) {
           continue;
@@ -84,6 +92,22 @@ List<ConversationElement> completedWorkTranscriptElementsBeforeFinalOutput(
   }
   return transcript;
 }
+
+bool _isCanonicalCompletedFinalTextElement(
+  ConversationElement element,
+  String finalText,
+) {
+  if (element.kind != ConversationElementKind.text) {
+    return false;
+  }
+  final canonicalFinalText = _normalizeCompletedFinalText(finalText);
+  if (canonicalFinalText.isEmpty) {
+    return false;
+  }
+  return _normalizeCompletedFinalText(element.text) == canonicalFinalText;
+}
+
+String _normalizeCompletedFinalText(String text) => text.trim();
 
 bool hasCompletedWorkTranscript(List<ConversationElement> elements) {
   for (final element in elements) {
