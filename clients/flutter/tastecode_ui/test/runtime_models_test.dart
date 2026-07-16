@@ -13365,6 +13365,53 @@ void _runningChatReselectionReconciliationTests() {
         status: 'running',
       );
 
+      expect(chatConversationSatisfiesHistorySummary(chat, summary), isFalse);
+      expect(chatConversationCanOpenFromHistorySummary(chat, summary), isTrue);
+    });
+
+    test('cached stopped chat cannot open when sidebar summary is ahead', () {
+      final chat = ChatConversation(id: 'chat-stopped', title: 'Stopped chat');
+      chat.messages.add(ChatMessage.user('Start long task'));
+
+      final summary = ProjectChatHistoryItem(
+        chatId: 'chat-stopped',
+        title: 'Stopped chat',
+        preview: 'finished elsewhere',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+      );
+
+      expect(chatConversationSatisfiesHistorySummary(chat, summary), isFalse);
+      expect(chatConversationCanOpenFromHistorySummary(chat, summary), isFalse);
+    });
+
+    test('cached complete chat can open when it satisfies sidebar summary', () {
+      final chat =
+          ChatConversation(id: 'chat-complete', title: 'Complete chat');
+      chat.messages.addAll([
+        ChatMessage.user('Start long task'),
+        ChatMessage.assistant('Done'),
+      ]);
+
+      final summary = ProjectChatHistoryItem(
+        chatId: 'chat-complete',
+        title: 'Complete chat',
+        preview: 'Done',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+      );
+
+      expect(chatConversationSatisfiesHistorySummary(chat, summary), isTrue);
       expect(chatConversationCanOpenFromHistorySummary(chat, summary), isTrue);
     });
   });

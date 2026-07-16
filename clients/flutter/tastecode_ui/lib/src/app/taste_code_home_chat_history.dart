@@ -267,8 +267,14 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _chatHydrationErrors.remove(chatId);
         });
         final shouldFollowLiveChat = cached.hasLiveWork || item.running;
+        final needsFullHydration =
+            !chatConversationSatisfiesHistorySummary(cached, item);
         unawaited(_refreshTodos());
-        unawaited(_refreshChatDisplayState(chatId));
+        if (needsFullHydration) {
+          unawaited(_hydrateProjectChat(item, showLoading: false));
+        } else {
+          unawaited(_refreshChatDisplayState(chatId));
+        }
         _notifyConversationSummariesChanged();
         _notifyActiveConversationChanged();
         _syncTurnElapsedTimer();
