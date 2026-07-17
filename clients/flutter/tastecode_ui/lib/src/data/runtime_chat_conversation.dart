@@ -445,6 +445,10 @@ ChatConversation reconcileRefreshedChatInPlace(
       ..clear()
       ..addAll(refreshed.compactionNoticeKeys);
     _dedupeLocalOnlyUserPromptMessages(existing.messages);
+    _dedupeDuplicateRunningAssistantMessages(
+      existing.messages,
+      activeAssistant: existing.activeAssistant,
+    );
     final previousActiveAssistant = existing.activeAssistant;
     _rebindRefreshedActiveAssistant(existing, refreshed.activeAssistant);
     if (backendRunning &&
@@ -568,6 +572,10 @@ ChatConversation reconcileRefreshedChatInPlace(
     ..clear()
     ..addAll(refreshed.compactionNoticeKeys);
   _rebindRefreshedActiveAssistant(existing, activeAssistantForRebind);
+  _dedupeDuplicateRunningAssistantMessages(
+    existing.messages,
+    activeAssistant: existing.activeAssistant,
+  );
   return existing;
 }
 
@@ -929,6 +937,67 @@ void _dedupeLocalOnlyUserPromptMessages(List<ChatMessage> messages) {
       messages.removeAt(index);
     }
   }
+}
+
+void _dedupeDuplicateRunningAssistantMessages(
+  List<ChatMessage> messages, {
+  required ChatMessage? activeAssistant,
+}) {
+  if (activeAssistant == null || activeAssistant.turnDone) {
+    return;
+  }
+  for (var index = messages.length - 1; index >= 0; index -= 1) {
+    final message = messages[index];
+    if (identical(message, activeAssistant)) {
+      continue;
+    }
+    if (_chatMessageDuplicatesRunningActiveAssistant(
+      message,
+      activeAssistant,
+    )) {
+      messages.removeAt(index);
+    }
+  }
+}
+
+bool _chatMessageDuplicatesRunningActiveAssistant(
+  ChatMessage message,
+  ChatMessage activeAssistant,
+) {
+  if (message.role != MessageRole.assistant ||
+      activeAssistant.role != MessageRole.assistant ||
+      activeAssistant.turnDone) {
+    return false;
+  }
+  if (_chatMessagesRepresentSameBackendMessage(message, activeAssistant)) {
+    return true;
+  }
+  final messageId = message.id.trim();
+  final activeId = activeAssistant.id.trim();
+  if (messageId.isNotEmpty && activeId.isNotEmpty && messageId != activeId) {
+    return false;
+  }
+  if (message.seq > 0 &&
+      activeAssistant.seq > 0 &&
+      message.seq != activeAssistant.seq) {
+    return false;
+  }
+  final messageWorkforce = message.workforce;
+  final activeWorkforce = activeAssistant.workforce;
+  if (messageWorkforce != null &&
+      !messageWorkforce.isEmpty &&
+      activeWorkforce != null &&
+      !activeWorkforce.isEmpty &&
+      _workforcesOverlapForActiveSummaryDedupe(
+        messageWorkforce,
+        activeWorkforce,
+      )) {
+    return true;
+  }
+  return _chatMessagesRepresentSameOptimisticTurnMessage(
+    message,
+    activeAssistant,
+  );
 }
 
 void applyChatHydrationFailureState(ChatConversation chat, String error) {

@@ -13386,6 +13386,102 @@ void _runningChatReselectionReconciliationTests() {
       expect(chat.isBodyCompacted, isFalse);
     });
 
+    test('reconcile keeps fuller existing transcript when refresh is partial', () {
+      final existing = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+      )
+        ..messages.add(ChatMessage.user('first prompt', seq: 1))
+        ..messages.add(ChatMessage.assistant('first answer', seq: 2))
+        ..messages.add(ChatMessage.user('second prompt', seq: 3))
+        ..busy = true
+        ..status = 'running';
+
+      final refreshedAssistant = ChatMessage.assistant(
+        'second answer is streaming',
+        seq: 4,
+        turnDone: false,
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+        hasMoreBefore: true,
+        totalBackendMessages: 4,
+      )
+        ..messages.add(ChatMessage.user('second prompt', seq: 3))
+        ..messages.add(refreshedAssistant)
+        ..activeAssistant = refreshedAssistant
+        ..busy = true
+        ..status = 'running';
+
+      final result = reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(result, same(existing));
+      expect(existing.messages.map((m) => m.text).toList(), [
+        'first prompt',
+        'first answer',
+        'second prompt',
+        'second answer is streaming',
+      ]);
+      expect(existing.activeAssistant, same(existing.messages.last));
+      expect(existing.hasMoreBefore, isTrue);
+      expect(existing.totalBackendMessages, 4);
+    });
+
+    test('reconcile preserves active turn handles while backend is running', () {
+      final liveDone = Completer<void>();
+      final existingActive = ChatMessage.assistant(
+        'live details from stream',
+        seq: 2,
+        turnDone: false,
+      );
+      final existing = ChatConversation(
+        id: 'chat-live',
+        title: 'Live chat',
+        workspacePath: '/workspace',
+      )
+        ..messages.add(ChatMessage.user('run this', seq: 1))
+        ..messages.add(existingActive)
+        ..activeAssistant = existingActive
+        ..activeTurnDone = liveDone
+        ..activeInput = 'run this'
+        ..queuedInputs = [
+          QueuedChatInput(id: 7, input: 'queued followup', displayText: '', attachments: const []),
+        ]
+        ..busy = true
+        ..status = 'streaming';
+
+      final refreshedActive = ChatMessage.assistant(
+        'backend projection',
+        seq: 2,
+        turnDone: false,
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-live',
+        title: 'Live chat',
+        workspacePath: '/workspace',
+      )
+        ..messages.add(ChatMessage.user('run this', seq: 1))
+        ..messages.add(refreshedActive)
+        ..activeAssistant = refreshedActive
+        ..busy = true
+        ..status = 'running';
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      expect(existing.activeTurnDone, same(liveDone));
+      expect(existing.activeInput, 'run this');
+      expect(existing.queuedInputs.map((input) => input.id), [7]);
+      expect(existing.busy, isTrue);
+      expect(existing.hasLiveWork, isTrue);
+    });
+
     test(
         'partial running refresh keeps local stream assistant text when backend lags',
         () {
@@ -13630,6 +13726,62 @@ void _runningChatReselectionReconciliationTests() {
       expect(existing.activeAssistant, same(existing.messages.last));
       expect(existing.messages.last.text, contains('backend caught up'));
       expect(existing.hasLiveWork, isTrue);
+    });
+
+    test(
+        'background refresh removes stale duplicate assistant projection for same running workforce',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-background-duplicate',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+      )
+        ..busy = true
+        ..status = 'running';
+      existing.messages.add(ChatMessage.user('Run the agents', seq: 1));
+      final active = ChatMessage.assistant(
+        'Live stream has newer details from the running agents.',
+        startedAt: DateTime.parse('2026-01-01T00:00:04Z'),
+        turnDone: false,
+      )..workforce = _testWorkforce('team-live', 'agent-live', 'running');
+      existing
+        ..messages.add(active)
+        ..activeAssistant = active;
+
+      final staleProjection = ChatMessage.assistant(
+        '',
+        startedAt: DateTime.parse('2026-01-01T00:00:02Z'),
+        turnDone: false,
+      )..workforce = _testWorkforce('team-live', 'agent-live', 'running');
+      final refreshed = ChatConversation(
+        id: 'chat-background-duplicate',
+        title: 'Running chat',
+        workspacePath: '/workspace',
+        hasMoreBefore: true,
+        totalBackendMessages: 3,
+      )
+        ..busy = true
+        ..status = 'running';
+      refreshed.messages.addAll([
+        ChatMessage.user('Run the agents', seq: 1),
+        staleProjection,
+      ]);
+      refreshed.activeAssistant = staleProjection;
+
+      reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(existing.activeAssistant, same(active));
+      expect(
+        existing.messages
+            .where((message) => message.role == MessageRole.assistant),
+        [same(active)],
+      );
+      expect(existing.messages.last.text, contains('newer details'));
+      expect(turnWorkSummariesForChat(existing), hasLength(1));
     });
 
     test('display state does not reopen an old repeated answer as active turn',
