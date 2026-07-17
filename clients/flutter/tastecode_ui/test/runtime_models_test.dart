@@ -13341,6 +13341,51 @@ void _toolParserDisplayAdapterTests() {
 
 void _runningChatReselectionReconciliationTests() {
   group('running chat reselection reconciliation', () {
+    test('chatConversationSatisfiesHistorySummary requires expected counts', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user('first prompt'));
+      final summary = ProjectChatHistoryItem(
+        chatId: 'chat-1',
+        title: 'Chat',
+        preview: 'done',
+        messageCount: 2,
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime.parse('2026-01-01T00:00:00Z'),
+        updatedAt: DateTime.parse('2026-01-01T00:00:10Z'),
+      );
+
+      expect(chatConversationSatisfiesHistorySummary(chat, summary), isFalse);
+
+      chat.messages.add(ChatMessage.assistant('done'));
+
+      expect(chatConversationSatisfiesHistorySummary(chat, summary), isTrue);
+    });
+
+    test('compactBody preserves stable sidebar title and preview snapshots', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Fallback title')
+        ..messages.add(ChatMessage.user('Explain why background chat vanished'))
+        ..messages.add(ChatMessage.assistant('The hydrated body was compacted'));
+
+      final titleBeforeCompaction = chat.resolvedTitle;
+      final previewBeforeCompaction = chat.preview;
+
+      chat.compactBody();
+
+      expect(chat.messages, isEmpty);
+      expect(chat.isBodyCompacted, isTrue);
+      expect(chat.resolvedTitle, titleBeforeCompaction);
+      expect(chat.preview, previewBeforeCompaction);
+
+      chat.markBodyHydrated();
+
+      expect(chat.isBodyCompacted, isFalse);
+    });
+
     test(
         'partial running refresh keeps local stream assistant text when backend lags',
         () {
