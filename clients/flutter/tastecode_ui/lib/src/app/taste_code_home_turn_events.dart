@@ -666,6 +666,68 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
   }
 
+  bool _activeEventWouldChangeVisibleState(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    switch (event.type) {
+      case 'heartbeat':
+        final status = chat.status.trim();
+        return status.isEmpty || status.startsWith('reconnecting');
+      case 'status':
+        final status = event.status.trim();
+        if (status.isEmpty) {
+          return false;
+        }
+        final activity = chat.activeAssistant?.activity.trim() ?? '';
+        return status != chat.status.trim() || activity != status;
+      case 'token_speed':
+        final speed = event.tokenSpeed;
+        if (speed == null) {
+          return false;
+        }
+        final assistant = chat.activeAssistant;
+        final nextTtft = speed.timeToFirstTokenMs > 0
+            ? speed.timeToFirstTokenMs
+            : assistant?.ttftMs ?? 0;
+        final nextTokensPerSecond = speed.tokensPerSecond > 0
+            ? speed.tokensPerSecond
+            : assistant?.tokensPerSecond ?? 0;
+        final parts = <String>[];
+        if (speed.promptProcessingMs > 0) {
+          parts.add('prompt ${speed.promptProcessingMs}ms');
+        }
+        if (speed.outputTokens > 0) {
+          parts.add('${speed.outputTokens} out');
+        }
+        final nextStatus = parts.isEmpty ? chat.status : parts.join(' / ');
+        return nextTtft != (assistant?.ttftMs ?? 0) ||
+            nextTokensPerSecond != (assistant?.tokensPerSecond ?? 0) ||
+            nextStatus != chat.status;
+      case 'workforce':
+        final workforce = event.workforce;
+        if (workforce == null) {
+          return false;
+        }
+        final scopedWorkforce = scopedWorkforceForChatUpdate(
+          chat: chat,
+          workforce: workforce,
+        );
+        return shouldApplyStreamedWorkforceToChat(
+          chat: chat,
+          workforce: scopedWorkforce,
+        );
+      case 'finish':
+        final finishReason = event.finishReason.trim();
+        if (finishReason.isEmpty) {
+          return false;
+        }
+        return chat.activeAssistant?.finishReason.trim() != finishReason;
+      default:
+        return true;
+    }
+  }
+
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
     _diagnosticsProbe.recordEvent(
       event,
@@ -706,6 +768,9 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       if (context == null || !_contextEventShouldApply(chat, context)) {
         return;
       }
+    }
+    if (!_activeEventWouldChangeVisibleState(chat, event)) {
+      return;
     }
     final decision = _chatPerformanceGovernor.evaluate(
       _chatPerformanceSnapshotFor(chat),

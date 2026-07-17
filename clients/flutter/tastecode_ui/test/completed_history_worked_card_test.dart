@@ -245,6 +245,117 @@ void main() {
   );
 
   testWidgets(
+    'loaded project chat turn loop coalesces assistant activities into one worked status',
+    (tester) async {
+      final history = ProjectChatConversation.fromJson({
+        'chatId': 'turn-loop-chat.jsonl',
+        'title': 'Turn loop',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'implement the feature',
+            'seq': 1,
+          },
+          {
+            'role': 'assistant',
+            'text': '',
+            'seq': 2,
+            'elements': [
+              {'kind': 'text', 'text': 'I will inspect the code.'},
+              {
+                'kind': 'tool',
+                'tool': {
+                  'id': 'tool-inspect',
+                  'name': 'bash',
+                  'input': jsonEncode({'command': 'rg feature'}),
+                  'output': 'matches',
+                  'running': false,
+                },
+              },
+            ],
+            'tools': [
+              {
+                'id': 'tool-inspect',
+                'name': 'bash',
+                'input': jsonEncode({'command': 'rg feature'}),
+                'output': 'matches',
+                'running': false,
+              },
+            ],
+          },
+          {
+            'role': 'assistant',
+            'text': '',
+            'seq': 3,
+            'elements': [
+              {'kind': 'text', 'text': 'I will run the tests.'},
+              {
+                'kind': 'tool',
+                'tool': {
+                  'id': 'tool-test',
+                  'name': 'bash',
+                  'input': jsonEncode({'command': 'flutter test'}),
+                  'output': 'passed',
+                  'running': false,
+                },
+              },
+            ],
+            'tools': [
+              {
+                'id': 'tool-test',
+                'name': 'bash',
+                'input': jsonEncode({'command': 'flutter test'}),
+                'output': 'passed',
+                'running': false,
+              },
+            ],
+          },
+          {
+            'role': 'assistant',
+            'text': 'final answer',
+            'seq': 4,
+          },
+        ],
+      });
+      final chat = history.toChatConversation(workspacePath: '/workspace');
+
+      expect(chat.messages.where((m) => m.role == MessageRole.assistant),
+          hasLength(1));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          completedHistoryReplay: true,
+          messages: chat.messages,
+          workspacePath: chat.workspacePath,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('implement the feature'), findsOneWidget);
+      expect(find.text('Worked • 1 tool • 1 test run'), findsOneWidget);
+      expect(find.text('Worked • 1 tool'), findsNothing);
+      expect(find.text('final answer'), findsOneWidget);
+      expect(find.text('I will inspect the code.'), findsNothing);
+      expect(find.text('I will run the tests.'), findsNothing);
+
+      await tester.tap(find.text('Worked • 1 tool • 1 test run'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('I will inspect the code.'), findsOneWidget);
+      expect(find.text('I will run the tests.'), findsOneWidget);
+      _expectVerticalOrder(tester, [
+        find.text('implement the feature'),
+        find.text('Worked • 1 tool • 1 test run'),
+        find.text('I will inspect the code.'),
+        find.textContaining('rg feature'),
+        find.text('I will run the tests.'),
+        find.textContaining('flutter test'),
+        find.text('final answer'),
+      ]);
+    },
+  );
+
+  testWidgets(
     'loaded project chat history displays prompts worked card and canonical answers in order',
     (tester) async {
       final history = ProjectChatConversation.fromJson({

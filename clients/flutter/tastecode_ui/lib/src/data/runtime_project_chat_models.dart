@@ -108,18 +108,20 @@ class ProjectChatConversation {
     var index = 0;
     while (index < messages.length) {
       final message = messages[index];
+      if (message.role.trim().toLowerCase() == 'assistant' &&
+          _projectMessageHasStructuredToolActivity(message)) {
+        final merged = _coalescedLoadedAssistantTurn(
+          messages,
+          index,
+          fallbackDisplayMode: displayMode,
+        );
+        chat.messages.add(merged.message);
+        index = merged.nextIndex;
+        continue;
+      }
       final chatMessage = message.toChatMessage(
         fallbackDisplayMode: displayMode,
       );
-      if (_loadedAssistantToolActivityIsFollowedByFinalResponse(
-        messages,
-        index,
-      )) {
-        final finalMessage = messages[index + 1];
-        chatMessage.text = finalMessage.text;
-        chatMessage.completedAt = finalMessage.createdAt;
-        index++;
-      }
       chat.messages.add(chatMessage);
       if (_messageBootstrapsAutoByTaste(message)) {
         autobytasteBootstrapped = true;
@@ -140,6 +142,100 @@ class ProjectChatConversation {
     chat.hasMoreBefore = hasMoreBefore;
     chat.totalBackendMessages = totalMessages;
     return chat;
+  }
+}
+
+class _CoalescedLoadedAssistantTurn {
+  const _CoalescedLoadedAssistantTurn({
+    required this.message,
+    required this.nextIndex,
+  });
+
+  final ChatMessage message;
+  final int nextIndex;
+}
+
+_CoalescedLoadedAssistantTurn _coalescedLoadedAssistantTurn(
+  List<ProjectChatMessage> messages,
+  int startIndex, {
+  required ConversationDisplayMode fallbackDisplayMode,
+}) {
+  final first = messages[startIndex].toChatMessage(
+    fallbackDisplayMode: fallbackDisplayMode,
+  );
+  var index = startIndex + 1;
+  while (index < messages.length) {
+    final next = messages[index];
+    if (next.role.trim().toLowerCase() != 'assistant') {
+      break;
+    }
+    if (!_projectMessageHasStructuredToolActivity(next)) {
+      if (next.text.trim().isNotEmpty || next.reasoningText.trim().isNotEmpty) {
+        first.text = next.text;
+        if (next.reasoningText.trim().isNotEmpty) {
+          first.appendReasoning(next.reasoningText);
+        }
+        first.completedAt = next.createdAt;
+        index++;
+      }
+      break;
+    }
+    final activity = next.toChatMessage(
+      fallbackDisplayMode: fallbackDisplayMode,
+    );
+    _appendLoadedAssistantActivity(first, activity);
+    first.completedAt = activity.completedAt ?? next.createdAt;
+    index++;
+  }
+  return _CoalescedLoadedAssistantTurn(message: first, nextIndex: index);
+}
+
+void _appendLoadedAssistantActivity(
+  ChatMessage target,
+  ChatMessage activity,
+) {
+  for (final element in activity.elements) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+        target.appendText(element.text);
+        break;
+      case ConversationElementKind.reasoning:
+        target.appendReasoning(element.text);
+        break;
+      case ConversationElementKind.tool:
+        final tool = element.tool;
+        if (tool != null) {
+          _addLoadedHistoryToolElement(target, tool);
+        }
+        break;
+      case ConversationElementKind.ask:
+        final ask = element.ask;
+        if (ask != null) {
+          target.appendAsk(ask);
+        }
+        break;
+      case ConversationElementKind.steerPrompt:
+        break;
+    }
+  }
+  final elementToolKeys = activity.elements
+      .where((element) => element.kind == ConversationElementKind.tool)
+      .map((element) => element.tool)
+      .whereType<RuntimeTool>()
+      .map((tool) => tool.key)
+      .where((key) => key.trim().isNotEmpty)
+      .toSet();
+  for (final tool in activity.tools.values) {
+    if (!elementToolKeys.contains(tool.key)) {
+      target.upsertTool(tool);
+    }
+  }
+  if (activity.text.trim().isNotEmpty) {
+    target.text = activity.text;
+  }
+  if (activity.reasoningText.trim().isNotEmpty &&
+      target.reasoningText.trim().isEmpty) {
+    target.appendReasoning(activity.reasoningText);
   }
 }
 
