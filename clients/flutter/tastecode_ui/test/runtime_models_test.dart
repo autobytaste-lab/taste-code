@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -6,6 +7,39 @@ import 'package:cross_file/cross_file.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
+
+void _queuedInputDisplayTests() {
+  group('queued input display text', () {
+    test('shows typed request for attached AutoByTaste workflow turn', () {
+      final queued = QueuedChatInput(
+        id: 1,
+        input:
+            '/AutoByTaste run brainstorming "Build a recipe app"\n\nAttached files:\n- uploaded image "mock.png": /tmp/mock.png',
+        displayText: 'AutoByTaste: "Build a recipe app"',
+        attachments: [
+          ChatAttachment(
+            path: '/tmp/mock.png',
+            name: 'mock.png',
+            isImage: true,
+          ),
+        ],
+      );
+
+      expect(visibleQueuedInputText(queued), 'Build a recipe app');
+    });
+
+    test('keeps raw slash AutoByTaste workflow prompt compact', () {
+      final queued = QueuedChatInput(
+        id: 1,
+        input: '/AutoByTaste run brainstorming "Build a recipe app"',
+        displayText: '',
+        attachments: const [],
+      );
+
+      expect(visibleQueuedInputText(queued), autoByTasteWorkflowDisplayLabel);
+    });
+  });
+}
 
 void _turnWorkSummaryTests() {
   group('turn work summaries', () {
@@ -397,6 +431,30 @@ void _completedHistoryTurnTests() {
   });
 }
 
+void _inactiveAssistantDetailRetentionTests() {
+  group('inactive assistant detail retention', () {
+    test('retains full streamed text for background chat with active turn done',
+        () {
+      final chat = ChatConversation(id: 'chat-running', title: 'Running')
+        ..status = 'running'
+        ..activeTurnDone = Completer<void>();
+
+      expect(chat.busy, isFalse);
+      expect(chat.hasLiveWork, isTrue);
+      expect(shouldRetainInactiveAssistantDetail(chat, active: false), isTrue);
+    });
+
+    test('still compacts inactive finished chats without live work', () {
+      final chat = ChatConversation(id: 'chat-finished', title: 'Finished')
+        ..status = 'ready';
+      chat.messages.add(ChatMessage.assistant('previous answer'));
+
+      expect(chat.hasLiveWork, isFalse);
+      expect(shouldRetainInactiveAssistantDetail(chat, active: false), isFalse);
+    });
+  });
+}
+
 RuntimeWorkforce _testWorkforce(
   String teamId,
   String agentId,
@@ -423,12 +481,14 @@ RuntimeWorkforce _testWorkforce(
 }
 
 void main() {
+  _queuedInputDisplayTests();
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
   _backgroundChatCompletionActivationTests();
   _attachedContextChipTests();
   _turnWorkSummaryTests();
   _completedHistoryTurnTests();
+  _inactiveAssistantDetailRetentionTests();
 
   group('tool call display formatting', () {
     test('prettyPrintCompactToolCallText expands compact JSON', () {
@@ -7627,8 +7687,8 @@ Selected browser element context:
       },
     });
 
-    expect(event.AutoByTaste?.active, isTrue);
-    expect(event.AutoByTaste?.label, 'brainstorming · awaiting user review');
+    expect(event.autoByTaste?.active, isTrue);
+    expect(event.autoByTaste?.label, 'brainstorming · awaiting user review');
   });
 
   test('fresh chat context resets usage but keeps model max window', () {
@@ -13020,6 +13080,73 @@ void _backgroundChatCompletionActivationTests() {
         ),
         isTrue,
       );
+    });
+
+    test('activate can preserve hydrated running background detail', () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 2),
+      );
+      final visible = ChatConversation(id: 'chat-a', title: 'Visible')
+        ..messages.add(ChatMessage.user('visible prompt'));
+      final running = ChatConversation(
+        id: 'chat-b',
+        title: 'Background running',
+        status: 'using tools',
+      )
+        ..busy = true
+        ..messages.add(ChatMessage.user('background prompt'));
+      final assistant = ChatMessage.assistant(
+        'still working',
+        turnDone: false,
+      );
+      running
+        ..messages.add(assistant)
+        ..activeAssistant = assistant;
+
+      store.activateHydrated(visible);
+      store.cacheHydratedDetail(
+        ConversationDetail(
+          chat: running,
+          originalMessageCount: running.messages.length,
+        ),
+      );
+
+      store.activate('chat-b', preserveHydratedDetail: true);
+
+      expect(store.activeChatId, 'chat-b');
+      expect(store.detailFor('chat-b')?.chat, same(running));
+      expect(store.summaryFor('chat-b')?.active, isTrue);
+      expect(store.summaryFor('chat-b')?.hydrated, isTrue);
+      expect(store.summaryFor('chat-b')?.running, isTrue);
+      expect(store.summaryFor('chat-a')?.active, isFalse);
+    });
+
+    test('activate drops hydrated detail by default while refresh is loading',
+        () {
+      final store = ConversationStore(
+        cachePolicy:
+            const ConversationDetailCachePolicy(maxHydratedInactive: 2),
+      );
+      final visible = ChatConversation(id: 'chat-a', title: 'Visible')
+        ..messages.add(ChatMessage.user('visible prompt'));
+      final stale = ChatConversation(id: 'chat-b', title: 'Stale')
+        ..messages.add(ChatMessage.user('old prompt'));
+
+      store.activateHydrated(visible);
+      store.cacheHydratedDetail(
+        ConversationDetail(
+          chat: stale,
+          originalMessageCount: stale.messages.length,
+        ),
+      );
+
+      store.activate('chat-b');
+
+      expect(store.activeChatId, 'chat-b');
+      expect(store.detailFor('chat-b'), isNull);
+      expect(store.summaryFor('chat-b')?.active, isTrue);
+      expect(store.summaryFor('chat-b')?.hydrated, isFalse);
     });
 
     test(

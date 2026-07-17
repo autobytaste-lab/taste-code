@@ -836,7 +836,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           }
           break;
         case 'AutoByTaste_state_changed':
-          final autobytaste = event.AutoByTaste;
+          final autobytaste = event.autoByTaste;
           final session = _session;
           if (autobytaste != null && session != null) {
             _session = session.copyWith(AutoByTaste: autobytaste);

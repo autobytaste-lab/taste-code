@@ -80,7 +80,7 @@ class RuntimeEvent {
   RuntimeProvider? get provider => data['provider'] == null
       ? null
       : RuntimeProvider.fromJson(_jsonMap(data['provider']));
-  RuntimeAutoByTastetatus? get AutoByTaste => data['AutoByTaste'] == null
+  RuntimeAutoByTastetatus? get autoByTaste => data['AutoByTaste'] == null
       ? null
       : RuntimeAutoByTastetatus.fromJson(data['AutoByTaste']);
   RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
@@ -94,6 +94,14 @@ class RuntimeEvent {
     return RightPanelCommand.fromJson(_jsonMap(raw));
   }
 
+  String get chatId => _string(
+        data['chatId'] ??
+            data['chat_id'] ??
+            data['chatID'] ??
+            data['sessionGroupId'] ??
+            data['session_group_id'] ??
+            result?.chatId,
+      );
   RuntimeSubmitResult? get result => data['result'] == null
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
@@ -336,7 +344,7 @@ class RuntimeTool {
     required this.output,
     List<String>? imagePaths,
     List<String>? imageUrls,
-    ToolDisplayMetadata? displayMetadata,
+    this.displayMetadata,
     PluginToolProvenance? provenance,
     this.createdAt,
     required this.isError,
@@ -351,7 +359,6 @@ class RuntimeTool {
               .map((url) => url.trim())
               .where((url) => url.isNotEmpty),
         ),
-        displayMetadata = displayMetadata,
         provenance = provenance ?? PluginToolProvenance.empty;
 
   factory RuntimeTool.fromJson(Map<String, dynamic> json) {
@@ -1052,6 +1059,7 @@ class RuntimeProvider {
 
 class RuntimeSubmitResult {
   RuntimeSubmitResult({
+    required this.chatId,
     required this.output,
     required this.tools,
     required this.context,
@@ -1061,6 +1069,13 @@ class RuntimeSubmitResult {
 
   factory RuntimeSubmitResult.fromJson(Map<String, dynamic> json) {
     return RuntimeSubmitResult(
+      chatId: _string(
+        json['chatId'] ??
+            json['chat_id'] ??
+            json['chatID'] ??
+            json['sessionGroupId'] ??
+            json['session_group_id'],
+      ),
       output: _string(json['output']),
       tools: _list(json['tools'])
           .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
@@ -1073,6 +1088,7 @@ class RuntimeSubmitResult {
     );
   }
 
+  final String chatId;
   final String output;
   final List<RuntimeTool> tools;
   final RuntimeContext context;

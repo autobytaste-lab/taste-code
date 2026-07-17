@@ -185,9 +185,19 @@ class QueuedChatInput {
 }
 
 String visibleQueuedInputText(QueuedChatInput queued) {
+  final quotedDisplayText =
+      _quotedAutoByTasteWorkflowDisplayText(queued.displayText);
+  if (quotedDisplayText.isNotEmpty) {
+    return quotedDisplayText;
+  }
   final displayText = chatEndUserDisplayText(queued.displayText);
   if (displayText.isNotEmpty) {
     return displayText;
+  }
+  final quotedSteerText =
+      _quotedAutoByTasteWorkflowDisplayText(queued.steerPrompt);
+  if (quotedSteerText.isNotEmpty) {
+    return quotedSteerText;
   }
   final steerText = chatEndUserDisplayText(queued.steerPrompt);
   if (steerText.isNotEmpty) {

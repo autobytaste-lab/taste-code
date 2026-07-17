@@ -863,6 +863,7 @@ type terminalWSMessage struct {
 type streamEvent struct {
 	Seq          int64                               `json:"seq,omitempty"`
 	Type         string                              `json:"type"`
+	ChatID       string                              `json:"chatId,omitempty"`
 	Text         string                              `json:"text,omitempty"`
 	Reasoning    string                              `json:"reasoning,omitempty"`
 	Status       string                              `json:"status,omitempty"`
@@ -1081,6 +1082,7 @@ type uiErrorListResponse struct {
 }
 
 type submitResultDTO struct {
+	ChatID      string          `json:"chatId,omitempty"`
 	Output      string          `json:"output,omitempty"`
 	Tools       []toolDTO       `json:"tools,omitempty"`
 	Context     contextDTO      `json:"context"`

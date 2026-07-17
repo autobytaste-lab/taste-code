@@ -246,7 +246,8 @@ bool _mergeActiveTurnIntoPersistedAssistant({
       changed = true;
     }
   }
-  if (active.activity.trim().isNotEmpty) {
+  if (active.activity.trim().isNotEmpty &&
+      !_shouldSuppressDisplayStateActivityStatus(active.activity)) {
     persisted.setActivity(active.activity);
     changed = true;
   }
@@ -297,9 +298,18 @@ bool _activeTurnShouldReplacePersistedAssistant({
   return false;
 }
 
+bool _shouldSuppressDisplayStateActivityStatus(String status) {
+  final normalized = status.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (normalized.isEmpty) {
+    return false;
+  }
+  return RegExp(r'^worked\b', caseSensitive: false).hasMatch(normalized);
+}
+
 class ChatDisplayTurnState {
   ChatDisplayTurnState({
     this.turnId = 0,
+    this.id = '',
     this.startedAt,
     this.closed = false,
     this.seq = 0,
@@ -325,6 +335,7 @@ class ChatDisplayTurnState {
     final tokenSpeedJson = _jsonMap(json['tokenSpeed'] ?? json['token_speed']);
     return ChatDisplayTurnState(
       turnId: _int(json['turnId'] ?? json['turn_id']),
+      id: _string(json['id'] ?? json['messageId'] ?? json['message_id']),
       startedAt:
           DateTime.tryParse(_string(json['startedAt'] ?? json['started_at'])),
       closed: _bool(json['closed']),
@@ -356,6 +367,7 @@ class ChatDisplayTurnState {
   }
 
   final int turnId;
+  final String id;
   final DateTime? startedAt;
   final bool closed;
   final int seq;
@@ -381,6 +393,11 @@ class ChatDisplayTurnState {
           ? reasoningPreview
           : reasoning;
 
+  String get displayActivityStatus {
+    final value = status.trim();
+    return _shouldSuppressDisplayStateActivityStatus(value) ? '' : value;
+  }
+
   ChatMessage? toChatMessage({
     ConversationDisplayMode fallbackDisplayMode = ConversationDisplayMode.codex,
   }) {
@@ -393,6 +410,7 @@ class ChatDisplayTurnState {
       startedAt: startedAt,
       conversationDisplayMode: fallbackDisplayMode,
       finishReason: finishReason,
+      id: id,
       seq: seq,
     );
     final reasoningText = displayReasoning;
@@ -409,10 +427,11 @@ class ChatDisplayTurnState {
     for (final ask in asks) {
       message.appendAsk(ask);
     }
+    final activityStatus = displayActivityStatus;
     if (closed) {
       message.markTurnDone();
-    } else {
-      message.setActivity(status);
+    } else if (activityStatus.isNotEmpty) {
+      message.setActivity(activityStatus);
     }
     if (finishReason.trim().isNotEmpty) {
       message.setFinishReason(finishReason);

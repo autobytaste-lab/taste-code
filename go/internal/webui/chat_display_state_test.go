@@ -9,6 +9,44 @@ import (
 	"time"
 )
 
+func TestBoundedChatDisplayMessagesKeepsPromptBeforeLongAssistantTail(t *testing.T) {
+	messages := make([]chatMessageDTO, 0, backendChatDisplayTailMessageCount+2)
+	messages = append(messages, chatMessageDTO{Role: "user", Text: "please build it", Seq: 1})
+	for i := 0; i < backendChatDisplayTailMessageCount; i++ {
+		messages = append(messages, chatMessageDTO{Role: "assistant", Text: "work", Seq: int64(i + 2)})
+	}
+
+	bounded := boundedChatDisplayMessages(messages)
+	if len(bounded) != backendChatDisplayTailMessageCount+1 {
+		t.Fatalf("bounded len = %d, want %d", len(bounded), backendChatDisplayTailMessageCount+1)
+	}
+	if bounded[0].Role != "user" || bounded[0].Text != "please build it" {
+		t.Fatalf("first bounded message = %+v, want original user prompt", bounded[0])
+	}
+	for i, message := range bounded[1:] {
+		if message.Role != "assistant" {
+			t.Fatalf("bounded[%d].Role = %q, want assistant", i+1, message.Role)
+		}
+	}
+}
+
+func TestBoundedChatDisplayMessagesKeepsNormalTailWhenPromptAlreadyVisible(t *testing.T) {
+	messages := make([]chatMessageDTO, 0, backendChatDisplayTailMessageCount+1)
+	messages = append(messages, chatMessageDTO{Role: "assistant", Text: "old answer", Seq: 1})
+	messages = append(messages, chatMessageDTO{Role: "user", Text: "visible prompt", Seq: 2})
+	for i := 0; i < backendChatDisplayTailMessageCount-1; i++ {
+		messages = append(messages, chatMessageDTO{Role: "assistant", Text: "work", Seq: int64(i + 3)})
+	}
+
+	bounded := boundedChatDisplayMessages(messages)
+	if len(bounded) != backendChatDisplayTailMessageCount {
+		t.Fatalf("bounded len = %d, want %d", len(bounded), backendChatDisplayTailMessageCount)
+	}
+	if bounded[0].Role != "user" || bounded[0].Text != "visible prompt" {
+		t.Fatalf("first bounded message = %+v, want already-visible prompt", bounded[0])
+	}
+}
+
 func TestChatDisplayTurnStateSkipsEmptyExtractedXMLTools(t *testing.T) {
 	turn := activeTurn{ID: 1, StartedAt: time.Unix(0, 0)}
 	events := []streamEvent{

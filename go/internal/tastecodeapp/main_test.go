@@ -3259,8 +3259,8 @@ func TestHandleInitCommand_NewDir(t *testing.T) {
 		if !strings.Contains(string(data), "defaultProvider") {
 			t.Error("settings.json should contain defaultProvider")
 		}
-		if !strings.Contains(string(data), "anthropic") {
-			t.Error("settings.json should set provider to anthropic")
+		if !strings.Contains(string(data), "\"vllm\"") || !strings.Contains(string(data), "\"zai\"") {
+			t.Error("settings.json should register default vllm and zai providers")
 		}
 	}
 

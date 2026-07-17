@@ -159,8 +159,29 @@ func boundedChatDisplayMessages(messages []chatMessageDTO) []chatMessageDTO {
 	if len(messages) <= backendChatDisplayTailMessageCount {
 		return messages
 	}
+	tailStart := len(messages) - backendChatDisplayTailMessageCount
+	for _, message := range messages[tailStart:] {
+		if strings.EqualFold(strings.TrimSpace(message.Role), "user") {
+			out := make([]chatMessageDTO, backendChatDisplayTailMessageCount)
+			copy(out, messages[tailStart:])
+			return out
+		}
+	}
+	// Keep the prompt that led to the visible tail. A long assistant/tool-heavy
+	// response can push the preceding user row just outside the bounded display
+	// window, which makes reopened/running chat history appear to have no user
+	// message. Include only that nearest user plus the normal tail so the window
+	// remains bounded while retaining the request context.
+	for i := tailStart - 1; i >= 0; i-- {
+		if strings.EqualFold(strings.TrimSpace(messages[i].Role), "user") {
+			out := make([]chatMessageDTO, 0, backendChatDisplayTailMessageCount+1)
+			out = append(out, messages[i])
+			out = append(out, messages[tailStart:]...)
+			return out
+		}
+	}
 	out := make([]chatMessageDTO, backendChatDisplayTailMessageCount)
-	copy(out, messages[len(messages)-backendChatDisplayTailMessageCount:])
+	copy(out, messages[tailStart:])
 	return out
 }
 

@@ -82,19 +82,29 @@ class ConversationStore {
 
   /// Selects a conversation summary while its detail is still hydrating.
   /// This keeps active flags consistent without incorrectly caching a loading
-  /// placeholder as a fully hydrated conversation, and drops any stale hydrated
-  /// body so the UI cannot render an old transcript while the backend fetch is
-  /// in flight.
-  void activate(String chatId) {
+  /// placeholder as a fully hydrated conversation. By default, any stale
+  /// hydrated body is dropped so the UI cannot render an old transcript while
+  /// the backend fetch is in flight.
+  ///
+  /// Running background chats are the exception: their cached detail is the
+  /// live display state the user expects to see immediately after selecting the
+  /// sidebar row. Callers can preserve that detail while a refresh/hydration is
+  /// in flight, avoiding a temporary empty/loading conversation that hides the
+  /// still-running assistant turn.
+  void activate(String chatId, {bool preserveHydratedDetail = false}) {
     final canonical = canonicalChatHistoryId(chatId);
     if (canonical.isEmpty) {
       return;
     }
     activeChatId = canonical;
-    _details.remove(canonical);
+    if (!preserveHydratedDetail) {
+      _details.remove(canonical);
+    }
     for (final entry in summaries.entries.toList()) {
       final active = entry.key == canonical;
-      final hydrated = active ? false : entry.value.hydrated;
+      final hydrated = active
+          ? preserveHydratedDetail && _details.containsKey(canonical)
+          : entry.value.hydrated;
       if (entry.value.active != active || entry.value.hydrated != hydrated) {
         summaries[entry.key] = entry.value.copyWith(
           active: active,

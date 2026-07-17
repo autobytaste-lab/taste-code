@@ -49,7 +49,7 @@ func FormatLiveToolAction(block BubbleREPLToolBlock) ToolDisplaySummary {
 		return ToolDisplaySummary{Action: compactLiveToolAction("Running " + command), Known: true}
 	case "todo_write", "todowrite", "todo":
 		return ToolDisplaySummary{Action: "Updating task list", Known: true}
-	case "AutoByTaste":
+	case "autobytaste":
 		return formatNamedActionTool("Running AutoByTaste", input)
 	case "gsd":
 		return formatNamedActionTool("Running GSD", input)
@@ -78,7 +78,17 @@ func knownToolAction(verb, value, fallback string) ToolDisplaySummary {
 }
 
 func normalizeLiveToolName(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
+	return canonicalToolName(name)
+}
+
+func canonicalToolName(name string) string {
+	token := strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range []string{"functions.", "tools."} {
+		if strings.HasPrefix(token, prefix) {
+			return strings.TrimPrefix(token, prefix)
+		}
+	}
+	return token
 }
 
 func formatNamedActionTool(prefix string, input map[string]interface{}) ToolDisplaySummary {
@@ -155,7 +165,7 @@ func isSecretLikeKey(key string) bool {
 
 // displayToolName implements the display tool name operation.
 func displayToolName(name string) string {
-	token := strings.ToLower(strings.TrimSpace(name))
+	token := canonicalToolName(name)
 	switch token {
 	case "bash", "run_shell_command", "shell":
 		return "bash"

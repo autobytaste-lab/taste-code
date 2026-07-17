@@ -430,11 +430,24 @@ bool chatTextIsAutoByTasteWorkflowPrompt(String text) {
   if (isAutoByTastelashPrompt(trimmed)) {
     return true;
   }
-  return trimmed.startsWith('AutoByTaste: "');
+  return RegExp(r'^AutoByTaste:\s*".+"$', caseSensitive: false)
+      .hasMatch(trimmed);
+}
+
+String _quotedAutoByTasteWorkflowDisplayText(String text) {
+  final match = RegExp(
+    r'^AutoByTaste:\s*"([\s\S]*)"$',
+    caseSensitive: false,
+  ).firstMatch(text.trim());
+  return match?.group(1)?.trim() ?? '';
 }
 
 String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final trimmed = text.trim();
+  final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);
+  if (quotedAutoByTasteText.isNotEmpty) {
+    return autoByTasteWorkflowDisplayLabel;
+  }
   if (chatTextIsAutoByTasteWorkflowPrompt(trimmed)) {
     return autoByTasteWorkflowDisplayLabel;
   }

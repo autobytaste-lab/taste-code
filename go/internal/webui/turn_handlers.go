@@ -237,7 +237,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 	defer s.finishChatTurn(chatID, workspaceRoot, turnID)
 	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 
-	hub.Publish(streamEvent{Type: "start"})
+	hub.Publish(streamEvent{Type: "start", ChatID: chatID})
 	stopHeartbeat := startTurnHubHeartbeat(ctx, hub, start)
 	defer stopHeartbeat()
 	turnGit := captureTurnGitSnapshot(context.Background(), workspaceRoot)
@@ -253,6 +253,11 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 	turnCtx = ContextWithTurnEconomyMode(turnCtx, req.TurnEconomyMode)
 	turnCtx = ContextWithTurnMode(turnCtx, req.TurnMode)
 	result, err := s.cfg.SubmitChat(turnCtx, chatID, strings.TrimSpace(req.WorkspaceRoot), req.Input, req.ModelRoute, req.Attachments, req.SteerPrompt, emit)
+	if strings.TrimSpace(result.ChatID) != "" {
+		chatID = strings.TrimSpace(result.ChatID)
+	} else {
+		result.ChatID = chatID
+	}
 	s.invalidateChatSummaryCache(workspaceRoot, chatID)
 	turnSummary := finishTurnGitSnapshot(context.Background(), turnGit)
 	if err != nil {
@@ -271,6 +276,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 		}
 		hub.Publish(streamEvent{
 			Type:       "error",
+			ChatID:     result.ChatID,
 			Error:      err.Error(),
 			Result:     submitResultFromTUI(result, turnSummary),
 			DurationMS: time.Since(start).Milliseconds(),
@@ -295,6 +301,7 @@ func (s *Server) runChatTurn(ctx context.Context, cancel context.CancelCauseFunc
 	}
 	hub.Publish(streamEvent{
 		Type:       "done",
+		ChatID:     result.ChatID,
 		Result:     submitResultFromTUI(result, turnSummary),
 		DurationMS: time.Since(start).Milliseconds(),
 	})
@@ -1416,25 +1423,32 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 
 // Server.convertStreamEvent implements the convert stream event operation for the Server receiver.
 func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEvent {
+	chatID := strings.TrimSpace(event.ChatID)
 	events := make([]streamEvent, 0, 8)
+	add := func(event streamEvent) {
+		if event.ChatID == "" {
+			event.ChatID = chatID
+		}
+		events = append(events, event)
+	}
 	if event.Text != "" {
-		events = append(events, streamEvent{Type: "text", Text: event.Text})
+		add(streamEvent{Type: "text", Text: event.Text})
 	}
 	if event.Reasoning != "" {
-		events = append(events, streamEvent{Type: "reasoning", Reasoning: event.Reasoning})
+		add(streamEvent{Type: "reasoning", Reasoning: event.Reasoning})
 	}
 	if strings.TrimSpace(event.Status) != "" {
-		events = append(events, streamEvent{Type: "status", Status: strings.TrimSpace(event.Status)})
+		add(streamEvent{Type: "status", Status: strings.TrimSpace(event.Status)})
 	}
 	if event.FinishReason != "" {
-		events = append(events, streamEvent{Type: "finish", FinishReason: event.FinishReason})
+		add(streamEvent{Type: "finish", FinishReason: event.FinishReason})
 	}
 	if event.Tool != nil {
-		events = append(events, streamEvent{Type: "tool", Tool: toolFromTUI(*event.Tool)})
+		add(streamEvent{Type: "tool", Tool: toolFromTUI(*event.Tool)})
 	}
 	if event.Ask != nil {
 		askID := s.registerAsk(event.Ask.Reply)
-		events = append(events, streamEvent{Type: "ask", Ask: &askDTO{
+		add(streamEvent{Type: "ask", Ask: &askDTO{
 			ID:       askID,
 			Question: event.Ask.Question,
 			Options:  append([]string(nil), event.Ask.Options...),
@@ -1443,23 +1457,23 @@ func (s *Server) convertStreamEvent(event tui.BubbleREPLStreamEvent) []streamEve
 	}
 	if event.ContextWindow != nil {
 		context := contextFromTUI(*event.ContextWindow)
-		events = append(events, streamEvent{Type: "context", Context: &context})
+		add(streamEvent{Type: "context", Context: &context})
 	}
 	if event.TokenSpeed != nil {
-		events = append(events, streamEvent{Type: "token_speed", TokenSpeed: tokenSpeedFromTUI(*event.TokenSpeed)})
+		add(streamEvent{Type: "token_speed", TokenSpeed: tokenSpeedFromTUI(*event.TokenSpeed)})
 	}
 	if event.Compaction != nil {
-		events = append(events, streamEvent{Type: "compaction", Compaction: compactionFromTUI(*event.Compaction)})
+		add(streamEvent{Type: "compaction", Compaction: compactionFromTUI(*event.Compaction)})
 	}
 	if event.Workforce != nil {
-		events = append(events, streamEvent{Type: "workforce", Workforce: workforceFromTUI(*event.Workforce)})
+		add(streamEvent{Type: "workforce", Workforce: workforceFromTUI(*event.Workforce)})
 	}
 	if event.Provider != nil {
-		events = append(events, streamEvent{Type: "provider", Provider: providerFromTUI(event.Provider)})
+		add(streamEvent{Type: "provider", Provider: providerFromTUI(event.Provider)})
 	}
 	if event.AutoByTaste != nil {
 		s.publishAutoByTastetatusToSubscribers(*event.AutoByTaste)
-		events = append(events, streamEvent{Type: "AutoByTaste_state_changed", AutoByTaste: event.AutoByTaste})
+		add(streamEvent{Type: "AutoByTaste_state_changed", AutoByTaste: event.AutoByTaste})
 	}
 	return events
 }

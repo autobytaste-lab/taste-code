@@ -367,8 +367,9 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 	if client != nil {
 		ctx = runtimepkg.ContextWithAgentDefaultRoute(ctx, agentDefaultRouteFromClientAndRoute(client, state.modelRoute))
 	}
+	emit(tui.BubbleREPLStreamEvent{ChatID: state.session.SessionID})
 	if input == "" {
-		return tui.BubbleREPLSubmitResult{ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
+		return tui.BubbleREPLSubmitResult{ChatID: state.session.SessionID, ContextWindow: tuiContextWindow(state.runtime, client.Model())}, nil
 	}
 	if mode := webui.TurnEconomyModeFromContext(ctx); mode != "" && state.runtime != nil {
 		state.runtime.SetTurnEconomyConfig(config.TurnEconomyConfig{Mode: mode})
@@ -402,10 +403,10 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 					emitEstimatedContextWindow(len(input) + len(output) + liveGSDChars)
 				}
 				if err := runGSDInteractiveDiscovery(ctx, output, state.commandRegistry, client, emit, updateGSDContext); err != nil {
-					return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, err
+					return tui.BubbleREPLSubmitResult{ChatID: state.session.SessionID, ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, err
 				}
 				if gsdOutputHasInteractivePrompt(output) {
-					return tui.BubbleREPLSubmitResult{ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
+					return tui.BubbleREPLSubmitResult{ChatID: state.session.SessionID, ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)+liveGSDChars)}, nil
 				}
 				if shouldRunGSDImproveLive(input, output) {
 					return runAssistantTurnFor(ctx, buildGSDImproveLivePrompt(input, output), emit, state.runtime, state.monitor, state.session, m.AssistantTurnOptions)
@@ -431,11 +432,13 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 			}
 			if shouldSuppressGSDStaticTUIOutput(input, output, m.SupportsInteractivePrompts) {
 				return tui.BubbleREPLSubmitResult{
+					ChatID:        state.session.SessionID,
 					ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
 					Provider:      replTUIProviderInfo(m.Config, client),
 				}, nil
 			}
 			return tui.BubbleREPLSubmitResult{
+				ChatID:        state.session.SessionID,
 				Output:        output,
 				ContextWindow: estimatedTUIContextWindow(state.runtime, client.Model(), len(input)+len(output)),
 				Provider:      replTUIProviderInfo(m.Config, client),
@@ -448,6 +451,7 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 			state.monitor.Error("webui.chat_direct_file_request_failed", err, "chat_id", chatID, "session_id", state.session.SessionID)
 		}
 		return tui.BubbleREPLSubmitResult{
+			ChatID:        state.session.SessionID,
 			Output:        message,
 			ContextWindow: tuiContextWindow(state.runtime, client.Model()),
 		}, err
@@ -458,6 +462,7 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 		assistantOptions = assistantOptions.withAdditionalSystemPrompt(planTurnModeSystemPrompt)
 	}
 	result, err := runAssistantTurnFor(ctx, input, emit, state.runtime, state.monitor, state.session, assistantOptions)
+	result.ChatID = state.session.SessionID
 	if persistDisplayMetadataOnLatestUserMessage(state.session, attachments, steerPrompt) {
 		if saveErr := saveSessionWithRepository(state.repo, state.repoHandle, state.session); saveErr != nil && state.monitor != nil {
 			state.monitor.Error("webui.chat_user_metadata_save_failed", saveErr, "chat_id", chatID, "session_id", state.session.SessionID)
@@ -1015,7 +1020,7 @@ func (m *webChatManager) persistReference(chatID string, workspaceRoot string, s
 	if reference == "" {
 		reference = strings.TrimSpace(state.handle.ID)
 	}
-	if reference == "" {
+	if reference == "" || reference == strings.TrimSpace(chatID) {
 		return
 	}
 	if err := m.RuntimeStore.PutValue("web_chat_sessions", m.sessionMapKey(chatID, workspaceRoot), reference); err != nil {

@@ -60,13 +60,13 @@ class ChatMessage {
   /// Stable backend-assigned identifier for this message (e.g. "msg-..."). Empty
   /// for transient UI status messages and live messages before the backend has
   /// assigned an id. Used as a stable React/list key and for dedup on refresh.
-  final String id;
+  String id;
 
   /// Monotonic sequence number assigned by the backend based on message position
   /// within the session. Zero for transient UI messages and live messages before
   /// the first backend event arrives. Used as the canonical display-order key by
   /// [insertChatMessageInDisplayOrder]; falls back to [startedAt] when zero.
-  final int seq;
+  int seq;
   StringBuffer _textBuffer;
   String? _textCache;
   final StringBuffer _reasoningBuffer;

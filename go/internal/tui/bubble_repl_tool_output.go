@@ -72,11 +72,54 @@ func renderSmallImagePreview(path string, maxWidth, maxHeight int) []string {
 
 // parseJSONMap implements the parse json map operation.
 func parseJSONMap(content string) (map[string]interface{}, bool) {
+	trimmed := strings.TrimSpace(content)
 	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(content)), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+		return parsed, true
+	}
+	if err := json.Unmarshal([]byte(escapeLiteralJSONControlCharsInStrings(trimmed)), &parsed); err != nil {
 		return nil, false
 	}
 	return parsed, true
+}
+
+func escapeLiteralJSONControlCharsInStrings(content string) string {
+	var out strings.Builder
+	out.Grow(len(content))
+	inString := false
+	escaped := false
+	for _, r := range content {
+		if escaped {
+			out.WriteRune(r)
+			escaped = false
+			continue
+		}
+		if r == '\\' && inString {
+			out.WriteRune(r)
+			escaped = true
+			continue
+		}
+		if r == '"' {
+			inString = !inString
+			out.WriteRune(r)
+			continue
+		}
+		if inString {
+			switch r {
+			case '\n':
+				out.WriteString(`\n`)
+				continue
+			case '\r':
+				out.WriteString(`\r`)
+				continue
+			case '\t':
+				out.WriteString(`\t`)
+				continue
+			}
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
 }
 
 // askUserQuestionAnswer implements the ask user question answer operation.

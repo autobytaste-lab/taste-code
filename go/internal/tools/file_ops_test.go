@@ -556,11 +556,52 @@ func TestGrepSearchImplementationModeDefaultsToFullResult(t *testing.T) {
 	if out.AppliedLimit != nil {
 		t.Fatalf("applied limit = %v, want nil for default implementation mode", out.AppliedLimit)
 	}
-	if got := strings.Count(*out.Content, "func target"); got != 300 {
-		t.Fatalf("implementation count = %d, want all 300 matches above default 250-result cap", got)
+	if got := len([]rune(*out.Content)); got > defaultSearchContentBudgetChars {
+		t.Fatalf("implementation content chars = %d, want <= %d", got, defaultSearchContentBudgetChars)
 	}
-	if !strings.Contains(*out.Content, "func target299() string") {
-		t.Fatalf("full implementation output omitted final function")
+	if got := strings.Count(*out.Content, "func target"); got >= 300 {
+		t.Fatalf("implementation count = %d, want bounded output below all 300 matches", got)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "Search content was truncated") {
+		t.Fatalf("missing search budget note: %#v", out.Note)
+	}
+}
+
+func TestGrepSearchTargetedImplementationModeStaysWithinSearchBudget(t *testing.T) {
+	dir := t.TempDir()
+	fops := NewFileOps(dir)
+
+	var content strings.Builder
+	content.WriteString("package main\n\nfunc giantTarget() string {\n")
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&content, "\tpart%d := %q\n", i, strings.Repeat("x", 1000))
+	}
+	content.WriteString("\treturn part0\n}\n")
+	if err := os.WriteFile(filepath.Join(dir, "giant.go"), []byte(content.String()), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+
+	out, err := fops.GrepSearch(&GrepSearchInput{
+		Pattern:    "giantTarget",
+		Path:       ptrString(dir),
+		Glob:       ptrString("**/*.go"),
+		OutputMode: ptrString("implementation"),
+		Symbol:     ptrString("giantTarget"),
+	})
+	if err != nil {
+		t.Fatalf("grep implementation search failed: %v", err)
+	}
+	if out.Content == nil {
+		t.Fatalf("implementation search content is nil: %#v", out)
+	}
+	if len([]rune(*out.Content)) > defaultSearchContentBudgetChars {
+		t.Fatalf("implementation content length = %d, want <= %d", len([]rune(*out.Content)), defaultSearchContentBudgetChars)
+	}
+	if out.Note == nil || !strings.Contains(*out.Note, "Search content was truncated") {
+		t.Fatalf("missing search budget truncation note: %#v", out.Note)
+	}
+	if !strings.Contains(*out.Content, "func giantTarget() string") {
+		t.Fatalf("target implementation header missing from output")
 	}
 }
 

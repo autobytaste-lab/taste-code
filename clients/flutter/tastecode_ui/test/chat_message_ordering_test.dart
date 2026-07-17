@@ -116,4 +116,504 @@ void main() {
       expect(chat.seq, 7);
     });
   });
+  group('reconcileRefreshedChatInPlace', () {
+    RuntimeTool tool({required String id, bool running = true}) {
+      return RuntimeTool(
+        id: id,
+        name: 'Bash',
+        input: 'pwd',
+        output: '',
+        isError: false,
+        running: running,
+      );
+    }
+
+    test(
+        'preserves live active assistant element order after background refresh',
+        () {
+      final live = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final user = ChatMessage.user('Do it', seq: 1);
+      final active = ChatMessage.assistant('', turnDone: false, seq: 2)
+        ..appendText('Before tool. ')
+        ..upsertTool(tool(id: 'tool-1'))
+        ..appendText('After tool.');
+      live.messages.addAll([user, active]);
+      live.activeAssistant = active;
+
+      final refreshed = ChatConversation(
+        id: 'chat-1',
+        title: 'Chat',
+        totalBackendMessages: 2,
+      )..busy = true;
+      refreshed.messages.add(ChatMessage.user('Do it', seq: 1));
+      final refreshedActive = ChatMessage.assistant('', turnDone: false, seq: 2)
+        ..appendText('Before tool. After tool. More text.')
+        ..upsertTool(tool(id: 'tool-1'));
+      refreshed.messages.add(refreshedActive);
+      refreshed.activeAssistant = refreshedActive;
+
+      final resolved = reconcileRefreshedChatInPlace(
+        live,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(identical(resolved, live), isTrue);
+      expect(identical(resolved.activeAssistant, active), isTrue);
+      expect(
+        active.displayElements.map((element) => element.kind),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(active.text, 'Before tool. \nAfter tool. More text.');
+      expect(active.turnDone, isFalse);
+    });
+
+    test(
+        'preserves live element order when refreshed state is a partial window',
+        () {
+      final live = ChatConversation(id: 'chat-2', title: 'Chat')..busy = true;
+      live.messages.add(ChatMessage.user('Earlier', seq: 1));
+      live.messages.add(ChatMessage.assistant('Earlier answer', seq: 2));
+      live.messages.add(ChatMessage.user('Do it', seq: 3));
+      final active = ChatMessage.assistant('', turnDone: false, seq: 4)
+        ..appendText('Before tool. ')
+        ..upsertTool(tool(id: 'tool-2'))
+        ..appendText('After tool.');
+      live.messages.add(active);
+      live.activeAssistant = active;
+
+      final refreshed = ChatConversation(
+        id: 'chat-2',
+        title: 'Chat',
+        hasMoreBefore: true,
+        totalBackendMessages: 4,
+      )..busy = true;
+      final refreshedActive = ChatMessage.assistant('', turnDone: false, seq: 4)
+        ..appendText('Before tool. After tool. More text.')
+        ..upsertTool(tool(id: 'tool-2'));
+      refreshed.messages.add(refreshedActive);
+      refreshed.activeAssistant = refreshedActive;
+
+      reconcileRefreshedChatInPlace(live, refreshed, backendRunning: true);
+
+      expect(identical(live.activeAssistant, active), isTrue);
+      expect(live.messages.length, 4);
+      expect(
+        active.displayElements.map((element) => element.kind),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(active.text, 'Before tool. \nAfter tool. More text.');
+    });
+
+    test('replaces optimistic turn pair with persisted backend messages', () {
+      final live = ChatConversation(id: 'chat-3', title: 'Chat')..busy = true;
+      final optimisticUser = ChatMessage.user(
+        'Build the thing',
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 10),
+      );
+      final optimisticAssistant = ChatMessage.assistant(
+        '',
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 11),
+        turnDone: false,
+      )..appendText('Working');
+      live.messages.addAll([optimisticUser, optimisticAssistant]);
+      live.activeAssistant = optimisticAssistant;
+
+      final refreshed = ChatConversation(id: 'chat-3', title: 'Chat')
+        ..busy = true;
+      final persistedUser = ChatMessage.user(
+        'Build the thing',
+        id: 'msg-user-1',
+        seq: 1,
+        startedAt: DateTime.utc(2024, 4, 1),
+      );
+      final persistedAssistant = ChatMessage.assistant(
+        'Working',
+        id: 'msg-assistant-1',
+        seq: 2,
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 1),
+        turnDone: false,
+      );
+      refreshed.messages.addAll([persistedUser, persistedAssistant]);
+      refreshed.activeAssistant = persistedAssistant;
+
+      reconcileRefreshedChatInPlace(live, refreshed, backendRunning: true);
+
+      expect(live.messages, hasLength(2));
+      expect(live.messages.map((message) => message.id), [
+        'msg-user-1',
+        'msg-assistant-1',
+      ]);
+      expect(live.messages.map((message) => message.seq), [1, 2]);
+      expect(identical(live.activeAssistant, optimisticAssistant), isTrue);
+      expect(live.activeAssistant!.id, 'msg-assistant-1');
+      expect(live.activeAssistant!.seq, 2);
+    });
+  });
+
+  group('Badger KV history hydration into main chat conversation', () {
+    Map<String, dynamic> badgerMessage({
+      required String role,
+      required String text,
+      required int seq,
+      String id = '',
+      String createdAt = '2024-03-01T00:00:00.000Z',
+      String reasoning = '',
+      List<Map<String, dynamic>> elements = const [],
+      List<Map<String, dynamic>> tools = const [],
+      List<Map<String, dynamic>> attachments = const [],
+    }) {
+      return {
+        'role': role,
+        'text': text,
+        'id': id.isEmpty ? 'msg-$seq' : id,
+        'seq': seq,
+        'createdAt': createdAt,
+        if (reasoning.isNotEmpty) 'reasoning': reasoning,
+        if (elements.isNotEmpty) 'elements': elements,
+        if (tools.isNotEmpty) 'tools': tools,
+        if (attachments.isNotEmpty) 'attachments': attachments,
+      };
+    }
+
+    Map<String, dynamic> badgerDisplayState({
+      String chatId = 'chat-badger',
+      String workspaceRoot = '/workspace/project',
+      bool running = false,
+      String status = 'ready',
+      int loadedThroughSeq = 0,
+      bool truncated = false,
+      int omittedMessages = 0,
+      int? metricMessageCount,
+      required List<Map<String, dynamic>> messages,
+      Map<String, dynamic>? activeTurn,
+    }) {
+      return {
+        'chatId': chatId,
+        'workspaceRoot': workspaceRoot,
+        'running': running,
+        'status': status,
+        'loadedThroughSeq': loadedThroughSeq,
+        'truncated': truncated,
+        'omittedMessages': omittedMessages,
+        'metrics': {'messageCount': metricMessageCount ?? messages.length},
+        'messages': messages,
+        if (activeTurn != null) 'activeTurn': activeTurn,
+      };
+    }
+
+    ChatConversation hydrateMainChatFromBadgerJson(
+      Map<String, dynamic> json, {
+      String title = 'Badger chat',
+    }) {
+      return ChatDisplayState.fromJson(json).toChatConversation(title: title);
+    }
+
+    test('1 loads user and assistant rows into the active main chat surface',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'user', text: 'hello from badger', seq: 1),
+        badgerMessage(role: 'assistant', text: 'hello in main chat', seq: 2),
+      ]));
+
+      expect(chat.id, 'chat-badger');
+      expect(chat.workspacePath, '/workspace/project');
+      expect(chat.messages.map((m) => m.text), [
+        'hello from badger',
+        'hello in main chat',
+      ]);
+      expect(chat.busy, isFalse);
+      expect(chat.status, 'ready');
+    });
+
+    test('2 sorts rotated Badger segments by seq before display', () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'assistant', text: 'answer two', seq: 4),
+        badgerMessage(role: 'user', text: 'question one', seq: 1),
+        badgerMessage(role: 'assistant', text: 'answer one', seq: 2),
+        badgerMessage(role: 'user', text: 'question two', seq: 3),
+      ]));
+
+      expect(chat.messages.map((m) => m.text), [
+        'question one',
+        'answer one',
+        'question two',
+        'answer two',
+      ]);
+      expect(chatMessageOrderSummary(chat.messages).inDisplayOrder, isTrue);
+    });
+
+    test('3 preserves legacy Badger array order when any seq is missing', () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'user', text: 'legacy first', seq: 0),
+        badgerMessage(role: 'assistant', text: 'legacy second', seq: 7),
+        badgerMessage(role: 'user', text: 'legacy third', seq: 0),
+      ]));
+
+      expect(chat.messages.map((m) => m.text), [
+        'legacy first',
+        'legacy second',
+        'legacy third',
+      ]);
+      expect(chatMessageOrderSummary(chat.messages).mixedSequenced, isTrue);
+    });
+
+    test('4 filters empty Badger rows so only displayable messages render', () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'user', text: 'visible prompt', seq: 1),
+        badgerMessage(role: 'assistant', text: '   ', seq: 2),
+        badgerMessage(role: 'assistant', text: 'visible answer', seq: 3),
+      ]));
+
+      expect(chat.messages.map((m) => m.text.trim()), [
+        'visible prompt',
+        'visible answer',
+      ]);
+      expect(chat.messageCount, 2);
+    });
+
+    test('5 preserves backend message ids and seqs for later refresh matching',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'user', text: 'prompt', seq: 11, id: 'badger-u'),
+        badgerMessage(
+            role: 'assistant', text: 'answer', seq: 12, id: 'badger-a'),
+      ], loadedThroughSeq: 12));
+
+      expect(chat.messages.map((m) => m.id), ['badger-u', 'badger-a']);
+      expect(chat.messages.map((m) => m.seq), [11, 12]);
+      expect(chatMessageOrderSummary(chat.messages).allSequenced, isTrue);
+    });
+
+    test('6 maps truncated Badger window metadata to load-earlier state', () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        truncated: true,
+        omittedMessages: 8,
+        metricMessageCount: 10,
+        messages: [
+          badgerMessage(role: 'user', text: 'latest prompt', seq: 9),
+          badgerMessage(role: 'assistant', text: 'latest answer', seq: 10),
+        ],
+      ));
+
+      expect(chat.hasMoreBefore, isTrue);
+      expect(chat.totalBackendMessages, 10);
+      expect(chat.messages.map((m) => m.seq), [9, 10]);
+    });
+
+    test('7 uses Badger history to compute sidebar title and preview correctly',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'assistant', text: 'preface', seq: 1),
+        badgerMessage(
+            role: 'user', text: 'Implement the settings page', seq: 2),
+        badgerMessage(
+            role: 'assistant', text: 'Settings page implemented', seq: 3),
+      ]));
+
+      expect(chat.resolvedTitle, 'Implement the settings page');
+      expect(chat.preview, 'Settings page implemented');
+      expect(ProjectChatHistoryItem.fromChat(chat, active: true).preview,
+          'Settings page implemented');
+    });
+
+    test('8 preserves assistant reasoning from Badger payload for display', () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(messages: [
+        badgerMessage(role: 'user', text: 'explain', seq: 1),
+        badgerMessage(
+          role: 'assistant',
+          text: 'final answer',
+          reasoning: 'private chain summary',
+          seq: 2,
+        ),
+      ]));
+
+      final assistant = chat.messages.last;
+      expect(assistant.role, MessageRole.assistant);
+      expect(assistant.text, 'final answer');
+      expect(assistant.reasoningText, 'private chain summary');
+    });
+
+    test(
+        '9 merges running active turn from Badger display state into main chat',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'working',
+        messages: [
+          badgerMessage(role: 'user', text: 'build it', seq: 1),
+        ],
+        activeTurn: badgerMessage(
+          role: 'assistant',
+          text: 'building now',
+          seq: 2,
+          id: 'active-assistant',
+        ),
+      ));
+
+      expect(chat.busy, isTrue);
+      expect(chat.status, 'working');
+      expect(chat.activeAssistant, isNotNull);
+      expect(chat.messages.map((m) => m.text), ['build it', 'building now']);
+      expect(chat.messages.last.turnDone, isFalse);
+    });
+
+    test(
+        '10 suppresses worked status when hydrating background running display state',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'build it', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'persisted partial',
+            seq: 2,
+            id: 'assistant-id',
+          ),
+        ],
+        activeTurn: {
+          'id': 'assistant-id',
+          'seq': 2,
+          'text': 'persisted partial plus live text',
+          'status': 'Worked for 8s',
+        },
+      ));
+
+      expect(chat.messages, hasLength(2));
+      expect(chat.activeAssistant, same(chat.messages.last));
+      expect(chat.messages.last.text, 'persisted partial plus live text');
+      expect(chat.messages.last.activity, isEmpty);
+      expect(chat.messages.last.turnDone, isFalse);
+    });
+
+    test('10b worked-only active turn does not create an assistant message',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'build it', seq: 1),
+        ],
+        activeTurn: {
+          'id': 'assistant-id',
+          'seq': 2,
+          'status': 'Worked for 8s',
+        },
+      ));
+
+      expect(chat.messages, hasLength(1));
+      expect(chat.messages.single.role, MessageRole.user);
+      expect(chat.activeAssistant, isNull);
+    });
+
+    test(
+        '11 switching back to background running chat keeps prompt and live assistant stable',
+        () {
+      final live = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'build it', seq: 1),
+        ],
+        activeTurn: badgerMessage(
+          role: 'assistant',
+          text: 'Before tool. ',
+          seq: 2,
+          id: 'active-assistant',
+        ),
+      ));
+      final liveActive = live.activeAssistant!;
+      liveActive.upsertTool(RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: 'pwd',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      liveActive.appendText('After tool.');
+
+      final refreshed = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'build it', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'Before tool. After tool. More background text.',
+            seq: 2,
+            id: 'active-assistant',
+          ),
+        ],
+        activeTurn: badgerMessage(
+          role: 'assistant',
+          text: 'Before tool. After tool. More background text.',
+          seq: 2,
+          id: 'active-assistant',
+        ),
+      ));
+
+      final resolved = reconcileRefreshedChatInPlace(
+        live,
+        refreshed,
+        backendRunning: true,
+      );
+
+      expect(identical(resolved, live), isTrue);
+      expect(live.busy, isTrue);
+      expect(live.activeAssistant, isNotNull);
+      expect(
+          live.messages.where((m) => m.role == MessageRole.user), hasLength(1));
+      expect(live.messages.map((m) => m.text), [
+        'build it',
+        'Before tool. \nAfter tool. More background text.',
+      ]);
+      expect(
+        liveActive.displayElements.map((element) => element.kind),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(liveActive.turnDone, isFalse);
+    });
+
+    test('12 active turn ids from display state bind to persisted row', () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'prompt', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'persisted partial',
+            seq: 0,
+            id: 'assistant-id',
+          ),
+        ],
+        activeTurn: {
+          'id': 'assistant-id',
+          'text': 'persisted partial plus live text',
+          'status': 'running',
+        },
+      ));
+
+      expect(chat.messages, hasLength(2));
+      expect(chat.activeAssistant, same(chat.messages.last));
+      expect(chat.messages.last.id, 'assistant-id');
+      expect(chat.messages.last.text, 'persisted partial plus live text');
+      expect(chat.messages.last.turnDone, isFalse);
+    });
+  });
 }

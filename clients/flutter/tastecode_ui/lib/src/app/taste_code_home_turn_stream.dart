@@ -400,30 +400,19 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       inferenceParameters: queued.inferenceParameters,
     );
     if (chat.busy) {
-      final user = ChatMessage.user(
-        steerText,
-        thinkingMode: queued.thinkingMode,
-        hasExplicitThinkingMode: shouldShowChatThinkingModeMenu(
-          queued.modelRoute.isNotEmpty ? queued.modelRoute : chat.modelRoute,
-          _uiMode,
-        ),
-      );
       _mutateChatAndSummary(chat, () {
         chat.queuedInputs = chat.queuedInputs
             .where((item) => item.id != queued.id)
             .toList(growable: false);
-        chat.messages.add(user);
         chat.status = chat.queuedInputs.isEmpty
             ? 'steer sent'
             : '${chat.queuedInputs.length} queued';
       });
       _recordMessageTrace(
         chat: chat,
-        phase: 'queued_steer_user_appended',
-        message: user,
+        phase: 'queued_steer_sent',
         note: 'inputChars=${steerText.length}',
       );
-      _scrollToBottomIfActive(chat);
       _focusNode.requestFocus();
       return;
     }
@@ -431,10 +420,98 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       chat.queuedInputs = chat.queuedInputs
           .where((item) => item.id != steerQueued.id)
           .toList(growable: false);
-      chat.status = 'running queued';
+      chat.status = 'steer skipped';
     });
-    unawaited(_runQueuedInputForChat(chat, steerQueued));
     _focusNode.requestFocus();
+  }
+
+  ChatConversation _promoteLocalChatToBackendChat(
+    ChatConversation chat, {
+    required String localId,
+    required String backendId,
+    String? title,
+    ChatModelRoute? modelRoute,
+    DateTime? createdAt,
+    ProjectChatHistoryItem? historyItem,
+  }) {
+    final promoted = ChatConversation(
+      id: backendId,
+      title: title?.trim().isEmpty ?? true ? chat.title : title!.trim(),
+      workspacePath: chat.workspacePath,
+      context: chat.context,
+      modelRoute:
+          modelRoute?.isNotEmpty == true ? modelRoute! : chat.modelRoute,
+      status: chat.status,
+      activeSkills: chat.activeSkills,
+      createdAt: createdAt ?? chat.createdAt,
+      hasMoreBefore: chat.hasMoreBefore,
+      totalBackendMessages: chat.totalBackendMessages,
+    )
+      ..queuedInputs = chat.queuedInputs
+      ..activeTurnSubscription = chat.activeTurnSubscription
+      ..activeTurnDone = chat.activeTurnDone
+      ..activeAssistant = chat.activeAssistant
+      ..busy = chat.busy
+      ..stopRequested = chat.stopRequested
+      ..inactiveStreamTextCompacted = chat.inactiveStreamTextCompacted
+      ..AutoByTasteBootstrapped = chat.AutoByTasteBootstrapped
+      ..contextOverLimitNoticeShown = chat.contextOverLimitNoticeShown
+      ..activeInput = chat.activeInput;
+    promoted.compactionNoticeKeys.addAll(chat.compactionNoticeKeys);
+    promoted.messages.addAll(chat.messages);
+    promoted.toolFeed.addAll(chat.toolFeed);
+    if (chat.isBodyCompacted) {
+      promoted.compactBody();
+    } else {
+      promoted.markBodyHydrated();
+    }
+
+    _setHomeState(() {
+      final index = _chats.indexWhere(
+        (item) => canonicalChatHistoryId(item.id) == localId,
+      );
+      if (index >= 0) {
+        _chats[index] = promoted;
+      } else {
+        _chats.add(promoted);
+      }
+      if (canonicalChatHistoryId(_activeChatId) == localId) {
+        _activeChatId = backendId;
+      }
+      _conversationStore.remove(localId);
+      _conversationStore.activateHydrated(promoted);
+      final workspaceKey = normalizeWorkspacePath(promoted.workspacePath);
+      final history = _chatHistoryByWorkspace[workspaceKey];
+      final item = historyItem;
+      if (history != null &&
+          item != null &&
+          !history.any(
+              (entry) => canonicalChatHistoryId(entry.chatId) == backendId)) {
+        _chatHistoryByWorkspace[workspaceKey] = [item, ...history];
+      }
+    });
+    _notifyConversationSummariesChanged();
+    _notifyActiveConversationChanged();
+    return promoted;
+  }
+
+  ChatConversation _adoptBackendChatIdFromTurnEvent(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    final localId = canonicalChatHistoryId(chat.id);
+    if (!localId.startsWith('local-')) {
+      return chat;
+    }
+    final backendId = canonicalChatHistoryId(event.chatId);
+    if (backendId.isEmpty || backendId == localId) {
+      return chat;
+    }
+    return _promoteLocalChatToBackendChat(
+      chat,
+      localId: localId,
+      backendId: backendId,
+    );
   }
 
   Future<ChatConversation> _ensureBackendChatForOutgoingTurn(
@@ -598,6 +675,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           final terminal = event.type == 'done' || event.type == 'error';
           if (terminal) {
             receivedTerminalEvent = true;
+            chat = _adoptBackendChatIdFromTurnEvent(chat, event);
           }
           _applyEventToChat(chat, event);
           // Protocol completion is authoritative. Some HTTP proxies and gRPC

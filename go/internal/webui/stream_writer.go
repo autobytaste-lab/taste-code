@@ -93,6 +93,7 @@ func submitResultFromTUI(result tui.BubbleREPLSubmitResult, turnSummary *turnSum
 		tools = append(tools, *toolFromTUI(tool))
 	}
 	return &submitResultDTO{
+		ChatID:      result.ChatID,
 		Output:      result.Output,
 		Tools:       tools,
 		Context:     contextFromTUI(result.ContextWindow),

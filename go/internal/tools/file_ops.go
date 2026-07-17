@@ -682,17 +682,15 @@ func (f *FileOps) GrepSearch(input *GrepSearchInput) (*GrepSearchOutput, error) 
 		} else if climit != nil && note == nil {
 			note = ptrString("Implementation output was truncated by head_limit. Increase head_limit or narrow symbol/path/glob to see omitted class or function body lines.")
 		}
-		// Targeted implementation searches are intentionally allowed to return full
-		// bodies by default. Only apply the generic search content budget when an
-		// explicit/default head limit is already bounding output or when the search is
-		// broad enough to receive the default implementation head limit. This avoids a
-		// misleading nil AppliedLimit with silently truncated implementation bodies.
-		if headLimit > 0 || broadImplementationLimit {
-			var contentCharLimited bool
-			contentLines, contentCharLimited = limitSearchStringsByCharBudget(contentLines, defaultSearchContentBudgetChars, "[content truncated to stay under search tool budget]")
-			if contentCharLimited {
-				note = appendSearchNote(note, "Search content was truncated to keep the tool result under the 6000-token budget. Rerun with a narrower path, glob, symbol, context, offset, or head_limit to inspect more matches.")
-			}
+		// Always enforce a final character budget for implementation output. A
+		// targeted implementation search can legitimately return a complete class or
+		// function body, but generated files or very large symbols can otherwise
+		// produce hundreds of thousands of tokens and overflow the next model
+		// request's context window.
+		var contentCharLimited bool
+		contentLines, contentCharLimited = limitSearchStringsByCharBudget(contentLines, defaultSearchContentBudgetChars, "[content truncated to stay under search tool budget]")
+		if contentCharLimited {
+			note = appendSearchNote(note, "Search content was truncated to keep the tool result under the 6000-token budget. Rerun with a narrower path, glob, symbol, context, offset, or head_limit to inspect more matches.")
 		}
 
 		return &GrepSearchOutput{

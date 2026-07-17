@@ -278,6 +278,41 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           canonicalChatHistoryId(chat.id) == chatId &&
           _chatBelongsToActiveWorkspace(chat),
     );
+    final existing = existingIndex >= 0 ? _chats[existingIndex] : null;
+    final cached = _conversationStore.detailFor(chatId)?.chat;
+    final reusable = existing?.hasLiveWork == true
+        ? existing
+        : cached != null &&
+                _chatBelongsToActiveWorkspace(cached) &&
+                (cached.hasLiveWork ||
+                    (item.running && cached.messages.isNotEmpty))
+            ? cached
+            : null;
+    if (reusable != null) {
+      reusable
+        ..busy = item.running || reusable.busy
+        ..status = status.trim().isEmpty ? reusable.status : status;
+      if (existingIndex >= 0) {
+        _chats[existingIndex] = reusable;
+      } else {
+        _chats.add(reusable);
+      }
+      _conversationStore.upsertSummary(
+        ConversationSummary.fromChat(reusable, active: chatId == _activeChatId)
+            .copyWith(
+          title: reusable.resolvedTitle,
+          preview: reusable.preview,
+          messageCount: math.max(item.messageCount, reusable.messageCount),
+          userCount: math.max(item.userCount, reusable.userCount),
+          assistantCount:
+              math.max(item.assistantCount, reusable.assistantCount),
+          running: item.running || reusable.hasLiveWork,
+          status: item.status.trim().isEmpty ? reusable.status : item.status,
+          hydrated: true,
+        ),
+      );
+      return reusable;
+    }
     final chat = ChatConversation(
       id: chatId,
       title: title,
@@ -342,7 +377,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       final existingDetail = _conversationStore.detailFor(id);
       if (existingDetail != null &&
           _displayStateWouldDowngradeHydratedChat(
-            existingDetail.chat,
+            existingDetail,
             displayState,
             refreshed,
           )) {
@@ -430,12 +465,18 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   }
 
   bool _displayStateWouldDowngradeHydratedChat(
-    ChatConversation existing,
+    ConversationDetail existingDetail,
     ChatDisplayState displayState,
     ChatConversation refreshed,
   ) {
+    final existing = existingDetail.chat;
     if (existing.messages.isEmpty || refreshed.messages.isEmpty) {
       return false;
+    }
+    if (existingDetail.isFullyLoaded &&
+        (displayState.truncated || displayState.omittedMessages > 0) &&
+        existing.messages.length >= refreshed.messages.length) {
+      return true;
     }
     if (existing.hasLiveWork || displayState.running) {
       return false;
@@ -482,7 +523,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _providerManagerPageVisible = false;
       final selected = _ensureHistoryPlaceholder(item);
       _activeChatId = chatId;
-      _conversationStore.activate(chatId);
+      _conversationStore.activate(
+        chatId,
+        preserveHydratedDetail: selected.hasLiveWork ||
+            (item.running && selected.messages.isNotEmpty),
+      );
       _chatHydrationErrors.remove(chatId);
       if (!alreadyHydrating) {
         _hydratingChatIds.add(chatId);
@@ -511,6 +556,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       final conversation = await _chatApi.fetchProjectChatConversation(
         chatId,
         cwd: workspacePath,
+        full: item.running,
       );
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat API response received: chatId=$chatId, messageCount=${conversation.messages.length}');

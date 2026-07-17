@@ -360,6 +360,73 @@ func TestChatHistoryAPIListsBadgerBackedSessions(t *testing.T) {
 	}
 }
 
+func TestChatHistoryAPIFullDetailLoadsAllBadgerBackedSessionMessages(t *testing.T) {
+	workspace := t.TempDir()
+	badgerPath := filepath.Join(t.TempDir(), "badger-sessions")
+	repo, err := badgerrepo.Open(badgerPath, workspace)
+	if err != nil {
+		t.Fatalf("open badger repo: %v", err)
+	}
+	defer repo.Close()
+
+	created, err := repo.Create(context.Background(), persist.CreateSessionRequest{
+		WorkspaceRoot: workspace,
+		SessionID:     "badger-long-running-chat",
+	})
+	if err != nil {
+		t.Fatalf("create badger session: %v", err)
+	}
+	for i := 0; i < defaultChatConversationDisplayWindowMessages+15; i++ {
+		msg := types.NewUserText(fmt.Sprintf("badger prompt %03d", i))
+		msg.Seq = int64(i + 1)
+		if err := repo.AppendMessage(context.Background(), created.Handle, msg); err != nil {
+			t.Fatalf("append badger message %d: %v", i, err)
+		}
+	}
+
+	handler := NewHandler(Config{
+		Submit: noopSubmit,
+		CWD:    workspace,
+		SessionRepository: func(context.Context, string) (persist.Repository, error) {
+			return repo, nil
+		},
+	})
+
+	windowReq := httptest.NewRequest(http.MethodGet, "/api/chat-history/badger-long-running-chat?cwd="+url.QueryEscape(workspace), nil)
+	windowRec := httptest.NewRecorder()
+	handler.ServeHTTP(windowRec, windowReq)
+	if windowRec.Code != http.StatusOK {
+		t.Fatalf("window status = %d body=%s", windowRec.Code, windowRec.Body.String())
+	}
+	var windowed chatConversationResponse
+	if err := json.NewDecoder(windowRec.Body).Decode(&windowed); err != nil {
+		t.Fatalf("decode windowed response: %v", err)
+	}
+	if len(windowed.Messages) != defaultChatConversationDisplayWindowMessages || !windowed.HasMoreBefore {
+		t.Fatalf("windowed messages = %d hasMoreBefore=%v, want %d/true", len(windowed.Messages), windowed.HasMoreBefore, defaultChatConversationDisplayWindowMessages)
+	}
+	if windowed.TotalMessages != defaultChatConversationDisplayWindowMessages+15 {
+		t.Fatalf("windowed total = %d", windowed.TotalMessages)
+	}
+
+	fullReq := httptest.NewRequest(http.MethodGet, "/api/chat-history/badger-long-running-chat?cwd="+url.QueryEscape(workspace)+"&full=true", nil)
+	fullRec := httptest.NewRecorder()
+	handler.ServeHTTP(fullRec, fullReq)
+	if fullRec.Code != http.StatusOK {
+		t.Fatalf("full status = %d body=%s", fullRec.Code, fullRec.Body.String())
+	}
+	var full chatConversationResponse
+	if err := json.NewDecoder(fullRec.Body).Decode(&full); err != nil {
+		t.Fatalf("decode full response: %v", err)
+	}
+	if len(full.Messages) != defaultChatConversationDisplayWindowMessages+15 || full.HasMoreBefore {
+		t.Fatalf("full messages = %d hasMoreBefore=%v, want %d/false", len(full.Messages), full.HasMoreBefore, defaultChatConversationDisplayWindowMessages+15)
+	}
+	if full.Messages[0].Text != "badger prompt 000" || full.Messages[len(full.Messages)-1].Text != "badger prompt 134" {
+		t.Fatalf("full first/last = %q/%q", full.Messages[0].Text, full.Messages[len(full.Messages)-1].Text)
+	}
+}
+
 func TestChatHistoryAPICreatesBadgerBackedSession(t *testing.T) {
 	workspace := t.TempDir()
 	badgerPath := filepath.Join(t.TempDir(), "badger-sessions")

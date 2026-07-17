@@ -34,6 +34,8 @@ class ChatConversation {
   bool busy = false;
   bool stopRequested = false;
   bool inactiveStreamTextCompacted = false;
+  // Legacy public state name used across the UI domain.
+  // ignore: non_constant_identifier_names
   bool AutoByTasteBootstrapped = false;
   bool contextOverLimitNoticeShown = false;
   String activeInput = '';
@@ -528,7 +530,16 @@ ChatConversation reconcileRefreshedChatInPlace(
     )) {
       continue;
     }
-    insertChatMessageInDisplayOrder(existing.messages, message);
+    final activeAssistantIndex = activeAssistantForRebind == null
+        ? -1
+        : existing.messages.indexWhere(
+            (item) => identical(item, activeAssistantForRebind),
+          );
+    if (activeAssistantIndex >= 0) {
+      existing.messages.insert(activeAssistantIndex, message);
+    } else {
+      insertChatMessageInDisplayOrder(existing.messages, message);
+    }
   }
   _dedupeLocalOnlyUserPromptMessages(existing.messages);
   existing.toolFeed
@@ -573,6 +584,28 @@ ChatMessage? _activeAssistantForRefreshedRebind({
   if (refreshedActiveAssistant == null) {
     return liveActiveAssistant;
   }
+  if (_chatMessagesRepresentSameBackendMessage(
+        liveActiveAssistant,
+        refreshedActiveAssistant,
+      ) &&
+      _mergeRefreshedActiveAssistantPreservingLiveOrder(
+        live: liveActiveAssistant,
+        refreshed: refreshedActiveAssistant,
+      )) {
+    _adoptBackendMessageIdentity(liveActiveAssistant, refreshedActiveAssistant);
+    return liveActiveAssistant;
+  }
+  if (_chatMessagesRepresentSameOptimisticTurnMessage(
+    liveActiveAssistant,
+    refreshedActiveAssistant,
+  )) {
+    _adoptBackendMessageIdentity(liveActiveAssistant, refreshedActiveAssistant);
+    _mergeRefreshedActiveAssistantPreservingLiveOrder(
+      live: liveActiveAssistant,
+      refreshed: refreshedActiveAssistant,
+    );
+    return liveActiveAssistant;
+  }
   return _refreshedMessageWouldDowngradeLiveMessage(
     liveActiveAssistant,
     refreshedActiveAssistant,
@@ -580,6 +613,94 @@ ChatMessage? _activeAssistantForRefreshedRebind({
   )
       ? liveActiveAssistant
       : refreshedActiveAssistant;
+}
+
+bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
+  required ChatMessage live,
+  required ChatMessage refreshed,
+}) {
+  if (live.role != MessageRole.assistant ||
+      refreshed.role != MessageRole.assistant ||
+      live.elements.isEmpty) {
+    return false;
+  }
+
+  var merged = false;
+  final refreshedReasoning = refreshed.reasoningText;
+  final liveReasoning = live.reasoningText;
+  if (refreshedReasoning.trim().isNotEmpty &&
+      refreshedReasoning.length > liveReasoning.length &&
+      refreshedReasoning.startsWith(liveReasoning)) {
+    live.appendReasoning(refreshedReasoning.substring(liveReasoning.length));
+    merged = true;
+  } else if (refreshedReasoning.trim().isNotEmpty &&
+      liveReasoning.trim().isEmpty &&
+      !live.elements.any((element) =>
+          element.kind == ConversationElementKind.reasoning &&
+          element.text.trim() == refreshedReasoning.trim())) {
+    live.appendReasoning(refreshedReasoning);
+    merged = true;
+  }
+
+  final refreshedText = refreshed.text;
+  final liveText = live.text;
+  if (refreshedText.trim().isNotEmpty &&
+      refreshedText.length > liveText.length &&
+      refreshedText.startsWith(liveText)) {
+    live.appendText(refreshedText.substring(liveText.length));
+    merged = true;
+  } else {
+    final liveTextWithoutTurnBreaks = liveText.replaceAll('\n', '');
+    if (refreshedText.trim().isNotEmpty &&
+        liveTextWithoutTurnBreaks.trim().isNotEmpty &&
+        refreshedText.length > liveTextWithoutTurnBreaks.length &&
+        refreshedText.startsWith(liveTextWithoutTurnBreaks)) {
+      live.appendText(
+          refreshedText.substring(liveTextWithoutTurnBreaks.length));
+      merged = true;
+    } else if (refreshedText.trim().isNotEmpty &&
+        liveText.trim().isEmpty &&
+        !live.elements.any((element) =>
+            element.kind == ConversationElementKind.text &&
+            element.text.trim() == refreshedText.trim())) {
+      live.appendText(refreshedText);
+      merged = true;
+    }
+  }
+
+  for (final tool in refreshed.tools.values) {
+    final before = live.tools[tool.key];
+    live.upsertTool(tool);
+    merged = merged || before != live.tools[tool.key];
+  }
+  for (final ask in refreshed.asks) {
+    final alreadyPresent = live.asks.any((existing) =>
+        (existing.id.trim().isNotEmpty && existing.id == ask.id) ||
+        (existing.question.trim().isNotEmpty &&
+            existing.question == ask.question));
+    if (!alreadyPresent) {
+      live.appendAsk(ask);
+      merged = true;
+    }
+  }
+  if (refreshed.activity.trim().isNotEmpty &&
+      !_shouldSuppressDisplayStateActivityStatus(refreshed.activity)) {
+    live.setActivity(refreshed.activity);
+    merged = true;
+  }
+  if (refreshed.finishReason.trim().isNotEmpty) {
+    live.setFinishReason(refreshed.finishReason);
+    merged = true;
+  }
+  if (refreshed.ttftMs != 0) {
+    live.ttftMs = refreshed.ttftMs;
+  }
+  if (refreshed.tokensPerSecond != 0) {
+    live.tokensPerSecond = refreshed.tokensPerSecond;
+  }
+  live.turnDone = false;
+  live.completedAt = null;
+  return merged || live.elements.isNotEmpty;
 }
 
 void _mergeRefreshedMessagesIntoExistingWindow(
@@ -595,6 +716,13 @@ void _mergeRefreshedMessagesIntoExistingWindow(
     );
     if (matchIndex >= 0) {
       final existingMessage = existing.messages[matchIndex];
+      if (identical(existingMessage, existing.activeAssistant) &&
+          _mergeRefreshedActiveAssistantPreservingLiveOrder(
+            live: existingMessage,
+            refreshed: refreshed,
+          )) {
+        continue;
+      }
       if (_refreshedMessageWouldDowngradeLiveMessage(
         existingMessage,
         refreshed,
@@ -632,6 +760,15 @@ void _rebindRefreshedActiveAssistant(
     existing.messages,
     refreshedActiveAssistant,
   );
+  if (existingMatch != null &&
+      identical(existingMatch, existing.activeAssistant) &&
+      _mergeRefreshedActiveAssistantPreservingLiveOrder(
+        live: existingMatch,
+        refreshed: refreshedActiveAssistant,
+      )) {
+    existing.activeAssistant = existingMatch;
+    return;
+  }
   if (existingMatch != null &&
       _refreshedMessageWouldDowngradeLiveMessage(
         existingMatch,
@@ -698,6 +835,47 @@ bool _refreshedMessageWouldDowngradeLiveMessage(
     return false;
   }
   return existingText.length > refreshedText.length;
+}
+
+void _adoptBackendMessageIdentity(ChatMessage target, ChatMessage source) {
+  if (target.id.trim().isEmpty && source.id.trim().isNotEmpty) {
+    target.id = source.id;
+  }
+  if (target.seq == 0 && source.seq > 0) {
+    target.seq = source.seq;
+  }
+}
+
+bool _chatMessagesRepresentSameOptimisticTurnMessage(
+    ChatMessage a, ChatMessage b) {
+  if (a.role != b.role) {
+    return false;
+  }
+  final oneIsOptimistic = (a.id.trim().isEmpty && a.seq == 0) ||
+      (b.id.trim().isEmpty && b.seq == 0);
+  if (!oneIsOptimistic) {
+    return false;
+  }
+  final aText = a.text.trim();
+  final bText = b.text.trim();
+  final aReasoning = a.reasoningText.trim();
+  final bReasoning = b.reasoningText.trim();
+  if (a.role == MessageRole.user) {
+    return aText.isNotEmpty && aText == bText;
+  }
+  if (aText.isEmpty && bText.isEmpty) {
+    return aReasoning.isNotEmpty && aReasoning == bReasoning;
+  }
+  return (aText.isNotEmpty &&
+          bText.isNotEmpty &&
+          (aText == bText ||
+              aText.startsWith(bText) ||
+              bText.startsWith(aText))) &&
+      (aReasoning.isEmpty ||
+          bReasoning.isEmpty ||
+          aReasoning == bReasoning ||
+          aReasoning.startsWith(bReasoning) ||
+          bReasoning.startsWith(aReasoning));
 }
 
 bool _chatMessagesRepresentSameBackendMessage(ChatMessage a, ChatMessage b) {
@@ -816,6 +994,25 @@ void replaceRefreshedActiveAssistantMessage(
       return;
     }
   }
+  final backendMatchIndex = chat.messages.indexWhere(
+    (message) => _chatMessagesRepresentSameBackendMessage(
+      message,
+      activeAssistant,
+    ),
+  );
+  if (backendMatchIndex >= 0) {
+    final backendMatch = chat.messages[backendMatchIndex];
+    if (backendMatch.role == MessageRole.assistant &&
+        activeAssistant.role == MessageRole.assistant &&
+        !activeAssistant.turnDone) {
+      _mergeRefreshedActiveAssistantPreservingLiveOrder(
+        live: activeAssistant,
+        refreshed: backendMatch,
+      );
+    }
+    chat.messages[backendMatchIndex] = activeAssistant;
+    return;
+  }
   for (var index = chat.messages.length - 1; index >= 0; index--) {
     final message = chat.messages[index];
     if (message.role == MessageRole.assistant && !message.turnDone) {
@@ -852,7 +1049,7 @@ bool shouldRetainInactiveAssistantDetail(
   if (active) {
     return true;
   }
-  if (chat.busy || chat.activeAssistant != null) {
+  if (chat.busy || chat.hasLiveWork || chat.activeAssistant != null) {
     return true;
   }
   if (chat.queuedInputs.isNotEmpty) {

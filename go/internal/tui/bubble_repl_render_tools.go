@@ -4,7 +4,6 @@
 package tui
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -276,7 +275,7 @@ func renderCollapsedRelevantToolPreviewRows(entries []bubbleEntry, width int, fr
 func collapsedRelevantToolPreviewText(entry bubbleEntry) string {
 	input, _ := parseJSONMap(entry.ToolInput)
 	output, _ := parseJSONMap(entry.Content)
-	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	switch canonicalToolName(entry.ToolName) {
 	case "read_file", "read":
 		if path := compactToolHeaderPath(firstToolHeaderString(input, output, "path", "filePath", "file_path", "filename", "filepath")); path != "" {
 			return "◇ Reading file " + path
@@ -419,7 +418,7 @@ func collapsedToolPreviewText(entry bubbleEntry, frame int, width int) string {
 // isSearchPreviewPreferredTool returns true when the expanded formatter has better compact
 // count wording than generic JSON field rendering.
 func isSearchPreviewPreferredTool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "grep_search", "grep", "glob_search", "glob":
 		return true
 	default:
@@ -549,7 +548,7 @@ func aggregateToolPhase(entry bubbleEntry, status string) string {
 }
 
 func compactToolCategory(name string) string {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
 		return "read"
 	case "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
@@ -754,7 +753,7 @@ func defaultExpandedToolGroup(group toolEntryGroup) toolEntryGroup {
 }
 
 func isDefaultExpandedToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "read_file", "read", "write_file", "create_file", "write", "edit_file", "notebook_edit", "edit":
 		return true
 	default:
@@ -972,7 +971,7 @@ func explorationToolDetail(entry bubbleEntry) string {
 
 // isExplorationToolName implements the is exploration tool name operation.
 func isExplorationToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "read_file", "read", "read_mcp_resource", "list_mcp_resources",
 		"grep_search", "glob_search", "web_search", "tool_search", "grep", "glob", "search":
 		return true
@@ -1109,7 +1108,7 @@ func colorLiveToolActionFilename(line string) string {
 
 // isBashToolName implements the is bash tool name operation.
 func isBashToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "bash", "run_shell_command", "shell", "powershell":
 		return true
 	default:
@@ -1135,7 +1134,7 @@ func renderBashToolLine(line string, width int) string {
 
 // isTodoToolName implements the is todo tool name operation.
 func isTodoToolName(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "todowrite", "todo_write", "todos", "todo":
 		return true
 	default:
@@ -1340,7 +1339,7 @@ func toolHeaderTodoCount(input, output map[string]interface{}) int {
 
 // isBrowserPreviewToolName implements the is browser preview tool name operation.
 func isBrowserPreviewToolName(name string) bool {
-	token := strings.ToLower(strings.TrimSpace(name))
+	token := canonicalToolName(name)
 	return token == "browser_screenshot"
 }
 
@@ -1367,7 +1366,7 @@ func changedFilesFromToolEntry(entry bubbleEntry) []string {
 
 // changedFileSummariesFromToolEntry implements the changed file summaries from tool entry operation.
 func changedFileSummariesFromToolEntry(entry bubbleEntry) []changedFileSummary {
-	token := strings.ToLower(strings.TrimSpace(entry.ToolName))
+	token := canonicalToolName(entry.ToolName)
 	input, _ := parseJSONMap(entry.ToolInput)
 	output, _ := parseJSONMap(entry.Content)
 	var stats []changedFileSummary
@@ -1460,7 +1459,7 @@ func changedFileSummaryHasLineStats(stats []changedFileSummary, path string) boo
 
 // isFileMutationToolName implements the is file mutation tool name operation.
 func isFileMutationToolName(name string) bool {
-	token := strings.ToLower(strings.TrimSpace(name))
+	token := canonicalToolName(name)
 	switch token {
 	case "write_file", "write", "create_file", "edit_file", "edit", "notebook_edit", "apply_patch", "patch", "str_replace_editor", "str_replace_based_edit_tool":
 		return true
@@ -1625,7 +1624,7 @@ func animatedPhaseLabel(phase string, frame int) string {
 
 // toolPhaseLabel implements the tool phase label operation.
 func toolPhaseLabel(name string) string {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "read_file", "read", "read_mcp_resource", "list_mcp_resources":
 		return "Exploring"
 	case "grep_search", "glob_search", "web_search", "tool_search", "grep", "glob":
@@ -1649,7 +1648,7 @@ func toolPhaseLabel(name string) string {
 
 // isAskUserQuestionTool implements the is ask user question tool operation.
 func isAskUserQuestionTool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "ask_user_question", "askuserquestion":
 		return true
 	default:
@@ -1659,7 +1658,7 @@ func isAskUserQuestionTool(name string) bool {
 
 // isFileChangeTool implements the is file change tool operation.
 func isFileChangeTool(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
+	switch canonicalToolName(name) {
 	case "write_file", "write", "edit_file", "edit":
 		return true
 	default:
@@ -1960,7 +1959,7 @@ func toolDetailsHiddenInCollapsedRow(entry bubbleEntry) bool {
 	if isFileChangeTool(displayToolName(entry.ToolName)) || isBashToolName(entry.ToolName) || isTodoToolName(entry.ToolName) || isAskUserQuestionTool(entry.ToolName) {
 		return false
 	}
-	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	switch canonicalToolName(entry.ToolName) {
 	case "video":
 		return false
 	}
@@ -2061,12 +2060,12 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 		return strings.Split(content, "\n")
 	}
 
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+	parsed, ok := parseJSONMap(content)
+	if !ok {
 		return strings.Split(content, "\n")
 	}
 
-	switch strings.ToLower(entry.ToolName) {
+	switch canonicalToolName(entry.ToolName) {
 	case "team_create", "team_get", "team_list", "teamstatus", "teamcreate", "teamget", "teamlist", "autonomous", "automation", "agent":
 		if lines := formatWorkforceToolOutput(entry.ToolName, content); len(lines) > 0 {
 			return lines
@@ -2122,7 +2121,7 @@ func toolOutputDisplayLines(entry bubbleEntry, showOutput bool, frame int) []str
 
 // hiddenToolDisplayLines implements the hidden tool display lines operation.
 func hiddenToolDisplayLines(entry bubbleEntry, content string, frame int) []string {
-	switch strings.ToLower(strings.TrimSpace(entry.ToolName)) {
+	switch canonicalToolName(entry.ToolName) {
 	case "bash", "run_shell_command", "shell", "powershell":
 		if entry.Running {
 			return formatBashRunningToolLines(entry.ToolInput)

@@ -47,6 +47,7 @@ type BubbleREPLConfig struct {
 
 // BubbleREPLStreamEvent streams assistant deltas and finish state into the active TUI response.
 type BubbleREPLStreamEvent struct {
+	ChatID        string
 	Text          string
 	Reasoning     string
 	Status        string
@@ -197,6 +198,7 @@ type BubbleREPLToolBlock struct {
 
 // BubbleREPLSubmitResult is the complete result of one submitted prompt.
 type BubbleREPLSubmitResult struct {
+	ChatID        string
 	Output        string
 	Tools         []BubbleREPLToolBlock
 	ContextWindow BubbleREPLContextWindow

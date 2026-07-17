@@ -5,9 +5,11 @@ package tastecodeapp
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	jsonlrepo "github.com/autobytaste-lab/tastecode-go/internal/session/persist/jsonl"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
@@ -76,5 +78,41 @@ func TestPersistWorkforceTeamCompletionForStateSavesSummaryToRepository(t *testi
 		if !strings.Contains(persisted, want) {
 			t.Fatalf("persisted summary missing %q:\n%s", want, persisted)
 		}
+	}
+}
+
+func TestPersistReferenceSkipsSelfMapping(t *testing.T) {
+	workspaceRoot := t.TempDir()
+	runtimeStore, err := runtimestore.OpenWithoutMigration(filepath.Join(t.TempDir(), "runtime.sqlite"))
+	if err != nil {
+		t.Fatalf("OpenWithoutMigration: %v", err)
+	}
+	defer runtimeStore.Close()
+	manager := newWebChatManager(webChatManagerOptions{
+		BaseCWD:      workspaceRoot,
+		RuntimeStore: runtimeStore,
+	})
+	stateRepo, err := jsonlrepo.FromDataDir(t.TempDir(), workspaceRoot)
+	if err != nil {
+		t.Fatalf("jsonl FromDataDir: %v", err)
+	}
+	loaded, err := stateRepo.Create(context.Background(), persist.CreateSessionRequest{
+		WorkspaceRoot: workspaceRoot,
+		SessionID:     "same-id",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	state := &webChatRuntime{
+		chatID:  "same-id",
+		session: loaded.Session,
+	}
+
+	manager.persistReference("same-id", workspaceRoot, state)
+
+	if got, found, err := runtimeStore.GetValue("web_chat_sessions", manager.sessionMapKey("same-id", workspaceRoot)); err != nil {
+		t.Fatalf("GetValue: %v", err)
+	} else if found {
+		t.Fatalf("self mapping was persisted as %q", got)
 	}
 }
