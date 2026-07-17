@@ -43,6 +43,25 @@ String composerModelLabel(
   ]);
 }
 
+const runtimeDefaultCodexModel = 'gpt-5.5';
+
+String _defaultModelForProviderChoice(RuntimeProviderChoice? choice) {
+  final values = [
+    choice?.id ?? '',
+    choice?.label ?? '',
+    choice?.type ?? '',
+    choice?.provider ?? '',
+    choice?.auth ?? '',
+  ].map((value) => value.trim().toLowerCase()).toSet();
+  if (values.contains('codex') ||
+      values.contains('chatgpt') ||
+      values.contains('openai-codex') ||
+      values.contains('oauth')) {
+    return runtimeDefaultCodexModel;
+  }
+  return '';
+}
+
 ChatModelRoute chatModelRouteForProviderSelection({
   required RuntimeSession? session,
   required RuntimeProviderChoice? choice,
@@ -63,6 +82,7 @@ ChatModelRoute chatModelRouteForProviderSelection({
     model: firstNonEmpty([
       choice?.model ?? '',
       sessionModelBelongsToChoice ? (session?.model ?? '') : '',
+      _defaultModelForProviderChoice(choice),
     ]),
     baseUrl: choice?.baseUrl ?? '',
   );

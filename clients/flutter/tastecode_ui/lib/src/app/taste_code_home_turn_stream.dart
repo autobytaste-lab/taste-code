@@ -481,10 +481,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       _conversationStore.remove(localId);
       _conversationStore.activateHydrated(promoted);
       final workspaceKey = normalizeWorkspacePath(promoted.workspacePath);
-      final history = _chatHistoryByWorkspace[workspaceKey];
+      final history = _chatHistoryByWorkspace[workspaceKey] ??
+          const <ProjectChatHistoryItem>[];
       final item = historyItem;
-      if (history != null &&
-          item != null &&
+      if (item != null &&
           !history.any(
               (entry) => canonicalChatHistoryId(entry.chatId) == backendId)) {
         _chatHistoryByWorkspace[workspaceKey] = [item, ...history];
@@ -583,10 +583,10 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         _conversationStore.remove(localId);
         _conversationStore.activateHydrated(promoted);
         final workspaceKey = normalizeWorkspacePath(promoted.workspacePath);
-        final history = _chatHistoryByWorkspace[workspaceKey];
-        if (history != null &&
-            !history.any(
-                (item) => canonicalChatHistoryId(item.chatId) == backendId)) {
+        final history = _chatHistoryByWorkspace[workspaceKey] ??
+            const <ProjectChatHistoryItem>[];
+        if (!history
+            .any((item) => canonicalChatHistoryId(item.chatId) == backendId)) {
           _chatHistoryByWorkspace[workspaceKey] = [created, ...history];
         }
       });

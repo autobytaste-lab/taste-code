@@ -105,6 +105,25 @@ func TestDefaultBaseURL(t *testing.T) {
 	}
 }
 
+func TestNewClientCodexDefaultsToGPT55(t *testing.T) {
+	t.Setenv("OPENAI_BASE_URL", "")
+	cfg := &config.RuntimeConfig{
+		Merged: map[string]interface{}{},
+		FeatureConfig: config.RuntimeFeatureConfig{
+			DefaultProvider: ptrString("codex"),
+			Auth:            "oauth",
+			OAuthProvider:   "codex",
+		},
+	}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Model() != DefaultCodexModel {
+		t.Fatalf("Codex default model = %q, want %q", client.Model(), DefaultCodexModel)
+	}
+}
+
 func TestSanitizeBaseURLRemovesControlCharacters(t *testing.T) {
 	input := "\x00http://192.168.100.214:1234/v1\r\n"
 	want := "http://192.168.100.214:1234/v1"

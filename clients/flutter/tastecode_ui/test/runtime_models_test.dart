@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
 
@@ -3603,6 +3602,69 @@ void main() {
       expect(store.summaryFor('chat-stale')?.hydrated, isFalse);
     });
 
+    test(
+        'refreshedConversationWouldDowngradeHydratedDetail rejects truncated shorter refresh',
+        () {
+      final hydrated = ChatConversation(
+        id: 'chat-hydrated',
+        title: 'Hydrated chat',
+        workspacePath: '/tmp/project',
+      )
+        ..messages.add(ChatMessage.user('first prompt'))
+        ..messages.add(ChatMessage.assistant('first answer'))
+        ..messages.add(ChatMessage.user('second prompt'));
+      final refreshed = ChatConversation(
+        id: 'chat-hydrated',
+        title: 'Hydrated chat',
+        workspacePath: '/tmp/project',
+      )..messages.add(ChatMessage.user('second prompt'));
+      final detail = ConversationDetail(
+        chat: hydrated,
+        originalMessageCount: 3,
+        isFullyLoaded: true,
+      );
+
+      expect(
+        refreshedConversationWouldDowngradeHydratedDetail(
+          detail,
+          refreshed: refreshed,
+          refreshedTruncated: true,
+          refreshedOmittedMessages: 2,
+          backendRunning: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+        'refreshedConversationWouldDowngradeHydratedDetail allows live running refresh',
+        () {
+      final hydrated = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        workspacePath: '/tmp/project',
+      )
+        ..messages.add(ChatMessage.user('first prompt'))
+        ..messages.add(ChatMessage.assistant('first answer'));
+      final refreshed = ChatConversation(
+        id: 'chat-running',
+        title: 'Running chat',
+        workspacePath: '/tmp/project',
+      )..messages.add(ChatMessage.user('latest prompt'));
+      final detail = ConversationDetail(chat: hydrated);
+
+      expect(
+        refreshedConversationWouldDowngradeHydratedDetail(
+          detail,
+          refreshed: refreshed,
+          refreshedTruncated: true,
+          refreshedOmittedMessages: 1,
+          backendRunning: true,
+        ),
+        isFalse,
+      );
+    });
+
     test('filterArchivedChatHistory hides archived saved history ids', () {
       final visible = filterArchivedChatHistory(
         [
@@ -4284,6 +4346,45 @@ Selected browser element context:
       expect(agent.blocker,
           'merge_conflict: conversation_workforce.dart changed underneath');
       expect(agent.displayActivity, 'Could not merge lane output');
+    });
+  });
+
+  group('project chat history API', () {
+    test('fetchProjectChatConversation requests full history when asked',
+        () async {
+      final client = _CaptureJsonClient(
+        statusCode: 200,
+        responseBody: jsonEncode({
+          'chatId': 'chat-full',
+          'title': 'Full chat',
+          'messages': [
+            {'role': 'user', 'text': 'Tell me everything', 'seq': 1},
+            {'role': 'assistant', 'text': 'Everything', 'seq': 2},
+          ],
+          'loadedThrough': 'full',
+          'totalMessages': 2,
+        }),
+      );
+      final api =
+          TasteCodeApi(baseUrl: 'http://127.0.0.1:8080', client: client);
+
+      final conversation = await api.fetchProjectChatConversation(
+        ' chat-full ',
+        cwd: ' /workspace/app ',
+        full: true,
+      );
+
+      expect(client.method, 'GET');
+      expect(
+        client.path,
+        '/api/chat-history/chat-full?full=true&workspaceRoot=%2Fworkspace%2Fapp',
+      );
+      expect(conversation.chatId, 'chat-full');
+      expect(conversation.loadedThrough, 'full');
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'Tell me everything',
+        'Everything',
+      ]);
     });
   });
 
@@ -11666,6 +11767,20 @@ diff --git a/README.md b/README.md
     expect(localRoute.providerId, 'local');
     expect(localRoute.baseUrl, 'http://localhost:1234/v1');
 
+    final codexRoute = chatModelRouteForProviderSelection(
+      session: session.copyWith(provider: 'codex', model: ''),
+      choice: RuntimeProviderChoice.fromJson({
+        'id': 'codex',
+        'label': 'codex',
+        'type': 'codex',
+        'provider': 'openai',
+        'auth': 'oauth',
+        'available': true,
+      }),
+    );
+    expect(codexRoute.providerId, 'codex');
+    expect(codexRoute.model, 'gpt-5.5');
+
     final disabled = RuntimeProviderChoice.fromJson({
       'id': 'disabled',
       'label': 'Disabled',
@@ -13341,7 +13456,8 @@ void _toolParserDisplayAdapterTests() {
 
 void _runningChatReselectionReconciliationTests() {
   group('running chat reselection reconciliation', () {
-    test('chatConversationSatisfiesHistorySummary requires expected counts', () {
+    test('chatConversationSatisfiesHistorySummary requires expected counts',
+        () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat')
         ..messages.add(ChatMessage.user('first prompt'));
       final summary = ProjectChatHistoryItem(
@@ -13366,10 +13482,12 @@ void _runningChatReselectionReconciliationTests() {
       expect(chatConversationSatisfiesHistorySummary(chat, summary), isTrue);
     });
 
-    test('compactBody preserves stable sidebar title and preview snapshots', () {
+    test('compactBody preserves stable sidebar title and preview snapshots',
+        () {
       final chat = ChatConversation(id: 'chat-1', title: 'Fallback title')
         ..messages.add(ChatMessage.user('Explain why background chat vanished'))
-        ..messages.add(ChatMessage.assistant('The hydrated body was compacted'));
+        ..messages
+            .add(ChatMessage.assistant('The hydrated body was compacted'));
 
       final titleBeforeCompaction = chat.resolvedTitle;
       final previewBeforeCompaction = chat.preview;
@@ -13386,7 +13504,8 @@ void _runningChatReselectionReconciliationTests() {
       expect(chat.isBodyCompacted, isFalse);
     });
 
-    test('reconcile keeps fuller existing transcript when refresh is partial', () {
+    test('reconcile keeps fuller existing transcript when refresh is partial',
+        () {
       final existing = ChatConversation(
         id: 'chat-running',
         title: 'Running chat',
@@ -13434,7 +13553,8 @@ void _runningChatReselectionReconciliationTests() {
       expect(existing.totalBackendMessages, 4);
     });
 
-    test('reconcile preserves active turn handles while backend is running', () {
+    test('reconcile preserves active turn handles while backend is running',
+        () {
       final liveDone = Completer<void>();
       final existingActive = ChatMessage.assistant(
         'live details from stream',
@@ -13452,7 +13572,11 @@ void _runningChatReselectionReconciliationTests() {
         ..activeTurnDone = liveDone
         ..activeInput = 'run this'
         ..queuedInputs = [
-          QueuedChatInput(id: 7, input: 'queued followup', displayText: '', attachments: const []),
+          QueuedChatInput(
+              id: 7,
+              input: 'queued followup',
+              displayText: '',
+              attachments: const []),
         ]
         ..busy = true
         ..status = 'streaming';

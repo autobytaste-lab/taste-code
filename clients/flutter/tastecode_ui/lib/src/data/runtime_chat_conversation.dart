@@ -484,6 +484,7 @@ ChatConversation reconcileRefreshedChatInPlace(
   }
   final refreshedActiveAssistant = refreshed.activeAssistant;
   final liveActiveAssistant = existing.activeAssistant;
+  final preserveOptimisticLiveTurn = _chatHasUnpersistedUserPrompt(existing);
   preserveLiveRuntimeStateForRefreshedChat(
     existing,
     refreshed,
@@ -491,8 +492,8 @@ ChatConversation reconcileRefreshedChatInPlace(
   );
   final activeAssistantForRebind = _activeAssistantForRefreshedRebind(
     liveActiveAssistant: liveActiveAssistant,
-    refreshedActiveAssistant: refreshedActiveAssistant,
-    backendRunning: backendRunning,
+    refreshedActiveAssistant: refreshed.activeAssistant ?? refreshedActiveAssistant,
+    backendRunning: backendRunning || preserveOptimisticLiveTurn,
   );
   // Capture local-only user messages before the wipe below. A user prompt is
   // added to chat.messages the moment a turn starts streaming, but the backend

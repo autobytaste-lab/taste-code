@@ -106,6 +106,9 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 	if provider == config.ProviderDeepSeek {
 		model = DefaultDeepSeekModel
 	}
+	if shouldDefaultToCodexModel(cfg, provider, namedProvider) {
+		model = DefaultCodexModel
+	}
 	if preferVMLX {
 		model = DefaultVMLXModel
 	}
@@ -166,6 +169,25 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		effectiveContextWindow: effectiveContextWindow,
 		capabilities:           modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
 	}, nil
+}
+
+const DefaultCodexModel = "gpt-5.5"
+
+func shouldDefaultToCodexModel(cfg *config.RuntimeConfig, provider config.Provider, named *config.ProviderEndpointConfig) bool {
+	if provider != config.ProviderOpenAI {
+		return false
+	}
+	if named != nil && (valueLooksCodexOAuth(named.Type) || valueLooksCodexOAuth(named.Auth) || valueLooksCodexOAuth(named.OAuthProvider)) {
+		return true
+	}
+	if cfg == nil {
+		return false
+	}
+	feature := cfg.FeatureConfig
+	if feature.DefaultProvider != nil && valueLooksCodexOAuth(*feature.DefaultProvider) {
+		return true
+	}
+	return valueLooksCodexOAuth(feature.Auth) || valueLooksCodexOAuth(feature.OAuthProvider)
 }
 
 // Provider returns the configured provider.

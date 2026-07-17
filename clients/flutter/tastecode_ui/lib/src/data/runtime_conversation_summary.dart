@@ -167,6 +167,49 @@ bool conversationSummaryVisibleFieldsChanged(
       before.toolCount != after.toolCount;
 }
 
+bool refreshedConversationWouldDowngradeHydratedDetail(
+  ConversationDetail existingDetail, {
+  required ChatConversation refreshed,
+  required bool refreshedTruncated,
+  required int refreshedOmittedMessages,
+  required bool backendRunning,
+}) {
+  final existing = existingDetail.chat;
+  if (existing.messages.isEmpty || refreshed.messages.isEmpty) {
+    return false;
+  }
+  final refreshIsPartial = refreshedTruncated || refreshedOmittedMessages > 0;
+  if (existingDetail.isFullyLoaded &&
+      refreshIsPartial &&
+      existing.messages.length >= refreshed.messages.length) {
+    return true;
+  }
+  if (existing.hasLiveWork || backendRunning) {
+    return false;
+  }
+  if (refreshIsPartial) {
+    return existing.messages.length >= refreshed.messages.length;
+  }
+  if (existing.messages.length > refreshed.messages.length) {
+    return true;
+  }
+  final existingTextChars = conversationDisplayTextChars(existing);
+  final refreshedTextChars = conversationDisplayTextChars(refreshed);
+  return existingTextChars > refreshedTextChars + 256;
+}
+
+int conversationDisplayTextChars(ChatConversation chat) {
+  return chat.messages.fold<int>(0, (total, message) {
+    return total +
+        message.text.length +
+        message.reasoningText.length +
+        message.displayElements.fold<int>(
+          0,
+          (elementTotal, element) => elementTotal + element.text.length,
+        );
+  });
+}
+
 class ConversationDetailCachePolicy {
   const ConversationDetailCachePolicy({required this.maxHydratedInactive});
 

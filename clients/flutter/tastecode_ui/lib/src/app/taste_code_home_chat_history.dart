@@ -469,39 +469,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     ChatDisplayState displayState,
     ChatConversation refreshed,
   ) {
-    final existing = existingDetail.chat;
-    if (existing.messages.isEmpty || refreshed.messages.isEmpty) {
-      return false;
-    }
-    if (existingDetail.isFullyLoaded &&
-        (displayState.truncated || displayState.omittedMessages > 0) &&
-        existing.messages.length >= refreshed.messages.length) {
-      return true;
-    }
-    if (existing.hasLiveWork || displayState.running) {
-      return false;
-    }
-    if (displayState.truncated || displayState.omittedMessages > 0) {
-      return existing.messages.length >= refreshed.messages.length;
-    }
-    if (existing.messages.length > refreshed.messages.length) {
-      return true;
-    }
-    final existingTextChars = _conversationDisplayTextChars(existing);
-    final refreshedTextChars = _conversationDisplayTextChars(refreshed);
-    return existingTextChars > refreshedTextChars + 256;
-  }
-
-  int _conversationDisplayTextChars(ChatConversation chat) {
-    return chat.messages.fold<int>(0, (total, message) {
-      return total +
-          message.text.length +
-          message.reasoningText.length +
-          message.displayElements.fold<int>(
-            0,
-            (elementTotal, element) => elementTotal + element.text.length,
-          );
-    });
+    return refreshedConversationWouldDowngradeHydratedDetail(
+      existingDetail,
+      refreshed: refreshed,
+      refreshedTruncated: displayState.truncated,
+      refreshedOmittedMessages: displayState.omittedMessages,
+      backendRunning: displayState.running,
+    );
   }
 
   Future<void> _hydrateProjectChat(
@@ -556,7 +530,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       final conversation = await _chatApi.fetchProjectChatConversation(
         chatId,
         cwd: workspacePath,
-        full: item.running,
+        full: true,
       );
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat API response received: chatId=$chatId, messageCount=${conversation.messages.length}');

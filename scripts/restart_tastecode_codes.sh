@@ -5,12 +5,24 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PAT
 ROOT_DIR="/Users/dev/autobytaste/taste-code"
 cd "$ROOT_DIR"
 
+SCRIPT_DIR="$ROOT_DIR"
+# shellcheck source=scripts/tastecode-env.sh
+source "$ROOT_DIR/scripts/tastecode-env.sh"
+init_tastecode_paths "$ROOT_DIR"
+
+APP_DIR="$TASTECODE_FLUTTER_APP_DIR"
+RUNTIME_DIR="$TASTECODE_RUNTIME_DIR"
+RUNTIME_BIN="${TASTECODE_RUNTIME_BIN:-$TASTECODE_STATE_DIR/tastecode-web}"
+PUBLIC_DOMAIN="codes.autobytaste.uk"
+PUBLIC_API_BASE="https://${PUBLIC_DOMAIN}"
+WEB_BUILD_TIMEOUT_SECONDS="${TASTECODE_CODES_WEB_BUILD_TIMEOUT_SECONDS:-210}"
+
 mkdir -p logs tmp
 LOG_FILE="logs/restart-tastecode-codes.log"
 exec >> "$LOG_FILE" 2>&1
 
 echo ""
-echo "[$(date '+%Y-%m-%d %H:%M:%S %z')] restarting TasteCode web runtime + codes.autobytaste.uk tunnel"
+echo "[$(date '+%Y-%m-%d %H:%M:%S %z')] rebuilding TasteCode web runtime + ${PUBLIC_DOMAIN} tunnel"
 
 if ! command -v screen >/dev/null 2>&1; then
   echo "error: screen is required but was not found on PATH"
@@ -30,6 +42,15 @@ stop_screen() {
   else
     echo "Screen session not running: $name"
   fi
+}
+
+kill_process_tree() {
+  local pid="$1"
+  local child
+  for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+    kill_process_tree "$child"
+  done
+  kill -TERM "$pid" >/dev/null 2>&1 || true
 }
 
 stop_managed_processes() {
@@ -69,6 +90,98 @@ wait_http() {
   done
 }
 
+artifact_is_fresh() {
+  local start_epoch="$1"
+  local main_js="$APP_DIR/build/web/main.dart.js"
+  [[ -s "$APP_DIR/build/web/index.html" && -s "$main_js" ]] || return 1
+
+  local artifact_mtime
+  artifact_mtime="$(stat -f %m "$main_js" 2>/dev/null || stat -c %Y "$main_js" 2>/dev/null || printf '0')"
+  [[ "$artifact_mtime" =~ ^[0-9]+$ ]] || artifact_mtime=0
+  (( artifact_mtime >= start_epoch )) || return 1
+
+  grep -q "$PUBLIC_API_BASE" "$main_js"
+}
+
+rebuild_runtime() {
+  echo "Building TasteCode runtime: $RUNTIME_BIN"
+  mkdir -p "$TASTECODE_STATE_DIR"
+  (
+    cd "$RUNTIME_DIR"
+    go build -o "$RUNTIME_BIN" ./cmd/tastecode
+  )
+}
+
+rebuild_flutter_web() {
+  local build_start_epoch
+  build_start_epoch="$(date +%s)"
+
+  echo "Building Flutter web bundle for ${PUBLIC_API_BASE}"
+  (
+    cd "$APP_DIR"
+    flutter config --enable-web >/dev/null 2>&1 || true
+    flutter pub get
+    flutter build web \
+      --release \
+      --no-wasm-dry-run \
+      --dart-define=TASTECODE_API_BASE="$PUBLIC_API_BASE"
+  ) &
+  local build_pid=$!
+
+  local deadline=$((SECONDS + WEB_BUILD_TIMEOUT_SECONDS))
+  while kill -0 "$build_pid" >/dev/null 2>&1; do
+    if (( SECONDS >= deadline )); then
+      if artifact_is_fresh "$build_start_epoch"; then
+        echo "warning: Flutter build timed out after ${WEB_BUILD_TIMEOUT_SECONDS}s, but fresh ${PUBLIC_DOMAIN} artifacts exist; stopping stuck build children and continuing"
+        kill_process_tree "$build_pid"
+        sleep 2
+        kill -KILL "$build_pid" >/dev/null 2>&1 || true
+        wait "$build_pid" >/dev/null 2>&1 || true
+        return 0
+      fi
+
+      echo "error: Flutter build timed out before fresh ${PUBLIC_DOMAIN} artifacts were available" >&2
+      kill_process_tree "$build_pid"
+      sleep 2
+      kill -KILL "$build_pid" >/dev/null 2>&1 || true
+      wait "$build_pid" >/dev/null 2>&1 || true
+      return 1
+    fi
+    sleep 2
+  done
+
+  wait "$build_pid"
+  artifact_is_fresh "$build_start_epoch"
+}
+
+write_codes_tunnel_config() {
+  local credentials_file="${TASTECODE_CODES_CLOUDFLARED_CREDENTIALS_FILE:-$HOME/.cloudflared/b04e797f-8aed-4bc5-ae1b-e244ba7df264.json}"
+  cat > tmp/cloudflared-tastecode-codes.yml <<EOF
+tunnel: b04e797f-8aed-4bc5-ae1b-e244ba7df264
+credentials-file: ${credentials_file}
+
+ingress:
+  - hostname: ${PUBLIC_DOMAIN}
+    path: /api/*
+    service: http://127.0.0.1:8765
+    originRequest:
+      connectTimeout: 10s
+      tlsTimeout: 10s
+      tcpKeepAlive: 30s
+      noHappyEyeballs: true
+      httpHostHeader: ${PUBLIC_DOMAIN}
+  - hostname: ${PUBLIC_DOMAIN}
+    service: http://127.0.0.1:8782
+    originRequest:
+      connectTimeout: 10s
+      tlsTimeout: 10s
+      tcpKeepAlive: 30s
+      noHappyEyeballs: true
+      httpHostHeader: ${PUBLIC_DOMAIN}
+  - service: http_status:404
+EOF
+}
+
 # Stop only the managed TasteCode web/codes sessions. Do not touch unrelated tunnels.
 stop_screen tastecode-codes-tunnel
 stop_screen tastecode-codes-web
@@ -81,10 +194,14 @@ wait_port_closed 8780 30 || true
 wait_port_closed 8765 30 || true
 sleep 2
 
-# Start the local TasteCode web runtime. This rebuilds the Flutter web bundle and starts the
-# runtime API on 127.0.0.1:8765 plus the local web UI on 127.0.0.1:8780.
+rebuild_runtime
+rebuild_flutter_web
+write_codes_tunnel_config
+
+# Start the local TasteCode runtime directly from the freshly rebuilt binary, plus a
+# cache-busted local copy of the freshly rebuilt Flutter web bundle.
 echo "Starting TasteCode web runtime screen: tastecode-web-local"
-screen -dmS tastecode-web-local bash -lc 'cd /Users/dev/autobytaste/taste-code && : > logs/tastecode-web-local.log && exec bash ./web.sh --no-tunnel --api-base=https://codes.autobytaste.uk > logs/tastecode-web-local.log 2>&1'
+screen -dmS tastecode-web-local bash -lc 'cd /Users/dev/autobytaste/taste-code; mkdir -p logs; source scripts/tastecode-env.sh; init_tastecode_paths "$PWD"; load_env_file "$TASTECODE_RUNTIME_DIR/.env"; export TASTECODE_ADMIN_USER="${TASTECODE_ADMIN_USER:-admin}"; if [[ -z "${TASTECODE_ADMIN_PASSWORD:-}" ]]; then mkdir -p "$TASTECODE_CONFIG_DIR"; if [[ ! -f "$TASTECODE_CONFIG_DIR/admin-password" ]]; then openssl rand -base64 24 > "$TASTECODE_CONFIG_DIR/admin-password"; fi; export TASTECODE_ADMIN_PASSWORD="$(cat "$TASTECODE_CONFIG_DIR/admin-password")"; fi; export TASTECODE_SHARED_SECRET="${TASTECODE_SHARED_SECRET:-}"; export TASTECODE_CF_ACCESS_CLIENT_ID="${TASTECODE_CF_ACCESS_CLIENT_ID:-}"; export TASTECODE_CF_ACCESS_CLIENT_SECRET="${TASTECODE_CF_ACCESS_CLIENT_SECRET:-}"; "$TASTECODE_STATE_DIR/tastecode-web" web --host 127.0.0.1 --port 8765 --no-tunnel > logs/tastecode-web-local-api.log 2>&1 & api=$!; python3 scripts/cache-bust-server.py 127.0.0.1 8780 clients/flutter/tastecode_ui/build/web > logs/tastecode-web-local-static.log 2>&1 & web=$!; trap "kill $api $web >/dev/null 2>&1 || true" INT TERM EXIT; wait'
 
 wait_http "http://127.0.0.1:8765/api/health" 180 || true
 wait_http "http://127.0.0.1:8780/" 180 || true
@@ -100,13 +217,13 @@ echo "Starting codes tunnel screen: tastecode-codes-tunnel"
 screen -dmS tastecode-codes-tunnel bash -lc 'cd /Users/dev/autobytaste/taste-code && exec cloudflared tunnel --config tmp/cloudflared-tastecode-codes.yml run > logs/cloudflared-tastecode-codes.log 2>&1'
 
 sleep 8
-if curl -fsS --max-time 10 "https://codes.autobytaste.uk/" >/dev/null 2>&1; then
-  echo "codes.autobytaste.uk is reachable"
+if curl -fsS --max-time 10 "https://${PUBLIC_DOMAIN}/" >/dev/null 2>&1; then
+  echo "${PUBLIC_DOMAIN} is reachable"
 else
-  echo "warning: codes.autobytaste.uk was not reachable yet; check logs/cloudflared-tastecode-codes.log"
+  echo "warning: ${PUBLIC_DOMAIN} was not reachable yet; check logs/cloudflared-tastecode-codes.log"
 fi
 
 echo "Active TasteCode screen sessions:"
 (screen -ls 2>/dev/null || true) | grep -E 'tastecode-(web-local|codes-web|codes-tunnel)' || true
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S %z')] restart complete"
+echo "[$(date '+%Y-%m-%d %H:%M:%S %z')] rebuild/restart complete"

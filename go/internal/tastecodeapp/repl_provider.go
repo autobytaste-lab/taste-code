@@ -99,7 +99,7 @@ func replProviderChoices(cfg *config.RuntimeConfig, client *api.Client, initialL
 			Label:               "codex",
 			Type:                "codex",
 			Provider:            "openai",
-			Model:               choiceModelForActive(activeID == "codex", activeModel, ""),
+			Model:               choiceModelForActive(activeID == "codex", activeModel, api.DefaultCodexModel),
 			BaseURL:             api.CodexBackendBaseURL(),
 			OpenAIAPI:           codexOpenAIAPI,
 			Auth:                "oauth",
