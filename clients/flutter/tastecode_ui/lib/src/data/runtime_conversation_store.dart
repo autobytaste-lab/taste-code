@@ -114,6 +114,38 @@ class ConversationStore {
     }
   }
 
+  /// Activates a conversation without updating its [ConversationSummary.updatedAt]
+  /// timestamp. Unlike [activate], this is a no-op when the chat is already
+  /// active, so it can be called freely during list rebuilds without causing
+  /// unnecessary widget repaints.
+  void activateKeepingTimestamp(String chatId,
+      {bool preserveHydratedDetail = false}) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical.isEmpty) {
+      return;
+    }
+    // Only proceed if the active chat has changed – avoids unnecessary rebuilds.
+    if (canonicalChatHistoryId(activeChatId) == canonical) {
+      return;
+    }
+    activeChatId = canonical;
+    if (!preserveHydratedDetail) {
+      _details.remove(canonical);
+    }
+    for (final entry in summaries.entries.toList()) {
+      final active = entry.key == canonical;
+      final hydrated = active
+          ? preserveHydratedDetail && _details.containsKey(canonical)
+          : entry.value.hydrated;
+      if (entry.value.active != active || entry.value.hydrated != hydrated) {
+        summaries[entry.key] = entry.value.copyWith(
+          active: active,
+          hydrated: hydrated,
+        );
+      }
+    }
+  }
+
   void hydrate(ConversationDetail detail) {
     final chatId = canonicalChatHistoryId(detail.chat.id);
     activeChatId = chatId;
