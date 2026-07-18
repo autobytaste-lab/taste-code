@@ -319,7 +319,13 @@ void insertChatMessageInDisplayOrder(
 /// greater than [a]). Uses seq when both are non-zero, else falls back to startedAt.
 bool _chatMessageShouldComeBefore(ChatMessage a, ChatMessage b) {
   if (a.seq > 0 && b.seq > 0) {
-    return a.seq <= b.seq;
+    if (a.seq != b.seq) {
+      return a.seq < b.seq;
+    }
+    if (a.role != b.role) {
+      return a.role == MessageRole.user;
+    }
+    return true;
   }
   return !a.startedAt.isAfter(b.startedAt);
 }
@@ -492,7 +498,8 @@ ChatConversation reconcileRefreshedChatInPlace(
   );
   final activeAssistantForRebind = _activeAssistantForRefreshedRebind(
     liveActiveAssistant: liveActiveAssistant,
-    refreshedActiveAssistant: refreshed.activeAssistant ?? refreshedActiveAssistant,
+    refreshedActiveAssistant:
+        refreshed.activeAssistant ?? refreshedActiveAssistant,
     backendRunning: backendRunning || preserveOptimisticLiveTurn,
   );
   // Capture local-only user messages before the wipe below. A user prompt is
@@ -577,7 +584,43 @@ ChatConversation reconcileRefreshedChatInPlace(
     existing.messages,
     activeAssistant: existing.activeAssistant,
   );
+  if (backendRunning) {
+    _moveRunningUserPromptBeforeActiveAssistant(existing);
+  }
   return existing;
+}
+
+bool _moveRunningUserPromptBeforeActiveAssistant(ChatConversation chat) {
+  final activeAssistant = chat.activeAssistant;
+  if (activeAssistant == null || activeAssistant.turnDone) {
+    return false;
+  }
+  final activeIndex = chat.messages.indexWhere(
+    (message) => identical(message, activeAssistant),
+  );
+  if (activeIndex < 0 || activeIndex + 1 >= chat.messages.length) {
+    return false;
+  }
+  final maybePrompt = chat.messages[activeIndex + 1];
+  if (maybePrompt.role != MessageRole.user ||
+      maybePrompt.text.trim().isEmpty ||
+      !_chatMessagesLookLikeSameRunningTurn(maybePrompt, activeAssistant)) {
+    return false;
+  }
+  chat.messages[activeIndex] = maybePrompt;
+  chat.messages[activeIndex + 1] = activeAssistant;
+  return true;
+}
+
+bool _chatMessagesLookLikeSameRunningTurn(
+  ChatMessage user,
+  ChatMessage assistant,
+) {
+  if (user.startedAt.isAtSameMomentAs(assistant.startedAt)) {
+    return true;
+  }
+  final delta = user.startedAt.difference(assistant.startedAt).abs();
+  return delta <= const Duration(seconds: 30);
 }
 
 ChatMessage? _activeAssistantForRefreshedRebind({
@@ -891,11 +934,14 @@ bool _chatMessagesRepresentSameBackendMessage(ChatMessage a, ChatMessage b) {
   if (identical(a, b)) {
     return true;
   }
-  if (a.seq > 0 && b.seq > 0) {
-    return a.seq == b.seq;
+  if (a.role != b.role) {
+    return false;
   }
   if (a.id.trim().isNotEmpty && b.id.trim().isNotEmpty) {
     return a.id == b.id;
+  }
+  if (a.seq > 0 && b.seq > 0) {
+    return a.seq == b.seq;
   }
   return a.role == b.role &&
       a.text.trim() == b.text.trim() &&
@@ -1047,6 +1093,19 @@ void _markIncompleteAssistantMessagesDone(ChatConversation chat,
   }
 }
 
+void _replaceChatMessageInDisplayOrder(
+  List<ChatMessage> messages,
+  int index,
+  ChatMessage replacement,
+) {
+  if (replacement.seq == 0) {
+    messages[index] = replacement;
+    return;
+  }
+  messages.removeAt(index);
+  insertChatMessageInDisplayOrder(messages, replacement);
+}
+
 void replaceRefreshedActiveAssistantMessage(
   ChatConversation chat,
   ChatMessage activeAssistant,
@@ -1060,7 +1119,11 @@ void replaceRefreshedActiveAssistantMessage(
       (message) => identical(message, refreshedActive),
     );
     if (refreshedIndex >= 0) {
-      chat.messages[refreshedIndex] = activeAssistant;
+      _replaceChatMessageInDisplayOrder(
+        chat.messages,
+        refreshedIndex,
+        activeAssistant,
+      );
       return;
     }
   }
@@ -1075,18 +1138,35 @@ void replaceRefreshedActiveAssistantMessage(
     if (backendMatch.role == MessageRole.assistant &&
         activeAssistant.role == MessageRole.assistant &&
         !activeAssistant.turnDone) {
+      _adoptBackendMessageIdentity(activeAssistant, backendMatch);
       _mergeRefreshedActiveAssistantPreservingLiveOrder(
         live: activeAssistant,
         refreshed: backendMatch,
       );
     }
-    chat.messages[backendMatchIndex] = activeAssistant;
+    _replaceChatMessageInDisplayOrder(
+      chat.messages,
+      backendMatchIndex,
+      activeAssistant,
+    );
     return;
   }
   for (var index = chat.messages.length - 1; index >= 0; index--) {
     final message = chat.messages[index];
     if (message.role == MessageRole.assistant && !message.turnDone) {
-      chat.messages[index] = activeAssistant;
+      if (activeAssistant.role == MessageRole.assistant &&
+          (_chatMessagesRepresentSameBackendMessage(message, activeAssistant) ||
+              _chatMessagesRepresentSameOptimisticTurnMessage(
+                message,
+                activeAssistant,
+              ))) {
+        _adoptBackendMessageIdentity(activeAssistant, message);
+      }
+      _replaceChatMessageInDisplayOrder(
+        chat.messages,
+        index,
+        activeAssistant,
+      );
       return;
     }
   }

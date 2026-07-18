@@ -86,8 +86,6 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
                     _setSettingsState(() {
                       _settingsScope = value;
                       _syncRawSettingsControllerFromForm();
-                      _rawValidationMessage = null;
-                      _rawValidationOK = false;
                       _error = null;
                     });
                   },
@@ -284,31 +282,266 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
               'Lane count, timeout, provider, model, and routing defaults',
           hasError: (_error ?? '').contains('Team agent'),
           children: [
-            _settingsTextField('Lane count', _teamLaneCountController,
-                keyboardType: TextInputType.number),
-            _settingsTextField('Timeout seconds', _teamTimeoutController,
-                keyboardType: TextInputType.number),
-            _settingsTextField('Default Provider', _teamProviderController),
-            _settingsTextField('Default Model', _teamModelController),
-            _settingsTextField('Default Base URL', _teamBaseUrlController),
-            _settingsTextField(
-                'Default Responsibility', _teamResponsibilityController),
-            _settingsTextField('Default Complexity', _teamComplexityController),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.icon(
-                onPressed: _saving || _structuredSettingsDisabled
-                    ? null
-                    : _saveStructuredSettings,
-                style: _compactButtonStyle(),
-                icon: const Icon(Icons.save_outlined, size: 14),
-                label: Text(_saving ? 'Saving…' : 'Apply'),
-              ),
+            KeyedSubtree(
+              key: const ValueKey('settings-agent-team-config-panel'),
+              child: _buildAgentTeamConfigPanel(),
             ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildAgentTeamConfigPanel() {
+    final palette = context.tcPalette;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.surface.withValues(alpha: 0.58),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: palette.line.withValues(alpha: 0.46),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              constraints: const BoxConstraints(minHeight: 52),
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+              decoration: BoxDecoration(
+                color: palette.sidebarBackground,
+                border: Border(
+                  bottom:
+                      BorderSide(color: palette.line.withValues(alpha: 0.72)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.psychology_alt_outlined,
+                      size: 17, color: palette.blue),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Team agent configuration',
+                          style: TextStyle(
+                            color: palette.text,
+                            fontSize: 13,
+                            fontWeight: tcAppFontWeight,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Defaults used when creating multi-agent teams.',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.muted,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w300,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  _SettingsMetaPill(label: _teamPrivacy.replaceAll('_', ' ')),
+                ],
+              ),
+            ),
+            Container(
+              color: palette.appBackground,
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildAgentTeamConfigSection(
+                    icon: Icons.alt_route_outlined,
+                    title: 'Execution defaults',
+                    subtitle: 'Lane count, timeout, and workspace behavior.',
+                    children: [
+                      _buildAgentTeamFieldGrid([
+                        _settingsTextField(
+                            'Lane count', _teamLaneCountController,
+                            keyboardType: TextInputType.number),
+                        _settingsTextField(
+                            'Timeout seconds', _teamTimeoutController,
+                            keyboardType: TextInputType.number),
+                      ]),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _buildAgentTeamConfigSection(
+                    icon: Icons.memory_outlined,
+                    title: 'Brain defaults',
+                    subtitle: 'Provider, model, endpoint, and routing hints.',
+                    children: [
+                      _buildAgentTeamFieldGrid([
+                        _settingsTextField(
+                            'Default Provider', _teamProviderController),
+                        _settingsTextField(
+                            'Default Model', _teamModelController),
+                        _settingsTextField(
+                            'Default Base URL', _teamBaseUrlController),
+                        _settingsTextField('Default Responsibility',
+                            _teamResponsibilityController),
+                        _settingsTextField(
+                            'Default Complexity', _teamComplexityController),
+                      ]),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: palette.sidebarBackground,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: palette.line.withValues(alpha: 0.52),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.info_outline,
+                            size: 14, color: palette.muted),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Provider and model names should match configured provider entries.',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.muted,
+                              fontSize: 10.5,
+                              height: 1.25,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton.icon(
+                          onPressed: _saving || _structuredSettingsDisabled
+                              ? null
+                              : _saveStructuredSettings,
+                          style: _compactButtonStyle(),
+                          icon: const Icon(Icons.save_outlined, size: 14),
+                          label: Text(_saving ? 'Saving…' : 'Apply'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAgentTeamConfigSection({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required List<Widget> children,
+  }) {
+    final palette = context.tcPalette;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: 0.012),
+            Colors.transparent,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: palette.line.withValues(alpha: 0.42),
+          width: 0.8,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: palette.softGrey,
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: palette.line),
+                ),
+                child: Icon(icon, size: 14, color: palette.text),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: palette.text,
+                        fontSize: 12,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: palette.muted, fontSize: 10.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAgentTeamFieldGrid(List<Widget> fields) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final twoColumn = constraints.maxWidth >= 520;
+        if (!twoColumn) {
+          return Column(children: fields);
+        }
+        return Wrap(
+          spacing: 10,
+          runSpacing: 0,
+          children: [
+            for (final field in fields)
+              SizedBox(
+                width: (constraints.maxWidth - 10) / 2,
+                child: field,
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -538,124 +771,6 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
               structuredDisabled: _structuredSettingsDisabled,
             ),
           ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAdvancedSettings() {
-    final validationMessage = _rawValidationMessage?.trim() ?? '';
-    return ListView(
-      primary: false,
-      children: [
-        const _SettingsControlCard(
-          icon: Icons.warning_amber_outlined,
-          title: 'Raw settings editor',
-          subtitle:
-              'Edit the complete JSON document. TasteCode validates before saving.',
-          trailing: Icon(Icons.data_object_outlined, size: 18),
-        ),
-        _SettingsSection(
-          title: 'Raw JSON',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_settingsPath.trim().isNotEmpty) ...[
-                _settingsInfoRow('Target', _settingsPath),
-                const SizedBox(height: 10),
-              ],
-              Container(
-                decoration: BoxDecoration(
-                  color: context.tcPalette.conversationBackground,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: context.tcPalette.lineSubtle.withValues(alpha: 0.78),
-                    width: 0.5,
-                  ),
-                ),
-                child: TextField(
-                  key: const ValueKey('advanced-settings-raw-json-editor'),
-                  controller: _rawSettingsController,
-                  enabled: !_saving,
-                  minLines: 16,
-                  maxLines: 28,
-                  keyboardType: TextInputType.multiline,
-                  style: TextStyle(
-                    color: context.tcPalette.text,
-                    fontSize: 12,
-                    height: 1.35,
-                    fontFamily: 'monospace',
-                  ),
-                  decoration: InputDecoration(
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.all(12),
-                    hintText: '{\n  "permissionMode": "default"\n}',
-                    hintStyle: TextStyle(color: context.tcPalette.muted),
-                  ),
-                  onChanged: (_) {
-                    if (_rawValidationMessage != null || _error != null) {
-                      _setSettingsState(() {
-                        _rawValidationMessage = null;
-                        _rawValidationOK = false;
-                        _error = null;
-                      });
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    key: const ValueKey('advanced-settings-save-raw-json'),
-                    onPressed: _saving ? null : _saveSettingsForm,
-                    icon: Icon(
-                        _saving ? Icons.hourglass_empty : Icons.save_outlined,
-                        size: 14),
-                    label: Text(_saving ? 'Saving…' : 'Validate & save'),
-                    style: _miniButtonStyle(),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('advanced-settings-validate-raw-json'),
-                    onPressed: _saving
-                        ? null
-                        : () => _validateRawSettingsJSON(showSuccess: true),
-                    icon: const Icon(Icons.fact_check_outlined, size: 14),
-                    label: const Text('Validate'),
-                    style: _miniOutlinedButtonStyle(),
-                  ),
-                  TextButton.icon(
-                    onPressed: _saving
-                        ? null
-                        : () {
-                            _setSettingsState(() {
-                              _syncRawSettingsControllerFromForm();
-                              _rawValidationMessage = null;
-                              _rawValidationOK = false;
-                              _error = null;
-                            });
-                          },
-                    icon: const Icon(Icons.restore_page_outlined, size: 14),
-                    label: const Text('Reset editor'),
-                    style: _miniTextButtonStyle(),
-                  ),
-                ],
-              ),
-              if (validationMessage.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _SettingsInlineMessage(
-                  icon: _rawValidationOK
-                      ? Icons.check_circle_outline
-                      : Icons.error_outline,
-                  text: validationMessage,
-                  color: _rawValidationOK ? tcGreen : tcRed,
-                  copyable: !_rawValidationOK,
-                ),
-              ],
-            ],
-          ),
         ),
       ],
     );

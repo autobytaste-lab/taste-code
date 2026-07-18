@@ -7,6 +7,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
+void _chatTurnTimestampTests() {
+  group('chat turn timestamps', () {
+    test('offsets optimistic assistant timestamp from user timestamp', () {
+      final now = DateTime.parse('2026-07-18T12:34:56.789Z');
+
+      final timestamps = timestampsForOutgoingTurn(now: now);
+
+      expect(timestamps.userStartedAt, now);
+      expect(
+        timestamps.assistantStartedAt,
+        now.add(const Duration(seconds: 1)),
+      );
+    });
+  });
+}
+
 void _queuedInputDisplayTests() {
   group('queued input display text', () {
     test('shows typed request for attached AutoByTaste workflow turn', () {
@@ -36,6 +52,49 @@ void _queuedInputDisplayTests() {
       );
 
       expect(visibleQueuedInputText(queued), autoByTasteWorkflowDisplayLabel);
+    });
+
+    test('compacts loaded background workflow slash prompts', () {
+      expect(
+        ProjectChatMessage(
+          role: 'user',
+          text: '/AutoByTaste run brainstorming "Build a recipe app"',
+        ).toChatMessage().text,
+        autoByTasteWorkflowDisplayLabel,
+      );
+      expect(
+        ProjectChatMessage(
+          role: 'user',
+          text: '/gsd new auto=true "Build a product"',
+        ).toChatMessage().text,
+        gsdWorkflowDisplayLabel,
+      );
+      expect(
+        ProjectChatMessage(
+          role: 'user',
+          text: '/automation continue',
+        ).toChatMessage().text,
+        automationWorkflowDisplayLabel,
+      );
+    });
+
+    test('hydrates project conversations without leaking workflow prompts', () {
+      final conversation = ProjectChatConversation(
+        chatId: 'chat-1',
+        title: 'chat-1',
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: '/gsd new auto=true "Build a product"',
+            seq: 1,
+          ),
+          ProjectChatMessage(role: 'assistant', text: 'Started GSD', seq: 2),
+        ],
+      ).toChatConversation();
+
+      expect(conversation.messages.first.text, gsdWorkflowDisplayLabel);
+      expect(conversation.resolvedTitle, gsdWorkflowDisplayLabel);
+      expect(conversation.preview, 'Started GSD');
     });
   });
 }
@@ -135,6 +194,43 @@ void _turnWorkSummaryTests() {
       expect(summaries.single.active, isTrue);
       expect(summaries.single.message, same(active));
       expect(summaries.single.workforce.teamIds, ['team-a']);
+    });
+
+    test(
+        'keeps refreshed user prompt when it shares sequence with active assistant',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..hasMoreBefore = true
+        ..totalBackendMessages = 4;
+      final active = ChatMessage.assistant(
+        'streaming response',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..workforce = _testWorkforce('team-a', 'agent-a', 'running');
+      existing.messages.addAll([
+        ChatMessage.user('older prompt')..seq = 1,
+        active,
+      ]);
+      existing.activeAssistant = active;
+
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..hasMoreBefore = true
+        ..totalBackendMessages = 5;
+      refreshed.messages.addAll([
+        ChatMessage.user('latest prompt')..seq = 2,
+      ]);
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      expect(existing.messages.map((message) => message.text).toList(), [
+        'older prompt',
+        'latest prompt',
+        'streaming response',
+      ]);
+      expect(existing.activeAssistant, same(active));
     });
 
     test(
@@ -480,6 +576,7 @@ RuntimeWorkforce _testWorkforce(
 }
 
 void main() {
+  _chatTurnTimestampTests();
   _queuedInputDisplayTests();
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
@@ -1538,6 +1635,47 @@ void main() {
       );
     });
 
+    test('history rows sort by saved updated time before creation time', () {
+      final olderCreatedNewerSaved = ProjectChatHistoryItem(
+        chatId: 'older-created-newer-saved',
+        title: 'Older created',
+        preview: 'saved later',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime.utc(2026, 5, 1),
+        updatedAt: DateTime.utc(2026, 5, 18),
+      );
+      final newerCreatedOlderSaved = ProjectChatHistoryItem(
+        chatId: 'newer-created-older-saved',
+        title: 'Newer created',
+        preview: 'saved earlier',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime.utc(2026, 5, 17),
+        updatedAt: DateTime.utc(2026, 5, 17),
+      );
+
+      final sorted = sortProjectChatHistoryByCreatedDesc([
+        newerCreatedOlderSaved,
+        olderCreatedNewerSaved,
+      ]);
+
+      expect(sorted.map((item) => item.chatId), [
+        'older-created-newer-saved',
+        'newer-created-older-saved',
+      ]);
+    });
+
     test('hydrate failure shows failure notice when no transcript exists', () {
       final empty = ChatConversation(id: 'chat-fail', title: 'Chat');
 
@@ -2371,7 +2509,7 @@ void main() {
       ]);
     });
 
-    test('keeps sidebar order by chat creation instead of mutable activity',
+    test('keeps sidebar order by saved update time instead of chat creation',
         () {
       final olderCreatedButRecentlyUpdated = historyItem(
         chatId: 'older-running-chat',
@@ -2393,13 +2531,13 @@ void main() {
       );
 
       expect(merged.map((item) => item.chatId), [
-        'newer-created-chat',
         'older-running-chat',
+        'newer-created-chat',
       ]);
-      expect(merged.last.running, isTrue);
+      expect(merged.first.running, isTrue);
     });
 
-    test('does not move rows to the top when chat activity updates', () {
+    test('moves rows to the top when chat activity updates', () {
       final first = historyItem(
         chatId: 'newest-chat',
         title: 'Newest chat',
@@ -2434,9 +2572,9 @@ void main() {
       ).map((item) => item.chatId).toList();
 
       expect(after, [
+        'oldest-chat',
         'newest-chat',
         'middle-chat',
-        'oldest-chat',
       ]);
     });
 
@@ -3331,7 +3469,7 @@ void main() {
       expect(item.active, isTrue);
     });
 
-    test('history sorting keeps newest-created chats first', () {
+    test('history sorting keeps newest-updated chats first', () {
       final olderCreatedNewerActivity = historyItem(
         'older-created-newer-activity',
         createdAt: DateTime.utc(2026, 5, 1),
@@ -3349,14 +3487,12 @@ void main() {
       ]);
 
       expect(sorted.map((item) => item.chatId), [
-        'newer-created-older-activity',
         'older-created-newer-activity',
+        'newer-created-older-activity',
       ]);
     });
 
-    test(
-        'merged history does not promote selected chat by active or updated time',
-        () {
+    test('merged history promotes selected chat by saved updated time', () {
       final newerSaved = historyItem(
         'newer-saved',
         createdAt: DateTime.utc(2026, 5, 17),
@@ -3375,12 +3511,12 @@ void main() {
       );
 
       expect(merged.map((item) => item.chatId), [
-        'newer-saved',
         'selected-older-chat',
+        'newer-saved',
       ]);
     });
 
-    test('history sorting keeps running chats anchored while they update', () {
+    test('history sorting promotes running chats as they update', () {
       final activeRunning = historyItem(
         'active-running',
         active: true,
@@ -3406,9 +3542,9 @@ void main() {
       ]);
 
       expect(sorted.map((item) => item.chatId), [
+        'active-running',
         'newest-saved',
         'newer-saved',
-        'active-running',
       ]);
     });
 
@@ -5020,7 +5156,7 @@ Selected browser element context:
     expect(merged[1].title, 'newer duplicate');
   });
 
-  test('project chat history sorts newest-created before latest activity', () {
+  test('project chat history sorts latest activity before newest-created', () {
     final olderCreatedRecentlyUpdated = historyItem(
       'chat-recent-activity',
       title: 'recent activity',
@@ -5051,7 +5187,7 @@ Selected browser element context:
 
     expect(
       merged.map((item) => item.chatId),
-      ['chat-newer-created', 'chat-middle-created', 'chat-recent-activity'],
+      ['chat-recent-activity', 'chat-newer-created', 'chat-middle-created'],
     );
   });
 

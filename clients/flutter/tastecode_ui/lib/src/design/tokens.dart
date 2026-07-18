@@ -215,10 +215,14 @@ class TasteCodePaletteScope extends InheritedWidget {
 
   final TasteCodePalette palette;
 
-  static TasteCodePalette of(BuildContext context) {
+  static TasteCodePalette? maybeOf(BuildContext context) {
     final scope =
         context.dependOnInheritedWidgetOfExactType<TasteCodePaletteScope>();
-    return scope?.palette ?? tasteCodeLightPalette;
+    return scope?.palette;
+  }
+
+  static TasteCodePalette of(BuildContext context) {
+    return maybeOf(context) ?? tasteCodeLightPalette;
   }
 
   @override

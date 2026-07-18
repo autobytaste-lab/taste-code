@@ -278,6 +278,18 @@ class ActiveTurnRevisionBuilder extends StatelessWidget {
   }
 }
 
+String _chatMessageStableWidgetKey(ChatMessage message) {
+  final id = message.id.trim();
+  if (id.isNotEmpty) {
+    return '${message.role.name}-id-$id';
+  }
+  final seq = message.seq;
+  if (seq > 0) {
+    return '${message.role.name}-seq-$seq';
+  }
+  return '${message.role.name}-ts-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}';
+}
+
 /// A wrapper widget that provides stable structure for the latest streaming
 /// assistant message while allowing it to rebuild on revision changes.
 ///
@@ -487,6 +499,9 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     final globalIndex = messages.indexOf(message);
     final messageIndex = globalIndex >= 0 ? globalIndex : localIndex;
     return _StreamRevisionAwareMessage(
+      key: ValueKey(
+        'completed-history-message-${_chatMessageStableWidgetKey(message)}',
+      ),
       activeTurnRevision: activeTurnRevision,
       isLatestStreaming: false,
       message: message,
@@ -694,9 +709,16 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                       final turnIndex =
                           hasMoreBefore ? listIndex - 1 : listIndex;
                       final turn = completedHistoryTurns[turnIndex];
+                      final turnMessage = turn.userMessage ??
+                          (turn.assistantMessages.isNotEmpty
+                              ? turn.assistantMessages.first
+                              : null);
+                      final turnKey = turnMessage == null
+                          ? 'empty-$turnIndex'
+                          : _chatMessageStableWidgetKey(turnMessage);
                       return _CompletedHistoryTurnView(
-                        key: ValueKey(
-                            'completed-history-turn-$chatId-$turnIndex'),
+                        key:
+                            ValueKey('completed-history-turn-$chatId-$turnKey'),
                         turn: turn,
                         turnIndex: turnIndex,
                         activeTurnRevision: activeTurnRevision,

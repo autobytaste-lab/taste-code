@@ -425,10 +425,10 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                                           14,
                                           8,
                                           14,
-                                          contentBottomPadding + 10,
+                                          contentBottomPadding + 12,
                                         )
                                       : const EdgeInsets.fromLTRB(
-                                          28, 8, 28, 20),
+                                          28, 8, 28, 22),
                                   mobileLayout: state.mobileLayout,
                                 ),
                             ],

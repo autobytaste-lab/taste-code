@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/src/tastecode_ui.dart';
 
+part 'settings_modal_appearance_test.g.dart';
+
 void main() {
   test('light palette uses Codex-style neutral colors', () {
     expect(tasteCodeLightPalette.brightness, Brightness.light);
@@ -67,12 +69,46 @@ void main() {
         const Color(0xff0d0d0d));
   });
 
+  testWidgets('settings modal inherits the configured light appearance',
+      (tester) async {
+    await pumpSettingsModalAppearanceHarness(
+      tester,
+      palette: tasteCodeLightPalette,
+    );
+
+    final material = tester.widget<Material>(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Material),
+      ).first,
+    );
+    final context = tester.element(find.text('Appearance check'));
+
+    expect(TasteCodePaletteScope.of(context), same(tasteCodeLightPalette));
+    expect(Theme.of(context).brightness, Brightness.light);
+    expect(material.color, Colors.transparent);
+    expect(find.text('Matches the active user appearance.'), findsOneWidget);
+  });
+
+  testWidgets('settings modal inherits the configured dark-panel appearance',
+      (tester) async {
+    await pumpSettingsModalAppearanceHarness(
+      tester,
+      palette: tasteCodeDarkPanelsPalette,
+    );
+
+    final context = tester.element(find.text('Appearance check'));
+
+    expect(TasteCodePaletteScope.of(context), same(tasteCodeDarkPanelsPalette));
+    expect(Theme.of(context).brightness, Brightness.dark);
+  });
+
   test('dark panel palette remains on the existing dark colors', () {
     expect(tasteCodeDarkPanelsPalette.brightness, Brightness.dark);
-    expect(tasteCodeDarkPanelsPalette.text, const Color(0xfff2f4f8));
+    expect(tasteCodeDarkPanelsPalette.text, const Color(0xffe8eaf0));
     expect(
         tasteCodeDarkPanelsPalette.conversationText, const Color(0xffd6dce7));
-    expect(tasteCodeDarkPanelsPalette.muted, const Color(0xffa8b0c0));
+    expect(tasteCodeDarkPanelsPalette.muted, const Color(0xff9ba1b0));
     expect(
         tasteCodeDarkPanelsPalette.selectedFill,
         Color.alphaBlend(

@@ -187,7 +187,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   double _vllmTemperature = 0.7;
   Timer? _developerLogsTimer;
   Timer? _turnElapsedTimer;
-  Timer? _streamTextFlushTimer;
+  final ChatStreamUiBatcher _streamTextBatcher = ChatStreamUiBatcher();
   bool _conversationAutoScrollAttached = true;
   bool _showScrollToBottomButton = false;
   bool _scrollToBottomScheduled = false;
@@ -310,7 +310,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _flushPendingAssistantText(chat: chat, force: true);
     _conversationAutoScrollAttached = true;
     _resetConversationScrollForSelectedChat(scrollToBottom: true);
-    unawaited(_refreshChatDisplayState(chat.id));
+    unawaited(_refreshChatDisplayState(
+      chat.id,
+      followLiveChat: true,
+    ));
   }
 
   void _startDeepLinkBridge() {
@@ -447,7 +450,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _turnElapsedTimer?.cancel();
     _voiceRecordingTimer?.cancel();
     unawaited(_voiceAmplitudeSubscription?.cancel());
-    _streamTextFlushTimer?.cancel();
+    _streamTextBatcher.cancel();
     _autoDiffRefreshTimer?.cancel();
     _gitStatusRefreshTimer?.cancel();
     _gitStatusRefreshDebounceTimer?.cancel();

@@ -547,18 +547,23 @@ void main() {
         running: true,
         status: 'running',
         messages: [
-          badgerMessage(role: 'user', text: 'build it', seq: 1),
           badgerMessage(
             role: 'assistant',
             text: 'Before tool. After tool. More background text.',
-            seq: 2,
+            seq: 1,
             id: 'active-assistant',
+          ),
+          badgerMessage(
+            role: 'user',
+            text: 'build it',
+            seq: 2,
+            createdAt: '2024-03-01T00:00:00.001Z',
           ),
         ],
         activeTurn: badgerMessage(
           role: 'assistant',
           text: 'Before tool. After tool. More background text.',
-          seq: 2,
+          seq: 1,
           id: 'active-assistant',
         ),
       ));

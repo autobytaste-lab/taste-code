@@ -4931,8 +4931,8 @@ func TestChatHistorySummaryIncludesLiveCompatibleFields(t *testing.T) {
 	if len(body.History) != 2 {
 		t.Fatalf("history len = %d want 2: %+v", len(body.History), body.History)
 	}
-	if body.History[0].ChatID != "archived-chat" {
-		t.Fatalf("history should sort by createdAt desc without active pinning: %+v", body.History)
+	if body.History[0].ChatID != "active-chat" {
+		t.Fatalf("history should sort by saved updated time without active pinning: %+v", body.History)
 	}
 	foundActive := false
 	for _, item := range body.History {

@@ -383,7 +383,7 @@ class ProjectChatMessage {
   }) {
     if (role.trim().toLowerCase() == 'user') {
       final user = ChatMessage.user(
-        text,
+        chatEndUserDisplayText(text),
         startedAt: createdAt,
         attachments: attachments,
         id: id,

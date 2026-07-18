@@ -3,6 +3,24 @@
 // found in the LICENSE file.
 part of 'runtime_models.dart';
 
+class ChatTurnMessageTimestamps {
+  const ChatTurnMessageTimestamps({
+    required this.userStartedAt,
+    required this.assistantStartedAt,
+  });
+
+  final DateTime userStartedAt;
+  final DateTime assistantStartedAt;
+}
+
+ChatTurnMessageTimestamps timestampsForOutgoingTurn({DateTime? now}) {
+  final userStartedAt = now ?? DateTime.now();
+  return ChatTurnMessageTimestamps(
+    userStartedAt: userStartedAt,
+    assistantStartedAt: userStartedAt.add(const Duration(seconds: 1)),
+  );
+}
+
 class ChatMessage {
   ChatMessage.user(
     String text, {

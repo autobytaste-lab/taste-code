@@ -206,23 +206,7 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
 List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
   Iterable<ProjectChatHistoryItem> history,
 ) {
-  final sorted = history.toList();
-  sorted.sort((a, b) {
-    final byCreated = b.createdAt.compareTo(a.createdAt);
-    if (byCreated != 0) {
-      return byCreated;
-    }
-    final byLocal = _localChatSortRank(a).compareTo(_localChatSortRank(b));
-    if (byLocal != 0) {
-      return byLocal;
-    }
-    final byLocalId = _compareLocalChatIdsDesc(a.chatId, b.chatId);
-    if (byLocalId != 0) {
-      return byLocalId;
-    }
-    return b.chatId.compareTo(a.chatId);
-  });
-  return sorted;
+  return sortProjectChatHistoryByTimestampDesc(history);
 }
 
 List<ProjectChatHistoryItem> sortProjectChatHistoryByTimestampDesc(
@@ -421,6 +405,43 @@ String _normalizedHistoryText(String value) {
 }
 
 const String autoByTasteWorkflowDisplayLabel = 'AutoByTaste';
+const String gsdWorkflowDisplayLabel = 'GSD';
+const String automationWorkflowDisplayLabel = 'Automation';
+const String pluginMcpWorkflowDisplayLabel = 'Plugin MCP';
+const String featureManagerWorkflowDisplayLabel = 'Feature Manager';
+const String mcpConnectWorkflowDisplayLabel = 'MCP Connect';
+
+bool chatTextIsWorkflowSlashPrompt(String text) {
+  final trimmed = text.trim().toLowerCase();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  return trimmed == '/autobytaste' ||
+      trimmed.startsWith('/autobytaste ') ||
+      trimmed == '/gsd' ||
+      trimmed.startsWith('/gsd ') ||
+      trimmed == '/automation' ||
+      trimmed.startsWith('/automation ') ||
+      trimmed == '/mcp' ||
+      trimmed.startsWith('/mcp ');
+}
+
+String workflowSlashPromptDisplayLabel(String text) {
+  final trimmed = text.trim().toLowerCase();
+  if (trimmed == '/autobytaste' || trimmed.startsWith('/autobytaste ')) {
+    return autoByTasteWorkflowDisplayLabel;
+  }
+  if (trimmed == '/gsd' || trimmed.startsWith('/gsd ')) {
+    return gsdWorkflowDisplayLabel;
+  }
+  if (trimmed == '/automation' || trimmed.startsWith('/automation ')) {
+    return automationWorkflowDisplayLabel;
+  }
+  if (trimmed == '/mcp' || trimmed.startsWith('/mcp ')) {
+    return mcpConnectWorkflowDisplayLabel;
+  }
+  return '';
+}
 
 bool chatTextIsAutoByTasteWorkflowPrompt(String text) {
   final trimmed = text.trim();
@@ -450,6 +471,10 @@ String chatEndUserDisplayText(String text, {String fallback = ''}) {
   }
   if (chatTextIsAutoByTasteWorkflowPrompt(trimmed)) {
     return autoByTasteWorkflowDisplayLabel;
+  }
+  final workflowLabel = workflowSlashPromptDisplayLabel(trimmed);
+  if (workflowLabel.isNotEmpty) {
+    return workflowLabel;
   }
   final compact = trimmed.replaceAll(RegExp(r'\s+'), ' ');
   for (final pattern in const [

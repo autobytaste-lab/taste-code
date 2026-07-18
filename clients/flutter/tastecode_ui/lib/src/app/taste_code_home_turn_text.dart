@@ -40,7 +40,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _scheduleAssistantTextFlush() {
-    _streamTextFlushTimer ??= Timer(
+    _streamTextBatcher.schedule(
       _assistantTextFlushDelay(),
       _flushPendingAssistantText,
     );
@@ -74,12 +74,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     bool force = false,
   }) {
     if (_pendingAssistantText.isEmpty) {
-      _streamTextFlushTimer?.cancel();
-      _streamTextFlushTimer = null;
+      _streamTextBatcher.cancel();
       return;
     }
-    _streamTextFlushTimer?.cancel();
-    _streamTextFlushTimer = null;
+    _streamTextBatcher.cancel();
     final targetChatID = chat == null ? null : canonicalChatHistoryId(chat.id);
     final entries = <MapEntry<String, String>>[];
     var skippedNonTarget = false;
@@ -652,9 +650,11 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
 
   void _resetConversationScrollForSelectedChat({bool scrollToBottom = true}) {
     _scrollToBottomScheduled = false;
-    // Always attach auto-scroll for sidebar selections so new messages
-    // scroll into view after the user starts interacting.
-    _conversationAutoScrollAttached = true;
+    // Sidebar selections should not force-follow a running background chat to
+    // its latest prompt. Attach auto-scroll only when the caller explicitly
+    // wants to follow the live tail (new outgoing turns, visibility restore,
+    // or the user's explicit jump-to-latest action).
+    _conversationAutoScrollAttached = scrollToBottom;
     if (_showScrollToBottomButton && mounted) {
       _setHomeState(() {
         _showScrollToBottomButton = false;
@@ -663,10 +663,9 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (scrollToBottom) {
       _scheduleScrollToBottom(immediate: true);
     } else {
-      // For completed sidebar chat selection, scroll to top so the user can see
-      // the full conversation from the beginning. Running chats pass
-      // scrollToBottom=true so reopened background work shows the latest user
-      // prompt and live assistant response.
+      // For sidebar chat selection, scroll to top so the user can review the
+      // conversation from the beginning instead of having a running background
+      // chat automatically jump to the latest user prompt at the bottom.
       _scrollToTop(immediate: true);
     }
   }

@@ -1,6 +1,8 @@
 // Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
 // Use of this source code is governed by the TasteCode Commercial License
 // found in the LICENSE file.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'runtime_models.dart';
@@ -689,6 +691,76 @@ class ChatPerformanceCounters {
       'hydrationReplayedEvents': hydrationReplayedEvents,
       'hydrationSkippedEvents': hydrationSkippedEvents,
     };
+  }
+}
+
+/// Coalesces high-frequency chat UI work onto a single timer.
+///
+/// Streaming providers can emit many small deltas faster than Flutter can
+/// paint. This helper keeps only one pending flush timer, lets later events
+/// relax the delay when needed, and still supports immediate terminal flushes.
+class ChatStreamUiBatcher {
+  ChatStreamUiBatcher({
+    Timer Function(Duration delay, void Function() callback)? createTimer,
+  }) : _createTimer = createTimer ?? Timer.new;
+
+  final Timer Function(Duration delay, void Function() callback) _createTimer;
+  Timer? _timer;
+  DateTime? _scheduledAt;
+  Duration? _scheduledDelay;
+
+  bool get isScheduled => _timer != null;
+
+  Duration? get scheduledDelay => _scheduledDelay;
+
+  /// Schedules [flush] unless an equal or earlier flush is already pending.
+  ///
+  /// A zero or negative [delay] flushes immediately. If [delay] is shorter than
+  /// the remaining pending delay, the existing timer is replaced so urgent UI
+  /// work does not wait behind a relaxed cadence.
+  void schedule(Duration delay, void Function() flush) {
+    if (delay <= Duration.zero) {
+      flushNow(flush);
+      return;
+    }
+
+    final now = DateTime.now();
+    final timer = _timer;
+    if (timer != null) {
+      final scheduledAt = _scheduledAt;
+      final scheduledDelay = _scheduledDelay;
+      if (scheduledAt != null && scheduledDelay != null) {
+        final elapsed = now.difference(scheduledAt);
+        final remaining = scheduledDelay - elapsed;
+        if (remaining <= delay) {
+          return;
+        }
+      } else {
+        return;
+      }
+      timer.cancel();
+    }
+
+    _scheduledAt = now;
+    _scheduledDelay = delay;
+    _timer = _createTimer(delay, () {
+      _timer = null;
+      _scheduledAt = null;
+      _scheduledDelay = null;
+      flush();
+    });
+  }
+
+  void flushNow(void Function() flush) {
+    cancel();
+    flush();
+  }
+
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
+    _scheduledAt = null;
+    _scheduledDelay = null;
   }
 }
 

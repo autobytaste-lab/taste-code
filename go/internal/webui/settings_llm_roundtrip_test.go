@@ -229,6 +229,75 @@ func TestSettingsEndpointPreservesExistingProviderAPIKeyWhenOmitted(t *testing.T
 	}
 }
 
+func TestSettingsEndpointLiveApplyUsesPreservedProviderAPIKey(t *testing.T) {
+	workspace := t.TempDir()
+	configHome := filepath.Join(t.TempDir(), "tastecode-config")
+	var switched ProviderSwitchRequest
+	handler := NewHandler(Config{
+		Submit:     noopSubmit,
+		CWD:        workspace,
+		ConfigHome: configHome,
+		SwitchProvider: func(req ProviderSwitchRequest) (ProviderSwitchResult, error) {
+			switched = req
+			return ProviderSwitchResult{
+				ID:        req.ID,
+				Label:     req.ID,
+				Type:      req.Endpoint.Type,
+				Provider:  req.ID,
+				Model:     req.Model,
+				BaseURL:   req.BaseURL,
+				OpenAIAPI: req.Endpoint.OpenAIAPI,
+				Auth:      req.Endpoint.Auth,
+			}, nil
+		},
+	})
+
+	postSettingsPayload(t, handler, map[string]any{
+		"settings": map[string]any{
+			"providers": map[string]any{
+				"deepseek": map[string]any{
+					"label":     "DeepSeek",
+					"type":      "openai-compatible",
+					"enabled":   true,
+					"baseURL":   "https://api.deepseek.com/v1",
+					"openAIAPI": "chat_completions",
+					"auth":      "api_key",
+					"apiKey":    "deepseek-secret",
+				},
+			},
+		},
+	})
+
+	postSettingsPayload(t, handler, map[string]any{
+		"settings": map[string]any{
+			"activeRuntime": map[string]any{
+				"defaultProvider": "deepseek",
+				"model":           "deepseek-chat",
+				"baseURL":         "https://api.deepseek.com/v1",
+				"openAIAPI":       "chat_completions",
+				"auth":            "api_key",
+			},
+			"providers": map[string]any{
+				"deepseek": map[string]any{
+					"label":     "DeepSeek",
+					"type":      "openai-compatible",
+					"enabled":   true,
+					"baseURL":   "https://api.deepseek.com/v1",
+					"openAIAPI": "chat_completions",
+					"auth":      "api_key",
+				},
+			},
+		},
+	})
+
+	if switched.Endpoint == nil {
+		t.Fatalf("live provider switch was not given an endpoint")
+	}
+	if got := switched.Endpoint.APIKey; got != "deepseek-secret" {
+		t.Fatalf("live switch endpoint APIKey = %q, want preserved secret", got)
+	}
+}
+
 func postSettingsPayload(t *testing.T, handler http.Handler, payload map[string]any) {
 	t.Helper()
 	if settings, ok := payload["settings"].(map[string]any); ok {

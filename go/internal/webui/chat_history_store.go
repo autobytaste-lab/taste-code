@@ -376,15 +376,15 @@ func (s *Server) chatHistorySummaries(ctx context.Context, workspaceRoot string)
 	}
 	s.retainChatSummaryCache(workspaceRoot, summaries)
 	sort.SliceStable(history, func(i, j int) bool {
-		leftCreated := history[i].createdTime()
-		rightCreated := history[j].createdTime()
-		if !leftCreated.Equal(rightCreated) {
-			return leftCreated.After(rightCreated)
-		}
 		leftUpdated := history[i].updatedTime()
 		rightUpdated := history[j].updatedTime()
 		if !leftUpdated.Equal(rightUpdated) {
 			return leftUpdated.After(rightUpdated)
+		}
+		leftCreated := history[i].createdTime()
+		rightCreated := history[j].createdTime()
+		if !leftCreated.Equal(rightCreated) {
+			return leftCreated.After(rightCreated)
 		}
 		return history[i].ChatID > history[j].ChatID
 	})
@@ -573,13 +573,13 @@ func chatHistorySummaryIsBetter(candidate persist.SessionSummary, existing persi
 }
 
 func chatHistorySummarySortLess(left persist.SessionSummary, right persist.SessionSummary) bool {
-	if left.CreatedAtMS != right.CreatedAtMS {
-		return left.CreatedAtMS > right.CreatedAtMS
-	}
 	leftUpdated := firstNonZeroUint64(left.ModifiedEpochMillis, left.UpdatedAtMS)
 	rightUpdated := firstNonZeroUint64(right.ModifiedEpochMillis, right.UpdatedAtMS)
 	if leftUpdated != rightUpdated {
 		return leftUpdated > rightUpdated
+	}
+	if left.CreatedAtMS != right.CreatedAtMS {
+		return left.CreatedAtMS > right.CreatedAtMS
 	}
 	return left.ID > right.ID
 }

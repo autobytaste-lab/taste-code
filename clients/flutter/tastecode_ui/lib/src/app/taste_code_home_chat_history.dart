@@ -186,7 +186,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _clearSidebarUnreadCompletedChat(chatId);
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory fetching backend state: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
-      unawaited(_hydrateProjectChat(item));
+      unawaited(_hydrateProjectChat(item, followLiveChat: false));
       _focusNode.requestFocus();
       return;
     }
@@ -253,7 +253,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _workspaceTodos = const [];
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
-    final shouldFollowLiveChat = selectedChat.hasLiveWork || item.running;
+    const shouldFollowLiveChat = false;
     _notifyConversationSummariesChanged();
     _notifyActiveConversationChanged();
     _syncTurnElapsedTimer();
@@ -342,7 +342,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     return chat;
   }
 
-  Future<void> _refreshChatDisplayState(String chatId) async {
+  Future<void> _refreshChatDisplayState(
+    String chatId, {
+    bool followLiveChat = false,
+  }) async {
     final id = canonicalChatHistoryId(chatId);
     if (id.isEmpty || _hydratingChatIds.contains(id)) {
       return;
@@ -449,7 +452,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         activeChatIdAtApplyTime: _activeChatId,
       )) {
         _notifyActiveConversationChanged();
-        if (resolved.hasLiveWork) {
+        if (followLiveChat && resolved.hasLiveWork) {
           _scrollToBottom();
         }
       }
@@ -481,6 +484,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
   Future<void> _hydrateProjectChat(
     ProjectChatHistoryItem item, {
     bool showLoading = true,
+    bool followLiveChat = false,
   }) async {
     final chatId = canonicalChatHistoryId(item.chatId);
     debugPrint(
@@ -514,7 +518,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     });
     _notifyConversationSummariesChanged();
     _notifyActiveConversationChanged();
-    _resetConversationScrollForSelectedChat(scrollToBottom: item.running);
+    _resetConversationScrollForSelectedChat(
+      scrollToBottom: followLiveChat && item.running,
+    );
     if (alreadyHydrating) {
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat reselected while hydration is in flight: $chatId');
@@ -641,7 +647,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         debugPrint(
             '[TasteCode ChatHistory] _hydrateProjectChat refreshing todos and scrolling to bottom');
         unawaited(_refreshTodos());
-        if (detail.chat.hasLiveWork) {
+        if (followLiveChat && detail.chat.hasLiveWork) {
           _scrollToBottom();
         }
         _focusNode.requestFocus();

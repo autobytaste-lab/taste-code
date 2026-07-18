@@ -12,14 +12,42 @@ class _SettingsDialogStyle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inheritedPalette = TasteCodePaletteScope.maybeOf(context);
+    final palette = inheritedPalette ?? _settingsDialogPalette;
+    final themedChild = Theme(
+      data: tasteCodeTheme(palette),
+      child: child,
+    );
+    if (inheritedPalette != null) {
+      return themedChild;
+    }
     return TasteCodePaletteScope(
-      palette: _settingsDialogPalette,
-      child: Theme(
-        data: tasteCodeTheme(_settingsDialogPalette),
-        child: child,
-      ),
+      palette: palette,
+      child: themedChild,
     );
   }
+}
+
+@visibleForTesting
+Widget settingsDialogStyleForTesting({required Widget child}) {
+  return _SettingsDialogStyle(child: child);
+}
+
+@visibleForTesting
+Widget settingsModalScaffoldForTesting({
+  required String title,
+  required List<Widget> actions,
+  required Widget child,
+  String? subtitle,
+  IconData icon = Icons.settings_outlined,
+}) {
+  return _SettingsModalScaffold(
+    title: title,
+    subtitle: subtitle,
+    icon: icon,
+    actions: actions,
+    child: child,
+  );
 }
 
 class _SettingsModalScaffold extends StatelessWidget {

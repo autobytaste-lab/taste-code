@@ -216,7 +216,8 @@ void main() {
     expect(find.text('Worked for 1m 24s'), findsOneWidget);
     expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
     expect(find.textContaining('echo visible'), findsOneWidget);
-    expect(find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsOneWidget);
+    expect(
+        find.textContaining('OLD ASSISTANT ACTIVITY CONTEXT'), findsOneWidget);
 
     final summaryTop = _topOf(tester, find.text('Worked for 1m 24s'));
     final activityTop = _topOf(
@@ -944,5 +945,82 @@ void main() {
     expect(find.textContaining('Worked · tap'), findsNothing);
     expect(find.byKey(const ValueKey('turn-activity-summary')), findsOneWidget);
     expect(find.textContaining('ORPHAN FINAL visible'), findsOneWidget);
+  });
+
+  testWidgets(
+      'completed history replay keeps distinct user prompts after hydration update',
+      (tester) async {
+    final initialMessages = <ChatMessage>[
+      ChatMessage.user(
+        'latest user prompt should not replace older prompts',
+        id: 'user-latest',
+        seq: 5,
+        startedAt: DateTime(2026, 7, 15, 12, 4),
+      ),
+      ChatMessage.assistant(
+        'latest assistant response',
+        id: 'assistant-latest',
+        seq: 6,
+        startedAt: DateTime(2026, 7, 15, 12, 5),
+      ),
+    ];
+
+    await tester.pumpWidget(ConversationSurfaceTestHarness(
+      messages: initialMessages,
+      completedHistoryReplay: true,
+    ));
+    await tester.pumpAndSettle();
+
+    final hydratedMessages = <ChatMessage>[
+      ChatMessage.user(
+        'first user prompt from history',
+        id: 'user-first',
+        seq: 1,
+        startedAt: DateTime(2026, 7, 15, 12),
+      ),
+      ChatMessage.assistant(
+        'first assistant response',
+        id: 'assistant-first',
+        seq: 2,
+        startedAt: DateTime(2026, 7, 15, 12, 1),
+      ),
+      ChatMessage.user(
+        'second user prompt from history',
+        id: 'user-second',
+        seq: 3,
+        startedAt: DateTime(2026, 7, 15, 12, 2),
+      ),
+      ChatMessage.assistant(
+        'second assistant response',
+        id: 'assistant-second',
+        seq: 4,
+        startedAt: DateTime(2026, 7, 15, 12, 3),
+      ),
+      ChatMessage.user(
+        'latest user prompt should not replace older prompts',
+        id: 'user-latest',
+        seq: 5,
+        startedAt: DateTime(2026, 7, 15, 12, 4),
+      ),
+      ChatMessage.assistant(
+        'latest assistant response',
+        id: 'assistant-latest',
+        seq: 6,
+        startedAt: DateTime(2026, 7, 15, 12, 5),
+      ),
+    ];
+
+    await tester.pumpWidget(ConversationSurfaceTestHarness(
+      messages: hydratedMessages,
+      completedHistoryReplay: true,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('first user prompt from history'), findsOneWidget);
+    expect(find.text('second user prompt from history'), findsOneWidget);
+    expect(
+      find.text('latest user prompt should not replace older prompts'),
+      findsOneWidget,
+    );
   });
 }

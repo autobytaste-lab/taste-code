@@ -116,8 +116,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _sessionPersistenceRunning = false;
   String? _tailnetError;
   String? _sessionPersistenceError;
-  String? _rawValidationMessage;
-  bool _rawValidationOK = false;
   String? _error;
   _SettingsInlineSaveState _inlineSaveState = _SettingsInlineSaveState.idle;
   String _inlineSaveLabel = 'Saved';

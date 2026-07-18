@@ -583,7 +583,6 @@ enum _SettingsCategory {
   audio,
   runtime,
   remoteAccess,
-  advanced,
 }
 
 extension _SettingsCategoryMetadata on _SettingsCategory {
@@ -605,8 +604,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Runtime';
       case _SettingsCategory.remoteAccess:
         return 'Remote Access';
-      case _SettingsCategory.advanced:
-        return 'Advanced';
     }
   }
 
@@ -628,8 +625,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Monitor and sessions.';
       case _SettingsCategory.remoteAccess:
         return 'Tailnet access.';
-      case _SettingsCategory.advanced:
-        return 'Raw settings JSON.';
     }
   }
 
@@ -651,8 +646,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.monitor_heart_outlined;
       case _SettingsCategory.remoteAccess:
         return Icons.vpn_lock_outlined;
-      case _SettingsCategory.advanced:
-        return Icons.data_object_outlined;
     }
   }
 }
@@ -677,7 +670,6 @@ List<_SettingsCategoryGroup> _settingsCategoryGroups(
   final coding = <_SettingsCategory>[
     _SettingsCategory.runtime,
     _SettingsCategory.remoteAccess,
-    _SettingsCategory.advanced,
   ].where(categories.contains).toList();
   return [
     if (personal.isNotEmpty) _SettingsCategoryGroup('Personal', personal),

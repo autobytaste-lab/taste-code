@@ -131,7 +131,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       _SettingsCategory.audio,
       _SettingsCategory.runtime,
       _SettingsCategory.remoteAccess,
-      _SettingsCategory.advanced,
     ];
   }
 
@@ -305,7 +304,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     final teamAgent = workspace?.teamAgent;
     final monitor = workspace?.monitor;
     final providers = workspace?.providers ?? const <String, dynamic>{};
-    final rawKeyCount = _settingsForm.length;
     switch (category) {
       case _SettingsCategory.profile:
         return _SettingsSummaryGrid(children: [
@@ -418,19 +416,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
                 : 'Not set',
           ),
         ]);
-      case _SettingsCategory.advanced:
-        return _SettingsSummaryGrid(children: [
-          _SettingsSummaryTile(
-            icon: Icons.data_object_outlined,
-            label: 'Top-level keys',
-            value: '$rawKeyCount',
-          ),
-          _SettingsSummaryTile(
-            icon: Icons.account_tree_outlined,
-            label: 'Editing scope',
-            value: _settingsScope == _settingsScopeUser ? 'User' : 'Project',
-          ),
-        ]);
     }
   }
 
@@ -460,9 +445,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         break;
       case _SettingsCategory.remoteAccess:
         body = _buildRemoteAccessSettings();
-        break;
-      case _SettingsCategory.advanced:
-        body = _buildAdvancedSettings();
         break;
     }
     final parseError = widget.settings?.parseError.trim() ?? '';

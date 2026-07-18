@@ -202,39 +202,40 @@ func TestChatHistoryDTOFromSessionRejectsAssistantOnlyPreview(t *testing.T) {
 	}
 }
 
-// TestChatHistoryDTOSortPrefersNewestCreatedSession verifies that the API history contract is
-// newest-created session first; latest activity is only a tie-breaker for equal creation times.
-func TestChatHistoryDTOSortPrefersNewestCreatedSession(t *testing.T) {
+// TestChatHistoryDTOSortPrefersNewestSavedTimestamp verifies that the API history contract is
+// newest saved/updated session first. Badger KV exposes its persisted save time as Updated/
+// ModifiedEpochMillis, so chronological history order must follow that timestamp before creation time.
+func TestChatHistoryDTOSortPrefersNewestSavedTimestamp(t *testing.T) {
 	history := []chatHistoryDTO{
 		{
-			ChatID:    "older-created-newer-activity",
+			ChatID:    "older-created-newer-saved-time",
 			CreatedAt: "2026-05-01T00:00:00Z",
 			Updated:   "2026-05-18T00:00:00Z",
 		},
 		{
-			ChatID:    "newer-created-older-activity",
+			ChatID:    "newer-created-older-saved-time",
 			CreatedAt: "2026-05-17T00:00:00Z",
 			Updated:   "2026-05-17T00:00:00Z",
 		},
 	}
 	if !history[0].updatedTime().After(history[1].updatedTime()) {
-		t.Fatal("test setup should make older-created row have newer activity")
+		t.Fatal("test setup should make older-created row have newer saved timestamp")
 	}
 	sort.SliceStable(history, func(i, j int) bool {
-		leftCreated := history[i].createdTime()
-		rightCreated := history[j].createdTime()
-		if !leftCreated.Equal(rightCreated) {
-			return leftCreated.After(rightCreated)
-		}
 		leftUpdated := history[i].updatedTime()
 		rightUpdated := history[j].updatedTime()
 		if !leftUpdated.Equal(rightUpdated) {
 			return leftUpdated.After(rightUpdated)
 		}
+		leftCreated := history[i].createdTime()
+		rightCreated := history[j].createdTime()
+		if !leftCreated.Equal(rightCreated) {
+			return leftCreated.After(rightCreated)
+		}
 		return history[i].ChatID > history[j].ChatID
 	})
-	if got := history[0].ChatID; got != "newer-created-older-activity" {
-		t.Fatalf("first chat id = %q, want newer-created-older-activity", got)
+	if got := history[0].ChatID; got != "older-created-newer-saved-time" {
+		t.Fatalf("first chat id = %q, want older-created-newer-saved-time", got)
 	}
 }
 

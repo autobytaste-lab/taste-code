@@ -503,6 +503,10 @@ func activeRuntimeSettingsPresent(active config.ActiveRuntimeSettingsView) bool 
 }
 
 func providerEndpointConfigFromSettings(active config.ActiveRuntimeSettingsView, providers map[string]any) *config.ProviderEndpointConfig {
+	return providerEndpointConfigFromSettingsWithSecrets(active, providers, nil)
+}
+
+func providerEndpointConfigFromSettingsWithSecrets(active config.ActiveRuntimeSettingsView, providers map[string]any, secretProviders map[string]interface{}) *config.ProviderEndpointConfig {
 	id := strings.TrimSpace(active.DefaultProvider)
 	if id == "" {
 		return nil
@@ -527,6 +531,9 @@ func providerEndpointConfigFromSettings(active config.ActiveRuntimeSettingsView,
 		OAuthTokenPath:      firstUserSettingsString(provider, active.OAuthTokenPath, "oauthTokenPath", "oauth_token_path"),
 		Enabled:             &enabled,
 	}
+	if endpoint.APIKey == "" {
+		endpoint.APIKey = providerAPIKeyFromSavedSettings(id, endpoint, secretProviders)
+	}
 	if endpoint.Type == "" && (endpoint.BaseURL != "" || endpoint.OpenAIAPI != "" || endpoint.APIKey != "") {
 		endpoint.Type = "openai-compatible"
 	}
@@ -537,6 +544,29 @@ func providerEndpointConfigFromSettings(active config.ActiveRuntimeSettingsView,
 		endpoint.Priority = int(priority)
 	}
 	return &endpoint
+}
+
+func providerAPIKeyFromSavedSettings(providerID string, endpoint config.ProviderEndpointConfig, providers map[string]interface{}) string {
+	if len(providers) == 0 {
+		return ""
+	}
+	for _, id := range providerModelSettingsCandidateIDs(providerID, endpoint) {
+		if provider, ok := providers[id].(map[string]interface{}); ok {
+			if key := settingsString(provider, "apiKey", "api_key"); key != "" {
+				return key
+			}
+		}
+	}
+	for _, raw := range providers {
+		provider, _ := raw.(map[string]interface{})
+		if provider == nil || !providerSettingsMatchesEndpoint(provider, endpoint) {
+			continue
+		}
+		if key := settingsString(provider, "apiKey", "api_key"); key != "" {
+			return key
+		}
+	}
+	return ""
 }
 
 func activeRuntimeWithProviderDefaults(active config.ActiveRuntimeSettingsView, providers map[string]any) config.ActiveRuntimeSettingsView {
@@ -578,7 +608,7 @@ func (s *Server) applyActiveRuntimeSettings(view *config.WorkspaceSettingsView) 
 		ID:       strings.TrimSpace(active.DefaultProvider),
 		Model:    strings.TrimSpace(active.Model),
 		BaseURL:  strings.TrimSpace(active.BaseURL),
-		Endpoint: providerEndpointConfigFromSettings(active, view.Settings.Providers),
+		Endpoint: providerEndpointConfigFromSettingsWithSecrets(active, view.Settings.Providers, readUserSettingsProviders(filepath.Join(s.userSettingsDir(), "settings.json"))),
 	})
 	if err != nil {
 		appendWorkspaceSettingsWarning(view, fmt.Sprintf("active runtime settings saved; restart may be required: %v", err))

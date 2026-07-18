@@ -29,8 +29,6 @@ extension _SettingsDialogFormState on _SettingsDialogState {
       _settingsScope = _settingsScopeUser;
     }
     _syncRawSettingsControllerFromForm();
-    _rawValidationMessage = null;
-    _rawValidationOK = false;
     final workspace =
         settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
     final team = workspace.teamAgent;
@@ -375,8 +373,6 @@ extension _SettingsDialogFormState on _SettingsDialogState {
     final localError = _rawSettingsValidationError(rawJson);
     if (localError != null) {
       _setSettingsState(() {
-        _rawValidationOK = false;
-        _rawValidationMessage = localError;
         _error = localError;
       });
       return null;
@@ -384,8 +380,6 @@ extension _SettingsDialogFormState on _SettingsDialogState {
     _setSettingsState(() {
       _saving = true;
       _error = null;
-      _rawValidationMessage = 'Validating settings JSON…';
-      _rawValidationOK = false;
     });
     try {
       final result = await widget.onValidateRawSettings(
@@ -394,18 +388,12 @@ extension _SettingsDialogFormState on _SettingsDialogState {
       );
       if (!mounted) return result;
       _setSettingsState(() {
-        _rawValidationOK = result.ok;
-        _rawValidationMessage = result.ok
-            ? (showSuccess ? 'Settings JSON is valid.' : null)
-            : result.summary;
         _error = result.ok ? null : result.summary;
       });
       return result;
     } catch (error) {
       if (mounted) {
         _setSettingsState(() {
-          _rawValidationOK = false;
-          _rawValidationMessage = error.toString();
           _error = error.toString();
         });
       }
@@ -435,8 +423,6 @@ extension _SettingsDialogFormState on _SettingsDialogState {
       if (mounted) {
         _setSettingsState(() {
           _error = error.toString();
-          _rawValidationOK = false;
-          _rawValidationMessage = error.toString();
         });
       }
       return;
@@ -456,8 +442,6 @@ extension _SettingsDialogFormState on _SettingsDialogState {
           _settingsForm =
               _normalizeSettingsValue(decoded) as Map<String, dynamic>;
           _rawSettingsController.text = '$formatted\n';
-          _rawValidationOK = true;
-          _rawValidationMessage = 'Settings JSON is valid.';
           _inlineSaveState = _SettingsInlineSaveState.saved;
           _inlineSaveLabel = 'Saved';
         });

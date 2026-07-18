@@ -199,11 +199,7 @@ bool shouldApplyWorkforceUpdateToChat({
   if (workforce.isEmpty) {
     return false;
   }
-  if (!chat.busy && !chatHasWorkforceTracking(chat)) {
-    return false;
-  }
-  return !_workforceVisibleStateEquals(
-      trackedWorkforceForChat(chat), workforce);
+  return chat.busy || chatHasWorkforceTracking(chat);
 }
 
 RuntimeWorkforce scopedWorkforceForChatUpdate({
@@ -247,69 +243,9 @@ bool shouldApplyStreamedWorkforceToChat({
   if (workforce.isEmpty) {
     return false;
   }
-  if (!(chat.busy ||
+  return chat.busy ||
       chatHasWorkforceTracking(chat) ||
-      isDirectWorkforceEvent(workforce))) {
-    return false;
-  }
-  return !_workforceVisibleStateEquals(
-      trackedWorkforceForChat(chat), workforce);
-}
-
-bool _workforceVisibleStateEquals(
-  RuntimeWorkforce? current,
-  RuntimeWorkforce next,
-) {
-  if (current == null || current.isEmpty || next.isEmpty) {
-    return false;
-  }
-  return _workforceVisibleFingerprint(current) ==
-      _workforceVisibleFingerprint(next);
-}
-
-String _workforceVisibleFingerprint(RuntimeWorkforce workforce) {
-  final parts = <String>[
-    'source:${workforce.source.trim().toLowerCase()}',
-  ];
-  for (final team in workforce.teams) {
-    parts.add([
-      'team',
-      team.teamId.trim(),
-      team.name.trim(),
-      normalizeWorkforceStatus(team.status),
-      team.taskCount.toString(),
-      team.totalAgents.toString(),
-      team.summary.running.toString(),
-      team.summary.completed.toString(),
-      team.summary.failed.toString(),
-      team.summary.unknown.toString(),
-      team.orchestration.status.trim(),
-      team.orchestration.displayText.trim(),
-    ].join('\u001f'));
-    for (final agent in team.agents) {
-      parts.add(_workforceAgentVisibleFingerprint(agent));
-    }
-  }
-  for (final agent in workforce.agents) {
-    parts.add(_workforceAgentVisibleFingerprint(agent));
-  }
-  return parts.join('\u001e');
-}
-
-String _workforceAgentVisibleFingerprint(RuntimeWorkforceAgent agent) {
-  return [
-    'agent',
-    agent.agentId.trim(),
-    agent.teamId.trim(),
-    agent.displayName.trim(),
-    normalizeWorkforceStatus(agent.status),
-    agent.displayActivity.trim(),
-    agent.error.trim(),
-    agent.blocker.trim(),
-    agent.detailResult.trim(),
-    agent.usage.inputTokens.toString(),
-    agent.usage.outputTokens.toString(),
-  ].join('\u001f');
+      isDirectWorkforceEvent(workforce);
 }
 
 bool isUnknownAutoByTasteCommandOutput({
