@@ -515,9 +515,20 @@ func TestBuildOpenAIResponsesRequestVLLMUsesPromptBasedTools(t *testing.T) {
 	if _, ok := payload["tool_choice"]; ok {
 		t.Fatalf("vLLM Responses request should not send tool_choice: %s", string(body))
 	}
-	instructions, _ := payload["instructions"].(string)
+	if _, ok := payload["instructions"]; ok {
+		t.Fatalf("vLLM Responses request should fold instructions into leading input system message: %s", string(body))
+	}
+	input, _ := payload["input"].([]interface{})
+	if len(input) == 0 {
+		t.Fatalf("vLLM Responses request missing input: %s", string(body))
+	}
+	system, _ := input[0].(map[string]interface{})
+	if system["role"] != "system" {
+		t.Fatalf("first vLLM Responses input role = %v, want system; body=%s", system["role"], string(body))
+	}
+	instructions, _ := system["content"].(string)
 	if !strings.Contains(instructions, "qwen3xml") || !strings.Contains(instructions, "search") {
-		t.Fatalf("instructions missing prompt-based tool schema: %q", instructions)
+		t.Fatalf("leading input system message missing prompt-based tool schema: %q", instructions)
 	}
 }
 
@@ -645,9 +656,20 @@ func TestBuildOpenAIResponsesRequestRemoteEmbeddedParserUsesPromptBasedTools(t *
 	if _, ok := payload["tool_choice"]; ok {
 		t.Fatalf("remote embedded-parser Responses request should not send tool_choice: %s", string(body))
 	}
-	instructions, _ := payload["instructions"].(string)
+	if _, ok := payload["instructions"]; ok {
+		t.Fatalf("remote embedded-parser Responses request should fold instructions into leading input system message: %s", string(body))
+	}
+	input, _ := payload["input"].([]interface{})
+	if len(input) == 0 {
+		t.Fatalf("remote embedded-parser Responses request missing input: %s", string(body))
+	}
+	system, _ := input[0].(map[string]interface{})
+	if system["role"] != "system" {
+		t.Fatalf("first remote embedded-parser Responses input role = %v, want system; body=%s", system["role"], string(body))
+	}
+	instructions, _ := system["content"].(string)
 	if !strings.Contains(instructions, "qwen3xml") || !strings.Contains(instructions, "search") {
-		t.Fatalf("instructions missing prompt-based tool schema: %q", instructions)
+		t.Fatalf("leading input system message missing prompt-based tool schema: %q", instructions)
 	}
 }
 

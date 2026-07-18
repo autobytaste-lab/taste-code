@@ -1091,7 +1091,13 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     final workspace = normalizeWorkspacePath(workspacePath);
     final local = _conversationStore.summaries.values
         .where((summary) => sameWorkspacePath(summary.workspacePath, workspace))
-        .where((summary) => summary.messageCount > 0 || summary.running)
+        .where(
+          (summary) =>
+              summary.messageCount > 0 ||
+              summary.running ||
+              canonicalChatHistoryId(summary.chatId) ==
+                  canonicalChatHistoryId(_conversationStore.activeChatId),
+        )
         .map(ProjectChatHistoryItem.fromSummary)
         .toList();
     return mergeProjectChatHistory(

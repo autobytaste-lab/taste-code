@@ -1758,6 +1758,13 @@ func (c *Client) usesLocalOpenAIResponsesPayloadCompatibilityMode() bool {
 	return c != nil && c.usesOpenAIResponsesAPI() && c.localOpenAICompatible && !c.usesOpenAICodexBackend() && strings.TrimSpace(c.oauthProvider) == "" && strings.ToLower(strings.TrimSpace(c.authMode)) != "oauth"
 }
 
+func (c *Client) usesVLLMOpenAIResponsesPayloadCompatibilityMode() bool {
+	if c == nil || !c.usesOpenAIResponsesAPI() || c.usesOpenAICodexBackend() {
+		return false
+	}
+	return valueLooksVLLM(c.openAIAPI) || valueLooksVLLM(c.baseURL) || isEmbeddedOpenAICompatibleToolParser(c.toolCallParser)
+}
+
 func (c *Client) shouldUsePromptBasedOpenAIResponsesTools() bool {
 	if c == nil || len(c.toolCallParser) == 0 || c.toolCallParser == ToolCallParserDisabled || c.toolCallParser == ToolCallParserAuto || c.toolCallParser == ToolCallParserUnspecified {
 		return false
@@ -1849,6 +1856,9 @@ func (c *Client) buildOpenAIResponsesRequest(messages []types.ConversationMessag
 	instructions := openAICompatibleSystemPrompt(opts.SystemPrompt, opts.Tools, promptBasedTools)
 	if strings.TrimSpace(instructions) != "" {
 		payload["instructions"] = instructions
+	}
+	if c.usesVLLMOpenAIResponsesPayloadCompatibilityMode() {
+		payload = normalizeLocalOpenAIResponsesPayloadSystemMessageOrdering(payload)
 	}
 	if !c.usesOpenAICodexBackend() && !c.usesLocalOpenAIResponsesPayloadCompatibilityMode() {
 		payload["prompt_cache_key"] = openAIPromptCacheKey("responses", wireModel, opts.SystemPrompt, opts.Tools)
@@ -2011,6 +2021,41 @@ func normalizeOpenAIResponsesSystemMessageOrdering(input []map[string]interface{
 	normalized = append(normalized, map[string]interface{}{"role": "system", "content": strings.Join(systemParts, "\n\n")})
 	normalized = append(normalized, rest...)
 	return normalized
+}
+
+func normalizeLocalOpenAIResponsesPayloadSystemMessageOrdering(payload map[string]interface{}) map[string]interface{} {
+	if payload == nil {
+		return payload
+	}
+	input := openAIResponsesInputFromPayload(payload["input"])
+	if instructions := openAIMessageContentText(payload["instructions"]); strings.TrimSpace(instructions) != "" {
+		input = append([]map[string]interface{}{{"role": "system", "content": instructions}}, input...)
+		delete(payload, "instructions")
+	}
+	payload["input"] = normalizeOpenAIResponsesSystemMessageOrdering(input)
+	return payload
+}
+
+func openAIResponsesInputFromPayload(raw interface{}) []map[string]interface{} {
+	items, ok := raw.([]map[string]interface{})
+	if ok {
+		out := make([]map[string]interface{}, 0, len(items))
+		for _, item := range items {
+			out = append(out, item)
+		}
+		return out
+	}
+	rawItems, ok := raw.([]interface{})
+	if !ok {
+		return nil
+	}
+	out := make([]map[string]interface{}, 0, len(rawItems))
+	for _, rawItem := range rawItems {
+		if item, ok := rawItem.(map[string]interface{}); ok {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // openAIResponsesPairedToolCallIDs implements the open ai responses paired tool call i ds operation.

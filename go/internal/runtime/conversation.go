@@ -103,8 +103,8 @@ type ConversationRuntime struct {
 	// every entry point — gateway/Flutter, TUI, sub-agent — is protected.
 	// loopBreakerDisabled records an explicit opt-out (WithLoopBreakerConfig
 	// with Enabled: false) so the default-on behaviour can be suppressed.
-	loopBreaker         *LoopBreaker
-	loopBreakerDisabled bool
+	loopBreaker              *LoopBreaker
+	loopBreakerDisabled      bool
 	allowedTools             []string
 	pluginTools              []PluginTool
 	pluginToolProvider       func() []PluginTool
@@ -529,9 +529,11 @@ func (r *ConversationRuntime) pushSessionMessage(ctx context.Context, msg types.
 	if msg.CreatedAt == 0 {
 		msg.CreatedAt = time.Now().UTC().UnixMilli()
 	}
-	// Seq is position-derived: it equals the index the message will occupy once appended.
-	// This keeps the in-memory list, the JSONL file, and the SQL `ordinal` column in lockstep.
-	msg.Seq = int64(len(r.session.Messages))
+	// Seq is 1-based and position-derived: it equals the ordinal the message will
+	// occupy once appended. This keeps the in-memory list, the JSONL file, and the
+	// SQL `ordinal` column in lockstep, and avoids `omitempty` dropping the first
+	// message's sequence from JSON DTOs.
+	msg.Seq = int64(len(r.session.Messages) + 1)
 	before := len(r.session.Messages)
 	logger.FromContext(ctx).Debug("runtime.message_pushed",
 		"session_id", r.session.SessionID,

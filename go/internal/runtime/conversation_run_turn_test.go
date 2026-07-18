@@ -69,6 +69,35 @@ func TestRunTurnPreservesFirstTextDelta(t *testing.T) {
 	}
 }
 
+// TestRunTurnAssignsOneBasedSeqAndMessageTimestamps verifies the behavior covered by run turn
+// assigns one based seq and message timestamps.
+func TestRunTurnAssignsOneBasedSeqAndMessageTimestamps(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeSSE(t, w,
+			`{"type":"message_start","message":{"id":"msg_1","role":"assistant","content":[],"model":"claude-sonnet-4-20250514","usage":{"input_tokens":5,"output_tokens":0}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"done"}}`,
+			`{"type":"message_stop"}`,
+		)
+	}))
+	defer server.Close()
+
+	sess := session.New()
+	rt := New(sess, newConversationTestClient(t, server.URL))
+
+	if _, err := rt.RunTurn(context.Background(), "first prompt"); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+	if len(sess.Messages) != 2 {
+		t.Fatalf("session messages = %d; want 2", len(sess.Messages))
+	}
+	if sess.Messages[0].Seq != 1 || sess.Messages[1].Seq != 2 {
+		t.Fatalf("message seqs = %d/%d; want 1/2", sess.Messages[0].Seq, sess.Messages[1].Seq)
+	}
+	if sess.Messages[0].CreatedAt == 0 || sess.Messages[1].CreatedAt == 0 {
+		t.Fatalf("message timestamps = %d/%d; want non-zero", sess.Messages[0].CreatedAt, sess.Messages[1].CreatedAt)
+	}
+}
+
 // TestRunTurnAutoContinuesProgressOnlyLocalChatAfterSessionAutoCompaction verifies the
 // behavior covered by run turn auto continues progress only local chat after session auto
 // compaction.
