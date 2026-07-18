@@ -283,6 +283,8 @@ class _MessageView extends StatelessWidget {
                 isLatestAssistant && !message.turnDone && !hasLiveToolActivity,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
+    final showCompletedWorkDurationSummary =
+        hasCompletedWorkTranscript && isLatestAssistant;
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
         ? _TurnActivitySummary(
             display: buildTurnActivitySummaryDisplay(
@@ -293,8 +295,10 @@ class _MessageView extends StatelessWidget {
             turnChangeControls: turnChangeControls,
             allowExpandedDetails: true,
             completedWorkDuration:
-                hasCompletedWorkTranscript ? message.elapsed(now) : null,
-            completedWorkTranscriptElements: completedWorkTranscriptElements,
+                showCompletedWorkDurationSummary ? message.elapsed(now) : null,
+            completedWorkTranscriptElements: showCompletedWorkDurationSummary
+                ? completedWorkTranscriptElements
+                : const <ConversationElement>[],
             workspacePath: workspacePath,
             runtimeBaseUrl: runtimeBaseUrl,
             onShowArtifactInReview: onShowArtifactInReview,
@@ -304,7 +308,7 @@ class _MessageView extends StatelessWidget {
         : null;
     final loadedToolActivitySummaryWidget =
         !completedHistoryFinalResponseOnly &&
-        hasLoadedFinalResponseAfterToolActivity &&
+                hasLoadedFinalResponseAfterToolActivity &&
                 finalChangeSummaryWidget == null
             ? _TurnActivitySummary(
                 display: buildTurnActivitySummaryDisplay(
@@ -322,7 +326,7 @@ class _MessageView extends StatelessWidget {
               )
             : null;
     final workedForSummaryActive =
-        finalChangeSummaryWidget != null && hasCompletedWorkTranscript;
+        finalChangeSummaryWidget != null && showCompletedWorkDurationSummary;
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,

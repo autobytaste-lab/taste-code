@@ -34,5 +34,12 @@ func IsUserVisibleSummaryMessage(msg types.ConversationMessage) bool {
 	if IsCompactionContinuationMessage(msg) {
 		return false
 	}
+	// For user messages, consider any block type as valid content — text,
+	// steer_prompt, tool_use, etc. A turn that contains only non-text blocks
+	// (e.g. a steer-prompt or attachment-only message) is still a genuine user
+	// turn and must appear in history.
+	if msg.Role == types.MessageRoleUser {
+		return len(msg.Blocks) > 0
+	}
 	return strings.TrimSpace(msg.TextContent()) != ""
 }

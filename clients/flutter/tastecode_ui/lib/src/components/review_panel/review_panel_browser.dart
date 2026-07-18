@@ -886,17 +886,17 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
     final rectHeight = math.min(hitSize, size.height - rectTop);
     final elementContext = BrowserElementContext(
       url: _navigation.currentUri.toString(),
-      selector: 'flutter-web-preview',
-      text: 'Flutter web preview at ${local.dx.round()},${local.dy.round()}',
-      tagName: 'flt-glass-pane',
+      selector: 'browser-preview-viewport',
+      text: 'Browser preview point at ${local.dx.round()},${local.dy.round()}',
+      tagName: 'web-preview',
       id: '',
       classes: const [],
       attributes: const {
         'data-tastecode-inspect': 'overlay',
-        'data-framework': 'flutter-web',
+        'data-framework': 'client-web',
       },
       domSnippet:
-          '<flt-glass-pane><!-- Flutter web preview --></flt-glass-pane>',
+          '<web-preview><!-- Browser preview point selected; DOM injection unavailable in this build --></web-preview>',
       rect: BrowserElementRect(
         x: rectLeft.toDouble(),
         y: rectTop.toDouble(),
@@ -908,7 +908,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
         height: size.height,
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       ),
-      computedStyles: const {'renderer': 'flutter-web'},
+      computedStyles: const {'surface': 'browser-preview'},
       selectionPoint: BrowserSelectionPoint(
         available: true,
         viewportX: local.dx,
@@ -919,32 +919,19 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
         elementY: local.dy - rectTop,
         eventType: 'tap',
       ),
-      hitTargetPath: const ['Flutter web preview', 'right sidebar browser'],
-      flutterContext: const BrowserFlutterElementContext(
-        detected: true,
-        renderer: 'flutter-web-iframe',
-        semanticLabel: 'Selected point in Flutter web preview',
-        semanticRole: 'preview',
-        semanticValue: '',
-        semanticHint:
-            'Use the click position and screenshot context to modify the Flutter UI.',
-        surfaceSelector: 'flt-glass-pane',
-        surfaceDescription:
-            'Flutter web app embedded in TasteCode browser preview.',
-        nearestSemanticsPath: ['Flutter web preview'],
-      ),
+      hitTargetPath: const ['Browser preview', 'right sidebar browser'],
       sourceMapConfidence: 'manual-point',
     );
     setState(() {
       _selectedElement = elementContext;
       _selectedSourceTrace = const BrowserSourceTraceContext(
         status: 'available',
-        method: BrowserSourceTraceMethod.flutterInspector,
+        method: BrowserSourceTraceMethod.manualTarget,
         confidence: BrowserSourceTraceConfidence.low,
         statusMessage:
-            'Flutter web iframe selected by overlay; DOM injection is unavailable in web builds.',
+            'Browser preview point selected by overlay; DOM injection is unavailable in web builds.',
       );
-      _statusText = 'Flutter preview point selected';
+      _statusText = 'Browser preview point selected';
     });
   }
 
@@ -1039,7 +1026,7 @@ class _BrowserPanelViewState extends State<_BrowserPanelView> {
                             border: Border.all(color: context.tcPalette.line),
                           ),
                           child: Text(
-                            'Click a point in the Flutter preview to inspect',
+                            'Click a point in the browser preview to inspect',
                             style: TextStyle(
                               color: context.tcPalette.text,
                               fontSize: 11,

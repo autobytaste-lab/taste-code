@@ -66,6 +66,10 @@ class BaseThinkingReasoningParser(ReasoningParser):
         self._phase: str = "pre_think"  # "pre_think" | "thinking" | "content"
         self._content_started = False
         self._content_buffer = ""
+        # Buffer a short suffix that might be the beginning of a split
+        # reasoning tag. Without this, deltas such as "</th" + "ink>answer"
+        # can leak tag fragments as reasoning and lose the first content bytes.
+        self._pending_tag_fragment = ""
         # Tool call promotion state.
         self._in_tool_call = False
         self._tool_call_buffer = ""
@@ -75,6 +79,7 @@ class BaseThinkingReasoningParser(ReasoningParser):
         self._phase = "pre_think"
         self._content_started = False
         self._content_buffer = ""
+        self._pending_tag_fragment = ""
         self._in_tool_call = False
         self._tool_call_buffer = ""
 
@@ -120,44 +125,31 @@ class BaseThinkingReasoningParser(ReasoningParser):
 
         Instead of rescanning the full accumulated text on every token, this
         method tracks the current phase (pre_think / thinking / content) and
-        only consults accumulated text to detect completed start/end tags that
-        were split across delta boundaries.
-
-        Handles three scenarios:
-        1. Explicit <think>...</think> in model output
-        2. Implicit mode (<think> in prompt, only </think> in output)
-        3. No tags at all (pure content after first token with no reasoning)
-
-        Args:
-            previous_text: Text accumulated before this delta.
-            current_text: Text including this delta.
-            delta_text: Just the new text in this chunk.
-
-        Returns:
-            DeltaMessage with reasoning and/or content, or None to skip.
+        buffers tiny suffixes that may be split ``<think>`` / ``</think>`` tags.
         """
         if not delta_text:
             return None
+
+        delta_text = self._pending_tag_fragment + delta_text
+        self._pending_tag_fragment = ""
 
         start_tok = self.start_token
         end_tok = self.end_token
 
         # ── Phase: pre_think ──────────────────────────────────────
-        # Haven't seen a completed tag yet. Could be:
-        # - About to see <think> (explicit reasoning)
-        # - Already inside implicit reasoning (think was in prompt)
-        # - No reasoning at all (pure content model)
         if self._phase == "pre_think":
-            if start_tok in current_text:
+            if start_tok in delta_text:
                 self._phase = "thinking"
-                idx = delta_text.find(start_tok)
-                after = delta_text[idx + len(start_tok) :] if idx >= 0 else delta_text
+                before, _, after = delta_text.partition(start_tok)
+                # In implicit-mode parsers, bytes before an explicit start tag
+                # are reasoning. This also keeps historical behavior for the
+                # base parser while preventing split tags from leaking.
+                leading = before
 
                 if end_tok in after:
                     self._phase = "content"
-                    eidx = after.find(end_tok)
-                    reasoning = after[:eidx]
-                    content = after[eidx + len(end_tok) :]
+                    reasoning_after, _, content = after.partition(end_tok)
+                    reasoning = leading + reasoning_after
                     return self._transition_to_content(reasoning, content)
 
                 tc_start = self._TOOL_CALL_START
@@ -165,32 +157,25 @@ class BaseThinkingReasoningParser(ReasoningParser):
                     tc_idx = after.find(tc_start)
                     self._in_tool_call = True
                     self._tool_call_buffer = after[tc_idx:]
-                    before = after[:tc_idx]
-                    return DeltaMessage(reasoning=before) if before else None
+                    reasoning = leading + after[:tc_idx]
+                    return DeltaMessage(reasoning=reasoning) if reasoning else None
 
-                return DeltaMessage(reasoning=after) if after else None
+                reasoning = leading + after
+                reasoning, pending = self._split_pending_tag(reasoning)
+                self._pending_tag_fragment = pending
+                return DeltaMessage(reasoning=reasoning) if reasoning else None
 
             # Implicit mode: </think> completed without an explicit <think>.
-            if end_tok in current_text:
+            if end_tok in delta_text:
                 self._phase = "content"
-                idx = delta_text.find(end_tok)
-                if idx >= 0:
-                    reasoning = delta_text[:idx]
-                    content = delta_text[idx + len(end_tok) :]
-                else:
-                    reasoning = None
-                    content = delta_text
+                reasoning, _, content = delta_text.partition(end_tok)
                 return self._transition_to_content(reasoning, content)
 
-            # No tags — default to reasoning (implicit mode assumption).
-            # If the model doesn't use thinking at all, the server's
-            # non-parser path handles it. This path only activates when
-            # a reasoning parser is explicitly configured.
-            return DeltaMessage(reasoning=delta_text)
+            reasoning, pending = self._split_pending_tag(delta_text)
+            self._pending_tag_fragment = pending
+            return DeltaMessage(reasoning=reasoning) if reasoning else None
 
         # ── Phase: thinking ───────────────────────────────────────
-        # Inside a reasoning block, waiting for end tag.
-        # Also detects <tool_call> blocks and promotes them to content.
         if self._phase == "thinking":
             if self._in_tool_call:
                 return self._thinking_tool_call(previous_text, current_text, delta_text)
@@ -207,20 +192,16 @@ class BaseThinkingReasoningParser(ReasoningParser):
                     reasoning = delta_text
                 return DeltaMessage(reasoning=reasoning) if reasoning else None
 
-            if end_tok in current_text and end_tok not in previous_text:
+            if end_tok in delta_text:
                 self._phase = "content"
-                idx = delta_text.find(end_tok)
-                if idx >= 0:
-                    reasoning = delta_text[:idx]
-                    content = delta_text[idx + len(end_tok) :]
-                else:
-                    reasoning = delta_text
-                    content = None
+                reasoning, _, content = delta_text.partition(end_tok)
                 return self._transition_to_content(reasoning, content)
-            return DeltaMessage(reasoning=delta_text)
+
+            reasoning, pending = self._split_pending_tag(delta_text)
+            self._pending_tag_fragment = pending
+            return DeltaMessage(reasoning=reasoning) if reasoning else None
 
         # ── Phase: content ────────────────────────────────────────
-        # Past the reasoning block — everything is content.
         return self._content_delta(delta_text)
 
     def _extract_complete_reasoning(self, text: str) -> tuple[str | None, str | None]:
@@ -258,6 +239,25 @@ class BaseThinkingReasoningParser(ReasoningParser):
         reasoning = "\n".join(reasoning_parts).strip() or None
         content = remainder.strip() or None
         return reasoning, content
+
+    def _split_pending_tag(self, text: str) -> tuple[str, str]:
+        """Split off a suffix that may be a partial reasoning tag.
+
+        Streaming tokenizers can split tags arbitrarily, for example
+        ``"</th"`` followed by ``"ink>answer"``.  Emitting the first chunk as
+        reasoning makes the UI believe the thinking block still exists and
+        drops/misroutes the answer prefix.  Keep only a suffix that is a prefix
+        of either configured tag; everything before it is safe to emit.
+        """
+        max_len = min(
+            len(text),
+            max(len(self.start_token), len(self.end_token)) - 1,
+        )
+        for size in range(max_len, 0, -1):
+            suffix = text[-size:]
+            if self.start_token.startswith(suffix) or self.end_token.startswith(suffix):
+                return text[:-size], suffix
+        return text, ""
 
     def _transition_to_content(
         self, reasoning: str | None, content: str | None
@@ -396,13 +396,19 @@ class BaseThinkingReasoningParser(ReasoningParser):
         return None
 
     def finalize_stream(self) -> DeltaMessage | None:
-        """Flush any buffered tool call text at end of stream."""
+        """Flush any buffered tool call or split-tag text at end of stream."""
         if self._in_tool_call and self._tool_call_buffer:
             promoted = self._tool_call_buffer
             self._tool_call_buffer = ""
             self._in_tool_call = False
             logger.warning("Promoted unclosed streaming tool_call at stream end")
             return DeltaMessage(content=promoted)
+        if self._pending_tag_fragment:
+            pending = self._pending_tag_fragment
+            self._pending_tag_fragment = ""
+            if self._phase == "content":
+                return self._content_delta(pending)
+            return DeltaMessage(reasoning=pending)
         return None
 
     @classmethod

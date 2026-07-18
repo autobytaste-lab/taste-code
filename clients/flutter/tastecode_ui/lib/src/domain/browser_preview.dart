@@ -743,6 +743,70 @@ class FlutterInspectorTarget {
   }
 }
 
+String browserElementTargetTechStack(
+  BrowserElementContext context, {
+  BrowserSourceTraceContext? sourceTrace,
+}) {
+  final trace = sourceTrace;
+  final source = [
+    context.url,
+    context.selector,
+    context.tagName,
+    context.id,
+    context.classes.join(' '),
+    context.domSnippet,
+    context.attributes.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join(' '),
+    context.computedStyles.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join(' '),
+    context.sourceFile,
+    context.componentName,
+    context.sourceMapConfidence,
+    trace?.sourceFile ?? '',
+    trace?.componentName ?? '',
+    trace?.packageName ?? '',
+    trace?.method.label ?? '',
+    trace?.statusMessage ?? '',
+  ].join('\n').toLowerCase();
+
+  if (context.flutterContext.hasContext ||
+      source.contains('flutter') ||
+      source.contains('flt-glass-pane') ||
+      source.contains('flutter-view') ||
+      source.contains('.dart')) {
+    return 'Flutter web / Dart';
+  }
+  if (source.contains('next.js') ||
+      source.contains('nextjs') ||
+      source.contains('/_next/') ||
+      source.contains('next-route')) {
+    return 'Next.js / React / TypeScript';
+  }
+  if (source.contains('vite') ||
+      source.contains('/@vite/') ||
+      source.contains('vite client')) {
+    return 'Vite client-side web app / TypeScript';
+  }
+  if (source.contains('react') ||
+      source.contains('jsx') ||
+      source.contains('tsx') ||
+      source.contains('data-reactroot')) {
+    return 'React client-side web app / TypeScript';
+  }
+  if (source.contains('vue') || source.contains('.vue')) {
+    return 'Vue client-side web app / TypeScript';
+  }
+  if (source.contains('svelte')) {
+    return 'Svelte client-side web app / TypeScript';
+  }
+  if (source.contains('.ts') || source.contains('typescript')) {
+    return 'Client-side TypeScript web app';
+  }
+  return 'Client-side web app (HTML/CSS/JavaScript or TypeScript)';
+}
+
 String formatBrowserElementChatPrompt({
   required String userRequest,
   required BrowserElementContext context,
@@ -752,6 +816,10 @@ String formatBrowserElementChatPrompt({
   final trace = sourceTrace ??
       BrowserSourceTraceContext.unavailable(
           'Source tracing was not configured.');
+  final targetTechStack = browserElementTargetTechStack(
+    context,
+    sourceTrace: trace,
+  );
   final styles = context.computedStyles.entries
       .take(16)
       .map((entry) => '${entry.key}: ${entry.value}')
@@ -759,6 +827,11 @@ String formatBrowserElementChatPrompt({
   final diagnosticsSummary = browserInspectorDiagnosticsSummary(context);
   final buffer = StringBuffer()
     ..writeln('Update the selected browser preview element:')
+    ..writeln()
+    ..writeln('Target technology: $targetTechStack')
+    ..writeln(
+      'Use this technology stack when deciding which files, components, and framework conventions to inspect or edit. Do not assume Flutter unless the context below explicitly says Flutter was detected.',
+    )
     ..writeln()
     ..writeln('User request:')
     ..writeln(request)

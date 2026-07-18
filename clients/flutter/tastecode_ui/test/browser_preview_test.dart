@@ -620,6 +620,62 @@ Search results:
     });
   });
 
+  group('browserElementTargetTechStack', () {
+    test('identifies Vite TypeScript DOM context without Flutter guidance', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:5173/',
+        'selector': '#root button.primary',
+        'text': 'Save changes',
+        'tagName': 'button',
+        'attributes': {
+          'data-framework': 'vite',
+          'data-testid': 'save-button',
+        },
+        'domSnippet':
+            '<button data-testid="save-button" class="primary">Save changes</button>',
+        'sourceFile': 'src/components/SaveButton.tsx',
+      });
+
+      expect(
+        browserElementTargetTechStack(context),
+        'Vite client-side web app / TypeScript',
+      );
+
+      final prompt = formatBrowserElementChatPrompt(
+        userRequest: 'make it blue',
+        context: context,
+        sourceTrace: const BrowserSourceTraceContext(
+          status: 'available',
+          method: BrowserSourceTraceMethod.sourceMap,
+          confidence: BrowserSourceTraceConfidence.high,
+          sourceFile: 'src/components/SaveButton.tsx',
+          componentName: 'SaveButton',
+        ),
+      );
+
+      expect(prompt,
+          contains('Target technology: Vite client-side web app / TypeScript'));
+      expect(prompt, contains('Do not assume Flutter'));
+      expect(prompt, isNot(contains('Flutter widget context:')));
+      expect(prompt, isNot(contains('- Flutter web surface:')));
+    });
+
+    test('identifies Flutter only when Flutter context is present', () {
+      final context = BrowserElementContext.fromJson({
+        'url': 'http://localhost:58022/',
+        'selector': 'flt-semantics',
+        'tagName': 'flt-semantics',
+        'flutterContext': {
+          'detected': true,
+          'renderer': 'canvaskit',
+          'semanticLabel': 'Increment counter',
+        },
+      });
+
+      expect(browserElementTargetTechStack(context), 'Flutter web / Dart');
+    });
+  });
+
   group('browserElementInspectionScript', () {
     test('selects Flutter web canvas surfaces through pointer events', () {
       expect(browserElementInspectionScript,

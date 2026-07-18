@@ -4,7 +4,9 @@
 part of 'runtime_models.dart';
 
 class RuntimeEvent {
-  RuntimeEvent(this.data);
+  RuntimeEvent(Map<String, dynamic> data)
+      : data = data,
+        receivedAt = DateTime.now();
 
   factory RuntimeEvent.fromJson(Map<String, dynamic> json) =>
       RuntimeEvent(json);
@@ -42,6 +44,7 @@ class RuntimeEvent {
   }
 
   final Map<String, dynamic> data;
+  final DateTime receivedAt;
 
   int get seq => _int(data['seq']);
   String get type => _string(data['type']);

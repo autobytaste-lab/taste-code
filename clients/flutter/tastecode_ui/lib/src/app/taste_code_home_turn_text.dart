@@ -5,7 +5,11 @@
 part of '../tastecode_ui.dart';
 
 extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
-  void _queueAssistantText(ChatConversation chat, String text) {
+  void _queueAssistantText(
+    ChatConversation chat,
+    String text, {
+    DateTime? receivedAt,
+  }) {
     if (text.isEmpty) {
       return;
     }
@@ -33,7 +37,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       () => StringBuffer(),
     );
     if (buffer.isEmpty) {
-      _pendingAssistantTextFirstWriteAt[chatId] = DateTime.now();
+      _pendingAssistantTextFirstWriteAt[chatId] = receivedAt ?? DateTime.now();
     }
     buffer.write(text);
     _scheduleAssistantTextFlush();
@@ -79,7 +83,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     }
     _streamTextBatcher.cancel();
     final targetChatID = chat == null ? null : canonicalChatHistoryId(chat.id);
-    final entries = <MapEntry<String, String>>[];
+    final entries = <_PendingAssistantTextFlush>[];
     var skippedNonTarget = false;
     for (final entry in _pendingAssistantText.entries.toList()) {
       if (targetChatID != null && entry.key != targetChatID) {
@@ -106,13 +110,22 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
             : Duration.zero;
         if (heldDuration > _TasteCodeHomeState._heldTextForceFlushTimeout) {
           final forced = assistantStreamingTextBufferSplit(text, force: true);
-          entries.add(MapEntry(entry.key, forced.releasableText));
+          entries.add(_PendingAssistantTextFlush(
+            chatId: entry.key,
+            text: forced.releasableText,
+            receivedAt: firstWriteAt,
+          ));
           _pendingAssistantText.remove(entry.key);
           _pendingAssistantTextFirstWriteAt.remove(entry.key);
         }
         continue;
       }
-      entries.add(MapEntry(entry.key, split.releasableText));
+      final firstWriteAt = _pendingAssistantTextFirstWriteAt[entry.key];
+      entries.add(_PendingAssistantTextFlush(
+        chatId: entry.key,
+        text: split.releasableText,
+        receivedAt: firstWriteAt,
+      ));
       if (split.heldText.isEmpty) {
         _pendingAssistantText.remove(entry.key);
         _pendingAssistantTextFirstWriteAt.remove(entry.key);
@@ -133,33 +146,44 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       return;
     }
     var shouldScrollActive = false;
-    final activeEntries = <MapEntry<ChatConversation, String>>[];
+    final activeEntries = <_ActiveAssistantTextFlush>[];
     for (final entry in entries) {
-      final target = _chatByIdAnyScope(entry.key);
+      final target = _chatByIdAnyScope(entry.chatId);
       if (target == null) {
         continue;
       }
       if (_chatIsActive(target)) {
-        activeEntries.add(MapEntry(target, entry.value));
+        activeEntries.add(_ActiveAssistantTextFlush(
+          chat: target,
+          text: entry.text,
+          receivedAt: entry.receivedAt,
+        ));
       } else {
-        _appendInactiveAssistantText(target, entry.value);
+        _appendInactiveAssistantText(
+          target,
+          entry.text,
+          receivedAt: entry.receivedAt,
+        );
       }
     }
     if (activeEntries.isNotEmpty) {
       ChatPerformanceGovernorDecision? lastDecision;
       for (final entry in activeEntries) {
-        _ensureAssistantForChat(entry.key).appendText(entry.value);
+        _ensureAssistantForChat(entry.chat).appendText(
+          entry.text,
+          receivedAt: entry.receivedAt,
+        );
         _recordConversationOrderTrace(
-          chat: entry.key,
+          chat: entry.chat,
           phase: 'active-running-text-flush',
-          note: 'flushedChars=${entry.value.length}',
+          note: 'flushedChars=${entry.text.length}',
         );
         _recordRunningVsHydratedConversationTrace(
-          chat: entry.key,
+          chat: entry.chat,
           phase: 'active-running-text-flush',
         );
         lastDecision = _chatPerformanceGovernor.evaluate(
-          _chatPerformanceSnapshotFor(entry.key),
+          _chatPerformanceSnapshotFor(entry.chat),
           eventKind: ChatPerformanceEventKind.text,
           chatActive: true,
           userNearBottom: _isScrollNearBottom(),
@@ -169,16 +193,16 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       }
       if (activeEntries.isNotEmpty) {
         _chatPerformanceProbe.recordStreamTextFlush(
-          _chatPerformanceSnapshotFor(activeEntries.last.key),
+          _chatPerformanceSnapshotFor(activeEntries.last.chat),
           active: true,
-          chatId: activeEntries.last.key.id,
+          chatId: activeEntries.last.chat.id,
         );
       }
       final notifyActiveTurn =
           activeTurnOnly || (lastDecision?.notifyActiveTurn ?? false);
       if (notifyActiveTurn) {
         for (final entry in activeEntries) {
-          _notifyActiveTurnChanged(entry.key);
+          _notifyActiveTurnChanged(entry.chat);
         }
       } else if (lastDecision?.notifyActiveConversation ?? true) {
         _notifyActiveConversationChanged();
@@ -375,7 +399,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }) {
     final assistant = _ensureAssistantForChat(chat);
     final before = _toolTraceSnapshot(chat, tool, assistant: assistant);
-    assistant.upsertTool(tool);
+    assistant.upsertTool(tool, receivedAt: event?.receivedAt);
     _recordToolTrace(
       chat: chat,
       tool: tool,
@@ -795,6 +819,30 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       });
     }
   }
+}
+
+class _PendingAssistantTextFlush {
+  const _PendingAssistantTextFlush({
+    required this.chatId,
+    required this.text,
+    required this.receivedAt,
+  });
+
+  final String chatId;
+  final String text;
+  final DateTime? receivedAt;
+}
+
+class _ActiveAssistantTextFlush {
+  const _ActiveAssistantTextFlush({
+    required this.chat,
+    required this.text,
+    required this.receivedAt,
+  });
+
+  final ChatConversation chat;
+  final String text;
+  final DateTime? receivedAt;
 }
 
 class _ToolTraceSnapshot {

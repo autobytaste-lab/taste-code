@@ -174,6 +174,7 @@ from .model_registry import (
 from .metrics import metrics as _metrics
 from .models.mllm import UnsafeRemoteURLError, _validate_url_safety, is_url
 from .reasoning import get_parser as get_reasoning_parser
+from .reasoning_loop_guard import THINKING_LOOP_CONTROL_MESSAGE, ThinkingLoopGuard
 from .tool_parsers import ToolParserManager, get_parser_stop_tokens
 
 logging.basicConfig(level=logging.INFO)
@@ -6025,6 +6026,11 @@ async def stream_chat_completion(
 
     # Track accumulated text for reasoning parser
     accumulated_text = ""
+    thinking_loop_guard = (
+        ThinkingLoopGuard()
+        if _reasoning_parser and not _thinking_disabled(request, kwargs)
+        else None
+    )
 
     # Track token counts for usage reporting
     prompt_tokens = 0
@@ -6188,6 +6194,32 @@ async def stream_chat_completion(
                         if flush:
                             content = content + flush
 
+                loop_reason = (
+                    thinking_loop_guard.observe(reasoning, content)
+                    if thinking_loop_guard is not None
+                    else None
+                )
+                if loop_reason:
+                    logger.warning(
+                        "Stopping runaway model thinking loop in stream: %s",
+                        loop_reason,
+                    )
+                    chunk = ChatCompletionChunk(
+                        id=response_id,
+                        model=_response_model_name(request.model),
+                        choices=[
+                            ChatCompletionChunkChoice(
+                                delta=ChatCompletionChunkDelta(
+                                    content=THINKING_LOOP_CONTROL_MESSAGE,
+                                ),
+                                finish_reason="stop",
+                            )
+                        ],
+                        usage=get_usage(output),
+                    )
+                    yield f"data: {chunk.model_dump_json()}\n\n"
+                    break
+
                 chunk = ChatCompletionChunk(
                     id=response_id,
                     model=_response_model_name(request.model),
@@ -6308,6 +6340,38 @@ async def stream_chat_completion(
                     usage=get_usage(output) if output.finished else None,
                 )
                 yield f"data: {chunk.model_dump_json()}\n\n"
+
+        # Flush any tiny suffix buffered while checking for split reasoning tags
+        # (or promoted tool-call text from a reasoning block). This is usually
+        # empty because the next delta completes the tag, but at stream end we
+        # must not silently drop a safe pending fragment.
+        if (
+            _reasoning_parser
+            and not _thinking_disabled(request, kwargs)
+            and not (thinking_loop_guard and thinking_loop_guard.triggered)
+        ):
+            final_delta_msg = _reasoning_parser.finalize_stream()
+            if final_delta_msg is not None:
+                final_content = final_delta_msg.content
+                final_reasoning = final_delta_msg.reasoning
+                final_content, final_reasoning = _promote_streaming_response_format_delta(
+                    final_content, final_reasoning, request
+                )
+                if final_content or final_reasoning:
+                    final_chunk = ChatCompletionChunk(
+                        id=response_id,
+                        model=_response_model_name(request.model),
+                        choices=[
+                            ChatCompletionChunkChoice(
+                                delta=ChatCompletionChunkDelta(
+                                    content=final_content if final_content else None,
+                                    reasoning=final_reasoning,
+                                ),
+                                finish_reason=None,
+                            )
+                        ],
+                    )
+                    yield f"data: {final_chunk.model_dump_json()}\n\n"
 
         # Fallback: if tool parser accumulated text but never emitted tool_calls
         # (e.g., </tool_call> never arrived, or <function= block still incomplete)

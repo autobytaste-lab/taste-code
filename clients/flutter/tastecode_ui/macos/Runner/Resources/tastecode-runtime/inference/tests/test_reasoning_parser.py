@@ -453,6 +453,82 @@ class TestRealisticStreaming:
         assert len(content_parts) == 0 or "".join(content_parts).strip() == ""
 
 
+    def test_streaming_split_end_tag_buffers_partial_tag(self, parser):
+        """Split </think> fragments should not leak into reasoning/content."""
+        tokens = ["<think>", "reasoning", "</th", "ink>", "answer"]
+
+        parser.reset_state()
+        accumulated = ""
+        reasoning_parts = []
+        content_parts = []
+
+        for token in tokens:
+            prev = accumulated
+            accumulated += token
+            result = parser.extract_reasoning_streaming(prev, accumulated, token)
+            if result:
+                if result.reasoning:
+                    reasoning_parts.append(result.reasoning)
+                if result.content:
+                    content_parts.append(result.content)
+
+        assert "".join(reasoning_parts) == "reasoning"
+        assert "".join(content_parts) == "answer"
+
+    def test_streaming_split_implicit_end_tag_preserves_answer_prefix(self, parser):
+        """Implicit thinking mode should preserve content after a split </think>."""
+        tokens = ["reasoning", "</", "think>an", "swer"]
+
+        parser.reset_state()
+        accumulated = ""
+        reasoning_parts = []
+        content_parts = []
+
+        for token in tokens:
+            prev = accumulated
+            accumulated += token
+            result = parser.extract_reasoning_streaming(prev, accumulated, token)
+            if result:
+                if result.reasoning:
+                    reasoning_parts.append(result.reasoning)
+                if result.content:
+                    content_parts.append(result.content)
+
+        assert "".join(reasoning_parts) == "reasoning"
+        assert "".join(content_parts) == "answer"
+
+
+class TestThinkingLoopGuard:
+    """Tests for TasteCode runtime control of runaway model thinking."""
+
+    def test_repeated_reasoning_triggers_control_guard(self):
+        from vllm_mlx.reasoning_loop_guard import ThinkingLoopGuard
+
+        guard = ThinkingLoopGuard(
+            min_chars_before_repeat_check=80,
+            repeated_ngram_limit=3,
+            max_reasoning_chars=10000,
+        )
+        phrase = "I should reconsider the same plan before answering clearly. "
+
+        assert guard.observe(phrase, None) is None
+        assert guard.observe(phrase, None) is None
+        assert guard.observe(phrase, None) == "repeated_reasoning_loop"
+        assert guard.triggered
+
+    def test_content_prevents_thinking_loop_trigger(self):
+        from vllm_mlx.reasoning_loop_guard import ThinkingLoopGuard
+
+        guard = ThinkingLoopGuard(
+            min_chars_before_repeat_check=40,
+            repeated_ngram_limit=2,
+            max_reasoning_chars=100,
+        )
+
+        assert guard.observe("repeated repeated repeated reasoning", "answer") is None
+        assert not guard.triggered
+
+
 class TestUnicodeAndSpecialCharacters:
     """Tests for Unicode and special characters in reasoning."""
 

@@ -197,15 +197,19 @@ void _appendLoadedAssistantActivity(
   for (final element in activity.elements) {
     switch (element.kind) {
       case ConversationElementKind.text:
-        target.appendText(element.text);
+        target.appendText(element.text, startedAt: element.startedAt);
         break;
       case ConversationElementKind.reasoning:
-        target.appendReasoning(element.text);
+        _appendLoadedReasoningElement(target, element);
         break;
       case ConversationElementKind.tool:
         final tool = element.tool;
         if (tool != null) {
-          _addLoadedHistoryToolElement(target, tool);
+          _addLoadedHistoryToolElement(
+            target,
+            tool,
+            startedAt: element.startedAt,
+          );
         }
         break;
       case ConversationElementKind.ask:
@@ -425,15 +429,19 @@ class ProjectChatMessage {
     for (final element in elements) {
       switch (element.kind) {
         case ConversationElementKind.text:
-          assistant.appendText(element.text);
+          assistant.appendText(element.text, startedAt: element.startedAt);
           break;
         case ConversationElementKind.reasoning:
-          assistant.appendReasoning(element.text);
+          _appendLoadedReasoningElement(assistant, element);
           break;
         case ConversationElementKind.tool:
           final tool = element.tool;
           if (tool != null) {
-            _addLoadedHistoryToolElement(assistant, tool);
+            _addLoadedHistoryToolElement(
+              assistant,
+              tool,
+              startedAt: element.startedAt,
+            );
           }
           break;
         case ConversationElementKind.steerPrompt:
@@ -478,18 +486,48 @@ class ProjectChatMessage {
   }
 }
 
-void _addLoadedHistoryToolElement(ChatMessage assistant, RuntimeTool tool) {
+void _addLoadedHistoryToolElement(
+  ChatMessage assistant,
+  RuntimeTool tool, {
+  DateTime? startedAt,
+}) {
   final key = tool.key.trim();
   if (key.isEmpty) {
-    assistant.upsertTool(tool);
+    assistant.upsertTool(tool, receivedAt: startedAt ?? tool.createdAt);
     return;
   }
   if (assistant.tools.containsKey(key)) {
-    assistant.upsertTool(tool);
+    assistant.upsertTool(tool, receivedAt: startedAt ?? tool.createdAt);
     return;
   }
   assistant.tools[key] = tool;
-  assistant.elements.add(ConversationElement.tool(tool));
+  assistant.elements.add(
+    ConversationElement.tool(
+      tool,
+      startedAt: startedAt ?? tool.createdAt,
+    ),
+  );
+}
+
+void _appendLoadedReasoningElement(
+  ChatMessage assistant,
+  ConversationElement element,
+) {
+  final value = element.text;
+  if (value.trim().isEmpty) {
+    return;
+  }
+  assistant.appendReasoning(value);
+  final last = assistant.elements.isEmpty ? null : assistant.elements.last;
+  if (last != null &&
+      last.kind == ConversationElementKind.reasoning &&
+      last.startedAt != element.startedAt) {
+    assistant.elements[assistant.elements.length - 1] =
+        ConversationElement.reasoning(
+      last.text,
+      startedAt: element.startedAt,
+    )..completedAt = last.completedAt;
+  }
 }
 
 bool _shouldSuppressLoadedAssistantToolPayloadText(ProjectChatMessage message) {

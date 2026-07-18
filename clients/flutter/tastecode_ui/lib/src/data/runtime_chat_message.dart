@@ -288,11 +288,12 @@ class ChatMessage {
     return _displayElementsCache = value;
   }
 
-  void appendText(String value) {
+  void appendText(String value, {DateTime? startedAt, DateTime? receivedAt}) {
     if (value.isEmpty) {
       return;
     }
-    _finishActiveReasoning();
+    final timestamp = startedAt ?? receivedAt;
+    _finishActiveReasoning(timestamp);
     final target = elements.isEmpty ? null : elements.last;
     final needsTurnBreak = target != null &&
         target.kind != ConversationElementKind.text &&
@@ -311,7 +312,7 @@ class ChatMessage {
       _markRenderDirty();
       return;
     }
-    elements.add(ConversationElement.text(value));
+    elements.add(ConversationElement.text(value, startedAt: timestamp));
     _markRenderDirty();
   }
 
@@ -392,7 +393,7 @@ class ChatMessage {
     _markRenderDirty();
   }
 
-  void upsertTool(RuntimeTool tool) {
+  void upsertTool(RuntimeTool tool, {DateTime? receivedAt}) {
     var previousKey = tool.key;
     var previous = tools[previousKey];
     // A name-keyed (id-less) tool that arrives while a previous tool with the
@@ -486,7 +487,7 @@ class ChatMessage {
         return;
       }
     }
-    elements.add(ConversationElement.tool(merged));
+    elements.add(ConversationElement.tool(merged, startedAt: receivedAt));
     _markRenderDirty();
   }
 

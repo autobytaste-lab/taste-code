@@ -154,11 +154,15 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
   }
 
-  void _appendInactiveAssistantText(ChatConversation chat, String text) {
+  void _appendInactiveAssistantText(
+    ChatConversation chat,
+    String text, {
+    DateTime? receivedAt,
+  }) {
     final hadSummary = _conversationStore.summaryFor(chat.id) != null;
     final retainText = _shouldRetainInactiveAssistantDetail(chat);
     if (retainText) {
-      _ensureAssistantForChat(chat).appendText(text);
+      _ensureAssistantForChat(chat).appendText(text, receivedAt: receivedAt);
     } else {
       chat.inactiveStreamTextCompacted = true;
     }
@@ -740,7 +744,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       return;
     }
     if (event.type == 'text') {
-      _queueAssistantText(chat, event.text);
+      _queueAssistantText(chat, event.text, receivedAt: event.receivedAt);
       if (_chatIsActive(chat)) {
         _recordConversationOrderTrace(
           chat: chat,
@@ -750,6 +754,28 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         );
       }
       return;
+    }
+    final shouldFlushPendingTextForEvent = event.type == 'tool' ||
+        event.type == 'ask' ||
+        event.type == 'reasoning' ||
+        event.type == 'done' ||
+        event.type == 'error' ||
+        event.type == 'compaction' ||
+        event.type == 'ui_command' ||
+        event.type == 'finish';
+    if (shouldFlushPendingTextForEvent) {
+      if (event.type == 'ask' ||
+          event.type == 'done' ||
+          event.type == 'error' ||
+          event.type == 'stopped') {
+        _flushPendingAssistantTextForTerminal(chat);
+      } else {
+        _flushPendingAssistantText(
+          chat: chat,
+          activeTurnOnly: false,
+          force: true,
+        );
+      }
     }
     _chatPerformanceProbe.recordChatEvent(
       chatId: chat.id,
@@ -778,27 +804,8 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       chatActive: true,
       userNearBottom: _isScrollNearBottom(),
     );
-    final shouldFlushPendingTextForEvent = event.type == 'tool' ||
-        event.type == 'ask' ||
-        event.type == 'reasoning' ||
-        event.type == 'done' ||
-        event.type == 'error' ||
-        event.type == 'compaction' ||
-        event.type == 'ui_command';
-    if (shouldFlushPendingTextForEvent || decision.flushPendingTextNow) {
-      if (decision.flushPendingTextNow ||
-          event.type == 'ask' ||
-          event.type == 'done' ||
-          event.type == 'error' ||
-          event.type == 'stopped') {
-        _flushPendingAssistantTextForTerminal(chat);
-      } else {
-        _flushPendingAssistantText(
-          chat: chat,
-          activeTurnOnly: decision.notifyActiveTurn,
-          force: true,
-        );
-      }
+    if (decision.flushPendingTextNow) {
+      _flushPendingAssistantTextForTerminal(chat);
     }
     if (decision.notifyActiveTurn) {
       final applied = _applyActiveTurnScopedProgressEvent(chat, event);

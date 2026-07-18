@@ -288,6 +288,11 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
                     (item.running && cached.messages.isNotEmpty))
             ? cached
             : null;
+    // Preserve the existing updatedAt timestamp so that selecting a chat
+    // doesn't jump its position in the timestamp-sorted sidebar list.
+    final existingSummary =
+        _conversationStore.summaryFor(canonicalChatHistoryId(item.chatId));
+    final preservedUpdatedAt = existingSummary?.updatedAt;
     if (reusable != null) {
       reusable
         ..busy = item.running || reusable.busy
@@ -309,6 +314,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           running: item.running || reusable.hasLiveWork,
           status: item.status.trim().isEmpty ? reusable.status : item.status,
           hydrated: true,
+          updatedAt: preservedUpdatedAt,
         ),
       );
       return reusable;
@@ -337,6 +343,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         running: item.running,
         status: item.status,
         hydrated: false,
+        updatedAt: preservedUpdatedAt,
       ),
     );
     return chat;

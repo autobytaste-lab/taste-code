@@ -1131,7 +1131,16 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 			applyChatMessageTimestamp(&dto, messageTimes[index])
 		}
 		dto.Attachments = attachments
-		if strings.TrimSpace(dto.Text) == "" &&
+		// Preserve user messages with content (text, attachments, elements) even if
+		// the DTO representation is empty. This prevents the first user message from
+		// being silently dropped when the session is rehydrated from disk — the first
+		// user turn may contain only steer-prompt or tool-call blocks (no plain text),
+		// or the backend may have stored it with empty text when the user sent an
+		// attachment-only message. Without this guard the conversation would appear
+		// to start with the assistant response, losing the user's initial prompt.
+		if role == "user" && (strings.TrimSpace(message.TextContent()) != "" || len(attachments) > 0 || len(dto.Elements) > 0) {
+			// Always include user messages with content, even when dto.Text is empty.
+		} else if strings.TrimSpace(dto.Text) == "" &&
 			strings.TrimSpace(dto.Reasoning) == "" &&
 			len(dto.Elements) == 0 &&
 			len(dto.Tools) == 0 &&
@@ -1215,11 +1224,21 @@ func applyChatMessageTimestamp(dto *chatMessageDTO, at time.Time) {
 		}
 	}
 	for index := range dto.Elements {
+		// Persisted session messages have a single message CreatedAt, not per-block
+		// timestamps. If every assistant text/tool block is rehydrated with the exact
+		// same CreatedAt, the Flutter UI cannot keep the worked transcript in the
+		// original stream order when a running background chat is reopened. Give each
+		// element a deterministic sub-message timestamp that preserves block order
+		// while staying within the parent message time bucket.
+		elementFormatted := formatted
 		if strings.TrimSpace(dto.Elements[index].CreatedAt) == "" {
-			dto.Elements[index].CreatedAt = formatted
+			elementFormatted = at.UTC().Add(time.Duration(index) * time.Millisecond).Format(time.RFC3339Nano)
+			dto.Elements[index].CreatedAt = elementFormatted
+		} else {
+			elementFormatted = strings.TrimSpace(dto.Elements[index].CreatedAt)
 		}
 		if dto.Elements[index].Tool != nil && strings.TrimSpace(dto.Elements[index].Tool.CreatedAt) == "" {
-			dto.Elements[index].Tool.CreatedAt = formatted
+			dto.Elements[index].Tool.CreatedAt = elementFormatted
 		}
 	}
 }

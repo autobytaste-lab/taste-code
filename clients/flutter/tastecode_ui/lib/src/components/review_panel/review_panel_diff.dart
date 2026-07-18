@@ -449,15 +449,15 @@ class _DiffCodeFileViewState extends State<_DiffCodeFileView> {
   @override
   Widget build(BuildContext context) {
     final file = widget.file;
+    final palette = context.tcPalette;
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: widget.selected ? const Color(0x0f3b82f6) : Colors.transparent,
+          color: widget.selected ? palette.selectedFill : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           border: Border.all(
-            color:
-                widget.selected ? const Color(0x663b82f6) : Colors.transparent,
+            color: widget.selected ? palette.selectedBorder : Colors.transparent,
           ),
         ),
         child: Padding(
@@ -768,14 +768,15 @@ class _DiffFileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       decoration: BoxDecoration(
-        color: selected ? const Color(0x0f3b82f6) : Colors.transparent,
+        color: selected ? palette.selectedFill : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         border: selected
-            ? Border.all(color: const Color(0x663b82f6))
+            ? Border.all(color: palette.selectedBorder)
             : Border.all(color: Colors.transparent),
       ),
       child: Row(
