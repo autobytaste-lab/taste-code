@@ -201,6 +201,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   Timer? _tabVisibilityCheckTimer;
   final _workforceSubscriptions = <String, StreamSubscription<RuntimeEvent>>{};
   final _workforceReconnectTimers = <String, Timer>{};
+  final _pendingActiveWorkforceUpdates = <ChatConversation, RuntimeWorkforce>{};
+  Timer? _activeWorkforceUpdateTimer;
   final _workforceSnapshotHydrationScopes = <String>{};
   final _pendingAssistantText = <String, StringBuffer>{};
   final _pendingAssistantTextFirstWriteAt = <String, DateTime>{};
@@ -458,6 +460,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _tabVisibilityCheckTimer?.cancel();
     _serverStatusTimer?.cancel();
     _workforceSnapshotTimer?.cancel();
+    _activeWorkforceUpdateTimer?.cancel();
     _AutoByTasteubscription?.cancel();
     unawaited(_deepLinkSubscription?.cancel());
     if (widget.deepLinkBridge == null) {

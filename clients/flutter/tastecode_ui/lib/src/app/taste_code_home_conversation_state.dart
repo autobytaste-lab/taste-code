@@ -610,25 +610,67 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       _notifyConversationSummariesChanged();
     }
     if (activeUpdates.isNotEmpty) {
-      _setHomeState(() {
-        activeUpdates.forEach((chat, scopedWorkforce) {
-          final assistant = trackedWorkforceMessageForChat(chat) ??
-              _ensureAssistantForChat(chat);
-          assistant.workforce = scopedWorkforce;
-          _appendWorkforceCompletionReportIfReady(
-              chat, assistant, scopedWorkforce);
-          _updateChatWorkforceStatus(chat, scopedWorkforce);
-          _showWorkforceInRightPanel();
-        });
-      });
-      for (final chat in activeUpdates.keys) {
-        _upsertSummaryForChat(chat);
-      }
+      _queueActiveWorkforceUpdates(activeUpdates);
     }
     _syncWorkforceSubscriptions();
-    if (activeUpdates.isNotEmpty) {
-      _scrollToBottomIfActive(_activeChat);
+  }
+
+  void _queueActiveWorkforceUpdates(
+    Map<ChatConversation, RuntimeWorkforce> updates,
+  ) {
+    if (updates.isEmpty) {
+      return;
     }
+    _pendingActiveWorkforceUpdates.addAll(updates);
+    if (_activeWorkforceUpdateTimer != null) {
+      return;
+    }
+    _activeWorkforceUpdateTimer = Timer(
+      const Duration(milliseconds: 250),
+      _flushActiveWorkforceUpdates,
+    );
+  }
+
+  void _flushActiveWorkforceUpdates() {
+    _activeWorkforceUpdateTimer?.cancel();
+    _activeWorkforceUpdateTimer = null;
+    if (!mounted || _pendingActiveWorkforceUpdates.isEmpty) {
+      _pendingActiveWorkforceUpdates.clear();
+      return;
+    }
+    final updates = Map<ChatConversation, RuntimeWorkforce>.from(
+      _pendingActiveWorkforceUpdates,
+    );
+    _pendingActiveWorkforceUpdates.clear();
+    updates.removeWhere(
+      (chat, scopedWorkforce) =>
+          !_chatIsActive(chat) ||
+          !shouldApplyWorkforceUpdateToChat(
+            chat: chat,
+            workforce: scopedWorkforce,
+          ),
+    );
+    if (updates.isEmpty) {
+      return;
+    }
+    final appliedChats = <ChatConversation>[];
+    _setHomeState(() {
+      updates.forEach((chat, scopedWorkforce) {
+        final assistant = trackedWorkforceMessageForChat(chat) ??
+            _ensureAssistantForChat(chat);
+        assistant.workforce = scopedWorkforce;
+        _appendWorkforceCompletionReportIfReady(
+            chat, assistant, scopedWorkforce);
+        _updateChatWorkforceStatus(chat, scopedWorkforce);
+        _showWorkforceInRightPanel();
+        appliedChats.add(chat);
+      });
+    });
+    for (final chat in appliedChats) {
+      _upsertSummaryForChat(chat);
+    }
+    _syncWorkforceSubscriptions();
+    _scrollToBottomIfActive(_activeChat);
   }
 
   String _workforceQueryChatId(_WorkforceSubscriptionScope scope) {

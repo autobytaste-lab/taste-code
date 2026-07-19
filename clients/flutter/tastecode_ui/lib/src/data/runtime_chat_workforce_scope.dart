@@ -199,7 +199,109 @@ bool shouldApplyWorkforceUpdateToChat({
   if (workforce.isEmpty) {
     return false;
   }
-  return chat.busy || chatHasWorkforceTracking(chat);
+  if (!chat.busy && !chatHasWorkforceTracking(chat)) {
+    return false;
+  }
+  final current = trackedWorkforceForChat(chat);
+  if (current != null &&
+      runtimeWorkforceVisibleFingerprint(current) ==
+          runtimeWorkforceVisibleFingerprint(workforce)) {
+    return false;
+  }
+  return true;
+}
+
+String runtimeWorkforceVisibleFingerprint(RuntimeWorkforce workforce) {
+  if (workforce.isEmpty) {
+    return 'empty';
+  }
+  final parts = <String>[
+    'total=${workforce.totalAgents}',
+    'failed=${workforce.failedAgents}',
+    'active=${workforce.hasActiveAgents}',
+  ];
+  final teams = workforce.teams.toList(growable: false)
+    ..sort((a, b) => a.teamId.compareTo(b.teamId));
+  for (final team in teams) {
+    parts.add(_runtimeWorkforceTeamVisibleFingerprint(team));
+  }
+  final agents = workforce.agents.toList(growable: false)
+    ..sort((a, b) {
+      final byTeam = a.teamId.compareTo(b.teamId);
+      if (byTeam != 0) {
+        return byTeam;
+      }
+      return a.agentId.compareTo(b.agentId);
+    });
+  for (final agent in agents) {
+    parts.add(_runtimeWorkforceAgentVisibleFingerprint(agent));
+  }
+  return parts.join('\n');
+}
+
+String _runtimeWorkforceTeamVisibleFingerprint(RuntimeWorkforceTeam team) {
+  final agents = team.agents.toList(growable: false)
+    ..sort((a, b) => a.agentId.compareTo(b.agentId));
+  return <String>[
+    'team',
+    team.teamId.trim(),
+    team.name.trim(),
+    normalizeWorkforceStatus(team.status),
+    'tasks=${team.taskCount}',
+    'agents=${team.totalAgents}',
+    'summary=${team.summary.running}/${team.summary.completed}/${team.summary.failed}/${team.summary.unknown}',
+    _runtimeWorkforceOrchestrationVisibleFingerprint(team.orchestration),
+    for (final agent in agents) _runtimeWorkforceAgentVisibleFingerprint(agent),
+  ].join('|');
+}
+
+String _runtimeWorkforceOrchestrationVisibleFingerprint(
+  RuntimeWorkforceOrchestration orchestration,
+) {
+  if (orchestration.isEmpty) {
+    return 'orchestration=empty';
+  }
+  return <String>[
+    'orchestration',
+    normalizeWorkforceStatus(orchestration.status),
+    orchestration.activity.trim(),
+    orchestration.resultSummary.trim(),
+    orchestration.resultFile.trim(),
+    orchestration.error.trim(),
+    normalizeWorkforceStatus(orchestration.verificationStatus),
+    'merged=${orchestration.mergedCount}',
+    'skipped=${orchestration.skippedCount}',
+  ].join('|');
+}
+
+String _runtimeWorkforceAgentVisibleFingerprint(RuntimeWorkforceAgent agent) {
+  final latestLaneEvent = agent.laneEvents.isEmpty
+      ? ''
+      : '${agent.laneEvents.last.displayTitle.trim()}:${agent.laneEvents.last.displayDetail.trim()}';
+  return <String>[
+    'agent',
+    agent.teamId.trim(),
+    agent.agentId.trim(),
+    agent.name.trim(),
+    normalizeWorkforceStatus(agent.status),
+    agent.activity.trim(),
+    agent.displayActivity.trim(),
+    agent.responsibility.trim(),
+    agent.model.trim(),
+    agent.provider.trim(),
+    agent.workspaceMode.trim(),
+    agent.error.trim(),
+    agent.blocker.trim(),
+    agent.derivedState.trim(),
+    agent.resultSummary.trim(),
+    agent.resultDetail.trim(),
+    'conversation=${agent.detailConversation.length}',
+    'events=${agent.laneEvents.length}',
+    latestLaneEvent,
+    'usage=${agent.usage.inputTokens}/${agent.usage.outputTokens}',
+    agent.outputFile.trim(),
+    agent.manifestFile.trim(),
+  ].join('|');
 }
 
 RuntimeWorkforce scopedWorkforceForChatUpdate({

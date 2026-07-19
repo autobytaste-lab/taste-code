@@ -667,6 +667,46 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
+      // Newly created chats with no messages yet will fail to fetch details.
+      // The placeholder was already activated above, so just ensure it stays active.
+      final isNoMessagesError = error.toString().contains('404') ||
+          error.toString().contains('not found');
+      if (isNoMessagesError) {
+        debugPrint(
+            '[TasteCode ChatHistory] _hydrateProjectChat no messages yet, activating placeholder: $chatId');
+        _setHomeState(() {
+          _hydratingChatIds.remove(chatId);
+          _chatHydrationErrors.remove(chatId);
+          final placeholder = _chatById(chatId);
+          if (placeholder != null) {
+            final wasActive = chatIdsReferToSameActiveConversation(
+              chatId: chatId,
+              activeChatId: _activeChatId,
+            );
+            _conversationStore.upsertSummary(
+              ConversationSummary.fromChat(placeholder, active: wasActive)
+                  .copyWith(hydrated: true),
+            );
+            if (wasActive && showLoading) {
+              _status = placeholder.busy ? placeholder.status : 'ready';
+            }
+          }
+        });
+        final placeholder = _chatByIdAnyScope(chatId);
+        if (placeholder != null) {
+          _replayBufferedHydrationEvents(placeholder, loadedThroughSeq: 0);
+        } else {
+          _hydrationBufferedEvents.remove(chatId);
+        }
+        _notifyConversationSummariesChanged();
+        if (chatIdsReferToSameActiveConversation(
+          chatId: chatId,
+          activeChatId: _activeChatId,
+        )) {
+          _notifyActiveConversationChanged();
+        }
+        return;
+      }
       _setHomeState(() {
         final wasActive = chatIdsReferToSameActiveConversation(
           chatId: chatId,
