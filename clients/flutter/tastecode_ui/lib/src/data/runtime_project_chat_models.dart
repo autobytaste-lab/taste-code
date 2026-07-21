@@ -108,6 +108,10 @@ class ProjectChatConversation {
     var index = 0;
     while (index < messages.length) {
       final message = messages[index];
+      if (_isRedundantWorkedStatusAssistantMessage(message)) {
+        index++;
+        continue;
+      }
       if (message.role.trim().toLowerCase() == 'assistant' &&
           _projectMessageHasStructuredToolActivity(message)) {
         final merged = _coalescedLoadedAssistantTurn(
@@ -257,6 +261,19 @@ bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
   }
   final text = message.text.trim();
   return isAutoByTastelashPrompt(text) || text.startsWith('AutoByTaste: "');
+}
+
+bool _isRedundantWorkedStatusAssistantMessage(ProjectChatMessage message) {
+  if (message.role.trim().toLowerCase() != 'assistant') {
+    return false;
+  }
+  if (message.reasoningText.trim().isNotEmpty ||
+      message.elements.isNotEmpty ||
+      message.tools.isNotEmpty ||
+      message.attachments.isNotEmpty) {
+    return false;
+  }
+  return _shouldSuppressDisplayStateActivityStatus(message.text);
 }
 
 List<ProjectChatMessage> orderProjectChatMessagesForDisplay(

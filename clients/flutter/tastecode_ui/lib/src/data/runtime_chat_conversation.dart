@@ -1259,10 +1259,78 @@ bool _chatMessageDuplicatesRunningActiveAssistant(
       )) {
     return true;
   }
+  if (_chatMessagesRepresentSameRunningStatusBlock(
+    message,
+    activeAssistant,
+  )) {
+    return true;
+  }
   return _chatMessagesRepresentSameOptimisticTurnMessage(
     message,
     activeAssistant,
   );
+}
+
+bool _chatMessagesRepresentSameRunningStatusBlock(
+  ChatMessage a,
+  ChatMessage b,
+) {
+  if (a.role != MessageRole.assistant ||
+      b.role != MessageRole.assistant ||
+      a.turnDone ||
+      b.turnDone) {
+    return false;
+  }
+  final aId = a.id.trim();
+  final bId = b.id.trim();
+  if (aId.isNotEmpty && bId.isNotEmpty && aId != bId) {
+    return false;
+  }
+  if (a.seq > 0 && b.seq > 0 && a.seq != b.seq) {
+    return false;
+  }
+  // Reconnecting a web client can briefly combine the live active assistant
+  // placeholder with the refreshed display-state projection for the same turn.
+  // Both render only the elapsed "Working for ..." status label, so keeping both
+  // produces duplicate status blocks even though there is only one active turn.
+  // Only collapse content-free running placeholders here; messages with text,
+  // reasoning, tools, asks, or distinct workforce data are handled by the more
+  // specific identity/workforce checks above.
+  if (_chatAssistantHasSubstantiveDisplayContent(a) ||
+      _chatAssistantHasSubstantiveDisplayContent(b)) {
+    return false;
+  }
+  final aWorkforce = a.workforce;
+  final bWorkforce = b.workforce;
+  if (aWorkforce != null &&
+      !aWorkforce.isEmpty &&
+      bWorkforce != null &&
+      !bWorkforce.isEmpty) {
+    return _workforcesOverlapForActiveSummaryDedupe(aWorkforce, bWorkforce);
+  }
+  return true;
+}
+
+bool _chatAssistantHasSubstantiveDisplayContent(ChatMessage message) {
+  if (message.text.trim().isNotEmpty ||
+      message.reasoningText.trim().isNotEmpty ||
+      message.tools.isNotEmpty ||
+      message.asks.isNotEmpty) {
+    return true;
+  }
+  return message.elements.any((element) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+      case ConversationElementKind.reasoning:
+        return element.text.trim().isNotEmpty;
+      case ConversationElementKind.tool:
+        return element.tool != null;
+      case ConversationElementKind.ask:
+        return element.ask != null;
+      case ConversationElementKind.steerPrompt:
+        return element.text.trim().isNotEmpty;
+    }
+  });
 }
 
 void applyChatHydrationFailureState(ChatConversation chat, String error) {
@@ -1384,8 +1452,13 @@ void replaceRefreshedActiveAssistantMessage(
               _chatMessagesRepresentSameOptimisticTurnMessage(
                 message,
                 activeAssistant,
+              ) ||
+              _chatMessagesRepresentSameRunningStatusBlock(
+                message,
+                activeAssistant,
               ))) {
         _adoptBackendMessageIdentity(activeAssistant, message);
+        _mergeAssistantMessageDetails(target: activeAssistant, source: message);
       }
       _replaceChatMessageInDisplayOrder(
         chat.messages,

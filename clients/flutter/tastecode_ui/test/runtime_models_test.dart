@@ -308,6 +308,57 @@ void _turnWorkSummaryTests() {
       expect(chat.activeAssistant, isNull);
     });
 
+    test('drops loaded worked status assistant rows from hydrated chat body', () {
+      final conversation = ProjectChatConversation(
+        chatId: 'chat-1',
+        title: 'Chat',
+        messages: [
+          ProjectChatMessage(role: 'user', text: 'tab compact'),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'worked for tab compact and one assistant message',
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: 'Final answer still streaming or persisted.',
+          ),
+        ],
+      ).toChatConversation();
+
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'tab compact',
+        'Final answer still streaming or persisted.',
+      ]);
+    });
+
+    test('does not replay worked status as a redundant assistant answer', () {
+      final user = ChatMessage.user('tab compact');
+      final workedOnly = ChatMessage.assistant(
+        '',
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..setActivity('worked for tab compact and one assistant message');
+
+      final turns = completedHistoryTurnsForMessages([user, workedOnly]);
+
+      expect(turns, hasLength(1));
+      expect(turns.single.workedItems, hasLength(1));
+      expect(turns.single.assistantMessages, isEmpty);
+    });
+
+    test('keeps final answer when assistant row also has worked activity', () {
+      final user = ChatMessage.user('tab compact');
+      final finalWithWork = ChatMessage.assistant(
+        'Done — compacted the tab to one assistant message.',
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..setActivity('worked for tab compact and one assistant message');
+
+      final turns = completedHistoryTurnsForMessages([user, finalWithWork]);
+
+      expect(turns, hasLength(1));
+      expect(turns.single.workedItems, hasLength(1));
+      expect(turns.single.assistantMessages, [same(finalWithWork)]);
+    });
+
     test('dedupes active assistant work against same persisted backend turn',
         () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat');
@@ -383,6 +434,52 @@ void _turnWorkSummaryTests() {
       expect(assistants.single.text, 'streaming answer with more detail');
       expect(assistants.single.seq, 2);
       expect(turnWorkSummariesForChat(existing), hasLength(1));
+    });
+
+    test(
+        'reconcile removes duplicate empty running assistant status block after reconnect',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final liveActive = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      );
+      existing.messages.addAll([
+        ChatMessage.user('background prompt'),
+        liveActive,
+      ]);
+      existing.activeAssistant = liveActive;
+
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final projectedActive = ChatMessage.assistant(
+        '',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      );
+      refreshed.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        projectedActive,
+      ]);
+      refreshed.activeAssistant = projectedActive;
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      final assistants = existing.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.single, same(existing.activeAssistant));
+      expect(assistants.single, same(liveActive));
+      expect(assistants.single.id, 'msg-assistant-1');
+      expect(assistants.single.seq, 2);
+      expect(assistants.single.turnDone, isFalse);
     });
 
     test(
@@ -1883,6 +1980,50 @@ void main() {
         chatConversationSatisfiesHistorySummary(running, historyRow),
         isFalse,
       );
+    });
+
+    test('completed live summary replaces stale saved running history row', () {
+      final createdAt = DateTime.utc(2026, 7, 20, 12);
+      final savedRunning = ProjectChatHistoryItem(
+        chatId: 'chat-complete-cycle-running',
+        sessionGroupId: 'chat-complete',
+        title: 'Build the feature',
+        preview: 'still streaming',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        active: false,
+        running: true,
+        status: 'running',
+        createdAt: createdAt,
+        updatedAt: createdAt.add(const Duration(seconds: 1)),
+      );
+      final completedSummary = ProjectChatHistoryItem(
+        chatId: 'chat-complete',
+        title: 'Build the feature',
+        preview: 'done',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: createdAt,
+        updatedAt: createdAt.add(const Duration(seconds: 2)),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [completedSummary],
+        saved: [savedRunning],
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.chatId, 'chat-complete');
+      expect(merged.single.running, isFalse);
+      expect(merged.single.status, 'ready');
+      expect(merged.single.preview, 'done');
     });
 
     test('hydrate failure keeps existing running transcript intact', () {

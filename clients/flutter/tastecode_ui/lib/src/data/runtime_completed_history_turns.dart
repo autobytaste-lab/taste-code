@@ -136,9 +136,9 @@ class _CompletedHistoryTurnBuilder {
         .toList(growable: false);
     final assistantMessages = finalMessages.isNotEmpty
         ? finalMessages
-        : _assistantMessages.isNotEmpty
-            ? <ChatMessage>[_assistantMessages.last]
-            : const <ChatMessage>[];
+        : _assistantMessages.where(_assistantMessageHasFinalResponse).toList(
+              growable: false,
+            );
     final items = <CompletedHistoryWorkedItem>[];
     for (final message in _assistantMessages) {
       items.addAll(_workedItemsForAssistantMessage(message));
@@ -164,6 +164,22 @@ class _CompletedHistoryTurnBuilder {
 
 bool chatMessageHasCompletedHistoryWork(ChatMessage message) {
   return _assistantMessageHasWorkedTranscript(message);
+}
+
+bool _assistantMessageHasFinalResponse(ChatMessage message) {
+  if (message.role != MessageRole.assistant) {
+    return false;
+  }
+  if (message.text.trim().isNotEmpty ||
+      message.reasoningText.trim().isNotEmpty ||
+      message.asks.isNotEmpty) {
+    return true;
+  }
+  return message.displayElements.any((element) =>
+      (element.kind == ConversationElementKind.text ||
+          element.kind == ConversationElementKind.reasoning ||
+          element.kind == ConversationElementKind.ask) &&
+      (element.text.trim().isNotEmpty || element.ask != null));
 }
 
 bool _assistantMessageHasWorkedTranscript(ChatMessage message) {

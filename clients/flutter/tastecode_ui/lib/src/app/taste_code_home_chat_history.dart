@@ -186,7 +186,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _clearSidebarUnreadCompletedChat(chatId);
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory fetching backend state: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
-      unawaited(_hydrateProjectChat(item, followLiveChat: false));
+      unawaited(_hydrateProjectChat(
+        item,
+        followLiveChat: item.running,
+      ));
       _focusNode.requestFocus();
       return;
     }
@@ -668,6 +671,18 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _scrollToBottom();
         }
         _focusNode.requestFocus();
+      }
+      if (item.running || detail.chat.hasLiveWork) {
+        // Full history hydration reads the persisted transcript. A chat that is
+        // still running in the background can have newer live turn data only in
+        // the runtime display-state endpoint, so apply that projection after the
+        // persisted body lands. Without this, clicking a running background
+        // project chat can show only the historical messages/status until a
+        // later stream/display refresh arrives.
+        unawaited(_refreshChatDisplayState(
+          chatId,
+          followLiveChat: followLiveChat,
+        ));
       }
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat completed successfully: $chatId (${DateTime.now().difference(hydrationStartedAt).inMilliseconds}ms)');
