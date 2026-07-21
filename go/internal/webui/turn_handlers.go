@@ -19,6 +19,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/turnstream"
 	"github.com/autobytaste-lab/tastecode-go/internal/workledger"
 )
 
@@ -213,7 +214,16 @@ func (s *Server) chatTurnHub(chatID string, req turnRequest, workspaceRoot strin
 
 	s.nextTurnID++
 	turnID := s.nextTurnID
+	turnIDString := fmt.Sprintf("%d", turnID)
 	hub := newTurnEventHub()
+	if s.runtimeStore != nil && s.runtimeStore.BadgerAvailable() {
+		hub = newPersistentTurnEventHub(newPersistentTurnEventSink(turnstream.NewStore(s.runtimeStore.KV()), persistentTurnScope{
+			WorkspaceID:               workspaceIDForTurnStream(workspaceRoot),
+			SessionID:                 chatID,
+			TurnID:                    turnIDString,
+			AuthorizedModelProducerID: "model-stream",
+		}))
+	}
 	turnCtx, cancel := context.WithCancelCause(context.Background())
 	s.activeTurns[key] = activeTurn{ID: turnID, Cancel: cancel, Hub: hub, ChatID: chatID, CWD: workspaceRoot, StartedAt: start}
 	s.turnCancelMu.Unlock()

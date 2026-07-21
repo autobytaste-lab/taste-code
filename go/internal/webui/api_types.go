@@ -861,25 +861,31 @@ type terminalWSMessage struct {
 }
 
 type streamEvent struct {
-	Seq          int64                               `json:"seq,omitempty"`
-	Type         string                              `json:"type"`
-	ChatID       string                              `json:"chatId,omitempty"`
-	Text         string                              `json:"text,omitempty"`
-	Reasoning    string                              `json:"reasoning,omitempty"`
-	Status       string                              `json:"status,omitempty"`
-	FinishReason string                              `json:"finishReason,omitempty"`
-	Tool         *toolDTO                            `json:"tool,omitempty"`
-	Ask          *askDTO                             `json:"ask,omitempty"`
-	Context      *contextDTO                         `json:"context,omitempty"`
-	TokenSpeed   *tokenSpeedDTO                      `json:"tokenSpeed,omitempty"`
-	Compaction   *compactionDTO                      `json:"compaction,omitempty"`
-	Workforce    *workforceDTO                       `json:"workforce,omitempty"`
-	Provider     *providerDTO                        `json:"provider,omitempty"`
-	AutoByTaste  *runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste,omitempty"`
-	UIErrors     *uiErrorSummaryDTO                  `json:"uiErrors,omitempty"`
-	Result       *submitResultDTO                    `json:"result,omitempty"`
-	Error        string                              `json:"error,omitempty"`
-	DurationMS   int64                               `json:"durationMs,omitempty"`
+	Seq                   int64                               `json:"seq,omitempty"`
+	Type                  string                              `json:"type"`
+	ChatID                string                              `json:"chatId,omitempty"`
+	Text                  string                              `json:"text,omitempty"`
+	Reasoning             string                              `json:"reasoning,omitempty"`
+	Status                string                              `json:"status,omitempty"`
+	FinishReason          string                              `json:"finishReason,omitempty"`
+	Tool                  *toolDTO                            `json:"tool,omitempty"`
+	Ask                   *askDTO                             `json:"ask,omitempty"`
+	Context               *contextDTO                         `json:"context,omitempty"`
+	TokenSpeed            *tokenSpeedDTO                      `json:"tokenSpeed,omitempty"`
+	Compaction            *compactionDTO                      `json:"compaction,omitempty"`
+	Workforce             *workforceDTO                       `json:"workforce,omitempty"`
+	Provider              *providerDTO                        `json:"provider,omitempty"`
+	AutoByTaste           *runtimepkg.AutoByTastePublicStatus `json:"AutoByTaste,omitempty"`
+	UIErrors              *uiErrorSummaryDTO                  `json:"uiErrors,omitempty"`
+	Result                *submitResultDTO                    `json:"result,omitempty"`
+	Error                 string                              `json:"error,omitempty"`
+	DurationMS            int64                               `json:"durationMs,omitempty"`
+	TurnID                string                              `json:"turnId,omitempty"`
+	EventID               string                              `json:"eventId,omitempty"`
+	View                  string                              `json:"view,omitempty"`
+	ViewVersion           uint64                              `json:"viewVersion,omitempty"`
+	AssistantMessageID    string                              `json:"assistantMessageId,omitempty"`
+	DerivedThroughEventID string                              `json:"derivedThroughEventId,omitempty"`
 }
 
 type toolDTO struct {

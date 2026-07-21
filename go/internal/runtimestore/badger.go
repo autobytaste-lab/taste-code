@@ -56,6 +56,14 @@ func (s *Store) BadgerAvailable() bool {
 	return s != nil && s.kv != nil
 }
 
+// KV returns the underlying Badger KV store when runtime Badger storage is available.
+func (s *Store) KV() *kvstore.Store {
+	if s == nil {
+		return nil
+	}
+	return s.kv
+}
+
 // RuntimeValuesMigrationMarked reports whether this store's runtime-values
 // migration marker exists.
 func (s *Store) RuntimeValuesMigrationMarked() (bool, error) {

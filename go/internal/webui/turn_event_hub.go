@@ -11,6 +11,7 @@ type turnEventHub struct {
 	history     []streamEvent
 	subscribers map[chan streamEvent]struct{}
 	closed      bool
+	persistent  *persistentTurnEventSink
 }
 
 // newTurnEventHub implements the new turn event hub operation.
@@ -20,8 +21,43 @@ func newTurnEventHub() *turnEventHub {
 	}
 }
 
+func newPersistentTurnEventHub(sink *persistentTurnEventSink) *turnEventHub {
+	hub := newTurnEventHub()
+	hub.persistent = sink
+	return hub
+}
+
 // turnEventHub.Publish implements the publish operation for the turnEventHub receiver.
 func (h *turnEventHub) Publish(event streamEvent) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	h.nextSeq++
+	event.Seq = h.nextSeq
+	h.history = append(h.history, event)
+	subscribers := make([]chan streamEvent, 0, len(h.subscribers))
+	for subscriber := range h.subscribers {
+		subscribers = append(subscribers, subscriber)
+	}
+	var invalidations []streamEvent
+	if h.persistent != nil {
+		invalidations = h.persistent.Publish(event)
+	}
+	h.mu.Unlock()
+	for _, subscriber := range subscribers {
+		sendTurnEventToSubscriber(subscriber, event)
+	}
+	for _, invalidation := range invalidations {
+		h.publishDerived(invalidation)
+	}
+}
+
+func (h *turnEventHub) publishDerived(event streamEvent) {
 	if h == nil {
 		return
 	}
