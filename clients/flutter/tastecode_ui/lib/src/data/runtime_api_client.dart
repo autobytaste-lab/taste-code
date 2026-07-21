@@ -244,6 +244,13 @@ abstract interface class RuntimeTurnApiClient {
     String? chatId,
     String? workspaceRoot,
   });
+
+  Future<RuntimeAssistantView> fetchTurnAssistantView({
+    required String workspaceId,
+    required String sessionId,
+    required String turnId,
+    String assistantMessageId = 'assistant',
+  });
 }
 
 abstract interface class RuntimeApiClient
@@ -560,6 +567,36 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       ),
       options: _callOptions(),
     );
+  }
+
+  @override
+  Future<RuntimeAssistantView> fetchTurnAssistantView({
+    required String workspaceId,
+    required String sessionId,
+    required String turnId,
+    String assistantMessageId = 'assistant',
+  }) async {
+    final baseUrl = httpBaseUrl.trim();
+    if (baseUrl.isEmpty) {
+      throw UnsupportedError(
+        'Turn assistant views are currently available over the HTTP runtime API only.',
+      );
+    }
+    final httpApi = TasteCodeApi(
+      baseUrl: baseUrl,
+      pairingToken: pairingToken,
+      runtimeAuthToken: runtimeAuthToken,
+    );
+    try {
+      return await httpApi.fetchTurnAssistantView(
+        workspaceId: workspaceId,
+        sessionId: sessionId,
+        turnId: turnId,
+        assistantMessageId: assistantMessageId,
+      );
+    } finally {
+      httpApi.dispose();
+    }
   }
 
   grpc.CallOptions _callOptions() {

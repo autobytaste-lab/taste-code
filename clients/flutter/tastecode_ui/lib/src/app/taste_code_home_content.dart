@@ -348,7 +348,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     Widget buildRow() {
       return _ConversationEntrance(
         key: key,
-        animateSize: isLatestAssistant || message.turnDone,
+        animateSize: isLatestAssistant && message.turnDone,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 850),
@@ -583,6 +583,65 @@ class _ConversationSurfaceTestHarnessState
   }
 }
 
+List<ChatMessage> _dedupedConversationStatusOnlyAssistantBlocks(
+  List<ChatMessage> messages,
+) {
+  if (messages.length < 2) {
+    return messages;
+  }
+  final hidden = <ChatMessage>{};
+  for (var index = 0; index < messages.length; index++) {
+    final message = messages[index];
+    if (!_isStatusOnlyRunningAssistantBlock(message)) {
+      continue;
+    }
+    final laterAssistant = _nextAssistantMessageInSameTurn(messages, index + 1);
+    if (laterAssistant != null) {
+      hidden.add(message);
+    }
+  }
+  if (hidden.isEmpty) {
+    return messages;
+  }
+  return messages
+      .where((message) => !hidden.contains(message))
+      .toList(growable: false);
+}
+
+ChatMessage? _nextAssistantMessageInSameTurn(
+  List<ChatMessage> messages,
+  int startIndex,
+) {
+  for (var index = startIndex; index < messages.length; index++) {
+    final message = messages[index];
+    if (message.role == MessageRole.user) {
+      return null;
+    }
+    if (message.role == MessageRole.assistant) {
+      return message;
+    }
+  }
+  return null;
+}
+
+bool _isStatusOnlyRunningAssistantBlock(ChatMessage message) {
+  if (message.role != MessageRole.assistant || message.turnDone) {
+    return false;
+  }
+  if (message.text.trim().isNotEmpty ||
+      message.reasoningText.trim().isNotEmpty ||
+      message.asks.isNotEmpty ||
+      message.tools.isNotEmpty ||
+      (message.workforce != null && !message.workforce!.isEmpty) ||
+      message.turnSummary != null) {
+    return false;
+  }
+  if (message.elements.isEmpty) {
+    return true;
+  }
+  return _turnIsAwaitingFirstContent(message.displayElements);
+}
+
 class _TasteCodeConversationSurface extends StatelessWidget {
   const _TasteCodeConversationSurface({
     required this.chatId,
@@ -634,8 +693,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool loadingEarlierMessages;
   final VoidCallback? onLoadEarlierMessages;
 
-  /// Whether there is a "Load earlier messages" leading slot before messages.
-  int get _totalItemCount => messages.length + (hasMoreBefore ? 1 : 0);
+  List<ChatMessage> get _visibleMessages =>
+      _dedupedConversationStatusOnlyAssistantBlocks(messages);
 
   /// Returns the message index for a given list item index, accounting for
   /// the optional "Load earlier messages" leading slot at index 0.
@@ -674,12 +733,14 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       );
     }
     final palette = context.tcPalette;
+    final visibleMessages = _visibleMessages;
+    final messageIndexes = _messageIndexes(messages);
     final completedHistoryTurns = completedHistoryReplay
         ? completedHistoryTurnsForMessages(messages)
         : const <CompletedHistoryTurn>[];
     final itemCount = completedHistoryReplay
         ? completedHistoryTurns.length + (hasMoreBefore ? 1 : 0)
-        : _totalItemCount;
+        : visibleMessages.length + (hasMoreBefore ? 1 : 0);
     return Container(
       color: palette.conversationBackground,
       child: Stack(
@@ -742,10 +803,11 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                       );
                     }
                     final index = _messageIndex(listIndex);
-                    final message = messages[index];
+                    final message = visibleMessages[index];
+                    final messageIndex = messageIndexes[message] ?? index;
                     final isLatestAssistant =
                         message.role == MessageRole.assistant &&
-                            index == messages.length - 1;
+                            index == visibleMessages.length - 1;
                     final messageKey = ValueKey(
                       'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
                     );
@@ -755,7 +817,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                       isLatestStreaming: isLatestAssistant && !message.turnDone,
                       message: message,
                       messages: messages,
-                      messageIndex: index,
+                      messageIndex: messageIndex,
                       messageCount: messages.length,
                       compactAssistantHistory: compactAssistantHistory,
                       performanceProbe: performanceProbe,
@@ -807,6 +869,16 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       ),
     );
   }
+}
+
+Map<ChatMessage, int> _messageIndexes(
+  List<ChatMessage> messages,
+) {
+  final indexes = Map<ChatMessage, int>.identity();
+  for (var index = 0; index < messages.length; index++) {
+    indexes[messages[index]] = index;
+  }
+  return indexes;
 }
 
 /// A banner shown at the top of a windowed conversation list when there are

@@ -198,6 +198,7 @@ class _CompletedHistoryWorkedTranscript extends StatelessWidget {
       allowExpandedToolDetails: false,
       expandToolActivityDetails: false,
       showCollapsedRowWhenExpanded: true,
+      compactAssistantText: true,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -48,6 +48,29 @@ class RuntimeEvent {
 
   int get seq => _int(data['seq']);
   String get type => _string(data['type']);
+  String get turnId => _string(data['turnId'] ?? data['turn_id'] ?? data['turnID']);
+  String get workspaceId => _string(
+        data['workspaceId'] ?? data['workspace_id'] ?? data['workspaceID'],
+      );
+  String get sessionId => _string(
+        data['sessionId'] ?? data['session_id'] ?? data['sessionID'],
+      );
+  String get eventId =>
+      _string(data['eventId'] ?? data['event_id'] ?? data['eventID']);
+  String get view => _string(data['view']);
+  int get viewVersion => _int(
+        data['viewVersion'] ?? data['view_version'] ?? data['version'],
+      );
+  String get assistantMessageId => _string(
+        data['assistantMessageId'] ??
+            data['assistant_message_id'] ??
+            data['assistantMessageID'],
+      );
+  String get derivedThroughEventId => _string(
+        data['derivedThroughEventId'] ??
+            data['derived_through_event_id'] ??
+            data['derivedThroughEventID'],
+      );
   String get text => _string(data['text']);
   String get reasoning => _string(data['reasoning'] ?? data['text']);
   String get status => _string(data['status']);

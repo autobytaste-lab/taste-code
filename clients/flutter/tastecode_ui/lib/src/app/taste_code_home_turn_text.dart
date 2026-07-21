@@ -355,6 +355,13 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       chat.status = 'workforce ${workforce.failedAgents}/$count failed';
       return;
     }
+    final activeActivity = workforce.activeAgents
+        .map((agent) => agent.displayActivity.trim())
+        .firstWhere((activity) => activity.isNotEmpty, orElse: () => '');
+    if (activeActivity.isNotEmpty && workforce.hasActiveAgents) {
+      chat.status = previewText(activeActivity, max: 96);
+      return;
+    }
     chat.status = workforce.hasActiveAgents
         ? 'workforce $count active'
         : 'workforce $count done';

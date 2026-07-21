@@ -63,6 +63,7 @@ class ConversationSummary {
         }
       }
     }
+    final terminalStatus = isTerminalConversationStatus(chat.status);
     return ConversationSummary(
       chatId: canonicalChatHistoryId(chat.id),
       title: title,
@@ -74,8 +75,7 @@ class ConversationSummary {
       messageCount: userCount + assistantCount,
       toolCount: toolCount,
       active: active,
-      running: chat.hasLiveWork ||
-          (hasRunningTool && !isTerminalConversationStatus(chat.status)),
+      running: !terminalStatus && (chat.hasLiveWork || hasRunningTool),
       waiting: chat.status == 'waiting',
       status: chat.status,
       modelRoute: chat.modelRoute,

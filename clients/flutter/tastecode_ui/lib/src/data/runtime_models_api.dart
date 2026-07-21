@@ -2369,6 +2369,27 @@ class TasteCodeApi implements RuntimeApiClient {
   }
 
   @override
+  Future<RuntimeAssistantView> fetchTurnAssistantView({
+    required String workspaceId,
+    required String sessionId,
+    required String turnId,
+    String assistantMessageId = 'assistant',
+  }) async {
+    final response = await _client
+        .get(_uri(_withQuery('/api/turn/views/assistant', {
+          'workspaceId': workspaceId,
+          'sessionId': sessionId,
+          'turnId': turnId,
+          'assistantMessageId': assistantMessageId,
+        })))
+        .timeout(_serverRequestTimeout);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAssistantView.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  @override
   Future<void> stopTurn({
     String? chatId,
     String? workspaceRoot,

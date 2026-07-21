@@ -39,6 +39,7 @@ class ProjectChatHistoryItem {
     );
     final rawTitle = _string(json['title']);
     final preview = _string(json['preview']);
+    final status = _string(json['status']);
     return ProjectChatHistoryItem(
       chatId: chatId,
       sessionGroupId: sessionGroupId,
@@ -52,8 +53,8 @@ class ProjectChatHistoryItem {
       assistantCount: _int(json['assistantCount']),
       messageCount: _int(json['messageCount']),
       active: _bool(json['active']),
-      running: _bool(json['running']),
-      status: _string(json['status']),
+      running: _bool(json['running']) && !isTerminalConversationStatus(status),
+      status: status,
       modelRoute: ChatModelRoute.fromJson(json),
       createdAt: _dateTime(
         json['createdAt'] ?? json['created'] ?? json['updated'],
@@ -87,7 +88,7 @@ class ProjectChatHistoryItem {
       assistantCount: chat.assistantCount,
       messageCount: chat.messageCount,
       active: active,
-      running: chat.hasLiveWork,
+      running: chat.hasLiveWork && !isTerminalConversationStatus(chat.status),
       status: chat.status,
       modelRoute: chat.modelRoute,
       createdAt: chat.createdAt,
@@ -111,7 +112,7 @@ class ProjectChatHistoryItem {
       assistantCount: summary.assistantCount,
       messageCount: summary.messageCount,
       active: summary.active,
-      running: summary.running,
+      running: summary.running && !isTerminalConversationStatus(summary.status),
       status: summary.status,
       modelRoute: summary.modelRoute,
       createdAt: summary.createdAt,

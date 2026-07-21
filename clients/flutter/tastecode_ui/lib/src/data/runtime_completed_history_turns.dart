@@ -132,7 +132,9 @@ class _CompletedHistoryTurnBuilder {
         .where(_assistantMessageHasWorkedTranscript)
         .toList(growable: false);
     final finalMessages = _assistantMessages
-        .where((message) => !_assistantMessageHasWorkedTranscript(message))
+        .where((message) =>
+            !_assistantMessageHasWorkedTranscript(message) &&
+            _assistantMessageHasFinalResponse(message))
         .toList(growable: false);
     final assistantMessages = finalMessages.isNotEmpty
         ? finalMessages

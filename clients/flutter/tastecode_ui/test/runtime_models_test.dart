@@ -582,11 +582,11 @@ void _turnWorkSummaryTests() {
     });
 
     test(
-        'keeps active and message workforce summaries with conflicting backend ids',
+        'dedupes active and message workforce summaries with conflicting backend ids when workforce identity matches',
         () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
       final messageBacked = ChatMessage.assistant(
-        'other backend answer',
+        'projected backend answer',
         id: 'msg-other',
         turnDone: false,
         startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
@@ -605,17 +605,17 @@ void _turnWorkSummaryTests() {
 
       final summaries = turnWorkSummariesForChat(chat);
 
-      expect(summaries, hasLength(2));
-      expect(summaries.first.message, same(active));
-      expect(summaries.last.message, same(messageBacked));
+      expect(summaries, hasLength(1));
+      expect(summaries.single.active, isTrue);
+      expect(summaries.single.message, same(active));
     });
 
     test(
-        'keeps active and message workforce summaries with conflicting backend seq values',
+        'dedupes active and message workforce summaries with conflicting backend seq values when workforce identity matches',
         () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
       final messageBacked = ChatMessage.assistant(
-        'other sequenced answer',
+        'projected sequenced answer',
         seq: 2,
         turnDone: false,
         startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
@@ -634,9 +634,9 @@ void _turnWorkSummaryTests() {
 
       final summaries = turnWorkSummariesForChat(chat);
 
-      expect(summaries, hasLength(2));
-      expect(summaries.first.message, same(active));
-      expect(summaries.last.message, same(messageBacked));
+      expect(summaries, hasLength(1));
+      expect(summaries.single.active, isTrue);
+      expect(summaries.single.message, same(active));
     });
 
     test('skips plain text-only assistant turns', () {
@@ -861,16 +861,145 @@ RuntimeWorkforce _testWorkforce(
   });
 }
 
+
+void _terminalConversationStatusTests() {
+  group('terminal conversation status', () {
+    test('completed history item is not parsed as running', () {
+      final item = ProjectChatHistoryItem.fromJson({
+        'chatId': 'chat-completed-background',
+        'title': 'Background task',
+        'preview': 'All done',
+        'running': true,
+        'status': 'completed',
+        'messageCount': 2,
+        'userCount': 1,
+        'assistantCount': 1,
+      });
+
+      expect(item.running, isFalse);
+      expect(item.status, 'completed');
+    });
+
+    test('terminal chat status overrides stale live flags in summaries', () {
+      final chat = ChatConversation(id: 'chat-complete', title: 'Complete')
+        ..busy = true
+        ..status = 'completed';
+      final assistant = ChatMessage.assistant(
+        'Finished background work',
+        turnDone: false,
+      )..upsertTool(
+          RuntimeTool(
+            id: 'tool-completed',
+            name: 'Bash',
+            input: 'echo done',
+            output: '',
+            isError: false,
+            running: true,
+          ),
+        );
+      chat
+        ..messages.add(ChatMessage.user('run background work'))
+        ..messages.add(assistant)
+        ..activeAssistant = assistant;
+
+      final summary = ConversationSummary.fromChat(chat, active: false);
+      final historyItem = ProjectChatHistoryItem.fromChat(chat, active: false);
+
+      expect(isTerminalConversationStatus('completed'), isTrue);
+      expect(summary.running, isFalse);
+      expect(historyItem.running, isFalse);
+    });
+
+    test('incremental store update clears running for completed status', () {
+      final store = ConversationStore();
+      final chat = ChatConversation(id: 'chat-store-complete', title: 'Store')
+        ..busy = true
+        ..status = 'completed';
+      chat.messages.add(ChatMessage.user('work'));
+
+      store.upsertIncrementalChatSummary(
+        chat,
+        active: false,
+        hydrated: true,
+      );
+
+      expect(store.summaryFor('chat-store-complete')?.running, isFalse);
+      expect(store.summaryFor('chat-store-complete')?.status, 'completed');
+    });
+  });
+}
+
 void main() {
   _chatTurnTimestampTests();
   _queuedInputDisplayTests();
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
   _backgroundChatCompletionActivationTests();
+  _terminalConversationStatusTests();
   _attachedContextChipTests();
   _turnWorkSummaryTests();
   _completedHistoryTurnTests();
   _inactiveAssistantDetailRetentionTests();
+
+  group('turn view DTOs', () {
+    test('RuntimeViewInvalidation parses view invalidated event', () {
+      final event = RuntimeEvent.fromJson({
+        'type': 'view.invalidated',
+        'chatId': 'chat-a',
+        'turnId': 'turn-1',
+        'view': 'assistant',
+        'viewVersion': 2,
+        'assistantMessageId': 'assistant',
+        'derivedThroughEventId': 'event-2',
+      });
+      expect(event.type, 'view.invalidated');
+      expect(event.view, 'assistant');
+      expect(event.viewVersion, 2);
+      expect(event.assistantMessageId, 'assistant');
+    });
+
+    test('RuntimeAssistantView parses materialized assistant snapshot', () {
+      final view = RuntimeAssistantView.fromJson({
+        'viewVersion': 2,
+        'derivedThroughEventID': 'event-2',
+        'updatedAt': '2026-07-21T00:00:00Z',
+        'assistantMessageID': 'assistant',
+        'text': 'Hello world',
+        'typedParts': [
+          {'type': 'markdown', 'text': 'Hello world'},
+        ],
+        'finishReason': 'stop',
+      });
+      expect(view.viewVersion, 2);
+      expect(view.derivedThroughEventId, 'event-2');
+      expect(view.updatedAt, '2026-07-21T00:00:00Z');
+      expect(view.assistantMessageId, 'assistant');
+      expect(view.text, 'Hello world');
+      expect(view.typedParts.single.type, 'markdown');
+      expect(view.finishReason, 'stop');
+    });
+
+    test('RuntimeAssistantView accepts snake case fallback fields', () {
+      final view = RuntimeAssistantView.fromJson({
+        'view_version': 3,
+        'derived_through_event_id': 'event-3',
+        'updated_at': '2026-07-21T00:00:01Z',
+        'assistant_message_id': 'assistant-alt',
+        'text': 'Fallback world',
+        'typed_parts': [
+          {'type': 'markdown', 'text': 'Fallback world'},
+        ],
+        'finish_reason': 'length',
+      });
+      expect(view.viewVersion, 3);
+      expect(view.derivedThroughEventId, 'event-3');
+      expect(view.updatedAt, '2026-07-21T00:00:01Z');
+      expect(view.assistantMessageId, 'assistant-alt');
+      expect(view.text, 'Fallback world');
+      expect(view.typedParts.single.text, 'Fallback world');
+      expect(view.finishReason, 'length');
+    });
+  });
 
   group('tool call display formatting', () {
     test('prettyPrintCompactToolCallText expands compact JSON', () {

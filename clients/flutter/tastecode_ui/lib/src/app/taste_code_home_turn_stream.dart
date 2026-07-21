@@ -358,6 +358,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           : const <String, double>{},
     );
     _inputController.clear();
+    var shouldRunNow = false;
     _setHomeState(() {
       _pluginsPageVisible = false;
       _pendingAttachments = const [];
@@ -365,13 +366,23 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       if (chat.busy) {
         chat.queuedInputs = [...chat.queuedInputs, queued];
         chat.status = '${chat.queuedInputs.length} queued';
+      } else {
+        // Reserve the chat synchronously before any async backend-chat creation
+        // in _runQueuedInputForChat. Without this guard, a double submit can
+        // observe chat.busy == false twice and start two runtime turns, leaving
+        // one optimistic assistant bubble stuck in Thinking.
+        chat.busy = true;
+        chat.status = 'starting';
+        chat.stopRequested = false;
+        shouldRunNow = true;
       }
     });
-    if (chat.busy) {
+    _upsertSummaryForChat(chat, notify: true);
+    if (!shouldRunNow) {
       _focusNode.requestFocus();
       return;
     }
-    await _runQueuedInputForChat(chat, queued);
+    await _runQueuedInputForChat(chat, queued, busyReserved: true);
   }
 
   void _sendQueuedInputAsSteer(QueuedChatInput queued) {
@@ -560,28 +571,42 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
 
   Future<void> _runQueuedInputForChat(
     ChatConversation chat,
-    QueuedChatInput queued,
-  ) async {
+    QueuedChatInput queued, {
+    bool busyReserved = false,
+  }) async {
     final backendChat = await _ensureBackendChatForOutgoingTurn(chat, queued);
     if (backendChat == null) {
       if (!mounted) {
         return;
       }
+      QueuedChatInput? nextQueued;
       _activateChatForOutgoingTurn(chat);
       _mutateChatAndSummary(chat, () {
         chat.busy = false;
-        chat.status = 'error';
+        if (chat.queuedInputs.isNotEmpty) {
+          nextQueued = chat.queuedInputs.first;
+          chat.queuedInputs = chat.queuedInputs.skip(1).toList();
+          chat.status = chat.queuedInputs.isEmpty
+              ? 'retrying queued'
+              : '${chat.queuedInputs.length} queued';
+        } else {
+          chat.status = 'error';
+        }
       });
       showTasteCodeToast(
         context,
         'Could not create a backend chat session. Please try again.',
       );
-      _focusNode.requestFocus();
+      if (nextQueued != null) {
+        unawaited(_runQueuedInputForChat(chat, nextQueued!));
+      } else {
+        _focusNode.requestFocus();
+      }
       return;
     }
     chat = backendChat;
     _activateChatForOutgoingTurn(chat);
-    if (chat.busy) {
+    if (chat.busy && !busyReserved) {
       _mutateChatAndSummary(chat, () {
         chat.queuedInputs = [queued, ...chat.queuedInputs];
         chat.status = '${chat.queuedInputs.length} queued';

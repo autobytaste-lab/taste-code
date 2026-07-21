@@ -119,6 +119,11 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _hydratingChatIds = <String>{};
   final _loadingEarlierMessageIds = <String>{};
   final _hydrationBufferedEvents = <String, List<RuntimeEvent>>{};
+  final RuntimeTurnViewCache _turnViewCache = RuntimeTurnViewCache();
+  final _materializedAssistantViewChats = <String>{};
+  final _pendingMaterializedAssistantInvalidations =
+      <RuntimeTurnViewKey, RuntimeTurnViewInvalidation>{};
+  Timer? _materializedAssistantViewFetchTimer;
   final _chatHydrationErrors = <String, String>{};
   final _expandedProjectPaths = <String>{};
   List<RuntimeProviderChoice> _providerChoices = const [];
@@ -454,6 +459,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _activeTurnRevision.dispose();
     _developerLogsTimer?.cancel();
     _turnElapsedTimer?.cancel();
+    _materializedAssistantViewFetchTimer?.cancel();
     _voiceRecordingTimer?.cancel();
     unawaited(_voiceAmplitudeSubscription?.cancel());
     _streamTextBatcher.cancel();

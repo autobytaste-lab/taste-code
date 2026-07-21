@@ -75,6 +75,7 @@ class ConversationStore {
         : latestMessage?.tools.length ?? previous.toolCount;
     final hasRunningTool = chat.toolFeed.any((tool) => tool.running) ||
         (latestMessage?.tools.values.any((tool) => tool.running) ?? false);
+    final terminalStatus = isTerminalConversationStatus(chat.status);
     summaries[chatId] = previous.copyWith(
       chatId: chatId,
       title: previous.title.trim().isEmpty ? chat.title : previous.title,
@@ -83,8 +84,7 @@ class ConversationStore {
       messageCount: chat.messages.length,
       toolCount: math.max(previous.toolCount, runningToolCount),
       active: active,
-      running: chat.hasLiveWork ||
-          (hasRunningTool && !isTerminalConversationStatus(chat.status)),
+      running: !terminalStatus && (chat.hasLiveWork || hasRunningTool),
       waiting: chat.status == 'waiting',
       status: chat.status,
       modelRoute: chat.modelRoute,

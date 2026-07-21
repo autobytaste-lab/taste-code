@@ -10,6 +10,12 @@ bool chatVisibleInProjectHistory(ChatConversation chat) {
 bool isTerminalConversationStatus(String status) {
   switch (status.trim().toLowerCase()) {
     case 'ready':
+    case 'completed':
+    case 'complete':
+    case 'done':
+    case 'finished':
+    case 'success':
+    case 'succeeded':
     case 'error':
     case 'stopped':
     case 'chat load failed':

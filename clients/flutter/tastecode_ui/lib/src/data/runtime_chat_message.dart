@@ -358,6 +358,23 @@ class ChatMessage {
     _markRenderDirty();
   }
 
+  void replaceText(String value) {
+    text = value;
+    elements.removeWhere(
+      (element) => element.kind == ConversationElementKind.text,
+    );
+    if (value.trim().isEmpty) {
+      return;
+    }
+    var insertIndex = 0;
+    while (insertIndex < elements.length &&
+        elements[insertIndex].kind == ConversationElementKind.reasoning) {
+      insertIndex++;
+    }
+    elements.insert(insertIndex, ConversationElement.text(value));
+    _markRenderDirty();
+  }
+
   void setText(String value) {
     text = value;
     if (value.trim().isEmpty) {

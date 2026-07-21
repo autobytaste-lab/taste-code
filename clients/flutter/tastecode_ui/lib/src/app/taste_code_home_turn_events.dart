@@ -661,6 +661,31 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           return true;
         }
         return false;
+      case 'workforce':
+        final workforce = event.workforce;
+        if (workforce == null) {
+          return false;
+        }
+        final scopedWorkforce = scopedWorkforceForChatUpdate(
+          chat: chat,
+          workforce: workforce,
+        );
+        if (!shouldApplyStreamedWorkforceToChat(
+          chat: chat,
+          workforce: scopedWorkforce,
+        )) {
+          return false;
+        }
+        final assistant = _ensureAssistantForChat(chat);
+        assistant.workforce = scopedWorkforce;
+        _appendWorkforceCompletionReportIfReady(chat, assistant, scopedWorkforce);
+        _showWorkforceInRightPanel();
+        _syncWorkforceSubscriptions();
+        _updateChatWorkforceStatus(chat, scopedWorkforce);
+        if (chat.status.trim().isNotEmpty) {
+          assistant.setActivity(chat.status);
+        }
+        return true;
       case 'compaction':
         chat.status = 'compacting context; continuing';
         return true;
@@ -731,6 +756,104 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
   }
 
+  void _scheduleMaterializedAssistantViewFetch(
+    ChatConversation chat,
+    RuntimeEvent event,
+  ) {
+    final invalidation = RuntimeTurnViewInvalidation.fromEvent(event);
+    if (!_turnViewCache.shouldFetch(invalidation)) {
+      return;
+    }
+    _pendingMaterializedAssistantInvalidations[invalidation.key] = invalidation;
+    _materializedAssistantViewFetchTimer ??=
+        Timer(const Duration(milliseconds: 120), () {
+      _materializedAssistantViewFetchTimer = null;
+      final pending = _pendingMaterializedAssistantInvalidations.values
+          .toList(growable: false);
+      _pendingMaterializedAssistantInvalidations.clear();
+      for (final next in pending) {
+        final targetChat = _chatForMaterializedViewInvalidation(next) ?? chat;
+        unawaited(_fetchAndApplyMaterializedAssistantView(targetChat, next));
+      }
+    });
+  }
+
+  ChatConversation? _chatForMaterializedViewInvalidation(
+    RuntimeTurnViewInvalidation invalidation,
+  ) {
+    for (final chat in _chats) {
+      if (canonicalChatHistoryId(chat.id) == invalidation.sessionId ||
+          chat.id == invalidation.sessionId) {
+        return chat;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _fetchAndApplyMaterializedAssistantView(
+    ChatConversation chat,
+    RuntimeTurnViewInvalidation invalidation,
+  ) async {
+    final key = invalidation.key;
+    _turnViewCache.markFetchStarted(key);
+    try {
+      final view = await _turnApi.fetchTurnAssistantView(
+        workspaceId: invalidation.workspaceId,
+        sessionId: invalidation.sessionId,
+        turnId: invalidation.turnId,
+        assistantMessageId: invalidation.assistantMessageId.trim().isEmpty
+            ? 'assistant'
+            : invalidation.assistantMessageId,
+      );
+      if (!_turnViewCache.putAssistantView(key, view)) {
+        return;
+      }
+      _applyMaterializedAssistantView(chat, key, view);
+    } catch (_) {
+      // Materialized views are an optimization while the migration is in flight.
+      // If a runtime is older, the legacy event path below still renders turns.
+    } finally {
+      _turnViewCache.markFetchFinished(key);
+    }
+  }
+
+  void _applyMaterializedAssistantView(
+    ChatConversation chat,
+    RuntimeTurnViewKey key,
+    RuntimeAssistantView view,
+  ) {
+    final chatKey = canonicalChatHistoryId(chat.id).isEmpty
+        ? chat.id
+        : canonicalChatHistoryId(chat.id);
+    _materializedAssistantViewChats.add(chatKey);
+    _pendingAssistantText.remove(chat.id);
+    _pendingAssistantText.remove(chatKey);
+    _pendingAssistantTextFirstWriteAt.remove(chat.id);
+    _pendingAssistantTextFirstWriteAt.remove(chatKey);
+    _mutateChatAndSummary(chat, () {
+      final assistant = _ensureAssistantForChat(chat);
+      if (assistant.text != view.text) {
+        assistant.replaceText(view.text);
+      }
+      if (view.finishReason.trim().isNotEmpty) {
+        assistant.setFinishReason(view.finishReason);
+      }
+      assistant.setActivity('streaming');
+      chat.status = chat.busy ? 'running' : chat.status;
+    });
+    _notifyActiveTurnChanged(chat);
+    if (_chatIsActive(chat)) {
+      _scrollToBottomIfActive(chat);
+    }
+  }
+
+  bool _chatUsesMaterializedAssistantView(ChatConversation chat) {
+    final chatKey = canonicalChatHistoryId(chat.id).isEmpty
+        ? chat.id
+        : canonicalChatHistoryId(chat.id);
+    return _materializedAssistantViewChats.contains(chatKey);
+  }
+
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
     _diagnosticsProbe.recordEvent(
       event,
@@ -740,6 +863,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     if (_shouldBufferHydrationEvent(chat, event)) {
       _bufferHydrationEvent(chat, event);
       _applyHydratingEventToSummary(chat, event);
+      return;
+    }
+    if (event.type == 'view.invalidated') {
+      if (_chatIsActive(chat)) {
+        _scheduleMaterializedAssistantViewFetch(chat, event);
+      }
       return;
     }
     if (event.type == 'text') {

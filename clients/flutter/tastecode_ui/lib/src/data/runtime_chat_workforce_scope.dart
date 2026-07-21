@@ -77,16 +77,6 @@ bool _messageDuplicatesActiveWorkSummary(
       activeWorkforce.isEmpty) {
     return false;
   }
-  final messageId = message.id.trim();
-  final activeId = activeAssistant.id.trim();
-  if (messageId.isNotEmpty && activeId.isNotEmpty && messageId != activeId) {
-    return false;
-  }
-  if (message.seq > 0 &&
-      activeAssistant.seq > 0 &&
-      message.seq != activeAssistant.seq) {
-    return false;
-  }
   return _workforcesOverlapForActiveSummaryDedupe(
     messageWorkforce,
     activeWorkforce,

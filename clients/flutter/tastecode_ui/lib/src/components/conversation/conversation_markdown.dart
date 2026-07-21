@@ -30,6 +30,7 @@ List<Widget> _buildConversationElementWidgets(
   bool allowExpandedToolDetails = true,
   bool expandToolActivityDetails = false,
   bool showCollapsedRowWhenExpanded = true,
+  bool compactAssistantText = false,
   bool deferRichContent = false,
   bool hideStreamingAssistantText = false,
   Set<String> suppressedArtifactPathKeys = const <String>{},
@@ -127,23 +128,28 @@ List<Widget> _buildConversationElementWidgets(
     }
     addGap(height: followsReasoning ? 0 : 12);
     addAnimatedBlock(
-      _AssistantTextBlock(
-        text: displayText,
-        duplicateSourceText:
-            assistantText.trim().isEmpty ? displayText : assistantText,
-        revealKey: assistantRevealKey(
-          messageRevealKey: messageRevealKey,
-          blockIndex: sourceBlockIndex,
-        ),
-        selectable: selectableText,
-        workspacePath: workspacePath,
-        onShowArtifactInReview: onShowArtifactInReview,
-        onOpenBrowserTarget: onOpenBrowserTarget,
-        onOpenArtifact: onOpenArtifact,
-        deferRichContent: deferRichContent,
-        showIncompleteStreamingText: coalesceLiveAssistantText,
-        suppressedArtifactPathKeys: suppressedArtifactPathKeys,
-      ),
+      compactAssistantText
+          ? _CompactAssistantTextBlock(
+              text: displayText,
+              selectable: selectableText,
+            )
+          : _AssistantTextBlock(
+              text: displayText,
+              duplicateSourceText:
+                  assistantText.trim().isEmpty ? displayText : assistantText,
+              revealKey: assistantRevealKey(
+                messageRevealKey: messageRevealKey,
+                blockIndex: sourceBlockIndex,
+              ),
+              selectable: selectableText,
+              workspacePath: workspacePath,
+              onShowArtifactInReview: onShowArtifactInReview,
+              onOpenBrowserTarget: onOpenBrowserTarget,
+              onOpenArtifact: onOpenArtifact,
+              deferRichContent: deferRichContent,
+              showIncompleteStreamingText: coalesceLiveAssistantText,
+              suppressedArtifactPathKeys: suppressedArtifactPathKeys,
+            ),
       'text',
     );
   }
@@ -421,6 +427,63 @@ class _AssistantStreamingPlaceholder extends StatelessWidget {
         fontWeight: tcConversationFontWeight,
         height: 1.55,
         fontSize: tcAssistantBodyFontSize,
+      ),
+    );
+  }
+}
+
+class _CompactAssistantTextBlock extends StatelessWidget {
+  const _CompactAssistantTextBlock({
+    required this.text,
+    required this.selectable,
+  });
+
+  final String text;
+  final bool selectable;
+
+  @override
+  Widget build(BuildContext context) {
+    final displayText = text.trim();
+    if (displayText.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final palette = context.tcPalette;
+    final style = TextStyle(
+      color: palette.conversationText,
+      fontSize: responsiveToolCallFontSize(context),
+      height: 1.25,
+      fontWeight: tcAppFontWeight,
+      letterSpacing: 0,
+    );
+    return RepaintBoundary(
+      child: Padding(
+        key: const ValueKey('compact-assistant-activity-text'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                Icons.auto_awesome_rounded,
+                size: 12,
+                color: palette.muted,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: selectable
+                  ? SelectableText(
+                      displayText,
+                      style: style,
+                    )
+                  : Text(
+                      displayText,
+                      style: style,
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
