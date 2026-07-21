@@ -204,6 +204,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _pendingActiveWorkforceUpdates = <ChatConversation, RuntimeWorkforce>{};
   Timer? _activeWorkforceUpdateTimer;
   final _workforceSnapshotHydrationScopes = <String>{};
+  Set<String> _workforceSubscriptionScopeKeys = const <String>{};
+  DateTime? _lastWorkforceSseEventAt;
   final _pendingAssistantText = <String, StringBuffer>{};
   final _pendingAssistantTextFirstWriteAt = <String, DateTime>{};
   static const _heldTextForceFlushTimeout = Duration(milliseconds: 500);
@@ -218,6 +220,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _tailscaleTabOpen = false;
   bool _monitorTabOpen = true;
   bool _diagnosticsTabOpen = false;
+  bool _trellisTabOpen = true;
+  bool _transcriberTabOpen = true;
   bool _gsdTabOpen = false;
   bool _sessionsTabOpen = false;
   bool _AutoByTasteTabOpen = false;

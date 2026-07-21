@@ -108,6 +108,32 @@ void main() {
       expect(messages.map((m) => m.text), ['user prompt', 'assistant reply']);
     });
 
+    test('user prompt timestamp wins over persisted row timestamp', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'assistant reply',
+            'createdAt': '2024-02-01T00:00:02.000Z',
+          },
+          {
+            'role': 'user',
+            'text': 'user prompt',
+            // Storage row timestamp can be later than the assistant row. The UI
+            // must still use the actual prompt time for chronological history.
+            'createdAt': '2024-02-01T00:00:03.000Z',
+            'user_prompt_created_at': '2024-02-01T00:00:01.000Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'user prompt',
+        'assistant reply',
+      ]);
+    });
+
     test('ProjectChatMessage.toChatMessage propagates id and seq', () {
       final msg =
           ProjectChatMessage(role: 'user', text: 'hi', id: 'msg-xyz', seq: 7);
@@ -211,6 +237,50 @@ void main() {
         ],
       );
       expect(active.text, 'Before tool. \nAfter tool. More text.');
+    });
+
+    test(
+        'keeps refreshed id-less event-seq active turn after current prompt',
+        () {
+      final live = ChatConversation(id: 'chat-refresh-event-seq', title: 'Chat')
+        ..busy = true;
+      live.messages.add(ChatMessage.user('first prompt', seq: 1));
+      live.messages.add(ChatMessage.assistant(
+        'older assistant with tool call',
+        id: 'older-assistant',
+        seq: 2,
+      )..upsertTool(tool(id: 'old-tool', running: false)));
+      live.messages.add(ChatMessage.user('current prompt', seq: 3));
+
+      final refreshed = ChatConversation(
+        id: 'chat-refresh-event-seq',
+        title: 'Chat',
+        totalBackendMessages: 4,
+      )..busy = true;
+      refreshed.messages.addAll(List<ChatMessage>.from(live.messages));
+      final refreshedActive = ChatMessage.assistant(
+        'current live answer',
+        // This collides with the older assistant row, but represents an event
+        // seq from display-state rather than a persisted message seq.
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.utc(2024, 4, 1, 0, 0, 4),
+      );
+      refreshed.activeAssistant = refreshedActive;
+
+      reconcileRefreshedChatInPlace(live, refreshed, backendRunning: true);
+
+      expect(live.messages.map((message) => message.text), [
+        'first prompt',
+        'older assistant with tool call',
+        'current prompt',
+        'current live answer',
+      ]);
+      expect(live.messages[1].id, 'older-assistant');
+      expect(live.messages[1].seq, 2);
+      expect(live.activeAssistant, same(live.messages.last));
+      expect(live.activeAssistant!.seq, 0);
+      expect(live.activeAssistant!.turnDone, isFalse);
     });
 
     test('replaces optimistic turn pair with persisted backend messages', () {
@@ -593,7 +663,6 @@ void main() {
       );
       expect(liveActive.turnDone, isFalse);
     });
-
     test('12 active turn ids from display state bind to persisted row', () {
       final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
         running: true,
@@ -619,6 +688,98 @@ void main() {
       expect(chat.messages.last.id, 'assistant-id');
       expect(chat.messages.last.text, 'persisted partial plus live text');
       expect(chat.messages.last.turnDone, isFalse);
+    });
+
+    test(
+        '13 binds id-less active turn event seq to latest persisted assistant row',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'background prompt', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'partial answer',
+            seq: 2,
+            id: 'persisted-assistant',
+          ),
+        ],
+        activeTurn: {
+          // Backend active turn seq is an event seq here, not the persisted
+          // assistant message seq. It also has no message id yet. The UI must
+          // merge it into the latest persisted assistant instead of inserting a
+          // duplicate assistant message ordered by seq 99.
+          'seq': 99,
+          'text': 'partial answer plus resumed background text',
+          'status': 'running',
+        },
+      ));
+
+      expect(chat.messages, hasLength(2));
+      expect(chat.messages.map((m) => m.role), [
+        MessageRole.user,
+        MessageRole.assistant,
+      ]);
+      expect(chat.messages.last.id, 'persisted-assistant');
+      expect(chat.messages.last.seq, 2);
+      expect(chat.activeAssistant, same(chat.messages.last));
+      expect(
+        chat.messages.last.text,
+        'partial answer plus resumed background text',
+      );
+      expect(chat.messages.last.turnDone, isFalse);
+    });
+    test(
+        '14 id-less active turn event seq does not bind to older assistant row',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'first prompt', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'first assistant with tool call',
+            seq: 2,
+            id: 'older-assistant',
+            elements: [
+              {
+                'kind': 'tool',
+                'tool': {
+                  'id': 'old-tool',
+                  'name': 'bash',
+                  'input': 'pwd',
+                  'output': '.',
+                  'running': false,
+                },
+              },
+            ],
+          ),
+          badgerMessage(role: 'user', text: 'current prompt', seq: 3),
+        ],
+        activeTurn: {
+          // This is an event seq, not the persisted assistant message seq. It
+          // collides with the older assistant row above. The running projection
+          // must render after the current prompt, not reopen/move the old row.
+          'seq': 2,
+          'text': 'current live streaming answer',
+          'status': 'running',
+        },
+      ));
+
+      expect(chat.messages, hasLength(4));
+      expect(chat.messages.map((m) => m.text), [
+        'first prompt',
+        'first assistant with tool call',
+        'current prompt',
+        'current live streaming answer',
+      ]);
+      expect(chat.messages.map((m) => m.seq), [1, 2, 3, 0]);
+      expect(chat.activeAssistant, same(chat.messages.last));
+      expect(chat.activeAssistant!.id, isEmpty);
+      expect(chat.activeAssistant!.turnDone, isFalse);
+      expect(chat.messages[1].turnDone, isTrue);
     });
   });
 }

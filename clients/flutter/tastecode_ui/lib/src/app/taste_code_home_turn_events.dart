@@ -213,11 +213,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
   }
 
   void _upsertSummaryForChat(ChatConversation chat, {bool notify = false}) {
-    _conversationStore.upsertSummary(
-      ConversationSummary.fromChat(
-        chat,
-        active: _chatIsActive(chat),
-      ).copyWith(hydrated: _conversationStore.detailFor(chat.id) != null),
+    _conversationStore.upsertIncrementalChatSummary(
+      chat,
+      active: _chatIsActive(chat),
+      hydrated: _conversationStore.detailFor(chat.id) != null,
     );
     if (notify) {
       _notifyConversationSummariesChanged();

@@ -177,6 +177,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
       diagnosticsTabOpen: _diagnosticsTabOpen,
+      trellisTabOpen: _trellisTabOpen,
+      transcriberTabOpen: _transcriberTabOpen,
       diagnosticsProbe: _diagnosticsProbe,
       runtimeSession: _session,
       runtimeServerOnline: _serverOnline,
@@ -239,6 +241,10 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _monitorTabOpen = true;
           } else if (mode == ReviewPanelMode.diagnostics) {
             _diagnosticsTabOpen = true;
+          } else if (mode == ReviewPanelMode.trellis) {
+            _trellisTabOpen = true;
+          } else if (mode == ReviewPanelMode.transcriber) {
+            _transcriberTabOpen = true;
           } else if (mode == ReviewPanelMode.sessions) {
             _sessionsTabOpen = true;
           } else if (mode == ReviewPanelMode.gsd) {

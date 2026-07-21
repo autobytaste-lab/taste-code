@@ -20,7 +20,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       eventType: 'text',
     );
     if (!active) {
-      _appendInactiveAssistantText(chat, text);
+      _appendInactiveAssistantText(chat, text, receivedAt: receivedAt);
       _chatPerformanceProbe.recordStreamTextFlush(
         _chatPerformanceSnapshotFor(chat),
         active: false,
@@ -169,7 +169,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (activeEntries.isNotEmpty) {
       ChatPerformanceGovernorDecision? lastDecision;
       for (final entry in activeEntries) {
-        _ensureAssistantForChat(entry.chat).appendText(
+        _ensureAssistantForChat(
+          entry.chat,
+          startedAt: entry.receivedAt,
+        ).appendText(
           entry.text,
           receivedAt: entry.receivedAt,
         );
@@ -293,7 +296,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     return null;
   }
 
-  ChatMessage _ensureAssistantForChat(ChatConversation chat) {
+  ChatMessage _ensureAssistantForChat(
+    ChatConversation chat, {
+    DateTime? startedAt,
+  }) {
     if (chat.activeAssistant != null) {
       return chat.activeAssistant!;
     }
@@ -320,9 +326,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       '',
       turnDone: !chat.busy,
       conversationDisplayMode: _currentConversationDisplayMode(),
+      startedAt: startedAt,
     );
     chat.activeAssistant = assistant;
-    chat.messages.add(assistant);
+    insertChatMessageInDisplayOrder(chat.messages, assistant);
     return assistant;
   }
 
@@ -397,12 +404,20 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     RuntimeEvent? event,
     required String phase,
   }) {
-    final assistant = _ensureAssistantForChat(chat);
-    final before = _toolTraceSnapshot(chat, tool, assistant: assistant);
-    assistant.upsertTool(tool, receivedAt: event?.receivedAt);
+    final eventCreatedAt = event?.createdAt ?? tool.createdAt ?? DateTime.now();
+    final timestampedTool = tool.createdAt == null
+        ? tool.copyWith(createdAt: eventCreatedAt)
+        : tool;
+    final assistant = _ensureAssistantForChat(
+      chat,
+      startedAt: eventCreatedAt,
+    );
+    final before =
+        _toolTraceSnapshot(chat, timestampedTool, assistant: assistant);
+    assistant.upsertTool(timestampedTool, receivedAt: eventCreatedAt);
     _recordToolTrace(
       chat: chat,
-      tool: tool,
+      tool: timestampedTool,
       event: event,
       phase: phase,
       assistant: assistant,

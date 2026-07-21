@@ -492,100 +492,149 @@ class _BrowserElementPromptCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext buildContext) {
-    final left = context.rect.x.clamp(12.0, 360.0).toDouble();
-    final top = (context.rect.y + context.rect.height + 10)
-        .clamp(12.0, 420.0)
-        .toDouble();
-    return Positioned(
-      left: left,
-      top: top,
-      child: Material(
-        color: Colors.transparent,
-        child: Container(
-          width: 320,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: buildContext.tcPalette.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: buildContext.tcPalette.selectedBorder),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x99000000),
-                blurRadius: 18,
-                offset: Offset(0, 10),
-              ),
-            ],
+    return Positioned.fill(
+      child: CustomSingleChildLayout(
+        delegate: _BrowserElementPromptLayoutDelegate(
+          elementRect: Rect.fromLTWH(
+            context.rect.x,
+            context.rect.y,
+            context.rect.width,
+            context.rect.height,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Modify ${context.elementLabel}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: buildContext.tcPalette.text,
-                  fontWeight: tcAppFontWeight,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const ValueKey('browser-element-prompt-field'),
-                controller: controller,
-                enabled: !sending,
-                minLines: 2,
-                maxLines: 4,
-                autofocus: true,
-                style:
-                    TextStyle(color: buildContext.tcPalette.text, fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'Describe the change to make…',
-                  hintStyle: TextStyle(color: buildContext.tcPalette.muted),
-                  isDense: true,
-                  border: const OutlineInputBorder(),
-                ),
-                onSubmitted: (_) {
-                  if (!sending) {
-                    unawaited(onSend());
-                  }
-                },
-              ),
-              if (errorText.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  errorText,
-                  style: const TextStyle(color: tcRed, fontSize: 12),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: 320,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: buildContext.tcPalette.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: buildContext.tcPalette.selectedBorder),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x99000000),
+                  blurRadius: 18,
+                  offset: Offset(0, 10),
                 ),
               ],
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: sending ? null : onCancel,
-                    child: const Text('Cancel'),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Modify ${context.elementLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: buildContext.tcPalette.text,
+                    fontWeight: tcAppFontWeight,
+                    fontSize: 13,
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: sending ? null : () => unawaited(onSend()),
-                    icon: sending
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send, size: 14),
-                    label: const Text('Send'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('browser-element-prompt-field'),
+                  controller: controller,
+                  enabled: !sending,
+                  minLines: 2,
+                  maxLines: 4,
+                  autofocus: true,
+                  style: TextStyle(
+                      color: buildContext.tcPalette.text, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: 'Describe the change to make…',
+                    hintStyle: TextStyle(color: buildContext.tcPalette.muted),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) {
+                    if (!sending) {
+                      unawaited(onSend());
+                    }
+                  },
+                ),
+                if (errorText.trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    errorText,
+                    style: const TextStyle(color: tcRed, fontSize: 12),
                   ),
                 ],
-              ),
-            ],
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: sending ? null : onCancel,
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: sending ? null : () => unawaited(onSend()),
+                      icon: sending
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.send, size: 14),
+                      label: const Text('Send'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+}
+
+class _BrowserElementPromptLayoutDelegate extends SingleChildLayoutDelegate {
+  _BrowserElementPromptLayoutDelegate({required this.elementRect});
+
+  static const double _margin = 12;
+  static const double _targetGap = 10;
+  static const double _preferredWidth = 320;
+
+  final Rect elementRect;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final maxWidth = math.max(0.0, constraints.maxWidth - (_margin * 2));
+    final maxHeight = math.max(0.0, constraints.maxHeight - (_margin * 2));
+    return BoxConstraints(
+      minWidth: math.min(_preferredWidth, maxWidth),
+      maxWidth: math.min(_preferredWidth, maxWidth),
+      maxHeight: maxHeight,
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final maxLeft = math.max(_margin, size.width - childSize.width - _margin);
+    final preferredLeft = elementRect.left;
+    final left = preferredLeft.clamp(_margin, maxLeft).toDouble();
+
+    final belowTop = elementRect.bottom + _targetGap;
+    final aboveTop = elementRect.top - childSize.height - _targetGap;
+    final maxTop = math.max(_margin, size.height - childSize.height - _margin);
+    final preferredTop = belowTop + childSize.height + _margin <= size.height
+        ? belowTop
+        : aboveTop >= _margin
+            ? aboveTop
+            : belowTop;
+    final top = preferredTop.clamp(_margin, maxTop).toDouble();
+
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(_BrowserElementPromptLayoutDelegate oldDelegate) {
+    return oldDelegate.elementRect != elementRect;
   }
 }
 

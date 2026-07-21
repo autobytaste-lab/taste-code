@@ -491,10 +491,16 @@ class _AssistantTextBlock extends StatelessWidget {
         .where((link) => isMarkdownArtifactPath(link.reviewPath))
         .toList(growable: false);
     Widget body;
-    if (deferRichContent) {
-      body = Text(
+    final useCheapStreamingText = !selectable && showIncompleteStreamingText;
+    if (deferRichContent || useCheapStreamingText) {
+      body = _SmoothWordRevealText(
         renderText,
-        key: const ValueKey('cheap-streaming-assistant-text'),
+        key: ValueKey(
+          deferRichContent
+              ? 'cheap-streaming-assistant-text'
+              : 'live-streaming-plain-assistant-text',
+        ),
+        revealKey: revealKey,
         style: style,
       );
     } else if (selectable) {
@@ -2694,23 +2700,61 @@ class _SmoothWordRevealTextState extends State<_SmoothWordRevealText>
         softWrap: widget.softWrap,
       );
     }
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final eased = Curves.easeOutCubic.transform(
-          _controller.value.clamp(0.0, 1.0),
-        );
-        final stopIndex =
-            (eased * _revealStops.length).ceil().clamp(0, _revealStops.length);
-        final visibleEnd = stopIndex <= 0
-            ? _stablePrefixEnd
-            : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
-        return Text(
-          widget.text.substring(0, visibleEnd),
-          style: widget.style,
-          softWrap: widget.softWrap,
-        );
-      },
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 140),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topLeft,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final rawValue = _controller.value.clamp(0.0, 1.0);
+          final eased = Curves.easeOutCubic.transform(rawValue);
+          final stopIndex = (eased * _revealStops.length)
+              .ceil()
+              .clamp(0, _revealStops.length);
+          final visibleEnd = stopIndex <= 0
+              ? _stablePrefixEnd
+              : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
+          final tailProgress = _revealStops.isEmpty
+              ? 1.0
+              : (stopIndex / _revealStops.length).clamp(0.0, 1.0);
+          final easedTailProgress = Curves.easeOutCubic.transform(tailProgress);
+          final visibleText = widget.text.substring(0, visibleEnd);
+          final visibleChild = Text(
+            visibleText,
+            style: widget.style,
+            softWrap: widget.softWrap,
+          );
+          final animatedVisibleChild = Transform.translate(
+            offset: Offset(0, (1 - easedTailProgress) * 2.5),
+            child: Opacity(
+              opacity: ui.lerpDouble(0.72, 1, easedTailProgress) ?? 1,
+              child: visibleChild,
+            ),
+          );
+          if (visibleEnd >= widget.text.length) {
+            return animatedVisibleChild;
+          }
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              animatedVisibleChild,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: 0,
+                    child: Text(
+                      widget.text,
+                      style: widget.style,
+                      softWrap: widget.softWrap,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

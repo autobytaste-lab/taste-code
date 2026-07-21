@@ -91,11 +91,13 @@ class ChatDisplayState {
     );
     conversation.status = status;
     conversation.busy = running;
-    final active = running
-        ? activeTurn?.toChatMessage(
+    final activeTurnState = activeTurn;
+    final active = (running || activeTurnState?.closed == true)
+        ? activeTurnState?.toChatMessage(
             fallbackDisplayMode: _conversationDisplayModeForRoute(modelRoute),
           )
         : null;
+    final shouldTrackAsActive = running && active?.turnDone == false;
     if (active != null &&
         (active.text.trim().isNotEmpty ||
             active.reasoningText.trim().isNotEmpty ||
@@ -112,23 +114,46 @@ class ChatDisplayState {
           persisted: persistedActive,
         );
         if (mergedIntoPersisted) {
-          conversation.activeAssistant = persistedActive;
+          if (shouldTrackAsActive) {
+            conversation.activeAssistant = persistedActive;
+          }
+        } else if (_mergeClosedActiveTurnIntoPersistedAssistant(
+          active: active,
+          persisted: persistedActive,
+        )) {
+          if (shouldTrackAsActive) {
+            conversation.activeAssistant = persistedActive;
+          }
         } else if (_activeTurnShouldReplacePersistedAssistant(
           active: active,
           persisted: persistedActive,
         )) {
+          _adoptPersistedAssistantIdentityForActiveTurn(
+            active: active,
+            persisted: persistedActive,
+          );
           final index = conversation.messages.indexWhere(
             (message) => identical(message, persistedActive),
           );
           if (index >= 0) {
             conversation.messages[index] = active;
           }
-          conversation.activeAssistant = active;
+          if (shouldTrackAsActive) {
+            conversation.activeAssistant = active;
+          }
         } else {
-          conversation.activeAssistant = persistedActive;
+          if (shouldTrackAsActive) {
+            conversation.activeAssistant = persistedActive;
+          }
         }
       } else {
-        conversation.activeAssistant = active;
+        if (shouldTrackAsActive) {
+          conversation.activeAssistant = active;
+        }
+        _normalizeUnmatchedActiveTurnSeqForDisplay(
+          conversation.messages,
+          active,
+        );
         insertChatMessageInDisplayOrder(conversation.messages, active);
       }
     }
@@ -148,11 +173,39 @@ ChatMessage? _matchingPersistedActiveAssistant(
       continue;
     }
     if (active.seq > 0 && message.seq == active.seq) {
+      // Active display-state seqs are not always persisted message seqs. When
+      // the active turn has no stable id and there are newer persisted messages,
+      // this seq can be only an event seq that happens to collide with an older
+      // assistant row. Do not bind the current live projection to that older row;
+      // otherwise reopening a background-running chat can put a previous
+      // assistant/tool transcript below or mixed with the current live turn.
+      if (active.id.trim().isEmpty && sawNewerMessage) {
+        inspectedLatestAssistant = true;
+        sawNewerMessage = true;
+        continue;
+      }
       return message;
     }
     if (active.id.trim().isNotEmpty &&
         message.id.trim().isNotEmpty &&
         message.id == active.id) {
+      return message;
+    }
+    // Current backend display-state activeTurn payloads carry the turn/event seq,
+    // not always the persisted assistant message seq/id. When a chat kept
+    // running in the background is reopened, the messages window can contain
+    // the persisted assistant row while activeTurn contains a fresher projection
+    // for that same row with no stable message id. Bind that projection to the
+    // latest persisted assistant only. This keeps the active spinner/live text
+    // on the original row instead of inserting a duplicate assistant message at
+    // the bottom or ordering it by an event seq that is not a message seq.
+    if (!inspectedLatestAssistant &&
+        !sawNewerMessage &&
+        active.id.trim().isEmpty &&
+        _activeTurnProjectionMatchesLatestPersistedAssistant(
+          active: active,
+          persisted: message,
+        )) {
       return message;
     }
     // Text-only matching is only a last-resort compatibility fallback for
@@ -173,6 +226,134 @@ ChatMessage? _matchingPersistedActiveAssistant(
     sawNewerMessage = true;
   }
   return null;
+}
+
+void _adoptPersistedAssistantIdentityForActiveTurn({
+  required ChatMessage active,
+  required ChatMessage persisted,
+}) {
+  if (active.id.trim().isEmpty && persisted.id.trim().isNotEmpty) {
+    active.id = persisted.id;
+  }
+  // Active turn seq can be an event seq. Prefer the persisted row's message seq
+  // whenever the active projection was matched by text/tool overlap rather than
+  // by a stable id.
+  if (persisted.seq > 0 && active.seq != persisted.seq) {
+    active.seq = persisted.seq;
+  }
+}
+
+void _normalizeUnmatchedActiveTurnSeqForDisplay(
+  List<ChatMessage> messages,
+  ChatMessage active,
+) {
+  if (active.id.trim().isNotEmpty || active.seq == 0) {
+    return;
+  }
+  final activeIndex = messages.indexWhere(
+    (message) =>
+        message.role == MessageRole.assistant && message.seq == active.seq,
+  );
+  if (activeIndex < 0 || activeIndex + 1 >= messages.length) {
+    return;
+  }
+  // An unmatched id-less activeTurn seq that collides with an older assistant
+  // row is an event seq, not a message seq. Clear it so insertion falls back to
+  // the active turn timestamp, keeping the currently streaming answer after the
+  // latest user prompt instead of above it.
+  if (messages.skip(activeIndex + 1).any(
+        (message) => message.role == MessageRole.user,
+      )) {
+    active.seq = 0;
+  }
+}
+
+bool _activeTurnProjectionMatchesLatestPersistedAssistant({
+  required ChatMessage active,
+  required ChatMessage persisted,
+}) {
+  if (active.role != MessageRole.assistant ||
+      persisted.role != MessageRole.assistant) {
+    return false;
+  }
+  final activeText = active.text.trim();
+  final persistedText = persisted.text.trim();
+  final activeReasoning = active.reasoningText.trim();
+  final persistedReasoning = persisted.reasoningText.trim();
+  final textMatches = activeText.isNotEmpty &&
+      persistedText.isNotEmpty &&
+      (activeText == persistedText ||
+          activeText.startsWith(persistedText) ||
+          persistedText.startsWith(activeText));
+  final reasoningMatches = activeReasoning.isNotEmpty &&
+      persistedReasoning.isNotEmpty &&
+      (activeReasoning == persistedReasoning ||
+          activeReasoning.startsWith(persistedReasoning) ||
+          persistedReasoning.startsWith(activeReasoning));
+  final toolMatches = active.tools.isNotEmpty &&
+      persisted.tools.isNotEmpty &&
+      active.tools.keys
+          .toSet()
+          .intersection(persisted.tools.keys.toSet())
+          .isNotEmpty;
+  return textMatches || reasoningMatches || toolMatches;
+}
+
+bool _mergeClosedActiveTurnIntoPersistedAssistant({
+  required ChatMessage active,
+  required ChatMessage persisted,
+}) {
+  if (!active.turnDone) {
+    return false;
+  }
+  var changed = false;
+  final activeText = active.text.trim();
+  if (activeText.isNotEmpty && activeText != persisted.text.trim()) {
+    // A closed display-state activeTurn is the backend's canonical final
+    // assistant response for the just-finished turn. Persisted message windows
+    // can lag behind and contain only the streamed work/tool transcript; keep
+    // that transcript in elements, but update message.text so the final answer
+    // does not disappear when the turn completes while the chat is backgrounded.
+    persisted.text = active.text;
+    changed = true;
+  }
+  final activeReasoning = active.reasoningText.trim();
+  if (activeReasoning.isNotEmpty &&
+      persisted.reasoningText.trim().isEmpty &&
+      !persisted.elements.any((element) =>
+          element.kind == ConversationElementKind.reasoning &&
+          element.text.trim() == activeReasoning)) {
+    persisted.appendReasoning(active.reasoningText);
+    changed = true;
+  }
+  for (final tool in active.tools.values) {
+    final existing = persisted.tools[tool.key];
+    if (existing == null || existing != tool) {
+      persisted.upsertTool(tool);
+      changed = true;
+    }
+  }
+  for (final ask in active.asks) {
+    final alreadyPresent = persisted.asks.any((existing) =>
+        existing.id.trim().isNotEmpty && existing.id == ask.id ||
+        existing.question.trim().isNotEmpty &&
+            existing.question == ask.question);
+    if (!alreadyPresent) {
+      persisted.appendAsk(ask);
+      changed = true;
+    }
+  }
+  if (active.finishReason.trim().isNotEmpty) {
+    persisted.setFinishReason(active.finishReason);
+    changed = true;
+  }
+  persisted.markTurnDone();
+  persisted.workforce ??= active.workforce;
+  persisted.ttftMs = active.ttftMs == 0 ? persisted.ttftMs : active.ttftMs;
+  persisted.tokensPerSecond = active.tokensPerSecond == 0
+      ? persisted.tokensPerSecond
+      : active.tokensPerSecond;
+  return changed;
 }
 
 bool _mergeActiveTurnIntoPersistedAssistant({
@@ -325,6 +506,7 @@ class ChatDisplayTurnState {
     this.context,
     this.provider,
     this.tokenSpeed,
+    this.workforce,
     this.outputTruncated = false,
   })  : tools = List<RuntimeTool>.unmodifiable(tools),
         asks = List<RuntimeAsk>.unmodifiable(asks);
@@ -336,8 +518,7 @@ class ChatDisplayTurnState {
     return ChatDisplayTurnState(
       turnId: _int(json['turnId'] ?? json['turn_id']),
       id: _string(json['id'] ?? json['messageId'] ?? json['message_id']),
-      startedAt:
-          DateTime.tryParse(_string(json['startedAt'] ?? json['started_at'])),
+      startedAt: _jsonCreatedAt(json),
       closed: _bool(json['closed']),
       seq: _int(json['seq']),
       text: _string(json['text']),
@@ -361,6 +542,9 @@ class ChatDisplayTurnState {
       tokenSpeed: tokenSpeedJson.isEmpty
           ? null
           : RuntimeTokenSpeed.fromJson(tokenSpeedJson),
+      workforce: json['workforce'] == null
+          ? null
+          : RuntimeWorkforce.fromJson(_jsonMap(json['workforce'])),
       outputTruncated:
           _bool(json['outputTruncated'] ?? json['output_truncated']),
     );
@@ -383,6 +567,7 @@ class ChatDisplayTurnState {
   final RuntimeContext? context;
   final RuntimeProvider? provider;
   final RuntimeTokenSpeed? tokenSpeed;
+  final RuntimeWorkforce? workforce;
   final bool outputTruncated;
 
   String get displayText =>
@@ -441,6 +626,7 @@ class ChatDisplayTurnState {
       message.ttftMs = speed.timeToFirstTokenMs;
       message.tokensPerSecond = speed.tokensPerSecond;
     }
+    message.workforce = workforce;
     return message;
   }
 
@@ -449,6 +635,7 @@ class ChatDisplayTurnState {
       displayReasoning.trim().isNotEmpty ||
       tools.isNotEmpty ||
       asks.isNotEmpty ||
+      workforce != null ||
       status.trim().isNotEmpty ||
       error.trim().isNotEmpty;
 }

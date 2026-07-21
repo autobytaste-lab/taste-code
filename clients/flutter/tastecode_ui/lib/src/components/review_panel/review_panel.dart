@@ -31,6 +31,8 @@ class _ReviewPanel extends StatelessWidget {
     required this.tailscaleTabOpen,
     required this.monitorTabOpen,
     required this.diagnosticsTabOpen,
+    required this.trellisTabOpen,
+    required this.transcriberTabOpen,
     required this.diagnosticsProbe,
     required this.runtimeSession,
     required this.runtimeServerOnline,
@@ -127,6 +129,8 @@ class _ReviewPanel extends StatelessWidget {
   final bool tailscaleTabOpen;
   final bool monitorTabOpen;
   final bool diagnosticsTabOpen;
+  final bool trellisTabOpen;
+  final bool transcriberTabOpen;
   final DiagnosticsProbe diagnosticsProbe;
   final RuntimeSession? runtimeSession;
   final bool runtimeServerOnline;
@@ -212,6 +216,13 @@ class _ReviewPanel extends StatelessWidget {
   final ChatPerformanceProbe? performanceProbe;
   final VoidCallback? onSignOut;
 
+  static final GlobalKey _trellisPanelKey = GlobalKey(
+    debugLabel: 'right-panel-trellis-body',
+  );
+  static final GlobalKey _transcriberPanelKey = GlobalKey(
+    debugLabel: 'right-panel-transcriber-body',
+  );
+
   @override
   Widget build(BuildContext context) {
     final totals = _diffTotals(diff);
@@ -249,6 +260,8 @@ class _ReviewPanel extends StatelessWidget {
       tailscaleTabOpen: tailscaleTabOpen,
       monitorTabOpen: monitorTabOpen,
       diagnosticsTabOpen: diagnosticsTabOpen,
+      trellisTabOpen: trellisTabOpen,
+      transcriberTabOpen: transcriberTabOpen,
       gsdTabAvailable: gsdTabAvailable,
       gsdTabOpen: gsdTabOpen,
       hasPluginTabs: visiblePluginTabs.isNotEmpty,
@@ -400,6 +413,40 @@ class _ReviewPanel extends StatelessWidget {
             'Diagnostics captures runtime events as they arrive over SSE so you can spot where streaming stalls or errors. Session fields, context usage, token throughput and compaction events are shown alongside render-performance counters.',
         onTap: () => onModeChanged(ReviewPanelMode.diagnostics),
         onClose: () => onCloseMode(ReviewPanelMode.diagnostics),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'trellis',
+        mode: ReviewPanelMode.trellis,
+        label: 'TRELLIS',
+        icon: Icons.view_in_ar_outlined,
+        open: trellisTabOpen,
+        selected: effectiveMode == ReviewPanelMode.trellis,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Image to 3D asset generator',
+        useCase:
+            'Upload a reference image and generate a downloadable 3D GLB using TRELLIS.2 on the remote GPU host.',
+        guide:
+            'Use TRELLIS for image-to-3D asset generation. Pick an image, select resolution, generate, then open or download the resulting GLB.',
+        onTap: () => onModeChanged(ReviewPanelMode.trellis),
+        onClose: () => onCloseMode(ReviewPanelMode.trellis),
+      ),
+      RightSidebarTabDescriptor(
+        id: 'transcriber',
+        mode: ReviewPanelMode.transcriber,
+        label: 'Employee Seller Sample',
+        icon: Icons.record_voice_over_outlined,
+        open: transcriberTabOpen,
+        selected: effectiveMode == ReviewPanelMode.transcriber,
+        restorable: true,
+        group: RightSidebarTabGroup.defaultTabs,
+        subtitle: 'Voice feature embedding',
+        useCase:
+            'Upload a consented employee seller sample recording to extract voice features and store a speaker embedding.',
+        guide:
+            'Point this tab at the Vietnamese voice feature service, choose an employee seller reference sample, then extract and store the speaker embedding for later sales-call speaker identification.',
+        onTap: () => onModeChanged(ReviewPanelMode.transcriber),
+        onClose: () => onCloseMode(ReviewPanelMode.transcriber),
       ),
       RightSidebarTabDescriptor(
         id: 'gsd',
@@ -602,6 +649,8 @@ class _ReviewPanel extends StatelessWidget {
                           ),
                         ],
                       )
+                    else if (effectiveMode == ReviewPanelMode.transcriber)
+                      const _TranscriberPanelHeader()
                     else if (effectiveMode == ReviewPanelMode.gsd)
                       Row(
                         children: [
@@ -785,6 +834,10 @@ class _ReviewPanel extends StatelessWidget {
                           ),
                         ],
                       )
+                    else if (effectiveMode == ReviewPanelMode.trellis)
+                      const _TrellisPanelHeader()
+                    else if (effectiveMode == ReviewPanelMode.transcriber)
+                      const _TranscriberPanelHeader()
                     else if (effectiveMode == ReviewPanelMode.AutoByTaste)
                       Row(
                         children: [
@@ -840,238 +893,257 @@ class _ReviewPanel extends StatelessWidget {
               ),
               Divider(height: 1, color: palette.line),
               Expanded(
-                child: !hasOpenTabs
-                    ? const _EmptyRightPanelTabsView()
-                    : effectiveMode == ReviewPanelMode.todos
-                        ? _TodoSidebarView(todos: todos, progress: todoProgress)
-                        : effectiveMode == ReviewPanelMode.review
-                            ? _ReviewDiffView(
-                                scope: reviewDiffScope,
-                                summary: reviewSummary,
-                                diff: diff,
-                                selectedArtifactPath: selectedArtifactPath,
-                                onRefresh: onRefresh,
-                              )
-                            : effectiveMode == ReviewPanelMode.files
-                                ? _WorkspaceFilesPanel(
-                                    root: projectRoot,
-                                    workspacePath: workspacePath,
-                                    onRefresh: onRefreshWorkspaceFiles,
-                                    onOpenFile: onOpenWorkspaceFile,
-                                  )
-                                : effectiveMode == ReviewPanelMode.workforce
-                                    ? _WorkforceMonitorView(
-                                        workforce: workforce,
-                                        turnWorkSummaries: turnWorkSummaries,
-                                        onStopTeam: onStopTeam,
-                                      )
-                                    : effectiveMode == ReviewPanelMode.gsd
-                                        ? SingleChildScrollView(
-                                            key: const ValueKey(
-                                                'gsd-sidebar-body'),
-                                            padding: const EdgeInsets.all(12),
-                                            child: _GSDProductBuilderLanding(
-                                              projectName: projectName,
-                                              workspacePath: workspacePath,
-                                              projectRoot: projectRoot,
-                                              onInsertPrompt: onInsertGsdPrompt,
-                                              onRunPrompt: onRunGsdPrompt,
-                                              compact: true,
-                                            ),
-                                          )
-                                        : effectiveMode ==
-                                                ReviewPanelMode.settings
-                                            ? _SettingsDialogStyle(
-                                                child: _SettingsDialog(
-                                                  settings: settings,
-                                                  onboardingStatus:
-                                                      onboardingStatus,
-                                                  onboardingLoading:
-                                                      onboardingLoading,
-                                                  onboardingError:
-                                                      onboardingError,
-                                                  permissionMode:
-                                                      permissionMode,
-                                                  showProviderAndModel:
-                                                      showProviderAndModel,
-                                                  onReload: onReloadSettings,
-                                                  onRefreshOnboarding:
-                                                      onRefreshOnboarding,
-                                                  onOpenProviderSetup:
-                                                      onOpenProviderSetup,
-                                                  onFetchTailnetStatus:
-                                                      onFetchTailnetStatus,
-                                                  onFetchTailnetDevices:
-                                                      onFetchTailnetDevices,
-                                                  onFetchTailnetUsers:
-                                                      onFetchTailnetUsers,
-                                                  onFetchTailnetPolicyPreview:
-                                                      onFetchTailnetPolicyPreview,
-                                                  onFetchSessionPersistence:
-                                                      onFetchSessionPersistence,
-                                                  onRunSessionPersistenceAction:
-                                                      onRunSessionPersistenceAction,
-                                                  onValidateRawSettings:
-                                                      onValidateRawSettings,
-                                                  onSaveRawSettings:
-                                                      onSaveRawSettings,
-                                                  onSaveWorkspaceSettings:
-                                                      onSaveWorkspaceSettings,
-                                                  onFetchProviderModelsForConfig:
-                                                      onFetchProviderModelsForConfig,
-                                                  onShowProviderAndModelChanged:
-                                                      onShowProviderAndModelChanged,
-                                                  embedded: true,
-                                                  onSignOut: onSignOut,
-                                                ),
-                                              )
-                                            : effectiveMode ==
-                                                    ReviewPanelMode.monitor
-                                                ? _VLLMMonitorPanel(
-                                                    onFetchStatus:
-                                                        onFetchVLLMMonitorStatus,
-                                                  )
-                                                : effectiveMode ==
-                                                        ReviewPanelMode
-                                                            .diagnostics
-                                                    ? ListenableBuilder(
-                                                        listenable:
-                                                            diagnosticsProbe,
-                                                        builder: (context, _) =>
-                                                            _DiagnosticsPanel(
-                                                          probe:
-                                                              diagnosticsProbe,
-                                                          session:
-                                                              runtimeSession,
-                                                          serverOnline:
-                                                              runtimeServerOnline,
-                                                          serverStatusDetail:
-                                                              runtimeServerStatusDetail,
-                                                          activeContext:
-                                                              runtimeActiveContext,
-                                                          performanceCounters:
-                                                              runtimePerformanceCounters,
-                                                        ),
-                                                      )
-                                                    : effectiveMode ==
-                                                            ReviewPanelMode
-                                                                .tailscale
-                                                        ? _SettingsDialogStyle(
-                                                            child:
-                                                                _SettingsDialog(
-                                                              settings:
-                                                                  settings,
-                                                              onboardingStatus:
-                                                                  onboardingStatus,
-                                                              onboardingLoading:
-                                                                  onboardingLoading,
-                                                              onboardingError:
-                                                                  onboardingError,
-                                                              permissionMode:
-                                                                  permissionMode,
-                                                              showProviderAndModel:
-                                                                  showProviderAndModel,
-                                                              onReload:
-                                                                  onReloadSettings,
-                                                              onRefreshOnboarding:
-                                                                  onRefreshOnboarding,
-                                                              onOpenProviderSetup:
-                                                                  onOpenProviderSetup,
-                                                              onFetchTailnetStatus:
-                                                                  onFetchTailnetStatus,
-                                                              onFetchTailnetDevices:
-                                                                  onFetchTailnetDevices,
-                                                              onFetchTailnetUsers:
-                                                                  onFetchTailnetUsers,
-                                                              onFetchTailnetPolicyPreview:
-                                                                  onFetchTailnetPolicyPreview,
-                                                              onFetchSessionPersistence:
-                                                                  onFetchSessionPersistence,
-                                                              onRunSessionPersistenceAction:
-                                                                  onRunSessionPersistenceAction,
-                                                              onValidateRawSettings:
-                                                                  onValidateRawSettings,
-                                                              onSaveRawSettings:
-                                                                  onSaveRawSettings,
-                                                              onSaveWorkspaceSettings:
-                                                                  onSaveWorkspaceSettings,
-                                                              onFetchProviderModelsForConfig:
-                                                                  onFetchProviderModelsForConfig,
-                                                              onShowProviderAndModelChanged:
-                                                                  onShowProviderAndModelChanged,
-                                                              embedded: true,
-                                                              initialSection:
-                                                                  _SettingsDialogSection
-                                                                      .tailscale,
-                                                              onSignOut:
-                                                                  onSignOut,
-                                                            ),
-                                                          )
-                                                        : effectiveMode ==
-                                                                ReviewPanelMode
-                                                                    .AutoByTaste
-                                                            ? AutoByTastePanel(
-                                                                state:
-                                                                    AutoByTastetate,
-                                                                connected:
-                                                                    AutoByTasteConnected,
-                                                                busy:
-                                                                    AutoByTasteBusy,
-                                                                onStart:
-                                                                    onStartAutoByTaste,
-                                                                onStartTransformer:
-                                                                    onStartTransformerAutoByTaste,
-                                                                onRequestMilestone:
-                                                                    onRequestAutoByTasteMilestone,
-                                                                onApprove:
-                                                                    onApproveAutoByTaste,
-                                                                onRefresh:
-                                                                    onRefreshAutoByTaste,
-                                                              )
-                                                            : effectiveMode ==
-                                                                    ReviewPanelMode
-                                                                        .plugin
-                                                                ? selectedPluginTab ==
-                                                                        null
-                                                                    ? const _EmptyRightPanelTabsView()
-                                                                    : PluginWorkflowPanel(
-                                                                        item:
-                                                                            selectedPluginTab,
-                                                                        onRunAction:
-                                                                            onRunPluginAction,
-                                                                      )
-                                                                : effectiveMode ==
-                                                                        ReviewPanelMode
-                                                                            .browser
-                                                                    ? selectedBrowserTab ==
-                                                                            null
-                                                                        ? _BrowserLauncherView(
-                                                                            onOpen:
-                                                                                onOpenBrowserTarget,
-                                                                          )
-                                                                        : _BrowserPanelView(
-                                                                            tab:
-                                                                                selectedBrowserTab,
-                                                                            onOpenExternalUri: (uri) =>
-                                                                                onOpenBrowserTabExternally(
-                                                                              _BrowserPanelTab(
-                                                                                id: uri.toString(),
-                                                                                uri: uri,
-                                                                                title: uri.host.isEmpty ? 'Browser' : uri.host,
-                                                                              ),
-                                                                            ),
-                                                                            onSubmitElementPrompt:
-                                                                                onSubmitBrowserElementPrompt,
-                                                                          )
-                                                                    : selectedMarkdownTab ==
-                                                                            null
-                                                                        ? const _EmptyRightPanelTabsView()
-                                                                        : _MarkdownArtifactView(
-                                                                            tab:
-                                                                                selectedMarkdownTab,
-                                                                            onRead:
-                                                                                onReadMarkdownArtifact,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: !hasOpenTabs
+                          ? const _EmptyRightPanelTabsView()
+                          : effectiveMode == ReviewPanelMode.todos
+                              ? _TodoSidebarView(
+                                  todos: todos, progress: todoProgress)
+                              : effectiveMode == ReviewPanelMode.review
+                                  ? _ReviewDiffView(
+                                      scope: reviewDiffScope,
+                                      summary: reviewSummary,
+                                      diff: diff,
+                                      selectedArtifactPath:
+                                          selectedArtifactPath,
+                                      onRefresh: onRefresh,
+                                    )
+                                  : effectiveMode == ReviewPanelMode.files
+                                      ? _WorkspaceFilesPanel(
+                                          root: projectRoot,
+                                          workspacePath: workspacePath,
+                                          onRefresh: onRefreshWorkspaceFiles,
+                                          onOpenFile: onOpenWorkspaceFile,
+                                        )
+                                      : effectiveMode ==
+                                              ReviewPanelMode.workforce
+                                          ? _WorkforceMonitorView(
+                                              workforce: workforce,
+                                              turnWorkSummaries:
+                                                  turnWorkSummaries,
+                                              onStopTeam: onStopTeam,
+                                            )
+                                          : effectiveMode == ReviewPanelMode.gsd
+                                              ? SingleChildScrollView(
+                                                  key: const ValueKey(
+                                                      'gsd-sidebar-body'),
+                                                  padding:
+                                                      const EdgeInsets.all(12),
+                                                  child:
+                                                      _GSDProductBuilderLanding(
+                                                    projectName: projectName,
+                                                    workspacePath:
+                                                        workspacePath,
+                                                    projectRoot: projectRoot,
+                                                    onInsertPrompt:
+                                                        onInsertGsdPrompt,
+                                                    onRunPrompt: onRunGsdPrompt,
+                                                    compact: true,
+                                                  ),
+                                                )
+                                              : effectiveMode ==
+                                                      ReviewPanelMode.settings
+                                                  ? _SettingsDialogStyle(
+                                                      child: _SettingsDialog(
+                                                        settings: settings,
+                                                        onboardingStatus:
+                                                            onboardingStatus,
+                                                        onboardingLoading:
+                                                            onboardingLoading,
+                                                        onboardingError:
+                                                            onboardingError,
+                                                        permissionMode:
+                                                            permissionMode,
+                                                        showProviderAndModel:
+                                                            showProviderAndModel,
+                                                        onReload:
+                                                            onReloadSettings,
+                                                        onRefreshOnboarding:
+                                                            onRefreshOnboarding,
+                                                        onOpenProviderSetup:
+                                                            onOpenProviderSetup,
+                                                        onFetchTailnetStatus:
+                                                            onFetchTailnetStatus,
+                                                        onFetchTailnetDevices:
+                                                            onFetchTailnetDevices,
+                                                        onFetchTailnetUsers:
+                                                            onFetchTailnetUsers,
+                                                        onFetchTailnetPolicyPreview:
+                                                            onFetchTailnetPolicyPreview,
+                                                        onFetchSessionPersistence:
+                                                            onFetchSessionPersistence,
+                                                        onRunSessionPersistenceAction:
+                                                            onRunSessionPersistenceAction,
+                                                        onValidateRawSettings:
+                                                            onValidateRawSettings,
+                                                        onSaveRawSettings:
+                                                            onSaveRawSettings,
+                                                        onSaveWorkspaceSettings:
+                                                            onSaveWorkspaceSettings,
+                                                        onFetchProviderModelsForConfig:
+                                                            onFetchProviderModelsForConfig,
+                                                        onShowProviderAndModelChanged:
+                                                            onShowProviderAndModelChanged,
+                                                        embedded: true,
+                                                        onSignOut: onSignOut,
+                                                      ),
+                                                    )
+                                                  : effectiveMode ==
+                                                          ReviewPanelMode
+                                                              .monitor
+                                                      ? _VLLMMonitorPanel(
+                                                          onFetchStatus:
+                                                              onFetchVLLMMonitorStatus,
+                                                        )
+                                                      : effectiveMode ==
+                                                              ReviewPanelMode
+                                                                  .diagnostics
+                                                          ? ListenableBuilder(
+                                                              listenable:
+                                                                  diagnosticsProbe,
+                                                              builder: (context,
+                                                                      _) =>
+                                                                  _DiagnosticsPanel(
+                                                                probe:
+                                                                    diagnosticsProbe,
+                                                                session:
+                                                                    runtimeSession,
+                                                                serverOnline:
+                                                                    runtimeServerOnline,
+                                                                serverStatusDetail:
+                                                                    runtimeServerStatusDetail,
+                                                                activeContext:
+                                                                    runtimeActiveContext,
+                                                                performanceCounters:
+                                                                    runtimePerformanceCounters,
+                                                              ),
+                                                            )
+                                                          : effectiveMode ==
+                                                                  ReviewPanelMode
+                                                                      .trellis
+                                                              ? const SizedBox
+                                                                  .shrink()
+                                                              : effectiveMode ==
+                                                                      ReviewPanelMode
+                                                                          .transcriber
+                                                                  ? const SizedBox
+                                                                      .shrink()
+                                                                  : effectiveMode ==
+                                                                          ReviewPanelMode
+                                                                              .tailscale
+                                                                      ? _SettingsDialogStyle(
+                                                                          child:
+                                                                              _SettingsDialog(
+                                                                            settings:
+                                                                                settings,
+                                                                            onboardingStatus:
+                                                                                onboardingStatus,
+                                                                            onboardingLoading:
+                                                                                onboardingLoading,
+                                                                            onboardingError:
+                                                                                onboardingError,
+                                                                            permissionMode:
+                                                                                permissionMode,
+                                                                            showProviderAndModel:
+                                                                                showProviderAndModel,
+                                                                            onReload:
+                                                                                onReloadSettings,
+                                                                            onRefreshOnboarding:
+                                                                                onRefreshOnboarding,
+                                                                            onOpenProviderSetup:
+                                                                                onOpenProviderSetup,
+                                                                            onFetchTailnetStatus:
+                                                                                onFetchTailnetStatus,
+                                                                            onFetchTailnetDevices:
+                                                                                onFetchTailnetDevices,
+                                                                            onFetchTailnetUsers:
+                                                                                onFetchTailnetUsers,
+                                                                            onFetchTailnetPolicyPreview:
+                                                                                onFetchTailnetPolicyPreview,
+                                                                            onFetchSessionPersistence:
+                                                                                onFetchSessionPersistence,
+                                                                            onRunSessionPersistenceAction:
+                                                                                onRunSessionPersistenceAction,
+                                                                            onValidateRawSettings:
+                                                                                onValidateRawSettings,
+                                                                            onSaveRawSettings:
+                                                                                onSaveRawSettings,
+                                                                            onSaveWorkspaceSettings:
+                                                                                onSaveWorkspaceSettings,
+                                                                            onFetchProviderModelsForConfig:
+                                                                                onFetchProviderModelsForConfig,
+                                                                            onShowProviderAndModelChanged:
+                                                                                onShowProviderAndModelChanged,
+                                                                            embedded:
+                                                                                true,
+                                                                            initialSection:
+                                                                                _SettingsDialogSection.tailscale,
+                                                                            onSignOut:
+                                                                                onSignOut,
                                                                           ),
+                                                                        )
+                                                                      : effectiveMode ==
+                                                                              ReviewPanelMode.AutoByTaste
+                                                                          ? AutoByTastePanel(
+                                                                              state: AutoByTastetate,
+                                                                              connected: AutoByTasteConnected,
+                                                                              busy: AutoByTasteBusy,
+                                                                              onStart: onStartAutoByTaste,
+                                                                              onStartTransformer: onStartTransformerAutoByTaste,
+                                                                              onRequestMilestone: onRequestAutoByTasteMilestone,
+                                                                              onApprove: onApproveAutoByTaste,
+                                                                              onRefresh: onRefreshAutoByTaste,
+                                                                            )
+                                                                          : effectiveMode == ReviewPanelMode.plugin
+                                                                              ? selectedPluginTab == null
+                                                                                  ? const _EmptyRightPanelTabsView()
+                                                                                  : PluginWorkflowPanel(
+                                                                                      item: selectedPluginTab,
+                                                                                      onRunAction: onRunPluginAction,
+                                                                                    )
+                                                                              : effectiveMode == ReviewPanelMode.browser
+                                                                                  ? selectedBrowserTab == null
+                                                                                      ? _BrowserLauncherView(
+                                                                                          onOpen: onOpenBrowserTarget,
+                                                                                        )
+                                                                                      : _BrowserPanelView(
+                                                                                          tab: selectedBrowserTab,
+                                                                                          onOpenExternalUri: (uri) => onOpenBrowserTabExternally(
+                                                                                            _BrowserPanelTab(
+                                                                                              id: uri.toString(),
+                                                                                              uri: uri,
+                                                                                              title: uri.host.isEmpty ? 'Browser' : uri.host,
+                                                                                            ),
+                                                                                          ),
+                                                                                          onSubmitElementPrompt: onSubmitBrowserElementPrompt,
+                                                                                        )
+                                                                                  : selectedMarkdownTab == null
+                                                                                      ? const _EmptyRightPanelTabsView()
+                                                                                      : _MarkdownArtifactView(
+                                                                                          tab: selectedMarkdownTab,
+                                                                                          onRead: onReadMarkdownArtifact,
+                                                                                        ),
+                    ),
+                    Positioned.fill(
+                      child: Offstage(
+                        offstage: effectiveMode != ReviewPanelMode.trellis,
+                        child: _TrellisImageTo3DPanel(
+                          key: _trellisPanelKey,
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: Offstage(
+                        offstage: effectiveMode != ReviewPanelMode.transcriber,
+                        child: _VietnameseConversationTranscriberPanel(
+                          key: _transcriberPanelKey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

@@ -159,6 +159,8 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mobile/push/status", s.handlePushStatus)
 	mux.HandleFunc("/api/attachments/upload", s.handleAttachmentUpload)
 	mux.HandleFunc("/api/voice/upload", s.handleVoiceUpload)
+	mux.HandleFunc("/api/transcriber/", s.handleVietnameseTranscriberProxy)
+	mux.HandleFunc("/api/trellis/", s.handleTrellisProxy)
 	mux.HandleFunc("/api/audio-inference/status", s.handleAudioInferenceStatus)
 	mux.HandleFunc("/api/audio-inference/start", s.handleAudioInferenceStart)
 	mux.HandleFunc("/api/audio-inference/stop", s.handleAudioInferenceStop)

@@ -15,6 +15,10 @@ RUNTIME_DIR="$TASTECODE_RUNTIME_DIR"
 RUNTIME_BIN="${TASTECODE_RUNTIME_BIN:-$TASTECODE_STATE_DIR/tastecode-web}"
 PUBLIC_DOMAIN="codes.autobytaste.uk"
 PUBLIC_API_BASE="https://${PUBLIC_DOMAIN}"
+# Browser builds use the same-origin runtime proxy by default. The proxy avoids
+# browser mixed-content/private-network/CORS failures when the upstream transcriber
+# is reachable only on a LAN URL such as http://192.168.x.x:8767.
+TRANSCRIBER_API_BASE="${TASTECODE_CODES_TRANSCRIBER_API_BASE:-${TASTECODE_VIETNAMESE_TRANSCRIBER_PUBLIC_API_BASE:-/api/transcriber}}"
 WEB_BUILD_TIMEOUT_SECONDS="${TASTECODE_CODES_WEB_BUILD_TIMEOUT_SECONDS:-210}"
 
 mkdir -p logs tmp
@@ -92,15 +96,21 @@ wait_http() {
 
 artifact_is_fresh() {
   local start_epoch="$1"
+  local index_html="$APP_DIR/build/web/index.html"
   local main_js="$APP_DIR/build/web/main.dart.js"
-  [[ -s "$APP_DIR/build/web/index.html" && -s "$main_js" ]] || return 1
+  [[ -s "$index_html" && -s "$main_js" ]] || return 1
 
-  local artifact_mtime
-  artifact_mtime="$(stat -f %m "$main_js" 2>/dev/null || stat -c %Y "$main_js" 2>/dev/null || printf '0')"
-  [[ "$artifact_mtime" =~ ^[0-9]+$ ]] || artifact_mtime=0
+  local index_mtime main_mtime artifact_mtime
+  index_mtime="$(stat -f %m "$index_html" 2>/dev/null || stat -c %Y "$index_html" 2>/dev/null || printf '0')"
+  main_mtime="$(stat -f %m "$main_js" 2>/dev/null || stat -c %Y "$main_js" 2>/dev/null || printf '0')"
+  [[ "$index_mtime" =~ ^[0-9]+$ ]] || index_mtime=0
+  [[ "$main_mtime" =~ ^[0-9]+$ ]] || main_mtime=0
+  artifact_mtime="$index_mtime"
+  (( main_mtime > artifact_mtime )) && artifact_mtime="$main_mtime"
   (( artifact_mtime >= start_epoch )) || return 1
 
   grep -q "$PUBLIC_API_BASE" "$main_js"
+  grep -q "$TRANSCRIBER_API_BASE" "$main_js"
 }
 
 rebuild_runtime() {
@@ -116,7 +126,7 @@ rebuild_flutter_web() {
   local build_start_epoch
   build_start_epoch="$(date +%s)"
 
-  echo "Building Flutter web bundle for ${PUBLIC_API_BASE}"
+  echo "Building Flutter web bundle for ${PUBLIC_API_BASE} with transcriber ${TRANSCRIBER_API_BASE}"
   (
     cd "$APP_DIR"
     flutter config --enable-web >/dev/null 2>&1 || true
@@ -124,7 +134,8 @@ rebuild_flutter_web() {
     flutter build web \
       --release \
       --no-wasm-dry-run \
-      --dart-define=TASTECODE_API_BASE="$PUBLIC_API_BASE"
+      --dart-define=TASTECODE_API_BASE="$PUBLIC_API_BASE" \
+      --dart-define=TASTECODE_VIETNAMESE_TRANSCRIBER_API_BASE="$TRANSCRIBER_API_BASE"
   ) &
   local build_pid=$!
 

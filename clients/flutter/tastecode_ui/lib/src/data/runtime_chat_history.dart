@@ -135,7 +135,58 @@ List<ProjectChatHistoryItem> dedupeProjectChatHistory(
     }
     return a.key.compareTo(b.key);
   });
-  return [for (final entry in items) entry.value];
+  return _dedupeProjectChatHistorySemanticMirrors(
+    [for (final entry in items) entry.value],
+  );
+}
+
+List<ProjectChatHistoryItem> _dedupeProjectChatHistorySemanticMirrors(
+  List<ProjectChatHistoryItem> history,
+) {
+  final deduped = <ProjectChatHistoryItem>[];
+  for (final item in history) {
+    var merged = false;
+    for (var i = 0; i < deduped.length; i++) {
+      final existing = deduped[i];
+      if (!_projectHistoryRowsMirrorLocalDurableConversation(existing, item)) {
+        continue;
+      }
+      deduped[i] = _preferredProjectHistoryMirror(existing, item);
+      merged = true;
+      break;
+    }
+    if (!merged) {
+      deduped.add(item);
+    }
+  }
+  return deduped;
+}
+
+bool _projectHistoryRowsMirrorLocalDurableConversation(
+  ProjectChatHistoryItem a,
+  ProjectChatHistoryItem b,
+) {
+  final aIsLocal = a.chatId.trim().startsWith('local-');
+  final bIsLocal = b.chatId.trim().startsWith('local-');
+  if (aIsLocal == bIsLocal) {
+    return false;
+  }
+  final local = aIsLocal ? a : b;
+  final durable = aIsLocal ? b : a;
+  return _savedHistoryMirrorsLiveLocalChat(durable, [local]);
+}
+
+ProjectChatHistoryItem _preferredProjectHistoryMirror(
+  ProjectChatHistoryItem a,
+  ProjectChatHistoryItem b,
+) {
+  final aIsLocal = a.chatId.trim().startsWith('local-');
+  final local = aIsLocal ? a : b;
+  final durable = aIsLocal ? b : a;
+  if (local.active || local.running) {
+    return local;
+  }
+  return _projectHistoryItemIsBetter(durable, local) ? durable : local;
 }
 
 bool _projectHistoryItemIsBetter(
@@ -207,6 +258,16 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
   Iterable<ProjectChatHistoryItem> history,
 ) {
   return sortProjectChatHistoryByTimestampDesc(history);
+}
+
+ProjectChatHistoryItem mergeProjectChatHistoryItemPreservingOrder({
+  required ProjectChatHistoryItem existing,
+  required ProjectChatHistoryItem replacement,
+}) {
+  return replacement.copyWith(
+    createdAt: existing.createdAt,
+    updatedAt: existing.updatedAt,
+  );
 }
 
 List<ProjectChatHistoryItem> sortProjectChatHistoryByTimestampDesc(

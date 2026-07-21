@@ -24,6 +24,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _tailscaleTabOpen = false;
     _monitorTabOpen = true;
     _diagnosticsTabOpen = false;
+    _trellisTabOpen = true;
+    _transcriberTabOpen = true;
     _gsdTabOpen = false;
     _sessionsTabOpen = false;
     _AutoByTasteTabOpen = false;
@@ -103,6 +105,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
       diagnosticsTabOpen: _diagnosticsTabOpen,
+      trellisTabOpen: _trellisTabOpen,
+      transcriberTabOpen: _transcriberTabOpen,
       sessionsTabOpen: _sessionsTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
@@ -328,6 +332,14 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _diagnosticsTabOpen;
           _diagnosticsTabOpen = false;
           break;
+        case 'trellis':
+          closed = _trellisTabOpen;
+          _trellisTabOpen = false;
+          break;
+        case 'transcriber':
+          closed = _transcriberTabOpen;
+          _transcriberTabOpen = false;
+          break;
         case 'browser':
           final target =
               tabId.trim().isEmpty ? _selectedBrowserTabId : tabId.trim();
@@ -413,6 +425,12 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.diagnostics:
           _diagnosticsTabOpen = true;
           break;
+        case ReviewPanelMode.trellis:
+          _trellisTabOpen = true;
+          break;
+        case ReviewPanelMode.transcriber:
+          _transcriberTabOpen = true;
+          break;
         case ReviewPanelMode.gsd:
           _gsdTabOpen = true;
           break;
@@ -474,6 +492,14 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _diagnosticsTabOpen = true;
           _reviewMode = ReviewPanelMode.diagnostics;
           break;
+        case 'trellis':
+          _trellisTabOpen = true;
+          _reviewMode = ReviewPanelMode.trellis;
+          break;
+        case 'transcriber':
+          _transcriberTabOpen = true;
+          _reviewMode = ReviewPanelMode.transcriber;
+          break;
         case 'gsd':
           _gsdTabOpen = true;
           _reviewMode = ReviewPanelMode.gsd;
@@ -522,6 +548,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'tailscale' ||
         id == 'monitor' ||
         id == 'diagnostics' ||
+        id == 'trellis' ||
+        id == 'transcriber' ||
         id == 'gsd' ||
         id == 'AutoByTaste' ||
         id == 'browser' ||
@@ -551,6 +579,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'monitor';
       case ReviewPanelMode.diagnostics:
         return 'diagnostics';
+      case ReviewPanelMode.trellis:
+        return 'trellis';
+      case ReviewPanelMode.transcriber:
+        return 'transcriber';
       case ReviewPanelMode.gsd:
         return 'gsd';
       case ReviewPanelMode.markdown:

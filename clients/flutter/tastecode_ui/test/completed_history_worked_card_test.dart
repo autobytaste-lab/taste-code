@@ -245,6 +245,42 @@ void main() {
   );
 
   testWidgets(
+    'running vLLM tool turn does not show completed Worked-for status',
+    (tester) async {
+      final runningTool = RuntimeTool(
+        id: 'tool-running',
+        name: 'bash',
+        input: jsonEncode({'command': 'sleep 10'}),
+        output: '',
+        isError: false,
+        running: true,
+      );
+      final assistant = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      )
+        ..elements.add(ConversationElement.reasoning('Planning the next step.'))
+        ..elements.add(ConversationElement.tool(runningTool))
+        ..tools['tool-running'] = runningTool;
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          messages: [
+            ChatMessage.user('run it with vLLM'),
+            assistant,
+          ],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('Worked for'), findsNothing);
+      expect(find.textContaining('Worked •'), findsNothing);
+      expect(find.textContaining('sleep 10'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'loaded project chat turn loop coalesces assistant activities into one worked status',
     (tester) async {
       final history = ProjectChatConversation.fromJson({

@@ -18,6 +18,7 @@ WEB_PORT="${TASTECODE_WEB_PORT:-8765}"
 API_BASE="${TASTECODE_API_BASE:-http://${WEB_HOST}:${WEB_PORT}}"
 APP_VERSION="${TASTECODE_APP_VERSION:-}"
 APP_COMMIT="${TASTECODE_APP_COMMIT:-}"
+TRANSCRIBER_API_BASE="${TASTECODE_VIETNAMESE_TRANSCRIBER_API_BASE:-}"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "error: tastecode_ui macOS client must be started on macOS." >&2
@@ -55,4 +56,5 @@ exec flutter run -d macos --release \
   --dart-define=TASTECODE_API_BASE="$API_BASE" \
   --dart-define=TASTECODE_APP_VERSION="$APP_VERSION" \
   --dart-define=TASTECODE_APP_COMMIT="$APP_COMMIT" \
+  --dart-define=TASTECODE_VIETNAMESE_TRANSCRIBER_API_BASE="$TRANSCRIBER_API_BASE" \
   "$@"

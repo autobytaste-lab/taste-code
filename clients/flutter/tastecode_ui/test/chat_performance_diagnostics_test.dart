@@ -864,6 +864,66 @@ void main() {}
       );
     });
 
+    test('standalone live row projection preserves existing sidebar order', () {
+      final oldExisting = ProjectChatHistoryItem(
+        chatId: 'old-chat',
+        title: 'Old chat',
+        preview: 'saved preview',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 2),
+      );
+      final oldReplacement = ProjectChatHistoryItem(
+        chatId: 'old-chat',
+        title: 'Old chat hydrated',
+        preview: 'opened old chat',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: true,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 5, 1),
+        updatedAt: DateTime(2026, 5, 1),
+      );
+      final newer = ProjectChatHistoryItem(
+        chatId: 'newer-chat',
+        title: 'Newer chat',
+        preview: 'newer preview',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 3),
+        updatedAt: DateTime(2026, 1, 4),
+      );
+
+      final merged = mergeProjectChatHistoryItemPreservingOrder(
+        existing: oldExisting,
+        replacement: oldReplacement,
+      );
+
+      expect(merged.active, isTrue);
+      expect(merged.title, 'Old chat hydrated');
+      expect(merged.createdAt, oldExisting.createdAt);
+      expect(merged.updatedAt, oldExisting.updatedAt);
+      expect(
+        sortProjectChatHistoryByTimestampDesc([merged, newer])
+            .map((item) => item.chatId),
+        ['newer-chat', 'old-chat'],
+      );
+    });
+
     test('reports cached summary and hydrated detail counts', () {
       final store = ConversationStore();
       final active = ChatConversation(id: 'active', title: 'Active');

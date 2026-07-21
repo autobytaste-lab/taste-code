@@ -108,6 +108,12 @@ secrets.json
 credentials.json
 private_keys.json
 
+
+# Biometric voiceprint enrollment data - never commit staff/customer embeddings
+services/vietnamese-conversation-transcriber/data/
+**/speaker_enrollments.json
+**/speaker_enrollments.*.json
+
 # Database files with potentially sensitive data
 *.db
 *.sqlite

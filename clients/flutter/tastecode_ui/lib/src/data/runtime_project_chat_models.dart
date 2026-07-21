@@ -209,6 +209,7 @@ void _appendLoadedAssistantActivity(
             target,
             tool,
             startedAt: element.startedAt,
+            completedAt: element.completedAt,
           );
         }
         break;
@@ -258,44 +259,68 @@ bool _messageBootstrapsAutoByTaste(ProjectChatMessage message) {
   return isAutoByTastelashPrompt(text) || text.startsWith('AutoByTaste: "');
 }
 
-bool _loadedAssistantToolActivityIsFollowedByFinalResponse(
-  List<ProjectChatMessage> messages,
-  int index,
-) {
-  if (index < 0 || index + 1 >= messages.length) {
-    return false;
-  }
-  final message = messages[index];
-  if (message.role.trim().toLowerCase() != 'assistant') {
-    return false;
-  }
-  if (!_projectMessageHasStructuredToolActivity(message)) {
-    return false;
-  }
-  final next = messages[index + 1];
-  if (next.role.trim().toLowerCase() != 'assistant') {
-    return false;
-  }
-  if (_projectMessageHasStructuredToolActivity(next)) {
-    return false;
-  }
-  return next.text.trim().isNotEmpty || next.reasoningText.trim().isNotEmpty;
-}
-
 List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   Iterable<ProjectChatMessage> messages,
 ) {
-  // The backend returns persisted history in session/seq order. When every message carries a
-  // non-zero seq (the common case for newly-written sessions), sort stably by seq ascending so
-  // the display order is canonical regardless of how rotated files were concatenated on load.
-  // When any message lacks a seq (legacy sessions predating the field, or live messages),
-  // preserve the backend array order — timestamp sorting would scramble hydrated chats because
-  // legacy messages receive near-identical client-side timestamps.
-  final list = List<ProjectChatMessage>.of(messages);
-  if (list.isEmpty || list.every((m) => m.seq > 0)) {
-    list.sort((a, b) => a.seq.compareTo(b.seq));
+  // Prefer the backend's monotonic seq when both rows have it. Otherwise fall
+  // back to the row creation time so user messages, assistant text, and tool
+  // activity rows that arrive without seq still render chronologically.
+  // Preserve input order for exact timestamp ties to avoid scrambling legacy
+  // sessions whose timestamps were synthesized during hydration.
+  final indexed = messages
+      .toList()
+      .asMap()
+      .entries
+      .map((entry) => (index: entry.key, message: entry.value))
+      .toList();
+  indexed.sort((a, b) {
+    final left = a.message;
+    final right = b.message;
+    if (left.seq > 0 && right.seq > 0 && left.seq != right.seq) {
+      return left.seq.compareTo(right.seq);
+    }
+    final byCreatedAt = left.createdAt.compareTo(right.createdAt);
+    if (byCreatedAt != 0) {
+      return byCreatedAt;
+    }
+    if (left.seq > 0 && right.seq > 0) {
+      final bySeq = left.seq.compareTo(right.seq);
+      if (bySeq != 0) {
+        return bySeq;
+      }
+    }
+    return a.index.compareTo(b.index);
+  });
+  return List<ProjectChatMessage>.unmodifiable(
+    indexed.map((entry) => entry.message),
+  );
+}
+
+DateTime? _projectChatMessageCreatedAt(Map<String, dynamic> json) {
+  final role =
+      _string(json['role'], fallback: 'assistant').trim().toLowerCase();
+  // Persisted user prompt rows can carry both a storage row timestamp
+  // (`createdAt`/`timestamp`) and the actual prompt timestamp. The row timestamp
+  // is often written after the assistant response is materialized, so using it
+  // makes loaded history render as assistant -> user. Prefer the prompt-specific
+  // aliases for user messages; keep generic createdAt handling for assistant
+  // rows and legacy payloads without prompt metadata.
+  if (role == 'user') {
+    final promptCreatedAt = _nullableDateTime(
+      json['promptCreatedAt'] ??
+          json['prompt_created_at'] ??
+          json['promptCreatedAtMs'] ??
+          json['prompt_created_at_ms'] ??
+          json['userPromptCreatedAt'] ??
+          json['user_prompt_created_at'] ??
+          json['userPromptCreatedAtMs'] ??
+          json['user_prompt_created_at_ms'],
+    );
+    if (promptCreatedAt != null) {
+      return promptCreatedAt;
+    }
   }
-  return List<ProjectChatMessage>.unmodifiable(list);
+  return _jsonCreatedAt(json);
 }
 
 class ProjectChatMessage {
@@ -334,20 +359,7 @@ class ProjectChatMessage {
           .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
           .toList(),
       conversationDisplayMode: mode,
-      createdAt: _dateTime(
-        json['createdAt'] ??
-            json['created_at'] ??
-            json['createdAtMs'] ??
-            json['created_at_ms'] ??
-            json['promptCreatedAt'] ??
-            json['prompt_created_at'] ??
-            json['promptCreatedAtMs'] ??
-            json['prompt_created_at_ms'] ??
-            json['userPromptCreatedAt'] ??
-            json['user_prompt_created_at'] ??
-            json['userPromptCreatedAtMs'] ??
-            json['user_prompt_created_at_ms'],
-      ),
+      createdAt: _projectChatMessageCreatedAt(json),
       attachments: _list(json['attachments'])
           .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
           .where((attachment) =>
@@ -441,6 +453,7 @@ class ProjectChatMessage {
               assistant,
               tool,
               startedAt: element.startedAt,
+              completedAt: element.completedAt,
             );
           }
           break;
@@ -490,6 +503,7 @@ void _addLoadedHistoryToolElement(
   ChatMessage assistant,
   RuntimeTool tool, {
   DateTime? startedAt,
+  DateTime? completedAt,
 }) {
   final key = tool.key.trim();
   if (key.isEmpty) {
@@ -505,7 +519,7 @@ void _addLoadedHistoryToolElement(
     ConversationElement.tool(
       tool,
       startedAt: startedAt ?? tool.createdAt,
-    ),
+    )..completedAt = completedAt,
   );
 }
 
@@ -621,25 +635,26 @@ bool _jsonMapLooksLikeToolPayload(Map<String, dynamic> json) {
 ConversationElement? _projectConversationElementFromJson(
   Map<String, dynamic> json,
 ) {
-  final startedAt = _dateTime(json['createdAt'] ?? json['created_at']);
+  final startedAt = _jsonCreatedAt(json) ?? DateTime.now();
+  final completedAt = _jsonCompletedAt(json);
   switch (_string(json['kind'] ?? json['type']).trim().toLowerCase()) {
     case 'text':
       return ConversationElement.text(
         _string(json['text']),
         startedAt: startedAt,
-      );
+      )..completedAt = completedAt;
     case 'reasoning':
       return ConversationElement.reasoning(
         _string(json['text']),
         startedAt: startedAt,
-      );
+      )..completedAt = completedAt;
     case 'steer_prompt':
     case 'steerprompt':
     case 'steer-prompt':
       return ConversationElement.steerPrompt(
         _string(json['text']),
         startedAt: startedAt,
-      );
+      )..completedAt = completedAt;
     case 'tool':
       final rawTool = json['tool'];
       if (rawTool == null) {
@@ -648,7 +663,7 @@ ConversationElement? _projectConversationElementFromJson(
       return ConversationElement.tool(
         RuntimeTool.fromJson(_jsonMap(rawTool)),
         startedAt: startedAt,
-      );
+      )..completedAt = completedAt;
     default:
       return null;
   }

@@ -284,7 +284,7 @@ class _MessageView extends StatelessWidget {
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final showCompletedWorkDurationSummary =
-        hasCompletedWorkTranscript && isLatestAssistant;
+        message.turnDone && hasCompletedWorkTranscript && isLatestAssistant;
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
         ? _TurnActivitySummary(
             display: buildTurnActivitySummaryDisplay(
@@ -327,82 +327,83 @@ class _MessageView extends StatelessWidget {
             : null;
     final workedForSummaryActive =
         finalChangeSummaryWidget != null && showCompletedWorkDurationSummary;
+    final messageBody = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _AssistantTurnStatusLine(
+                  message: message,
+                  now: now,
+                  compactWorkSummaryActive: workedForSummaryActive,
+                ),
+              ),
+              if (copyText.trim().isNotEmpty) ...[
+                _MessageCopyButton(
+                  tooltip: 'Copy response',
+                  onPressed: () => copyChatMessageText(context, message),
+                ),
+                const SizedBox(width: 4),
+                _MessageSpeakButton(
+                  text: copyText,
+                  runtimeBaseUrl: runtimeBaseUrl,
+                ),
+              ],
+            ],
+          ),
+          if (workedForSummaryActive) ...[
+            const SizedBox(height: 12),
+            finalChangeSummaryWidget,
+            if (renderedElementWidgets.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              ...renderedElementWidgets,
+            ],
+          ] else ...[
+            if (loadedToolActivitySummaryWidget != null) ...[
+              const SizedBox(height: 12),
+              loadedToolActivitySummaryWidget,
+            ],
+            if (renderedElementWidgets.isNotEmpty) ...[
+              SizedBox(
+                height: loadedToolActivitySummaryWidget != null ? 10 : 10,
+              ),
+              ...renderedElementWidgets,
+            ] else if (!message.turnDone &&
+                _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
+              const SizedBox(height: 12),
+              const _AssistantThinkingLine(),
+            ],
+            if (finalChangeSummaryWidget != null) ...[
+              SizedBox(
+                height: renderedElementWidgets.isNotEmpty ? 10 : 12,
+              ),
+              finalChangeSummaryWidget,
+            ],
+          ],
+          if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const _StreamingCursorLine(),
+          ],
+        ],
+      ),
+    );
     return _MessageTimestampOnHover(
       message: message,
       alignment: CrossAxisAlignment.start,
       timestampPadding: const EdgeInsets.only(top: 6),
       child: RepaintBoundary(
-        child: AnimatedSize(
-          duration: message.turnDone
-              ? const Duration(milliseconds: 220)
-              : const Duration(milliseconds: 120),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: _AssistantTurnStatusLine(
-                        message: message,
-                        now: now,
-                        compactWorkSummaryActive: workedForSummaryActive,
-                      ),
-                    ),
-                    if (copyText.trim().isNotEmpty) ...[
-                      _MessageCopyButton(
-                        tooltip: 'Copy response',
-                        onPressed: () => copyChatMessageText(context, message),
-                      ),
-                      const SizedBox(width: 4),
-                      _MessageSpeakButton(
-                        text: copyText,
-                        runtimeBaseUrl: runtimeBaseUrl,
-                      ),
-                    ],
-                  ],
-                ),
-                if (workedForSummaryActive) ...[
-                  const SizedBox(height: 12),
-                  finalChangeSummaryWidget,
-                  if (renderedElementWidgets.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    ...renderedElementWidgets,
-                  ],
-                ] else ...[
-                  if (loadedToolActivitySummaryWidget != null) ...[
-                    const SizedBox(height: 12),
-                    loadedToolActivitySummaryWidget,
-                  ],
-                  if (renderedElementWidgets.isNotEmpty) ...[
-                    SizedBox(
-                      height: loadedToolActivitySummaryWidget != null ? 10 : 10,
-                    ),
-                    ...renderedElementWidgets,
-                  ] else if (!message.turnDone &&
-                      _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
-                    const SizedBox(height: 12),
-                    const _AssistantThinkingLine(),
-                  ],
-                  if (finalChangeSummaryWidget != null) ...[
-                    SizedBox(
-                      height: renderedElementWidgets.isNotEmpty ? 10 : 12,
-                    ),
-                    finalChangeSummaryWidget,
-                  ],
-                ],
-                if (!message.turnDone && renderedElementWidgets.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  const _StreamingCursorLine(),
-                ],
-              ],
-            ),
-          ),
-        ),
+        child: message.turnDone
+            ? AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: messageBody,
+              )
+            : messageBody,
       ),
     );
   }

@@ -4,48 +4,24 @@
 part of '../../tastecode_ui.dart';
 
 extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
-  // MARK: - macOS Helper
+  // MARK: - Panel Builder (matching providers page style)
 
-  Widget _macPanel({
+  Widget _agentBrainsPanel({
     required Widget child,
     double? padding,
     bool elevated = false,
   }) {
     return Container(
-      padding: EdgeInsets.all(padding ?? 16),
+      padding: EdgeInsets.all(padding ?? 12),
       decoration: BoxDecoration(
-        color: context.tcPalette.surface,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: elevated
-              ? [
-                  context.tcPalette.selectedFill.withValues(alpha: 0.06),
-                  context.tcPalette.surface,
-                ]
-              : [
-                  Colors.white.withValues(alpha: 0.012),
-                  Colors.transparent,
-                ],
-        ),
-        borderRadius: BorderRadius.circular(12),
+        color: elevated
+            ? context.tcPalette.selectedFill.withValues(alpha: 0.15)
+            : context.tcPalette.surface,
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: context.tcPalette.line.withValues(alpha: elevated ? 0.60 : 0.42),
+          color: context.tcPalette.line.withValues(alpha: elevated ? 0.50 : 0.40),
           width: elevated ? 1.0 : 0.8,
         ),
-        boxShadow: [
-          if (elevated)
-            BoxShadow(
-              color: context.tcPalette.selectedFill.withValues(alpha: 0.10),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: child,
     );
@@ -72,7 +48,7 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _macPanel(
+            _agentBrainsPanel(
               elevated: true,
               child: Row(
                 children: [
@@ -216,7 +192,7 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
             children: [
               SizedBox(
                 width: 240,
-                child: _macPanel(
+                child: _agentBrainsPanel(
                   padding: 14,
                   child: _buildAgentRoleHeader(draft, configured: configured),
                 ),
@@ -227,7 +203,7 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _macPanel(
+                    _agentBrainsPanel(
                       padding: 12,
                       child: _buildAgentPrimarySelector(
                         draft,
@@ -254,7 +230,7 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
               const SizedBox(width: 18),
               Expanded(
                 flex: 6,
-                child: _macPanel(
+                child: _agentBrainsPanel(
                   padding: 14,
                   child: _buildAgentFallbackPriorityList(
                     draft,
@@ -295,15 +271,6 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                   ? context.tcPalette.selectedBorder.withValues(alpha: 0.35)
                   : context.tcPalette.line.withValues(alpha: 0.15),
             ),
-            boxShadow: configured
-                ? [
-                    BoxShadow(
-                      color: context.tcPalette.selectedFill.withValues(alpha: 0.15),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ]
-                : null,
           ),
           child: Icon(
             _roleIcon(draft),
@@ -400,15 +367,6 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                 : context.tcPalette.selectedBorder.withValues(alpha: 0.45),
             width: primary != null ? 1.0 : 0.8,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: primary != null
-                  ? context.tcPalette.selectedFill.withValues(alpha: 0.08)
-                  : Colors.transparent,
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
         ),
         child: Row(
           children: [

@@ -48,11 +48,20 @@ class ChatPerformanceSnapshot {
     int visibleMessageCountEstimate = 0,
     int markdownBlockCountEstimate = 0,
   }) {
+    final messageCount = chat.messages.length;
     var userMessages = 0;
     var assistantMessages = 0;
-    var totalTextChars = 0;
-    for (final message in chat.messages) {
-      totalTextChars += message.text.length;
+    var sampledTextChars = 0;
+    // Hot-path governor sampling must stay bounded during long turns. Exact
+    // totals are not needed for pressure decisions; extrapolating from the
+    // recent retained window prevents every streaming chunk from walking the
+    // full transcript.
+    const sampleLimit = 80;
+    final sampleStart =
+        messageCount > sampleLimit ? messageCount - sampleLimit : 0;
+    for (var i = sampleStart; i < messageCount; i += 1) {
+      final message = chat.messages[i];
+      sampledTextChars += message.text.length;
       switch (message.role) {
         case MessageRole.user:
           userMessages += 1;
@@ -61,6 +70,12 @@ class ChatPerformanceSnapshot {
           assistantMessages += 1;
           break;
       }
+    }
+    if (sampleStart > 0) {
+      final scale = messageCount / sampleLimit;
+      userMessages = (userMessages * scale).round();
+      assistantMessages = (assistantMessages * scale).round();
+      sampledTextChars = (sampledTextChars * scale).round();
     }
     final estimatedVisibleMessages = visibleMessageCountEstimate > 0
         ? visibleMessageCountEstimate
@@ -71,10 +86,10 @@ class ChatPerformanceSnapshot {
 
     return ChatPerformanceSnapshot(
       activeChatId: chat.id,
-      messageCount: chat.messages.length,
+      messageCount: messageCount,
       userMessageCount: userMessages,
       assistantMessageCount: assistantMessages,
-      totalRetainedTextChars: totalTextChars,
+      totalRetainedTextChars: sampledTextChars,
       activeAssistantTextChars: chat.activeAssistant?.text.length ?? 0,
       queuedInputCount: chat.queuedInputs.length,
       busy: chat.busy,
@@ -135,7 +150,12 @@ int _estimateVisibleMessagePressure(ChatConversation chat) {
 
 int _estimateMarkdownBlockPressure(ChatConversation chat) {
   var blocks = 0;
-  for (final message in chat.messages) {
+  // Keep markdown pressure estimation bounded. The active/latest assistant turn
+  // dominates streaming cost, and older off-screen messages should not be
+  // rescanned for every provider delta.
+  final start = chat.messages.length > 40 ? chat.messages.length - 40 : 0;
+  for (var i = start; i < chat.messages.length; i += 1) {
+    final message = chat.messages[i];
     if (message.role != MessageRole.assistant) {
       continue;
     }
@@ -226,8 +246,8 @@ class ChatPerformancePolicy {
     this.streamingPendingTextThreshold = 1024,
     this.markdownBlockThreshold = 32,
     this.hydratedConversationThreshold = 4,
-    this.normalStreamFlushDelay = const Duration(milliseconds: 16),
-    this.relaxedStreamFlushDelay = const Duration(milliseconds: 96),
+    this.normalStreamFlushDelay = const Duration(milliseconds: 80),
+    this.relaxedStreamFlushDelay = const Duration(milliseconds: 180),
   });
 
   final int longConversationMessageThreshold;
@@ -399,7 +419,7 @@ class ChatPerformanceGovernorDecision {
 class ChatPerformanceGovernor {
   const ChatPerformanceGovernor({
     this.policy = const ChatPerformancePolicy(),
-    this.maxStreamFlushDelay = const Duration(milliseconds: 160),
+    this.maxStreamFlushDelay = const Duration(milliseconds: 260),
   });
 
   final ChatPerformancePolicy policy;

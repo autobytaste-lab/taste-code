@@ -20,6 +20,96 @@ void _chatTurnTimestampTests() {
         now.add(const Duration(seconds: 1)),
       );
     });
+
+    test('hydrates message and tool activity createdAt aliases', () {
+      final userAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final assistantAt = DateTime.parse('2026-07-18T12:00:01Z');
+      final toolAt = DateTime.parse('2026-07-18T12:00:02Z');
+      final doneAt = DateTime.parse('2026-07-18T12:00:03Z');
+
+      final message = ProjectChatMessage.fromJson({
+        'role': 'assistant',
+        'text': '',
+        'timestamp': assistantAt.toIso8601String(),
+        'elements': [
+          {
+            'kind': 'tool',
+            'timestamp': toolAt.toIso8601String(),
+            'completed_at': doneAt.toIso8601String(),
+            'tool': {
+              'name': 'Bash',
+              'input': 'pwd',
+              'output': '/tmp',
+              'started_at': toolAt.toIso8601String(),
+            },
+          },
+        ],
+      }).toChatMessage();
+      final user = ProjectChatMessage.fromJson({
+        'role': 'user',
+        'text': 'hello',
+        'created_at_ms': userAt.millisecondsSinceEpoch,
+      }).toChatMessage();
+
+      expect(user.startedAt, userAt);
+      expect(message.startedAt, assistantAt);
+      expect(message.elements.single.startedAt, toolAt);
+      expect(message.elements.single.completedAt, doneAt);
+      expect(message.elements.single.tool?.createdAt, toolAt);
+    });
+
+    test('timestamps runtime tool events from event created time', () {
+      final eventAt = DateTime.parse('2026-07-18T12:00:04Z');
+
+      final event = RuntimeEvent.fromJson({
+        'type': 'tool',
+        'created_at': eventAt.toIso8601String(),
+        'tool': {
+          'name': 'Bash',
+          'input': 'pwd',
+          'running': true,
+        },
+      });
+
+      expect(event.createdAt, eventAt);
+      expect(event.tool?.createdAt, eventAt);
+    });
+
+    test('orders messages chronologically when seq is unavailable', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'answer',
+            'createdAt': '2026-07-18T12:00:03Z',
+          },
+          {
+            'role': 'assistant',
+            'text': '',
+            'timestamp': '2026-07-18T12:00:02Z',
+            'elements': [
+              {
+                'kind': 'tool',
+                'timestamp': '2026-07-18T12:00:02Z',
+                'tool': {'name': 'Bash', 'input': 'pwd', 'running': true},
+              },
+            ],
+          },
+          {
+            'role': 'user',
+            'text': 'question',
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'question',
+        'answer',
+      ]);
+      expect(conversation.messages[1].tools.values.single.name, 'Bash');
+    });
   });
 }
 
@@ -165,6 +255,59 @@ void _turnWorkSummaryTests() {
       expect(summaries.last.completed, isTrue);
     });
 
+    test(
+        'dedupes duplicate completed assistant messages when vLLM finalizes a tool turn',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final streamed = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )
+        ..workforce = _testWorkforce('team-a', 'agent-a', 'running')
+        ..upsertTool(RuntimeTool(
+          id: 'tool-1',
+          name: 'bash',
+          input: jsonEncode({'command': 'echo ok'}),
+          output: 'ok',
+          isError: false,
+          running: false,
+        ));
+      streamed.appendText('final answer');
+      final finalizedProjection = ChatMessage.assistant(
+        'final answer',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )
+        ..completedAt = DateTime.parse('2026-07-15T00:00:08Z')
+        ..workforce = _testWorkforce('team-a', 'agent-a', 'completed');
+      chat.messages.addAll([
+        ChatMessage.user('prompt'),
+        streamed,
+        finalizedProjection,
+      ]);
+      chat.activeAssistant = streamed;
+
+      markConversationRuntimeIdle(
+        chat,
+        status: 'ready',
+      );
+
+      final assistants = chat.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.single.text, 'final answer');
+      expect(assistants.single.turnDone, isTrue);
+      expect(assistants.single.tools, hasLength(1));
+      expect(turnWorkSummariesForChat(chat), hasLength(1));
+      expect(chat.activeAssistant, isNull);
+    });
+
     test('dedupes active assistant work against same persisted backend turn',
         () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat');
@@ -194,6 +337,52 @@ void _turnWorkSummaryTests() {
       expect(summaries.single.active, isTrue);
       expect(summaries.single.message, same(active));
       expect(summaries.single.workforce.teamIds, ['team-a']);
+    });
+
+    test(
+        'reconcile removes duplicate running assistant from refreshed background projection',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final liveActive = ChatMessage.assistant(
+        'streaming answer with more detail',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..workforce = _testWorkforce('team-a', 'agent-a', 'running');
+      existing.messages.addAll([
+        ChatMessage.user('background prompt'),
+        liveActive,
+      ]);
+      existing.activeAssistant = liveActive;
+
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final projectedActive = ChatMessage.assistant(
+        'streaming answer',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )
+        ..seq = 2
+        ..workforce = _testWorkforce('team-a', 'agent-a', 'running');
+      refreshed.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        projectedActive,
+      ]);
+      refreshed.activeAssistant = projectedActive;
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      final assistants = existing.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.single, same(existing.activeAssistant));
+      expect(assistants.single, same(liveActive));
+      expect(assistants.single.text, 'streaming answer with more detail');
+      expect(assistants.single.seq, 2);
+      expect(turnWorkSummariesForChat(existing), hasLength(1));
     });
 
     test(
@@ -773,13 +962,13 @@ void main() {
       final summary = chatMessageOrderSummary(conversation.messages);
       expect(summary.inDisplayOrder, isTrue);
       expect(summary.seqInversions, 0);
-      expect(summary.timeInversions, greaterThan(0));
+      expect(summary.timeInversions, 0);
       expect(
         conversation.messages.map((message) => message.text).toList(),
         [
-          'user prompt first in backend order',
           'assistant response second in backend order',
           'follow-up third in backend order',
+          'user prompt first in backend order',
         ],
       );
     });
@@ -1135,6 +1324,94 @@ void main() {
       expect(conversation.status, 'ready');
       expect(conversation.activeAssistant, isNull);
       expect(conversation.hasLiveWork, isFalse);
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['hello', 'done'],
+      );
+    });
+
+    test(
+        'ChatDisplayState preserves final assistant response from closed active turn',
+        () {
+      final startedAt = DateTime.parse('2026-01-01T00:00:02Z');
+      final tool = RuntimeTool(
+        id: 'tool-closed',
+        name: 'bash',
+        input: jsonEncode({'command': 'flutter test'}),
+        output: 'passed',
+        isError: false,
+        running: false,
+      );
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'ready',
+        running: false,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'finish in background',
+            createdAt: DateTime.parse('2026-01-01T00:00:01Z'),
+            seq: 11,
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: '',
+            createdAt: startedAt,
+            seq: 12,
+            elements: [
+              ConversationElement.text('I will run tests.'),
+              ConversationElement.tool(tool),
+            ],
+            tools: [tool],
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: startedAt,
+          closed: true,
+          seq: 12,
+          text: 'Final answer: tests passed.',
+          status: 'worked for 3m',
+          finishReason: 'stop',
+          tools: [tool],
+        ),
+      ).toChatConversation();
+
+      expect(conversation.busy, isFalse);
+      expect(conversation.activeAssistant, isNull);
+      expect(conversation.hasLiveWork, isFalse);
+      expect(conversation.assistantCount, 1);
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['finish in background', 'Final answer: tests passed.'],
+      );
+      expect(conversation.messages.last.turnDone, isTrue);
+      expect(
+        conversation.messages.last.displayElements
+            .map((element) => element.kind),
+        [ConversationElementKind.text, ConversationElementKind.tool],
+      );
+    });
+
+    test(
+        'ChatDisplayState suppresses worked-status-only active turn projection',
+        () {
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'ready',
+        running: true,
+        messages: [
+          ProjectChatMessage(role: 'user', text: 'hello', seq: 1),
+          ProjectChatMessage(role: 'assistant', text: 'done', seq: 2),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          seq: 3,
+          status: 'Worked for 2m 10s',
+        ),
+      ).toChatConversation();
+
+      expect(conversation.activeAssistant, isNull);
+      expect(conversation.assistantCount, 1);
       expect(
         conversation.messages.map((message) => message.text).toList(),
         ['hello', 'done'],
@@ -2637,6 +2914,46 @@ void main() {
 
       expect(merged, hasLength(1));
       expect(merged.single.chatId, 'local-1770000000000000-1');
+      expect(merged.single.active, isTrue);
+      expect(merged.single.running, isTrue);
+    });
+
+    test('dedupes local and durable mirrors from the same local summary list',
+        () {
+      final createdAt = DateTime(2026, 1, 1, 12);
+      final local = historyItem(
+        chatId: 'local-1770000000000000-1',
+        title: 'Implement duplicate sidebar chat history fix',
+        preview: 'Implement duplicate sidebar chat history fix',
+        active: true,
+        running: true,
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        createdAt: createdAt,
+        updatedAt: createdAt.add(const Duration(seconds: 20)),
+      );
+      final durableMirror = historyItem(
+        chatId: 'chat-server-abc',
+        title: 'Implement duplicate sidebar chat history fix',
+        preview: 'Implement duplicate sidebar chat history fix and add tests',
+        running: true,
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        createdAt: createdAt.add(const Duration(seconds: 2)),
+        updatedAt: createdAt.add(const Duration(seconds: 25)),
+      );
+
+      final merged = mergeProjectChatHistory(
+        local: [local, durableMirror],
+        saved: const [],
+      );
+
+      expect(merged, hasLength(1));
+      expect(merged.single.chatId, local.chatId);
       expect(merged.single.active, isTrue);
       expect(merged.single.running, isTrue);
     });

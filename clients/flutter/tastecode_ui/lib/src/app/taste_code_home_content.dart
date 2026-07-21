@@ -690,6 +690,10 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                 child: ListView.builder(
                   key: ValueKey('conversation-list-$chatId'),
                   controller: scrollController,
+                  cacheExtent: deferLatestAssistantRichContent ? 300 : 800,
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: true,
+                  addSemanticIndexes: false,
                   padding: EdgeInsets.fromLTRB(
                     isMobileLayout(context) ? 14 : 24,
                     isMobileLayout(context) ? 16 : 26,

@@ -10,6 +10,7 @@ import 'dart:ui' as ui;
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -182,6 +183,8 @@ part 'components/review_panel/review_panel_browser.dart';
 part 'components/review_panel/review_panel_diff.dart';
 part 'components/review_panel/review_panel_mermaid.dart';
 part 'components/review_panel/review_panel_tabs.dart';
+part 'components/review_panel/review_panel_trellis.dart';
+part 'components/review_panel/review_panel_transcriber.dart';
 part 'components/review_panel/review_panel_workspace.dart';
 
 // right_sidebar/ — shared right-sidebar tab-strip infra.

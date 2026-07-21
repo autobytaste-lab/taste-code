@@ -793,12 +793,75 @@ ChatMessage? _findMatchingChatMessageInList(
   List<ChatMessage> messages,
   ChatMessage target,
 ) {
-  for (final message in messages) {
-    if (_chatMessagesRepresentSameBackendMessage(message, target)) {
-      return message;
+  for (var index = 0; index < messages.length; index += 1) {
+    final message = messages[index];
+    if (!_chatMessagesRepresentSameBackendMessage(message, target)) {
+      continue;
     }
+    if (_shouldIgnoreIdlessRunningActiveSeqMatch(
+      messages: messages,
+      matchIndex: index,
+      match: message,
+      activeAssistant: target,
+    )) {
+      continue;
+    }
+    return message;
   }
   return null;
+}
+
+bool _shouldIgnoreIdlessRunningActiveSeqMatch({
+  required List<ChatMessage> messages,
+  required int matchIndex,
+  required ChatMessage match,
+  required ChatMessage activeAssistant,
+}) {
+  if (activeAssistant.role != MessageRole.assistant ||
+      activeAssistant.turnDone ||
+      activeAssistant.id.trim().isNotEmpty ||
+      activeAssistant.seq == 0 ||
+      match.role != MessageRole.assistant ||
+      match.seq != activeAssistant.seq) {
+    return false;
+  }
+  if (match.id.trim().isNotEmpty && activeAssistant.id == match.id) {
+    return false;
+  }
+  // Some display-state activeTurn payloads carry an event seq, not a persisted
+  // assistant message seq. If that id-less running projection collides with an
+  // older assistant row and there is a later user prompt, treating the seq as a
+  // backend identity reopens/replaces the old tool transcript and leaves the
+  // current answer out of order. Only stable ids, or latest-row projection
+  // matching, should bind across that boundary.
+  return messages.skip(matchIndex + 1).any(
+        (message) => message.role == MessageRole.user,
+      );
+}
+
+void _normalizeIdlessRunningActiveSeqForInsertion(
+  List<ChatMessage> messages,
+  ChatMessage activeAssistant,
+) {
+  if (activeAssistant.role != MessageRole.assistant ||
+      activeAssistant.turnDone ||
+      activeAssistant.id.trim().isNotEmpty ||
+      activeAssistant.seq == 0) {
+    return;
+  }
+  final collisionIndex = messages.indexWhere(
+    (message) =>
+        message.role == MessageRole.assistant &&
+        message.seq == activeAssistant.seq,
+  );
+  if (collisionIndex < 0) {
+    return;
+  }
+  if (messages.skip(collisionIndex + 1).any(
+        (message) => message.role == MessageRole.user,
+      )) {
+    activeAssistant.seq = 0;
+  }
 }
 
 void _rebindRefreshedActiveAssistant(
@@ -836,6 +899,10 @@ void _rebindRefreshedActiveAssistant(
     refreshedActiveAssistant,
   );
   if (reboundAssistant == null) {
+    _normalizeIdlessRunningActiveSeqForInsertion(
+      existing.messages,
+      refreshedActiveAssistant,
+    );
     insertChatMessageInDisplayOrder(
       existing.messages,
       refreshedActiveAssistant,
@@ -1002,8 +1069,159 @@ void _dedupeDuplicateRunningAssistantMessages(
       message,
       activeAssistant,
     )) {
+      _adoptBackendMessageIdentity(activeAssistant, message);
+      _mergeAssistantMessageDetails(target: activeAssistant, source: message);
       messages.removeAt(index);
     }
+  }
+}
+
+void _dedupeDuplicateCompletedAssistantMessages(List<ChatMessage> messages) {
+  final seen = <ChatMessage>[];
+  for (var index = messages.length - 1; index >= 0; index -= 1) {
+    final message = messages[index];
+    if (message.role != MessageRole.assistant || !message.turnDone) {
+      continue;
+    }
+    final duplicateIndex = seen.indexWhere(
+      (candidate) => _chatMessagesRepresentSameCompletedAssistantTurn(
+        message,
+        candidate,
+      ),
+    );
+    if (duplicateIndex < 0) {
+      seen.add(message);
+      continue;
+    }
+    final duplicate = seen[duplicateIndex];
+    final retained = _mergeCompletedAssistantMessages(
+      earlier: message,
+      later: duplicate,
+    );
+    if (identical(retained, message)) {
+      final retainedIndex =
+          messages.indexWhere((item) => identical(item, duplicate));
+      if (retainedIndex >= 0) {
+        messages[retainedIndex] = retained;
+      }
+    }
+    seen[duplicateIndex] = retained;
+    messages.removeAt(index);
+  }
+}
+
+bool _chatMessagesRepresentSameCompletedAssistantTurn(
+  ChatMessage a,
+  ChatMessage b,
+) {
+  if (a.role != MessageRole.assistant || b.role != MessageRole.assistant) {
+    return false;
+  }
+  if (_chatMessagesRepresentSameBackendMessage(a, b)) {
+    return true;
+  }
+  final aId = a.id.trim();
+  final bId = b.id.trim();
+  if (aId.isNotEmpty && bId.isNotEmpty && aId != bId) {
+    return false;
+  }
+  if (a.seq > 0 && b.seq > 0 && a.seq != b.seq) {
+    return false;
+  }
+  final aWorkforce = a.workforce;
+  final bWorkforce = b.workforce;
+  if (aWorkforce != null &&
+      !aWorkforce.isEmpty &&
+      bWorkforce != null &&
+      !bWorkforce.isEmpty &&
+      _workforcesOverlapForActiveSummaryDedupe(aWorkforce, bWorkforce)) {
+    return true;
+  }
+  final aText = a.text.trim();
+  final bText = b.text.trim();
+  final aReasoning = a.reasoningText.trim();
+  final bReasoning = b.reasoningText.trim();
+  if (aText.isNotEmpty && bText.isNotEmpty) {
+    return aText == bText || aText.startsWith(bText) || bText.startsWith(aText);
+  }
+  if (aReasoning.isNotEmpty && bReasoning.isNotEmpty) {
+    return aReasoning == bReasoning ||
+        aReasoning.startsWith(bReasoning) ||
+        bReasoning.startsWith(aReasoning);
+  }
+  return a.tools.isNotEmpty &&
+      b.tools.isNotEmpty &&
+      a.tools.keys.toSet().intersection(b.tools.keys.toSet()).isNotEmpty;
+}
+
+ChatMessage _mergeCompletedAssistantMessages({
+  required ChatMessage earlier,
+  required ChatMessage later,
+}) {
+  final retained = _completedAssistantMessageRetentionScore(earlier) >
+          _completedAssistantMessageRetentionScore(later)
+      ? earlier
+      : later;
+  final source = identical(retained, earlier) ? later : earlier;
+  _adoptBackendMessageIdentity(retained, source);
+  _mergeAssistantMessageDetails(target: retained, source: source);
+  retained.turnDone = true;
+  retained.completedAt ??= source.completedAt;
+  return retained;
+}
+
+int _completedAssistantMessageRetentionScore(ChatMessage message) {
+  var score = 0;
+  if (message.text.trim().isNotEmpty) score += 1000 + message.text.length;
+  if (message.reasoningText.trim().isNotEmpty) {
+    score += 500 + message.reasoningText.length;
+  }
+  score += message.tools.length * 50;
+  score += message.asks.length * 50;
+  score += message.displayElements.length * 10;
+  if (message.workforce != null && !message.workforce!.isEmpty) score += 100;
+  if (message.id.trim().isNotEmpty) score += 20;
+  if (message.seq > 0) score += 20;
+  return score;
+}
+
+void _mergeAssistantMessageDetails({
+  required ChatMessage target,
+  required ChatMessage source,
+}) {
+  final sourceReasoning = source.reasoningText;
+  if (sourceReasoning.trim().isNotEmpty &&
+      target.reasoningText.trim().isEmpty) {
+    target.appendReasoning(sourceReasoning);
+  }
+  final sourceText = source.text;
+  if (sourceText.trim().isNotEmpty && target.text.trim().isEmpty) {
+    target.appendText(sourceText);
+  }
+  for (final tool in source.tools.values) {
+    target.upsertTool(tool);
+  }
+  for (final ask in source.asks) {
+    final alreadyPresent = target.asks.any((existing) =>
+        (existing.id.trim().isNotEmpty && existing.id == ask.id) ||
+        (existing.question.trim().isNotEmpty &&
+            existing.question == ask.question));
+    if (!alreadyPresent) {
+      target.appendAsk(ask);
+    }
+  }
+  if ((target.workforce == null || target.workforce!.isEmpty) &&
+      source.workforce != null &&
+      !source.workforce!.isEmpty) {
+    target.workforce = source.workforce;
+  }
+  if (target.finishReason.trim().isEmpty &&
+      source.finishReason.trim().isNotEmpty) {
+    target.setFinishReason(source.finishReason);
+  }
+  if (target.ttftMs == 0) target.ttftMs = source.ttftMs;
+  if (target.tokensPerSecond == 0) {
+    target.tokensPerSecond = source.tokensPerSecond;
   }
 }
 
@@ -1074,6 +1292,7 @@ void markConversationRuntimeIdle(
     ..activeInput = ''
     ..stopRequested = false;
   _markIncompleteAssistantMessagesDone(chat);
+  _dedupeDuplicateCompletedAssistantMessages(chat.messages);
   for (var i = 0; i < chat.toolFeed.length; i += 1) {
     final tool = chat.toolFeed[i];
     if (tool.running) {
@@ -1133,7 +1352,13 @@ void replaceRefreshedActiveAssistantMessage(
       activeAssistant,
     ),
   );
-  if (backendMatchIndex >= 0) {
+  if (backendMatchIndex >= 0 &&
+      !_shouldIgnoreIdlessRunningActiveSeqMatch(
+        messages: chat.messages,
+        matchIndex: backendMatchIndex,
+        match: chat.messages[backendMatchIndex],
+        activeAssistant: activeAssistant,
+      )) {
     final backendMatch = chat.messages[backendMatchIndex];
     if (backendMatch.role == MessageRole.assistant &&
         activeAssistant.role == MessageRole.assistant &&
@@ -1170,6 +1395,10 @@ void replaceRefreshedActiveAssistantMessage(
       return;
     }
   }
+  _normalizeIdlessRunningActiveSeqForInsertion(
+    chat.messages,
+    activeAssistant,
+  );
   insertChatMessageInDisplayOrder(chat.messages, activeAssistant);
 }
 

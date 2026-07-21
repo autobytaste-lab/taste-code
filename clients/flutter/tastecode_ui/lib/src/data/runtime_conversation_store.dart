@@ -45,6 +45,54 @@ class ConversationStore {
     summaries[canonical] = summary.copyWith(chatId: canonical);
   }
 
+  void upsertIncrementalChatSummary(
+    ChatConversation chat, {
+    required bool active,
+    required bool hydrated,
+  }) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty) {
+      return;
+    }
+    final previous = summaries[chatId];
+    if (previous == null) {
+      summaries[chatId] = ConversationSummary.fromChat(
+        chat,
+        active: active,
+      ).copyWith(chatId: chatId, hydrated: hydrated);
+      return;
+    }
+
+    final latestMessage = chat.messages.isEmpty ? null : chat.messages.last;
+    final latestPreviewSource = latestMessage == null
+        ? ''
+        : chatMessagePreviewSource(latestMessage).trim();
+    final preview = latestPreviewSource.isEmpty
+        ? (chat.busy ? chat.status : previous.preview)
+        : previewText(latestPreviewSource, max: 140);
+    final runningToolCount = chat.toolFeed.isNotEmpty
+        ? chat.toolFeed.length
+        : latestMessage?.tools.length ?? previous.toolCount;
+    final hasRunningTool = chat.toolFeed.any((tool) => tool.running) ||
+        (latestMessage?.tools.values.any((tool) => tool.running) ?? false);
+    summaries[chatId] = previous.copyWith(
+      chatId: chatId,
+      title: previous.title.trim().isEmpty ? chat.title : previous.title,
+      workspacePath: chat.workspacePath,
+      preview: preview,
+      messageCount: chat.messages.length,
+      toolCount: math.max(previous.toolCount, runningToolCount),
+      active: active,
+      running: chat.hasLiveWork ||
+          (hasRunningTool && !isTerminalConversationStatus(chat.status)),
+      waiting: chat.status == 'waiting',
+      status: chat.status,
+      modelRoute: chat.modelRoute,
+      hydrated: hydrated,
+      updatedAt: chat.updatedAt,
+    );
+  }
+
   ConversationSummary _summaryForHydratedChat(
     ChatConversation chat, {
     required bool active,

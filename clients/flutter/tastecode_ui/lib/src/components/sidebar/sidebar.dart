@@ -114,6 +114,12 @@ class _ProjectSidebar extends StatelessWidget {
           ? pinnedChatsById.values
           : pinnedChatsById.values.where(matchesQuery),
     );
+    final visibleStandaloneChats = filteredStandaloneChats
+        .where(
+          (item) =>
+              !pinnedChatIds.contains(canonicalChatHistoryId(item.chatId)),
+        )
+        .toList(growable: false);
     final palette = context.tcPalette;
     return Container(
       color: palette.sidebarBackground,
@@ -183,9 +189,17 @@ class _ProjectSidebar extends StatelessWidget {
                   Builder(builder: (context) {
                     final projectPath = normalizeWorkspacePath(project.path);
                     final history = historyByWorkspace[projectPath] ?? [];
+                    final visibleHistory = history
+                        .where(
+                          (item) => !pinnedChatIds
+                              .contains(canonicalChatHistoryId(item.chatId)),
+                        )
+                        .toList(growable: false);
                     final filteredHistory = query.isEmpty
-                        ? history
-                        : history.where(matchesQuery).toList(growable: false);
+                        ? visibleHistory
+                        : visibleHistory
+                            .where(matchesQuery)
+                            .toList(growable: false);
                     final expanded = expandedProjectPaths.contains(projectPath);
                     final loading =
                         historyLoadingWorkspaces.contains(projectPath);
@@ -202,7 +216,7 @@ class _ProjectSidebar extends StatelessWidget {
                         ),
                         if (expanded)
                           _ProjectHistoryTree(
-                            history: history,
+                            history: visibleHistory,
                             filteredHistory: filteredHistory,
                             loading: loading,
                             onNewChat: onNewChat,
@@ -247,9 +261,9 @@ class _ProjectSidebar extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (filteredStandaloneChats.isNotEmpty) ...[
+                if (visibleStandaloneChats.isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  for (final item in filteredStandaloneChats)
+                  for (final item in visibleStandaloneChats)
                     _StandaloneChatRow(
                       key: ValueKey(
                         'standalone-history-${canonicalChatHistoryId(item.chatId)}',

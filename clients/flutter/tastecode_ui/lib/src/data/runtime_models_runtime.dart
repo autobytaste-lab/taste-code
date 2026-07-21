@@ -4,9 +4,7 @@
 part of 'runtime_models.dart';
 
 class RuntimeEvent {
-  RuntimeEvent(Map<String, dynamic> data)
-      : data = data,
-        receivedAt = DateTime.now();
+  RuntimeEvent(this.data) : receivedAt = DateTime.now();
 
   factory RuntimeEvent.fromJson(Map<String, dynamic> json) =>
       RuntimeEvent(json);
@@ -46,6 +44,8 @@ class RuntimeEvent {
   final Map<String, dynamic> data;
   final DateTime receivedAt;
 
+  DateTime get createdAt => _jsonCreatedAt(data) ?? receivedAt;
+
   int get seq => _int(data['seq']);
   String get type => _string(data['type']);
   String get text => _string(data['text']);
@@ -59,9 +59,16 @@ class RuntimeEvent {
             data['stop_reason'] ??
             data['reason'],
       );
-  RuntimeTool? get tool => data['tool'] == null
-      ? null
-      : RuntimeTool.fromJson(_jsonMap(data['tool']));
+  RuntimeTool? get tool {
+    if (data['tool'] == null) {
+      return null;
+    }
+    final parsed = RuntimeTool.fromJson(_jsonMap(data['tool']));
+    return parsed.createdAt == null
+        ? parsed.copyWith(createdAt: createdAt)
+        : parsed;
+  }
+
   RuntimeAsk? get ask =>
       data['ask'] == null ? null : RuntimeAsk.fromJson(_jsonMap(data['ask']));
   RuntimeContext? get context => data['context'] == null
@@ -378,7 +385,7 @@ class RuntimeTool {
           : _stringList(json['image_urls']),
       displayMetadata: _runtimeToolDisplayMetadata(json),
       provenance: _runtimeToolProvenance(json),
-      createdAt: _dateTime(json['createdAt'] ?? json['created_at']),
+      createdAt: _jsonCreatedAt(json),
       isError: _bool(json['isError'] ?? json['is_error']),
       running: _bool(json['running']),
     );

@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/autobytaste-lab/tastecode-go/internal/api"
-	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 )
 
 // corsAllowedOrigins returns the set of allowed CORS origins.
@@ -146,7 +146,7 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 
 // isPairingPath implements the is pairing path operation.
 func isPairingPath(path string) bool {
-	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status" || path == "/api/openclaw/manifest" || strings.HasPrefix(path, "/api/auth/")
+	return path == "/api/pairing" || path == "/api/pairing/verify" || path == "/api/health" || path == "/api/gateway/status" || path == "/api/openclaw/manifest" || strings.HasPrefix(path, "/api/auth/") || strings.HasPrefix(path, "/api/transcriber/") || strings.HasPrefix(path, "/api/trellis/")
 }
 
 // Server.requiresPairingAuth implements the requires pairing auth operation for the Server receiver.

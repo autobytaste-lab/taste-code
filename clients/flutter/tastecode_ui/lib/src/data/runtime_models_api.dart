@@ -2229,18 +2229,23 @@ class TasteCodeApi implements RuntimeApiClient {
           await response.stream.bytesToString(),
         );
       }
-      var buffer = '';
-      await for (final chunk in response.stream.transform(utf8.decoder)) {
-        buffer += chunk;
-        while (buffer.contains('\n\n')) {
-          final index = buffer.indexOf('\n\n');
-          final frame = buffer.substring(0, index);
-          buffer = buffer.substring(index + 2);
-          if (frame.trim().isEmpty) {
+      final frameLines = <String>[];
+      await for (final line in response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        if (line.trim().isEmpty) {
+          if (frameLines.isEmpty) {
             continue;
           }
+          final frame = frameLines.join('\n');
+          frameLines.clear();
           yield RuntimeEvent.fromSseFrame(frame);
+          continue;
         }
+        frameLines.add(line);
+      }
+      if (frameLines.isNotEmpty) {
+        yield RuntimeEvent.fromSseFrame(frameLines.join('\n'));
       }
     } finally {
       client.close();

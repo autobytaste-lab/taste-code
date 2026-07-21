@@ -219,12 +219,15 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      if (!(_chatByIdAnyScope(_activeChatId)?.busy ?? false)) {
+      final chat = _chatByIdAnyScope(_activeChatId);
+      if (!(chat?.busy ?? false)) {
         _turnElapsedTimer?.cancel();
         _turnElapsedTimer = null;
         return;
       }
-      _setHomeState(() {});
+      if (chat != null) {
+        _notifyActiveTurnChanged(chat);
+      }
     });
   }
 
@@ -366,6 +369,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
         if (workforce == null) {
           return;
         }
+        _lastWorkforceSseEventAt = DateTime.now();
         _applySubscribedWorkforce(scope, workforce);
       },
       onError: (_) {
@@ -400,6 +404,9 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
   void _syncWorkforceSubscriptions() {
     final trackedScopes = _trackedWorkforceScopes();
     final trackedKeys = trackedScopes.map((scope) => scope.key).toSet();
+    final scopesChanged =
+        !_setEquals(_workforceSubscriptionScopeKeys, trackedKeys);
+    _workforceSubscriptionScopeKeys = trackedKeys;
     for (final key in _workforceSubscriptions.keys.toList()) {
       if (trackedKeys.contains(key)) {
         continue;
@@ -410,7 +417,21 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     for (final scope in trackedScopes) {
       _startWorkforceSubscriptionForScope(scope);
     }
-    _syncWorkforceSnapshotPolling(trackedScopes);
+    if (scopesChanged || _workforceSnapshotTimer == null) {
+      _syncWorkforceSnapshotPolling(trackedScopes);
+    }
+  }
+
+  bool _setEquals(Set<String> a, Set<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final value in a) {
+      if (!b.contains(value)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Set<_WorkforceSubscriptionScope> _trackedWorkforceScopes() {
@@ -484,7 +505,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (_workforceSnapshotTimer != null) {
       return;
     }
-    _workforceSnapshotTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _workforceSnapshotTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (!mounted) {
         return;
       }
@@ -492,6 +513,12 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       if (currentScopes.isEmpty) {
         _workforceSnapshotTimer?.cancel();
         _workforceSnapshotTimer = null;
+        return;
+      }
+      final lastSseEventAt = _lastWorkforceSseEventAt;
+      if (lastSseEventAt != null &&
+          DateTime.now().difference(lastSseEventAt) <
+              const Duration(seconds: 12)) {
         return;
       }
       for (final scope in currentScopes) {
@@ -612,7 +639,15 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     if (activeUpdates.isNotEmpty) {
       _queueActiveWorkforceUpdates(activeUpdates);
     }
-    _syncWorkforceSubscriptions();
+    if (backgroundUpdates.isNotEmpty && _workforceScopesChangedAfterApply()) {
+      _syncWorkforceSubscriptions();
+    }
+  }
+
+  bool _workforceScopesChangedAfterApply() {
+    final nextKeys =
+        _trackedWorkforceScopes().map((scope) => scope.key).toSet();
+    return !_setEquals(_workforceSubscriptionScopeKeys, nextKeys);
   }
 
   void _queueActiveWorkforceUpdates(
@@ -626,7 +661,7 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
       return;
     }
     _activeWorkforceUpdateTimer = Timer(
-      const Duration(milliseconds: 250),
+      const Duration(milliseconds: 900),
       _flushActiveWorkforceUpdates,
     );
   }
@@ -669,8 +704,9 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
     for (final chat in appliedChats) {
       _upsertSummaryForChat(chat);
     }
-    _syncWorkforceSubscriptions();
-    _scrollToBottomIfActive(_activeChat);
+    if (_workforceScopesChangedAfterApply()) {
+      _syncWorkforceSubscriptions();
+    }
   }
 
   String _workforceQueryChatId(_WorkforceSubscriptionScope scope) {

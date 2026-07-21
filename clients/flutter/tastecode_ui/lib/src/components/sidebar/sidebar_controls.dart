@@ -22,42 +22,81 @@ class _SidebarResizeHandleState extends State<_SidebarResizeHandle> {
   bool _hovered = false;
   bool _dragging = false;
 
+  void _setHovering(bool value) {
+    if (!mounted || _hovered == value) {
+      return;
+    }
+    setState(() {
+      _hovered = value;
+    });
+  }
+
+  void _setDragging(bool value) {
+    if (!mounted || _dragging == value) {
+      return;
+    }
+    setState(() {
+      _dragging = value;
+    });
+  }
+
+  void _clearPointerState() {
+    if (!mounted || (!_hovered && !_dragging)) {
+      return;
+    }
+    setState(() {
+      _hovered = false;
+      _dragging = false;
+    });
+  }
+
+  void _handleGlobalPointerEvent(PointerEvent event) {
+    if (!_dragging) {
+      return;
+    }
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _setDragging(false);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(
+      _handleGlobalPointerEvent,
+    );
+  }
+
+  @override
+  void deactivate() {
+    _clearPointerState();
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _handleGlobalPointerEvent,
+    );
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = _hovered || _dragging;
     final palette = context.tcPalette;
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
-      onEnter: (_) {
-        setState(() {
-          _hovered = true;
-        });
-      },
-      onExit: (_) {
-        setState(() {
-          _hovered = false;
-        });
-      },
+      onEnter: (_) => _setHovering(true),
+      onExit: (_) => _setHovering(false),
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onHorizontalDragStart: (_) {
-          setState(() {
-            _dragging = true;
-          });
-        },
+        onHorizontalDragStart: (_) => _setDragging(true),
         onHorizontalDragUpdate: (details) {
           widget.onDragDelta(details.delta.dx);
         },
-        onHorizontalDragEnd: (_) {
-          setState(() {
-            _dragging = false;
-          });
-        },
-        onHorizontalDragCancel: () {
-          setState(() {
-            _dragging = false;
-          });
-        },
+        onHorizontalDragEnd: (_) => _setDragging(false),
+        onHorizontalDragCancel: () => _setDragging(false),
         onDoubleTap: widget.onReset,
         child: SizedBox(
           width: 8,

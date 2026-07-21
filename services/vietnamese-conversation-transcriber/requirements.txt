@@ -1,0 +1,17 @@
+fastapi>=0.111
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7
+# ASR: default PhoWhisper uses Transformers. NeMo is intentionally not installed
+# in the default image; install nemo-toolkit separately only when overriding
+# ASR_MODEL to an NVIDIA .nemo model.
+transformers>=4.44
+huggingface_hub>=0.24
+accelerate>=0.33
+torch>=2.3
+# Speaker diarization / two-speaker classification.
+pyannote.audio>=3.3
+# Audio loading/slicing. ffmpeg must also be installed on the host/container.
+pydub>=0.25
+soundfile>=0.12
+librosa>=0.10

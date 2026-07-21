@@ -203,7 +203,13 @@ bool shouldApplyWorkforceUpdateToChat({
     return false;
   }
   final current = trackedWorkforceForChat(chat);
+  final activeAssistant = chat.activeAssistant;
+  final activeWorkforce = activeAssistant?.workforce;
+  final activeWorkforceIsPersisted = activeAssistant != null &&
+      activeWorkforce != null &&
+      chat.messages.any((message) => identical(message, activeAssistant));
   if (current != null &&
+      (activeWorkforce != current || activeWorkforceIsPersisted) &&
       runtimeWorkforceVisibleFingerprint(current) ==
           runtimeWorkforceVisibleFingerprint(workforce)) {
     return false;
@@ -275,9 +281,11 @@ String _runtimeWorkforceOrchestrationVisibleFingerprint(
 }
 
 String _runtimeWorkforceAgentVisibleFingerprint(RuntimeWorkforceAgent agent) {
-  final latestLaneEvent = agent.laneEvents.isEmpty
-      ? ''
-      : '${agent.laneEvents.last.displayTitle.trim()}:${agent.laneEvents.last.displayDetail.trim()}';
+  // Keep the hot-path fingerprint intentionally cheap and low-churn. Large
+  // detail fields such as resultDetail, full conversation, and latest lane
+  // event detail are rendered lazily elsewhere and can change very frequently
+  // during long-running tasks. Including them here makes every event look
+  // visibly different and can force repeated broad UI rebuilds.
   return <String>[
     'agent',
     agent.teamId.trim(),
@@ -286,21 +294,11 @@ String _runtimeWorkforceAgentVisibleFingerprint(RuntimeWorkforceAgent agent) {
     normalizeWorkforceStatus(agent.status),
     agent.activity.trim(),
     agent.displayActivity.trim(),
-    agent.responsibility.trim(),
-    agent.model.trim(),
-    agent.provider.trim(),
-    agent.workspaceMode.trim(),
     agent.error.trim(),
     agent.blocker.trim(),
     agent.derivedState.trim(),
     agent.resultSummary.trim(),
-    agent.resultDetail.trim(),
-    'conversation=${agent.detailConversation.length}',
-    'events=${agent.laneEvents.length}',
-    latestLaneEvent,
     'usage=${agent.usage.inputTokens}/${agent.usage.outputTokens}',
-    agent.outputFile.trim(),
-    agent.manifestFile.trim(),
   ].join('|');
 }
 
@@ -343,6 +341,14 @@ bool shouldApplyStreamedWorkforceToChat({
   required RuntimeWorkforce workforce,
 }) {
   if (workforce.isEmpty) {
+    return false;
+  }
+  if (isDirectWorkforceEvent(workforce) &&
+      !chatHasWorkforceTracking(chat) &&
+      !chat.busy) {
+    return true;
+  }
+  if (!shouldApplyWorkforceUpdateToChat(chat: chat, workforce: workforce)) {
     return false;
   }
   return chat.busy ||

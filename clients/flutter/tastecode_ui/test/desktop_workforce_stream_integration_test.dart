@@ -364,6 +364,8 @@ class _FakeDesktopRuntime {
   final turnModelRoutes = <Map<String, dynamic>>[];
   final workforceStreamQueries = <Map<String, String>>[];
   final stoppedTurns = <Map<String, dynamic>>[];
+  final _activeTurnByChatId = <String, Map<String, Object?>>{};
+  var _nextTurnId = 1;
   final bool useAgentBrainDeepSeek;
   final bool completeInTurnStream;
 
@@ -478,6 +480,25 @@ class _FakeDesktopRuntime {
       return _jsonResponse(
           {'source': 'test', 'teams': <Object>[], 'agents': <Object>[]});
     }
+    if (method == 'GET' && path == '/api/chat-history') {
+      return _jsonResponse({'items': <Object>[]});
+    }
+    if (method == 'GET' && path.startsWith('/api/chat-state/')) {
+      final chatId = Uri.decodeComponent(path.split('/').last);
+      final activeTurn = _activeTurnByChatId[chatId];
+      return _jsonResponse({
+        'chatId': chatId,
+        'workspaceRoot': '/workspace/app',
+        'status': activeTurn == null ? 'ready' : 'running',
+        'running': activeTurn != null,
+        'messages': <Object>[],
+        if (activeTurn != null) 'activeTurn': activeTurn,
+        'metrics': {'messageCount': 0, 'assistantCount': 0},
+      });
+    }
+    if (method == 'POST' && path == '/api/chat-history') {
+      return _jsonResponse({'ok': true, 'chatId': 'history-chat-1'});
+    }
     if (method == 'POST' && path == '/api/turn/stop') {
       stoppedTurns.add(jsonDecode(body) as Map<String, dynamic>);
       return _jsonResponse({'ok': true});
@@ -509,6 +530,16 @@ class _FakeDesktopRuntime {
               provider: useAgentBrainDeepSeek ? 'deepseek' : 'openai',
               model: useAgentBrainDeepSeek ? 'deepseek-chat' : 'gpt-test',
             );
+      final chatId = decoded['chatId'] as String? ?? 'history-chat-1';
+      _activeTurnByChatId[chatId] = {
+        'turnId': _nextTurnId++,
+        'messageId': 'assistant-${_nextTurnId - 1}',
+        'seq': _nextTurnId,
+        'status': completeInTurnStream ? 'completed' : 'running',
+        'closed': completeInTurnStream,
+        'text': 'I am coordinating the team.',
+        'workforce': streamedWorkforce,
+      };
       final frames = [
         jsonEncode({'type': 'text', 'text': 'I am coordinating the team.'}),
         jsonEncode({

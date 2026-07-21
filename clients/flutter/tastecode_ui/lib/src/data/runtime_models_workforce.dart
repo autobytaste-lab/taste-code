@@ -1847,27 +1847,84 @@ int _firstPositiveInt(List<Object?> values) {
 }
 
 DateTime _dateTime(Object? value, {DateTime? fallback}) {
+  return _nullableDateTime(value) ??
+      fallback ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+}
+
+DateTime? _nullableDateTime(Object? value) {
   if (value is DateTime) {
     return value;
   }
   if (value is int) {
-    return DateTime.fromMillisecondsSinceEpoch(value);
+    return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
   }
   if (value is num) {
     return DateTime.fromMillisecondsSinceEpoch(value.toInt());
   }
   final text = value?.toString().trim() ?? '';
-  if (text.isNotEmpty) {
-    final parsed = DateTime.tryParse(text);
-    if (parsed != null) {
-      return parsed;
-    }
-    final millis = int.tryParse(text);
-    if (millis != null) {
-      return DateTime.fromMillisecondsSinceEpoch(millis);
+  if (text.isEmpty) {
+    return null;
+  }
+  final parsed = DateTime.tryParse(text);
+  if (parsed != null) {
+    return parsed;
+  }
+  final millis = int.tryParse(text);
+  if (millis != null) {
+    return DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+  }
+  return null;
+}
+
+Object? _firstJsonValue(Map<String, dynamic> json, Iterable<String> keys) {
+  for (final key in keys) {
+    if (json.containsKey(key) && json[key] != null) {
+      return json[key];
     }
   }
-  return fallback ?? DateTime.fromMillisecondsSinceEpoch(0);
+  return null;
+}
+
+DateTime? _jsonCreatedAt(Map<String, dynamic> json) {
+  return _nullableDateTime(_firstJsonValue(json, const [
+    'createdAt',
+    'created_at',
+    'createdAtMs',
+    'created_at_ms',
+    'timestamp',
+    'timestampMs',
+    'timestamp_ms',
+    'time',
+    'timeMs',
+    'time_ms',
+    'at',
+    'startedAt',
+    'started_at',
+    'startedAtMs',
+    'started_at_ms',
+    'receivedAt',
+    'received_at',
+    'receivedAtMs',
+    'received_at_ms',
+  ]));
+}
+
+DateTime? _jsonCompletedAt(Map<String, dynamic> json) {
+  return _nullableDateTime(_firstJsonValue(json, const [
+    'completedAt',
+    'completed_at',
+    'completedAtMs',
+    'completed_at_ms',
+    'finishedAt',
+    'finished_at',
+    'finishedAtMs',
+    'finished_at_ms',
+    'endedAt',
+    'ended_at',
+    'endedAtMs',
+    'ended_at_ms',
+  ]));
 }
 
 double _double(Object? value) {

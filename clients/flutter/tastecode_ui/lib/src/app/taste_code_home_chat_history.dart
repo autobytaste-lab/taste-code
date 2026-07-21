@@ -261,6 +261,16 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       scrollToBottom: shouldFollowLiveChat,
     );
     _focusNode.requestFocus();
+    // Standalone history rows can be backed only by a lightweight sidebar
+    // summary or a stale in-memory placeholder. When a background turn has just
+    // completed, the unread/completed badge may already be correct while the
+    // cached conversation body still contains only the prompt. Fetch the latest
+    // display state after selecting the row so the final assistant response is
+    // visible immediately instead of only after a browser reload/full hydrate.
+    unawaited(_refreshChatDisplayState(
+      chatId,
+      followLiveChat: shouldFollowLiveChat,
+    ));
     // Now that the active chat has switched, reclaim memory from the oldest
     // inactive chats that exceed the in-memory body cap.
     _compactInactiveChats();
@@ -1194,7 +1204,14 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           chat,
           active: _chatIsActive(chat),
         );
-        byId[canonicalChatHistoryId(item.chatId)] = item;
+        final chatId = canonicalChatHistoryId(item.chatId);
+        final existing = byId[chatId];
+        byId[chatId] = existing == null
+            ? item
+            : mergeProjectChatHistoryItemPreservingOrder(
+                existing: existing,
+                replacement: item,
+              );
       }
     }
     return sortProjectChatHistoryByTimestampDesc(byId.values);
