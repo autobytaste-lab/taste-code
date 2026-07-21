@@ -56,9 +56,7 @@ String conversationDisplayModeValue(ConversationDisplayMode mode) {
 
 String previewText(String raw, {int max = 120}) {
   final display = prettyPrintCompactToolCallText(raw);
-  final compact = display.contains('\n')
-      ? display.trim()
-      : display.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final compact = display.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (compact.length <= max) {
     return compact;
   }
