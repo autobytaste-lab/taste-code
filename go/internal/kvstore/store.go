@@ -314,6 +314,50 @@ func (s *Store) List(namespace string) ([]Entry, error) {
 	return entries, nil
 }
 
+// ListPrefix returns entries in namespace whose decoded key starts with keyPrefix.
+func (s *Store) ListPrefix(namespace, keyPrefix string) ([]Entry, error) {
+	namespace, err := validatePart("namespace", namespace)
+	if err != nil {
+		return nil, err
+	}
+	keyPrefix = strings.TrimSpace(keyPrefix)
+	db, err := s.database()
+	if err != nil {
+		return nil, err
+	}
+	encodedPrefix := []byte(namespace + keySeparator + keyPrefix)
+	entries := []Entry{}
+	if err := db.View(func(txn *badger.Txn) error {
+		opts := badger.DefaultIteratorOptions
+		opts.PrefetchValues = true
+		iterator := txn.NewIterator(opts)
+		defer iterator.Close()
+		for iterator.Seek(encodedPrefix); iterator.ValidForPrefix(encodedPrefix); iterator.Next() {
+			item := iterator.Item()
+			keyCopy := item.KeyCopy(nil)
+			if s.isExpired(keyCopy) {
+				continue
+			}
+			decodedNamespace, decodedKey, err := decodeKey(keyCopy)
+			if err != nil {
+				return err
+			}
+			var copied []byte
+			if err := item.Value(func(value []byte) error {
+				copied = append([]byte(nil), value...)
+				return nil
+			}); err != nil {
+				return err
+			}
+			entries = append(entries, Entry{Namespace: decodedNamespace, Key: decodedKey, Value: copied})
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("list kvstore namespace=%q prefix=%q: %w", namespace, keyPrefix, err)
+	}
+	return entries, nil
+}
+
 // DeleteNamespace removes all entries in namespace.
 func (s *Store) DeleteNamespace(namespace string) error {
 	namespace, err := validatePart("namespace", namespace)

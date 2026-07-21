@@ -400,3 +400,29 @@ func TestNilStoreCloseIsSafe(t *testing.T) {
 		t.Fatalf("nil Store Close returned error: %v", err)
 	}
 }
+
+func TestStoreListPrefixReturnsOnlyMatchingKeysInOrder(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer store.Close()
+
+	for _, key := range []string{"stream/a/002", "stream/a/001", "stream/b/001"} {
+		if err := store.Put("turnstream", key, []byte(key)); err != nil {
+			t.Fatalf("Put(%q) error = %v", key, err)
+		}
+	}
+
+	entries, err := store.ListPrefix("turnstream", "stream/a/")
+	if err != nil {
+		t.Fatalf("ListPrefix() error = %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("len(entries) = %d, want 2", len(entries))
+	}
+	if entries[0].Key != "stream/a/001" || entries[1].Key != "stream/a/002" {
+		t.Fatalf("entries not ordered by key: %#v", entries)
+	}
+}
