@@ -112,12 +112,10 @@ class _TrellisImageTo3DPanelState extends State<_TrellisImageTo3DPanel> {
           _status = data['ok'] == true
               ? 'TRELLIS API is online and CUDA is ${data['cuda'] == true ? 'available' : 'not available'}.'
               : 'TRELLIS API responded, model is still loading.';
-          _gradioUri = Uri.tryParse(
-            final controllerBase = _apiController.text.trim();
-            _gradioUri = controllerBase.startsWith('/api/trellis')
-                ? Uri.tryParse('/api/trellis/')
-                : Uri.tryParse(controllerBase.replaceFirst(':7861', ':7860'));
-          );
+          final controllerBase = _apiController.text.trim();
+          _gradioUri = controllerBase.startsWith('/api/trellis')
+              ? Uri.tryParse('/api/trellis/')
+              : Uri.tryParse(controllerBase.replaceFirst(':7861', ':7860'));
         });
       } else {
         setState(
