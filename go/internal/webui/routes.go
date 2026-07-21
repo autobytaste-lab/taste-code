@@ -31,6 +31,7 @@ func (s *Server) routes() http.Handler {
 	s.registerChatHistoryRoutes(mux)
 	s.registerGitRoutes(mux)
 	s.registerRuntimeRoutes(mux)
+	s.registerTurnStreamRoutes(mux)
 	s.registerVLLMMonitorRoutes(mux)
 	s.registerTerminalRoutes(mux)
 	s.registerAdminRoutes(mux)
@@ -317,4 +318,11 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("/admin/runtime/debug/pprof", s.handleRuntimePprof)
 	mux.HandleFunc("/admin/runtime/debug/pprof/", s.handleRuntimePprof)
+}
+
+// Server.registerTurnStreamRoutes registers durable turn-stream view and replay APIs.
+func (s *Server) registerTurnStreamRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/turn/views/assistant", s.handleTurnAssistantView)
+	mux.HandleFunc("/api/turn/views/state", s.handleTurnStateView)
+	mux.HandleFunc("/api/turn/raw-events", s.handleTurnRawEvents)
 }

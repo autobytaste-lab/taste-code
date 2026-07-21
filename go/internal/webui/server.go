@@ -24,6 +24,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/session/persist"
 	tailnetpkg "github.com/autobytaste-lab/tastecode-go/internal/tailnet"
 	"github.com/autobytaste-lab/tastecode-go/internal/tui"
+	"github.com/autobytaste-lab/tastecode-go/internal/turnstream"
 )
 
 const DefaultAddr = config.DefaultWebUIHost + ":8765"
@@ -392,11 +393,12 @@ func (s *Server) bridgeTeamMonitorToWorkforceHub() {
 }
 
 type Server struct {
-	cfg       Config
-	turnMu    sync.Mutex
-	askMu     sync.Mutex
-	nextAskID uint64
-	asks      map[string]pendingAsk
+	turnStreamStoreForTest *turnstream.Store
+	cfg                    Config
+	turnMu                 sync.Mutex
+	askMu                  sync.Mutex
+	nextAskID              uint64
+	asks                   map[string]pendingAsk
 
 	turnCancelMu sync.Mutex
 	nextTurnID   uint64
