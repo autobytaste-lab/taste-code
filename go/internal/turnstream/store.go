@@ -83,3 +83,41 @@ func (s *Store) GetView(key string, out any) (bool, error) {
 	}
 	return true, nil
 }
+
+func (s *Store) SaveTurnViews(views TurnViews) error {
+	if views.Turn.WorkspaceID != "" {
+		if err := s.PutView(ViewTurnStateKey(views.Turn.WorkspaceID, views.Turn.SessionID, views.Turn.TurnID), views.Turn); err != nil {
+			return err
+		}
+	}
+	for _, assistant := range views.Assistants {
+		key := ViewAssistantKey(views.Turn.WorkspaceID, views.Turn.SessionID, views.Turn.TurnID, assistant.AssistantMessageID)
+		if err := s.PutView(key, assistant); err != nil {
+			return err
+		}
+	}
+	for _, tool := range views.Tools {
+		key := ViewToolKey(views.Turn.WorkspaceID, views.Turn.SessionID, views.Turn.TurnID, tool.ToolCallID)
+		if err := s.PutView(key, tool); err != nil {
+			return err
+		}
+	}
+	if views.Metrics.ViewVersion > 0 {
+		if err := s.PutView(ViewMetricsKey(views.Turn.WorkspaceID, views.Turn.SessionID, views.Turn.TurnID), views.Metrics); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) GetAssistantView(workspaceID, sessionID, turnID, assistantMessageID string) (AssistantView, bool, error) {
+	var view AssistantView
+	found, err := s.GetView(ViewAssistantKey(workspaceID, sessionID, turnID, assistantMessageID), &view)
+	return view, found, err
+}
+
+func (s *Store) GetTurnStateView(workspaceID, sessionID, turnID string) (TurnStateView, bool, error) {
+	var view TurnStateView
+	found, err := s.GetView(ViewTurnStateKey(workspaceID, sessionID, turnID), &view)
+	return view, found, err
+}
