@@ -244,6 +244,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       } else {
         _chats.add(selectedChat);
       }
+      _evictOldestInactiveChat();
       _activeChatId = chatId;
       if (item.running && !selectedChat.busy) {
         selectedChat
@@ -315,6 +316,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       } else {
         _chats.add(reusable);
       }
+      _evictOldestInactiveChat();
       _conversationStore.upsertSummary(
         ConversationSummary.fromChat(reusable, active: chatId == _activeChatId)
             .copyWith(
@@ -345,6 +347,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     } else {
       _chats.add(chat);
     }
+    _evictOldestInactiveChat();
     _conversationStore.upsertSummary(
       ConversationSummary.fromChat(chat, active: chatId == _activeChatId)
           .copyWith(
@@ -457,6 +460,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         } else {
           _chats.add(resolved);
         }
+        _evictOldestInactiveChat();
         if (wasActive) {
           _conversationStore.hydrate(detail);
           _activeChatId = id;
@@ -823,6 +827,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         } else {
           _chats.add(detail.chat);
         }
+        _evictOldestInactiveChat();
         if (wasActive) {
           _conversationStore.hydrate(detail);
           _activeChatId = chatId;

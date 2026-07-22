@@ -486,6 +486,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       } else {
         _chats.add(promoted);
       }
+      _evictOldestInactiveChat();
       if (canonicalChatHistoryId(_activeChatId) == localId) {
         _activeChatId = backendId;
       }
@@ -830,6 +831,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       } else {
         _chats.add(chat);
       }
+      _evictOldestInactiveChat();
       _activeChatId = chatId;
       _conversationStore.activateHydrated(chat);
     });

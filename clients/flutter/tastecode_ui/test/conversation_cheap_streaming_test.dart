@@ -237,7 +237,8 @@ void main() {
     // layout order (top-to-bottom) so we can compare positions to the tool chip.
     final reasoningRects = tester
         .widgetList<Widget>(find.byKey(const ValueKey('reasoning-block')))
-        .map((w) => tester.getRect(find.byWidgetPredicate((other) => identical(other, w))))
+        .map((w) => tester
+            .getRect(find.byWidgetPredicate((other) => identical(other, w))))
         .toList()
       ..sort((a, b) => a.top.compareTo(b.top));
     expect(reasoningRects.length, 2);

@@ -28,17 +28,19 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
               });
             },
           ),
-          const SizedBox(width: 4),
-          _BrainTabButton(
-            key: const ValueKey('brain-tab-agent-brains'),
-            label: 'Agent Brains',
-            selected: _selectedBrainTab == 'agent_brains',
-            onTap: () {
-              _setProviderState(() {
-                _selectedBrainTab = 'agent_brains';
-              });
-            },
-          ),
+          if (widget.showAgentBrainSettings) ...[
+            const SizedBox(width: 4),
+            _BrainTabButton(
+              key: const ValueKey('brain-tab-agent-brains'),
+              label: 'Agent Brains',
+              selected: _selectedBrainTab == 'agent_brains',
+              onTap: () {
+                _setProviderState(() {
+                  _selectedBrainTab = 'agent_brains';
+                });
+              },
+            ),
+          ],
         ],
       ),
     );

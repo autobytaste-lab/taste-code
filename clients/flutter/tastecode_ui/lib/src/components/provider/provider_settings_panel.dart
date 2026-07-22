@@ -74,6 +74,7 @@ class _ProviderSettingsPanel extends StatefulWidget {
     required this.onSave,
     this.expand = false,
     this.providerListWidth = 238,
+    this.showAgentBrainSettings = false,
     this.onFetchModels,
   });
 
@@ -83,6 +84,7 @@ class _ProviderSettingsPanel extends StatefulWidget {
   final bool disabled;
   final bool expand;
   final double providerListWidth;
+  final bool showAgentBrainSettings;
   final Future<void> Function(
     Map<String, dynamic> providers,
     Map<String, dynamic> models,
@@ -140,6 +142,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.settings, widget.settings) && !_dirty) {
       _reloadDrafts(selectPreferred: true);
+    }
+    if (oldWidget.showAgentBrainSettings != widget.showAgentBrainSettings &&
+        !widget.showAgentBrainSettings &&
+        _selectedBrainTab == 'agent_brains') {
+      _selectedBrainTab = 'provider';
     }
   }
 
@@ -216,7 +223,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
         if (!widget.expand) {
           return SizedBox(height: 520, child: providerWorkspace);
         }
-        final showingAgentBrains = _selectedBrainTab == 'agent_brains';
+        final showingAgentBrains = widget.showAgentBrainSettings &&
+            _selectedBrainTab == 'agent_brains';
         final selectedWorkspace = showingAgentBrains
             ? _buildAgentBrainsWorkspace(compact: compact)
             : providerWorkspace;

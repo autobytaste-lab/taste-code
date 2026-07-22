@@ -123,9 +123,19 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     if (widget.initialSection == _SettingsDialogSection.tailscale) {
       return const [_SettingsCategory.remoteAccess];
     }
+    const clientCategories = [
+      _SettingsCategory.profile,
+      _SettingsCategory.notifications,
+      _SettingsCategory.providers,
+      _SettingsCategory.audio,
+    ];
+    if (!widget.showTechnicalSettings) {
+      return clientCategories;
+    }
     return const [
       _SettingsCategory.profile,
       _SettingsCategory.notifications,
+      _SettingsCategory.providers,
       _SettingsCategory.security,
       _SettingsCategory.agents,
       _SettingsCategory.audio,
@@ -539,18 +549,20 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             child: const Text('Cancel'),
           ),
           const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: _saving ? null : _saveSettingsForm,
-            icon: _saving
-                ? const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(strokeWidth: 1.5),
-                  )
-                : const Icon(Icons.check, size: 14),
-            label: Text(_saving ? 'Saving…' : 'Save'),
-            style: _miniButtonStyle(),
-          ),
+          if (widget.showTechnicalSettings) ...[
+            FilledButton.icon(
+              onPressed: _saving ? null : _saveSettingsForm,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(strokeWidth: 1.5),
+                    )
+                  : const Icon(Icons.check, size: 14),
+              label: Text(_saving ? 'Saving…' : 'Save'),
+              style: _miniButtonStyle(),
+            ),
+          ],
         ],
       ),
     );

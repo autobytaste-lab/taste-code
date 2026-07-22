@@ -667,12 +667,17 @@ List<_SettingsCategoryGroup> _settingsCategoryGroups(
     _SettingsCategory.agents,
     _SettingsCategory.audio,
   ].where(categories.contains).toList();
-  final coding = <_SettingsCategory>[
+  final clientConfig = <_SettingsCategory>[
+    _SettingsCategory.providers,
+  ].where(categories.contains).toList();
+  final technical = <_SettingsCategory>[
     _SettingsCategory.runtime,
     _SettingsCategory.remoteAccess,
   ].where(categories.contains).toList();
   return [
     if (personal.isNotEmpty) _SettingsCategoryGroup('Personal', personal),
-    if (coding.isNotEmpty) _SettingsCategoryGroup('Coding', coding),
+    if (clientConfig.isNotEmpty)
+      _SettingsCategoryGroup('Client config', clientConfig),
+    if (technical.isNotEmpty) _SettingsCategoryGroup('Technical', technical),
   ];
 }

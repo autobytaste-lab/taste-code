@@ -27,6 +27,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onShowProviderAndModelChanged,
     this.embedded = false,
     this.initialSection = _SettingsDialogSection.all,
+    this.showTechnicalSettings = false,
     this.onSignOut,
   });
 
@@ -55,6 +56,7 @@ class _SettingsDialog extends StatefulWidget {
   final ValueChanged<bool> onShowProviderAndModelChanged;
   final bool embedded;
   final _SettingsDialogSection initialSection;
+  final bool showTechnicalSettings;
   final VoidCallback? onSignOut;
 
   @override

@@ -40,7 +40,43 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       _pendingAssistantTextFirstWriteAt[chatId] = receivedAt ?? DateTime.now();
     }
     buffer.write(text);
+    // Enforce total size cap across all pending buffers to prevent unbounded
+    // growth from stuck/orphaned streams.
+    _enforcePendingTextSizeCap();
     _scheduleAssistantTextFlush();
+  }
+
+  /// Ensures the combined [_pendingAssistantText] buffers stay under the
+  /// configured size limit. When exceeded, truncates the oldest non-active
+  /// buffers first, then the active one.
+  void _enforcePendingTextSizeCap() {
+    int totalSize = 0;
+    for (final buf in _pendingAssistantText.values) {
+      totalSize += buf.length;
+    }
+    final limit = _TasteCodeHomeState._pendingAssistantTextSizeLimit;
+    if (totalSize <= limit) {
+      return;
+    }
+    final activeId = canonicalChatHistoryId(_activeChatId);
+    // Truncate in-place rather than rebuilding maps to minimize allocations.
+    final entries = _pendingAssistantText.entries.toList();
+    for (var i = 0; i < entries.length && totalSize > limit; i++) {
+      final entry = entries[i];
+      final chatId = entry.key;
+      if (chatId == activeId) continue; // Never truncate active stream.
+      final buf = entry.value;
+      final keep = buf.length ~/ 2; // Keep half to preserve some context.
+      if (keep > 0) {
+        _pendingAssistantText[chatId] = StringBuffer(buf.toString().substring(keep));
+        totalSize -= keep;
+      } else {
+        _pendingAssistantText.remove(chatId);
+        _pendingAssistantTextFirstWriteAt.remove(chatId);
+        _streamTextBatcher.cancel();
+        totalSize = 0;
+      }
+    }
   }
 
   void _scheduleAssistantTextFlush() {

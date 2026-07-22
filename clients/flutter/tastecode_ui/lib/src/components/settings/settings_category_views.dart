@@ -576,6 +576,7 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
                 secrets: secretMap,
                 saving: _saving,
                 disabled: _structuredSettingsDisabled,
+                showAgentBrainSettings: widget.showTechnicalSettings,
                 onSave: _saveProviderSettings,
                 onFetchModels: widget.onFetchProviderModelsForConfig,
               ),

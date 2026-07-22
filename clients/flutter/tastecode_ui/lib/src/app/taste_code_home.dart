@@ -215,6 +215,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _pendingAssistantText = <String, StringBuffer>{};
   final _pendingAssistantTextFirstWriteAt = <String, DateTime>{};
   static const _heldTextForceFlushTimeout = Duration(milliseconds: 500);
+  /// Maximum in-memory conversations to retain. When exceeded the oldest
+  /// non-active, non-running chat is dropped from the list (but its sidebar
+  /// summary persists).  Helps prevent OOM when many chats accumulate.
+  static const _maxChatsInMemory = 50;
+  /// Size limit (bytes) for pending assistant text buffers. When exceeded,
+  /// the oldest non-active buffers are truncated to prevent unbounded growth.
+  static const _pendingAssistantTextSizeLimit = 50 * 1024; // 50 KB total
+  /// Debounced notification state: coalesces multiple calls within the window
+  /// into a single rebuild to prevent CPU spikes during fast streaming.
+  final Set<String> _pendingNotifications = {};
+  bool _notificationDrainScheduled = false;
+  Timer? _notificationDebounceTimer;
   io.Directory? _uploadRoot;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
@@ -255,6 +267,18 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   );
   String _pendingPronunciationMcpPrompt = '';
   final AudioPlayer _turnSummaryAudioPlayer = AudioPlayer();
+  Timer? _cpuDiagnosticsTimer;
+  ui.TimingsCallback? _cpuDiagnosticsFrameTimingsCallback;
+  int _cpuDiagnosticsFrames = 0;
+  int _cpuDiagnosticsSlowFrames16ms = 0;
+  int _cpuDiagnosticsSlowFrames33ms = 0;
+  int _cpuDiagnosticsSlowFrames100ms = 0;
+  int _cpuDiagnosticsWorstFrameMs = 0;
+  int _cpuDiagnosticsWorstBuildMs = 0;
+  int _cpuDiagnosticsWorstRasterMs = 0;
+  DateTime? _cpuDiagnosticsLastLogAt;
+  ChatPerformanceCounters _cpuDiagnosticsLastCounters =
+      const ChatPerformanceCounters();
 
   @override
   void initState() {
@@ -281,6 +305,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     );
     _chatPerformanceProbe = ChatPerformanceProbe();
     _diagnosticsProbe = DiagnosticsProbe();
+    _startCpuDiagnosticsLogging();
     _scrollController.addListener(_handleConversationScroll);
     _ensureLocalChat(activate: true);
     unawaited(_loadPersistedSidebarProjects());
@@ -366,6 +391,132 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   }
 
   void _setHomeState(VoidCallback update) => setState(update);
+
+  void _startCpuDiagnosticsLogging() {
+    if (_cpuDiagnosticsTimer != null) {
+      return;
+    }
+    _cpuDiagnosticsLastLogAt = DateTime.now();
+    _cpuDiagnosticsLastCounters = _chatPerformanceProbe.counters;
+    void timingsCallback(List<ui.FrameTiming> timings) {
+      for (final timing in timings) {
+        final totalMs = timing.totalSpan.inMilliseconds;
+        _cpuDiagnosticsFrames += 1;
+        if (totalMs > 16) {
+          _cpuDiagnosticsSlowFrames16ms += 1;
+        }
+        if (totalMs > 33) {
+          _cpuDiagnosticsSlowFrames33ms += 1;
+        }
+        if (totalMs > 100) {
+          _cpuDiagnosticsSlowFrames100ms += 1;
+        }
+        if (totalMs > _cpuDiagnosticsWorstFrameMs) {
+          _cpuDiagnosticsWorstFrameMs = totalMs;
+        }
+        final buildMs = timing.buildDuration.inMilliseconds;
+        if (buildMs > _cpuDiagnosticsWorstBuildMs) {
+          _cpuDiagnosticsWorstBuildMs = buildMs;
+        }
+        final rasterMs = timing.rasterDuration.inMilliseconds;
+        if (rasterMs > _cpuDiagnosticsWorstRasterMs) {
+          _cpuDiagnosticsWorstRasterMs = rasterMs;
+        }
+      }
+    }
+
+    _cpuDiagnosticsFrameTimingsCallback = timingsCallback;
+    WidgetsBinding.instance.addTimingsCallback(timingsCallback);
+    _cpuDiagnosticsTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _emitCpuDiagnosticsLog(),
+    );
+    _emitCpuDiagnosticsLog(reason: 'start');
+  }
+
+  void _stopCpuDiagnosticsLogging() {
+    _cpuDiagnosticsTimer?.cancel();
+    _cpuDiagnosticsTimer = null;
+    final timingsCallback = _cpuDiagnosticsFrameTimingsCallback;
+    if (timingsCallback != null) {
+      WidgetsBinding.instance.removeTimingsCallback(timingsCallback);
+      _cpuDiagnosticsFrameTimingsCallback = null;
+    }
+    _emitCpuDiagnosticsLog(reason: 'stop');
+  }
+
+  void _emitCpuDiagnosticsLog({String reason = 'heartbeat'}) {
+    final now = DateTime.now();
+    final previousLogAt = _cpuDiagnosticsLastLogAt;
+    final elapsed = previousLogAt == null
+        ? const Duration(seconds: 10)
+        : now.difference(previousLogAt);
+    final elapsedSeconds =
+        elapsed.inMilliseconds <= 0 ? 1.0 : elapsed.inMilliseconds / 1000.0;
+    final counters = _chatPerformanceProbe.counters;
+    final previousCounters = _cpuDiagnosticsLastCounters;
+    final activeChat = _activeChat;
+    final snapshot = _chatPerformanceSnapshotFor(activeChat);
+    final activeTimers = <String>[
+      if (_developerLogsTimer != null) 'developerLogs',
+      if (_turnElapsedTimer != null) 'turnElapsed',
+      if (_materializedAssistantViewFetchTimer != null) 'materializedViewFetch',
+      if (_autoDiffRefreshTimer != null) 'autoDiffRefresh',
+      if (_gitStatusRefreshTimer != null) 'gitStatusRefresh',
+      if (_gitStatusRefreshDebounceTimer != null) 'gitStatusDebounce',
+      if (_serverStatusTimer != null) 'serverStatus',
+      if (_workforceSnapshotTimer != null) 'workforceSnapshot',
+      if (_tabVisibilityCheckTimer != null) 'tabVisibilityCheck',
+      if (_activeWorkforceUpdateTimer != null) 'activeWorkforceUpdate',
+      if (_voiceRecordingTimer != null) 'voiceRecording',
+    ];
+    final memory = kIsWeb ? 'n/a' : '${io.ProcessInfo.currentRss}';
+    final logLine = '[cpu_diag] reason=$reason '
+        'platform=${kIsWeb ? 'web' : defaultTargetPlatform.name} '
+        'elapsedSec=${elapsedSeconds.toStringAsFixed(1)} '
+        'frames=$_cpuDiagnosticsFrames '
+        'fps=${(_cpuDiagnosticsFrames / elapsedSeconds).toStringAsFixed(1)} '
+        'slowFrames16ms=$_cpuDiagnosticsSlowFrames16ms '
+        'slowFrames33ms=$_cpuDiagnosticsSlowFrames33ms '
+        'slowFrames100ms=$_cpuDiagnosticsSlowFrames100ms '
+        'worstFrameMs=$_cpuDiagnosticsWorstFrameMs '
+        'worstBuildMs=$_cpuDiagnosticsWorstBuildMs '
+        'worstRasterMs=$_cpuDiagnosticsWorstRasterMs '
+        'homeBuildsDelta=${counters.homeBuilds - previousCounters.homeBuilds} '
+        'conversationBuildsDelta='
+        '${counters.conversationSurfaceBuilds - previousCounters.conversationSurfaceBuilds} '
+        'messageBuildsDelta='
+        '${counters.messageBuilds - previousCounters.messageBuilds} '
+        'summaryRevisionsDelta='
+        '${counters.summaryRevisions - previousCounters.summaryRevisions} '
+        'activeTurnRevisionsDelta='
+        '${counters.activeConversationRevisions - previousCounters.activeConversationRevisions} '
+        'streamFlushesDelta='
+        '${counters.streamTextFlushes - previousCounters.streamTextFlushes} '
+        'chatEventsDelta='
+        '${(counters.activeChatEvents + counters.inactiveChatEvents) - (previousCounters.activeChatEvents + previousCounters.inactiveChatEvents)} '
+        'activeTimers=${activeTimers.isEmpty ? 'none' : activeTimers.join(',')} '
+        'workforceSubscriptions=${_workforceSubscriptions.length} '
+        'workforceReconnectTimers=${_workforceReconnectTimers.length} '
+        'hydratingChats=${_hydratingChatIds.length} '
+        'pendingAssistantBuffers=${_pendingAssistantText.length} '
+        'chats=${_chats.length} '
+        'memoryRssBytes=$memory '
+        'snapshot=${snapshot.toLogFields()}';
+
+    debugPrint(logLine);
+    unawaited(_writeUiLog(logLine));
+
+    _cpuDiagnosticsLastLogAt = now;
+    _cpuDiagnosticsLastCounters = counters;
+    _cpuDiagnosticsFrames = 0;
+    _cpuDiagnosticsSlowFrames16ms = 0;
+    _cpuDiagnosticsSlowFrames33ms = 0;
+    _cpuDiagnosticsSlowFrames100ms = 0;
+    _cpuDiagnosticsWorstFrameMs = 0;
+    _cpuDiagnosticsWorstBuildMs = 0;
+    _cpuDiagnosticsWorstRasterMs = 0;
+  }
 
   ChatPerformanceSnapshot _chatPerformanceSnapshotFor(ChatConversation chat) {
     final pendingText =
@@ -501,8 +652,30 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     }
     unawaited(_runtimeClients.disposeTransports());
     _api.dispose();
+    _stopCpuDiagnosticsLogging();
     _diagnosticsProbe.dispose();
+    _notificationDebounceTimer?.cancel();
     super.dispose();
+  }
+
+  /// Evicts the oldest non-active, non-running chat from [_chats] when the
+  /// in-memory list exceeds [_maxChatsInMemory].  Sidebar summaries are
+  /// preserved.
+  void _evictOldestInactiveChat() {
+    if (_chats.length <= _maxChatsInMemory) {
+      return;
+    }
+    final activeId = canonicalChatHistoryId(_activeChatId);
+    // Find the oldest chat that is not active, not running, and terminal.
+    for (final chat in _chats) {
+      final id = canonicalChatHistoryId(chat.id);
+      if (id == activeId) continue;
+      if (chat.hasLiveWork) continue;
+      if (!isTerminalConversationStatus(chat.status)) continue;
+      _chats.remove(chat);
+      _hydrationBufferedEvents.remove(id);
+      return;
+    }
   }
 
   RuntimeApiClientBundle _installRuntimeApi(TasteCodeApi api) {
