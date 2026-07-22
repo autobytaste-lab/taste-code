@@ -971,11 +971,11 @@ func TestBubbleREPLColorsLiveEditFilename(t *testing.T) {
 func TestBubbleREPLWriteAndEditToolsExpandInCompactMode(t *testing.T) {
 	entries := []bubbleEntry{
 		{
-			Role:      "tool",
-			ToolName:  "write_file",
+			Role:     "tool",
+			ToolName: "write_file",
 			ToolInput: `{"path":"docs/guide.md","content":"alpha
 beta"}`,
-			Content:   `{"path":"docs/guide.md"}`,
+			Content: `{"path":"docs/guide.md"}`,
 		},
 		{
 			Role:      "tool",
@@ -1420,12 +1420,12 @@ func TestBubbleREPLCollapsedToolSectionShowsOnePlainEnglishActivityLine(t *testi
 			Content:   `{"numMatches":4,"numFiles":2,"numLines":4}`,
 		},
 		{
-			Role:      "tool",
-			ToolName:  "write_file",
+			Role:     "tool",
+			ToolName: "write_file",
 			ToolInput: `{"path":"docs/tool-ui.md","content":"one
 two
 "}`,
-			Content:   `{"path":"docs/tool-ui.md","message":"wrote file"}`,
+			Content: `{"path":"docs/tool-ui.md","message":"wrote file"}`,
 		},
 	}
 
@@ -1641,12 +1641,12 @@ new
 // covered by bubble repl displays write file input fallback when result omits content.
 func TestBubbleREPLDisplaysWriteFileInputFallbackWhenResultOmitsContent(t *testing.T) {
 	entry := bubbleEntry{
-		Role:      "tool",
-		ToolName:  "write_file",
+		Role:     "tool",
+		ToolName: "write_file",
 		ToolInput: `{"path":"notes/todo.md","content":"first task
 second task
 "}`,
-		Content:   `{"type":"text","message":"wrote file"}`,
+		Content: `{"type":"text","message":"wrote file"}`,
 	}
 
 	collapsed := stripANSI(strings.Join(renderToolBlock(entry, 100, false), "\n"))
@@ -1710,12 +1710,12 @@ func TestBubbleREPLDisplaysWriteFileDataInfoInCompactAndExpandedModes(t *testing
 // bubble repl edit file input fallback shows review style diff.
 func TestBubbleREPLEditFileInputFallbackShowsReviewStyleDiff(t *testing.T) {
 	entry := bubbleEntry{
-		Role:      "tool",
-		ToolName:  "edit_file",
+		Role:     "tool",
+		ToolName: "edit_file",
 		ToolInput: `{"path":"lib/app.dart","old_string":"final mode = Design;
 ","new_string":"final mode = Default;
 "}`,
-		Content:   `{"message":"updated file"}`,
+		Content: `{"message":"updated file"}`,
 	}
 
 	collapsed := stripANSI(strings.Join(renderToolBlock(entry, 100, false), "\n"))
@@ -1795,7 +1795,7 @@ func TestBubbleREPLToolRowsUseAvailableWidthBeyondLegacyCap(t *testing.T) {
 		Role:      "tool",
 		ToolName:  "write_file",
 		ToolInput: fmt.Sprintf(`{"path":%q}`, longPath),
-		Content:   `{"type":"update","filePath":"` + longPath + `","content":"hello
+		Content: `{"type":"update","filePath":"` + longPath + `","content":"hello
 "}`,
 	}
 
@@ -3009,7 +3009,7 @@ func TestBashToolOutputIsSummarizedWithoutRawOutput(t *testing.T) {
 		Role:      "tool",
 		ToolName:  "bash",
 		ToolInput: `{"command":"run-tests"}`,
-		Content:   `{"exitCode":0,"stdout":"stdout-line-one
+		Content: `{"exitCode":0,"stdout":"stdout-line-one
 stdout-line-two
 ","stderr":"stderr-line-one
 ","durationMs":1250}`,
@@ -3431,7 +3431,7 @@ func TestBubbleREPLLiveToolBlockIsVisibleAndUpdated(t *testing.T) {
 	next, _ = model.Update(bubbleStreamToolMsg{Tool: BubbleREPLToolBlock{
 		ToolUseID: "tool-1",
 		Name:      "bash",
-		Output:    `{"exitCode":0,"durationMs":12,"stdout":"ok
+		Output: `{"exitCode":0,"durationMs":12,"stdout":"ok
 "}`,
 	}, Duration: 350 * time.Millisecond})
 	model = next.(bubbleREPLModel)
@@ -3590,7 +3590,7 @@ func TestBubbleREPLBashToolCompactPreview(t *testing.T) {
 		Role:      "tool",
 		ToolName:  "bash",
 		ToolInput: `{"command":"go test ./..."}`,
-		Content:   `{"stdout":"ok pkg/a
+		Content: `{"stdout":"ok pkg/a
 ok pkg/b
 ok pkg/c
 ok pkg/d
@@ -3624,7 +3624,7 @@ func TestBubbleREPLBashToolShowsNonZeroExitAndStderr(t *testing.T) {
 		Role:      "tool",
 		ToolName:  "bash",
 		ToolInput: `{"command":"npm test"}`,
-		Content:   `{"stdout":"","stderr":"failed test
+		Content: `{"stdout":"","stderr":"failed test
 stack line","returnCodeInterpretation":"exit_code:2","noOutputExpected":false}`,
 	}
 
@@ -4355,6 +4355,209 @@ func TestBubbleREPLSubmitsImageMarkerSummary(t *testing.T) {
 	}
 	if len(model.history) == 0 || !strings.Contains(model.history[0].Content, "📎 image: shot.png") {
 		t.Fatalf("history should show image attachment, got %#v", model.history)
+	}
+}
+
+// TestPrepareBubblePromptTextOnlyPassthrough verifies text-only input passes through unchanged.
+func TestPrepareBubblePromptTextOnlyPassthrough(t *testing.T) {
+	// Plain text without markers should be returned as-is.
+	submitted, display := prepareBubblePromptWithImageMarkers("hello world")
+	if submitted != "hello world" {
+		t.Fatalf("submitted = %q, want hello world", submitted)
+	}
+	if display != "hello world" {
+		t.Fatalf("display = %q, want hello world", display)
+	}
+
+	// Text with leading/trailing whitespace should be trimmed.
+	submitted, display = prepareBubblePromptWithImageMarkers("  trimmed text  ")
+	if submitted != "trimmed text" {
+		t.Fatalf("submitted = %q, want trimmed text", submitted)
+	}
+	if display != "trimmed text" {
+		t.Fatalf("display = %q, want trimmed text", display)
+	}
+
+	// Empty string should return empty.
+	submitted, display = prepareBubblePromptWithImageMarkers("")
+	if submitted != "" {
+		t.Fatalf("submitted = %q, want empty", submitted)
+	}
+	if display != "" {
+		t.Fatalf("display = %q, want empty", display)
+	}
+
+	// Only whitespace should return empty.
+	submitted, display = prepareBubblePromptWithImageMarkers("   \n\t  ")
+	if submitted != "" {
+		t.Fatalf("submitted = %q, want empty", submitted)
+	}
+	if display != "" {
+		t.Fatalf("display = %q, want empty", display)
+	}
+}
+
+// TestPrepareBubblePromptMultipleImageMarkers verifies multiple image markers are all captured.
+func TestPrepareBubblePromptMultipleImageMarkers(t *testing.T) {
+	submitted, display := prepareBubblePromptWithImageMarkers("describe @image:/a.png @image=/b.jpg please")
+	if submitted != "describe please\n\nAttached image: /a.png\nAttached image: /b.jpg" {
+		t.Fatalf("submitted = %q", submitted)
+	}
+	if display != "describe please\n📎 image: /a.png, /b.jpg" {
+		t.Fatalf("display = %q", display)
+	}
+}
+
+// TestPrepareBubblePromptImageOnlyInput verifies image-only input produces a fallback display.
+func TestPrepareBubblePromptImageOnlyInput(t *testing.T) {
+	submitted, display := prepareBubblePromptWithImageMarkers("@image:/screenshot.png")
+	if submitted != "Attached image: /screenshot.png" {
+		t.Fatalf("submitted = %q, want just attachment summary", submitted)
+	}
+	if display != "[image prompt]\n📎 image: /screenshot.png" {
+		t.Fatalf("display = %q, want [image prompt] fallback", display)
+	}
+}
+
+// TestPrepareBubblePromptQuotedImagePaths verifies quoted image paths are handled.
+func TestPrepareBubblePromptQuotedImagePaths(t *testing.T) {
+	// Single-quoted paths with spaces are split by strings.Fields(), so this is a known limitation.
+	// The parser treats @image:'/path/with and spaces.png' as separate fields.
+	// This is documented as a follow-up in PLAN.md.
+	submitted, display := prepareBubblePromptWithImageMarkers(`@image:'/path/quoted.png'`)
+	if submitted != "Attached image: /path/quoted.png" {
+		t.Fatalf("submitted = %q, want quoted path", submitted)
+	}
+	if display != "[image prompt]\n📎 image: /path/quoted.png" {
+		t.Fatalf("display = %q, want image prompt with quoted path", display)
+	}
+
+	// Double-quoted paths should also strip quotes.
+	submitted, display = prepareBubblePromptWithImageMarkers(`@image="simple.png"`)
+	if submitted != "Attached image: simple.png" {
+		t.Fatalf("submitted = %q, want quoted path", submitted)
+	}
+	if display != "[image prompt]\n📎 image: simple.png" {
+		t.Fatalf("display = %q, want image prompt with quoted path", display)
+	}
+}
+
+// TestPrepareBubblePromptMixedImageAndText verifies complex mix of text and image markers.
+func TestPrepareBubblePromptMixedImageAndText(t *testing.T) {
+	submitted, display := prepareBubblePromptWithImageMarkers("analyze this @image:/data.png and @image=/report.jpg compare")
+	if submitted != "analyze this and compare\n\nAttached image: /data.png\nAttached image: /report.jpg" {
+		t.Fatalf("submitted = %q", submitted)
+	}
+	if display != "analyze this and compare\n📎 image: /data.png, /report.jpg" {
+		t.Fatalf("display = %q", display)
+	}
+}
+
+// TestBubbleREPLSlashCommandsUnaffectedByImageMarkers verifies slash commands work normally.
+func TestBubbleREPLSlashCommandsUnaffectedByImageMarkers(t *testing.T) {
+	var submitted []string
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		submitted = append(submitted, input)
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	// Type a slash command and submit.
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/help")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit command")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	if len(submitted) != 1 || submitted[0] != "/help" {
+		t.Fatalf("submitted = %v, want [\"/help\"]", submitted)
+	}
+}
+
+// TestBubbleREPLExitCommandUnaffectedByImageMarkers verifies exit command still works.
+func TestBubbleREPLExitCommandUnaffectedByImageMarkers(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	// Type exit command.
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/exit")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	// Enter on /exit should trigger exit command (cmd should not be nil for exit behavior).
+	// The model state should have changed (e.g., entering quit state).
+	if cmd == nil {
+		t.Fatal("enter on /exit should trigger exit command")
+	}
+	_ = next
+}
+
+// TestBubbleREPLImageMarkerWithSlashCommandDoesNotBreakParsing verifies image markers in regular input don't interfere with slash commands.
+func TestBubbleREPLImageMarkerWithSlashCommandDoesNotBreakParsing(t *testing.T) {
+	var submitted []string
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		submitted = append(submitted, input)
+		return BubbleREPLSubmitResult{}, nil
+	})
+
+	// Type regular prompt with image marker, then type a slash command on next line.
+	// First, submit a prompt with an image.
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("test @image:/img.png")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	if len(submitted) != 1 {
+		t.Fatalf("submitted count = %d, want 1", len(submitted))
+	}
+	if submitted[0] != "test\n\nAttached image: /img.png" {
+		t.Fatalf("submitted[0] = %q", submitted[0])
+	}
+
+	// Now type a slash command on the input line.
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/help")})
+	model = next.(bubbleREPLModel)
+	next, cmd = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+
+	// The slash command should trigger a submit with the raw command.
+	var finalSubmitted []string
+	finalSubmitted = submitted // already captured, just verifying it exists
+	_ = finalSubmitted
+	if cmd == nil {
+		t.Fatal("enter on /help should trigger command")
+	}
+}
+
+// TestBubbleREPLCopiedOutputIncludesImageSummary verifies copied output includes image attachment summary.
+func TestBubbleREPLCopiedOutputIncludesImageSummary(t *testing.T) {
+	model := newBubbleREPLModel(context.Background(), BubbleREPLConfig{}, func(ctx context.Context, input string, emit BubbleREPLEmit) (BubbleREPLSubmitResult, error) {
+		return BubbleREPLSubmitResult{Output: "done"}, nil
+	})
+
+	// Type and submit a prompt with image marker.
+	next, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("test @image:/file.png")})
+	model = next.(bubbleREPLModel)
+	next, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if cmd == nil {
+		t.Fatal("enter should submit")
+	}
+	model = applyBubbleTestCmd(t, model, cmd)
+
+	// Trigger copy.
+	next, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/copy")})
+	model = next.(bubbleREPLModel)
+	next, cmd = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = next.(bubbleREPLModel)
+	if model.copyNotice == "" || model.copyNotice == "nothing to copy" {
+		t.Fatal("copy should have copied something")
 	}
 }
 

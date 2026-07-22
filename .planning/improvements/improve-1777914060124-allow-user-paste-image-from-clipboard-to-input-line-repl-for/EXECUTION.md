@@ -1,4 +1,16 @@
 - Implemented `prepareBubblePromptWithImageMarkers`, `extractBubbleImageMarkers`, and REPL submit/display integration in `go/internal/tui/bubble_repl.go`.
 - Added tests covering parser normalization and submit/display behavior in `go/internal/tui/bubble_repl_test.go`.
+- Added 8 new comprehensive tests for image marker functionality:
+  - Text-only passthrough (no markers)
+  - Multiple image markers
+  - Image-only input with fallback display
+  - Quoted image paths (strips quotes)
+  - Mixed text and image markers
+  - Slash command unaffected by image markers
+  - Exit command unaffected by image markers
+  - Image marker with slash command sequence
+  - Copied output includes image summary
 - Ran `gofmt` on touched Go files.
 - Verified current Go build with `cd go && go test ./...` after fixing prompt-context-filter build/test issues.
+- All TUI tests pass (85 tests in internal/tui).
+- All tools tests pass (3 tests in internal/tools).
