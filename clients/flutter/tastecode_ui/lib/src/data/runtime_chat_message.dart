@@ -404,6 +404,17 @@ class ChatMessage {
     // would collapse into one. Give the new invocation a unique synthetic key so
     // it appends as its own element instead of merging in place.
     var forkedFreshInvocation = false;
+    if (previous != null &&
+        tool.id.trim().isNotEmpty &&
+        previous.id.trim() == tool.id.trim() &&
+        !previous.running &&
+        _hasElementsAfterToolKey(previousKey)) {
+      final syntheticKey = '${tool.id}#${_nextSyntheticToolInvocationId()}';
+      tool = tool.copyWith(id: syntheticKey);
+      previousKey = tool.key;
+      previous = null;
+      forkedFreshInvocation = true;
+    }
     // vLLM/tool-parser fallback events can arrive as already-completed
     // anonymous tool calls (no backend id). In that shape RuntimeTool.key is
     // just the tool name, so a later same-name call in the same assistant turn
@@ -508,6 +519,17 @@ class ChatMessage {
     }
     elements.add(ConversationElement.tool(merged, startedAt: receivedAt));
     _markRenderDirty();
+  }
+
+  bool _hasElementsAfterToolKey(String toolKey) {
+    for (var i = elements.length - 1; i >= 0; i -= 1) {
+      final element = elements[i];
+      if (element.kind == ConversationElementKind.tool &&
+          element.toolKey == toolKey) {
+        return i < elements.length - 1;
+      }
+    }
+    return false;
   }
 
   int _nextSyntheticToolInvocationId() => ++_syntheticToolInvocations;

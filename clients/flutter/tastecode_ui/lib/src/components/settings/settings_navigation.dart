@@ -577,7 +577,6 @@ enum _SettingsDialogSection { all, tailscale }
 enum _SettingsCategory {
   profile,
   notifications,
-  providers,
   security,
   agents,
   audio,
@@ -592,8 +591,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Profile';
       case _SettingsCategory.notifications:
         return 'Notifications';
-      case _SettingsCategory.providers:
-        return 'Providers';
       case _SettingsCategory.security:
         return 'Security';
       case _SettingsCategory.agents:
@@ -613,8 +610,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Workspace identity and scope.';
       case _SettingsCategory.notifications:
         return 'Small interface signals.';
-      case _SettingsCategory.providers:
-        return 'API provider configurations.';
       case _SettingsCategory.security:
         return 'Trust, privacy, and secrets.';
       case _SettingsCategory.agents:
@@ -634,8 +629,6 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.person_outline;
       case _SettingsCategory.notifications:
         return Icons.notifications_none_outlined;
-      case _SettingsCategory.providers:
-        return Icons.cloud_outlined;
       case _SettingsCategory.security:
         return Icons.verified_user_outlined;
       case _SettingsCategory.agents:

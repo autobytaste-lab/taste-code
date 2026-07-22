@@ -315,44 +315,6 @@ extension _SettingsDialogFormState on _SettingsDialogState {
     });
   }
 
-  Future<void> _saveProviderSettings(
-    Map<String, dynamic> providers,
-    Map<String, dynamic> models,
-    Map<String, dynamic> agentModelRouting,
-    ActiveRuntimeSettings activeRuntime,
-  ) async {
-    final current =
-        widget.settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
-    final body = WorkspaceSettingsBody(
-      teamAgent: current.teamAgent,
-      monitor: current.monitor,
-      tailscale: current.tailscale,
-      audioInference: current.audioInference,
-      activeRuntime: activeRuntime,
-      agentModelRouting: agentModelRouting,
-      providers: providers,
-      models: models,
-      performance: current.performance,
-    );
-    _setSettingsState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await widget
-          .onSaveWorkspaceSettings(WorkspaceSettingsPatch(settings: body));
-    } catch (error) {
-      if (mounted) {
-        _setSettingsState(() => _error = error.toString());
-      }
-      rethrow;
-    } finally {
-      if (mounted) {
-        _setSettingsState(() => _saving = false);
-      }
-    }
-  }
-
   String? _rawSettingsValidationError(String rawJson) {
     dynamic decoded;
     try {

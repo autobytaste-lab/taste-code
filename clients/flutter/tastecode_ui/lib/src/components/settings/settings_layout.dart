@@ -126,7 +126,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     const clientCategories = [
       _SettingsCategory.profile,
       _SettingsCategory.notifications,
-      _SettingsCategory.providers,
       _SettingsCategory.audio,
     ];
     if (!widget.showTechnicalSettings) {
@@ -135,7 +134,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     return const [
       _SettingsCategory.profile,
       _SettingsCategory.notifications,
-      _SettingsCategory.providers,
       _SettingsCategory.security,
       _SettingsCategory.agents,
       _SettingsCategory.audio,
@@ -313,7 +311,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     final tailnet = workspace?.tailscale;
     final teamAgent = workspace?.teamAgent;
     final monitor = workspace?.monitor;
-    final providers = workspace?.providers ?? const <String, dynamic>{};
     switch (category) {
       case _SettingsCategory.profile:
         return _SettingsSummaryGrid(children: [
@@ -344,14 +341,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.mark_unread_chat_alt_outlined,
             label: 'Chat badges',
             value: 'On',
-          ),
-        ]);
-      case _SettingsCategory.providers:
-        return _SettingsSummaryGrid(children: [
-          _SettingsSummaryTile(
-            icon: Icons.cloud_outlined,
-            label: 'Providers',
-            value: providers.isEmpty ? 'None' : '${providers.length}',
           ),
         ]);
       case _SettingsCategory.security:
@@ -432,9 +421,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         break;
       case _SettingsCategory.notifications:
         body = _buildNotificationSettings();
-        break;
-      case _SettingsCategory.providers:
-        body = _buildProvidersSettings();
         break;
       case _SettingsCategory.security:
         body = _buildSecuritySettings();

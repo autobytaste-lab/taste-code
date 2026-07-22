@@ -225,6 +225,48 @@ void main() {
       expect(message.tools, hasLength(2));
     });
 
+    test('appends reused id tool call after new sub-turn content', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('First lookup.');
+      message.upsertTool(RuntimeTool(
+        id: 'call_reused',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      message.appendReasoning('Need another command in the next loop.');
+      message.appendText('Now list files.');
+      message.upsertTool(RuntimeTool(
+        id: 'call_reused',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: 'README.md\nlib',
+        isError: false,
+        running: false,
+      ));
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ],
+      );
+      expect(elements[1].tool?.input, '{"command":"pwd"}');
+      expect(elements[4].tool?.input, '{"command":"ls"}');
+      expect(message.tools, hasLength(2));
+    });
+
     test(
         'keeps two in-flight same-name same-input tool calls as distinct elements',
         () {
