@@ -132,8 +132,12 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
     if (workspace.isEmpty) {
       return;
     }
-    _chatHistoryByWorkspace[workspace] = sortProjectChatHistoryByTimestampDesc(
-        dedupeProjectChatHistory(history));
+    final existing = _chatHistoryByWorkspace[workspace] ?? const [];
+    _chatHistoryByWorkspace[workspace] = mergeProjectChatHistoryRefresh(
+      existing: existing,
+      refreshed: history,
+      archivedIds: _archivedChatHistoryIdsForWorkspace(workspace),
+    );
     _chatHistoryLoadingWorkspaces.remove(workspace);
   }
 

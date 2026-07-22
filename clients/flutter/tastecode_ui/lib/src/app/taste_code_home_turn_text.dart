@@ -54,7 +54,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     for (final buf in _pendingAssistantText.values) {
       totalSize += buf.length;
     }
-    final limit = _TasteCodeHomeState._pendingAssistantTextSizeLimit;
+    const limit = _TasteCodeHomeState._pendingAssistantTextSizeLimit;
     if (totalSize <= limit) {
       return;
     }
@@ -209,7 +209,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         _ensureAssistantForChat(
           entry.chat,
           startedAt: entry.receivedAt,
-        ).appendText(
+        ).appendLiveTextPreviewBounded(
           entry.text,
           receivedAt: entry.receivedAt,
         );
@@ -370,7 +370,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (assistantStartedAt != null &&
         latestUserStartedAt != null &&
         assistantStartedAt.isBefore(latestUserStartedAt)) {
-      assistantStartedAt = latestUserStartedAt.add(const Duration(milliseconds: 1));
+      assistantStartedAt =
+          latestUserStartedAt.add(const Duration(milliseconds: 1));
     }
 
     final assistant = ChatMessage.assistant(

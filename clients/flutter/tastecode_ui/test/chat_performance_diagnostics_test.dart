@@ -924,6 +924,83 @@ void main() {}
       );
     });
 
+    test('history refresh keeps existing rows missing from a partial reload',
+        () {
+      final old = ProjectChatHistoryItem(
+        chatId: 'old-chat',
+        title: 'Old chat',
+        preview: 'old preview',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 2),
+      );
+      final newer = ProjectChatHistoryItem(
+        chatId: 'newer-chat',
+        title: 'Newer chat',
+        preview: 'newer preview',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 3),
+        updatedAt: DateTime(2026, 1, 4),
+      );
+      final refreshedOld = old.copyWith(
+        title: 'Old chat refreshed',
+        preview: 'fresh preview',
+        createdAt: DateTime(2026, 5, 1),
+        updatedAt: DateTime(2026, 5, 1),
+      );
+
+      final merged = mergeProjectChatHistoryRefresh(
+        existing: [newer, old],
+        refreshed: [refreshedOld],
+      );
+
+      expect(merged.map((item) => item.chatId), ['newer-chat', 'old-chat']);
+      expect(merged.last.title, 'Old chat refreshed');
+      expect(merged.last.updatedAt, old.updatedAt);
+    });
+
+    test('history refresh applies archive filter to retained rows', () {
+      final archived = ProjectChatHistoryItem(
+        chatId: 'archived-chat',
+        title: 'Archived chat',
+        preview: 'archived preview',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 2),
+      );
+      final visible = archived.copyWith(
+        chatId: 'visible-chat',
+        sessionGroupId: 'visible-chat',
+        title: 'Visible chat',
+      );
+
+      final merged = mergeProjectChatHistoryRefresh(
+        existing: [archived, visible],
+        refreshed: const [],
+        archivedIds: {'archived-chat'},
+      );
+
+      expect(merged.map((item) => item.chatId), ['visible-chat']);
+    });
+
     test('reports cached summary and hydrated detail counts', () {
       final store = ConversationStore();
       final active = ChatConversation(id: 'active', title: 'Active');

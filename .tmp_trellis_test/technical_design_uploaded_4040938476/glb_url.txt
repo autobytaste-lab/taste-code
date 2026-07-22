@@ -1,1 +1,0 @@
-http://127.0.0.1:8765/api/trellis/files/trellis_fe4f6bf116f241d8bf46d7cb50192c53.glb

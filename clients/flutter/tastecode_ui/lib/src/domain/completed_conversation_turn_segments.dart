@@ -205,9 +205,49 @@ List<ConversationElement> completedFinalOutputElementsAfterLastTool(
 
   final fallbackFinalText = finalText.trim();
   if (fallbackFinalText.isNotEmpty) {
+    final parsedFinalText = _lastAssistantTextAfterAnyTool(elements);
+    if (parsedFinalText != null &&
+        parsedFinalText.text.trim().isNotEmpty &&
+        _completedFinalTextContainsSegment(
+          fallbackFinalText,
+          parsedFinalText.text,
+        )) {
+      return <ConversationElement>[parsedFinalText];
+    }
     return <ConversationElement>[
       ConversationElement.text(fallbackFinalText),
     ];
   }
   return deduped;
+}
+
+ConversationElement? _lastAssistantTextAfterAnyTool(
+  List<ConversationElement> elements,
+) {
+  for (var index = elements.length - 1; index >= 0; index--) {
+    final element = elements[index];
+    if (element.kind != ConversationElementKind.text ||
+        element.text.trim().isEmpty) {
+      continue;
+    }
+    for (var earlier = index - 1; earlier >= 0; earlier--) {
+      final previous = elements[earlier];
+      if (previous.kind == ConversationElementKind.tool &&
+          previous.tool != null) {
+        return element;
+      }
+    }
+  }
+  return null;
+}
+
+bool _completedFinalTextContainsSegment(String finalText, String segmentText) {
+  final canonicalFinal = _normalizeCompletedFinalText(finalText);
+  final canonicalSegment = _normalizeCompletedFinalText(segmentText);
+  if (canonicalFinal.isEmpty || canonicalSegment.isEmpty) {
+    return false;
+  }
+  return canonicalFinal == canonicalSegment ||
+      canonicalFinal.endsWith(canonicalSegment) ||
+      canonicalFinal.contains(canonicalSegment);
 }

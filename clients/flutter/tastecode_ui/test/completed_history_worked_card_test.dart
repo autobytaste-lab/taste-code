@@ -96,6 +96,70 @@ void main() {
     },
   );
 
+  test(
+    'vLLM raw transcript uses parsed post-tool assistant text as final response',
+    () {
+      final firstTool = RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: jsonEncode({'command': 'cat pubspec.yaml'}),
+        output: 'pubspec contents',
+        isError: false,
+        running: false,
+      );
+      final duplicateParsedTool = RuntimeTool(
+        id: 'display_vllm_tool_0',
+        name: 'bash',
+        input: jsonEncode({'command': 'cat pubspec.yaml'}),
+        output: '',
+        isError: false,
+        running: false,
+      );
+      final finalAnswer = 'Final answer: the vLLM worked tab is compact.';
+      final rawVllmText = [
+        '<think>I should inspect the project.</think>',
+        'I will inspect the project.',
+        '<tool_call>{"name":"bash","arguments":{"command":"cat pubspec.yaml"}}</tool_call>',
+        finalAnswer,
+      ].join('\n');
+      final segments = CompletedConversationTurnSegments.fromElements(
+        [
+          ConversationElement.reasoning('I should inspect the project.'),
+          ConversationElement.text('I will inspect the project.'),
+          ConversationElement.tool(firstTool),
+          // vLLM-compatible display parsing can also expose the raw tool call
+          // embedded in assistant text as a parsed tool element. The final
+          // answer after that duplicate parsed tool should still be treated as
+          // the assistant response, not left in the Worked transcript.
+          ConversationElement.tool(duplicateParsedTool),
+          ConversationElement.text(finalAnswer),
+        ],
+        finalText: rawVllmText,
+      );
+
+      expect(
+        segments
+            .visibleFinalResponseElements(finalText: rawVllmText)
+            .single
+            .text,
+        finalAnswer,
+      );
+      expect(
+        segments.workTranscriptElements
+            .where((element) => element.kind == ConversationElementKind.text)
+            .map((element) => element.text)
+            .toList(),
+        ['I will inspect the project.'],
+      );
+      expect(
+        segments.workTranscriptElements.any((element) =>
+            element.kind == ConversationElementKind.text &&
+            element.text == finalAnswer),
+        isFalse,
+      );
+    },
+  );
+
   testWidgets(
     'completed history replay inserts collapsed Worked card before assistant answer',
     (tester) async {

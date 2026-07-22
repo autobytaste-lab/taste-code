@@ -98,6 +98,15 @@ class ChatMessage {
   /// The raw text is preserved in memory for backend sync and history.
   bool _hideInlineText = false;
 
+  /// Active long-running streams can produce very large assistant messages.
+  /// Re-rendering a huge Markdown/string on every token batch makes Flutter lag
+  /// and can eventually get the web tab killed by the browser. Keep the live
+  /// inline preview bounded while preserving the full raw text in the message
+  /// buffer for final-output de-dupe and history sync.
+  bool _liveTextPreviewCompacted = false;
+
+  bool get liveTextPreviewCompacted => _liveTextPreviewCompacted;
+
   /// Whether inline streaming text should be hidden from the UI.
   /// Returns true when the turn has completed and the final summary
   /// widget should take precedence.
@@ -313,6 +322,53 @@ class ChatMessage {
       return;
     }
     elements.add(ConversationElement.text(value, startedAt: timestamp));
+    _markRenderDirty();
+  }
+
+  void appendLiveTextPreviewBounded(
+    String value, {
+    DateTime? startedAt,
+    DateTime? receivedAt,
+    int maxPreviewChars = 12000,
+  }) {
+    appendText(value, startedAt: startedAt, receivedAt: receivedAt);
+    if (turnDone || text.length <= maxPreviewChars) {
+      return;
+    }
+    final fullText = text;
+    final tail = _tailPreservingLineBoundary(fullText, maxPreviewChars);
+    final omitted = fullText.length - tail.length;
+    if (omitted <= 0) {
+      return;
+    }
+    final preview = '[Live output compacted: showing latest '
+        '${tail.length} of ${fullText.length} characters to keep the UI responsive.]\n\n'
+        '$tail';
+    _replaceVisibleTextElementsWithPreview(preview);
+    _liveTextPreviewCompacted = true;
+  }
+
+  void restoreFullTextAfterLivePreviewCompaction() {
+    if (!_liveTextPreviewCompacted) {
+      return;
+    }
+    final fullText = text;
+    _replaceVisibleTextElementsWithPreview(fullText);
+    _liveTextPreviewCompacted = false;
+  }
+
+  void _replaceVisibleTextElementsWithPreview(String preview) {
+    elements.removeWhere(
+      (element) => element.kind == ConversationElementKind.text,
+    );
+    if (preview.trim().isNotEmpty) {
+      var insertIndex = 0;
+      while (insertIndex < elements.length &&
+          elements[insertIndex].kind == ConversationElementKind.reasoning) {
+        insertIndex++;
+      }
+      elements.insert(insertIndex, ConversationElement.text(preview));
+    }
     _markRenderDirty();
   }
 
@@ -762,6 +818,18 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
     return List<ConversationElement>.unmodifiable(source);
   }
   return List<ConversationElement>.unmodifiable(out);
+}
+
+String _tailPreservingLineBoundary(String text, int maxChars) {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  final start = text.length - maxChars;
+  final newline = text.indexOf('\n', start);
+  if (newline >= 0 && newline + 1 < text.length) {
+    return text.substring(newline + 1);
+  }
+  return text.substring(start);
 }
 
 List<ConversationElement> _fallbackConversationElementsForDisplay(

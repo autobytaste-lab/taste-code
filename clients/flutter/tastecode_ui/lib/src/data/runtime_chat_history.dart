@@ -265,6 +265,50 @@ List<ProjectChatHistoryItem> mergeProjectChatHistory({
   );
 }
 
+List<ProjectChatHistoryItem> mergeProjectChatHistoryRefresh({
+  required Iterable<ProjectChatHistoryItem> existing,
+  required Iterable<ProjectChatHistoryItem> refreshed,
+  Set<String> archivedIds = const <String>{},
+}) {
+  final visibleExisting = dedupeProjectChatHistory(
+    _filterArchivedChatHistoryEntries(existing, archivedIds),
+  );
+  final visibleRefreshed = dedupeProjectChatHistory(
+    _filterArchivedChatHistoryEntries(refreshed, archivedIds),
+  );
+  final byId = <String, ProjectChatHistoryItem>{
+    for (final item in visibleExisting)
+      if (canonicalProjectChatHistoryId(item.chatId).isNotEmpty)
+        canonicalProjectChatHistoryId(item.chatId): item,
+  };
+  for (final item in visibleRefreshed) {
+    final chatId = canonicalProjectChatHistoryId(item.chatId);
+    final sessionGroupId = canonicalProjectChatHistoryId(item.sessionGroupId);
+    final existingId = <String>[chatId, sessionGroupId]
+        .where((id) => id.isNotEmpty)
+        .firstWhere(
+          byId.containsKey,
+          orElse: () => chatId.isNotEmpty ? chatId : sessionGroupId,
+        );
+    if (existingId.isEmpty) {
+      continue;
+    }
+    final previous = byId[existingId];
+    byId[existingId] = previous == null
+        ? item.copyWith(chatId: existingId, sessionGroupId: existingId)
+        : mergeProjectChatHistoryItemPreservingOrder(
+            existing: previous,
+            replacement: item.copyWith(
+              chatId: existingId,
+              sessionGroupId: existingId,
+            ),
+          );
+  }
+  return sortProjectChatHistoryByTimestampDesc(
+    dedupeProjectChatHistory(byId.values),
+  );
+}
+
 List<ProjectChatHistoryItem> sortProjectChatHistoryByCreatedDesc(
   Iterable<ProjectChatHistoryItem> history,
 ) {

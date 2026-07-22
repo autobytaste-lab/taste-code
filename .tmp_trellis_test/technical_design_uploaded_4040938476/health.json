@@ -1,1 +1,0 @@
-{"ok":true,"loaded":true,"model":"/home/dev/models/TRELLIS.2-4B-dinov2-fallback","cuda":true,"load_error":"","note":"Model loads lazily on /generate. If generation reports a gated facebook/dinov3 error, authenticate Hugging Face on this host."}

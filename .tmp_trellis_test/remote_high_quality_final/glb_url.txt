@@ -1,1 +1,0 @@
-http://192.168.100.103:7861/files/trellis_fe297d2437b0433cbb4506e3b0daa407.glb
