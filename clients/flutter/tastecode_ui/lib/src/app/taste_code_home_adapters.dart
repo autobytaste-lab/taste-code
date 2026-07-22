@@ -170,7 +170,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       reviewTabOpen: _reviewTabOpen,
       filesTabOpen: _filesTabOpen,
       workforce: trackedWorkforceForChat(_activeChat),
-      turnWorkSummaries: turnWorkSummariesForChat(_activeChat),
+      turnWorkSummaries: turnWorkSummariesForReviewPanel(_activeChat),
       workforceTabOpen: _workforceTabOpen,
       onStopTeam: _stopWorkforceTeam,
       settingsTabOpen: _settingsTabOpen,

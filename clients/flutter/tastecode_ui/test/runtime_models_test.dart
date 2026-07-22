@@ -58,6 +58,61 @@ void _chatTurnTimestampTests() {
       expect(message.elements.single.tool?.createdAt, toolAt);
     });
 
+    test(
+        'hydrates loaded assistant tool elements with rich top-level tool data',
+        () {
+      final message = ProjectChatMessage.fromJson({
+        'role': 'assistant',
+        'text': 'final answer',
+        'createdAt': '2026-07-18T12:00:01Z',
+        'elements': [
+          {
+            'kind': 'text',
+            'createdAt': '2026-07-18T12:00:01.100Z',
+            'text': 'I will inspect the workspace.',
+          },
+          {
+            'kind': 'tool',
+            'createdAt': '2026-07-18T12:00:02Z',
+            'tool': {
+              'id': 'tool-1',
+              'name': 'Bash',
+              'input': '{"command":"pwd"}',
+            },
+          },
+          {
+            'kind': 'text',
+            'createdAt': '2026-07-18T12:00:03Z',
+            'text': 'The workspace is ready.',
+          },
+        ],
+        'tools': [
+          {
+            'id': 'tool-1',
+            'name': 'Bash',
+            'input': '{"command":"pwd"}',
+            'output': '/Users/dev/project',
+            'running': false,
+          },
+        ],
+      }).toChatMessage();
+
+      expect(message.text, 'final answer');
+      expect(message.tools, hasLength(1));
+      expect(message.tools['tool-1']?.output, '/Users/dev/project');
+      expect(
+        message.elements.map((element) => element.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+        ],
+      );
+      expect(message.elements[1].tool?.output, '/Users/dev/project');
+      expect(message.elements[1].startedAt,
+          DateTime.parse('2026-07-18T12:00:02Z'));
+    });
+
     test('timestamps runtime tool events from event created time', () {
       final eventAt = DateTime.parse('2026-07-18T12:00:04Z');
 
@@ -308,7 +363,8 @@ void _turnWorkSummaryTests() {
       expect(chat.activeAssistant, isNull);
     });
 
-    test('drops loaded worked status assistant rows from hydrated chat body', () {
+    test('drops loaded worked status assistant rows from hydrated chat body',
+        () {
       final conversation = ProjectChatConversation(
         chatId: 'chat-1',
         title: 'Chat',
@@ -639,6 +695,54 @@ void _turnWorkSummaryTests() {
       expect(summaries.single.message, same(active));
     });
 
+    test(
+        'review panel summaries omit the currently tracked workforce detail card',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final active = ChatMessage.assistant(
+        'live answer',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('active prompt'),
+      ]);
+      chat.activeAssistant = active;
+
+      expect(turnWorkSummariesForChat(chat), hasLength(1));
+      expect(turnWorkSummariesForReviewPanel(chat), isEmpty);
+    });
+
+    test(
+        'review panel summaries keep previous turns while omitting current tracked workforce',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')..busy = true;
+      final historical = ChatMessage.assistant(
+        'previous answer',
+        startedAt: DateTime.parse('2026-07-15T00:00:00Z'),
+      )
+        ..completedAt = DateTime.parse('2026-07-15T00:00:08Z')
+        ..workforce =
+            _testWorkforce('team-history', 'agent-history', 'completed');
+      final active = ChatMessage.assistant(
+        'live answer',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:01:00Z'),
+      )..workforce = _testWorkforce('team-active', 'agent-active', 'running');
+      chat.messages.addAll([
+        ChatMessage.user('previous prompt'),
+        historical,
+        ChatMessage.user('active prompt'),
+      ]);
+      chat.activeAssistant = active;
+
+      final summaries = turnWorkSummariesForReviewPanel(chat);
+
+      expect(summaries, hasLength(1));
+      expect(summaries.single.message, same(historical));
+      expect(summaries.single.workforce.teamIds, ['team-history']);
+    });
+
     test('skips plain text-only assistant turns', () {
       final chat = ChatConversation(id: 'chat-1', title: 'Chat');
       chat.messages.addAll([
@@ -860,7 +964,6 @@ RuntimeWorkforce _testWorkforce(
     ],
   });
 }
-
 
 void _terminalConversationStatusTests() {
   group('terminal conversation status', () {

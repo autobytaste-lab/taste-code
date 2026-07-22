@@ -423,7 +423,7 @@ class _Composer extends StatelessWidget {
   final Future<void> Function() onRefreshSkills;
   final ValueChanged<SkillCatalogEntry> onAddSkillToChat;
   final ValueChanged<List<XFile>> onFilesDropped;
-  final Future<void> Function() onPasteImage;
+  final Future<bool> Function() onPasteImage;
   final ValueChanged<ChatAttachment> onRemoveAttachment;
   final ValueChanged<QueuedChatInput> onRemoveQueuedInput;
   final ValueChanged<QueuedChatInput> onSendQueuedInputAsSteer;
@@ -451,182 +451,181 @@ class _Composer extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 980),
         child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (queuedInputs.isNotEmpty) ...[
-                _QueuedInputPopup(
-                  queuedInputs: queuedInputs,
-                  onRemove: onRemoveQueuedInput,
-                  onSendAsSteer: onSendQueuedInputAsSteer,
-                ),
-                const SizedBox(height: 8),
-              ],
-              if (pendingAsk != null) ...[
-                _PendingAskAnswerPopup(
-                  ask: pendingAsk!,
-                  assistantText: pendingAskAssistantText,
-                  compact: false,
-                  onAnswer: onAnswerAsk,
-                ),
-                const SizedBox(height: 8),
-              ],
-              if (todos.isNotEmpty) ...[
-                _TodoPopup(todos: todos),
-                const SizedBox(height: 8),
-              ],
-              if (activeSkills.isNotEmpty) ...[
-                SkillStackBadges(
-                  skills: activeSkills,
-                  onRemove: onRemoveActiveSkill,
-                ),
-                const SizedBox(height: 8),
-              ],
-              _ComposerFileChangeStatusPopup(
-                summary: turnChangeSummary,
-                compact: false,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (queuedInputs.isNotEmpty) ...[
+              _QueuedInputPopup(
+                queuedInputs: queuedInputs,
+                onRemove: onRemoveQueuedInput,
+                onSendAsSteer: onSendQueuedInputAsSteer,
               ),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, value, _) {
-                  final mention = _skillMentionGuideQuery(value);
-                  if (mention != null) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _SkillMentionGuidePopup(
-                        query: mention.query,
-                        skills: skills,
-                        activeSkills: activeSkills,
-                        loading: skillsLoading,
-                        mobileLayout: false,
-                        onRefreshSkills: onRefreshSkills,
-                        onSelectSkill: (skill) =>
-                            _insertSkillMention(mention, skill),
-                      ),
-                    );
-                  }
-                  final query = _slashCommandGuideQuery(value);
-                  if (query == null) {
-                    return const SizedBox.shrink();
-                  }
+              const SizedBox(height: 8),
+            ],
+            if (pendingAsk != null) ...[
+              _PendingAskAnswerPopup(
+                ask: pendingAsk!,
+                assistantText: pendingAskAssistantText,
+                compact: false,
+                onAnswer: onAnswerAsk,
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (todos.isNotEmpty) ...[
+              _TodoPopup(todos: todos),
+              const SizedBox(height: 8),
+            ],
+            if (activeSkills.isNotEmpty) ...[
+              SkillStackBadges(
+                skills: activeSkills,
+                onRemove: onRemoveActiveSkill,
+              ),
+              const SizedBox(height: 8),
+            ],
+            _ComposerFileChangeStatusPopup(
+              summary: turnChangeSummary,
+              compact: false,
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                final mention = _skillMentionGuideQuery(value);
+                if (mention != null) {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: _SlashCommandGuidePopup(
-                      query: query,
+                    child: _SkillMentionGuidePopup(
+                      query: mention.query,
+                      skills: skills,
+                      activeSkills: activeSkills,
+                      loading: skillsLoading,
                       mobileLayout: false,
-                      onSelectCommand: _insertSlashCommand,
+                      onRefreshSkills: onRefreshSkills,
+                      onSelectSkill: (skill) =>
+                          _insertSkillMention(mention, skill),
                     ),
                   );
-                },
-              ),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: palette.inputBackground,
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: palette.shadow.withValues(
-                            alpha: palette.darkPanels ? 0.34 : 1,
-                          ),
-                          blurRadius: palette.darkPanels ? 20 : 24,
-                          offset: const Offset(0, 12),
+                }
+                final query = _slashCommandGuideQuery(value);
+                if (query == null) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _SlashCommandGuidePopup(
+                    query: query,
+                    mobileLayout: false,
+                    onSelectCommand: _insertSlashCommand,
+                  ),
+                );
+              },
+            ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.inputBackground,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.shadow.withValues(
+                          alpha: palette.darkPanels ? 0.34 : 1,
                         ),
-                      ],
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 11, 12, 10),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (attachments.isNotEmpty) ...[
-                            _AttachmentStrip(
-                              attachments: attachments,
-                              onRemove: onRemoveAttachment,
-                            ),
-                            const SizedBox(height: 8),
-                          ] else if (dropActive) ...[
-                            const _DropHint(),
-                            const SizedBox(height: 8),
-                          ],
-                          _ComposerTextInput(
-                            controller: controller,
-                            focusNode: focusNode,
-                            mobileLayout: false,
-                            uiMode: uiMode,
-                            voiceComposerStatus: voiceComposerStatus,
-                            voiceRecording: voiceRecording,
-                            voiceTranscribing: voiceTranscribing,
-                            onPasteImage: onPasteImage,
-                            onSubmit: onSubmit,
+                        blurRadius: palette.darkPanels ? 20 : 24,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 11, 12, 10),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (attachments.isNotEmpty) ...[
+                          _AttachmentStrip(
+                            attachments: attachments,
+                            onRemove: onRemoveAttachment,
                           ),
                           const SizedBox(height: 8),
-                          _ComposerQuickActions(
-                            onInsertQuickPrompt: onInsertQuickPrompt,
-                          ),
-                          const SizedBox(height: 6),
-                          _ComposerFooter(
-                            busy: busy,
-                            attachments: attachments,
-                            permissionMode: permissionMode,
-                            turnEconomyMode: turnEconomyMode,
-                            chatThinkingMode: chatThinkingMode,
-                            vllmTemperature: vllmTemperature,
-                            showVllmTemperature:
-                                _composerRouteIsVllm(activeModelRoute),
-                            showChatThinkingMode:
-                                shouldShowChatThinkingModeMenu(
-                                    activeModelRoute, uiMode),
-                            uiMode: uiMode,
-                            contextWindow: contextWindow,
-                            skills: skills,
-                            activeSkills: activeSkills,
-                            skillsLoading: skillsLoading,
-                            onPickAttachments: onPickAttachments,
-                            onPickVoiceAudio: onPickVoiceAudio,
-                            onOpenPlugins: onOpenPlugins,
-                            onRefreshSkills: onRefreshSkills,
-                            onAddSkillToChat: onAddSkillToChat,
-                            voiceRecording: voiceRecording,
-                            voiceTranscribing: voiceTranscribing,
-                            onSelectPermissionMode: onSelectPermissionMode,
-                            onSelectTurnEconomyMode: onSelectTurnEconomyMode,
-                            onSelectChatThinkingMode: onSelectChatThinkingMode,
-                            onSelectVllmTemperature: onSelectVllmTemperature,
-                            onSelectUIMode: onSelectUIMode,
-                            onStopTurn: onStopTurn,
-                            onSubmit: onSubmit,
-                          ),
+                        ] else if (dropActive) ...[
+                          const _DropHint(),
+                          const SizedBox(height: 8),
                         ],
-                      ),
+                        _ComposerTextInput(
+                          controller: controller,
+                          focusNode: focusNode,
+                          mobileLayout: false,
+                          uiMode: uiMode,
+                          voiceComposerStatus: voiceComposerStatus,
+                          voiceRecording: voiceRecording,
+                          voiceTranscribing: voiceTranscribing,
+                          onPasteImage: onPasteImage,
+                          onSubmit: onSubmit,
+                        ),
+                        const SizedBox(height: 8),
+                        _ComposerQuickActions(
+                          onInsertQuickPrompt: onInsertQuickPrompt,
+                        ),
+                        const SizedBox(height: 6),
+                        _ComposerFooter(
+                          busy: busy,
+                          attachments: attachments,
+                          permissionMode: permissionMode,
+                          turnEconomyMode: turnEconomyMode,
+                          chatThinkingMode: chatThinkingMode,
+                          vllmTemperature: vllmTemperature,
+                          showVllmTemperature:
+                              _composerRouteIsVllm(activeModelRoute),
+                          showChatThinkingMode: shouldShowChatThinkingModeMenu(
+                              activeModelRoute, uiMode),
+                          uiMode: uiMode,
+                          contextWindow: contextWindow,
+                          skills: skills,
+                          activeSkills: activeSkills,
+                          skillsLoading: skillsLoading,
+                          onPickAttachments: onPickAttachments,
+                          onPickVoiceAudio: onPickVoiceAudio,
+                          onOpenPlugins: onOpenPlugins,
+                          onRefreshSkills: onRefreshSkills,
+                          onAddSkillToChat: onAddSkillToChat,
+                          voiceRecording: voiceRecording,
+                          voiceTranscribing: voiceTranscribing,
+                          onSelectPermissionMode: onSelectPermissionMode,
+                          onSelectTurnEconomyMode: onSelectTurnEconomyMode,
+                          onSelectChatThinkingMode: onSelectChatThinkingMode,
+                          onSelectVllmTemperature: onSelectVllmTemperature,
+                          onSelectUIMode: onSelectUIMode,
+                          onStopTurn: onStopTurn,
+                          onSubmit: onSubmit,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(height: 5),
-              _ComposerMetaLine(
-                session: session,
-                activeModelRoute: activeModelRoute,
-                gitStatus: gitStatus,
-                providerChoices: providerChoices,
-                modelChoices: modelChoices,
-                providerLoading: providerLoading,
-                modelLoading: modelLoading,
-                providerError: providerError,
-                modelError: modelError,
-                showProviderAndModel: showProviderAndModel,
-                status: status,
-                onSelectProvider: onSelectProvider,
-                onSelectModel: onSelectModel,
-                onCheckoutBranch: onCheckoutBranch,
-                isNewChat: isNewChat,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 5),
+            _ComposerMetaLine(
+              session: session,
+              activeModelRoute: activeModelRoute,
+              gitStatus: gitStatus,
+              providerChoices: providerChoices,
+              modelChoices: modelChoices,
+              providerLoading: providerLoading,
+              modelLoading: modelLoading,
+              providerError: providerError,
+              modelError: modelError,
+              showProviderAndModel: showProviderAndModel,
+              status: status,
+              onSelectProvider: onSelectProvider,
+              onSelectModel: onSelectModel,
+              onCheckoutBranch: onCheckoutBranch,
+              isNewChat: isNewChat,
+            ),
+          ],
         ),
-      );
+      ),
+    );
     return DropTarget(
       onDragEntered: (_) => onDropActiveChanged(true),
       onDragExited: (_) => onDropActiveChanged(false),

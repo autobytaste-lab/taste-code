@@ -139,6 +139,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _skillsSaving = false;
   String _skillsError = '';
   List<ChatAttachment> _pendingAttachments = const [];
+  bool _clipboardImagePasteInFlight = false;
   final AudioRecorder _voiceRecorder = AudioRecorder();
   final RuntimeRealtimeVoiceApiClient _realtimeVoiceApi =
       FakeRealtimeVoiceApiClient();

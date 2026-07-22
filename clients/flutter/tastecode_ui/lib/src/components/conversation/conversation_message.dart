@@ -281,6 +281,9 @@ class _MessageView extends StatelessWidget {
                 deferLatestAssistantRichContent,
             hideStreamingAssistantText:
                 isLatestAssistant && !message.turnDone && !hasLiveToolActivity,
+            hideStreamingReasoningText: isLatestAssistant &&
+                !message.turnDone &&
+                message.usesVLLMConversationDisplay,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final showCompletedWorkDurationSummary =
@@ -704,6 +707,7 @@ class _UserMessageImageAttachmentCardState
     final file = _resolved.file;
     final exists = _resolved.exists;
     final openPath = _resolved.openPath;
+
     return Container(
       width: 190,
       decoration: BoxDecoration(
@@ -1243,11 +1247,13 @@ class _LMStudioReasoningBlock extends StatefulWidget {
   const _LMStudioReasoningBlock({
     required this.text,
     required this.streaming,
+    this.hideStreamingText = false,
     this.duration,
   });
 
   final String text;
   final bool streaming;
+  final bool hideStreamingText;
   final Duration? duration;
 
   @override
@@ -1382,6 +1388,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
         : const Color(0xFF064E3B).withValues(alpha: 0.45);
     const cardBgColor = Colors.transparent;
     const darkCardBgColor = Colors.transparent;
+    final showReasoningText =
+        _expanded || (widget.streaming && !widget.hideStreamingText);
 
     return Container(
       key: const ValueKey('reasoning-block'),
@@ -1460,9 +1468,10 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // "Thinking..." text while streaming (no live timer)
+                    // "Thinking" text while streaming; hidden reasoning text stays
+                    // out of the conversation body for vLLM, matching Codex.
                     const Text(
-                      'Thinking...',
+                      'Thinking',
                       style: TextStyle(
                         fontSize: 12,
                         color: Color(0xFF6B7280),
@@ -1508,7 +1517,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
             duration: const Duration(milliseconds: 250),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: _expanded || widget.streaming
+            child: showReasoningText
                 ? Container(
                     constraints: const BoxConstraints(maxHeight: 200),
                     decoration: BoxDecoration(

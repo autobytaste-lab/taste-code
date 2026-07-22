@@ -905,22 +905,40 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     _focusNode.requestFocus();
   }
 
-  Future<void> _pasteClipboardImage() async {
-    final image = await readClipboardImagePayload();
-    if (image == null) {
-      return;
+  Future<bool> _pasteClipboardImage() async {
+    if (_clipboardImagePasteInFlight) {
+      return true;
     }
-    await _addAttachmentFiles([image.toXFile()]);
-    if (mounted) {
-      showTasteCodeToast(context, 'Pasted clipboard image');
+    _clipboardImagePasteInFlight = true;
+    try {
+      final image = await readClipboardImagePayload();
+      if (image == null) {
+        return false;
+      }
+      await _addAttachmentFiles([image.toXFile()]);
+      if (mounted) {
+        showTasteCodeToast(context, 'Pasted clipboard image');
+      }
+      return true;
+    } finally {
+      _clipboardImagePasteInFlight = false;
     }
+  }
+
+  String _attachmentDedupeKey(ChatAttachment attachment) {
+    final source = firstNonEmpty([
+      attachment.previewPath.trim(),
+      attachment.path.trim(),
+      attachment.name.trim(),
+    ]);
+    return '${attachment.kind}:$source';
   }
 
   Future<void> _addAttachmentFiles(Iterable<XFile> files) async {
     final next = <ChatAttachment>[
       ..._pendingAttachments,
     ];
-    final seen = next.map((item) => item.path).toSet();
+    final seen = next.map(_attachmentDedupeKey).toSet();
     for (final file in files) {
       final label = firstNonEmpty([
         file.name.trim(),
@@ -955,7 +973,8 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
             uploadRoot: root.path,
           );
         }
-        if (seen.add(attachment.path)) {
+        final dedupeKey = _attachmentDedupeKey(attachment);
+        if (seen.add(dedupeKey)) {
           next.add(attachment);
         } else {
           unawaited(deleteTemporaryChatAttachments([attachment]));

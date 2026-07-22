@@ -15,8 +15,9 @@ type RuntimeSessionState string
 type RuntimeEventType string
 
 const (
-	RuntimeSessionReady  RuntimeSessionState = "ready"
-	RuntimeSessionClosed RuntimeSessionState = "closed"
+	RuntimeSessionReady   RuntimeSessionState = "ready"
+	RuntimeSessionRunning RuntimeSessionState = "running"
+	RuntimeSessionClosed  RuntimeSessionState = "closed"
 
 	RuntimeEventSessionStarted RuntimeEventType = "session_started"
 	RuntimeEventMessage        RuntimeEventType = "message"
@@ -60,11 +61,18 @@ type RuntimeBridge interface {
 	Subscribe(ctx context.Context, sessionID SessionID) (<-chan RuntimeEvent, func())
 }
 
+type RuntimeEventHistory interface {
+	RuntimeBridge
+	SessionView(ctx context.Context, sessionID SessionID) (RuntimeSessionView, bool)
+	EventsSince(ctx context.Context, sessionID SessionID, afterEventID string, limit int) ([]RuntimeEvent, bool)
+}
+
 type MemoryRuntimeBridge struct {
 	mu          sync.Mutex
 	clock       Clock
 	executor    GatewayToolExecutor
 	sessions    map[SessionID]RuntimeSessionView
+	events      map[SessionID][]RuntimeEvent
 	subscribers map[SessionID]map[chan RuntimeEvent]struct{}
 }
 
@@ -76,6 +84,7 @@ func NewMemoryRuntimeBridge(clock Clock) *MemoryRuntimeBridge {
 	return &MemoryRuntimeBridge{
 		clock:       clock,
 		sessions:    map[SessionID]RuntimeSessionView{},
+		events:      map[SessionID][]RuntimeEvent{},
 		subscribers: map[SessionID]map[chan RuntimeEvent]struct{}{},
 	}
 }
@@ -167,13 +176,55 @@ func (b *MemoryRuntimeBridge) Subscribe(ctx context.Context, sessionID SessionID
 	return ch, cancel
 }
 
-// MemoryRuntimeBridge.publishLocked implements the publish locked operation for the
-// MemoryRuntimeBridge receiver.
+// eventsSinceLocked returns a copy of events after afterEventID. Empty or unknown
+// afterEventID replays the retained history from the beginning. Caller holds the
+// owning bridge lock.
+func eventsSinceLocked(events []RuntimeEvent, afterEventID string, limit int) []RuntimeEvent {
+	start := 0
+	if afterEventID != "" {
+		for i, event := range events {
+			if event.ID == afterEventID {
+				start = i + 1
+				break
+			}
+		}
+	}
+	if start > len(events) {
+		start = len(events)
+	}
+	selected := events[start:]
+	if limit > 0 && len(selected) > limit {
+		selected = selected[len(selected)-limit:]
+	}
+	out := make([]RuntimeEvent, len(selected))
+	copy(out, selected)
+	return out
+}
+
 func (b *MemoryRuntimeBridge) publishLocked(event RuntimeEvent) {
+	b.events[event.SessionID] = append(b.events[event.SessionID], event)
 	for ch := range b.subscribers[event.SessionID] {
 		select {
 		case ch <- event:
 		default:
 		}
 	}
+}
+
+// MemoryRuntimeBridge.SessionView returns the latest in-memory session view.
+func (b *MemoryRuntimeBridge) SessionView(_ context.Context, sessionID SessionID) (RuntimeSessionView, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	view, ok := b.sessions[sessionID]
+	return view, ok
+}
+
+// MemoryRuntimeBridge.EventsSince returns persisted events for reconnect replay.
+func (b *MemoryRuntimeBridge) EventsSince(_ context.Context, sessionID SessionID, afterEventID string, limit int) ([]RuntimeEvent, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.sessions[sessionID]; !ok {
+		return nil, false
+	}
+	return eventsSinceLocked(b.events[sessionID], afterEventID, limit), true
 }

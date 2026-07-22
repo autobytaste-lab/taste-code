@@ -23,7 +23,7 @@ class _ComposerTextInput extends StatelessWidget {
   final String voiceComposerStatus;
   final bool voiceRecording;
   final bool voiceTranscribing;
-  final Future<void> Function() onPasteImage;
+  final Future<bool> Function() onPasteImage;
   final VoidCallback onSubmit;
 
   @override
@@ -93,8 +93,12 @@ class _ComposerTextInput extends StatelessWidget {
           ),
           PasteTextIntent: CallbackAction<PasteTextIntent>(
             onInvoke: (intent) {
-              unawaited(onPasteImage());
-              unawaited(_pasteClipboardText(controller));
+              unawaited(() async {
+                final pastedImage = await onPasteImage();
+                if (!pastedImage) {
+                  await _pasteClipboardText(controller);
+                }
+              }());
               return null;
             },
           ),

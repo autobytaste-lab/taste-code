@@ -33,6 +33,7 @@ List<Widget> _buildConversationElementWidgets(
   bool compactAssistantText = false,
   bool deferRichContent = false,
   bool hideStreamingAssistantText = false,
+  bool hideStreamingReasoningText = false,
   Set<String> suppressedArtifactPathKeys = const <String>{},
 }) {
   final widgets = <Widget>[];
@@ -262,6 +263,7 @@ List<Widget> _buildConversationElementWidgets(
                   index,
                   suppressAssistantText: suppressAssistantText,
                 ),
+            hideStreamingText: hideStreamingReasoningText,
             duration: element.completedDuration ?? reasoningDuration,
           ),
           'reasoning',

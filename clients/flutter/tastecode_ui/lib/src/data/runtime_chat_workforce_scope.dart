@@ -56,6 +56,35 @@ List<ChatTurnWorkSummary> turnWorkSummariesForChat(ChatConversation chat) {
   return List.unmodifiable(summaries);
 }
 
+List<ChatTurnWorkSummary> turnWorkSummariesForReviewPanel(
+  ChatConversation chat,
+) {
+  final trackedMessage = trackedWorkforceMessageForChat(chat);
+  final trackedWorkforce = trackedMessage?.workforce;
+  final summaries = turnWorkSummariesForChat(chat);
+  if (trackedMessage == null ||
+      trackedWorkforce == null ||
+      trackedWorkforce.isEmpty ||
+      summaries.isEmpty) {
+    return summaries;
+  }
+  return List.unmodifiable(
+    summaries.where((summary) {
+      if (identical(summary.message, trackedMessage) ||
+          _chatMessagesRepresentSameBackendMessage(
+            summary.message,
+            trackedMessage,
+          )) {
+        return false;
+      }
+      return !_workforcesOverlapForActiveSummaryDedupe(
+        summary.workforce,
+        trackedWorkforce,
+      );
+    }),
+  );
+}
+
 bool _messageDuplicatesActiveWorkSummary(
   ChatMessage message,
   ChatMessage activeAssistant,

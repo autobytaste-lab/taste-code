@@ -464,7 +464,7 @@ class ProjectChatMessage {
           _appendLoadedReasoningElement(assistant, element);
           break;
         case ConversationElementKind.tool:
-          final tool = element.tool;
+          final tool = _projectRuntimeToolForElement(element.tool, tools);
           if (tool != null) {
             _addLoadedHistoryToolElement(
               assistant,
@@ -514,6 +514,43 @@ class ProjectChatMessage {
     }
     return assistant;
   }
+}
+
+RuntimeTool? _projectRuntimeToolForElement(
+  RuntimeTool? elementTool,
+  List<RuntimeTool> tools,
+) {
+  if (elementTool == null) {
+    return null;
+  }
+  if (tools.isEmpty) {
+    return elementTool;
+  }
+  final elementKey = elementTool.key.trim();
+  if (elementKey.isNotEmpty) {
+    for (final tool in tools) {
+      if (tool.key.trim() == elementKey) {
+        return tool;
+      }
+    }
+  }
+  final elementId = elementTool.id.trim();
+  if (elementId.isNotEmpty) {
+    for (final tool in tools) {
+      if (tool.id.trim() == elementId) {
+        return tool;
+      }
+    }
+  }
+  final elementName = elementTool.name.trim();
+  if (elementName.isNotEmpty) {
+    for (final tool in tools) {
+      if (tool.name.trim() == elementName) {
+        return tool;
+      }
+    }
+  }
+  return elementTool;
 }
 
 void _addLoadedHistoryToolElement(

@@ -425,6 +425,9 @@ func (r *ConversationRuntime) UsageTracker() *UsageTracker {
 
 // EstimatedTokens returns the estimated token count for the current session.
 func (r *ConversationRuntime) EstimatedTokens() int {
+	if r == nil || r.session == nil || r.provider == nil {
+		return 0
+	}
 	return r.provider.EstimateTokens(r.session.Messages)
 }
 
@@ -433,7 +436,7 @@ func (r *ConversationRuntime) EstimatedTokens() int {
 // should drive live context-window UI because the provider never receives the
 // full local transcript when large tool outputs or text blocks are projected.
 func (r *ConversationRuntime) ProviderContextEstimatedTokens() int {
-	if r == nil || r.session == nil {
+	if r == nil || r.session == nil || r.provider == nil {
 		return 0
 	}
 	messages, _ := projectMessagesForProviderContext(r.session.Messages, r.providerWindowCompactionThreshold(), r.provider.EstimateTokens)
@@ -444,7 +447,7 @@ func (r *ConversationRuntime) ProviderContextEstimatedTokens() int {
 // estimate after adding a pending user input and applying the same bounded
 // provider-context projection used before real model requests.
 func (r *ConversationRuntime) ProviderContextEstimatedTokensForInput(input string) int {
-	if r == nil || r.session == nil {
+	if r == nil || r.session == nil || r.provider == nil {
 		return 0
 	}
 	messages := append([]types.ConversationMessage(nil), r.session.Messages...)
