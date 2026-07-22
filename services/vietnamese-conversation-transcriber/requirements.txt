@@ -15,3 +15,6 @@ pyannote.audio>=3.3
 pydub>=0.25
 soundfile>=0.12
 librosa>=0.10
+
+# Required by pyannote speaker embedding pipelines for smoothing/voiceprint matching.
+omegaconf>=2.3

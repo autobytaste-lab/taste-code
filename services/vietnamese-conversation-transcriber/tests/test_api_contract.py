@@ -209,6 +209,25 @@ class AudioOptimizationTest(unittest.TestCase):
         disabled = module.Engine(module.Settings(slang_normalization=False))
         self.assertEqual(disabled._postprocess_text('minh ko di duoc roi nha'), 'minh ko di duoc roi nha')
 
+
+    def test_skincare_domain_corrections_cover_67036_terms(self):
+        engine = module.Engine(module.Settings(domain_correction=True))
+        raw = (
+            'mi ra cô lum laser xiêu hai điện ri lăn phim phi kim piu '
+            'cam nhé thảo vôi thoa truít mừn sê rum'
+        )
+        normalized = engine._postprocess_text(raw, domain='skincare_sales', accuracy_profile='high')
+        self.assertIn('Miracolum', normalized)
+        self.assertIn('laser CO2', normalized)
+        self.assertIn('điện di', normalized)
+        self.assertIn('lăn kim', normalized)
+        self.assertIn('phi kim', normalized)
+        self.assertIn('peel', normalized)
+        self.assertIn('cam thảo', normalized)
+        self.assertIn('bôi thoa', normalized)
+        self.assertIn('treatment', normalized)
+        self.assertIn('serum', normalized)
+
     def test_slice_audio_adds_context_without_exceeding_file_bounds(self):
         from pydub import AudioSegment
 

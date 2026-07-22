@@ -867,6 +867,14 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     }
     if (event.type == 'view.invalidated') {
       if (_chatIsActive(chat)) {
+        // Set activity immediately so the assistant message shows its
+        // streaming status as soon as the materialized view path is
+        // detected. The materialized view fetch is async, but we must not
+        // wait for it to complete before showing that we're in the vLLm
+        // streaming path; otherwise the assistant message appears without
+        // an activity indicator until the fetch completes.
+        _ensureAssistantForChat(chat).setActivity('streaming');
+        chat.status = chat.busy ? 'running' : chat.status;
         _scheduleMaterializedAssistantViewFetch(chat, event);
       }
       return;

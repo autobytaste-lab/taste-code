@@ -1784,6 +1784,7 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
                   text: textElements.isNotEmpty
                       ? textElements.map((e) => e.text).join('\n\n')
                       : widget.message.text,
+                  selectable: false,
                 ),
               ],
 
@@ -1821,6 +1822,7 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
                 const SizedBox(height: 6),
                 _CompactAssistantTextBlock(
                   text: widget.message.copyText,
+                  selectable: false,
                 ),
               ],
             ],
@@ -1968,36 +1970,6 @@ class _CompactThinkingBlock extends StatelessWidget {
     final remainingSeconds = seconds % 60;
     if (remainingSeconds == 0) return '${minutes}m';
     return '${minutes}m ${remainingSeconds}s';
-  }
-}
-
-/// A compact text block for the assistant's main response in the worker card.
-class _CompactAssistantTextBlock extends StatelessWidget {
-  const _CompactAssistantTextBlock({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return const SizedBox.shrink();
-
-    final preview =
-        trimmed.length > 500 ? '${trimmed.substring(0, 500)}…' : trimmed;
-
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 760),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: SelectableText(
-        preview,
-        style: TextStyle(
-          color: context.tcPalette.conversationText,
-          fontSize: 12,
-          height: 1.4,
-          fontWeight: tcAppFontWeight,
-        ),
-      ),
-    );
   }
 }
 

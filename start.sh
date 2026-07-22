@@ -6,6 +6,7 @@ set -euo pipefail
 #
 # Usage:
 #   ./start.sh [--host HOST] [--port PORT] [--client macos|web] [--tunnel|--no-tunnel] [--grafana|--no-grafana] [--] [extra client args]
+#   ./start.sh --kill-port PORT  (kill only the tastecode-web process on a specific port)
 #
 # Examples:
 #   ./start.sh
@@ -13,6 +14,8 @@ set -euo pipefail
 #   ./start.sh --client web
 #   ./start.sh --grafana
 #   ./start.sh -- --debug
+#   ./start.sh --kill-port 8765  (kill port 8765 only)
+#   ./start.sh --kill-port 8765 --port 9876  (kill 8765, launch on 9876)
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/tastecode-env.sh
@@ -25,6 +28,7 @@ WEB_CLIENT_SCRIPT="$ROOT_DIR/web.sh"
 
 HOST="${TASTECODE_WEB_HOST:-127.0.0.1}"
 PORT="${TASTECODE_WEB_PORT:-8765}"
+KILL_PORT="${PORT}"
 HOST_EXPLICIT=0
 PORT_EXPLICIT=0
 CLIENT="${TASTECODE_START_CLIENT:-macos}"
@@ -45,6 +49,7 @@ SERVER_RUNTIME_PID=""
 LOG_TAIL_PID=""
 SERVER_OWNED=0
 CLEANUP_DONE=0
+USED_KILL_PORT=0
 
 usage() {
   cat >&2 <<'EOF'
@@ -55,6 +60,8 @@ Starts the TasteCode Go runtime API and then starts a Flutter client pointed at 
 Options:
   --host HOST          Runtime host. Default: 127.0.0.1
   --port PORT          Runtime port. Default: 8765
+  --kill-port PORT     Kill an existing tastecode-web process on this port before starting.
+                       Defaults to the value of --port (or 8765).
   --client macos       Start macOS Flutter client. Default.
   --client web         Start Flutter web client instead.
   --tunnel             Enable server.sh Cloudflare tunnel mode. Default: off.
@@ -106,6 +113,17 @@ while [[ $# -gt 0 ]]; do
     --port=*)
       PORT="${1#--port=}"
       PORT_EXPLICIT=1
+      shift
+      ;;
+    --kill-port)
+      [[ $# -ge 2 ]] || { echo "start.sh: --kill-port requires a value" >&2; exit 1; }
+      KILL_PORT="$2"
+      USED_KILL_PORT=1
+      shift 2
+      ;;
+    --kill-port=*)
+      KILL_PORT="${1#--kill-port=}"
+      USED_KILL_PORT=1
       shift
       ;;
     --client)
@@ -298,18 +316,40 @@ kill_old_tastecode_runtime() {
     if kill -0 "$pid" >/dev/null 2>&1; then
       local cmd
       cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-      local msg="Stopping old TasteCode runtime process $pid ($cmd)"
-      echo "$msg"
-      kill "$pid" >/dev/null 2>&1 || true
-      for _ in {1..50}; do
-        if ! kill -0 "$pid" >/dev/null 2>&1; then
-          break
+      # Only kill if this process is listening on the specified port
+      local is_target_port=0
+      case "$cmd" in
+        *"--port $port"*|*"--port=$port"*)
+          is_target_port=1
+          ;;
+      esac
+      # If no port match found in command args, check with lsof/fuser as fallback
+      if [[ "$is_target_port" == "0" ]]; then
+        if command -v lsof >/dev/null 2>&1; then
+          if lsof -i ":${port}" -sTCP:LISTEN -t 2>/dev/null | grep -qw "$pid"; then
+            is_target_port=1
+          fi
+        elif command -v fuser >/dev/null 2>&1; then
+          if fuser "${port}/tcp" 2>/dev/null | grep -qw "$pid"; then
+            is_target_port=1
+          fi
         fi
-        sleep 0.1
-      done
-      if kill -0 "$pid" >/dev/null 2>&1; then
-        kill -KILL "$pid" >/dev/null 2>&1 || true
-        wait "$pid" >/dev/null 2>&1 || true
+      fi
+
+      if [[ "$is_target_port" == "1" ]]; then
+        local msg="Stopping old TasteCode runtime process $pid (port $port, cmd: $cmd)"
+        echo "$msg"
+        kill "$pid" >/dev/null 2>&1 || true
+        for _ in {1..50}; do
+          if ! kill -0 "$pid" >/dev/null 2>&1; then
+            break
+          fi
+          sleep 0.1
+        done
+        if kill -0 "$pid" >/dev/null 2>&1; then
+          kill -KILL "$pid" >/dev/null 2>&1 || true
+          wait "$pid" >/dev/null 2>&1 || true
+        fi
       fi
     fi
   done
@@ -475,11 +515,21 @@ start_grafana() {
   wait_for_grafana || true
 }
 
+# Determine which port to kill
+KILL_TARGET_PORT="${KILL_PORT}"
+if [[ "$USED_KILL_PORT" == "0" && "$PORT_EXPLICIT" == "1" ]]; then
+  KILL_TARGET_PORT="${PORT}"
+fi
+
+if [[ "$USED_KILL_PORT" == "1" && "$KILL_PORT" != "$PORT" ]]; then
+  echo "Killing existing TasteCode runtime on port ${KILL_PORT} (launch will use port ${PORT})..."
+elif [[ "$USED_KILL_PORT" == "1" || "$PORT_EXPLICIT" == "1" ]]; then
+  echo "Killing existing TasteCode runtime on port ${KILL_PORT}..."
+fi
+kill_old_tastecode_runtime "$KILL_TARGET_PORT"
+
 echo "Starting Grafana + Prometheus for monitoring..."
 start_grafana
-
-echo "Killing any existing TasteCode runtime processes..."
-kill_old_tastecode_runtime "$PORT"
 
 echo "Starting TasteCode server on ${HOST}:${PORT} ..."
 START_SERVER=1
@@ -533,5 +583,4 @@ echo "Starting TasteCode ${CLIENT} client with API ${API_BASE} ..."
   TASTECODE_WEB_HOST="$API_HOST" \
   TASTECODE_WEB_PORT="$PORT" \
   TASTECODE_API_BASE="$API_BASE" \
-  "$CLIENT_SCRIPT" ${CLIENT_ARGS[@]+"${CLIENT_ARGS[@]}"}
-)
+  "$CLIENT_SCRIPT" ${CLIENT_ARGS[@]+"${CLIENT_ARGS[@]}"})

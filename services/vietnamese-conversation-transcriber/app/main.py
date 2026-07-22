@@ -1135,21 +1135,25 @@ def _normalize_vietnamese_slang(text: str) -> str:
 _DOMAIN_CORRECTIONS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(pattern, re.IGNORECASE), replacement)
     for pattern, replacement in (
-        (r"\bl[âa]y\s*d[ơo]\s*(s[eê]\s*hai|c\s*o\s*2|co2)?\b", "laser CO2"),
-        (r"\bs[eê]\s*hai\b", "CO2"),
+        (r"\b(?:l[âa]y|la\s*de|laser)\s*(?:d[ơo]|đơ|co|c\s*o)?\s*(?:s[eêi]u?\s*hai|x[eê]\s*hai|c\s*o\s*2|co2)?\b", "laser CO2"),
+        (r"\b(?:s[eêi]u?\s*hai|x[eê]\s*hai|c\s*o\s*2|co2)\b", "CO2"),
         (r"\bsờ\s*pa\b|\bso\s*pa\b|\bspa\b", "spa"),
+        (r"\bmi\s*ra\s*cô\s*lum\b|\bmira\s*colum\b|\bmiracolum\b", "Miracolum"),
         (r"\bn[h]?é\s*đam\b|\bnha\s*đam\b", "nha đam"),
-        (r"\bcam\s*nhau\s*thảo\b|\bcam\s*thảo\b", "cam thảo"),
+        (r"\bcam\s*nhau\s*thảo\b|\bcam\s*nhé\s*thảo\b|\bcam\s*thảo\b", "cam thảo"),
         (r"\bchâm\s*chiếc\b|\bcham\s*chiec\b|\bchâm\s*chích\b", "châm chích"),
         (r"\bnóng\s*đát\b|\bnong\s*dat\b|\bnóng\s*rát\b", "nóng rát"),
-        (r"\bbô\s*thoa\b|\bbôi\s*thoa\b", "bôi thoa"),
-        (r"\bpi\b|\bpeel\b", "peel"),
+        (r"\bbô\s*thoa\b|\bvôi\s*thoa\b|\bbôi\s*thoa\b", "bôi thoa"),
+        (r"\bđiện\s*(?:ri|di|dy)\b", "điện di"),
+        (r"\blăn\s*(?:phim|kim)\b", "lăn kim"),
+        (r"\bphi\s*(?:kim|kìm|kiêm|kim\s*piu)\b", "phi kim"),
+        (r"\bpiu\b|\bpi\b|\bpeel\b", "peel"),
         (r"\bnắm\b|\bnám\b", "nám"),
         (r"\btàn\s*nhan\b|\btàn\s*nhang\b", "tàn nhang"),
         (r"\bmụộn\b|\bmuộn\b|\bmun\b|\bmụ\b", "mụn"),
         (r"\brờ\s*ti\s*non\b|\brây\s*ti\s*non\b", "retinol"),
-        (r"\btrít\s*mừ\b|\btrích\s*mừng\b", "treatment"),
-        (r"\bsêu\b", "serum"),
+        (r"\b(?:trít|trích|truít)\s*(?:mừn|mừ|mừng)\b", "treatment"),
+        (r"\bs[eê]\s*rum\b|\bsê\s*rum\b|\bsêu\b", "serum"),
         (r"\bkêm\b", "kem"),
     )
 )

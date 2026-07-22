@@ -631,7 +631,7 @@ class _TrellisImageTo3DPanelState extends State<_TrellisImageTo3DPanel> {
                           color: palette.muted,
                           fontSize: 11,
                           height: 1.25,
-                          fontFamily: tcMonospaceFontFamily,
+                          fontFamily: '.SF Mono',
                         ),
                       ),
                       if (_ocrFiles.isNotEmpty) ...[
@@ -721,7 +721,7 @@ class _TrellisImageTo3DPanelState extends State<_TrellisImageTo3DPanel> {
                         style: TextStyle(
                           color: palette.muted,
                           fontSize: 11,
-                          fontFamily: tcMonospaceFontFamily,
+                          fontFamily: '.SF Mono',
                         ),
                       ),
                       if (_cadPlan!['features'] is List &&
