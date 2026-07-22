@@ -174,6 +174,7 @@ part 'components/provider/provider_settings_layout.dart';
 part 'components/provider/provider_settings_mapper.dart';
 part 'components/provider/provider_settings_panel.dart';
 part 'components/provider/provider_settings_state.dart';
+part 'components/provider/provider_usage_widgets.dart';
 part 'components/provider/provider_widgets.dart';
 
 // review_panel/ — right-panel review surface (diff, browser, mermaid, artifact).

@@ -258,8 +258,8 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _status = selectedChat.busy ? selectedChat.status : 'ready';
     });
     const shouldFollowLiveChat = false;
-    _notifyConversationSummariesChanged();
-    _notifyActiveConversationChanged();
+    _queueNotification('conversationSummaries');
+    _queueNotification('activeConversation');
     _syncTurnElapsedTimer();
     _resetConversationScrollForSelectedChat(
       scrollToBottom: shouldFollowLiveChat,
@@ -426,12 +426,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           _chatHydrationErrors.remove(id);
         });
         _upsertSummaryForChat(existingDetail.chat);
-        _notifyConversationSummariesChanged();
+        _queueNotification('conversationSummaries');
         if (refreshedChatMayUpdateActiveConversation(
           refreshedChatId: id,
           activeChatIdAtApplyTime: _activeChatId,
         )) {
-          _notifyActiveConversationChanged();
+          _queueNotification('activeConversation');
         }
         return;
       }
@@ -470,12 +470,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         }
         _chatHydrationErrors.remove(id);
       });
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
       if (refreshedChatMayUpdateActiveConversation(
         refreshedChatId: id,
         activeChatIdAtApplyTime: _activeChatId,
       )) {
-        _notifyActiveConversationChanged();
+        _queueNotification('activeConversation');
         if (followLiveChat && resolved.hasLiveWork) {
           _scrollToBottom();
         }
@@ -540,8 +540,8 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       }
       _workspaceTodos = const [];
     });
-    _notifyConversationSummariesChanged();
-    _notifyActiveConversationChanged();
+    _queueNotification('conversationSummaries');
+    _queueNotification('activeConversation');
     _resetConversationScrollForSelectedChat(
       scrollToBottom: followLiveChat && item.running,
     );
@@ -650,12 +650,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         }
         _hydratingChatIds.remove(chatId);
       });
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
       if (chatIdsReferToSameActiveConversation(
         chatId: chatId,
         activeChatId: _activeChatId,
       )) {
-        _notifyActiveConversationChanged();
+        _queueNotification('activeConversation');
         _syncTurnElapsedTimer();
       }
       debugPrint(
@@ -727,12 +727,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         } else {
           _hydrationBufferedEvents.remove(chatId);
         }
-        _notifyConversationSummariesChanged();
+        _queueNotification('conversationSummaries');
         if (chatIdsReferToSameActiveConversation(
           chatId: chatId,
           activeChatId: _activeChatId,
         )) {
-          _notifyActiveConversationChanged();
+          _queueNotification('activeConversation');
         }
         return;
       }
@@ -837,9 +837,9 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         }
         _loadingEarlierMessageIds.remove(chatId);
       });
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
       if (canonicalChatHistoryId(_activeChatId) == chatId) {
-        _notifyActiveConversationChanged();
+        _queueNotification('activeConversation');
       }
     } catch (error) {
       if (!mounted) {

@@ -19,7 +19,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
             : context.tcPalette.surface,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: context.tcPalette.line.withValues(alpha: elevated ? 0.50 : 0.40),
+          color:
+              context.tcPalette.line.withValues(alpha: elevated ? 0.50 : 0.40),
           width: elevated ? 1.0 : 0.8,
         ),
       ),
@@ -45,72 +46,88 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 760;
+        final phone = constraints.maxWidth < 560;
+        final titleBlock = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Agent Brains',
+              style: TextStyle(
+                color: context.tcPalette.text,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.2,
+                fontFeatures: const [FontFeature.enable('calt')],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Route each kind of work to a primary model and ordered fallbacks.',
+              maxLines: phone ? 3 : (compact ? 2 : 1),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: context.tcPalette.muted,
+                fontSize: 12,
+                height: 1.35,
+                fontFeatures: const [FontFeature.enable('calt')],
+              ),
+            ),
+          ],
+        );
+        final actionButtons = Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: phone ? WrapAlignment.start : WrapAlignment.end,
+          children: [
+            _ProviderActionButton(
+              tooltip: 'Choose recommended models for empty agents',
+              icon: Icons.auto_fix_high_rounded,
+              label: phone ? 'Auto fill' : (compact ? '' : 'Auto fill'),
+              onPressed: canAutoFill ? _autoFillAgentBrains : null,
+            ),
+            _ProviderActionButton(
+              tooltip: 'Clear all agent brain assignments',
+              icon: Icons.cleaning_services_rounded,
+              label: phone ? 'Clear' : (compact ? '' : 'Clear'),
+              onPressed:
+                  !disabled && totalFallbacks > 0 ? _clearAgentBrains : null,
+            ),
+          ],
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _agentBrainsPanel(
               elevated: true,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              padding: phone ? 10 : 12,
+              child: phone
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          'Agent Brains',
-                          style: TextStyle(
-                            color: context.tcPalette.text,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.2,
-                            fontFeatures: const [FontFeature.enable('calt')],
+                        titleBlock,
+                        const SizedBox(height: 10),
+                        actionButtons,
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: titleBlock),
+                        const SizedBox(width: 12),
+                        if (!compact) ...[
+                          _AgentBrainSummaryPill(
+                            label: '$configured/${_roleDrafts.length} ready',
+                            icon: Icons.task_alt_rounded,
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Route each kind of work to a primary model and ordered fallbacks.',
-                          maxLines: compact ? 2 : 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.tcPalette.muted,
-                            fontSize: 12,
-                            height: 1.35,
-                            fontFeatures: const [FontFeature.enable('calt')],
+                          const SizedBox(width: 8),
+                          _AgentBrainSummaryPill(
+                            label: '$totalFallbacks assigned',
+                            icon: Icons.layers_rounded,
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                        ],
+                        actionButtons,
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  if (!compact) ...[
-                    _AgentBrainSummaryPill(
-                      label: '$configured/${_roleDrafts.length} ready',
-                      icon: Icons.task_alt_rounded,
-                    ),
-                    const SizedBox(width: 8),
-                    _AgentBrainSummaryPill(
-                      label: '$totalFallbacks assigned',
-                      icon: Icons.layers_rounded,
-                    ),
-                    const SizedBox(width: 12),
-                  ],
-                  _ProviderActionButton(
-                    tooltip: 'Choose recommended models for empty agents',
-                    icon: Icons.auto_fix_high_rounded,
-                    label: compact ? '' : 'Auto fill',
-                    onPressed: canAutoFill ? _autoFillAgentBrains : null,
-                  ),
-                  const SizedBox(width: 6),
-                  _ProviderActionButton(
-                    tooltip: 'Clear all agent brain assignments',
-                    icon: Icons.cleaning_services_rounded,
-                    label: compact ? '' : 'Clear',
-                    onPressed: !disabled && totalFallbacks > 0
-                        ? _clearAgentBrains
-                        : null,
-                  ),
-                ],
-              ),
             ),
             if (compact) ...[
               const SizedBox(height: 8),
@@ -175,6 +192,44 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
     final configured = draft.modelEntryIds.isNotEmpty;
     final primary = configured ? byId[draft.modelEntryIds.first] : null;
     final recommended = configured ? null : _recommendedAgentBrainOption(draft);
+
+    Widget primarySection() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _agentBrainsPanel(
+              padding: 12,
+              child: _buildAgentPrimarySelector(
+                draft,
+                options: options,
+                primary: primary,
+                disabled: disabled,
+              ),
+            ),
+            if (recommended != null) ...[
+              const SizedBox(height: 10),
+              _AgentBrainSuggestion(
+                label: recommended.label,
+                onTap: disabled
+                    ? null
+                    : () => _setRolePrimaryModel(
+                          draft.role,
+                          recommended.id,
+                        ),
+              ),
+            ],
+          ],
+        );
+
+    Widget fallbackSection() => _agentBrainsPanel(
+          padding: 14,
+          child: _buildAgentFallbackPriorityList(
+            draft,
+            byId,
+            options: options,
+            disabled: disabled,
+          ),
+        );
+
     return DecoratedBox(
       decoration: BoxDecoration(
         border: showDivider
@@ -186,66 +241,44 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
             : null,
       ),
       child: LayoutBuilder(
-        builder: (context, constraints) {
-          final content = Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 240,
-                child: _agentBrainsPanel(
+        builder: (context, outerConstraints) {
+          final phone = outerConstraints.maxWidth < 560;
+          return Padding(
+            padding: EdgeInsets.symmetric(
+              vertical: phone ? 7 : 10,
+              horizontal: phone ? 6 : 10,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final twoColumn = constraints.maxWidth >= 820;
+                final cardHeader = _agentBrainsPanel(
                   padding: 14,
                   child: _buildAgentRoleHeader(draft, configured: configured),
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                flex: 5,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _agentBrainsPanel(
-                      padding: 12,
-                      child: _buildAgentPrimarySelector(
-                        draft,
-                        options: options,
-                        primary: primary,
-                        disabled: disabled,
-                      ),
-                    ),
-                    if (recommended != null) ...[
+                );
+                if (!twoColumn) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      cardHeader,
                       const SizedBox(height: 10),
-                      _AgentBrainSuggestion(
-                        label: recommended.label,
-                        onTap: disabled
-                            ? null
-                            : () => _setRolePrimaryModel(
-                                  draft.role,
-                                  recommended.id,
-                                ),
-                      ),
+                      primarySection(),
+                      const SizedBox(height: 10),
+                      fallbackSection(),
                     ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: 240, child: cardHeader),
+                    const SizedBox(width: 18),
+                    Expanded(flex: 5, child: primarySection()),
+                    const SizedBox(width: 18),
+                    Expanded(flex: 6, child: fallbackSection()),
                   ],
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                flex: 6,
-                child: _agentBrainsPanel(
-                  padding: 14,
-                  child: _buildAgentFallbackPriorityList(
-                    draft,
-                    byId,
-                    options: options,
-                    disabled: disabled,
-                  ),
-                ),
-              ),
-            ],
-          );
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeInOut,
-            child: content,
+                );
+              },
+            ),
           );
         },
       ),
@@ -359,7 +392,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
         constraints: const BoxConstraints(minHeight: 46),
         padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
         decoration: BoxDecoration(
-          color: context.tcPalette.softGrey.withValues(alpha: enabled ? 0.38 : 0.28),
+          color: context.tcPalette.softGrey
+              .withValues(alpha: enabled ? 0.38 : 0.28),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: primary == null
@@ -433,7 +467,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
               if (!primary.enabled || primary.missing) ...[
                 const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
                     color: primary.missing
                         ? context.tcPalette.red.withValues(alpha: 0.15)
@@ -577,77 +612,93 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
         : option.enabled
             ? context.tcPalette.text
             : context.tcPalette.muted;
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 220),
-      padding: const EdgeInsets.fromLTRB(6, 2, 1, 2),
-      decoration: BoxDecoration(
-        color: option.missing
-            ? tcRed.withValues(alpha: 0.10)
-            : context.tcPalette.softGrey.withValues(alpha: 0.42),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(
-          color: context.tcPalette.line.withValues(alpha: 0.24),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 14,
-            height: 14,
-            decoration: BoxDecoration(
-              color: context.tcPalette.elevatedPanel,
-              shape: BoxShape.circle,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxChipWidth = constraints.hasBoundedWidth
+            ? math.min(220.0, constraints.maxWidth)
+            : 220.0;
+        return Container(
+          constraints: BoxConstraints(maxWidth: maxChipWidth),
+          padding: const EdgeInsets.fromLTRB(6, 2, 1, 2),
+          decoration: BoxDecoration(
+            color: option.missing
+                ? tcRed.withValues(alpha: 0.10)
+                : context.tcPalette.softGrey.withValues(alpha: 0.42),
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(
+              color: context.tcPalette.line.withValues(alpha: 0.24),
             ),
-            child: Center(
-              child: Text(
-                '${index + 1}',
-                style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: context.tcPalette.elevatedPanel,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: Text(
+                    '${index + 1}',
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 9),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  option.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: textColor, fontSize: 10),
+                ),
+              ),
+              if (!option.enabled && !option.missing) ...[
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    option.disabledReason.isEmpty
+                        ? 'off'
+                        : option.disabledReason,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        TextStyle(color: context.tcPalette.muted, fontSize: 9),
+                  ),
+                ),
+              ],
+              _AgentBrainMiniIconButton(
+                key: ValueKey('agent-role-move-up-${draft.role}-${option.id}'),
+                tooltip: 'Move ${option.label} up',
+                icon: Icons.keyboard_arrow_up_rounded,
+                onPressed: disabled || !canMoveUp
+                    ? null
+                    : () => _moveRoleModel(draft.role, index, index - 1),
+              ),
+              _AgentBrainMiniIconButton(
+                key:
+                    ValueKey('agent-role-move-down-${draft.role}-${option.id}'),
+                tooltip: 'Move ${option.label} down',
+                icon: Icons.keyboard_arrow_down_rounded,
+                onPressed: disabled || !canMoveDown
+                    ? null
+                    : () => _moveRoleModel(draft.role, index, index + 1),
+              ),
+              _AgentBrainMiniIconButton(
+                key: ValueKey('agent-role-remove-${draft.role}-${option.id}'),
+                tooltip: 'Remove ${option.label}',
+                icon: Icons.close_rounded,
+                onPressed: disabled
+                    ? null
+                    : () => _removeModelFromRole(draft.role, option.id),
+              ),
+            ],
           ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              option.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: textColor, fontSize: 10),
-            ),
-          ),
-          if (!option.enabled && !option.missing) ...[
-            const SizedBox(width: 4),
-            Text(
-              option.disabledReason.isEmpty ? 'off' : option.disabledReason,
-              style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
-            ),
-          ],
-          _AgentBrainMiniIconButton(
-            key: ValueKey('agent-role-move-up-${draft.role}-${option.id}'),
-            tooltip: 'Move ${option.label} up',
-            icon: Icons.keyboard_arrow_up_rounded,
-            onPressed: disabled || !canMoveUp
-                ? null
-                : () => _moveRoleModel(draft.role, index, index - 1),
-          ),
-          _AgentBrainMiniIconButton(
-            key: ValueKey('agent-role-move-down-${draft.role}-${option.id}'),
-            tooltip: 'Move ${option.label} down',
-            icon: Icons.keyboard_arrow_down_rounded,
-            onPressed: disabled || !canMoveDown
-                ? null
-                : () => _moveRoleModel(draft.role, index, index + 1),
-          ),
-          _AgentBrainMiniIconButton(
-            key: ValueKey('agent-role-remove-${draft.role}-${option.id}'),
-            tooltip: 'Remove ${option.label}',
-            icon: Icons.close_rounded,
-            onPressed: disabled
-                ? null
-                : () => _removeModelFromRole(draft.role, option.id),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -31,6 +31,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 90,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'openai',
@@ -50,6 +51,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 80,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'codex',
@@ -69,6 +71,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 75,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'local',
@@ -88,6 +91,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 70,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'vllm',
@@ -107,6 +111,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 68,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'vmlx',
@@ -126,6 +131,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 65,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'xai',
@@ -145,6 +151,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 60,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'dashscope',
@@ -164,6 +171,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 55,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'deepseek',
@@ -183,6 +191,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 50,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
     id: 'zai',
@@ -202,6 +211,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 45,
     secretConfigured: false,
     secretSource: '',
+    usage: _ProviderUsageDraft.empty,
   ));
 
   for (final entry in providerMap.entries) {
@@ -260,6 +270,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
           _providerInt(raw['priority'], fallback: existing?.priority ?? 0),
       secretConfigured: secret?.configured ?? false,
       secretSource: secret?.source ?? '',
+      usage: _providerUsageFromJson(raw),
     );
   }
 
@@ -426,4 +437,56 @@ Map<String, dynamic> _mergeAgentModelRouting({
     merged['enabled'] = false;
   }
   return merged;
+}
+
+_ProviderUsageDraft _providerUsageFromJson(Map<String, dynamic> raw) {
+  final usage = _providerJsonMap(raw['usage']);
+  final source = usage.isEmpty ? raw : usage;
+  final inputTokens = _providerFirstInt(source, const [
+    'inputTokens',
+    'input_tokens',
+    'promptTokens',
+    'prompt_tokens',
+  ]);
+  final outputTokens = _providerFirstInt(source, const [
+    'outputTokens',
+    'output_tokens',
+    'completionTokens',
+    'completion_tokens',
+  ]);
+  final totalTokens = _providerFirstInt(source, const [
+    'totalTokens',
+    'total_tokens',
+    'tokens',
+  ]);
+  final requests = _providerFirstInt(source, const [
+    'requests',
+    'requestCount',
+    'request_count',
+    'calls',
+  ]);
+  final costMicros = _providerFirstInt(source, const [
+    'costMicros',
+    'cost_micros',
+    'estimatedCostMicros',
+    'estimated_cost_micros',
+  ]);
+  return _ProviderUsageDraft(
+    inputTokens: inputTokens,
+    outputTokens: outputTokens,
+    totalTokens: totalTokens,
+    requests: requests,
+    costMicros: costMicros,
+    window: _providerFirstString(source, const [
+      'window',
+      'period',
+      'range',
+    ]),
+    updatedAt: _providerFirstString(source, const [
+      'updatedAt',
+      'updated_at',
+      'lastUpdated',
+      'last_updated',
+    ]),
+  );
 }

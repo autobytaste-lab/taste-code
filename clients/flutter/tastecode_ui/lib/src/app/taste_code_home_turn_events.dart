@@ -60,7 +60,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         updatedAt: DateTime.now(),
       ),
     );
-    _notifyConversationSummariesChanged();
+    _queueNotification('conversationSummaries');
   }
 
   String _hydratingSummaryStatusFor(ChatConversation chat, RuntimeEvent event) {
@@ -150,7 +150,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     if (before == null ||
         after == null ||
         conversationSummaryVisibleFieldsChanged(before, after)) {
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
     }
   }
 
@@ -219,7 +219,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       hydrated: _conversationStore.detailFor(chat.id) != null,
     );
     if (notify) {
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
     }
   }
 
@@ -233,10 +233,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
 
   void _mutateChatAndSummary(ChatConversation chat, VoidCallback mutate) {
     if (_chatIsActive(chat)) {
-      _setHomeState(mutate);
+      _bufferStreamEventState(mutate);
       _upsertSummaryForChat(chat);
-      _notifyConversationSummariesChanged();
-      _notifyActiveConversationChanged();
+      _queueNotification('conversationSummaries');
+      _queueNotification('activeConversation');
       return;
     }
     mutate();
@@ -485,10 +485,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     final changed = previousSummary == null ||
         conversationSummaryVisibleFieldsChanged(previousSummary, summary);
     if (changed) {
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
     }
     if (event.type == 'done' || event.type == 'error') {
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
     }
     if ((event.type == 'done' || event.type == 'error') &&
         _eventShouldRefreshDiff(event)) {
@@ -678,7 +678,8 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         }
         final assistant = _ensureAssistantForChat(chat);
         assistant.workforce = scopedWorkforce;
-        _appendWorkforceCompletionReportIfReady(chat, assistant, scopedWorkforce);
+        _appendWorkforceCompletionReportIfReady(
+            chat, assistant, scopedWorkforce);
         _showWorkforceInRightPanel();
         _syncWorkforceSubscriptions();
         _updateChatWorkforceStatus(chat, scopedWorkforce);
@@ -841,17 +842,10 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       assistant.setActivity('streaming');
       chat.status = chat.busy ? 'running' : chat.status;
     });
-    _notifyActiveTurnChanged(chat);
+    _queueNotification('activeTurn', chat: chat);
     if (_chatIsActive(chat)) {
       _scrollToBottomIfActive(chat);
     }
-  }
-
-  bool _chatUsesMaterializedAssistantView(ChatConversation chat) {
-    final chatKey = canonicalChatHistoryId(chat.id).isEmpty
-        ? chat.id
-        : canonicalChatHistoryId(chat.id);
-    return _materializedAssistantViewChats.contains(chatKey);
   }
 
   void _applyEventToChat(ChatConversation chat, RuntimeEvent event) {
@@ -946,7 +940,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     if (decision.notifyActiveTurn) {
       final applied = _applyActiveTurnScopedProgressEvent(chat, event);
       if (applied) {
-        _notifyActiveTurnChanged(chat);
+        _queueNotification('activeTurn', chat: chat);
         if (decision.notifySummaries) {
           _upsertSummaryForChat(chat);
         }
@@ -972,7 +966,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       unawaited(_executeRightPanelCommandForChat(chat, command));
       return;
     }
-    _setHomeState(() {
+    _bufferStreamEventState(() {
       switch (event.type) {
         case 'status':
           final status = event.status.trim();
@@ -1210,15 +1204,15 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       event: event,
     );
     _upsertSummaryForChat(chat);
-    _notifyConversationSummariesChanged();
+    _queueNotification('conversationSummaries');
     if (_chatIsActive(chat)) {
-      _notifyActiveConversationChanged();
+      _queueNotification('activeConversation');
       if (event.type == 'ask') {
         _focusNode.requestFocus();
       }
     }
     if (_eventShouldRefreshDiff(event)) {
-      _setHomeState(() {
+      _bufferStreamEventState(() {
         _reviewDiffScope = ReviewDiffScope.latestTurn;
         _reviewTabOpen = true;
         _reviewMode = ReviewPanelMode.review;

@@ -37,6 +37,34 @@ class _ProviderSettingsDrafts {
   final List<_ProviderModelDraft> models;
 }
 
+class _ProviderUsageDraft {
+  const _ProviderUsageDraft({
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.totalTokens = 0,
+    this.requests = 0,
+    this.costMicros = 0,
+    this.window = '',
+    this.updatedAt = '',
+  });
+
+  final int inputTokens;
+  final int outputTokens;
+  final int totalTokens;
+  final int requests;
+  final int costMicros;
+  final String window;
+  final String updatedAt;
+
+  static const empty = _ProviderUsageDraft();
+
+  bool get hasReportedUsage =>
+      inputTokens > 0 || outputTokens > 0 || totalTokens > 0 || requests > 0;
+
+  int get displayTotalTokens =>
+      totalTokens > 0 ? totalTokens : inputTokens + outputTokens;
+}
+
 class _ProviderDraft {
   _ProviderDraft({
     required this.id,
@@ -56,6 +84,7 @@ class _ProviderDraft {
     required this.priority,
     required this.secretConfigured,
     required this.secretSource,
+    this.usage = _ProviderUsageDraft.empty,
   });
 
   final String id;
@@ -75,6 +104,7 @@ class _ProviderDraft {
   int priority;
   bool secretConfigured;
   String secretSource;
+  _ProviderUsageDraft usage;
 
   bool get shouldPersist =>
       configured || enabled || _defaultProviderTemplateIds.contains(id);

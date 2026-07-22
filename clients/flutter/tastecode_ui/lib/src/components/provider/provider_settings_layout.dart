@@ -5,43 +5,189 @@ part of '../../tastecode_ui.dart';
 
 extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
   Widget _buildBrainTopBar() {
+    final configuredBrains =
+        _roleDrafts.where((draft) => draft.modelEntryIds.isNotEmpty).length;
+    final enabledProviders =
+        _providers.where((provider) => provider.enabled).length;
+    final enabledModels = _models.where((model) => model.enabled).length;
     return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       decoration: BoxDecoration(
-        color: context.tcPalette.conversationBackground.withValues(alpha: 0.72),
+        color: context.tcPalette.conversationBackground.withValues(alpha: 0.82),
         border: Border(
           bottom: BorderSide(
-            color: context.tcPalette.line.withValues(alpha: 0.5),
+            color: context.tcPalette.line.withValues(alpha: 0.50),
           ),
         ),
       ),
-      child: Row(
-        children: [
-          _BrainTabButton(
-            key: const ValueKey('brain-tab-provider'),
-            label: 'Providers',
-            selected: _selectedBrainTab == 'provider',
-            onTap: () {
-              _setProviderState(() {
-                _selectedBrainTab = 'provider';
-              });
-            },
-          ),
-          if (widget.showAgentBrainSettings) ...[
-            const SizedBox(width: 4),
-            _BrainTabButton(
-              key: const ValueKey('brain-tab-agent-brains'),
-              label: 'Agent Brains',
-              selected: _selectedBrainTab == 'agent_brains',
-              onTap: () {
-                _setProviderState(() {
-                  _selectedBrainTab = 'agent_brains';
-                });
-              },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 820;
+          final title = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      context.tcPalette.selectedFill.withValues(alpha: 0.95),
+                      context.tcPalette.softGrey.withValues(alpha: 0.52),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: context.tcPalette.selectedBorder
+                        .withValues(alpha: 0.38),
+                  ),
+                ),
+                child: Icon(
+                  Icons.psychology_alt_rounded,
+                  size: 19,
+                  color: context.tcPalette.text,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Brain Provider',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.25,
+                        fontFeatures: const [FontFeature.enable('calt')],
+                      ),
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Connect model providers, tune display mode, and route agent brains.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 11.5,
+                          height: 1.2,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+          final tabs = Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: context.tcPalette.softGrey.withValues(alpha: 0.36),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: context.tcPalette.line.withValues(alpha: 0.36),
+              ),
             ),
-          ],
-        ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _BrainTabButton(
+                  key: const ValueKey('brain-tab-provider'),
+                  label: compact ? 'Providers' : 'Provider setup',
+                  selected: _selectedBrainTab == 'provider',
+                  onTap: () {
+                    _setProviderState(() {
+                      _selectedBrainTab = 'provider';
+                    });
+                  },
+                ),
+                if (widget.showAgentBrainSettings) ...[
+                  const SizedBox(width: 3),
+                  _BrainTabButton(
+                    key: const ValueKey('brain-tab-agent-brains'),
+                    label: 'Agent Brains',
+                    selected: _selectedBrainTab == 'agent_brains',
+                    onTap: () {
+                      _setProviderState(() {
+                        _selectedBrainTab = 'agent_brains';
+                      });
+                    },
+                  ),
+                ],
+              ],
+            ),
+          );
+          final metrics = Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.end,
+            children: [
+              _AgentBrainSummaryPill(
+                label: '$enabledProviders providers',
+                icon: Icons.hub_rounded,
+              ),
+              _AgentBrainSummaryPill(
+                label: '$enabledModels models',
+                icon: Icons.memory_rounded,
+              ),
+              if (widget.showAgentBrainSettings)
+                _AgentBrainSummaryPill(
+                  label: '$configuredBrains/${_roleDrafts.length} brains',
+                  icon: Icons.psychology_alt_rounded,
+                ),
+            ],
+          );
+          if (compact) {
+            final phone = constraints.maxWidth < 560;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                title,
+                const SizedBox(height: 10),
+                if (phone) ...[
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: tabs,
+                  ),
+                  const SizedBox(height: 8),
+                  Align(alignment: Alignment.centerLeft, child: metrics),
+                ] else
+                  Row(
+                    children: [
+                      tabs,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: metrics,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(flex: 3, child: title),
+              const SizedBox(width: 12),
+              tabs,
+              const SizedBox(width: 12),
+              Expanded(
+                  flex: 2,
+                  child:
+                      Align(alignment: Alignment.centerRight, child: metrics)),
+            ],
+          );
+        },
       ),
     );
   }
@@ -266,6 +412,8 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
               padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
               children: [
                 _buildProviderForm(provider, providerSecret, models),
+                const SizedBox(height: 18),
+                _buildProviderUsageDashboard(provider, models),
                 const SizedBox(height: 26),
                 _buildModelHeader(models.length),
                 const SizedBox(height: 10),
@@ -448,6 +596,134 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildProviderUsageDashboard(
+    _ProviderDraft provider,
+    List<_ProviderModelDraft> models,
+  ) {
+    final usage = provider.usage;
+    final enabledModelCount = models.where((model) => model.enabled).length;
+    final title = usage.hasReportedUsage
+        ? 'Provider token usage'
+        : 'Provider token usage ready';
+    final subtitle = usage.hasReportedUsage
+        ? 'Latest usage reported by the runtime${usage.window.trim().isEmpty ? '' : ' · ${usage.window.trim()}'}'
+        : 'Run a turn with this provider to populate token usage in the dashboard.';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: context.tcPalette.surface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: context.tcPalette.line.withValues(alpha: 0.55),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color:
+                      _providerBrandColor(provider.id).withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(
+                  Icons.query_stats_rounded,
+                  size: 17,
+                  color: _providerBrandColor(provider.id),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: context.tcPalette.text,
+                        fontSize: 13,
+                        fontWeight: tcAppFontWeight,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: context.tcPalette.muted,
+                        fontSize: 11,
+                        height: 1.25,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 620;
+              final cards = [
+                _ProviderUsageMetricCard(
+                  label: 'Total tokens',
+                  value: _formatProviderTokenCount(usage.displayTotalTokens),
+                  icon: Icons.token_rounded,
+                ),
+                _ProviderUsageMetricCard(
+                  label: 'Input',
+                  value: _formatProviderTokenCount(usage.inputTokens),
+                  icon: Icons.call_received_rounded,
+                ),
+                _ProviderUsageMetricCard(
+                  label: 'Output',
+                  value: _formatProviderTokenCount(usage.outputTokens),
+                  icon: Icons.call_made_rounded,
+                ),
+                _ProviderUsageMetricCard(
+                  label: 'Requests',
+                  value: usage.requests > 0 ? usage.requests.toString() : '—',
+                  icon: Icons.bolt_rounded,
+                ),
+                _ProviderUsageMetricCard(
+                  label: 'Active models',
+                  value: enabledModelCount.toString(),
+                  icon: Icons.memory_rounded,
+                ),
+              ];
+              if (compact) {
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: cards,
+                );
+              }
+              return Row(
+                children: [
+                  for (var i = 0; i < cards.length; i++) ...[
+                    Expanded(child: cards[i]),
+                    if (i != cards.length - 1) const SizedBox(width: 8),
+                  ],
+                ],
+              );
+            },
+          ),
+          if (usage.updatedAt.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Updated ${usage.updatedAt.trim()}',
+              textAlign: TextAlign.right,
+              style: TextStyle(color: context.tcPalette.muted, fontSize: 10),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

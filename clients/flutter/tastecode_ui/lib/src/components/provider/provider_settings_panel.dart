@@ -55,6 +55,7 @@ class _ProviderManagerPage extends StatelessWidget {
               disabled: parseError.trim().isNotEmpty,
               expand: true,
               providerListWidth: 320,
+              showAgentBrainSettings: true,
               onSave: onSave,
               onFetchModels: onFetchModels,
             ),
@@ -182,6 +183,7 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     final body = LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 760;
+        final phone = constraints.maxWidth < 560;
         final providerWorkspace = LayoutBuilder(
           builder: (context, workspaceConstraints) {
             final narrow = workspaceConstraints.maxWidth < 680;
@@ -235,10 +237,10 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
             Expanded(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  compact ? 8 : 16,
-                  compact ? 8 : 12,
-                  compact ? 8 : 16,
-                  compact ? 10 : 14,
+                  phone ? 0 : (compact ? 8 : 16),
+                  phone ? 0 : (compact ? 8 : 12),
+                  phone ? 0 : (compact ? 8 : 16),
+                  phone ? 0 : (compact ? 10 : 14),
                 ),
                 child: Align(
                   alignment: Alignment.topCenter,
@@ -247,14 +249,14 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                       maxWidth: showingAgentBrains ? 1180 : 1040,
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(phone ? 0 : 14),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: showingAgentBrains
                               ? context.tcPalette.subtleFill
                               : context.tcPalette.surface
                                   .withValues(alpha: 0.58),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(phone ? 0 : 14),
                           border: showingAgentBrains
                               ? null
                               : Border.all(
@@ -575,9 +577,9 @@ String _normalizeProviderConversationDisplay(String value) {
 String _providerConversationDisplayLabel(String value) {
   switch (_normalizeProviderConversationDisplay(value)) {
     case 'codex':
-      return 'Codex';
+      return 'Default';
     case 'lmstudio':
-      return 'LM Studio';
+      return 'Full';
     default:
       return 'Auto';
   }
@@ -620,6 +622,22 @@ int _providerFirstInt(
   for (final key in keys) {
     if (raw.containsKey(key)) {
       return _providerInt(raw[key], fallback: fallback);
+    }
+  }
+  return fallback;
+}
+
+String _providerFirstString(
+  Map<String, dynamic> raw,
+  List<String> keys, {
+  String fallback = '',
+}) {
+  for (final key in keys) {
+    if (raw.containsKey(key)) {
+      final value = _providerString(raw[key], fallback: fallback).trim();
+      if (value.isNotEmpty) {
+        return value;
+      }
     }
   }
   return fallback;

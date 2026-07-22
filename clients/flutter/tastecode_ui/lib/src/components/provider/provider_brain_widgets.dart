@@ -18,25 +18,34 @@ class _BrainTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? context.tcPalette.selectedFill : Colors.transparent,
+      color: selected
+          ? context.tcPalette.selectedFill.withValues(alpha: 0.92)
+          : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
-        child: SizedBox(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
           height: 32,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: selected
-                      ? context.tcPalette.text
-                      : context.tcPalette.muted,
-                  fontSize: 13,
-                  fontWeight: tcAppFontWeight,
-                ),
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: selected
+                ? Border.all(
+                    color:
+                        context.tcPalette.selectedBorder.withValues(alpha: 0.34),
+                  )
+                : null,
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? context.tcPalette.text : context.tcPalette.muted,
+                fontSize: 13,
+                fontWeight: tcAppFontWeight,
               ),
             ),
           ),

@@ -1,0 +1,126 @@
+Go Event Pipeline Profile: vLLM -> Go -> Flutter
+Generated: 2026-07-22
+
+Scope
+- Seed files inspected:
+  - go/internal/api/goai_vllm.go
+  - go/internal/runtime/assistant_stream.go
+  - go/internal/types/event.go
+- Additional transport/runtime files inspected:
+  - go/internal/runtime/provider_stream.go
+  - go/internal/runtime/turn_runner.go
+  - go/internal/runtime/tool_execution.go
+  - go/internal/tastecodeapp/repl_turn.go
+  - go/internal/tastecodeapp/web_chat.go
+  - go/internal/webui/turn_handlers.go
+  - go/internal/webui/turn_event_hub.go
+  - go/internal/webui/stream_writer.go
+  - go/internal/webui/routes.go
+  - go/internal/webui/api_types.go
+
+Provider Setup and Current vLLM Path
+- goai vLLM setup is in go/internal/api/goai_vllm.go:22-47.
+- It preflights request support at goai_vllm.go:23-30 and currently always falls back for the goai path because goaiVLLMPreflightUnsupported returns "goai_vllm_serializes_empty_system" at goai_vllm.go:64-68.
+- If that preflight ever passes, it creates a goai vLLM chat model with base URL, HTTP client, and optional API key at goai_vllm.go:36-40, opens DoStream at goai_vllm.go:41, allocates a 64-buffer event channel at goai_vllm.go:45, and forwards stream chunks in one goroutine at goai_vllm.go:46.
+- The fallback path uses the existing OpenAI-compatible streaming path: streamOpenAICompatibleFallback creates a 64-buffer channel and goroutine at go/internal/api/client.go:5596-5619, POSTs to chat completions/responses at client.go:5624-5643, parses provider stream frames, then appends message_stop at client.go:5616-5617.
+
+AssistantEvent Types in Go
+Defined in go/internal/types/event.go:35-52:
+- text_delta
+- reasoning_delta
+- tool_use
+- tool_result
+- usage
+- prompt_cache
+- message_stop
+- prompt_processing_done
+- message_start
+- message_delta
+- content_block_start
+- content_block_delta
+- content_block_stop
+- prompt_processing
+- tool_use_stop
+- auto_compaction
+- The code also uses a string literal "error" event in multiple places, e.g. assistant_stream.go:94-99, goai_vllm.go:298-301, client.go:5601-5608.
+
+Provider -> AssistantEvent Mapping
+- goai vLLM forwarder: go/internal/api/goai_vllm.go:244-305.
+- provider.ChunkText -> text_delta after streamDeltaForwarder.delta at goai_vllm.go:256-259.
+- provider.ChunkReasoning -> reasoning_delta after streamDeltaForwarder.delta at goai_vllm.go:260-263.
+- provider.ChunkToolCallStreamStart / ChunkToolCallDelta are accumulated, not forwarded immediately, at goai_vllm.go:264-275.
+- provider.ChunkToolCall records final args and flushes one tool_use for the tool ID at goai_vllm.go:276-282.
+- provider.ChunkFinish / ChunkStepFinish flush pending tools, emit usage if nonzero, emit message_delta if a finish reason exists, and emit message_stop only for ChunkFinish at goai_vllm.go:283-297.
+- provider.ChunkError -> "error" event at goai_vllm.go:298-301.
+- streamDeltaForwarder removes cumulative-provider duplication before Go emits text/reasoning deltas. It strips already-emitted prefixes and suppresses repeated long suffixes in go/internal/api/stream_forwarder.go:8-45.
+
+Runtime Event Collection and Transformation
+- RunTurn calls sendStreamMessage then buildAssistantMessage in go/internal/runtime/turn_runner.go:331-354.
+- sendStreamMessage emits message_start to the callback before each provider attempt at go/internal/runtime/provider_stream.go:111-113.
+- It waits until first real content before returning the provider stream to RunTurn. text_delta, reasoning_delta, and tool_use count as content; usage/message_stop do not. See provider_stream.go:151-242.
+- prependAssistantEventWithCancel wraps the first content event back onto the channel with another 64-buffer channel and goroutine at provider_stream.go:440-452.
+- buildAssistantMessage consumes all provider events and builds the final assistant message in go/internal/runtime/assistant_stream.go:17-138.
+- buildAssistantMessage forwards all events except tool_use directly to streamCallback at assistant_stream.go:40-43. Tool uses are withheld because arguments may arrive in deltas and need merging.
+- tool_use events are accumulated by ToolUseID at assistant_stream.go:49-83, then final arguments are filled into one ContentBlock at assistant_stream.go:114-127.
+- Duplicate assistant tool_use blocks are removed by canonical tool name + canonical JSON input at assistant_stream.go:128 and 140-199.
+- tool results are generated during executeToolUses and streamed through callbacks in go/internal/runtime/tool_execution.go:164-192 and 368-375.
+
+Runtime -> UI Event Mapping
+- runAssistantTurnFor translates AssistantEvent to BubbleREPLStreamEvent in go/internal/tastecodeapp/repl_turn.go:255-334.
+- message_start emits status "waiting for model" and resets token_speed at repl_turn.go:261-265 and 144-154.
+- prompt_processing emits status and token_speed at repl_turn.go:266-268.
+- prompt_processing_done emits status and token_speed at repl_turn.go:270-272.
+- text_delta emits up to three client-visible events: token_speed from markDecodeProgress, text, and context. See repl_turn.go:274-280 and 177-193.
+- reasoning_delta similarly emits token_speed, reasoning, and context at repl_turn.go:281-286.
+- tool_use emits token_speed, tool running=true, and context at repl_turn.go:287-297.
+- tool_result emits tool result, optional workforce, and context at repl_turn.go:298-312.
+- usage updates final token_speed and context at repl_turn.go:313-323.
+- message_stop flushes/finalizes text and token_speed at repl_turn.go:324-327.
+- message_delta with stop reason becomes finish at repl_turn.go:328-330.
+- auto_compaction becomes compaction at repl_turn.go:331-332.
+
+Transport to Flutter
+- Main turn route is registered as /api/turn in go/internal/webui/routes.go:288-293.
+- Method is POST. handleTurn rejects non-POST at go/internal/webui/turn_handlers.go:28-33.
+- Transport is HTTP streaming NDJSON, not SSE and not WebSocket, for /api/turn. Content-Type is "application/x-ndjson; charset=utf-8" at turn_handlers.go:60-63.
+- For chat mode, handleTurn delegates to handleChatTurnStream at turn_handlers.go:69-71.
+- Chat turns are resumable over the same POST /api/turn endpoint using request fields such as chatId, resume, and afterSeq. A new turn gets a hub and background goroutine at turn_handlers.go:199-240.
+- runChatTurn publishes stream events to the hub at turn_handlers.go:243-318.
+- handleChatTurnStream subscribes to the hub and writes each streamEvent as an NDJSON line at turn_handlers.go:161-187.
+- Client-visible streamEvent JSON shape is in go/internal/webui/api_types.go:863-889. Key event types include start, heartbeat, text, reasoning, status, finish, tool, ask, context, token_speed, compaction, workforce, provider, AutoByTaste_state_changed, ui_error_summary, error, done.
+- convertStreamEvent maps BubbleREPLStreamEvent to client streamEvent one-for-one per populated field in go/internal/webui/turn_handlers.go:1434-1489.
+
+Batching, Buffering, Coalescing
+- Provider channels use buffer size 64 in goai_vllm.go:45, client.go:5597, and provider_stream.go:440-452.
+- Chat turn hub stores every event in in-memory history for the turn and assigns monotonically increasing seq values at go/internal/webui/turn_event_hub.go:30-58.
+- Subscribers get a channel sized len(replay)+256 at turn_event_hub.go:91-105.
+- There is no semantic batching/coalescing of model deltas in Go. Each provider text/reasoning chunk becomes its own AssistantEvent if nonempty after dedupe.
+- There is transport flush throttling. streamWriter writes one JSON object per line immediately, but text/reasoning/context/token_speed do not force an HTTP flush at go/internal/webui/stream_writer.go:26-36 and 79-87.
+- Default flush interval is 50ms in go/internal/webui/server.go:37, applied by stream_writer.go:47-59. This can group multiple already-encoded NDJSON lines into one TCP flush, but it does not reduce event count.
+- Heartbeats are separate events from a ticker; chat hub heartbeat is started in turn_handlers.go:250-252 and implemented at turn_handlers.go:1366-1390.
+
+Frequency Estimates
+- Provider-side vLLM/goai: one AssistantEvent per nonempty provider ChunkText or ChunkReasoning. The code has no explicit rate limiter or batching in goai_vllm.go:244-305.
+- Event rate therefore follows vLLM streaming chunk rate. In typical local vLLM streaming, chunks are usually token-sized or small text fragments. A reasonable estimate is 20-80 text/reasoning events/sec for 20-80 decoded tokens/sec, higher if the provider emits sub-token/small-fragment chunks.
+- Go-to-Flutter rate is multiplied by UI mapping. For each text_delta, repl_turn.go normally emits token_speed + text + context, so approximate client-visible rate is 3x provider text chunk rate: about 60-240 NDJSON events/sec at 20-80 provider chunks/sec.
+- Flushes to the HTTP client are capped/coalesced by the 50ms flush interval for text/reasoning/context/token_speed, so the network flush cadence is roughly up to 20 flushes/sec for those high-volume events, with immediate flushes for status/tool/finish/done/error.
+- A simple 500-token text-only answer at 50 tok/sec: about 500 provider text_delta events, plus message_start, status/token_speed reset, final usage, finish/message_stop-derived token_speed, done, and periodic context/token_speed. Because current mapping emits context and token_speed on each text delta, the client can see about 1,500 high-frequency NDJSON events plus a handful of control events.
+- A tool turn: first model segment adds text/reasoning deltas until the tool call, then typically one tool event for the provider tool_use placeholder, one tool result event, context/token_speed around both, then a second provider request and final text stream. A common "read file then answer" turn can easily be 2 model streams: e.g. 100 tool-planning tokens + 1 tool + 1 tool result + 400 final tokens -> about 500 provider text/reasoning chunks, about 1,500 client text/context/token_speed events, plus 5-20 control/tool/done events.
+
+Deduplication and Filtering Observed
+- streamDeltaForwarder handles cumulative snapshot dedupe for text and reasoning at go/internal/api/stream_forwarder.go:8-45.
+- goai tool call chunks are accumulated and emitted once per tool ID at go/internal/api/goai_vllm.go:248-282 and 307-340.
+- buildAssistantMessage accumulates tool_use deltas per ToolUseID and withholds raw provider tool_use from the stream callback at go/internal/runtime/assistant_stream.go:40-83.
+- Assistant tool blocks are deduped by tool name + canonical input at assistant_stream.go:140-199.
+- Tool execution also dedupes assistant tool_use events before running tools at go/internal/runtime/tool_execution.go:195-220.
+- emitProviderToolUsePlaceholder suppresses duplicate streamed tool-use starts by ToolUseID and dedupe key at tool_execution.go:339-358.
+- Filtering: sendStreamMessage ignores unrecognized provider events before first content with default: continue at provider_stream.go:232-234. buildAssistantMessage treats clean EOF after content as a stop at assistant_stream.go:94-99 and 201-212.
+
+Goroutine Lifecycle and Leak Risks
+- Provider goai path starts one forwarder goroutine at goai_vllm.go:46. It exits when provider chunks close or ctx is done, and closes out at goai_vllm.go:244-252.
+- Fallback OpenAI-compatible path starts one goroutine at client.go:5598-5619 and uses the request context for the HTTP request at client.go:5631.
+- sendStreamMessage creates attempt contexts and cancels them on errors/timeouts/context cancellation at provider_stream.go:119-245. prependAssistantEventWithCancel starts a goroutine and defers cancel when the stream is fully drained at provider_stream.go:440-452.
+- Chat mode intentionally decouples the running turn from the HTTP request context: chatTurnHub uses context.Background() at turn_handlers.go:227, starts runChatTurn in a goroutine at turn_handlers.go:239, and handleChatTurnStream returns on client disconnect at turn_handlers.go:187-194 without canceling the turn. This is resumable behavior, but it means a disconnected Flutter client does not stop provider/tool work. Stop requires /api/turn/stop or natural completion.
+- The hub removes subscribers on disconnect via defer unsubscribe in turn_handlers.go:161-162 and turn_event_hub.go:116-124, so normal disconnects should not retain subscriber channels after the handler returns.
+- Backpressure risk: hub Publish sends synchronously to each subscriber channel at turn_event_hub.go:52-54 and sendTurnEventToSubscriber blocks on subscriber <- event at turn_event_hub.go:82-88. Subscriber channels are buffered len(replay)+256 at turn_event_hub.go:104. If a client connection remains open but stops reading and the handler stops draining fast enough, Publish can block, stalling runChatTurn and therefore provider consumption.
+- History growth risk is per turn: every streamEvent is appended to hub.history at turn_event_hub.go:40-43. A very long streaming turn can retain thousands of text/context/token_speed events until the hub is closed and active turn is finished.

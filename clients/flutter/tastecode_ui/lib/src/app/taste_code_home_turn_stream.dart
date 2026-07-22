@@ -90,7 +90,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         _activeChat.status = 'team stopped';
       }
     });
-    _notifyConversationSummariesChanged();
+    _queueNotification('conversationSummaries');
     _syncWorkforceSubscriptions();
   }
 
@@ -502,8 +502,8 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         _chatHistoryByWorkspace[workspaceKey] = [item, ...history];
       }
     });
-    _notifyConversationSummariesChanged();
-    _notifyActiveConversationChanged();
+    _queueNotification('conversationSummaries');
+    _queueNotification('activeConversation');
     return promoted;
   }
 
@@ -835,8 +835,8 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
       _activeChatId = chatId;
       _conversationStore.activateHydrated(chat);
     });
-    _notifyConversationSummariesChanged();
-    _notifyActiveConversationChanged();
+    _queueNotification('conversationSummaries');
+    _queueNotification('activeConversation');
   }
 
   Stream<RuntimeEvent> _streamTurnWithConnectionRetry(

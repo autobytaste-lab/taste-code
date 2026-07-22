@@ -68,7 +68,8 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       final buf = entry.value;
       final keep = buf.length ~/ 2; // Keep half to preserve some context.
       if (keep > 0) {
-        _pendingAssistantText[chatId] = StringBuffer(buf.toString().substring(keep));
+        _pendingAssistantText[chatId] =
+            StringBuffer(buf.toString().substring(keep));
         totalSize -= keep;
       } else {
         _pendingAssistantText.remove(chatId);
@@ -241,10 +242,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
           activeTurnOnly || (lastDecision?.notifyActiveTurn ?? false);
       if (notifyActiveTurn) {
         for (final entry in activeEntries) {
-          _notifyActiveTurnChanged(entry.chat);
+          _queueNotification('activeTurn', chat: entry.chat);
         }
       } else if (lastDecision?.notifyActiveConversation ?? true) {
-        _notifyActiveConversationChanged();
+        _queueNotification('activeConversation');
       }
     }
     if (shouldScrollActive) {
@@ -293,10 +294,10 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
         _status = chat.status;
       });
       _upsertSummaryForChat(chat);
-      _notifyConversationSummariesChanged();
+      _queueNotification('conversationSummaries');
       if (_chatIsActive(chat)) {
-        _notifyActiveTurnChanged(chat);
-        _notifyActiveConversationChanged();
+        _queueNotification('activeTurn', chat: chat);
+        _queueNotification('activeConversation');
         _scrollToBottomIfActive(chat);
       }
     } catch (error) {

@@ -215,10 +215,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _pendingAssistantText = <String, StringBuffer>{};
   final _pendingAssistantTextFirstWriteAt = <String, DateTime>{};
   static const _heldTextForceFlushTimeout = Duration(milliseconds: 500);
+
   /// Maximum in-memory conversations to retain. When exceeded the oldest
   /// non-active, non-running chat is dropped from the list (but its sidebar
   /// summary persists).  Helps prevent OOM when many chats accumulate.
   static const _maxChatsInMemory = 50;
+
   /// Size limit (bytes) for pending assistant text buffers. When exceeded,
   /// the oldest non-active buffers are truncated to prevent unbounded growth.
   static const _pendingAssistantTextSizeLimit = 50 * 1024; // 50 KB total
@@ -227,6 +229,104 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final Set<String> _pendingNotifications = {};
   bool _notificationDrainScheduled = false;
   Timer? _notificationDebounceTimer;
+
+  /// Queue a notification type for debounced dispatch. Multiple calls for the
+  /// same type within the debounce window coalesce into a single dispatch.
+  void _queueNotification(String type, {ChatConversation? chat}) {
+    _pendingNotifications.add(type);
+    if (type == 'activeTurn' && chat != null) {
+      _pendingActiveTurnChat = chat;
+    }
+    if (_notificationDrainScheduled) return;
+    _notificationDrainScheduled = true;
+    _notificationDebounceTimer = Timer(const Duration(milliseconds: 50), () {
+      _notificationDrainScheduled = false;
+      _drainNotifications();
+    });
+  }
+
+  /// Pending chat reference for active turn notification.
+  ChatConversation? _pendingActiveTurnChat;
+
+  /// Buffered stream event state mutations for debounced rebuild.
+  /// Collects state changes from high-frequency events and applies them
+  /// in a single setState call, preventing the rebuild storm.
+  final List<void Function()> _streamEventStateUpdates = [];
+  Timer? _streamingEventFlushTimer;
+  bool _streamingEventFlushScheduled = false;
+
+  /// Schedule a debounced rebuild that applies all buffered stream event
+  /// state mutations in a single setState call.
+  void _scheduleStreamEventFlush() {
+    if (_streamingEventFlushScheduled) return;
+    _streamingEventFlushScheduled = true;
+    _streamingEventFlushTimer = Timer(
+      const Duration(milliseconds: 100),
+      () {
+        _streamingEventFlushScheduled = false;
+        _flushStreamEventState();
+      },
+    );
+  }
+
+  /// Apply all buffered stream event mutations in one setState batch.
+  void _flushStreamEventState() {
+    if (_streamEventStateUpdates.isEmpty) return;
+    final updates = List<void Function()>.from(
+      _streamEventStateUpdates,
+    );
+    _streamEventStateUpdates.clear();
+    if (!mounted) return;
+    setState(() {
+      for (final update in updates) {
+        update();
+      }
+    });
+  }
+
+  /// Buffer a state mutation from a stream event. Terminal events flush
+  /// immediately via [forceFlush].
+  void _bufferStreamEventState(
+    VoidCallback mutate, {
+    bool forceFlush = false,
+  }) {
+    _streamEventStateUpdates.add(mutate);
+    if (forceFlush) {
+      _flushStreamEventState();
+    } else {
+      _scheduleStreamEventFlush();
+    }
+  }
+
+  /// Drain all pending notifications in a single setState batch.
+  void _drainNotifications() {
+    if (_pendingNotifications.isEmpty && _pendingActiveTurnChat == null) return;
+    final types = Set<String>.from(_pendingNotifications);
+    _pendingNotifications.clear();
+    final chat = _pendingActiveTurnChat;
+    _pendingActiveTurnChat = null;
+    if (!mounted) return;
+    setState(() {
+      for (final type in types) {
+        switch (type) {
+          case 'conversationSummaries':
+            _notifyConversationSummariesChanged();
+            break;
+          case 'activeConversation':
+            _notifyActiveConversationChanged();
+            break;
+          case 'activeTurn':
+            // activeTurn requires a chat reference; applied below.
+            break;
+        }
+      }
+      // Apply active turn notification if queued.
+      if (chat != null) {
+        _notifyActiveTurnChanged(chat);
+      }
+    });
+  }
+
   io.Directory? _uploadRoot;
   ReviewPanelMode _reviewMode = ReviewPanelMode.todos;
   ReviewDiffScope _reviewDiffScope = ReviewDiffScope.latestTurn;
@@ -655,6 +755,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _stopCpuDiagnosticsLogging();
     _diagnosticsProbe.dispose();
     _notificationDebounceTimer?.cancel();
+    _streamingEventFlushTimer?.cancel();
     super.dispose();
   }
 
