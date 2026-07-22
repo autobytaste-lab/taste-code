@@ -1,6 +1,3 @@
-// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
-// Use of this source code is governed by the TasteCode Commercial License
-// found in the LICENSE file.
 // This is a generated file - do not edit.
 //
 // Generated from proto/tastecode/ui/v1/chat.proto.
@@ -353,6 +350,8 @@ class ChatMessage extends $pb.GeneratedMessage {
     $core.String? elementsJson,
     $core.String? toolsJson,
     $core.String? attachmentsJson,
+    $core.String? id,
+    $fixnum.Int64? seq,
   }) {
     final result = create();
     if (role != null) result.role = role;
@@ -364,6 +363,8 @@ class ChatMessage extends $pb.GeneratedMessage {
     if (elementsJson != null) result.elementsJson = elementsJson;
     if (toolsJson != null) result.toolsJson = toolsJson;
     if (attachmentsJson != null) result.attachmentsJson = attachmentsJson;
+    if (id != null) result.id = id;
+    if (seq != null) result.seq = seq;
     return result;
   }
 
@@ -389,6 +390,8 @@ class ChatMessage extends $pb.GeneratedMessage {
     ..aOS(6, _omitFieldNames ? '' : 'elementsJson')
     ..aOS(7, _omitFieldNames ? '' : 'toolsJson')
     ..aOS(8, _omitFieldNames ? '' : 'attachmentsJson')
+    ..aOS(9, _omitFieldNames ? '' : 'id')
+    ..aInt64(10, _omitFieldNames ? '' : 'seq')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -482,6 +485,24 @@ class ChatMessage extends $pb.GeneratedMessage {
   $core.bool hasAttachmentsJson() => $_has(7);
   @$pb.TagNumber(8)
   void clearAttachmentsJson() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get id => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set id($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasId() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearId() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  $fixnum.Int64 get seq => $_getI64(9);
+  @$pb.TagNumber(10)
+  set seq($fixnum.Int64 value) => $_setInt64(9, value);
+  @$pb.TagNumber(10)
+  $core.bool hasSeq() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearSeq() => $_clearField(10);
 }
 
 class ChatConversation extends $pb.GeneratedMessage {

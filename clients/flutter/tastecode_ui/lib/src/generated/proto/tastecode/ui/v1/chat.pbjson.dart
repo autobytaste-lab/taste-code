@@ -1,6 +1,3 @@
-// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
-// Use of this source code is governed by the TasteCode Commercial License
-// found in the LICENSE file.
 // This is a generated file - do not edit.
 //
 // Generated from proto/tastecode/ui/v1/chat.proto.
@@ -94,6 +91,8 @@ const ChatMessage$json = {
     {'1': 'elements_json', '3': 6, '4': 1, '5': 9, '10': 'elementsJson'},
     {'1': 'tools_json', '3': 7, '4': 1, '5': 9, '10': 'toolsJson'},
     {'1': 'attachments_json', '3': 8, '4': 1, '5': 9, '10': 'attachmentsJson'},
+    {'1': 'id', '3': 9, '4': 1, '5': 9, '10': 'id'},
+    {'1': 'seq', '3': 10, '4': 1, '5': 3, '10': 'seq'},
   ],
 };
 
@@ -104,7 +103,7 @@ final $typed_data.Uint8List chatMessageDescriptor = $convert.base64Decode(
     'aW5nEjoKGWNvbnZlcnNhdGlvbl9kaXNwbGF5X21vZGUYBSABKAlSF2NvbnZlcnNhdGlvbkRpc3'
     'BsYXlNb2RlEiMKDWVsZW1lbnRzX2pzb24YBiABKAlSDGVsZW1lbnRzSnNvbhIdCgp0b29sc19q'
     'c29uGAcgASgJUgl0b29sc0pzb24SKQoQYXR0YWNobWVudHNfanNvbhgIIAEoCVIPYXR0YWNobW'
-    'VudHNKc29u');
+    'VudHNKc29uEg4KAmlkGAkgASgJUgJpZBIQCgNzZXEYCiABKANSA3NlcQ==');
 
 @$core.Deprecated('Use chatConversationDescriptor instead')
 const ChatConversation$json = {

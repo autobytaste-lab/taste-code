@@ -32,7 +32,8 @@ void main() {
     expect(thinkingIndicator(), findsOneWidget);
   });
 
-  testWidgets('the Thinking indicator disappears once reasoning streams',
+  testWidgets(
+      'the standalone Thinking indicator is replaced once reasoning streams',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);
     message.appendReasoning('I should inspect the workspace first.');
@@ -40,9 +41,13 @@ void main() {
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pump();
 
-    expect(thinkingIndicator(), findsNothing);
+    // The reasoning block keeps a compact "Thinking" header while streaming,
+    // but the empty-turn placeholder has been replaced by real content.
+    expect(thinkingIndicator(), findsOneWidget);
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
     expect(
-      find.textContaining('I should inspect the workspace first.'),
+      find.textContaining('I should inspect the workspace first.',
+          findRichText: true),
       findsWidgets,
     );
   });
@@ -81,5 +86,28 @@ void main() {
     await tester.pump();
 
     expect(thinkingIndicator(), findsNothing);
+  });
+
+  testWidgets('a completed thinking block renders rich markdown when expanded',
+      (tester) async {
+    final message = ChatMessage.assistant('Final answer.', turnDone: true);
+    message.appendReasoning('''# Plan
+
+- inspect **state**
+- patch `widget`
+''');
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(find.textContaining('Plan'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('reasoning-block')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('Plan', findRichText: true), findsOneWidget);
+    expect(find.textContaining('inspect', findRichText: true), findsOneWidget);
+    expect(find.textContaining('widget', findRichText: true), findsOneWidget);
   });
 }

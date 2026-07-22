@@ -222,7 +222,7 @@ func (sm *McpServerManager) beginMcpOAuth(ctx context.Context, serverName string
 	if err != nil {
 		return nil, err
 	}
-	scopes := preferredMcpOAuthScopes(metadata.ScopesSupported)
+	scopes := requestedMcpOAuthScopes(serverName, cfg, metadata.ScopesSupported)
 	authURL, err := buildMcpOAuthAuthorizeURL(metadata.AuthorizationEndpoint, clientID, redirectURI, state, verifier, scopes)
 	if err != nil {
 		return nil, err
@@ -709,6 +709,39 @@ func isGitHubMcpOAuthServer(serverName string, serverURL string) bool {
 	return strings.EqualFold(parsed.Host, "api.githubcopilot.com")
 }
 
+// requestedMcpOAuthScopes returns configured scopes first, then chooses safe defaults.
+func requestedMcpOAuthScopes(serverName string, cfg ServerConfig, supported []string) []string {
+	if cfg.OAuth != nil && len(cfg.OAuth.Scopes) > 0 {
+		return normalizeMcpOAuthScopes(cfg.OAuth.Scopes)
+	}
+	if isGitHubMcpOAuthServer(serverName, cfg.URL) {
+		return preferredGitHubMcpOAuthScopes(supported)
+	}
+	return preferredMcpOAuthScopes(supported)
+}
+
+// preferredGitHubMcpOAuthScopes chooses repository access for GitHub OAuth Apps.
+// GitHub OAuth App authorization uses scope strings such as "repo" and
+// "read:org" in the authorize URL. The repo scope is the documented grant for
+// full repository access, including private repositories.
+func preferredGitHubMcpOAuthScopes(supported []string) []string {
+	supportedSet := map[string]bool{}
+	for _, scope := range supported {
+		if trimmed := strings.TrimSpace(scope); trimmed != "" {
+			supportedSet[trimmed] = true
+		}
+	}
+	if len(supportedSet) == 0 || supportedSet["repo"] {
+		return []string{"repo"}
+	}
+	for _, scope := range []string{"public_repo", "read:org"} {
+		if supportedSet[scope] {
+			return []string{scope}
+		}
+	}
+	return preferredMcpOAuthScopes(supported)
+}
+
 // preferredMcpOAuthScopes implements the preferred mcp o auth scopes operation.
 func preferredMcpOAuthScopes(supported []string) []string {
 	if len(supported) == 0 {
@@ -724,7 +757,26 @@ func preferredMcpOAuthScopes(supported []string) []string {
 	if len(preferred) > 0 {
 		return preferred
 	}
-	return []string{supported[0]}
+	return normalizeMcpOAuthScopes([]string{supported[0]})
+}
+
+func normalizeMcpOAuthScopes(scopes []string) []string {
+	out := make([]string, 0, len(scopes))
+	seen := map[string]struct{}{}
+	for _, scope := range scopes {
+		for _, field := range strings.Fields(scope) {
+			field = strings.TrimSpace(field)
+			if field == "" {
+				continue
+			}
+			if _, ok := seen[field]; ok {
+				continue
+			}
+			seen[field] = struct{}{}
+			out = append(out, field)
+		}
+	}
+	return out
 }
 
 // mcpOAuthConfigSummary implements the mcp o auth config summary operation.
@@ -744,6 +796,9 @@ func mcpOAuthConfigSummary(cfg ServerConfig) map[string]interface{} {
 	}
 	if cfg.OAuth.XAA != nil {
 		out["xaa"] = *cfg.OAuth.XAA
+	}
+	if scopes := normalizeMcpOAuthScopes(cfg.OAuth.Scopes); len(scopes) > 0 {
+		out["scopes"] = scopes
 	}
 	return out
 }

@@ -26,11 +26,18 @@ type persistentTurnEventSink struct {
 	scope    persistentTurnScope
 	modelSeq uint64
 	lifeSeq  uint64
-	events   []turnstream.Event
+	views    turnstream.TurnViews
 }
 
 func newPersistentTurnEventSink(store *turnstream.Store, scope persistentTurnScope) *persistentTurnEventSink {
-	return &persistentTurnEventSink{store: store, scope: scope}
+	return &persistentTurnEventSink{
+		store: store,
+		scope: scope,
+		views: turnstream.TurnViews{
+			Assistants: map[string]turnstream.AssistantView{},
+			Tools:      map[string]turnstream.ToolView{},
+		},
+	}
 }
 
 func (s *persistentTurnEventSink) Publish(event streamEvent) []streamEvent {
@@ -45,10 +52,8 @@ func (s *persistentTurnEventSink) Publish(event streamEvent) []streamEvent {
 		return []streamEvent{{Type: "error", Error: fmt.Sprintf("persist turn event: %v", err)}}
 	}
 	s.mu.Lock()
-	s.events = append(s.events, canonical)
-	events := append([]turnstream.Event(nil), s.events...)
+	views, invalidations, err := s.materializeEventLocked(canonical)
 	s.mu.Unlock()
-	views, invalidations, err := turnstream.MaterializeTurn(events, turnstream.MaterializeOptions{AuthorizedModelProducerID: s.scope.AuthorizedModelProducerID})
 	if err != nil {
 		return []streamEvent{{Type: "error", Error: fmt.Sprintf("materialize turn event: %v", err)}}
 	}
@@ -68,6 +73,72 @@ func (s *persistentTurnEventSink) Publish(event streamEvent) []streamEvent {
 		})
 	}
 	return out
+}
+
+func (s *persistentTurnEventSink) materializeEventLocked(event turnstream.Event) (turnstream.TurnViews, []turnstream.ViewInvalidation, error) {
+	if err := event.Validate(); err != nil {
+		s.views.Errors = append(s.views.Errors, turnstream.ProjectionError{EventID: event.EventID, Type: "validation", Message: err.Error()})
+		return s.views, nil, nil
+	}
+	s.views.Turn.WorkspaceID = event.WorkspaceID
+	s.views.Turn.SessionID = event.SessionID
+	s.views.Turn.TurnID = event.TurnID
+	s.views.Turn.ViewVersion++
+	s.views.Turn.DerivedThroughEventID = event.EventID
+	s.views.Turn.UpdatedAt = event.CreatedAt
+	switch event.EventType {
+	case turnstream.EventTurnStarted:
+		s.views.Turn.Status = "running"
+	case turnstream.EventTurnCompleted:
+		s.views.Turn.Status = "completed"
+	case turnstream.EventTurnFailed, turnstream.EventTurnCancelled:
+		s.views.Turn.Status = "failed"
+	}
+	invalidations := []turnstream.ViewInvalidation{{
+		Type:                  "view.invalidated",
+		WorkspaceID:           event.WorkspaceID,
+		SessionID:             event.SessionID,
+		TurnID:                event.TurnID,
+		View:                  "turn.state",
+		Version:               s.views.Turn.ViewVersion,
+		DerivedThroughEventID: event.EventID,
+		UpdatedAt:             event.CreatedAt,
+	}}
+	if event.EventType == turnstream.EventAssistantContentDelta {
+		if !event.AssistantDeltaAuthorized(s.scope.AuthorizedModelProducerID) {
+			s.views.Errors = append(s.views.Errors, turnstream.ProjectionError{EventID: event.EventID, Type: "unauthorized_assistant_delta", Message: "assistant content delta emitted by unauthorized producer"})
+			return s.views, invalidations, nil
+		}
+		payload, err := turnstream.DecodeAssistantDeltaPayload(event.Payload)
+		if err != nil {
+			s.views.Errors = append(s.views.Errors, turnstream.ProjectionError{EventID: event.EventID, Type: "decode_failed", Message: err.Error()})
+			return s.views, invalidations, nil
+		}
+		assistantID := event.AssistantMessageID
+		if assistantID == "" {
+			assistantID = "assistant"
+		}
+		assistant := s.views.Assistants[assistantID]
+		assistant.AssistantMessageID = assistantID
+		assistant.Text += payload.Text
+		assistant.TypedParts = []turnstream.Part{{Type: "markdown", Text: assistant.Text}}
+		assistant.ViewVersion++
+		assistant.DerivedThroughEventID = event.EventID
+		assistant.UpdatedAt = event.CreatedAt
+		s.views.Assistants[assistantID] = assistant
+		invalidations = append(invalidations, turnstream.ViewInvalidation{
+			Type:                  "view.invalidated",
+			WorkspaceID:           event.WorkspaceID,
+			SessionID:             event.SessionID,
+			TurnID:                event.TurnID,
+			View:                  "assistant",
+			AssistantMessageID:    assistantID,
+			Version:               assistant.ViewVersion,
+			DerivedThroughEventID: event.EventID,
+			UpdatedAt:             event.CreatedAt,
+		})
+	}
+	return s.views, invalidations, nil
 }
 
 func (s *persistentTurnEventSink) canonicalEvent(event streamEvent) (turnstream.Event, bool) {

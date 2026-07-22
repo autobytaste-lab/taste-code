@@ -1163,14 +1163,16 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 			seqMessages++
 		}
 	}
-	// Stable sort by Seq only when every visible message has a backend-assigned
-	// sequence. Mixed legacy/current histories can contain Seq==0 messages; a
-	// naive numeric sort puts those zero-seq assistant messages before later
-	// user prompts, making the main conversation render the assistant above the
-	// prompt that produced it. When any message lacks Seq, preserve repository
-	// order instead of inventing a cross-era order.
-	if len(messages) > 0 && seqMessages == len(messages) {
-		sort.SliceStable(messages, func(i, j int) bool { return messages[i].Seq < messages[j].Seq })
+	// Stable sort chronologically by the authoritative CreatedAt timestamp first.
+	// vLLM/OpenAI-compatible sessions can persist turn activity with backend seqs
+	// that reflect write/merge order rather than the visible turn timeline. When
+	// real CreatedAt values are available, prefer them so user prompts, assistant
+	// text, and tool activity replay in the same order they happened. Seq remains
+	// the deterministic tie-breaker/fallback for legacy rows without timestamps.
+	if len(messages) > 0 {
+		sort.SliceStable(messages, func(i, j int) bool {
+			return chatMessageDTOLess(messages[i], messages[j])
+		})
 	}
 	logger.Default().Debug("webui.chat_messages_built",
 		"chat_id", sess.SessionID,
@@ -1181,6 +1183,33 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 		"legacy_count", legacyCount,
 	)
 	return messages
+}
+
+func chatMessageDTOLess(left chatMessageDTO, right chatMessageDTO) bool {
+	leftTime, leftHasTime := parseChatMessageDTOCreatedAt(left.CreatedAt)
+	rightTime, rightHasTime := parseChatMessageDTOCreatedAt(right.CreatedAt)
+	if leftHasTime && rightHasTime && !leftTime.Equal(rightTime) {
+		return leftTime.Before(rightTime)
+	}
+	if left.Seq > 0 && right.Seq > 0 && left.Seq != right.Seq {
+		return left.Seq < right.Seq
+	}
+	if leftHasTime != rightHasTime {
+		return leftHasTime
+	}
+	return false
+}
+
+func parseChatMessageDTOCreatedAt(value string) (time.Time, bool) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, trimmed)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed.UTC(), true
 }
 
 func syntheticChatMessageTimes(count int, createdAtMS uint64, updatedAtMS uint64) []time.Time {

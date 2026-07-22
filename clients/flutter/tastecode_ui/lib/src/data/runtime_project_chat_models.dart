@@ -279,11 +279,11 @@ bool _isRedundantWorkedStatusAssistantMessage(ProjectChatMessage message) {
 List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   Iterable<ProjectChatMessage> messages,
 ) {
-  // Prefer the backend's monotonic seq when both rows have it. Otherwise fall
-  // back to the row creation time so user messages, assistant text, and tool
-  // activity rows that arrive without seq still render chronologically.
-  // Preserve input order for exact timestamp ties to avoid scrambling legacy
-  // sessions whose timestamps were synthesized during hydration.
+  // Prefer the message/activity creation time as the visible chronology. Some
+  // OpenAI-compatible/vLLM history rows can have seq values from persistence or
+  // merge order rather than the actual turn timeline; createdAt is the value the
+  // UI shows on hover and is authoritative for replay order. Seq stays as a
+  // deterministic tie-breaker for equal/synthetic timestamps.
   final indexed = messages
       .toList()
       .asMap()
@@ -293,12 +293,12 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   indexed.sort((a, b) {
     final left = a.message;
     final right = b.message;
-    if (left.seq > 0 && right.seq > 0 && left.seq != right.seq) {
-      return left.seq.compareTo(right.seq);
-    }
     final byCreatedAt = left.createdAt.compareTo(right.createdAt);
     if (byCreatedAt != 0) {
       return byCreatedAt;
+    }
+    if (left.seq > 0 && right.seq > 0 && left.seq != right.seq) {
+      return left.seq.compareTo(right.seq);
     }
     if (left.seq > 0 && right.seq > 0) {
       final bySeq = left.seq.compareTo(right.seq);

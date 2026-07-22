@@ -212,6 +212,51 @@ func TestMcpOAuthBeginDiscoversXAAGitHubMetadata(t *testing.T) {
 	}
 }
 
+func TestMcpOAuthBeginUsesConfiguredGitHubRepositoryScopes(t *testing.T) {
+	t.Setenv("TASTECODE_HOME", t.TempDir())
+	t.Setenv("GITHUB_MCP_OAUTH_CLIENT_ID", "tastecode-client")
+	resourceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-protected-resource/mcp":
+			writeOAuthTestJSON(t, w, map[string]interface{}{
+				"resource":              "https://api.githubcopilot.com/mcp",
+				"authorization_servers": []string{"https://github.com/login/oauth"},
+				"scopes_supported":      []string{"public_repo", "read:org"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer resourceServer.Close()
+	xaa := true
+	manager := NewMcpServerManager([]ServerConfig{{
+		Name:      "github",
+		Transport: "http",
+		URL:       resourceServer.URL + "/mcp",
+		OAuth: &config.McpOAuthConfig{
+			XAA:    &xaa,
+			Scopes: []string{"repo", "read:org", "repo"},
+		},
+	}}, 1000, 1000)
+
+	begin, err := manager.Auth(context.Background(), McpOAuthRequest{Server: "github", Action: "begin"})
+	if err != nil {
+		t.Fatalf("begin OAuth: %v", err)
+	}
+	authURL, _ := begin["authorization_url"].(string)
+	parsed, err := url.Parse(authURL)
+	if err != nil {
+		t.Fatalf("parse authorization_url: %v", err)
+	}
+	if parsed.Query().Get("scope") != "repo read:org" {
+		t.Fatalf("scope = %q", parsed.Query().Get("scope"))
+	}
+	gotScopes, _ := begin["scopes"].([]string)
+	if strings.Join(gotScopes, " ") != "repo read:org" {
+		t.Fatalf("begin scopes = %#v", begin["scopes"])
+	}
+}
+
 // TestMcpOAuthHeadersUsedForWebSocketServers verifies the behavior covered by mcp o auth
 // headers used for web socket servers.
 func TestMcpOAuthHeadersUsedForWebSocketServers(t *testing.T) {

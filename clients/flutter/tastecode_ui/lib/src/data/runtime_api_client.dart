@@ -653,6 +653,8 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
                 attachments: _chatAttachmentsFromJsonPayload(
                   message.attachmentsJson,
                 ),
+                id: message.id,
+                seq: message.seq.toInt(),
               ))
           .where((message) => message.hasDisplayContent)
           .toList(),

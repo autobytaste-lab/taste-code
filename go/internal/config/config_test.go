@@ -94,6 +94,32 @@ func TestDefaultSettingsJSONRegistersVLLMProvider(t *testing.T) {
 	}
 }
 
+func TestDefaultSettingsJSONConfiguresGitHubMCPRepositoryOAuth(t *testing.T) {
+	var settings map[string]interface{}
+	if err := json.Unmarshal([]byte(DefaultSettingsJSON), &settings); err != nil {
+		t.Fatalf("DefaultSettingsJSON should be valid JSON: %v", err)
+	}
+	servers, ok := settings["mcpServers"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DefaultSettingsJSON mcpServers missing or invalid: %#v", settings["mcpServers"])
+	}
+	github, ok := servers["github"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("DefaultSettingsJSON should register github MCP server: %#v", servers)
+	}
+	oauth, ok := github["oauth"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("github MCP server oauth missing or invalid: %#v", github["oauth"])
+	}
+	if oauth["xaa"] != true {
+		t.Fatalf("github MCP OAuth should use XAA discovery: %#v", oauth)
+	}
+	scopes, ok := oauth["scopes"].([]interface{})
+	if !ok || len(scopes) != 1 || scopes[0] != "repo" {
+		t.Fatalf("github MCP OAuth should request repository access scope repo: %#v", oauth["scopes"])
+	}
+}
+
 // TestProviderString verifies the behavior covered by provider string.
 func TestProviderString(t *testing.T) {
 	tests := []struct {
@@ -2834,8 +2860,8 @@ func TestConfigLoaderLoadsProviderScopedChatTemplateKwargsFromUserSettings(t *te
 
 func TestProviderEndpointSettingsMapPersistsChatTemplateKwargs(t *testing.T) {
 	settings := providerEndpointSettingsMap(ProviderEndpointConfig{
-		Type:       "vllm",
-		OpenAIAPI:  "chat_completions",
+		Type:      "vllm",
+		OpenAIAPI: "chat_completions",
 		ChatTemplateKwargs: map[string]interface{}{
 			"enable_thinking": true,
 		},

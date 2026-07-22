@@ -355,6 +355,8 @@ func chatConversationResponseToProto(conversation chatConversationResponse) *uiv
 			ElementsJson:            jsonPayload(message.Elements),
 			ToolsJson:               jsonPayload(message.Tools),
 			AttachmentsJson:         jsonPayload(message.Attachments),
+			Id:                      message.ID,
+			Seq:                     message.Seq,
 		})
 	}
 	return &uiv1.ChatConversation{

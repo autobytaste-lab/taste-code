@@ -1532,9 +1532,9 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                     child: SingleChildScrollView(
                       physics: const ClampingScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                      child: SelectableText(
-                        text,
-                        style: TextStyle(
+                      child: _ReasoningMarkdownBlock(
+                        text: text,
+                        baseStyle: TextStyle(
                           fontSize: toolCallFontSize,
                           height: 1.6,
                           color:
@@ -1547,6 +1547,30 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ReasoningMarkdownBlock extends StatelessWidget {
+  const _ReasoningMarkdownBlock({
+    required this.text,
+    required this.baseStyle,
+  });
+
+  final String text;
+  final TextStyle baseStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return _AssistantMarkdownContent(
+      text: text,
+      selectable: true,
+      baseStyle: baseStyle,
+      workspacePath: '',
+      syntaxHighlighter: _TasteCodeMarkdownSyntaxHighlighter(context.tcPalette),
+      onShowArtifactInReview: (_) {},
+      onOpenBrowserTarget: (_) {},
+      onOpenArtifact: (_, __) async {},
     );
   }
 }

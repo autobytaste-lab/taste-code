@@ -4,6 +4,7 @@
 package webui
 
 import (
+	"sort"
 	"testing"
 
 	sessionpkg "github.com/autobytaste-lab/tastecode-go/internal/session"
@@ -47,11 +48,10 @@ func TestChatMessageDTOPopulatesIDAndSeq(t *testing.T) {
 	}
 }
 
-// TestChatMessageDTOSeqSortOrder verifies that chatMessagesFromSessionWithBounds returns messages
-// sorted by Seq ascending, even when the session stores them out of order (which can happen when
-// rotated session files are concatenated on load).
+// TestChatMessageDTOSeqSortOrder verifies that chatMessagesFromSessionWithBounds
+// uses Seq as the fallback ordering signal when messages have no real or
+// synthetic CreatedAt timestamps.
 func TestChatMessageDTOSeqSortOrder(t *testing.T) {
-	// Deliberately out-of-order seqs.
 	late := types.NewUserText("third")
 	late.Seq = 30
 	mid := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("second")})
@@ -59,20 +59,88 @@ func TestChatMessageDTOSeqSortOrder(t *testing.T) {
 	early := types.NewUserText("first")
 	early.Seq = 10
 
+	messages := []chatMessageDTO{
+		chatMessageDTOFromConversationMessage(late, "codex"),
+		chatMessageDTOFromConversationMessage(mid, "codex"),
+		chatMessageDTOFromConversationMessage(early, "codex"),
+	}
+	sort.SliceStable(messages, func(i, j int) bool {
+		return chatMessageDTOLess(messages[i], messages[j])
+	})
+
+	gotTexts := []string{messages[0].Text, messages[1].Text, messages[2].Text}
+	wantTexts := []string{"first", "second", "third"}
+	for i := range wantTexts {
+		if gotTexts[i] != wantTexts[i] {
+			t.Errorf("message[%d] text = %q, want %q (seq order: %d %d %d)", i, gotTexts[i], wantTexts[i], messages[0].Seq, messages[1].Seq, messages[2].Seq)
+		}
+	}
+}
+
+func TestChatMessageDTOCreatedAtChronologicalOrderBeatsSeq(t *testing.T) {
+	user := types.NewUserText("first prompt")
+	user.Seq = 200
+	user.CreatedAt = 1730000000000
+	assistant := types.NewAssistant([]types.ContentBlock{types.NewTextBlock("first answer")})
+	assistant.Seq = 100
+	assistant.CreatedAt = 1730000001000
+	followup := types.NewUserText("second prompt")
+	followup.Seq = 300
+	followup.CreatedAt = 1730000002000
+
 	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
-	sess.SessionID = "sort-test"
-	sess.Messages = []types.ConversationMessage{late, mid, early}
+	sess.SessionID = "created-at-order-test"
+	sess.Messages = []types.ConversationMessage{assistant, followup, user}
 
 	dtos := chatMessagesFromSessionWithBounds(sess, 0, 0)
 	if len(dtos) != 3 {
 		t.Fatalf("dto count = %d, want 3", len(dtos))
 	}
 	gotTexts := []string{dtos[0].Text, dtos[1].Text, dtos[2].Text}
-	wantTexts := []string{"first", "second", "third"}
+	wantTexts := []string{"first prompt", "first answer", "second prompt"}
 	for i := range wantTexts {
 		if gotTexts[i] != wantTexts[i] {
-			t.Errorf("dto[%d] text = %q, want %q (seq order: %d %d %d)", i, gotTexts[i], wantTexts[i], dtos[0].Seq, dtos[1].Seq, dtos[2].Seq)
+			t.Fatalf("dto[%d] text = %q, want %q (createdAt: %q %q %q, seq: %d %d %d)", i, gotTexts[i], wantTexts[i], dtos[0].CreatedAt, dtos[1].CreatedAt, dtos[2].CreatedAt, dtos[0].Seq, dtos[1].Seq, dtos[2].Seq)
 		}
+	}
+}
+func TestChatMessageDTOAssignsOrderedElementTimestamps(t *testing.T) {
+	createdAt := int64(1730000000123)
+	assistant := types.NewAssistant([]types.ContentBlock{
+		types.NewTextBlock("I'll inspect it."),
+		types.NewToolUseBlock("toolu-ordered", "read_file", `{"path":"README.md"}`),
+		types.NewTextBlock("The file is present."),
+	})
+	assistant.Seq = 2
+	assistant.CreatedAt = createdAt
+
+	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
+	sess.SessionID = "ordered-elements-test"
+	sess.Messages = []types.ConversationMessage{assistant}
+
+	dtos := chatMessagesFromSessionWithBounds(sess, 0, 0)
+	if len(dtos) != 1 {
+		t.Fatalf("dto count = %d, want 1", len(dtos))
+	}
+	got := dtos[0]
+	if len(got.Elements) != 3 {
+		t.Fatalf("element count = %d, want 3", len(got.Elements))
+	}
+	wantTimes := []string{
+		"2024-10-27T03:33:20.123Z",
+		"2024-10-27T03:33:20.124Z",
+		"2024-10-27T03:33:20.125Z",
+	}
+	for index, want := range wantTimes {
+		if got.Elements[index].CreatedAt != want {
+			t.Fatalf("element[%d].CreatedAt = %q, want %q", index, got.Elements[index].CreatedAt, want)
+		}
+	}
+	if got.Elements[1].Tool == nil {
+		t.Fatal("tool element has nil tool payload")
+	}
+	if got.Elements[1].Tool.CreatedAt != wantTimes[1] {
+		t.Fatalf("tool element CreatedAt = %q, want %q", got.Elements[1].Tool.CreatedAt, wantTimes[1])
 	}
 }
 

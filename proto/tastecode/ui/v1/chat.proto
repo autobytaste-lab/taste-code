@@ -38,6 +38,8 @@ message ChatMessage {
   string elements_json = 6;
   string tools_json = 7;
   string attachments_json = 8;
+  string id = 9;
+  int64 seq = 10;
 }
 
 message ChatConversation {

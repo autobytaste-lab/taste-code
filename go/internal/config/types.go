@@ -167,7 +167,8 @@ const DefaultSettingsJSON = `{
       "type": "http",
       "url": "https://api.githubcopilot.com/mcp/",
       "oauth": {
-        "xaa": true
+        "xaa": true,
+        "scopes": ["repo"]
       }
     },
     "higgsfield": {
@@ -399,11 +400,12 @@ type McpStdioServerConfig struct {
 
 // McpOAuthConfig holds OAuth overrides for an MCP server.
 type McpOAuthConfig struct {
-	ClientID              *string `json:"client_id,omitempty"`
-	ClientSecret          *string `json:"client_secret,omitempty"`
-	CallbackPort          *uint16 `json:"callback_port,omitempty"`
-	AuthServerMetadataURL *string `json:"auth_server_metadata_url,omitempty"`
-	XAA                   *bool   `json:"xaa,omitempty"`
+	ClientID              *string  `json:"client_id,omitempty"`
+	ClientSecret          *string  `json:"client_secret,omitempty"`
+	CallbackPort          *uint16  `json:"callback_port,omitempty"`
+	AuthServerMetadataURL *string  `json:"auth_server_metadata_url,omitempty"`
+	Scopes                []string `json:"scopes,omitempty"`
+	XAA                   *bool    `json:"xaa,omitempty"`
 }
 
 // McpRemoteServerConfig defines an HTTP/SSE-based MCP server.
@@ -3307,9 +3309,9 @@ func firstStringSliceMapValue(values map[string]interface{}, keys ...string) ([]
 			}
 		}
 		return result, true
-		default:
-			return nil, false
-		}
+	default:
+		return nil, false
+	}
 }
 
 // firstStringKeyedMapValue returns the first non-nil map value for the given keys,
