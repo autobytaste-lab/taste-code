@@ -183,6 +183,48 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
     );
   }
 
+  Widget _buildProvidersSettings() {
+    final settings = widget.settings;
+    final workspace =
+        settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
+    final secretMap =
+        settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
+    final providers = workspace.providers;
+    final enabled = providers.values
+        .whereType<Map>()
+        .where((provider) => provider['enabled'] == true)
+        .length;
+    return ListView(
+      primary: false,
+      children: [
+        _SettingsControlCard(
+          icon: Icons.hub_outlined,
+          title: 'Provider summary',
+          subtitle: '$enabled of ${providers.length} providers enabled.',
+          trailing: const Icon(Icons.info_outline, size: 18),
+        ),
+        _SettingsAdvancedDisclosure(
+          title: 'Advanced provider settings',
+          subtitle: 'Provider, model, API-key, and priority configuration',
+          children: [
+            KeyedSubtree(
+              key: const ValueKey('settings-providers-panel'),
+              child: _ProviderSettingsPanel(
+                settings: workspace,
+                secrets: secretMap,
+                saving: _saving,
+                disabled: _structuredSettingsDisabled,
+                showAgentBrainSettings: widget.showTechnicalSettings,
+                onSave: _saveProviderSettings,
+                onFetchModels: widget.onFetchProviderModelsForConfig,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildSecuritySettings() {
     final secretMap = widget.settings?.workspace.secrets ??
         const <String, SettingsSecretState>{};
@@ -542,48 +584,6 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
           ],
         );
       },
-    );
-  }
-
-  Widget _buildProvidersSettings() {
-    final settings = widget.settings;
-    final workspace =
-        settings?.workspace.settings ?? WorkspaceSettingsBody.defaults();
-    final secretMap =
-        settings?.workspace.secrets ?? const <String, SettingsSecretState>{};
-    final providers = workspace.providers;
-    final enabled = providers.values
-        .whereType<Map>()
-        .where((provider) => provider['enabled'] == true)
-        .length;
-    return ListView(
-      primary: false,
-      children: [
-        _SettingsControlCard(
-          icon: Icons.hub_outlined,
-          title: 'Provider summary',
-          subtitle: '$enabled of ${providers.length} providers enabled.',
-          trailing: const Icon(Icons.info_outline, size: 18),
-        ),
-        _SettingsAdvancedDisclosure(
-          title: 'Advanced provider settings',
-          subtitle: 'Provider, model, API-key, and priority configuration',
-          children: [
-            KeyedSubtree(
-              key: const ValueKey('settings-providers-panel'),
-              child: _ProviderSettingsPanel(
-                settings: workspace,
-                secrets: secretMap,
-                saving: _saving,
-                disabled: _structuredSettingsDisabled,
-                showAgentBrainSettings: widget.showTechnicalSettings,
-                onSave: _saveProviderSettings,
-                onFetchModels: widget.onFetchProviderModelsForConfig,
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 

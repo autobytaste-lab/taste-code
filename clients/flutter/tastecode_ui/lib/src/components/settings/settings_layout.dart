@@ -346,6 +346,14 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             value: 'On',
           ),
         ]);
+      case _SettingsCategory.providers:
+        return _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.cloud_outlined,
+            label: 'Providers',
+            value: providers.isEmpty ? 'None' : '${providers.length}',
+          ),
+        ]);
       case _SettingsCategory.security:
         return _SettingsSummaryGrid(children: [
           _SettingsSummaryTile(
@@ -370,19 +378,6 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             icon: Icons.cloud_outlined,
             label: 'Privacy',
             value: teamAgent?.privacy ?? 'allow_cloud',
-          ),
-        ]);
-      case _SettingsCategory.providers:
-        return _SettingsSummaryGrid(children: [
-          _SettingsSummaryTile(
-            icon: Icons.hub_outlined,
-            label: 'Providers',
-            value: '${providers.length}',
-          ),
-          _SettingsSummaryTile(
-            icon: Icons.visibility_outlined,
-            label: 'Composer model',
-            value: _showProviderAndModel ? 'Shown' : 'Hidden',
           ),
         ]);
       case _SettingsCategory.audio:
@@ -438,14 +433,14 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       case _SettingsCategory.notifications:
         body = _buildNotificationSettings();
         break;
+      case _SettingsCategory.providers:
+        body = _buildProvidersSettings();
+        break;
       case _SettingsCategory.security:
         body = _buildSecuritySettings();
         break;
       case _SettingsCategory.agents:
         body = _buildAgentsSettings();
-        break;
-      case _SettingsCategory.providers:
-        body = _buildProvidersSettings();
         break;
       case _SettingsCategory.audio:
         body = _buildAudioSettings();

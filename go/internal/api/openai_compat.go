@@ -84,75 +84,13 @@ type OpenAiCompatConfig struct {
 }
 
 // OpenAiCompatConfig.xai implements the xai operation for the OpenAiCompatConfig receiver.
-func (c *OpenAiCompatConfig) xai() OpenAiCompatConfig {
-	return OpenAiCompatConfig{
-		ProviderName:        "xAI",
-		APIKeyEnvironment:   "XAI_API_KEY",
-		BaseURLEnv:          "XAI_BASE_URL",
-		DefaultBaseURL:      DefaultXAIBaseURL,
-		MaxRequestBodyBytes: XAIMaxRequestBodyBytes,
-	}
-}
-
 // OpenAiCompatConfig.openai implements the openai operation for the OpenAiCompatConfig receiver.
-func (c *OpenAiCompatConfig) openai() OpenAiCompatConfig {
-	return OpenAiCompatConfig{
-		ProviderName:        "OpenAI",
-		APIKeyEnvironment:   "OPENAI_API_KEY",
-		BaseURLEnv:          "OPENAI_BASE_URL",
-		DefaultBaseURL:      DefaultOpenAIBaseURL,
-		MaxRequestBodyBytes: OpenAIMaxRequestBodyBytes,
-	}
-}
-
 // OpenAiCompatConfig.dashscope implements the dashscope operation for the OpenAiCompatConfig receiver.
-func (c *OpenAiCompatConfig) dashscope() OpenAiCompatConfig {
-	return OpenAiCompatConfig{
-		ProviderName:        "DashScope",
-		APIKeyEnvironment:   "DASHSCOPE_API_KEY",
-		BaseURLEnv:          "DASHSCOPE_BASE_URL",
-		DefaultBaseURL:      DefaultDashScopeBaseURL,
-		MaxRequestBodyBytes: DashScopeMaxRequestBodyBytes,
-	}
-}
-
 // OpenAiCompatConfig.deepseek implements the deepseek operation for the OpenAiCompatConfig receiver.
-func (c *OpenAiCompatConfig) deepseek() OpenAiCompatConfig {
-	return OpenAiCompatConfig{
-		ProviderName:        "DeepSeek",
-		APIKeyEnvironment:   "DEEPSEEK_API_KEY",
-		BaseURLEnv:          "DEEPSEEK_BASE_URL",
-		DefaultBaseURL:      DefaultDeepSeekBaseURL,
-		MaxRequestBodyBytes: DeepSeekMaxRequestBodyBytes,
-	}
-}
-
 // OpenAiCompatConfig.zai implements the zai operation for the OpenAiCompatConfig receiver.
-func (c *OpenAiCompatConfig) zai() OpenAiCompatConfig {
-	return OpenAiCompatConfig{
-		ProviderName:        "Z.ai",
-		APIKeyEnvironment:   "ZAI_API_KEY",
-		BaseURLEnv:          "ZAI_BASE_URL",
-		DefaultBaseURL:      DefaultZAIBaseURL,
-		MaxRequestBodyBytes: ZAIMaxRequestBodyBytes,
-	}
-}
-
 // OpenAiCompatConfig.vllm implements the vllm operation for the OpenAiCompatConfig receiver.
 // vLLM is a local/self-hosted OpenAI-compatible server that supports chat-completions,
 // reasoning/thinking via enable_thinking, and Qwen-style XML tool calls by default.
-func OpenAiCompatConfigVLLM() OpenAiCompatConfig {
-	return OpenAiCompatConfig{
-		ProviderName:            "vLLM",
-		APIKeyEnvironment:       "VLLM_API_KEY",
-		BaseURLEnv:              "VLLM_BASE_URL",
-		DefaultBaseURL:          "http://127.0.0.1:8000/v1",
-		MaxRequestBodyBytes:     OpenAIMaxRequestBodyBytes,
-		EnableThinking:          true,
-		IncludeUsageInStreaming: true,
-	}
-}
-
 // OpenAiCompatClient is an LLM client for OpenAI-compatible APIs (OpenAI, xAI, DashScope, DeepSeek).
 type OpenAiCompatClient struct {
 	httpClient     *http.Client

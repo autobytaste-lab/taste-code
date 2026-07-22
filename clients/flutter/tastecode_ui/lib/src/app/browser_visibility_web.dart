@@ -14,15 +14,24 @@ bool? getBrowserVisibilityState() {
 }
 
 /// Register a listener for browser document.visibilitychange events.
-void registerVisibilityChangeListener(void Function() onVisible) {
+///
+/// Returns a disposer that removes the DOM listener. Callers should invoke it
+/// from their lifecycle cleanup; otherwise the browser keeps the closure alive
+/// after the owning widget is disposed.
+void Function()? registerVisibilityChangeListener(void Function() onVisible) {
   try {
-    html.document.addEventListener('visibilitychange', (html.Event e) {
+    void listener(html.Event e) {
       final isVisible = getBrowserVisibilityState();
       if (isVisible == true) {
         onVisible();
       }
-    });
+    }
+
+    html.document.addEventListener('visibilitychange', listener);
+    return () =>
+        html.document.removeEventListener('visibilitychange', listener);
   } catch (_) {
     // Silently ignore if document or addEventListener is not available.
+    return null;
   }
 }

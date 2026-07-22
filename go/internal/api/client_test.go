@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -3444,6 +3445,66 @@ func TestClientGenerateTextAnthropicUsesNonStreamingAPI(t *testing.T) {
 	}
 	if got != "What should v1 prove?" {
 		t.Fatalf("text = %q", got)
+	}
+}
+
+// TestOpenAICompatibleFallbackToolsIncludeWebAndRg verifies the compatibility fallback keeps
+// commonly needed lightweight search/fetch tools for OpenAI-compatible providers that reject the
+// full TasteCode tool catalog.
+func TestOpenAICompatibleFallbackToolsIncludeWebAndRg(t *testing.T) {
+	desc := "tool"
+	tools := []ToolDef{
+		{Name: "bash", Description: &desc},
+		{Name: "read_file", Description: &desc},
+		{Name: "write_file", Description: &desc},
+		{Name: "edit_file", Description: &desc},
+		{Name: "glob_search", Description: &desc},
+		{Name: "grep_search", Description: &desc},
+		{Name: "rg", Description: &desc},
+		{Name: "web_fetch", Description: &desc},
+		{Name: "web_search", Description: &desc},
+		{Name: "tool_search", Description: &desc},
+		{Name: "structured_output", Description: &desc},
+	}
+
+	got := openAICompatibleFallbackTools(tools)
+	gotNames := make(map[string]bool, len(got))
+	for _, tool := range got {
+		gotNames[tool.Name] = true
+	}
+	for _, name := range []string{"rg", "web_fetch", "web_search"} {
+		if !gotNames[name] {
+			t.Fatalf("fallback tools missing %s: got %#v", name, gotNames)
+		}
+	}
+	if gotNames["structured_output"] {
+		t.Fatalf("fallback tools should not include structured_output: got %#v", gotNames)
+	}
+}
+
+// TestInferOpenAICompatibleToolsForWebSearchPrefersWebTools verifies that a user request to
+// search the web does not get narrowed to repository grep/glob tools during adaptive fallback.
+func TestInferOpenAICompatibleToolsForWebSearchPrefersWebTools(t *testing.T) {
+	desc := "tool"
+	tools := []ToolDef{
+		{Name: "grep_search", Description: &desc},
+		{Name: "glob_search", Description: &desc},
+		{Name: "rg", Description: &desc},
+		{Name: "read_file", Description: &desc},
+		{Name: "web_search", Description: &desc},
+		{Name: "web_fetch", Description: &desc},
+	}
+
+	got := inferOpenAICompatibleTools([]types.ConversationMessage{
+		types.NewUserText("Please search the web for the latest vLLM OpenAI-compatible tool calling behavior"),
+	}, tools)
+	var names []string
+	for _, tool := range got {
+		names = append(names, tool.Name)
+	}
+	want := []string{"web_search", "web_fetch"}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("inferred tools = %#v; want %#v", names, want)
 	}
 }
 

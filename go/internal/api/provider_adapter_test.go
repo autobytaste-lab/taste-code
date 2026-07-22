@@ -48,3 +48,54 @@ func TestProviderAdapterSelection(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderSpecificConfigFiles(t *testing.T) {
+	if got := (&OpenAiCompatConfig{}).openai().ProviderName; got != "OpenAI" {
+		t.Fatalf("openai provider name = %q, want OpenAI", got)
+	}
+	if got := (&OpenAiCompatConfig{}).xai().APIKeyEnvironment; got != "XAI_API_KEY" {
+		t.Fatalf("xai api key env = %q, want XAI_API_KEY", got)
+	}
+	if got := (&OpenAiCompatConfig{}).dashscope().BaseURLEnv; got != "DASHSCOPE_BASE_URL" {
+		t.Fatalf("dashscope base URL env = %q, want DASHSCOPE_BASE_URL", got)
+	}
+	if got := (&OpenAiCompatConfig{}).deepseek().ProviderName; got != "DeepSeek" {
+		t.Fatalf("deepseek provider name = %q, want DeepSeek", got)
+	}
+	if got := (&OpenAiCompatConfig{}).zai().ProviderName; got != "Z.ai" {
+		t.Fatalf("zai provider name = %q, want Z.ai", got)
+	}
+	if got := OpenAiCompatConfigVLLM().APIKeyEnvironment; got != "VLLM_API_KEY" {
+		t.Fatalf("vllm api key env = %q, want VLLM_API_KEY", got)
+	}
+	if got := (&OpenAiCompatConfig{}).viettelai().APIKeyEnvironment; got != "VIETTELAI_API_KEY" {
+		t.Fatalf("viettelai api key env = %q, want VIETTELAI_API_KEY", got)
+	}
+}
+
+func TestViettelAIProviderAliasUsesOpenAICompatibleDefaults(t *testing.T) {
+	providerID := "viettelai"
+	baseURL := "https://viettel.example.test/v1"
+	cfg := &config.RuntimeConfig{FeatureConfig: config.RuntimeFeatureConfig{
+		DefaultProvider: &providerID,
+		Providers: map[string]config.ProviderEndpointConfig{
+			providerID: {Type: "viettelai", BaseURL: baseURL},
+		},
+	}}
+	client, err := NewClient(cfg)
+	if err != nil {
+		t.Fatalf("NewClient error: %v", err)
+	}
+	if client.Provider() != config.ProviderOpenAI {
+		t.Fatalf("Provider = %v, want openai-compatible", client.Provider())
+	}
+	if client.BaseURL() != baseURL {
+		t.Fatalf("BaseURL = %q, want %q", client.BaseURL(), baseURL)
+	}
+	if client.OpenAIAPI() != "chat_completions" {
+		t.Fatalf("OpenAIAPI = %q, want chat_completions", client.OpenAIAPI())
+	}
+	if client.apiKeyEnvironment != "VIETTELAI_API_KEY" {
+		t.Fatalf("apiKeyEnvironment = %q, want VIETTELAI_API_KEY", client.apiKeyEnvironment)
+	}
+}

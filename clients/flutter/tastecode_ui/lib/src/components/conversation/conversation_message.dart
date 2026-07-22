@@ -991,13 +991,15 @@ class _MessageSpeakButton extends StatefulWidget {
 class _MessageSpeakButtonState extends State<_MessageSpeakButton>
     with SingleTickerProviderStateMixin {
   final AudioPlayer _audioPlayer = AudioPlayer();
+  StreamSubscription<void>? _audioPlayerCompleteSubscription;
   bool _isPlaying = false;
   bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _audioPlayer.onPlayerComplete.listen((_) {
+    _audioPlayerCompleteSubscription =
+        _audioPlayer.onPlayerComplete.listen((_) {
       if (mounted) {
         setState(() => _isPlaying = false);
       }
@@ -1006,7 +1008,8 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
 
   @override
   void dispose() {
-    _audioPlayer.dispose();
+    unawaited(_audioPlayerCompleteSubscription?.cancel());
+    unawaited(_audioPlayer.dispose());
     super.dispose();
   }
 

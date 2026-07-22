@@ -349,6 +349,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _browserTabs = <_BrowserPanelTab>[];
   TasteCodeDeepLinkBridge? _deepLinkBridge;
   StreamSubscription<String>? _deepLinkSubscription;
+  VoidCallback? _browserVisibilityListenerDisposer;
   String _pendingMcpInstallDeepLink = '';
   TasteCodeUIMode _uiMode = TasteCodeUIMode.defaultMode;
   bool _serverOnline = false;
@@ -420,7 +421,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     // web because HTTP connections can silently die and timer throttling
     // delays server status checks.
     if (kIsWeb) {
-      browser.registerVisibilityChangeListener(_onBrowserTabVisible);
+      _browserVisibilityListenerDisposer =
+          browser.registerVisibilityChangeListener(_onBrowserTabVisible);
     }
   }
 
@@ -718,6 +720,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _autoDiffRefreshTimer?.cancel();
     _gitStatusRefreshTimer?.cancel();
     _gitStatusRefreshDebounceTimer?.cancel();
+    _browserVisibilityListenerDisposer?.call();
+    _browserVisibilityListenerDisposer = null;
     WidgetsBinding.instance.removeObserver(this);
     _tabVisibilityCheckTimer?.cancel();
     _serverStatusTimer?.cancel();

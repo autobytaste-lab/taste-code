@@ -41,8 +41,7 @@ void main() {
       expect(message.tools.values.single.running, isFalse);
     });
 
-    test('keeps first vLLM reasoning block above already-flushed answer text',
-        () {
+    test('keeps late vLLM reasoning in stream chronology', () {
       final message = ChatMessage.assistant(
         '',
         turnDone: false,
@@ -50,21 +49,72 @@ void main() {
       );
 
       // The active conversation path can force-flush pending text before
-      // applying a later reasoning event. vLLM reasoning should still render as
-      // the turn's thinking block before the visible assistant answer.
+      // applying a later reasoning event. vLLM reasoning must remain at its
+      // actual arrival position instead of being hoisted above the earlier
+      // assistant answer, otherwise alternating thinking/text/tool groups appear
+      // different from the line above and no longer read chronologically.
       message.appendText('Here is the answer.');
       message.appendReasoning('I should explain how I got there.');
 
       expect(
         message.displayElements.map((e) => e.kind).toList(),
         [
-          ConversationElementKind.reasoning,
           ConversationElementKind.text,
+          ConversationElementKind.reasoning,
         ],
       );
+      expect(message.displayElements[0].text, 'Here is the answer.');
       expect(
-          message.displayElements[0].text, 'I should explain how I got there.');
-      expect(message.displayElements[1].text, 'Here is the answer.');
+          message.displayElements[1].text, 'I should explain how I got there.');
+    });
+
+    test('preserves alternating vLLM thinking text and inline tool chronology',
+        () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendReasoning('Think before first call.');
+      message.appendText('I will inspect.');
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      message.appendReasoning('Think before second call.');
+      message.appendText('Now list files.');
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: 'README.md\nlib',
+        isError: false,
+        running: false,
+      ));
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.reasoning,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ],
+      );
+      expect(elements[0].text, 'Think before first call.');
+      expect(elements[1].text, 'I will inspect.');
+      expect(elements[2].tool?.input, '{"command":"pwd"}');
+      expect(elements[3].text, 'Think before second call.');
+      expect(elements[4].text, 'Now list files.');
+      expect(elements[5].tool?.input, '{"command":"ls"}');
     });
 
     test('updates a streamed name-keyed tool in place when vLLM later sends id',
@@ -257,6 +307,52 @@ void main() {
       );
       expect(message.displayElements.first.tool?.id, isEmpty);
       expect(message.displayElements.last.tool?.id, 'call_2');
+      expect(message.tools, hasLength(2));
+    });
+
+    test('appends later completed anonymous same-name vLLM tool calls', () {
+      final message = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.appendText('First I will inspect.');
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      message.appendText('Now I will inspect files.');
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: 'README.md\nlib',
+        isError: false,
+        running: false,
+      ));
+
+      final elements = message.displayElements;
+      expect(
+        elements.map((e) => e.kind).toList(),
+        [
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+          ConversationElementKind.text,
+          ConversationElementKind.tool,
+        ],
+      );
+      final toolElements = elements
+          .where((e) => e.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, hasLength(2));
+      expect(toolElements.first.tool?.input, '{"command":"pwd"}');
+      expect(toolElements.first.tool?.output, '/repo');
+      expect(toolElements.last.tool?.input, '{"command":"ls"}');
+      expect(toolElements.last.tool?.output, 'README.md\nlib');
       expect(message.tools, hasLength(2));
     });
 

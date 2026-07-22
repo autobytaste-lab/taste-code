@@ -18,7 +18,6 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -34,38 +33,10 @@ import (
 const defaultMaxOutputTokens = 4096
 const systemPromptDynamicBoundary = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__"
 
-var codexNoResponseTimeoutNS int64 = int64(60 * time.Second)
-var codexNoResponseMaxRetries uint32 = 2
-var codexNoResponseRetryBackoffNS int64 = int64(250 * time.Millisecond)
-
 // Default retry configuration for high-level Client HTTP requests.
 const defaultClientMaxRetries = 3
 const defaultClientInitialBackoff = 500 * time.Millisecond
 const defaultClientMaxBackoff = 30 * time.Second
-
-func getCodexNoResponseTimeout() time.Duration {
-	return time.Duration(atomic.LoadInt64(&codexNoResponseTimeoutNS))
-}
-
-func setCodexNoResponseTimeout(timeout time.Duration) {
-	atomic.StoreInt64(&codexNoResponseTimeoutNS, int64(timeout))
-}
-
-func getCodexNoResponseMaxRetries() uint32 {
-	return atomic.LoadUint32(&codexNoResponseMaxRetries)
-}
-
-func setCodexNoResponseMaxRetries(retries uint32) {
-	atomic.StoreUint32(&codexNoResponseMaxRetries, retries)
-}
-
-func getCodexNoResponseRetryBackoff() time.Duration {
-	return time.Duration(atomic.LoadInt64(&codexNoResponseRetryBackoffNS))
-}
-
-func setCodexNoResponseRetryBackoff(backoff time.Duration) {
-	atomic.StoreInt64(&codexNoResponseRetryBackoffNS, int64(backoff))
-}
 
 // Client is the LLM API client abstraction. It handles provider-specific HTTP calls,
 // streaming responses via SSE, and token usage tracking.
@@ -169,25 +140,6 @@ func NewClient(cfg *config.RuntimeConfig) (*Client, error) {
 		effectiveContextWindow: effectiveContextWindow,
 		capabilities:           modelCapabilityRegistrationsFromConfig(cfg.FeatureConfig.ModelCapabilities),
 	}, nil
-}
-
-const DefaultCodexModel = "gpt-5.5"
-
-func shouldDefaultToCodexModel(cfg *config.RuntimeConfig, provider config.Provider, named *config.ProviderEndpointConfig) bool {
-	if provider != config.ProviderOpenAI {
-		return false
-	}
-	if named != nil && (valueLooksCodexOAuth(named.Type) || valueLooksCodexOAuth(named.Auth) || valueLooksCodexOAuth(named.OAuthProvider)) {
-		return true
-	}
-	if cfg == nil {
-		return false
-	}
-	feature := cfg.FeatureConfig
-	if feature.DefaultProvider != nil && valueLooksCodexOAuth(*feature.DefaultProvider) {
-		return true
-	}
-	return valueLooksCodexOAuth(feature.Auth) || valueLooksCodexOAuth(feature.OAuthProvider)
 }
 
 // Provider returns the configured provider.
@@ -329,253 +281,13 @@ func modelCapabilityRegistrationsFromConfig(overrides map[string]config.ModelCap
 	return registrations
 }
 
-type clientAuthSettings struct {
-	openAIAPI             string
-	apiKey                string
-	apiKeyEnvironment     string
-	authMode              string
-	oauthProvider         string
-	oauthTokenEnv         string
-	oauthTokenPath        string
-	localOpenAICompatible bool
-	vmlxAPI               bool
-	goaiVLLMAPI           bool
-	toolCallParser        ToolCallParserKind
-	chatTemplateKwargs    map[string]interface{}
-}
-
 // resolveConfiguredProvider implements the resolve configured provider operation.
-func resolveConfiguredProvider(cfg *config.RuntimeConfig) (config.Provider, *config.ProviderEndpointConfig) {
-	provider := config.ProviderAnthropic
-	if cfg == nil || cfg.FeatureConfig.DefaultProvider == nil {
-		return provider, nil
-	}
-	name := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
-	if name == "" {
-		return provider, nil
-	}
-	if endpoint, ok := cfg.FeatureConfig.Providers[name]; ok {
-		if parsed, ok := providerFromEndpointType(endpoint.Type); ok {
-			return parsed, &endpoint
-		}
-	}
-	if parsed, err := config.ParseProvider(name); err == nil {
-		return parsed, nil
-	}
-	return provider, nil
-}
-
 // providerFromEndpointType implements the provider from endpoint type operation.
-func providerFromEndpointType(value string) (config.Provider, bool) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "anthropic", "claude":
-		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm", "vllm-goai", "vllm_goai", "goai-vllm":
-		return config.ProviderOpenAI, true
-	case "xai", "grok":
-		return config.ProviderXAI, true
-	case "dashscope":
-		return config.ProviderDashScope, true
-	case "deepseek", "deep-seek", "deep_seek", "deepkseek", "deepk-seek", "deepk_seek":
-		return config.ProviderDeepSeek, true
-	case "zai", "z.ai", "z-ai", "z_ai", "bigmodel", "bigmodel.cn", "glm":
-		return config.ProviderZAI, true
-	default:
-		return config.ProviderOpenAI, false
-	}
-}
-
-func providerFromEndpointBaseURL(baseURL string) (config.Provider, bool) {
-	parsed, err := url.Parse(strings.TrimSpace(baseURL))
-	if err != nil {
-		return config.ProviderOpenAI, false
-	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
-	switch host {
-	case "api.anthropic.com":
-		return config.ProviderAnthropic, true
-	case "api.openai.com":
-		return config.ProviderOpenAI, true
-	case "api.x.ai":
-		return config.ProviderXAI, true
-	case "dashscope.aliyuncs.com":
-		return config.ProviderDashScope, true
-	case "api.deepseek.com":
-		return config.ProviderDeepSeek, true
-	case "api.z.ai", "open.bigmodel.cn":
-		return config.ProviderZAI, true
-	default:
-		return config.ProviderOpenAI, false
-	}
-}
-
 // resolveClientAuthSettings implements the resolve client auth settings operation.
-func resolveClientAuthSettings(cfg *config.RuntimeConfig, provider config.Provider, baseURL string, named *config.ProviderEndpointConfig) clientAuthSettings {
-	var settings clientAuthSettings
-	if cfg != nil {
-		settings.openAIAPI = strings.TrimSpace(cfg.FeatureConfig.OpenAIAPI)
-		settings.apiKey = strings.TrimSpace(cfg.FeatureConfig.APIKey)
-		settings.apiKeyEnvironment = defaultProviderAPIKeyEnvironment(provider, settings.openAIAPI)
-		settings.authMode = strings.TrimSpace(cfg.FeatureConfig.Auth)
-		settings.oauthProvider = strings.TrimSpace(cfg.FeatureConfig.OAuthProvider)
-		settings.oauthTokenEnv = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenEnv)
-		settings.oauthTokenPath = strings.TrimSpace(cfg.FeatureConfig.OAuthTokenPath)
-		if cfg.FeatureConfig.DefaultProvider != nil {
-			defaultProviderName := strings.TrimSpace(*cfg.FeatureConfig.DefaultProvider)
-			if endpoint, ok := cfg.FeatureConfig.Providers[defaultProviderName]; ok {
-				endpointType := strings.ToLower(strings.TrimSpace(endpoint.Type))
-				if valueLooksLMStudioNative(defaultProviderName) && (endpointType == "openai-compatible" || endpointType == "openai_compatible") && strings.TrimSpace(endpoint.OpenAIAPI) == "" {
-					settings.localOpenAICompatible = true
-					settings.openAIAPI = "responses"
-				}
-				if valueLooksVLLM(defaultProviderName) && (endpointType == "openai-compatible" || endpointType == "openai_compatible") && strings.TrimSpace(endpoint.OpenAIAPI) == "" {
-					settings.localOpenAICompatible = true
-					// vLLM only supports the chat/completions endpoint, not the
-					// Responses API. Using "responses" causes requests to be sent
-					// to /v1/responses which vLLM does not implement, resulting in
-					// HTTP 400 errors with JSON parse failures.
-					settings.openAIAPI = "chat_completions"
-					// vLLM uses the qwen3xml structural tag parser by default for
-					// tool calls. Set the parser kind so the streaming path filters
-					// raw <tool_call> XML from the chat display.
-					settings.toolCallParser = ToolCallParserQwen3XML
-				}
-			} else {
-				settings.inferOAuthFromAlias(defaultProviderName)
-				settings.inferLMStudioFromAlias(defaultProviderName)
-				settings.inferVMLXFromAlias(defaultProviderName)
-				settings.inferVLLMFromAlias(defaultProviderName)
-				settings.inferGoAIVLLMFromAlias(defaultProviderName)
-				if valueLooksLocalOpenAICompatible(defaultProviderName) {
-					settings.localOpenAICompatible = true
-				}
-			}
-		}
-		if strings.TrimSpace(settings.openAIAPI) == "" && isLocalOpenAICompatibleBaseURL(baseURL) {
-			settings.localOpenAICompatible = true
-		}
-	}
-	if named != nil {
-		settings.mergeProvider(*named)
-		settings.inferOAuthFromAlias(named.Type)
-		settings.inferLMStudioFromAlias(named.Type)
-		settings.inferVMLXFromAlias(named.Type)
-		settings.inferVLLMFromAlias(named.Type)
-		settings.inferGoAIVLLMFromAlias(named.Type)
-		settings.finalizeProviderDefaults()
-		settings.normalizeForProvider(provider)
-		return settings
-	}
-	if cfg == nil {
-		return settings
-	}
-	providerIDs := make([]string, 0, len(cfg.FeatureConfig.Providers))
-	for id := range cfg.FeatureConfig.Providers {
-		providerIDs = append(providerIDs, id)
-	}
-	sort.Strings(providerIDs)
-	for _, id := range providerIDs {
-		endpoint := cfg.FeatureConfig.Providers[id]
-		parsed, ok := providerFromEndpointType(endpoint.Type)
-		if !ok || parsed != provider {
-			continue
-		}
-		if strings.TrimSpace(endpoint.BaseURL) != "" && strings.TrimRight(strings.TrimSpace(endpoint.BaseURL), "/") != strings.TrimRight(strings.TrimSpace(baseURL), "/") {
-			continue
-		}
-		settings.mergeProvider(endpoint)
-		settings.inferOAuthFromAlias(endpoint.Type)
-		settings.inferOAuthFromAlias(id)
-		settings.inferLMStudioFromAlias(endpoint.Type)
-		settings.inferVMLXFromAlias(endpoint.Type)
-		settings.inferVMLXFromAlias(id)
-		settings.inferVLLMFromAlias(endpoint.Type)
-		settings.inferVLLMFromAlias(id)
-		break
-	}
-	settings.finalizeProviderDefaults()
-	settings.normalizeForProvider(provider)
-	return settings
-}
-
 // clientAuthSettings.mergeProvider implements the merge provider operation for the
 // clientAuthSettings receiver.
-func (s *clientAuthSettings) mergeProvider(endpoint config.ProviderEndpointConfig) {
-	endpointType := strings.ToLower(strings.TrimSpace(endpoint.Type))
-	if endpoint.Local || endpointType == "openai-compatible" || endpointType == "openai_compatible" {
-		s.localOpenAICompatible = true
-	}
-	if valueLooksLMStudioNative(endpointType) {
-		s.localOpenAICompatible = true
-		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
-			s.openAIAPI = "lmstudio"
-		}
-	}
-	if valueLooksVMLX(endpointType) {
-		s.localOpenAICompatible = true
-		s.vmlxAPI = true
-		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
-			s.openAIAPI = "chat_completions"
-		}
-		if strings.TrimSpace(endpoint.Auth) == "" && strings.TrimSpace(s.authMode) == "" {
-			s.authMode = "none"
-		}
-	}
-	if valueLooksVLLM(endpointType) {
-		s.localOpenAICompatible = true
-		if strings.TrimSpace(endpoint.OpenAIAPI) == "" && strings.TrimSpace(s.openAIAPI) == "" {
-			s.openAIAPI = "chat_completions"
-		}
-		// Prefer qwen3xml parser for vLLM so the stream path filters
-		// <tool_call> XML blocks from the chat display.
-		if s.toolCallParser == ToolCallParserUnspecified {
-			s.toolCallParser = ToolCallParserQwen3XML
-		}
-		// vLLM renders a server-side Jinja2 chat template; reasoning models (Qwen3,
-		// GLM, ...) need enable_thinking to render correctly. Seed the default here
-		// so vLLM works out of the box; an explicit chatTemplateKwargs below wins.
-		s.ensureChatTemplateKwargs()["enable_thinking"] = true
-	}
-	if parser := ParseToolCallParserKind(endpoint.ToolCallParser); parser != ToolCallParserUnspecified {
-		s.toolCallParser = parser
-	}
-	// Merge explicit per-provider chatTemplateKwargs last so user config overrides
-	// any auto-default seeded above (e.g. enable_thinking for vLLM).
-	if len(endpoint.ChatTemplateKwargs) > 0 {
-		kwargs := s.ensureChatTemplateKwargs()
-		for k, v := range endpoint.ChatTemplateKwargs {
-			kwargs[k] = v
-		}
-	}
-	if strings.TrimSpace(endpoint.APIKey) != "" {
-		s.apiKey = strings.TrimSpace(endpoint.APIKey)
-	}
-	if strings.TrimSpace(endpoint.OpenAIAPI) != "" {
-		s.openAIAPI = strings.TrimSpace(endpoint.OpenAIAPI)
-	}
-	if strings.TrimSpace(endpoint.Auth) != "" {
-		s.authMode = strings.TrimSpace(endpoint.Auth)
-	}
-	if strings.TrimSpace(endpoint.OAuthProvider) != "" {
-		s.oauthProvider = strings.TrimSpace(endpoint.OAuthProvider)
-	}
-	if strings.TrimSpace(endpoint.OAuthTokenEnv) != "" {
-		s.oauthTokenEnv = strings.TrimSpace(endpoint.OAuthTokenEnv)
-	}
-	if strings.TrimSpace(endpoint.OAuthTokenPath) != "" {
-		s.oauthTokenPath = strings.TrimSpace(endpoint.OAuthTokenPath)
-	}
-}
-
 // ensureChatTemplateKwargs lazily allocates the chatTemplateKwargs map and returns
 // it for in-place mutation.
-func (s *clientAuthSettings) ensureChatTemplateKwargs() map[string]interface{} {
-	if s.chatTemplateKwargs == nil {
-		s.chatTemplateKwargs = make(map[string]interface{})
-	}
-	return s.chatTemplateKwargs
-}
-
 // clientAuthSettings.inferLMStudioFromAlias implements the infer lm studio from alias
 // operation for the clientAuthSettings receiver.
 func (s *clientAuthSettings) inferLMStudioFromAlias(value string) {
@@ -642,268 +354,22 @@ func (s *clientAuthSettings) inferGoAIVLLMFromAlias(value string) {
 
 // clientAuthSettings.finalizeProviderDefaults implements the finalize provider defaults
 // operation for the clientAuthSettings receiver.
-func (s *clientAuthSettings) finalizeProviderDefaults() {
-	if normalizeOpenAIAPI(s.openAIAPI) == "lmstudio" {
-		s.apiKeyEnvironment = DefaultLMStudioAPIKeyEnv
-	}
-}
-
-func defaultProviderAPIKeyEnvironment(provider config.Provider, openAIAPI string) string {
-	if normalizeOpenAIAPI(openAIAPI) == "lmstudio" {
-		return DefaultLMStudioAPIKeyEnv
-	}
-	switch provider {
-	case config.ProviderAnthropic:
-		return "ANTHROPIC_API_KEY"
-	case config.ProviderOpenAI:
-		return "OPENAI_API_KEY"
-	case config.ProviderXAI:
-		return "XAI_API_KEY"
-	case config.ProviderDashScope:
-		return "DASHSCOPE_API_KEY"
-	case config.ProviderDeepSeek:
-		return "DEEPSEEK_API_KEY"
-	case config.ProviderZAI:
-		return "ZAI_API_KEY"
-	default:
-		return ""
-	}
-}
-
-func (s *clientAuthSettings) normalizeForProvider(provider config.Provider) {
-	if provider == config.ProviderOpenAI {
-		return
-	}
-	if strings.TrimSpace(s.authMode) == "oauth" || strings.TrimSpace(s.oauthProvider) != "" {
-		s.authMode = "api_key"
-	}
-	s.oauthProvider = ""
-	s.oauthTokenEnv = ""
-	s.oauthTokenPath = ""
-}
-
 // clientAuthSettings.inferOAuthFromAlias implements the infer o auth from alias operation for
 // the clientAuthSettings receiver.
-func (s *clientAuthSettings) inferOAuthFromAlias(value string) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "chatgpt", "codex":
-		if strings.TrimSpace(s.authMode) == "" {
-			s.authMode = "oauth"
-		}
-		if strings.TrimSpace(s.oauthProvider) == "" {
-			s.oauthProvider = strings.ToLower(strings.TrimSpace(value))
-		}
-		if strings.TrimSpace(s.openAIAPI) == "" {
-			s.openAIAPI = "responses"
-		}
-	}
-}
-
 // resolveOpenAIAPI implements the resolve open aiapi operation.
-func resolveOpenAIAPI(provider config.Provider, baseURL string, settings clientAuthSettings) string {
-	explicit := normalizeOpenAIAPI(settings.openAIAPI)
-	if explicit != "" {
-		return explicit
-	}
-	if provider != config.ProviderOpenAI {
-		return "chat_completions"
-	}
-	if mode := openAIAPIFromBaseURLPath(baseURL); mode != "" {
-		return mode
-	}
-	if isOpenAICodexBackendBaseURL(baseURL) {
-		return "responses"
-	}
-	if isOfficialOpenAIBaseURL(baseURL) {
-		return "responses"
-	}
-	return "chat_completions"
-}
-
-var openAICodexBackendBaseURL = "https://chatgpt.com/backend-api/codex"
-
 // CodexBackendBaseURL implements the codex backend base url operation.
-func CodexBackendBaseURL() string {
-	return openAICodexBackendBaseURL
-}
-
 // shouldUseOpenAICodexBackend implements the should use open ai codex backend operation.
-func shouldUseOpenAICodexBackend(provider config.Provider, baseURL string, settings clientAuthSettings, named *config.ProviderEndpointConfig, defaultProvider *string) bool {
-	if provider != config.ProviderOpenAI || !codexOAuthAuthSettings(settings, named, defaultProvider) {
-		return false
-	}
-	if isLocalOpenAICompatibleBaseURL(baseURL) && (valueLooksCodexOAuth(settings.authMode) || (defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider))) {
-		return true
-	}
-	if strings.TrimSpace(baseURL) == "" || isOfficialOpenAIBaseURL(baseURL) {
-		return true
-	}
-	return isOpenAICodexBackendBaseURL(baseURL)
-}
-
 // codexOAuthAuthSettings implements the codex o auth auth settings operation.
-func codexOAuthAuthSettings(settings clientAuthSettings, named *config.ProviderEndpointConfig, defaultProvider *string) bool {
-	for _, value := range []string{
-		settings.authMode,
-		settings.oauthProvider,
-		settings.oauthTokenEnv,
-		settings.oauthTokenPath,
-	} {
-		if valueLooksCodexOAuth(value) {
-			return true
-		}
-	}
-	if named != nil {
-		for _, value := range []string{named.Type, named.Auth, named.OAuthProvider, named.OAuthTokenEnv, named.OAuthTokenPath} {
-			if valueLooksCodexOAuth(value) {
-				return true
-			}
-		}
-	}
-	if defaultProvider != nil && valueLooksCodexOAuth(*defaultProvider) {
-		return true
-	}
-	return false
-}
-
 // valueLooksCodexOAuth implements the value looks codex o auth operation.
-func valueLooksCodexOAuth(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "codex", "chatgpt", "openai-codex", "openai_codex":
-		return true
-	default:
-		return false
-	}
-}
-
 // valueLooksLocalOpenAICompatible implements the value looks local open ai compatible operation.
-func valueLooksLocalOpenAICompatible(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "local", "lmstudio", "lm-studio", "lm_studio", "vllm", "vllm-local", "vllm_local", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "openai-compatible", "openai_compatible":
-		return true
-	default:
-		return false
-	}
-}
-
 // valueLooksVLLM implements the value looks vllm operation.
-func valueLooksVLLM(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "vllm", "vllm-local", "vllm_local":
-		return true
-	default:
-		return false
-	}
-}
-
 // valueLooksVLLMGoAI implements the value looks vllm go ai operation.
-func valueLooksVLLMGoAI(value string) bool {
-	normalized := strings.NewReplacer("_", "-", " ", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
-	for strings.Contains(normalized, "--") {
-		normalized = strings.ReplaceAll(normalized, "--", "-")
-	}
-	switch strings.Trim(normalized, "-") {
-	case "vllm-goai", "goai-vllm":
-		return true
-	default:
-		return false
-	}
-}
-
 // shouldPreferGoAIVLLMAPI reports whether the runtime config selects the goai-backed vLLM adapter.
-func shouldPreferGoAIVLLMAPI(cfg *config.RuntimeConfig, named *config.ProviderEndpointConfig) bool {
-	if named != nil && valueLooksVLLMGoAI(named.Type) {
-		return true
-	}
-	if cfg != nil && cfg.FeatureConfig.DefaultProvider != nil && valueLooksVLLMGoAI(*cfg.FeatureConfig.DefaultProvider) {
-		return true
-	}
-	return false
-}
-
-func vllmBaseURLEnvValue() string {
-	return strings.TrimSpace(os.Getenv("VLLM_BASE_URL"))
-}
-
 // isOpenAICodexBackendBaseURL implements the is open ai codex backend base url operation.
-func isOpenAICodexBackendBaseURL(baseURL string) bool {
-	normalized := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
-	if normalized != "" && normalized == strings.TrimRight(strings.ToLower(strings.TrimSpace(openAICodexBackendBaseURL)), "/") {
-		return true
-	}
-	return normalized == "https://chatgpt.com/backend-api" ||
-		normalized == "https://chatgpt.com/backend-api/codex" ||
-		normalized == "https://chat.openai.com/backend-api" ||
-		normalized == "https://chat.openai.com/backend-api/codex"
-}
-
 // isLocalOpenAICompatibleBaseURL implements the is local open ai compatible base url operation.
-func isLocalOpenAICompatibleBaseURL(baseURL string) bool {
-	host := normalizedURLHost(baseURL)
-	if host == "" {
-		return false
-	}
-	if host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1" || host == "host.docker.internal" {
-		return true
-	}
-	if strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") {
-		return true
-	}
-	for i := 16; i <= 31; i++ {
-		if strings.HasPrefix(host, fmt.Sprintf("172.%d.", i)) {
-			return true
-		}
-	}
-	return false
-}
-
 // normalizedURLHost implements the normalized url host operation.
-func normalizedURLHost(rawURL string) string {
-	value := strings.ToLower(strings.TrimSpace(rawURL))
-	value = strings.TrimPrefix(value, "http://")
-	value = strings.TrimPrefix(value, "https://")
-	if idx := strings.Index(value, "/"); idx >= 0 {
-		value = value[:idx]
-	}
-	if idx := strings.LastIndex(value, "@"); idx >= 0 {
-		value = value[idx+1:]
-	}
-	value = strings.Trim(value, "[]")
-	if strings.Count(value, ":") == 1 {
-		value = strings.SplitN(value, ":", 2)[0]
-	}
-	return strings.TrimSpace(value)
-}
-
 // normalizeOpenAIAPI implements the normalize open aiapi operation.
-func normalizeOpenAIAPI(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "lmstudio", "lm-studio", "lm_studio", "lmstudio_rest", "lmstudio-rest", "lm_studio_rest", "native_lmstudio", "native-lmstudio":
-		return "lmstudio"
-	case "response", "responses", "responses_api", "openai_responses", "openai-responses":
-		return "responses"
-	case "chat", "chat_completion", "chat-completion", "chat_completions", "chat-completions", "completions":
-		return "chat_completions"
-	default:
-		return ""
-	}
-}
-
 // openAIAPIFromBaseURLPath implements the open aiapi from base url path operation.
-func openAIAPIFromBaseURLPath(baseURL string) string {
-	trimmed := strings.TrimRight(strings.ToLower(strings.TrimSpace(baseURL)), "/")
-	switch {
-	case strings.HasSuffix(trimmed, "/api/v1/chat"):
-		return "lmstudio"
-	case strings.HasSuffix(trimmed, "/responses"):
-		return "responses"
-	case strings.HasSuffix(trimmed, "/chat/completions"):
-		return "chat_completions"
-	default:
-		return ""
-	}
-}
-
 // modelCapabilitiesFromNames implements the model capabilities from names operation.
 func modelCapabilitiesFromNames(names []string) []ModelCapability {
 	capabilities := make([]ModelCapability, 0, len(names))
@@ -949,16 +415,6 @@ func providerKindFromConfig(provider config.Provider) ProviderKind {
 	default:
 		return ProviderUnknown
 	}
-}
-
-func sanitizeBaseURL(raw string) string {
-	cleaned := strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
-		}
-		return r
-	}, raw)
-	return strings.TrimSpace(cleaned)
 }
 
 // CheckHealth verifies that the configured provider endpoint is reachable.
@@ -2222,6 +1678,9 @@ func openAICompatibleFallbackTools(tools []ToolDef) []ToolDef {
 		"edit_file":   {},
 		"glob_search": {},
 		"grep_search": {},
+		"rg":          {},
+		"web_fetch":   {},
+		"web_search":  {},
 		"tool_search": {},
 	}
 	filtered := make([]ToolDef, 0, len(base))
@@ -2262,8 +1721,12 @@ func inferOpenAICompatibleTools(messages []types.ConversationMessage, tools []To
 		wanted = []string{"edit_file", "read_file"}
 	case strings.Contains(lower, "read") && strings.Contains(lower, "file"):
 		wanted = []string{"read_file"}
+	case strings.Contains(lower, "web search") || strings.Contains(lower, "search the web") || strings.Contains(lower, "internet search") || strings.Contains(lower, "online search"):
+		wanted = []string{"web_search", "web_fetch"}
+	case strings.Contains(lower, "web fetch") || strings.Contains(lower, "fetch url") || strings.Contains(lower, "open url"):
+		wanted = []string{"web_fetch"}
 	case strings.Contains(lower, "grep") || strings.Contains(lower, "search"):
-		wanted = []string{"grep_search", "glob_search", "read_file"}
+		wanted = []string{"grep_search", "glob_search", "rg", "read_file"}
 	case strings.Contains(lower, "run") || strings.Contains(lower, "command") || strings.Contains(lower, "shell"):
 		wanted = []string{"bash"}
 	default:

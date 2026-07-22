@@ -328,24 +328,7 @@ class ChatMessage {
       _markRenderDirty();
       return;
     }
-    final reasoningElement = ConversationElement.reasoning(value);
-    if (usesVLLMConversationDisplay &&
-        !elements.any(
-          (element) => element.kind == ConversationElementKind.reasoning,
-        )) {
-      final firstNonInitialTextIndex = elements.indexWhere(
-        (element) => element.kind != ConversationElementKind.text,
-      );
-      final insertIndex = firstNonInitialTextIndex == -1
-          ? elements.length
-          : firstNonInitialTextIndex;
-      if (insertIndex > 0) {
-        elements.insert(0, reasoningElement);
-        _markRenderDirty();
-        return;
-      }
-    }
-    elements.add(reasoningElement);
+    elements.add(ConversationElement.reasoning(value));
     _markRenderDirty();
   }
 
@@ -421,6 +404,25 @@ class ChatMessage {
     // would collapse into one. Give the new invocation a unique synthetic key so
     // it appends as its own element instead of merging in place.
     var forkedFreshInvocation = false;
+    // vLLM/tool-parser fallback events can arrive as already-completed
+    // anonymous tool calls (no backend id). In that shape RuntimeTool.key is
+    // just the tool name, so a later same-name call in the same assistant turn
+    // would merge into the completed prior call and replace its row. Only a
+    // running prior anonymous call should be completed in place; once the prior
+    // same-name call is no longer running, treat this anonymous event as a new
+    // invocation and give it a stable synthetic key so it renders on its own
+    // line below the preceding assistant/tool content.
+    if (previous != null &&
+        tool.id.trim().isEmpty &&
+        previous.id.trim().isEmpty &&
+        !previous.running &&
+        !_runtimeToolIsFreshStart(tool)) {
+      final syntheticKey = '${tool.name}#${_nextSyntheticToolInvocationId()}';
+      tool = tool.copyWith(id: syntheticKey);
+      previousKey = tool.key;
+      previous = null;
+      forkedFreshInvocation = true;
+    }
     if (previous != null &&
         tool.id.trim().isEmpty &&
         previous.id.trim().isEmpty &&

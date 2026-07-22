@@ -577,9 +577,9 @@ enum _SettingsDialogSection { all, tailscale }
 enum _SettingsCategory {
   profile,
   notifications,
+  providers,
   security,
   agents,
-  providers,
   audio,
   runtime,
   remoteAccess,
@@ -592,12 +592,12 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Profile';
       case _SettingsCategory.notifications:
         return 'Notifications';
+      case _SettingsCategory.providers:
+        return 'Providers';
       case _SettingsCategory.security:
         return 'Security';
       case _SettingsCategory.agents:
         return 'Agents';
-      case _SettingsCategory.providers:
-        return 'Providers';
       case _SettingsCategory.audio:
         return 'Audio';
       case _SettingsCategory.runtime:
@@ -613,12 +613,12 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Workspace identity and scope.';
       case _SettingsCategory.notifications:
         return 'Small interface signals.';
+      case _SettingsCategory.providers:
+        return 'API provider configurations.';
       case _SettingsCategory.security:
         return 'Trust, privacy, and secrets.';
       case _SettingsCategory.agents:
         return 'Team agent defaults.';
-      case _SettingsCategory.providers:
-        return 'Model providers and keys.';
       case _SettingsCategory.audio:
         return 'Voice input and pronunciation helpers.';
       case _SettingsCategory.runtime:
@@ -634,12 +634,12 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.person_outline;
       case _SettingsCategory.notifications:
         return Icons.notifications_none_outlined;
+      case _SettingsCategory.providers:
+        return Icons.cloud_outlined;
       case _SettingsCategory.security:
         return Icons.verified_user_outlined;
       case _SettingsCategory.agents:
         return Icons.groups_2_outlined;
-      case _SettingsCategory.providers:
-        return Icons.hub_outlined;
       case _SettingsCategory.audio:
         return Icons.record_voice_over_outlined;
       case _SettingsCategory.runtime:
@@ -667,17 +667,12 @@ List<_SettingsCategoryGroup> _settingsCategoryGroups(
     _SettingsCategory.agents,
     _SettingsCategory.audio,
   ].where(categories.contains).toList();
-  final clientConfig = <_SettingsCategory>[
-    _SettingsCategory.providers,
-  ].where(categories.contains).toList();
   final technical = <_SettingsCategory>[
     _SettingsCategory.runtime,
     _SettingsCategory.remoteAccess,
   ].where(categories.contains).toList();
   return [
     if (personal.isNotEmpty) _SettingsCategoryGroup('Personal', personal),
-    if (clientConfig.isNotEmpty)
-      _SettingsCategoryGroup('Client config', clientConfig),
     if (technical.isNotEmpty) _SettingsCategoryGroup('Technical', technical),
   ];
 }
