@@ -359,11 +359,25 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       }
     }
 
+    DateTime? latestUserStartedAt;
+    for (final message in chat.messages.reversed) {
+      if (message.role == MessageRole.user) {
+        latestUserStartedAt = message.startedAt;
+        break;
+      }
+    }
+    var assistantStartedAt = startedAt;
+    if (assistantStartedAt != null &&
+        latestUserStartedAt != null &&
+        assistantStartedAt.isBefore(latestUserStartedAt)) {
+      assistantStartedAt = latestUserStartedAt.add(const Duration(milliseconds: 1));
+    }
+
     final assistant = ChatMessage.assistant(
       '',
       turnDone: !chat.busy,
       conversationDisplayMode: _currentConversationDisplayMode(),
-      startedAt: startedAt,
+      startedAt: assistantStartedAt,
     );
     chat.activeAssistant = assistant;
     insertChatMessageInDisplayOrder(chat.messages, assistant);

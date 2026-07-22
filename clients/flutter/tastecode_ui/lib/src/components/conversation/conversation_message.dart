@@ -330,34 +330,43 @@ class _MessageView extends StatelessWidget {
             : null;
     final workedForSummaryActive =
         finalChangeSummaryWidget != null && showCompletedWorkDurationSummary;
+    final showAssistantTurnStatusLine =
+        !_turnIsAwaitingFirstContent(visibleDisplayElements) ||
+            message.tools.isNotEmpty ||
+            message.text.trim().isNotEmpty ||
+            message.reasoningText.trim().isNotEmpty ||
+            message.turnDone ||
+            workedForSummaryActive ||
+            copyText.trim().isNotEmpty;
     final messageBody = Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _AssistantTurnStatusLine(
-                  message: message,
-                  now: now,
-                  compactWorkSummaryActive: workedForSummaryActive,
+          if (showAssistantTurnStatusLine)
+            Row(
+              children: [
+                Expanded(
+                  child: _AssistantTurnStatusLine(
+                    message: message,
+                    now: now,
+                    compactWorkSummaryActive: workedForSummaryActive,
+                  ),
                 ),
-              ),
-              if (copyText.trim().isNotEmpty) ...[
-                _MessageCopyButton(
-                  tooltip: 'Copy response',
-                  onPressed: () => copyChatMessageText(context, message),
-                ),
-                const SizedBox(width: 4),
-                _MessageSpeakButton(
-                  text: copyText,
-                  runtimeBaseUrl: runtimeBaseUrl,
-                ),
+                if (copyText.trim().isNotEmpty) ...[
+                  _MessageCopyButton(
+                    tooltip: 'Copy response',
+                    onPressed: () => copyChatMessageText(context, message),
+                  ),
+                  const SizedBox(width: 4),
+                  _MessageSpeakButton(
+                    text: copyText,
+                    runtimeBaseUrl: runtimeBaseUrl,
+                  ),
+                ],
               ],
-            ],
-          ),
+            ),
           if (workedForSummaryActive) ...[
             const SizedBox(height: 12),
             finalChangeSummaryWidget,

@@ -583,6 +583,19 @@ class _ConversationSurfaceTestHarnessState
   }
 }
 
+List<ChatMessage> _conversationMessagesInDisplayOrder(
+  List<ChatMessage> messages,
+) {
+  if (messages.length < 2) {
+    return messages;
+  }
+  final ordered = <ChatMessage>[];
+  for (final message in messages) {
+    insertChatMessageInDisplayOrder(ordered, message);
+  }
+  return ordered;
+}
+
 List<ChatMessage> _dedupedConversationStatusOnlyAssistantBlocks(
   List<ChatMessage> messages,
 ) {
@@ -595,6 +608,17 @@ List<ChatMessage> _dedupedConversationStatusOnlyAssistantBlocks(
     if (!_isStatusOnlyRunningAssistantBlock(message)) {
       continue;
     }
+
+    // A status-only assistant block is just the transient "Thinking…" surface
+    // for an active turn. If a user message appears after it before any
+    // assistant content appears, the placeholder no longer belongs to the
+    // current visible turn. Keeping it makes the UI look like "Thinking…" is
+    // attached above the user's newly-sent message.
+    if (_nextUserMessageBeforeAssistant(messages, index + 1) != null) {
+      hidden.add(message);
+      continue;
+    }
+
     final laterAssistant = _nextAssistantMessageInSameTurn(messages, index + 1);
     if (laterAssistant != null) {
       hidden.add(message);
@@ -606,6 +630,22 @@ List<ChatMessage> _dedupedConversationStatusOnlyAssistantBlocks(
   return messages
       .where((message) => !hidden.contains(message))
       .toList(growable: false);
+}
+
+ChatMessage? _nextUserMessageBeforeAssistant(
+  List<ChatMessage> messages,
+  int startIndex,
+) {
+  for (var index = startIndex; index < messages.length; index++) {
+    final message = messages[index];
+    if (message.role == MessageRole.assistant) {
+      return null;
+    }
+    if (message.role == MessageRole.user) {
+      return message;
+    }
+  }
+  return null;
 }
 
 ChatMessage? _nextAssistantMessageInSameTurn(
@@ -693,8 +733,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool loadingEarlierMessages;
   final VoidCallback? onLoadEarlierMessages;
 
-  List<ChatMessage> get _visibleMessages =>
-      _dedupedConversationStatusOnlyAssistantBlocks(messages);
+  List<ChatMessage> get _orderedMessages =>
+      _conversationMessagesInDisplayOrder(messages);
 
   /// Returns the message index for a given list item index, accounting for
   /// the optional "Load earlier messages" leading slot at index 0.
@@ -733,10 +773,13 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       );
     }
     final palette = context.tcPalette;
-    final visibleMessages = _visibleMessages;
-    final messageIndexes = _messageIndexes(messages);
+    final orderedMessages = _orderedMessages;
+    final visibleMessages = _dedupedConversationStatusOnlyAssistantBlocks(
+      orderedMessages,
+    );
+    final messageIndexes = _messageIndexes(orderedMessages);
     final completedHistoryTurns = completedHistoryReplay
-        ? completedHistoryTurnsForMessages(messages)
+        ? completedHistoryTurnsForMessages(orderedMessages)
         : const <CompletedHistoryTurn>[];
     final itemCount = completedHistoryReplay
         ? completedHistoryTurns.length + (hasMoreBefore ? 1 : 0)
