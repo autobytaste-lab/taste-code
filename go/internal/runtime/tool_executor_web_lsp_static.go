@@ -340,8 +340,8 @@ func (t *toolExecutor) handleWebSearch(ctx context.Context, input string) (strin
 
 	output, err := tools.SearchWebOutput(tools.WebSearchInput{
 		Query:          query,
-		AllowedDomains: allowedDomains,
-		BlockedDomains: blockedDomains,
+		AllowedDomains: normalizeDomains(allowedDomains),
+		BlockedDomains: normalizeDomains(blockedDomains),
 	})
 	if err != nil {
 		return "", fmt.Errorf("web search failed: %w", err)
