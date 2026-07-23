@@ -776,6 +776,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     if (hydrating && messages.isEmpty) {
       return const _TasteCodeConversationStatus(
         title: 'Loading conversation details…',
+        loading: true,
       );
     }
     if (messages.isEmpty) {
@@ -789,13 +790,13 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       orderedMessages,
     );
     final messageIndexes = _messageIndexes(orderedMessages);
-    final completedHistoryTurns =
-        (completedHistoryReplay || _shouldCompactCompletedAssistantHistory(
-          compactAssistantHistory: compactAssistantHistory,
-          messages: visibleMessages,
-        ))
-            ? completedHistoryTurnsForMessages(orderedMessages)
-            : const <CompletedHistoryTurn>[];
+    final completedHistoryTurns = (completedHistoryReplay ||
+            _shouldCompactCompletedAssistantHistory(
+              compactAssistantHistory: compactAssistantHistory,
+              messages: visibleMessages,
+            ))
+        ? completedHistoryTurnsForMessages(orderedMessages)
+        : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
     final itemCount = renderCompletedHistoryTurns
         ? completedHistoryTurns.length + (hasMoreBefore ? 1 : 0)
@@ -807,46 +808,84 @@ class _TasteCodeConversationSurface extends StatelessWidget {
           Column(
             children: [
               Expanded(
-                child: ListView.builder(
-                  key: ValueKey('conversation-list-$chatId'),
-                  controller: scrollController,
-                  cacheExtent: deferLatestAssistantRichContent ? 300 : 800,
-                  addAutomaticKeepAlives: false,
-                  addRepaintBoundaries: true,
-                  addSemanticIndexes: false,
-                  padding: EdgeInsets.fromLTRB(
-                    isMobileLayout(context) ? 14 : 24,
-                    isMobileLayout(context) ? 16 : 26,
-                    isMobileLayout(context) ? 14 : 24,
-                    isMobileLayout(context) ? 76 : 88,
+                child: _SmoothHistoryReveal(
+                  revealKey: ValueKey(
+                    'conversation-list-$chatId-${messages.length}-${hydrating ? 'loading' : 'ready'}',
                   ),
-                  itemCount: itemCount,
-                  itemBuilder: (context, listIndex) {
-                    // Leading "Load earlier messages" slot when windowed.
-                    if (hasMoreBefore && listIndex == 0) {
-                      return _LoadEarlierMessagesBanner(
-                        loading: loadingEarlierMessages,
-                        onLoad: onLoadEarlierMessages ?? () {},
+                  child: ListView.builder(
+                    key: ValueKey('conversation-list-$chatId'),
+                    controller: scrollController,
+                    cacheExtent: deferLatestAssistantRichContent ? 300 : 800,
+                    addAutomaticKeepAlives: false,
+                    addRepaintBoundaries: true,
+                    addSemanticIndexes: false,
+                    padding: EdgeInsets.fromLTRB(
+                      isMobileLayout(context) ? 14 : 24,
+                      isMobileLayout(context) ? 16 : 26,
+                      isMobileLayout(context) ? 14 : 24,
+                      isMobileLayout(context) ? 76 : 88,
+                    ),
+                    itemCount: itemCount,
+                    itemBuilder: (context, listIndex) {
+                      // Leading "Load earlier messages" slot when windowed.
+                      if (hasMoreBefore && listIndex == 0) {
+                        return _LoadEarlierMessagesBanner(
+                          loading: loadingEarlierMessages,
+                          onLoad: onLoadEarlierMessages ?? () {},
+                        );
+                      }
+                      if (renderCompletedHistoryTurns) {
+                        final turnIndex =
+                            hasMoreBefore ? listIndex - 1 : listIndex;
+                        final turn = completedHistoryTurns[turnIndex];
+                        final turnMessage = turn.userMessage ??
+                            (turn.assistantMessages.isNotEmpty
+                                ? turn.assistantMessages.first
+                                : null);
+                        final turnKey = turnMessage == null
+                            ? 'empty-$turnIndex'
+                            : _chatMessageStableWidgetKey(turnMessage);
+                        return _CompletedHistoryTurnView(
+                          key: ValueKey(
+                              'completed-history-turn-$chatId-$turnKey'),
+                          turn: turn,
+                          turnIndex: turnIndex,
+                          activeTurnRevision: activeTurnRevision,
+                          messages: messages,
+                          compactAssistantHistory: compactAssistantHistory,
+                          performanceProbe: performanceProbe,
+                          onAnswerAsk: onAnswerAsk,
+                          onStopTurn: onStopTurn,
+                          workspacePath: workspacePath,
+                          runtimeBaseUrl: runtimeBaseUrl,
+                          onRightPanelCommand: onRightPanelCommand,
+                          onOpenArtifact: onOpenArtifact,
+                          turnChangeControlsForMessage:
+                              turnChangeControlsForMessage,
+                          deferLatestAssistantRichContent:
+                              deferLatestAssistantRichContent,
+                          showCompletedHistoryThinkingBlocks:
+                              showCompletedHistoryThinkingBlocks,
+                        );
+                      }
+                      final index = _messageIndex(listIndex);
+                      final message = visibleMessages[index];
+                      final messageIndex = messageIndexes[message] ?? index;
+                      final isLatestAssistant =
+                          message.role == MessageRole.assistant &&
+                              index == visibleMessages.length - 1;
+                      final messageKey = ValueKey(
+                        'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
                       );
-                    }
-                    if (renderCompletedHistoryTurns) {
-                      final turnIndex =
-                          hasMoreBefore ? listIndex - 1 : listIndex;
-                      final turn = completedHistoryTurns[turnIndex];
-                      final turnMessage = turn.userMessage ??
-                          (turn.assistantMessages.isNotEmpty
-                              ? turn.assistantMessages.first
-                              : null);
-                      final turnKey = turnMessage == null
-                          ? 'empty-$turnIndex'
-                          : _chatMessageStableWidgetKey(turnMessage);
-                      return _CompletedHistoryTurnView(
-                        key:
-                            ValueKey('completed-history-turn-$chatId-$turnKey'),
-                        turn: turn,
-                        turnIndex: turnIndex,
+                      return _StreamRevisionAwareMessage(
+                        key: messageKey,
                         activeTurnRevision: activeTurnRevision,
+                        isLatestStreaming:
+                            isLatestAssistant && !message.turnDone,
+                        message: message,
                         messages: messages,
+                        messageIndex: messageIndex,
+                        messageCount: messages.length,
                         compactAssistantHistory: compactAssistantHistory,
                         performanceProbe: performanceProbe,
                         onAnswerAsk: onAnswerAsk,
@@ -862,44 +901,26 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                         showCompletedHistoryThinkingBlocks:
                             showCompletedHistoryThinkingBlocks,
                       );
-                    }
-                    final index = _messageIndex(listIndex);
-                    final message = visibleMessages[index];
-                    final messageIndex = messageIndexes[message] ?? index;
-                    final isLatestAssistant =
-                        message.role == MessageRole.assistant &&
-                            index == visibleMessages.length - 1;
-                    final messageKey = ValueKey(
-                      'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
-                    );
-                    return _StreamRevisionAwareMessage(
-                      key: messageKey,
-                      activeTurnRevision: activeTurnRevision,
-                      isLatestStreaming: isLatestAssistant && !message.turnDone,
-                      message: message,
-                      messages: messages,
-                      messageIndex: messageIndex,
-                      messageCount: messages.length,
-                      compactAssistantHistory: compactAssistantHistory,
-                      performanceProbe: performanceProbe,
-                      onAnswerAsk: onAnswerAsk,
-                      onStopTurn: onStopTurn,
-                      workspacePath: workspacePath,
-                      runtimeBaseUrl: runtimeBaseUrl,
-                      onRightPanelCommand: onRightPanelCommand,
-                      onOpenArtifact: onOpenArtifact,
-                      turnChangeControlsForMessage:
-                          turnChangeControlsForMessage,
-                      deferLatestAssistantRichContent:
-                          deferLatestAssistantRichContent,
-                      showCompletedHistoryThinkingBlocks:
-                          showCompletedHistoryThinkingBlocks,
-                    );
-                  },
+                    },
+                  ),
                 ),
               ),
             ],
           ),
+          if (hydrating)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: isMobileLayout(context) ? 10 : 14,
+              child: const IgnorePointer(
+                child: Center(
+                  child: _ChatHistoryLoadingCycle(
+                    label: 'Refreshing chat history',
+                    compact: true,
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             left: 0,
             right: 0,
@@ -978,22 +999,40 @@ class _LoadEarlierMessagesBanner extends StatelessWidget {
           width: 200,
           child: OutlinedButton.icon(
             onPressed: loading ? null : onLoad,
-            icon: loading
-                ? SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
+            icon: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: loading
+                  ? SizedBox(
+                      key: const ValueKey('load-earlier-cycle'),
+                      width: 16,
+                      height: 16,
+                      child: _ChatHistoryLoadingCycle(
+                        color: palette.neutralActive,
+                        compact: true,
+                        showBackground: false,
+                      ),
+                    )
+                  : Icon(
+                      Icons.history,
+                      key: const ValueKey('load-earlier-icon'),
+                      size: 16,
                       color: palette.neutralActive,
                     ),
-                  )
-                : Icon(Icons.history, size: 16, color: palette.neutralActive),
-            label: Text(
-              loading ? 'Loading…' : 'Load earlier messages',
-              style: TextStyle(
-                color: palette.neutralActive,
-                fontSize: 12,
-                fontWeight: tcAppStrongFontWeight,
+            ),
+            label: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: Text(
+                loading ? 'Loading earlier…' : 'Load earlier messages',
+                key: ValueKey(loading),
+                style: TextStyle(
+                  color: palette.neutralActive,
+                  fontSize: 12,
+                  fontWeight: tcAppStrongFontWeight,
+                ),
               ),
             ),
             style: OutlinedButton.styleFrom(
@@ -1058,14 +1097,245 @@ class _ScrollToBottomButton extends StatelessWidget {
   }
 }
 
+class _SmoothHistoryReveal extends StatelessWidget {
+  const _SmoothHistoryReveal({
+    required this.revealKey,
+    required this.child,
+  });
+
+  final Key revealKey;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.012),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      child: KeyedSubtree(
+        key: revealKey,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _ChatHistoryLoadingCycle extends StatefulWidget {
+  const _ChatHistoryLoadingCycle({
+    this.label = '',
+    this.color,
+    this.compact = false,
+    this.showBackground = true,
+  });
+
+  final String label;
+  final Color? color;
+  final bool compact;
+  final bool showBackground;
+
+  @override
+  State<_ChatHistoryLoadingCycle> createState() =>
+      _ChatHistoryLoadingCycleState();
+}
+
+class _ChatHistoryLoadingCycleState extends State<_ChatHistoryLoadingCycle>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final color = widget.color ?? palette.blue;
+    final dotSize = widget.compact ? 4.0 : 6.0;
+    final ringSize = widget.compact ? 16.0 : 34.0;
+    final ring = SizedBox(
+      width: ringSize,
+      height: ringSize,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Transform.rotate(
+                angle: t * math.pi * 2,
+                child: CustomPaint(
+                  size: Size.square(ringSize),
+                  painter: _ChatHistoryLoadingRingPainter(
+                    color: color,
+                    progress: t,
+                    strokeWidth: widget.compact ? 2 : 2.6,
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(3, (index) {
+                  final wave = math.sin((t * math.pi * 2) + index * 0.72);
+                  final opacity = 0.38 + ((wave + 1) / 2) * 0.52;
+                  final scale = 0.82 + ((wave + 1) / 2) * 0.26;
+                  return Padding(
+                    padding: EdgeInsets.symmetric(horizontal: dotSize * 0.22),
+                    child: Transform.scale(
+                      scale: scale,
+                      child: Container(
+                        width: dotSize,
+                        height: dotSize,
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: opacity),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (widget.label.trim().isEmpty) {
+      return ring;
+    }
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ring,
+        const SizedBox(width: 10),
+        Text(
+          widget.label,
+          style: TextStyle(
+            color: palette.muted,
+            fontSize: widget.compact ? 12 : 13,
+            fontWeight: tcAppStrongFontWeight,
+          ),
+        ),
+      ],
+    );
+    if (!widget.showBackground) {
+      return content;
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.elevatedPanel.withValues(alpha: 0.88),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: palette.line.withValues(alpha: 0.65)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black
+                .withValues(alpha: palette.darkPanels ? 0.24 : 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.compact ? 10 : 14,
+          vertical: widget.compact ? 7 : 10,
+        ),
+        child: content,
+      ),
+    );
+  }
+}
+
+class _ChatHistoryLoadingRingPainter extends CustomPainter {
+  const _ChatHistoryLoadingRingPainter({
+    required this.color,
+    required this.progress,
+    required this.strokeWidth,
+  });
+
+  final Color color;
+  final double progress;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        startAngle: 0,
+        endAngle: math.pi * 2,
+        colors: [
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0.26),
+          color.withValues(alpha: 0.92),
+          color.withValues(alpha: 0),
+        ],
+        stops: const [0, 0.35, 0.72, 1],
+        transform: GradientRotation(progress * math.pi * 2),
+      ).createShader(rect);
+    final inset = strokeWidth / 2;
+    canvas.drawArc(
+      Rect.fromLTWH(
+        inset,
+        inset,
+        size.width - strokeWidth,
+        size.height - strokeWidth,
+      ),
+      -math.pi / 2,
+      math.pi * 1.55,
+      false,
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ChatHistoryLoadingRingPainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.progress != progress ||
+        oldDelegate.strokeWidth != strokeWidth;
+  }
+}
+
 class _TasteCodeConversationStatus extends StatelessWidget {
   const _TasteCodeConversationStatus({
     required this.title,
     this.detail = '',
+    this.loading = false,
   });
 
   final String title;
   final String detail;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -1078,13 +1348,21 @@ class _TasteCodeConversationStatus extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                title,
-                style: TextStyle(
-                  color: detail.trim().isEmpty ? palette.muted : palette.text,
+              if (loading) ...[
+                _ChatHistoryLoadingCycle(
+                  label: title,
+                  color: palette.neutralActive,
                 ),
-                textAlign: TextAlign.center,
-              ),
+                const SizedBox(height: 12),
+              ],
+              if (!loading)
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: detail.trim().isEmpty ? palette.muted : palette.text,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
               if (detail.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
