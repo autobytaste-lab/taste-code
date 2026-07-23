@@ -55,11 +55,7 @@ class _AttachmentChip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            attachment.isImage ? Icons.image_outlined : Icons.attach_file,
-            color: color,
-            size: 17,
-          ),
+          _AttachmentIcon(attachment: attachment),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -95,6 +91,39 @@ class _AttachmentChip extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _AttachmentIcon extends StatelessWidget {
+  const _AttachmentIcon({required this.attachment});
+
+  final ChatAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    if (attachment.isPlugin) {
+      return Icon(Icons.extension_outlined, color: palette.muted, size: 16);
+    }
+    if (attachment.isImage && attachment.previewPath.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Image.file(
+          io.File(attachment.previewPath),
+          width: 20,
+          height: 20,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stack) {
+            return Icon(Icons.image_outlined, color: palette.muted, size: 16);
+          },
+        ),
+      );
+    }
+    if (attachment.isImage) {
+      return Icon(Icons.image_outlined, color: palette.muted, size: 16);
+    }
+    final fileIcon = getFileIcon(attachment.name);
+    return fileIcon.toIcon(size: 16);
   }
 }
 

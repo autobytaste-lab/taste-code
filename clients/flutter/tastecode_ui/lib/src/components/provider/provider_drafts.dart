@@ -84,6 +84,7 @@ class _ProviderDraft {
     required this.priority,
     required this.secretConfigured,
     required this.secretSource,
+    this.chatTemplateKwargs = const <String, dynamic>{},
     this.usage = _ProviderUsageDraft.empty,
   });
 
@@ -104,6 +105,7 @@ class _ProviderDraft {
   int priority;
   bool secretConfigured;
   String secretSource;
+  Map<String, dynamic> chatTemplateKwargs;
   _ProviderUsageDraft usage;
 
   bool get shouldPersist =>
@@ -154,6 +156,9 @@ class _ProviderDraft {
     }
     if (priority != 0) {
       out['priority'] = priority;
+    }
+    if (chatTemplateKwargs.isNotEmpty) {
+      out['chatTemplateKwargs'] = Map<String, dynamic>.from(chatTemplateKwargs);
     }
     return out;
   }

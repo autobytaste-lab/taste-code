@@ -111,6 +111,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     priority: 68,
     secretConfigured: false,
     secretSource: '',
+    chatTemplateKwargs: const {'enable_thinking': true},
     usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
@@ -271,6 +272,7 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
       secretConfigured: secret?.configured ?? false,
       secretSource: secret?.source ?? '',
       usage: _providerUsageFromJson(raw),
+      chatTemplateKwargs: _providerChatTemplateKwargsFromJson(raw, existing),
     );
   }
 
@@ -437,6 +439,27 @@ Map<String, dynamic> _mergeAgentModelRouting({
     merged['enabled'] = false;
   }
   return merged;
+}
+
+Map<String, dynamic> _providerChatTemplateKwargsFromJson(
+  Map<String, dynamic> raw,
+  _ProviderDraft? existing,
+) {
+  final explicit = _providerJsonMap(
+    raw['chatTemplateKwargs'] ??
+        raw['chat_template_kwargs'] ??
+        raw['chatTemplateArgs'] ??
+        raw['chat_template_args'],
+  );
+  final out = explicit.isNotEmpty
+      ? Map<String, dynamic>.from(explicit)
+      : Map<String, dynamic>.from(existing?.chatTemplateKwargs ?? const {});
+  final type = _providerString(raw['type'], fallback: existing?.type ?? '');
+  final isVllm = type.trim().toLowerCase() == 'vllm';
+  if (isVllm && !out.containsKey('enable_thinking')) {
+    out['enable_thinking'] = true;
+  }
+  return out;
 }
 
 _ProviderUsageDraft _providerUsageFromJson(Map<String, dynamic> raw) {

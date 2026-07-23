@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""TasteCode wrapper for googleworkspace/cli (`gws`).
+
+Reads a JSON object on stdin and emits JSON to stdout. This wrapper keeps the
+TasteCode plugin safe-ish by default: it exposes status/help/auth guidance and a
+single explicit `run` action for invoking any `gws` command with structured
+capture. The upstream `gws` CLI owns OAuth, discovery, schemas, and Workspace API
+behavior.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from typing import Any
+
+
+def read_input() -> dict[str, Any]:
+    raw = sys.stdin.read().strip() or os.environ.get("TASTECODE_TOOL_INPUT", "{}")
+    try:
+        value = json.loads(raw or "{}")
+    except json.JSONDecodeError as exc:
+        return {"action": "error", "error": f"invalid JSON input: {exc}"}
+    return value if isinstance(value, dict) else {"action": "error", "error": "input must be a JSON object"}
+
+
+def output(payload: dict[str, Any], code: int = 0) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    raise SystemExit(code)
+
+
+def find_gws() -> str | None:
+    explicit = os.environ.get("GOOGLE_WORKSPACE_CLI_BIN") or os.environ.get("GWS_BIN")
+    if explicit:
+        return explicit
+    return shutil.which("gws")
+
+
+def command_text(argv: list[str]) -> str:
+    return " ".join(json.dumps(part) if any(ch.isspace() for ch in part) else part for part in argv)
+
+
+def run_command(argv: list[str], timeout: int) -> dict[str, Any]:
+    try:
+        proc = subprocess.run(
+            argv,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+        )
+        return {
+            "ok": proc.returncode == 0,
+            "exit_code": proc.returncode,
+            "command": command_text(argv),
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+        }
+    except FileNotFoundError as exc:
+        return {"ok": False, "exit_code": 127, "command": command_text(argv), "error": str(exc)}
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "ok": False,
+            "exit_code": 124,
+            "command": command_text(argv),
+            "stdout": exc.stdout or "",
+            "stderr": exc.stderr or "",
+            "error": f"command timed out after {timeout}s",
+        }
+
+
+def normalize_args(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        # Intentionally do not shell split arbitrary strings. Users/agents should
+        # pass an argv array to avoid quoting and injection ambiguity.
+        return [value]
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    return [str(value)]
+
+
+def main() -> None:
+    request = read_input()
+    if request.get("action") == "error":
+        output({"ok": False, "error": request.get("error")}, 1)
+
+    action = str(request.get("action") or request.get("operation") or "status").strip().lower()
+    gws = find_gws()
+    install = {
+        "npm": "npm install -g @googleworkspace/cli",
+        "brew": "brew install googleworkspace-cli",
+        "cargo": "cargo install --git https://github.com/googleworkspace/cli --locked",
+        "releases": "https://github.com/googleworkspace/cli/releases",
+    }
+    auth = {
+        "setup": "gws auth setup",
+        "login": "gws auth login",
+        "scoped_login_example": "gws auth login -s drive,gmail,sheets,calendar,docs,chat",
+        "export_headless": "gws auth export --unmasked > credentials.json",
+        "token_env": "GOOGLE_WORKSPACE_CLI_TOKEN",
+        "credentials_env": "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE",
+        "client_secret_path": "~/.config/gws/client_secret.json",
+    }
+
+    if action in {"guide", "auth", "auth_guide"}:
+        output({
+            "ok": True,
+            "plugin": "google-workspace-cli",
+            "upstream": "https://github.com/googleworkspace/cli",
+            "binary": gws,
+            "install": install,
+            "auth": auth,
+            "examples": [
+                ["drive", "files", "list", "--params", '{"pageSize": 10}'],
+                ["gmail", "users", "messages", "list", "--params", '{"userId":"me","maxResults":5}'],
+                ["calendar", "events", "list", "--params", '{"calendarId":"primary","maxResults":10}'],
+                ["sheets", "spreadsheets", "create", "--json", '{"properties":{"title":"TasteCode Sheet"}}'],
+                ["schema", "drive.files.list"],
+                ["generate-skills", "--output-dir", "skills"],
+            ],
+        })
+
+    if action in {"status", "doctor"}:
+        if not gws:
+            output({"ok": False, "installed": False, "binary": None, "install": install, "auth": auth})
+        version = run_command([gws, "--version"], int(request.get("timeout_seconds") or 20))
+        help_result = run_command([gws, "--help"], int(request.get("timeout_seconds") or 20))
+        output({
+            "ok": version.get("ok", False) or help_result.get("ok", False),
+            "installed": True,
+            "binary": gws,
+            "version": version,
+            "help_available": help_result.get("ok", False),
+            "auth": auth,
+        })
+
+    if action in {"help", "schema"}:
+        if not gws:
+            output({"ok": False, "installed": False, "error": "gws not found", "install": install}, 1)
+        args = normalize_args(request.get("args") or request.get("command"))
+        if action == "schema" and (not args or args[0] != "schema"):
+            args = ["schema"] + args
+        if not args:
+            args = ["--help"]
+        if "--help" not in args and action == "help":
+            args.append("--help")
+        output(run_command([gws] + args, int(request.get("timeout_seconds") or 30)))
+
+    if action == "run":
+        if not gws:
+            output({"ok": False, "installed": False, "error": "gws not found", "install": install}, 1)
+        args = normalize_args(request.get("args") or request.get("command"))
+        if not args:
+            output({"ok": False, "error": "run requires args as an argv array, e.g. ['drive','files','list','--params','{\"pageSize\":5}']"}, 2)
+        if bool(request.get("dry_run")) and "--dry-run" not in args:
+            args.append("--dry-run")
+        output(run_command([gws] + args, int(request.get("timeout_seconds") or 120)))
+
+    output({"ok": False, "error": f"unknown action: {action}", "supported_actions": ["status", "guide", "auth", "help", "schema", "run"]}, 2)
+
+
+if __name__ == "__main__":
+    main()

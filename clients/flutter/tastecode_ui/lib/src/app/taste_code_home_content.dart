@@ -318,6 +318,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     required this.turnChangeControlsForMessage,
     required this.deferLatestAssistantRichContent,
     this.completedHistoryFinalResponseOnly = false,
+    this.showCompletedHistoryThinkingBlocks = true,
   });
 
   final ValueListenable<int> activeTurnRevision;
@@ -339,15 +340,18 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
       turnChangeControlsForMessage;
   final bool deferLatestAssistantRichContent;
   final bool completedHistoryFinalResponseOnly;
+  final bool showCompletedHistoryThinkingBlocks;
 
   @override
   Widget build(BuildContext context) {
     final isLatestAssistant = message.role == MessageRole.assistant &&
         messageIndex == messageCount - 1;
+    final isCompletedHistoryWork = chatMessageHasCompletedHistoryWork(message);
 
     Widget buildRow() {
       return _ConversationEntrance(
         key: key,
+        animate: !isCompletedHistoryWork,
         animateSize: isLatestAssistant && message.turnDone,
         child: Center(
           child: ConstrainedBox(
@@ -383,6 +387,8 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
                           !message.turnDone,
                   completedHistoryFinalResponseOnly:
                       completedHistoryFinalResponseOnly,
+                  showCompletedHistoryThinkingBlocks:
+                      showCompletedHistoryThinkingBlocks,
                 ),
               ],
             ),
@@ -422,6 +428,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     required this.onOpenArtifact,
     required this.turnChangeControlsForMessage,
     required this.deferLatestAssistantRichContent,
+    required this.showCompletedHistoryThinkingBlocks,
   });
 
   final CompletedHistoryTurn turn;
@@ -440,6 +447,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
   final TurnChangeSummaryControls? Function(ChatMessage message)
       turnChangeControlsForMessage;
   final bool deferLatestAssistantRichContent;
+  final bool showCompletedHistoryThinkingBlocks;
 
   @override
   Widget build(BuildContext context) {
@@ -519,6 +527,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       turnChangeControlsForMessage: turnChangeControlsForMessage,
       deferLatestAssistantRichContent: deferLatestAssistantRichContent,
       completedHistoryFinalResponseOnly: finalResponseOnly,
+      showCompletedHistoryThinkingBlocks: showCompletedHistoryThinkingBlocks,
     );
   }
 }
@@ -703,6 +712,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.turnChangeControlsForMessage,
     this.performanceProbe,
     this.deferLatestAssistantRichContent = false,
+    this.showCompletedHistoryThinkingBlocks = true,
     this.hasMoreBefore = false,
     this.loadingEarlierMessages = false,
     this.onLoadEarlierMessages,
@@ -729,6 +739,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       turnChangeControlsForMessage;
   final ChatPerformanceProbe? performanceProbe;
   final bool deferLatestAssistantRichContent;
+  final bool showCompletedHistoryThinkingBlocks;
   final bool hasMoreBefore;
   final bool loadingEarlierMessages;
   final VoidCallback? onLoadEarlierMessages;
@@ -778,10 +789,15 @@ class _TasteCodeConversationSurface extends StatelessWidget {
       orderedMessages,
     );
     final messageIndexes = _messageIndexes(orderedMessages);
-    final completedHistoryTurns = completedHistoryReplay
-        ? completedHistoryTurnsForMessages(orderedMessages)
-        : const <CompletedHistoryTurn>[];
-    final itemCount = completedHistoryReplay
+    final completedHistoryTurns =
+        (completedHistoryReplay || _shouldCompactCompletedAssistantHistory(
+          compactAssistantHistory: compactAssistantHistory,
+          messages: visibleMessages,
+        ))
+            ? completedHistoryTurnsForMessages(orderedMessages)
+            : const <CompletedHistoryTurn>[];
+    final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
+    final itemCount = renderCompletedHistoryTurns
         ? completedHistoryTurns.length + (hasMoreBefore ? 1 : 0)
         : visibleMessages.length + (hasMoreBefore ? 1 : 0);
     return Container(
@@ -813,7 +829,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                         onLoad: onLoadEarlierMessages ?? () {},
                       );
                     }
-                    if (completedHistoryReplay) {
+                    if (renderCompletedHistoryTurns) {
                       final turnIndex =
                           hasMoreBefore ? listIndex - 1 : listIndex;
                       final turn = completedHistoryTurns[turnIndex];
@@ -843,6 +859,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                             turnChangeControlsForMessage,
                         deferLatestAssistantRichContent:
                             deferLatestAssistantRichContent,
+                        showCompletedHistoryThinkingBlocks:
+                            showCompletedHistoryThinkingBlocks,
                       );
                     }
                     final index = _messageIndex(listIndex);
@@ -874,6 +892,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                           turnChangeControlsForMessage,
                       deferLatestAssistantRichContent:
                           deferLatestAssistantRichContent,
+                      showCompletedHistoryThinkingBlocks:
+                          showCompletedHistoryThinkingBlocks,
                     );
                   },
                 ),
@@ -922,6 +942,19 @@ Map<ChatMessage, int> _messageIndexes(
     indexes[messages[index]] = index;
   }
   return indexes;
+}
+
+bool _shouldCompactCompletedAssistantHistory({
+  required bool compactAssistantHistory,
+  required List<ChatMessage> messages,
+}) {
+  if (!compactAssistantHistory || messages.length < 2) {
+    return false;
+  }
+  return messages.any((message) =>
+      message.role == MessageRole.assistant &&
+      message.turnDone &&
+      chatMessageHasCompletedHistoryWork(message));
 }
 
 /// A banner shown at the top of a windowed conversation list when there are

@@ -348,6 +348,7 @@ class _TurnActivitySummary extends StatefulWidget {
     this.assistantPreviewText = '',
     this.allowExpandedDetails = true,
     this.initiallyExpanded = false,
+    this.revealSummary = true,
     this.completedWorkDuration,
     this.completedWorkTranscriptElements = const <ConversationElement>[],
     required this.workspacePath,
@@ -363,6 +364,7 @@ class _TurnActivitySummary extends StatefulWidget {
   final String assistantPreviewText;
   final bool allowExpandedDetails;
   final bool initiallyExpanded;
+  final bool revealSummary;
   final Duration? completedWorkDuration;
   final List<ConversationElement> completedWorkTranscriptElements;
   final String workspacePath;
@@ -512,7 +514,7 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (toolLoopActive)
+            if (toolLoopActive || !widget.revealSummary)
               summaryRow
             else
               CompactSummaryBlurryReveal(

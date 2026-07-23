@@ -8,10 +8,12 @@ class _ConversationEntrance extends StatefulWidget {
   const _ConversationEntrance({
     super.key,
     required this.child,
+    this.animate = true,
     this.animateSize = false,
   });
 
   final Widget child;
+  final bool animate;
   final bool animateSize;
 
   @override
@@ -40,7 +42,11 @@ class _ConversationEntranceState extends State<_ConversationEntrance>
       begin: const Offset(0, 0.025),
       end: Offset.zero,
     ).animate(curve);
-    _controller.forward();
+    if (widget.animate) {
+      _controller.forward();
+    } else {
+      _controller.value = 1;
+    }
   }
 
   @override

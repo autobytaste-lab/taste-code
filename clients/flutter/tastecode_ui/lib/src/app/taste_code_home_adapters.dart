@@ -139,6 +139,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onCopySkill: _copySkill,
       onRunSkill: _runSkillInNewChat,
       onAddSkillToChat: _addSkillToCurrentChat,
+      onStartPluginSetup: _startPluginSetupPrompt,
       onReturnToChat: () {
         _setHomeState(() {
           _pluginsPageVisible = false;
@@ -158,7 +159,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       latestTurnChangeControls: _latestTurnChangeControls,
       selectedArtifactPath: _selectedArtifactPath,
       selectedMarkdownArtifactPath: _selectedMarkdownArtifactPath,
+      selectedXlsxArtifactPath: _selectedXlsxArtifactPath,
       markdownTabs: List.unmodifiable(_markdownArtifactTabs),
+      xlsxTabs: List.unmodifiable(_xlsxArtifactTabs),
       browserTabs: List.unmodifiable(_browserTabs),
       selectedBrowserTabId: _selectedBrowserTabId,
       plugins: List.unmodifiable(_plugins),
@@ -197,6 +200,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onboardingError: _onboardingError,
       permissionMode: _activePermissionMode,
       showProviderAndModel: _showProviderAndModel,
+      showThinkingBlocksInFullConversation:
+          _showThinkingBlocksInFullConversation,
       onReloadSettings: _fetchAndApplySettings,
       onRefreshOnboarding: _refreshOnboardingStatus,
       onOpenProviderSetup: _openProviderManagerPage,
@@ -213,6 +218,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _brainConfigApi.fetchProviderModelsForConfig,
       onFetchVLLMMonitorStatus: _api.fetchVLLMMonitorStatus,
       onShowProviderAndModelChanged: _setShowProviderAndModel,
+      onShowThinkingBlocksInFullConversationChanged:
+          _setShowThinkingBlocksInFullConversation,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
       AutoByTastetate: _projectAutoByTaste,
@@ -271,6 +278,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _reviewMode = ReviewPanelMode.markdown;
         });
       },
+      onSelectXlsx: (path) {
+        _setHomeState(() {
+          _selectedXlsxArtifactPath = path;
+          _reviewMode = ReviewPanelMode.xlsx;
+        });
+      },
       onSelectBrowserTab: (id) {
         _setHomeState(() {
           _selectedBrowserTabId = id;
@@ -301,6 +314,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onCloseMarkdown: (path) {
         _closeRightPanelCapability('markdown', tabId: path);
       },
+      onCloseXlsx: (path) {
+        _closeRightPanelCapability('xlsx', tabId: path);
+      },
       onRefresh: _refreshDiff,
       onCollapseRightPanel: () {
         _setHomeState(() {
@@ -319,9 +335,25 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       performanceProbe: _chatPerformanceProbe,
       onReadMarkdownArtifact: (tab) {
         return _api.fetchFileContent(
-          tab.absolutePath,
+          tab.reviewPath,
           cwd: _workspacePath,
         );
+      },
+      onReadXlsxArtifact: (tab) {
+        return _api.fetchWorkspaceFileBytes(
+          tab.reviewPath,
+          cwd: _workspacePath,
+        );
+      },
+      onSaveXlsxArtifact: (tab, bytes) async {
+        await _api.saveWorkspaceFileBytes(
+          tab.reviewPath,
+          bytes,
+          cwd: _workspacePath,
+        );
+        if (mounted) {
+          showTasteCodeToast(context, 'Saved ${tab.reviewPath}');
+        }
       },
       onRefreshWorkspaceFiles: () => _api.fetchFiles(
         depth: 6,
@@ -586,6 +618,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       messages: activeChat.messages,
       compactAssistantHistory: true,
       completedHistoryReplay: completedHistoryReplay,
+      showCompletedHistoryThinkingBlocks: _showThinkingBlocksInFullConversation,
       activeTurnRevision: _activeTurnRevision,
       scrollController: _scrollController,
       showScrollToBottomButton: _showScrollToBottomButton,
@@ -672,6 +705,26 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       _openMobileRightPanelIfNeeded();
       return 'markdown';
     }
+    if (isXlsxArtifactPath(reviewPath)) {
+      final absolutePath = artifactAbsolutePath(reviewPath, _workspacePath);
+      if (absolutePath.trim().isEmpty) {
+        return '';
+      }
+      _setHomeState(() {
+        final tab = _XlsxArtifactTab.fromPath(
+          reviewPath: reviewPath,
+          absolutePath: absolutePath,
+        );
+        _xlsxArtifactTabs
+          ..removeWhere((item) => item.reviewPath == reviewPath)
+          ..add(tab);
+        _selectedXlsxArtifactPath = reviewPath;
+        _rightPanelVisible = true;
+        _reviewMode = ReviewPanelMode.xlsx;
+      });
+      _openMobileRightPanelIfNeeded();
+      return 'xlsx';
+    }
     _setHomeState(() {
       _selectedArtifactPath = reviewPath;
       _reviewDiffScope = reviewScopeForSelectedArtifact(
@@ -688,6 +741,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
   }
 
   Future<void> _openWorkspaceFile(String path, String app) async {
+    if (app == 'panel' || (app == 'default' && isXlsxArtifactPath(path))) {
+      final opened = _showArtifactInReview(path);
+      if (opened == 'xlsx') {
+        return;
+      }
+    }
     try {
       final message = await _api.openWorkspaceFile(
         path,

@@ -425,6 +425,10 @@ class ProjectChatMessage {
       for (final element in elements) {
         if (element.kind == ConversationElementKind.steerPrompt) {
           user.appendSteerPrompt(element.text);
+        } else if (element.kind == ConversationElementKind.text &&
+            element.text.trim().isNotEmpty &&
+            user.text.trim().isEmpty) {
+          user.appendText(element.text, startedAt: element.startedAt);
         }
       }
       return user;

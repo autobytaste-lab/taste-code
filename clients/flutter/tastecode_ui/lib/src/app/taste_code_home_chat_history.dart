@@ -560,7 +560,6 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       final conversation = await _chatApi.fetchProjectChatConversation(
         chatId,
         cwd: workspacePath,
-        full: true,
       );
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat API response received: chatId=$chatId, messageCount=${conversation.messages.length}');

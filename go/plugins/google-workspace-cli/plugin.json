@@ -1,0 +1,144 @@
+{
+  "manifestVersion": 2,
+  "name": "google-workspace-cli",
+  "displayName": "Google Workspace CLI",
+  "version": "0.22.5",
+  "description": "TasteCode bundled plugin for googleworkspace/cli (`gws`): dynamic Google Workspace API access for Drive, Gmail, Calendar, Sheets, Docs, Chat, Admin, Forms, Slides, Tasks, Keep, People, Discovery schemas, OAuth, and generated agent skills.",
+  "homepage": "https://github.com/googleworkspace/cli",
+  "repository": "https://github.com/googleworkspace/cli.git",
+  "license": "Apache-2.0",
+  "defaultEnabled": true,
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
+  "ui": {
+    "rightSidebarTabs": [
+      {
+        "id": "google-workspace-cli",
+        "title": "Google Workspace",
+        "icon": "cloud",
+        "description": "Use the upstream gws CLI from TasteCode for Gmail, Drive, Calendar, Sheets, Docs, Chat, Admin, schemas, OAuth, and agent-skill workflows.",
+        "renderer": "workflowPanel",
+        "tool": "google_workspace_cli",
+        "inputLabel": "gws command or Google Workspace task",
+        "inputHint": "Example args: [\"drive\",\"files\",\"list\",\"--params\",\"{\\\"pageSize\\\":5}\"]",
+        "defaultOpen": false,
+        "actions": [
+          {
+            "id": "setup",
+            "label": "Set up Google access",
+            "description": "Install/check gws, sign in with Google OAuth, and verify read-only Workspace access.",
+            "action": "auth",
+            "execution": "assistant_workflow",
+            "primary": true,
+            "promptTemplate": "Set up Google Workspace access for TasteCode in the simplest safe way. First check whether the bundled google_workspace_cli plugin can find the gws command. If it is missing, give install instructions for macOS/Linux/Windows. If it is installed, guide me through `gws auth setup` and `gws auth login` for Drive, Gmail, Calendar, Sheets, Docs, Chat, Tasks, and People as needed. Ask before running any command that opens a browser or changes credentials. After setup, verify with a harmless read-only status/list command and summarize what TasteCode can access."
+          },
+          {
+            "id": "status",
+            "label": "Status",
+            "action": "status",
+            "primary": false
+          },
+          {
+            "id": "guide",
+            "label": "Guide",
+            "action": "guide"
+          },
+          {
+            "id": "auth",
+            "label": "Auth",
+            "action": "auth"
+          },
+          {
+            "id": "help",
+            "label": "Help",
+            "action": "help"
+          },
+          {
+            "id": "schema",
+            "label": "Schema",
+            "action": "schema"
+          },
+          {
+            "id": "run",
+            "label": "Run",
+            "action": "run"
+          }
+        ]
+      }
+    ],
+    "icon": "cloud",
+    "setup": {
+      "title": "Connect Google Workspace",
+      "description": "Set up Google Workspace CLI once so TasteCode can access your Google Drive, Gmail, Calendar, Sheets, Docs, and other Workspace data through your own Google account permissions.",
+      "requirements": [
+        "Install the upstream gws CLI if TasteCode cannot find it.",
+        "Sign in to your Google account in the browser opened by gws.",
+        "Approve only the Google Workspace scopes you want TasteCode to use."
+      ],
+      "scopes": [
+        "Drive",
+        "Gmail",
+        "Calendar",
+        "Sheets",
+        "Docs",
+        "Chat",
+        "Tasks",
+        "People"
+      ],
+      "primaryActionLabel": "Set up Google access",
+      "primaryPrompt": "Set up Google Workspace access for TasteCode in the simplest safe way. First check whether the bundled google_workspace_cli plugin can find the gws command. If it is missing, give install instructions for macOS/Linux/Windows. If it is installed, guide me through `gws auth setup` and `gws auth login` for Drive, Gmail, Calendar, Sheets, Docs, Chat, Tasks, and People as needed. Ask before running any command that opens a browser or changes credentials. After setup, verify with a harmless read-only status/list command and summarize what TasteCode can access.",
+      "helpUrl": "https://github.com/googleworkspace/cli"
+    }
+  },
+  "tools": [
+    {
+      "name": "google_workspace_cli",
+      "description": "Run and inspect googleworkspace/cli (`gws`) from TasteCode. Supports status, auth guide, help, schema introspection, generated-skill guidance, and arbitrary gws argv execution for Google Workspace APIs.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "doctor",
+              "guide",
+              "auth",
+              "auth_guide",
+              "help",
+              "schema",
+              "run"
+            ],
+            "description": "Operation to perform. Use guide/auth before first use, status to detect gws, schema to inspect a method, and run to execute a gws argv array."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "gws argv array without the leading `gws`, e.g. [\"drive\",\"files\",\"list\",\"--params\",\"{\\\"pageSize\\\":5}\"]."
+          },
+          "command": {
+            "description": "Alias for args. Prefer an array to avoid shell quoting ambiguity."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "When true for action=run, append --dry-run if not already present."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600,
+            "description": "Execution timeout for the gws subprocess."
+          }
+        }
+      },
+      "command": "./bin/google-workspace-cli-tool",
+      "requiredPermission": "danger-full-access"
+    }
+  ]
+}

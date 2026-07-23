@@ -144,12 +144,24 @@ type PluginToolManifest struct {
 
 // PluginUIManifest declares host-rendered UI surfaces a plugin wants to expose.
 type PluginUIManifest struct {
+	Icon             string                          `json:"icon,omitempty"`
+	Setup            *PluginUISetupManifest          `json:"setup,omitempty"`
 	RightSidebarTabs []PluginRightSidebarTabManifest `json:"rightSidebarTabs,omitempty"`
+}
+
+type PluginUISetupManifest struct {
+	Title              string   `json:"title,omitempty"`
+	Description        string   `json:"description,omitempty"`
+	Requirements       []string `json:"requirements,omitempty"`
+	Scopes             []string `json:"scopes,omitempty"`
+	PrimaryActionLabel string   `json:"primaryActionLabel,omitempty"`
+	PrimaryPrompt      string   `json:"primaryPrompt,omitempty"`
+	HelpURL            string   `json:"helpUrl,omitempty"`
 }
 
 // PluginUIManifest.IsEmpty reports whether empty for the PluginUIManifest receiver.
 func (ui PluginUIManifest) IsEmpty() bool {
-	return len(ui.RightSidebarTabs) == 0
+	return ui.Icon == "" && ui.Setup == nil && len(ui.RightSidebarTabs) == 0
 }
 
 type PluginRightSidebarTabManifest struct {

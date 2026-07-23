@@ -51,6 +51,8 @@ extension _SettingsDialogFormState on _SettingsDialogState {
     _audioSpeakAloudTurnActivitySummary =
         audioInference.speakAloudTurnActivitySummary;
     _chatDefaultTemperature = workspace.chatDisplay.defaultTemperature;
+    _showThinkingBlocksInFullConversation =
+        workspace.chatDisplay.showThinkingBlocksInFullConversation;
     _showProviderAndModel = widget.showProviderAndModel;
     _monitorCoordinatorController.text = monitor.coordinatorURL;
     _monitorRuntimeIdController.text = monitor.runtimeID;
@@ -260,6 +262,8 @@ extension _SettingsDialogFormState on _SettingsDialogState {
       ),
       chatDisplay: current.chatDisplay.copyWith(
         showPerformanceMetrics: current.chatDisplay.showPerformanceMetrics,
+        showThinkingBlocksInFullConversation:
+            _showThinkingBlocksInFullConversation,
         defaultTemperature: _chatDefaultTemperature,
       ),
       activeRuntime: current.activeRuntime,

@@ -118,11 +118,14 @@ class WorkspaceSettingsBody {
 class ChatDisplaySettings {
   const ChatDisplaySettings({
     this.showPerformanceMetrics = true,
+    this.showThinkingBlocksInFullConversation = true,
     this.defaultTemperature,
   });
 
-  factory ChatDisplaySettings.defaults() =>
-      const ChatDisplaySettings(showPerformanceMetrics: true);
+  factory ChatDisplaySettings.defaults() => const ChatDisplaySettings(
+        showPerformanceMetrics: true,
+        showThinkingBlocksInFullConversation: true,
+      );
 
   factory ChatDisplaySettings.fromJson(Map<String, dynamic> json) {
     final defaults = ChatDisplaySettings.defaults();
@@ -131,11 +134,21 @@ class ChatDisplaySettings {
         json['showPerformanceMetrics'],
         fallback: defaults.showPerformanceMetrics,
       ),
+      showThinkingBlocksInFullConversation: _bool(
+        json['showThinkingBlocksInFullConversation'] ??
+            json['show_thinking_blocks_in_full_conversation'],
+        fallback: defaults.showThinkingBlocksInFullConversation,
+      ),
       defaultTemperature: _jsonDouble(json['defaultTemperature']),
     );
   }
 
   final bool showPerformanceMetrics;
+
+  /// Whether completed full-conversation history renders assistant reasoning/
+  /// thinking blocks. Disable to keep full mode focused on final answers and
+  /// tool work summaries.
+  final bool showThinkingBlocksInFullConversation;
 
   /// Default temperature to send to the vLLM inference provider.
   /// null means the provider's own default will be used.
@@ -144,17 +157,23 @@ class ChatDisplaySettings {
 
   ChatDisplaySettings copyWith({
     bool? showPerformanceMetrics,
+    bool? showThinkingBlocksInFullConversation,
     double? defaultTemperature,
   }) {
     return ChatDisplaySettings(
       showPerformanceMetrics:
           showPerformanceMetrics ?? this.showPerformanceMetrics,
+      showThinkingBlocksInFullConversation:
+          showThinkingBlocksInFullConversation ??
+              this.showThinkingBlocksInFullConversation,
       defaultTemperature: defaultTemperature ?? this.defaultTemperature,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'showPerformanceMetrics': showPerformanceMetrics,
+        'showThinkingBlocksInFullConversation':
+            showThinkingBlocksInFullConversation,
         if (defaultTemperature != null)
           'defaultTemperature': defaultTemperature,
       };

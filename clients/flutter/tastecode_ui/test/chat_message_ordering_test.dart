@@ -47,10 +47,26 @@ void main() {
   group('orderProjectChatMessagesForDisplay', () {
     test('sorts by seq when all messages have non-zero seq', () {
       // Deliberately provide out-of-order seqs to confirm sorting.
+      final base = DateTime.utc(2024, 1, 1);
       final messages = [
-        ProjectChatMessage(role: 'assistant', text: 'c', seq: 3),
-        ProjectChatMessage(role: 'user', text: 'a', seq: 1),
-        ProjectChatMessage(role: 'assistant', text: 'b', seq: 2),
+        ProjectChatMessage(
+          role: 'assistant',
+          text: 'c',
+          seq: 3,
+          createdAt: base.add(const Duration(seconds: 3)),
+        ),
+        ProjectChatMessage(
+          role: 'user',
+          text: 'a',
+          seq: 1,
+          createdAt: base.add(const Duration(seconds: 1)),
+        ),
+        ProjectChatMessage(
+          role: 'assistant',
+          text: 'b',
+          seq: 2,
+          createdAt: base.add(const Duration(seconds: 2)),
+        ),
       ];
       final ordered = orderProjectChatMessagesForDisplay(messages);
       expect(ordered.map((m) => m.text), ['a', 'b', 'c']);
@@ -140,6 +156,56 @@ void main() {
       final chat = msg.toChatMessage();
       expect(chat.id, 'msg-xyz');
       expect(chat.seq, 7);
+    });
+
+    test('ProjectChatConversation retains bounded window metadata', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-window',
+        'messages': [
+          {'role': 'user', 'text': 'latest prompt', 'seq': 121},
+          {'role': 'assistant', 'text': 'latest answer', 'seq': 122},
+        ],
+        'totalMessages': 300,
+        'hasMoreBefore': true,
+        'displayWindowFrom': 180,
+        'displayWindowTo': 300,
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'latest prompt',
+        'latest answer',
+      ]);
+      expect(conversation.hasMoreBefore, isTrue);
+      expect(conversation.totalBackendMessages, 300);
+    });
+
+    test('user message with element-only text survives loaded history parsing',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-element-user',
+        'messages': [
+          {
+            'role': 'user',
+            'text': '',
+            'seq': 1,
+            'createdAt': '2024-02-01T00:00:01.000Z',
+            'elements': [
+              {'kind': 'text', 'text': 'element prompt'},
+            ],
+          },
+          {
+            'role': 'assistant',
+            'text': 'answer',
+            'seq': 2,
+            'createdAt': '2024-02-01T00:00:02.000Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'element prompt',
+        'answer',
+      ]);
     });
   });
   group('reconcileRefreshedChatInPlace', () {
@@ -239,18 +305,27 @@ void main() {
       expect(active.text, 'Before tool. \nAfter tool. More text.');
     });
 
-    test(
-        'keeps refreshed id-less event-seq active turn after current prompt',
+    test('keeps refreshed id-less event-seq active turn after current prompt',
         () {
+      final base = DateTime.utc(2024, 4, 1);
       final live = ChatConversation(id: 'chat-refresh-event-seq', title: 'Chat')
         ..busy = true;
-      live.messages.add(ChatMessage.user('first prompt', seq: 1));
+      live.messages.add(ChatMessage.user(
+        'first prompt',
+        seq: 1,
+        startedAt: base.add(const Duration(seconds: 1)),
+      ));
       live.messages.add(ChatMessage.assistant(
         'older assistant with tool call',
         id: 'older-assistant',
         seq: 2,
+        startedAt: base.add(const Duration(seconds: 2)),
       )..upsertTool(tool(id: 'old-tool', running: false)));
-      live.messages.add(ChatMessage.user('current prompt', seq: 3));
+      live.messages.add(ChatMessage.user(
+        'current prompt',
+        seq: 3,
+        startedAt: base.add(const Duration(seconds: 3)),
+      ));
 
       final refreshed = ChatConversation(
         id: 'chat-refresh-event-seq',

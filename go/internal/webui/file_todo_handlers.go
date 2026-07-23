@@ -4,8 +4,10 @@
 package webui
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -111,6 +113,127 @@ func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
 		Path:    filepath.ToSlash(path),
 		Content: string(data),
 	})
+}
+
+func (s *Server) resolveRequestWorkspaceFile(r *http.Request, rawPath string) (string, string, error) {
+	root := s.requestWorkspaceRoot(r)
+	if root == "" {
+		return "", "", fmt.Errorf("workspace cwd is not configured")
+	}
+	path, err := resolveWorkspacePath(root, rawPath)
+	if err != nil {
+		return "", "", err
+	}
+	if !pathWithinRoot(path, root) {
+		return "", "", fmt.Errorf("path is outside workspace root")
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", "", err
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", "", err
+	}
+	if !pathWithinRoot(realPath, realRoot) {
+		return "", "", fmt.Errorf("path is outside workspace root")
+	}
+	return path, realPath, nil
+}
+
+func (s *Server) handleFileBytes(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.handleFileBytesGet(w, r)
+	case http.MethodPut:
+		s.handleFileBytesPut(w, r)
+	default:
+		methodNotAllowed(w, "GET, PUT")
+	}
+}
+
+func (s *Server) handleFileBytesGet(w http.ResponseWriter, r *http.Request) {
+	rawPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	if rawPath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is required"})
+		return
+	}
+	path, realPath, err := s.resolveRequestWorkspaceFile(r, rawPath)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "outside workspace") {
+			status = http.StatusForbidden
+		} else if os.IsNotExist(err) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	info, err := os.Stat(realPath)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	if info.IsDir() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path is a directory"})
+		return
+	}
+	file, err := os.Open(realPath)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(path)))
+	w.Header().Set("X-TasteCode-Path", filepath.ToSlash(realPath))
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, file)
+}
+
+func (s *Server) handleFileBytesPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path          string `json:"path"`
+		WorkspaceRoot string `json:"workspaceRoot,omitempty"`
+		ContentBase64 string `json:"contentBase64"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	root := strings.TrimSpace(req.WorkspaceRoot)
+	if root != "" {
+		root = normalizeRequestWorkspaceRoot(root)
+	} else {
+		root = s.requestWorkspaceRoot(r)
+	}
+	if root == "" {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "workspace cwd is not configured"})
+		return
+	}
+	path, err := resolveWorkspacePath(root, req.Path)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if !pathWithinRoot(path, root) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "path is outside workspace root"})
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(req.ContentBase64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "contentBase64 is invalid"})
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": filepath.ToSlash(path)})
 }
 
 var openWorkspacePathCommand = openWorkspacePath

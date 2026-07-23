@@ -55,6 +55,7 @@ class _MessageView extends StatelessWidget {
     this.isLatestAssistant = false,
     this.deferLatestAssistantRichContent = false,
     this.completedHistoryFinalResponseOnly = false,
+    this.showCompletedHistoryThinkingBlocks = true,
   });
 
   final ChatMessage message;
@@ -72,6 +73,7 @@ class _MessageView extends StatelessWidget {
   final bool isLatestAssistant;
   final bool deferLatestAssistantRichContent;
   final bool completedHistoryFinalResponseOnly;
+  final bool showCompletedHistoryThinkingBlocks;
 
   @override
   Widget build(BuildContext context) {
@@ -239,6 +241,8 @@ class _MessageView extends StatelessWidget {
     final hasVisibleReasoning = visibleDisplayElements.any((element) =>
         element.kind == ConversationElementKind.reasoning &&
         element.text.trim().isNotEmpty);
+    final showReasoningBlocks = !completedHistoryFinalResponseOnly ||
+        showCompletedHistoryThinkingBlocks;
     final shouldShowFinalChangeSummary = !isUser &&
         message.turnDone &&
         (turnSummary?.hasChanges ?? false) &&
@@ -269,8 +273,9 @@ class _MessageView extends StatelessWidget {
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
             suppressAssistantText: false,
-            renderReasoningBlocks:
-                message.reasoningText.trim().isNotEmpty || hasVisibleReasoning,
+            renderReasoningBlocks: showReasoningBlocks &&
+                (message.reasoningText.trim().isNotEmpty ||
+                    hasVisibleReasoning),
             reasoningDuration: message.elapsed(now),
             showAssistantTextInTurnSummary: false,
             allowExpandedToolDetails:
@@ -297,6 +302,7 @@ class _MessageView extends StatelessWidget {
             ),
             turnChangeControls: turnChangeControls,
             allowExpandedDetails: true,
+            revealSummary: isLatestAssistant,
             completedWorkDuration:
                 showCompletedWorkDurationSummary ? message.elapsed(now) : null,
             completedWorkTranscriptElements: showCompletedWorkDurationSummary
@@ -321,6 +327,7 @@ class _MessageView extends StatelessWidget {
                 ),
                 turnChangeControls: turnChangeControls,
                 allowExpandedDetails: true,
+                revealSummary: isLatestAssistant,
                 workspacePath: workspacePath,
                 runtimeBaseUrl: runtimeBaseUrl,
                 onShowArtifactInReview: onShowArtifactInReview,

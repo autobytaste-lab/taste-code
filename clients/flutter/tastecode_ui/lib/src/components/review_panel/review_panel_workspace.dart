@@ -218,7 +218,8 @@ class _WorkspaceFileNode extends StatelessWidget {
                   .toIconWithLanguage(
                 overrideColor: entry.isDir ? palette.text : null,
                 size: 16,
-                language: entry.isDir ? null : getLanguageForExtension(entry.name),
+                language:
+                    entry.isDir ? null : getLanguageForExtension(entry.name),
                 languageColor: entry.isDir ? palette.muted : null,
                 fontSize: 9,
               ),
@@ -295,6 +296,9 @@ class _WorkspaceFileActions extends StatelessWidget {
       icon: Icon(Icons.more_horiz, size: 16, color: context.tcPalette.muted),
       onSelected: (app) => onOpenFile(_workspaceEntryOpenPath(entry), app),
       itemBuilder: (context) => [
+        if (isXlsxArtifactPath(entry.name))
+          const PopupMenuItem(
+              value: 'panel', child: Text('Open XLSX in right panel')),
         const PopupMenuItem(
             value: 'default', child: Text('Open with default app')),
         const PopupMenuItem(value: 'vscode', child: Text('Open in VS Code')),

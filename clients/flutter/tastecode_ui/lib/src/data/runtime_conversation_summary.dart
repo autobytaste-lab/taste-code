@@ -153,6 +153,33 @@ class ConversationSummary {
   }
 }
 
+String conversationSummaryTitleAfterChatUpdate(
+  ConversationSummary previous,
+  ChatConversation chat,
+) {
+  final resolved = chat.resolvedTitle.trim();
+  final previousTitle = previous.title.trim();
+  if (resolved.isEmpty) {
+    return previousTitle.isEmpty ? chat.title : previous.title;
+  }
+  if (conversationSummaryTitleIsPlaceholder(previousTitle)) {
+    return resolved;
+  }
+  return previous.title;
+}
+
+bool conversationSummaryTitleIsPlaceholder(String title) {
+  switch (title.trim().toLowerCase()) {
+    case '':
+    case 'new chat':
+    case 'chat history':
+    case 'no messages yet':
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool conversationSummaryVisibleFieldsChanged(
   ConversationSummary before,
   ConversationSummary after,

@@ -74,6 +74,7 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         _diff = diff;
         _gitStatus = gitStatus;
       });
+      _autoFollowRunningChatForWorkspace(workspacePath);
     } catch (error) {
       if (!mounted || generation != _workspacePanelsLoadGeneration) {
         return;
@@ -111,6 +112,7 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
       _setHomeState(() {
         _setSavedChatHistoryForWorkspace(workspace, history);
       });
+      _autoFollowRunningChatForWorkspace(workspace);
     } catch (_) {
       if (!mounted || _projectHistoryLoadGeneration[workspace] != generation) {
         return;
@@ -139,6 +141,47 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
       archivedIds: _archivedChatHistoryIdsForWorkspace(workspace),
     );
     _chatHistoryLoadingWorkspaces.remove(workspace);
+  }
+
+  void _autoFollowRunningChatForWorkspace(String workspacePath) {
+    if (!mounted || _pluginsPageVisible || _providerManagerPageVisible) {
+      return;
+    }
+    final workspace = normalizeWorkspacePath(workspacePath);
+    if (workspace.isEmpty || !sameWorkspacePath(workspace, _workspacePath)) {
+      return;
+    }
+    final activeChat = _activeChat;
+    final activeSummary = _conversationStore.summaryFor(_activeChatId);
+    final userHasSelectedChat = !activeChat.isReusableEmptyChat ||
+        activeChat.hasLiveWork ||
+        activeSummary?.running == true;
+    if (userHasSelectedChat) {
+      return;
+    }
+    final history = _chatHistoryByWorkspace[workspace] ?? const [];
+    final running = history
+        .where((item) =>
+            item.running && canonicalChatHistoryId(item.chatId).isNotEmpty)
+        .toList(growable: false);
+    if (running.isEmpty) {
+      return;
+    }
+    running.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final item = running.first;
+    final chatId = canonicalChatHistoryId(item.chatId);
+    if (!_autoFollowedRunningChatIds.add('$workspace|$chatId')) {
+      return;
+    }
+    debugPrint(
+      '[TasteCode ChatHistory] auto-following running chat: '
+      'chatId=$chatId workspace=$workspace status=${item.status}',
+    );
+    unawaited(_hydrateProjectChat(
+      item,
+      showLoading: false,
+      followLiveChat: true,
+    ));
   }
 
   Future<void> _refreshGitStatus({bool force = false}) async {

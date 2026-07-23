@@ -97,4 +97,38 @@ void main() {
     expect(summary.tools, hasLength(1));
     expect(summary.tools.single.name, 'get_me');
   });
+  test('Plugin UI setup metadata parses setup card fields', () {
+    final plugin = PluginSummaryItem.fromJson({
+      'id': 'google-workspace-cli',
+      'name': 'Google Workspace CLI',
+      'version': '0.1.0',
+      'description': 'Use Google Workspace from TasteCode.',
+      'kind': 'bundled',
+      'enabled': true,
+      'state': 'ready',
+      'lastError': '',
+      'toolCount': 1,
+      'root': '',
+      'ui': {
+        'icon': 'cloud',
+        'setup': {
+          'title': 'Connect Google Workspace',
+          'description': 'Set up Google Workspace CLI once.',
+          'requirements': ['Install gws', 'Sign in to Google'],
+          'scopes': ['Drive', 'Gmail', 'Calendar'],
+          'primaryActionLabel': 'Set up Google access',
+          'primaryPrompt': 'Guide me through gws auth login safely.',
+          'helpUrl': 'https://github.com/googleworkspace/cli',
+        },
+        'rightSidebarTabs': [],
+      },
+    });
+
+    expect(plugin.ui.icon, 'cloud');
+    expect(plugin.ui.setup.isNotEmpty, isTrue);
+    expect(plugin.ui.setup.title, 'Connect Google Workspace');
+    expect(plugin.ui.setup.scopes, ['Drive', 'Gmail', 'Calendar']);
+    expect(plugin.ui.setup.primaryActionLabel, 'Set up Google access');
+    expect(plugin.ui.setup.primaryPrompt, contains('gws auth login'));
+  });
 }

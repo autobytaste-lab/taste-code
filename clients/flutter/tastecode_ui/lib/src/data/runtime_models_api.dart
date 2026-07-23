@@ -786,10 +786,7 @@ class TasteCodeApi implements RuntimeApiClient {
     if (error.trim().isNotEmpty) {
       throw TasteCodeApiException(response.statusCode, error);
     }
-    return _list(body['models'])
-        .map((item) => _string(item))
-        .where((model) => model.trim().isNotEmpty)
-        .toList();
+    return _providerModelStringsFromJson(body['models']).toList();
   }
 
   @override
@@ -811,10 +808,7 @@ class TasteCodeApi implements RuntimeApiClient {
     if (error.trim().isNotEmpty) {
       throw TasteCodeApiException(response.statusCode, error);
     }
-    return _list(body['models'])
-        .map((item) => _string(item))
-        .where((model) => model.trim().isNotEmpty)
-        .toList();
+    return _providerModelStringsFromJson(body['models']).toList();
   }
 
   @override
@@ -876,6 +870,36 @@ class TasteCodeApi implements RuntimeApiClient {
     }
     final body = _jsonMap(jsonDecode(response.body));
     return _string(body['content']);
+  }
+
+  Future<Uint8List> fetchWorkspaceFileBytes(String path, {String? cwd}) async {
+    final response = await _client.get(_uri(_withQuery('/api/file/bytes', {
+      'path': path,
+      if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+    })));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return response.bodyBytes;
+  }
+
+  Future<void> saveWorkspaceFileBytes(
+    String path,
+    Uint8List bytes, {
+    String? cwd,
+  }) async {
+    final response = await _client.put(
+      _uri('/api/file/bytes'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'path': path,
+        'contentBase64': base64Encode(bytes),
+        if ((cwd?.trim() ?? '').isNotEmpty) 'workspaceRoot': cwd!.trim(),
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
   }
 
   Future<String> openWorkspaceFile(

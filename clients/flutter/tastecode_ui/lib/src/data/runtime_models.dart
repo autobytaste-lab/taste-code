@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:fixnum/fixnum.dart' as fixnum;
 import 'package:grpc/grpc.dart' as grpc;
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:xterm/xterm.dart';
 
 import '../design/tokens.dart';

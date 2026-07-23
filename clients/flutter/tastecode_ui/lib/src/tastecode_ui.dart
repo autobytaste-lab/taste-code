@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:excel/excel.dart' as xlsx;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -187,6 +188,7 @@ part 'components/review_panel/review_panel_tabs.dart';
 part 'components/review_panel/review_panel_trellis.dart';
 part 'components/review_panel/review_panel_transcriber.dart';
 part 'components/review_panel/review_panel_workspace.dart';
+part 'components/review_panel/review_panel_xlsx.dart';
 
 // right_sidebar/ — shared right-sidebar tab-strip infra.
 part 'components/right_sidebar/right_sidebar.dart';

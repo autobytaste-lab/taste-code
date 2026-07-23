@@ -6,12 +6,14 @@ part of 'runtime_models.dart';
 class PluginUIManifestItem {
   const PluginUIManifestItem({
     required this.icon,
+    required this.setup,
     required this.rightSidebarTabs,
   });
 
   factory PluginUIManifestItem.fromJson(Map<String, dynamic> json) {
     return PluginUIManifestItem(
       icon: _string(json['icon'], fallback: 'extension'),
+      setup: PluginUISetupItem.fromJson(_jsonMap(json['setup'])),
       rightSidebarTabs: _list(json['rightSidebarTabs'])
           .map((item) => PluginRightSidebarTabItem.fromJson(_jsonMap(item)))
           .where((tab) => tab.id.isNotEmpty && tab.title.isNotEmpty)
@@ -21,11 +23,62 @@ class PluginUIManifestItem {
 
   static const empty = PluginUIManifestItem(
     icon: 'extension',
+    setup: PluginUISetupItem.empty,
     rightSidebarTabs: [],
   );
 
   final String icon;
+  final PluginUISetupItem setup;
   final List<PluginRightSidebarTabItem> rightSidebarTabs;
+}
+
+class PluginUISetupItem {
+  const PluginUISetupItem({
+    required this.title,
+    required this.description,
+    required this.requirements,
+    required this.scopes,
+    required this.primaryActionLabel,
+    required this.primaryPrompt,
+    required this.helpUrl,
+  });
+
+  factory PluginUISetupItem.fromJson(Map<String, dynamic> json) {
+    return PluginUISetupItem(
+      title: _string(json['title']),
+      description: _string(json['description']),
+      requirements: _stringList(json['requirements']),
+      scopes: _stringList(json['scopes']),
+      primaryActionLabel: _string(json['primaryActionLabel']),
+      primaryPrompt: _string(json['primaryPrompt']),
+      helpUrl: _string(json['helpUrl']),
+    );
+  }
+
+  static const empty = PluginUISetupItem(
+    title: '',
+    description: '',
+    requirements: <String>[],
+    scopes: <String>[],
+    primaryActionLabel: '',
+    primaryPrompt: '',
+    helpUrl: '',
+  );
+
+  final String title;
+  final String description;
+  final List<String> requirements;
+  final List<String> scopes;
+  final String primaryActionLabel;
+  final String primaryPrompt;
+  final String helpUrl;
+
+  bool get isNotEmpty =>
+      title.trim().isNotEmpty ||
+      description.trim().isNotEmpty ||
+      requirements.isNotEmpty ||
+      scopes.isNotEmpty ||
+      primaryPrompt.trim().isNotEmpty;
 }
 
 class PluginRightSidebarTabItem {

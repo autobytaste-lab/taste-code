@@ -1744,6 +1744,23 @@ List<String> _stringList(Object? value) {
   return _list(value).map((item) => item.toString()).toList();
 }
 
+Iterable<String> _providerModelStringsFromJson(Object? value) sync* {
+  for (final item in _list(value)) {
+    if (item is Map) {
+      final map = _jsonMap(item);
+      final id = _string(map['id'] ?? map['name'] ?? map['model']).trim();
+      if (id.isNotEmpty) {
+        yield id;
+      }
+      continue;
+    }
+    final model = _string(item).trim();
+    if (model.isNotEmpty) {
+      yield model;
+    }
+  }
+}
+
 List<String> _askOptionList(Map<String, dynamic> json) {
   final raw = _list(json['options']).isNotEmpty
       ? _list(json['options'])

@@ -115,6 +115,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   RuntimeDiff? _diff;
   RuntimeGitStatus? _gitStatus;
   final _chatHistoryByWorkspace = <String, List<ProjectChatHistoryItem>>{};
+  final _autoFollowedRunningChatIds = <String>{};
   final _chatHistoryLoadingWorkspaces = <String>{};
   final _hydratingChatIds = <String>{};
   final _loadingEarlierMessageIds = <String>{};
@@ -175,6 +176,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _providerLoading = false;
   bool _modelLoading = false;
   bool _showProviderAndModel = true;
+  bool _showThinkingBlocksInFullConversation = true;
   bool _attachmentDropActive = false;
   double _leftSidebarWidth = tcDefaultLeftSidebarWidth;
   double _rightPanelWidth = tcDefaultRightPanelWidth;
@@ -186,6 +188,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   String _modelError = '';
   String _selectedArtifactPath = '';
   String _selectedMarkdownArtifactPath = '';
+  String _selectedXlsxArtifactPath = '';
   String _selectedBrowserTabId = '';
   String _selectedPluginTabId = '';
   String _turnEconomyMode = tcTurnEconomyModeOff;
@@ -346,6 +349,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _openPluginTabIds = <String>{};
   final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
+  final _xlsxArtifactTabs = <_XlsxArtifactTab>[];
   final _browserTabs = <_BrowserPanelTab>[];
   TasteCodeDeepLinkBridge? _deepLinkBridge;
   StreamSubscription<String>? _deepLinkSubscription;

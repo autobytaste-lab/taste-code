@@ -141,6 +141,39 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
           ),
         ),
         _SettingsControlCard(
+          icon: Icons.psychology_alt_outlined,
+          title: 'Thinking blocks in full conversation',
+          subtitle: _showThinkingBlocksInFullConversation
+              ? 'Show assistant thinking blocks in full mode.'
+              : 'Hide assistant thinking blocks in full mode.',
+          trailing: _compactSwitch(
+            key: const ValueKey(
+              'settings-inline-toggle-thinking-blocks-full-conversation',
+            ),
+            value: _showThinkingBlocksInFullConversation,
+            onChanged: _saving || _structuredSettingsDisabled
+                ? null
+                : (value) {
+                    final previous = _showThinkingBlocksInFullConversation;
+                    _setSettingsState(() {
+                      _showThinkingBlocksInFullConversation = value;
+                      _inlineSaveState = _SettingsInlineSaveState.saving;
+                      _inlineSaveLabel = 'Saving…';
+                    });
+                    widget.onShowThinkingBlocksInFullConversationChanged(value);
+                    unawaited(_saveInlineStructuredSetting(
+                      () => _showThinkingBlocksInFullConversation = value,
+                      revert: () {
+                        _showThinkingBlocksInFullConversation = previous;
+                        widget.onShowThinkingBlocksInFullConversationChanged(
+                          previous,
+                        );
+                      },
+                    ));
+                  },
+          ),
+        ),
+        _SettingsControlCard(
           icon: Icons.terminal_outlined,
           title: 'Default temperature',
           subtitle: _chatDefaultTemperature == null
@@ -173,6 +206,9 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
               style: TextStyle(color: context.tcPalette.muted, fontSize: 10.5),
             ),
             const SizedBox(height: 8),
+            _settingsInfoRow('chatDisplay.showThinkingBlocksInFullConversation',
+                _showThinkingBlocksInFullConversation ? 'true' : 'false'),
+            const SizedBox(height: 6),
             _settingsInfoRow(
                 'chatDisplay.defaultTemperature',
                 _chatDefaultTemperature?.toStringAsFixed(2) ??

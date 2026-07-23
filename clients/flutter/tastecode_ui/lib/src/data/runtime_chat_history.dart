@@ -330,10 +330,6 @@ List<ProjectChatHistoryItem> sortProjectChatHistoryByTimestampDesc(
 ) {
   final sorted = history.toList();
   sorted.sort((a, b) {
-    final byUpdated = b.updatedAt.compareTo(a.updatedAt);
-    if (byUpdated != 0) {
-      return byUpdated;
-    }
     final byCreated = b.createdAt.compareTo(a.createdAt);
     if (byCreated != 0) {
       return byCreated;

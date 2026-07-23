@@ -12,7 +12,9 @@ class _ReviewPanel extends StatelessWidget {
     required this.latestTurnChangeControls,
     required this.selectedArtifactPath,
     required this.selectedMarkdownArtifactPath,
+    required this.selectedXlsxArtifactPath,
     required this.markdownTabs,
+    required this.xlsxTabs,
     required this.browserTabs,
     required this.selectedBrowserTabId,
     required this.plugins,
@@ -50,6 +52,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onboardingError,
     required this.permissionMode,
     required this.showProviderAndModel,
+    required this.showThinkingBlocksInFullConversation,
     required this.onReloadSettings,
     required this.onRefreshOnboarding,
     required this.onOpenProviderSetup,
@@ -65,6 +68,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onFetchProviderModelsForConfig,
     required this.onFetchVLLMMonitorStatus,
     required this.onShowProviderAndModelChanged,
+    required this.onShowThinkingBlocksInFullConversationChanged,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
     required this.AutoByTastetate,
@@ -75,6 +79,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.onModeChanged,
     required this.onReviewDiffScopeChanged,
     required this.onSelectMarkdown,
+    required this.onSelectXlsx,
     required this.onSelectBrowserTab,
     required this.onOpenBrowserTarget,
     required this.onSelectPluginTab,
@@ -92,12 +97,15 @@ class _ReviewPanel extends StatelessWidget {
     required this.onRefreshAutoByTaste,
     required this.onRunPluginAction,
     required this.onCloseMarkdown,
+    required this.onCloseXlsx,
     required this.onRefresh,
     required this.onCollapseRightPanel,
     required this.rightPanelExpanded,
     required this.rightPanelExpandable,
     required this.onToggleRightPanelExpanded,
     required this.onReadMarkdownArtifact,
+    required this.onReadXlsxArtifact,
+    required this.onSaveXlsxArtifact,
     required this.onRefreshWorkspaceFiles,
     required this.onOpenWorkspaceFile,
     this.performanceProbe,
@@ -110,7 +118,9 @@ class _ReviewPanel extends StatelessWidget {
   final TurnChangeSummaryControls? latestTurnChangeControls;
   final String selectedArtifactPath;
   final String selectedMarkdownArtifactPath;
+  final String selectedXlsxArtifactPath;
   final List<_MarkdownArtifactTab> markdownTabs;
+  final List<_XlsxArtifactTab> xlsxTabs;
   final List<_BrowserPanelTab> browserTabs;
   final String selectedBrowserTabId;
   final List<PluginSummaryItem> plugins;
@@ -148,6 +158,7 @@ class _ReviewPanel extends StatelessWidget {
   final String onboardingError;
   final String permissionMode;
   final bool showProviderAndModel;
+  final bool showThinkingBlocksInFullConversation;
   final Future<RuntimeSettings?> Function() onReloadSettings;
   final Future<void> Function() onRefreshOnboarding;
   final VoidCallback onOpenProviderSetup;
@@ -168,6 +179,7 @@ class _ReviewPanel extends StatelessWidget {
       onFetchProviderModelsForConfig;
   final Future<VLLMMonitorMetrics> Function() onFetchVLLMMonitorStatus;
   final ValueChanged<bool> onShowProviderAndModelChanged;
+  final ValueChanged<bool> onShowThinkingBlocksInFullConversationChanged;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
   final ProjectAutoByTastetate AutoByTastetate;
@@ -178,6 +190,7 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
   final ValueChanged<String> onSelectMarkdown;
+  final ValueChanged<String> onSelectXlsx;
   final ValueChanged<String> onSelectBrowserTab;
   final ValueChanged<String> onOpenBrowserTarget;
   final ValueChanged<String> onSelectPluginTab;
@@ -204,6 +217,7 @@ class _ReviewPanel extends StatelessWidget {
     String input,
   ) onRunPluginAction;
   final ValueChanged<String> onCloseMarkdown;
+  final ValueChanged<String> onCloseXlsx;
   final Future<void> Function() onRefresh;
   final VoidCallback onCollapseRightPanel;
   final bool rightPanelExpanded;
@@ -211,6 +225,9 @@ class _ReviewPanel extends StatelessWidget {
   final VoidCallback onToggleRightPanelExpanded;
   final Future<String> Function(_MarkdownArtifactTab tab)
       onReadMarkdownArtifact;
+  final Future<Uint8List> Function(_XlsxArtifactTab tab) onReadXlsxArtifact;
+  final Future<void> Function(_XlsxArtifactTab tab, Uint8List bytes)
+      onSaveXlsxArtifact;
   final Future<FileEntry> Function() onRefreshWorkspaceFiles;
   final Future<void> Function(String path, String app) onOpenWorkspaceFile;
   final ChatPerformanceProbe? performanceProbe;
@@ -237,6 +254,10 @@ class _ReviewPanel extends StatelessWidget {
     final selectedMarkdownTab = _selectedMarkdownTab(
       markdownTabs,
       selectedMarkdownArtifactPath,
+    );
+    final selectedXlsxTab = _selectedXlsxTab(
+      xlsxTabs,
+      selectedXlsxArtifactPath,
     );
     final selectedBrowserTab = _selectedBrowserTab(
       browserTabs,
@@ -266,6 +287,7 @@ class _ReviewPanel extends StatelessWidget {
       gsdTabOpen: gsdTabOpen,
       hasPluginTabs: visiblePluginTabs.isNotEmpty,
       hasMarkdownTabs: markdownTabs.isNotEmpty,
+      hasXlsxTabs: xlsxTabs.isNotEmpty,
       hasBrowserTabs: browserTabs.isNotEmpty || mode == ReviewPanelMode.browser,
       AutoByTasteTabAvailable: AutoByTasteTabAvailable,
       AutoByTasteTabOpen: AutoByTasteTabOpen,
@@ -519,6 +541,23 @@ class _ReviewPanel extends StatelessWidget {
           restorable: false,
           onTap: () => onSelectMarkdown(tab.reviewPath),
           onClose: () => onCloseMarkdown(tab.reviewPath),
+        ),
+      for (final tab in xlsxTabs)
+        RightSidebarTabDescriptor(
+          id: 'xlsx:${tab.reviewPath}',
+          mode: ReviewPanelMode.xlsx,
+          label: tab.title,
+          icon: Icons.table_chart_outlined,
+          group: RightSidebarTabGroup.artifact,
+          subtitle: tab.reviewPath,
+          useCase: 'Display and edit workbook cells in the right panel.',
+          guide:
+              'XLSX tabs open from generated artifacts or workspace files. Edit visible cells, add rows/columns, then Save to write the workbook back to disk.',
+          selected: effectiveMode == ReviewPanelMode.xlsx &&
+              tab.reviewPath == selectedXlsxTab?.reviewPath,
+          restorable: false,
+          onTap: () => onSelectXlsx(tab.reviewPath),
+          onClose: () => onCloseXlsx(tab.reviewPath),
         ),
       if (browserTabs.isEmpty || mode == ReviewPanelMode.browser)
         RightSidebarTabDescriptor(
@@ -876,6 +915,14 @@ class _ReviewPanel extends StatelessWidget {
                     else if (effectiveMode == ReviewPanelMode.plugin &&
                         selectedPluginTab != null)
                       PluginSidebarHeader(item: selectedPluginTab)
+                    else if (effectiveMode == ReviewPanelMode.xlsx &&
+                        selectedXlsxTab != null)
+                      _MarkdownArtifactHeader(
+                        tab: _MarkdownArtifactTab.fromPath(
+                          reviewPath: selectedXlsxTab.reviewPath,
+                          absolutePath: selectedXlsxTab.absolutePath,
+                        ),
+                      )
                     else if (effectiveMode == ReviewPanelMode.browser)
                       selectedBrowserTab == null
                           ? const _BrowserLauncherHeader()
@@ -958,6 +1005,8 @@ class _ReviewPanel extends StatelessWidget {
                                                             permissionMode,
                                                         showProviderAndModel:
                                                             showProviderAndModel,
+                                                        showThinkingBlocksInFullConversation:
+                                                            showThinkingBlocksInFullConversation,
                                                         onReload:
                                                             onReloadSettings,
                                                         onRefreshOnboarding:
@@ -986,6 +1035,8 @@ class _ReviewPanel extends StatelessWidget {
                                                             onFetchProviderModelsForConfig,
                                                         onShowProviderAndModelChanged:
                                                             onShowProviderAndModelChanged,
+                                                        onShowThinkingBlocksInFullConversationChanged:
+                                                            onShowThinkingBlocksInFullConversationChanged,
                                                         embedded: true,
                                                         onSignOut: onSignOut,
                                                       ),
@@ -1048,6 +1099,8 @@ class _ReviewPanel extends StatelessWidget {
                                                                                 permissionMode,
                                                                             showProviderAndModel:
                                                                                 showProviderAndModel,
+                                                                            showThinkingBlocksInFullConversation:
+                                                                                showThinkingBlocksInFullConversation,
                                                                             onReload:
                                                                                 onReloadSettings,
                                                                             onRefreshOnboarding:
@@ -1076,6 +1129,8 @@ class _ReviewPanel extends StatelessWidget {
                                                                                 onFetchProviderModelsForConfig,
                                                                             onShowProviderAndModelChanged:
                                                                                 onShowProviderAndModelChanged,
+                                                                            onShowThinkingBlocksInFullConversationChanged:
+                                                                                onShowThinkingBlocksInFullConversationChanged,
                                                                             embedded:
                                                                                 true,
                                                                             initialSection:
@@ -1103,28 +1158,36 @@ class _ReviewPanel extends StatelessWidget {
                                                                                       item: selectedPluginTab,
                                                                                       onRunAction: onRunPluginAction,
                                                                                     )
-                                                                              : effectiveMode == ReviewPanelMode.browser
-                                                                                  ? selectedBrowserTab == null
-                                                                                      ? _BrowserLauncherView(
-                                                                                          onOpen: onOpenBrowserTarget,
-                                                                                        )
-                                                                                      : _BrowserPanelView(
-                                                                                          tab: selectedBrowserTab,
-                                                                                          onOpenExternalUri: (uri) => onOpenBrowserTabExternally(
-                                                                                            _BrowserPanelTab(
-                                                                                              id: uri.toString(),
-                                                                                              uri: uri,
-                                                                                              title: uri.host.isEmpty ? 'Browser' : uri.host,
-                                                                                            ),
-                                                                                          ),
-                                                                                          onSubmitElementPrompt: onSubmitBrowserElementPrompt,
-                                                                                        )
-                                                                                  : selectedMarkdownTab == null
+                                                                              : effectiveMode == ReviewPanelMode.xlsx
+                                                                                  ? selectedXlsxTab == null
                                                                                       ? const _EmptyRightPanelTabsView()
-                                                                                      : _MarkdownArtifactView(
-                                                                                          tab: selectedMarkdownTab,
-                                                                                          onRead: onReadMarkdownArtifact,
-                                                                                        ),
+                                                                                      : _XlsxArtifactView(
+                                                                                          tab: selectedXlsxTab,
+                                                                                          onReadBytes: onReadXlsxArtifact,
+                                                                                          onSaveBytes: onSaveXlsxArtifact,
+                                                                                        )
+                                                                                  : effectiveMode == ReviewPanelMode.browser
+                                                                                      ? selectedBrowserTab == null
+                                                                                          ? _BrowserLauncherView(
+                                                                                              onOpen: onOpenBrowserTarget,
+                                                                                            )
+                                                                                          : _BrowserPanelView(
+                                                                                              tab: selectedBrowserTab,
+                                                                                              onOpenExternalUri: (uri) => onOpenBrowserTabExternally(
+                                                                                                _BrowserPanelTab(
+                                                                                                  id: uri.toString(),
+                                                                                                  uri: uri,
+                                                                                                  title: uri.host.isEmpty ? 'Browser' : uri.host,
+                                                                                                ),
+                                                                                              ),
+                                                                                              onSubmitElementPrompt: onSubmitBrowserElementPrompt,
+                                                                                            )
+                                                                                      : selectedMarkdownTab == null
+                                                                                          ? const _EmptyRightPanelTabsView()
+                                                                                          : _MarkdownArtifactView(
+                                                                                              tab: selectedMarkdownTab,
+                                                                                              onRead: onReadMarkdownArtifact,
+                                                                                            ),
                     ),
                     Positioned.fill(
                       child: Offstage(

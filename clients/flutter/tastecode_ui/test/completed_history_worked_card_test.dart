@@ -309,6 +309,50 @@ void main() {
   );
 
   testWidgets(
+    'active chat compacts completed background turn into Worked card and final answer',
+    (tester) async {
+      final tool = RuntimeTool(
+        id: 'tool-1',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo ok'}),
+        output: 'ok',
+        isError: false,
+        running: false,
+      );
+      final assistant = ChatMessage.assistant('final answer')
+        ..elements.add(ConversationElement.text('draft before tool'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(ConversationElement.text('stale post-tool transcript'))
+        ..tools['tool-1'] = tool;
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          // This matches the main active conversation path after a background
+          // turn completes and is brought back into the foreground. It should
+          // compact completed work even though this is not a history replay.
+          compactAssistantHistory: true,
+          completedHistoryReplay: false,
+          messages: [
+            ChatMessage.user('make it work'),
+            assistant,
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('make it work'), findsOneWidget);
+      expect(find.text('Worked • 1 tool'), findsOneWidget);
+      expect(find.text('final answer'), findsOneWidget);
+      expect(find.text('draft before tool'), findsNothing);
+      expect(find.text('stale post-tool transcript'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Worked • 1 tool')).dy,
+        lessThan(tester.getTopLeft(find.text('final answer')).dy),
+      );
+    },
+  );
+
+  testWidgets(
     'running vLLM tool turn does not show completed Worked-for status',
     (tester) async {
       final runningTool = RuntimeTool(

@@ -78,7 +78,7 @@ class ConversationStore {
     final terminalStatus = isTerminalConversationStatus(chat.status);
     summaries[chatId] = previous.copyWith(
       chatId: chatId,
-      title: previous.title.trim().isEmpty ? chat.title : previous.title,
+      title: conversationSummaryTitleAfterChatUpdate(previous, chat),
       workspacePath: chat.workspacePath,
       preview: preview,
       messageCount: chat.messages.length,

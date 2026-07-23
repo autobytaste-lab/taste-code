@@ -11,6 +11,12 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     });
   }
 
+  void _setShowThinkingBlocksInFullConversation(bool value) {
+    _setHomeState(() {
+      _showThinkingBlocksInFullConversation = value;
+    });
+  }
+
   Future<RuntimeSettings?> _fetchAndApplySettings() async {
     try {
       final settings = await _brainConfigApi.fetchSettings();
@@ -20,6 +26,8 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       _setHomeState(() {
         _settings = settings;
         _turnEconomyMode = _turnEconomyModeFromSettings(settings);
+        _showThinkingBlocksInFullConversation = settings.workspace.settings
+            .chatDisplay.showThinkingBlocksInFullConversation;
       });
       return settings;
     } catch (_) {
@@ -45,6 +53,8 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
           onboardingError: _onboardingError,
           permissionMode: _activePermissionMode,
           showProviderAndModel: _showProviderAndModel,
+          showThinkingBlocksInFullConversation:
+              _showThinkingBlocksInFullConversation,
           onReload: _fetchAndApplySettings,
           onRefreshOnboarding: _refreshOnboardingStatus,
           onOpenProviderSetup: _openProviderManagerPage,
@@ -60,6 +70,8 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
           onFetchProviderModelsForConfig:
               _brainConfigApi.fetchProviderModelsForConfig,
           onShowProviderAndModelChanged: _setShowProviderAndModel,
+          onShowThinkingBlocksInFullConversationChanged:
+              _setShowThinkingBlocksInFullConversation,
           initialSection: initialSection,
           onSignOut: widget.onSignOut,
         ),

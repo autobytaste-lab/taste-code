@@ -934,6 +934,26 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
     return '${attachment.kind}:$source';
   }
 
+  void _showAttachmentInRightPanelIfSupported(ChatAttachment attachment) {
+    if (attachment.isPlugin) {
+      return;
+    }
+    final path = firstNonEmpty([
+      attachment.path.trim(),
+      attachment.previewPath.trim(),
+      attachment.name.trim(),
+    ]);
+    if (!isXlsxArtifactPath(path) && !isXlsxArtifactPath(attachment.name)) {
+      return;
+    }
+    final opened = _showArtifactInReview(path);
+    if (opened == 'xlsx' && mounted) {
+      _setHomeState(() {
+        _status = 'xlsx attached and opened';
+      });
+    }
+  }
+
   Future<void> _addAttachmentFiles(Iterable<XFile> files) async {
     final next = <ChatAttachment>[
       ..._pendingAttachments,
@@ -976,6 +996,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         final dedupeKey = _attachmentDedupeKey(attachment);
         if (seen.add(dedupeKey)) {
           next.add(attachment);
+          _showAttachmentInRightPanelIfSupported(attachment);
         } else {
           unawaited(deleteTemporaryChatAttachments([attachment]));
         }

@@ -60,6 +60,7 @@ class _PluginMarketplacePage extends StatefulWidget {
     required this.onCopySkill,
     required this.onRunSkill,
     required this.onAddSkillToChat,
+    required this.onStartPluginSetup,
   });
 
   final List<PluginSummaryItem> plugins;
@@ -138,6 +139,7 @@ class _PluginMarketplacePage extends StatefulWidget {
   final Future<void> Function(String id, String name) onCopySkill;
   final Future<void> Function(SkillCatalogEntry skill) onRunSkill;
   final Future<void> Function(SkillCatalogEntry skill) onAddSkillToChat;
+  final ValueChanged<String> onStartPluginSetup;
 
   @override
   State<_PluginMarketplacePage> createState() => _PluginMarketplacePageState();
@@ -2181,6 +2183,15 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
     );
   }
 
+  void _startPluginSetup(PluginSummaryItem plugin) {
+    final setup = plugin.ui.setup;
+    final prompt = setup.primaryPrompt.trim().isEmpty
+        ? 'Help me set up ${pluginDisplayName(plugin)} so TasteCode can access my account data safely.'
+        : setup.primaryPrompt.trim();
+    widget.onReturnToChat();
+    widget.onStartPluginSetup(prompt);
+  }
+
   Widget _buildPluginDetailContent({
     required PluginSummaryItem plugin,
     required bool compact,
@@ -2217,6 +2228,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                     unawaited(_beginMcpOAuth(plugin, server)),
                 onOpenMcpProvider: (server) =>
                     _openMcpProviderForPluginServer(plugin, server),
+                onStartSetup: () => _startPluginSetup(plugin),
               ),
               const SizedBox(height: 14),
               _PluginDetailMeta(plugin: plugin),
@@ -2235,6 +2247,7 @@ class _PluginMarketplacePageState extends State<_PluginMarketplacePage> {
                       unawaited(_beginMcpOAuth(plugin, server)),
                   onOpenMcpProvider: (server) =>
                       _openMcpProviderForPluginServer(plugin, server),
+                  onStartSetup: () => _startPluginSetup(plugin),
                 ),
               ),
               const SizedBox(width: 18),

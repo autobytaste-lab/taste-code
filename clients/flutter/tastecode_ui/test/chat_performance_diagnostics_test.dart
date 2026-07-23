@@ -924,6 +924,69 @@ void main() {}
       );
     });
 
+    test('sidebar history order is stable by created time, not activity time',
+        () {
+      final olderButRecentlyUpdated = ProjectChatHistoryItem(
+        chatId: 'older-chat',
+        title: 'Older chat',
+        preview: 'recent activity',
+        turnCount: 2,
+        userCount: 2,
+        assistantCount: 2,
+        messageCount: 4,
+        active: true,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 10),
+      );
+      final newerCreated = ProjectChatHistoryItem(
+        chatId: 'newer-chat',
+        title: 'Newer chat',
+        preview: 'older activity',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'ready',
+        createdAt: DateTime(2026, 1, 2),
+        updatedAt: DateTime(2026, 1, 3),
+      );
+
+      expect(
+        sortProjectChatHistoryByTimestampDesc(
+          [olderButRecentlyUpdated, newerCreated],
+        ).map((item) => item.chatId),
+        ['newer-chat', 'older-chat'],
+      );
+    });
+
+    test('conversation summary replaces New chat with first user message', () {
+      final store = ConversationStore();
+      final chat = ChatConversation(id: 'chat-title', title: 'New chat');
+
+      store.upsertSummary(
+        ConversationSummary(
+          chatId: chat.id,
+          title: 'New chat',
+          preview: 'starting',
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+      );
+      chat.messages.add(ChatMessage.user('Build the dashboard page'));
+
+      store.upsertIncrementalChatSummary(
+        chat,
+        active: true,
+        hydrated: true,
+      );
+
+      expect(store.summaryFor(chat.id)!.title, 'Build the dashboard page');
+    });
+
     test('history refresh keeps existing rows missing from a partial reload',
         () {
       final old = ProjectChatHistoryItem(

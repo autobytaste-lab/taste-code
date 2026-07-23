@@ -16,6 +16,7 @@ enum ReviewPanelMode {
   transcriber,
   gsd,
   markdown,
+  xlsx,
   browser,
   AutoByTaste,
   plugin,
@@ -106,6 +107,35 @@ class _MarkdownArtifactTab {
   final String reviewPath;
   final String absolutePath;
   final String title;
+}
+
+class _XlsxArtifactTab {
+  const _XlsxArtifactTab({
+    required this.reviewPath,
+    required this.absolutePath,
+    required this.title,
+  });
+
+  factory _XlsxArtifactTab.fromPath({
+    required String reviewPath,
+    required String absolutePath,
+  }) {
+    final title = basenamePath(reviewPath).trim();
+    return _XlsxArtifactTab(
+      reviewPath: reviewPath,
+      absolutePath: absolutePath,
+      title: title.isEmpty ? 'Spreadsheet' : title,
+    );
+  }
+
+  final String reviewPath;
+  final String absolutePath;
+  final String title;
+}
+
+bool isXlsxArtifactPath(String path) {
+  final lower = path.trim().toLowerCase();
+  return lower.endsWith('.xlsx') || lower.endsWith('.xlsm');
 }
 
 class PluginRightSidebarTabBinding {
@@ -220,13 +250,14 @@ ReviewPanelMode effectiveReviewPanelMode({
   bool tailscaleTabOpen = false,
   bool monitorTabOpen = false,
   bool diagnosticsTabOpen = false,
-  bool trellisTabOpen = true,
-  bool transcriberTabOpen = true,
+  bool trellisTabOpen = false,
+  bool transcriberTabOpen = false,
   bool sessionsTabOpen = false,
   required bool gsdTabAvailable,
   required bool gsdTabOpen,
   bool hasPluginTabs = false,
   required bool hasMarkdownTabs,
+  bool hasXlsxTabs = false,
   required bool hasBrowserTabs,
   required bool AutoByTasteTabAvailable,
   required bool AutoByTasteTabOpen,
@@ -343,6 +374,13 @@ ReviewPanelMode effectiveReviewPanelMode({
         open: hasMarkdownTabs,
       ),
       RightSidebarTabDescriptor(
+        id: 'xlsx',
+        mode: ReviewPanelMode.xlsx,
+        label: 'XLSX',
+        icon: Icons.table_chart_outlined,
+        open: hasXlsxTabs,
+      ),
+      RightSidebarTabDescriptor(
         id: 'browser',
         mode: ReviewPanelMode.browser,
         label: 'Browser',
@@ -370,6 +408,21 @@ _BrowserPanelTab? _selectedBrowserTab(
 
 _MarkdownArtifactTab? _selectedMarkdownTab(
   List<_MarkdownArtifactTab> tabs,
+  String selectedPath,
+) {
+  if (tabs.isEmpty) {
+    return null;
+  }
+  for (final tab in tabs) {
+    if (tab.reviewPath == selectedPath) {
+      return tab;
+    }
+  }
+  return tabs.last;
+}
+
+_XlsxArtifactTab? _selectedXlsxTab(
+  List<_XlsxArtifactTab> tabs,
   String selectedPath,
 ) {
   if (tabs.isEmpty) {

@@ -352,7 +352,7 @@ class _ProjectHistoryTreeState extends State<_ProjectHistoryTree> {
     final rows = <Widget>[];
     var lastGroup = '';
     for (final item in items) {
-      final group = _projectHistoryDateGroup(item.updatedAt);
+      final group = _projectHistoryDateGroup(item.createdAt);
       if (group != lastGroup) {
         rows.add(_ProjectHistoryGroupLabel(label: group));
         lastGroup = group;

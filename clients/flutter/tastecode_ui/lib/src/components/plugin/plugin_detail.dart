@@ -97,12 +97,14 @@ class _PluginDetailMain extends StatelessWidget {
     required this.busyId,
     required this.onConnectOAuth,
     required this.onOpenMcpProvider,
+    required this.onStartSetup,
   });
 
   final PluginSummaryItem plugin;
   final String? busyId;
   final ValueChanged<PluginMcpServerStatus> onConnectOAuth;
   final ValueChanged<PluginMcpServerStatus> onOpenMcpProvider;
+  final VoidCallback onStartSetup;
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +116,13 @@ class _PluginDetailMain extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (plugin.ui.setup.isNotEmpty) ...[
+          _PluginSetupCard(
+            plugin: plugin,
+            onStartSetup: onStartSetup,
+          ),
+          const SizedBox(height: 14),
+        ],
         if (includes.isNotEmpty) ...[
           _PluginDetailSection(
             title: 'Includes',
@@ -165,6 +174,124 @@ class _PluginDetailMain extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _PluginSetupCard extends StatelessWidget {
+  const _PluginSetupCard({
+    required this.plugin,
+    required this.onStartSetup,
+  });
+
+  final PluginSummaryItem plugin;
+  final VoidCallback onStartSetup;
+
+  @override
+  Widget build(BuildContext context) {
+    final setup = plugin.ui.setup;
+    final title = setup.title.trim().isEmpty
+        ? 'Connect ${pluginDisplayName(plugin)}'
+        : setup.title.trim();
+    final description = setup.description.trim().isEmpty
+        ? 'Authorize TasteCode to use this plugin with your account data.'
+        : setup.description.trim();
+    final actionLabel = setup.primaryActionLabel.trim().isEmpty
+        ? 'Start setup'
+        : setup.primaryActionLabel.trim();
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: context.tcPalette.elevatedPanel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: context.tcPalette.lineSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.admin_panel_settings_outlined,
+                  size: 18, color: context.tcPalette.blue),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: context.tcPalette.text,
+                    fontSize: 13,
+                    height: 1.2,
+                    fontWeight: tcAppFontWeight,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            description,
+            style: TextStyle(
+              color: context.tcPalette.muted,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+          if (setup.scopes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final scope in setup.scopes.take(8))
+                  _PluginDetailPill(
+                    label: scope,
+                    color: context.tcPalette.muted,
+                  ),
+              ],
+            ),
+          ],
+          if (setup.requirements.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (final requirement in setup.requirements.take(3))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.check_circle_outline,
+                        size: 14, color: context.tcPalette.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        requirement,
+                        style: TextStyle(
+                          color: context.tcPalette.muted,
+                          fontSize: 11.5,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: onStartSetup,
+              icon: const Icon(Icons.login_rounded, size: 16),
+              label: Text(actionLabel),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                textStyle: const TextStyle(fontSize: 12),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

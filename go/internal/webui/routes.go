@@ -223,6 +223,7 @@ func (s *Server) registerProviderRoutes(mux *http.ServeMux) {
 // Server.registerFileRoutes implements the register file routes operation for the Server receiver.
 func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/files", s.handleFiles)
+	mux.HandleFunc("/api/file/bytes", s.handleFileBytes)
 	mux.HandleFunc("/api/file", s.handleFileContent)
 	mux.HandleFunc("/api/file/open", s.handleFileOpen)
 	mux.HandleFunc("/api/image", s.handleImageAsset)

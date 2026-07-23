@@ -8,9 +8,11 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   void _resetRightPanelTabsForWorkspace() {
     _selectedArtifactPath = '';
     _selectedMarkdownArtifactPath = '';
+    _selectedXlsxArtifactPath = '';
     _selectedBrowserTabId = '';
     _selectedPluginTabId = '';
     _markdownArtifactTabs.clear();
+    _xlsxArtifactTabs.clear();
     _browserTabs.clear();
     _openPluginTabIds.clear();
     _knownPluginTabIds.clear();
@@ -112,6 +114,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       gsdTabOpen: _gsdTabOpen,
       hasPluginTabs: _openPluginTabIds.isNotEmpty,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
+      hasXlsxTabs: _xlsxArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
       AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
       AutoByTasteTabOpen: _AutoByTasteTabOpen,
@@ -120,6 +123,11 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         _markdownArtifactTabs.isNotEmpty &&
         _selectedMarkdownArtifactPath.isEmpty) {
       _selectedMarkdownArtifactPath = _markdownArtifactTabs.last.reviewPath;
+    }
+    if (_reviewMode == ReviewPanelMode.xlsx &&
+        _xlsxArtifactTabs.isNotEmpty &&
+        _selectedXlsxArtifactPath.isEmpty) {
+      _selectedXlsxArtifactPath = _xlsxArtifactTabs.last.reviewPath;
     }
     if (_reviewMode == ReviewPanelMode.browser &&
         _browserTabs.isNotEmpty &&
@@ -445,6 +453,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.sessions:
           break;
         case ReviewPanelMode.markdown:
+        case ReviewPanelMode.xlsx:
         case ReviewPanelMode.browser:
           break;
       }
@@ -527,6 +536,14 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           }
           _reviewMode = ReviewPanelMode.markdown;
           break;
+        case 'xlsx':
+          if (tabId.trim().isNotEmpty) {
+            _selectedXlsxArtifactPath = tabId.trim();
+          } else if (_xlsxArtifactTabs.isNotEmpty) {
+            _selectedXlsxArtifactPath = _xlsxArtifactTabs.last.reviewPath;
+          }
+          _reviewMode = ReviewPanelMode.xlsx;
+          break;
         case 'plugin':
           if (tabId.trim().isNotEmpty) {
             _openPluginTabIds.add(tabId.trim());
@@ -554,6 +571,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'AutoByTaste' ||
         id == 'browser' ||
         (id == 'markdown' && _markdownArtifactTabs.isNotEmpty) ||
+        (id == 'xlsx' && _xlsxArtifactTabs.isNotEmpty) ||
         (id == 'plugin' && _selectedPluginTabId.isNotEmpty);
     if (opened) {
       _openMobileRightPanelIfNeeded();
@@ -587,6 +605,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'gsd';
       case ReviewPanelMode.markdown:
         return 'markdown';
+      case ReviewPanelMode.xlsx:
+        return 'xlsx';
       case ReviewPanelMode.browser:
         return 'browser';
       case ReviewPanelMode.AutoByTaste:

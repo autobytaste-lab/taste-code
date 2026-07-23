@@ -28,6 +28,9 @@ const DefaultSettingsJSON = `{
       "auth": "none",
       "openAIAPI": "chat_completions",
       "toolCallParser": "qwen3_xml",
+      "chatTemplateKwargs": {
+        "enable_thinking": true
+      },
       "conversationDisplay": "codex",
       "enabled": true,
       "local": true

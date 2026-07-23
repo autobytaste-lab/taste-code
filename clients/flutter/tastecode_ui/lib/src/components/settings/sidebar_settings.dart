@@ -11,6 +11,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onboardingError,
     required this.permissionMode,
     required this.showProviderAndModel,
+    required this.showThinkingBlocksInFullConversation,
     required this.onReload,
     required this.onRefreshOnboarding,
     required this.onOpenProviderSetup,
@@ -25,6 +26,7 @@ class _SettingsDialog extends StatefulWidget {
     required this.onSaveWorkspaceSettings,
     required this.onFetchProviderModelsForConfig,
     required this.onShowProviderAndModelChanged,
+    required this.onShowThinkingBlocksInFullConversationChanged,
     this.embedded = false,
     this.initialSection = _SettingsDialogSection.all,
     this.showTechnicalSettings = false,
@@ -37,6 +39,7 @@ class _SettingsDialog extends StatefulWidget {
   final String onboardingError;
   final String permissionMode;
   final bool showProviderAndModel;
+  final bool showThinkingBlocksInFullConversation;
   final Future<RuntimeSettings?> Function() onReload;
   final Future<void> Function() onRefreshOnboarding;
   final VoidCallback onOpenProviderSetup;
@@ -54,6 +57,7 @@ class _SettingsDialog extends StatefulWidget {
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest)
       onFetchProviderModelsForConfig;
   final ValueChanged<bool> onShowProviderAndModelChanged;
+  final ValueChanged<bool> onShowThinkingBlocksInFullConversationChanged;
   final bool embedded;
   final _SettingsDialogSection initialSection;
   final bool showTechnicalSettings;
@@ -99,6 +103,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   bool _audioSpeakAloudTurnActivitySummary = false;
   double? _chatDefaultTemperature;
   bool _showProviderAndModel = true;
+  bool _showThinkingBlocksInFullConversation = true;
   bool _tailscaleEnabled = false;
   bool _tailscaleEphemeral = true;
   bool _tailscaleServeRuntimeAPI = true;
@@ -159,6 +164,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     }
     if (oldWidget.showProviderAndModel != widget.showProviderAndModel) {
       _showProviderAndModel = widget.showProviderAndModel;
+    }
+    if (oldWidget.showThinkingBlocksInFullConversation !=
+        widget.showThinkingBlocksInFullConversation) {
+      _showThinkingBlocksInFullConversation =
+          widget.showThinkingBlocksInFullConversation;
     }
   }
 

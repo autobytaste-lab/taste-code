@@ -239,6 +239,11 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     }
   }
 
+  void _startPluginSetupPrompt(String prompt) {
+    _insertPrompt(prompt);
+    _focusNode.requestFocus();
+  }
+
   Future<void> _runSkillInNewChat(SkillCatalogEntry skill) async {
     final ref = skill.toActiveRef(primary: true);
     final chat = ChatConversation(
