@@ -99,14 +99,23 @@ String _normaliseAssistantTextForDisplay(String text) {
   return result;
 }
 
+const int _assistantWholeRepeatCollapseMaxChars = 12000;
+
 String _collapseAdjacentRepeatedAssistantText(String text) {
+  // Whole-string repeated-output collapse is useful for small LM Studio
+  // glitches, but its split-point scan is O(n²) because each candidate creates
+  // and normalizes two substrings. Skip that pass for large final messages; the
+  // adjacent-sentence pass below is linear and catches the common visible
+  // duplicate pattern without pegging the UI isolate.
   var value = text;
-  while (true) {
-    final collapsed = _collapseWholeAdjacentRepeatedAssistantText(value);
-    if (collapsed == value) {
-      break;
+  if (text.length <= _assistantWholeRepeatCollapseMaxChars) {
+    while (true) {
+      final collapsed = _collapseWholeAdjacentRepeatedAssistantText(value);
+      if (collapsed == value) {
+        break;
+      }
+      value = collapsed;
     }
-    value = collapsed;
   }
   return _collapseAdjacentRepeatedAssistantSentences(value);
 }

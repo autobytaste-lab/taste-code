@@ -279,13 +279,10 @@ bool _isRedundantWorkedStatusAssistantMessage(ProjectChatMessage message) {
 List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   Iterable<ProjectChatMessage> messages,
 ) {
-  // Prefer the message/activity creation time as the visible chronology. Some
-  // OpenAI-compatible/vLLM history rows can have seq values from persistence or
-  // merge order rather than the actual turn timeline; createdAt is the value the
-  // UI shows on hover and is authoritative for replay order. Seq stays as a
-  // deterministic tie-breaker for equal/synthetic timestamps.
-  final indexed = messages
-      .toList()
+  final materialized = messages.toList();
+  final allSequenced = materialized.isNotEmpty &&
+      materialized.every((message) => message.seq > 0);
+  final indexed = materialized
       .asMap()
       .entries
       .map((entry) => (index: entry.key, message: entry.value))
@@ -293,12 +290,20 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   indexed.sort((a, b) {
     final left = a.message;
     final right = b.message;
+    if (allSequenced) {
+      final bySeq = left.seq.compareTo(right.seq);
+      if (bySeq != 0) {
+        return bySeq;
+      }
+    }
+    // Prefer the message/activity creation time as the visible chronology for
+    // legacy or partially sequenced history. Some OpenAI-compatible/vLLM rows
+    // can have seq values from persistence or merge order rather than the
+    // actual turn timeline; createdAt is the value the UI shows on hover and is
+    // authoritative for replay order unless every row has a backend sequence.
     final byCreatedAt = left.createdAt.compareTo(right.createdAt);
     if (byCreatedAt != 0) {
       return byCreatedAt;
-    }
-    if (left.seq > 0 && right.seq > 0 && left.seq != right.seq) {
-      return left.seq.compareTo(right.seq);
     }
     if (left.seq > 0 && right.seq > 0) {
       final bySeq = left.seq.compareTo(right.seq);
@@ -337,7 +342,35 @@ DateTime? _projectChatMessageCreatedAt(Map<String, dynamic> json) {
       return promptCreatedAt;
     }
   }
-  return _jsonCreatedAt(json);
+  return _jsonCreatedAt(json) ?? _projectMessageActivityStartedAt(json);
+}
+
+DateTime? _projectMessageActivityStartedAt(Map<String, dynamic> json) {
+  DateTime? earliest;
+  void remember(DateTime? value) {
+    if (value == null) {
+      return;
+    }
+    if (earliest == null || value.isBefore(earliest!)) {
+      earliest = value;
+    }
+  }
+
+  for (final item in _list(json['elements'])) {
+    final elementJson = _jsonMap(item);
+    if (elementJson.isEmpty) {
+      continue;
+    }
+    remember(_jsonCreatedAt(elementJson));
+    final toolJson = _jsonMap(elementJson['tool']);
+    if (toolJson.isNotEmpty) {
+      remember(_jsonCreatedAt(toolJson));
+    }
+  }
+  for (final item in _list(json['tools'])) {
+    remember(_jsonCreatedAt(_jsonMap(item)));
+  }
+  return earliest;
 }
 
 class ProjectChatMessage {
@@ -718,9 +751,10 @@ ConversationElement? _projectConversationElementFromJson(
       if (rawTool == null) {
         return null;
       }
+      final tool = RuntimeTool.fromJson(_jsonMap(rawTool));
       return ConversationElement.tool(
-        RuntimeTool.fromJson(_jsonMap(rawTool)),
-        startedAt: startedAt,
+        tool,
+        startedAt: _jsonCreatedAt(json) ?? tool.createdAt ?? DateTime.now(),
       )..completedAt = completedAt;
     default:
       return null;

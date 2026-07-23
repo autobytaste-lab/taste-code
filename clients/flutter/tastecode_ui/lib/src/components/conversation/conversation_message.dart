@@ -124,7 +124,8 @@ class _MessageView extends StatelessWidget {
     if (clearOldActivityForFinalOutput) {
       message.collapseInlineText();
     }
-    final copyText = formatChatMessageCopyText(message);
+    final copyText = isUser ? formatChatMessageCopyText(message) : '';
+    final assistantHasCopyableText = !isUser && message.text.trim().isNotEmpty;
     if (isUser) {
       final userDisplayText = chatEndUserDisplayText(message.text);
       final isAutoByTasteWorkflowPrompt =
@@ -265,7 +266,7 @@ class _MessageView extends StatelessWidget {
             onOpenArtifact: onOpenArtifact,
             isLatestAssistant: isLatestAssistant,
             assistantText: message.text,
-            assistantSummaryText: copyText,
+            assistantSummaryText: '',
             // Pass null when the separate final-change-summary widget will render,
             // ensuring mutual exclusivity between inline tool-activity rendering
             // and the standalone summary shown below the message.
@@ -344,7 +345,7 @@ class _MessageView extends StatelessWidget {
             message.reasoningText.trim().isNotEmpty ||
             message.turnDone ||
             workedForSummaryActive ||
-            copyText.trim().isNotEmpty;
+            assistantHasCopyableText;
     final messageBody = Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),
@@ -361,14 +362,14 @@ class _MessageView extends StatelessWidget {
                     compactWorkSummaryActive: workedForSummaryActive,
                   ),
                 ),
-                if (copyText.trim().isNotEmpty) ...[
+                if (assistantHasCopyableText) ...[
                   _MessageCopyButton(
                     tooltip: 'Copy response',
                     onPressed: () => copyChatMessageText(context, message),
                   ),
                   const SizedBox(width: 4),
                   _MessageSpeakButton(
-                    text: copyText,
+                    message: message,
                     runtimeBaseUrl: runtimeBaseUrl,
                   ),
                 ],
@@ -993,11 +994,11 @@ class _MessageCopyButton extends StatelessWidget {
 
 class _MessageSpeakButton extends StatefulWidget {
   const _MessageSpeakButton({
-    required this.text,
+    required this.message,
     required this.runtimeBaseUrl,
   });
 
-  final String text;
+  final ChatMessage message;
   final String runtimeBaseUrl;
 
   @override
@@ -1048,7 +1049,7 @@ class _MessageSpeakButtonState extends State<_MessageSpeakButton>
   Future<void> _speak() async {
     if (_isPlaying || _isLoading) return;
 
-    final text = widget.text.trim();
+    final text = formatChatMessageCopyText(widget.message).trim();
     if (text.isEmpty) return;
 
     setState(() => _isLoading = true);

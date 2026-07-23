@@ -252,17 +252,13 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                       borderRadius: BorderRadius.circular(phone ? 0 : 14),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: showingAgentBrains
-                              ? context.tcPalette.subtleFill
-                              : context.tcPalette.surface
-                                  .withValues(alpha: 0.58),
+                          color: context.tcPalette.surface
+                              .withValues(alpha: 0.58),
                           borderRadius: BorderRadius.circular(phone ? 0 : 14),
-                          border: showingAgentBrains
-                              ? null
-                              : Border.all(
-                                  color: context.tcPalette.line
-                                      .withValues(alpha: 0.46),
-                                ),
+                          border: Border.all(
+                            color: context.tcPalette.line
+                                .withValues(alpha: 0.46),
+                          ),
                         ),
                         child: selectedWorkspace,
                       ),

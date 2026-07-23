@@ -55,10 +55,19 @@ class ConversationElement {
   DateTime? completedAt;
   StringBuffer _textBuffer;
   String? _textCache;
+  String? _normalisedAssistantTextCache;
   RuntimeTool? tool;
   RuntimeAsk? ask;
 
   String get text => _textCache ??= _textBuffer.toString();
+
+  /// Cached assistant-display normalization for this element's current text.
+  ///
+  /// Large final assistant messages are rebuilt several times as turn state
+  /// settles. Normalization runs a stack of regex filters, so cache it at the
+  /// element level and invalidate only when this element's text changes.
+  String get normalisedAssistantTextForDisplay =>
+      _normalisedAssistantTextCache ??= _normaliseAssistantTextForDisplay(text);
 
   Duration? get completedDuration {
     final end = completedAt;
@@ -76,6 +85,7 @@ class ConversationElement {
   set text(String value) {
     _textBuffer = StringBuffer(value);
     _textCache = value;
+    _normalisedAssistantTextCache = null;
   }
 
   void appendText(String value) {
@@ -84,5 +94,6 @@ class ConversationElement {
     }
     _textBuffer.write(value);
     _textCache = null;
+    _normalisedAssistantTextCache = null;
   }
 }

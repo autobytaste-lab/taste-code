@@ -15,12 +15,11 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
       padding: EdgeInsets.all(padding ?? 12),
       decoration: BoxDecoration(
         color: elevated
-            ? context.tcPalette.selectedFill.withValues(alpha: 0.15)
-            : context.tcPalette.surface,
+            ? context.tcPalette.surface.withValues(alpha: 0.30)
+            : context.tcPalette.surface.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color:
-              context.tcPalette.line.withValues(alpha: elevated ? 0.50 : 0.40),
+          color: context.tcPalette.line.withValues(alpha: elevated ? 0.46 : 0.40),
           width: elevated ? 1.0 : 0.8,
         ),
       ),

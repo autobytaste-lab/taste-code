@@ -130,6 +130,53 @@ void _chatTurnTimestampTests() {
       expect(event.tool?.createdAt, eventAt);
     });
 
+    test('hydrates assistant activity createdAt from earliest child activity',
+        () {
+      final userAt = DateTime.parse('2026-07-18T12:00:01Z');
+      final activityAt = DateTime.parse('2026-07-18T12:00:02Z');
+      final finalAt = DateTime.parse('2026-07-18T12:00:03Z');
+
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'final answer',
+            'createdAt': finalAt.toIso8601String(),
+          },
+          {
+            'role': 'user',
+            'text': 'question',
+            'created_at': userAt.toIso8601String(),
+          },
+          {
+            'role': 'assistant',
+            'text': '',
+            'elements': [
+              {
+                'kind': 'tool',
+                'tool': {
+                  'name': 'Bash',
+                  'input': 'pwd',
+                  'running': false,
+                  'created_at': activityAt.toIso8601String(),
+                },
+              },
+            ],
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'question',
+        'final answer',
+      ]);
+      final assistant = conversation.messages[1];
+      expect(assistant.startedAt, activityAt);
+      expect(assistant.elements.single.startedAt, activityAt);
+      expect(assistant.tools.values.single.name, 'Bash');
+    });
+
     test('orders messages chronologically when seq is unavailable', () {
       final conversation = ProjectChatConversation.fromJson({
         'chatId': 'chat-1',
@@ -5973,6 +6020,85 @@ Selected browser element context:
     expect(assistant.turnDone, isTrue);
     expect(assistant.tools['tool-1']?.running, isFalse);
     expect(assistant.displayElements.single.tool?.running, isFalse);
+  });
+
+  test('vLLM anonymous completed tool updates sole running same-name tool', () {
+    final assistant = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+    assistant.upsertTool(RuntimeTool(
+      id: '',
+      name: 'Bash',
+      input: '{"command":"pwd"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    assistant.upsertTool(RuntimeTool(
+      id: '',
+      name: 'Bash',
+      input: '',
+      output: '/Users/dev/project',
+      isError: false,
+      running: false,
+    ));
+
+    final tools = assistant.displayElements
+        .where((element) => element.kind == ConversationElementKind.tool)
+        .map((element) => element.tool!)
+        .toList();
+    expect(tools, hasLength(1));
+    expect(tools.single.running, isFalse);
+    expect(tools.single.input, '{"command":"pwd"}');
+    expect(tools.single.output, '/Users/dev/project');
+    expect(assistant.tools, hasLength(1));
+  });
+
+  test(
+      'vLLM anonymous completed tool does not guess with multiple running tools',
+      () {
+    final assistant = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+    assistant.upsertTool(RuntimeTool(
+      id: '',
+      name: 'Bash',
+      input: '{"command":"pwd"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+    assistant.upsertTool(RuntimeTool(
+      id: '',
+      name: 'Bash',
+      input: '{"command":"ls"}',
+      output: '',
+      isError: false,
+      running: true,
+    ));
+
+    assistant.upsertTool(RuntimeTool(
+      id: '',
+      name: 'Bash',
+      input: '',
+      output: 'ambiguous result',
+      isError: false,
+      running: false,
+    ));
+
+    final tools = assistant.displayElements
+        .where((element) => element.kind == ConversationElementKind.tool)
+        .map((element) => element.tool!)
+        .toList();
+    expect(tools, hasLength(3));
+    expect(tools.where((tool) => tool.running), hasLength(2));
+    expect(
+        tools.where((tool) => tool.output == 'ambiguous result'), hasLength(1));
   });
 
   test('final assistant output appends missing streamed suffix', () {

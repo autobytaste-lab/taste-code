@@ -502,11 +502,50 @@ class ChatMessage {
       previous = null;
       forkedFreshInvocation = true;
     }
+    if (previous != null &&
+        tool.id.trim().isEmpty &&
+        previous.id.trim().isEmpty &&
+        previous.running &&
+        !tool.running) {
+      final incomingIdentity = _runtimeToolInputIdentity(tool);
+      final previousIdentity = _runtimeToolInputIdentity(previous);
+      if (incomingIdentity.isNotEmpty &&
+          previousIdentity.isNotEmpty &&
+          incomingIdentity != previousIdentity) {
+        // The plain name key belongs to a different running invocation. Clear
+        // the direct match so the stricter equivalent-key lookup below can find
+        // the intended synthetic-key invocation, or append a separate completed
+        // row if no unambiguous equivalent exists.
+        previous = null;
+      } else if (incomingIdentity.isEmpty &&
+          _hasMultipleRunningRuntimeToolsByName(tools, tool.name)) {
+        // A completed anonymous fallback with no input cannot identify which of
+        // several same-name running calls it completes. Do not guess by updating
+        // the call that happens to still use the plain name key; render the
+        // completed fallback as a separate row and leave both running
+        // placeholders intact.
+        final syntheticKey = '${tool.name}#${_nextSyntheticToolInvocationId()}';
+        tool = tool.copyWith(id: syntheticKey);
+        previousKey = tool.key;
+        previous = null;
+        forkedFreshInvocation = true;
+      }
+    }
     if (!forkedFreshInvocation && previous == null) {
       final equivalentKey = _findEquivalentRuntimeToolKey(tools, tool);
       if (equivalentKey != null) {
         previousKey = equivalentKey;
         previous = tools[equivalentKey];
+        if (previous != null && previous.id.trim().isNotEmpty) {
+          tool = tool.copyWith(id: previous.id);
+        }
+      }
+    }
+    if (!forkedFreshInvocation && previous == null) {
+      final runningKey = _findSoleRunningRuntimeToolKeyByName(tools, tool);
+      if (runningKey != null) {
+        previousKey = runningKey;
+        previous = tools[runningKey];
         if (previous != null && previous.id.trim().isNotEmpty) {
           tool = tool.copyWith(id: previous.id);
         }
@@ -626,6 +665,63 @@ String? _findEquivalentRuntimeToolKey(
     }
   }
   return null;
+}
+
+bool _hasMultipleRunningRuntimeToolsByName(
+  Map<String, RuntimeTool> tools,
+  String name,
+) {
+  final trimmedName = name.trim();
+  if (trimmedName.isEmpty) {
+    return false;
+  }
+  var count = 0;
+  for (final tool in tools.values) {
+    if (tool.running && tool.name.trim() == trimmedName) {
+      count += 1;
+      if (count > 1) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+String? _findSoleRunningRuntimeToolKeyByName(
+  Map<String, RuntimeTool> tools,
+  RuntimeTool incoming,
+) {
+  if (incoming.id.trim().isNotEmpty || incoming.running) {
+    return null;
+  }
+  final incomingName = incoming.name.trim();
+  if (incomingName.isEmpty) {
+    return null;
+  }
+  String? match;
+  for (final entry in tools.entries) {
+    final existing = entry.value;
+    if (!existing.running || existing.name.trim() != incomingName) {
+      continue;
+    }
+    // If the completed fallback event has an input, prefer the stricter
+    // equivalence path above. This name-only fallback is for vLLM/tool-parser
+    // completions that carry only the tool name + output after a single
+    // anonymous start frame; with exactly one in-flight same-name call, updating
+    // that row is safer than rendering a duplicate completed row beside a
+    // permanently-running placeholder.
+    if (incoming.input.trim().isNotEmpty &&
+        _runtimeToolInputIdentity(existing).isNotEmpty &&
+        _runtimeToolInputIdentity(existing) !=
+            _runtimeToolInputIdentity(incoming)) {
+      continue;
+    }
+    if (match != null) {
+      return null;
+    }
+    match = entry.key;
+  }
+  return match;
 }
 
 bool _runtimeToolCanMergeEquivalent(
@@ -871,7 +967,13 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
       ...toolParserParsed.elements
     else if (message.text.trim().isNotEmpty)
       ConversationElement.text(
-        _normaliseAssistantTextForDisplay(message.text),
+        message.elements.isEmpty
+            ? _normaliseAssistantTextForDisplay(message.text)
+            : message.elements
+                .where(
+                    (element) => element.kind == ConversationElementKind.text)
+                .map((element) => element.normalisedAssistantTextForDisplay)
+                .join(),
       ),
     for (final tool in message.tools.values)
       if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),

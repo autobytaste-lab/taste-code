@@ -317,6 +317,7 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.tcPalette;
     final showRight = !state.showPluginsPage &&
         !state.mobileLayout &&
         constraints.maxWidth >= tcDesktopReviewBreakpoint &&
@@ -387,14 +388,19 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 250),
                         curve: Curves.easeInOutCubic,
-                        width: state.leftSidebarAnimatedWidth > tcMinLeftSidebarWidth ? 8.0 : 0.0,
-                        child: state.leftSidebarAnimatedWidth > tcMinLeftSidebarWidth
+                        width: state.leftSidebarAnimatedWidth >
+                                tcMinLeftSidebarWidth
+                            ? 8.0
+                            : 0.0,
+                        child: state.leftSidebarAnimatedWidth >
+                                tcMinLeftSidebarWidth
                             ? _SidebarResizeHandle(
                                 showInactiveLine: false,
                                 onDragDelta: (delta) {
                                   actions.onLeftSidebarDrag(
                                     (state.leftSidebarWidth + delta)
-                                        .clamp(tcMinLeftSidebarWidth, maxSidebarWidth)
+                                        .clamp(tcMinLeftSidebarWidth,
+                                            maxSidebarWidth)
                                         .toDouble(),
                                   );
                                 },
@@ -409,29 +415,38 @@ class _TasteCodeWorkspaceShell extends StatelessWidget {
                             topLeft: Radius.circular(12),
                             bottomLeft: Radius.circular(12),
                           ),
-                          child: Column(
-                            children: [
-                              if (!state.mobileLayout)
-                                _HomeShellHeader(
-                                  state: state,
-                                  actions: actions,
-                                ),
-                              Expanded(child: mainSurface),
-                              if (!state.showNewChatLanding &&
-                                  !state.showPluginsPage)
-                                composerBuilder(
-                                  padding: state.mobileLayout
-                                      ? EdgeInsets.fromLTRB(
-                                          14,
-                                          8,
-                                          14,
-                                          contentBottomPadding + 12,
-                                        )
-                                      : const EdgeInsets.fromLTRB(
-                                          28, 8, 28, 22),
-                                  mobileLayout: state.mobileLayout,
-                                ),
-                            ],
+                          child: ColoredBox(
+                            // Keep the clipped workspace area painted while
+                            // chat-history selection swaps in a placeholder and
+                            // hydrates the real conversation. Without an
+                            // explicit layer here, a rebuild can briefly expose
+                            // Flutter's default white background before the
+                            // conversation surface paints its first frame.
+                            color: palette.conversationBackground,
+                            child: Column(
+                              children: [
+                                if (!state.mobileLayout)
+                                  _HomeShellHeader(
+                                    state: state,
+                                    actions: actions,
+                                  ),
+                                Expanded(child: mainSurface),
+                                if (!state.showNewChatLanding &&
+                                    !state.showPluginsPage)
+                                  composerBuilder(
+                                    padding: state.mobileLayout
+                                        ? EdgeInsets.fromLTRB(
+                                            14,
+                                            8,
+                                            14,
+                                            contentBottomPadding + 12,
+                                          )
+                                        : const EdgeInsets.fromLTRB(
+                                            28, 8, 28, 22),
+                                    mobileLayout: state.mobileLayout,
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
