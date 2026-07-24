@@ -84,15 +84,9 @@ void main() {
     await tester.pumpWidget(ConversationMessageTestHarness(message: message));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
-    expect(
-      find.textContaining('private completed reasoning', findRichText: true),
-      findsNothing,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('reasoning-block')));
-    await tester.pump(const Duration(milliseconds: 300));
-
+    // vLLm reasoning blocks are skipped entirely — no block widget or
+    // redacted content should appear.
+    expect(find.byKey(const ValueKey('reasoning-block')), findsNothing);
     expect(
       find.textContaining('private completed reasoning', findRichText: true),
       findsNothing,

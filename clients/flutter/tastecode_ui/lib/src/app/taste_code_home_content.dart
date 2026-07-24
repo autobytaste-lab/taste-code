@@ -481,8 +481,14 @@ class _CompletedHistoryTurnView extends StatelessWidget {
   Widget _completedHistoryMessage(
     ChatMessage message,
     int localIndex, {
-    bool finalResponseOnly = false,
+    bool finalResponseOnly = true,
   }) {
+    // When the message has completed work (tool calls, workforce, etc.), show
+    // the full activity transcript including tool calls and reasoning. Only
+    // hide work for pure-text assistant messages that only have a final
+    // response.
+    final shouldShowFinalResponseOnly = finalResponseOnly &&
+        !_messageHasCompletedWork(message);
     final globalIndex = messages.indexOf(message);
     final messageIndex = globalIndex >= 0 ? globalIndex : localIndex;
     return _StreamRevisionAwareMessage(
@@ -505,7 +511,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       onOpenArtifact: onOpenArtifact,
       turnChangeControlsForMessage: turnChangeControlsForMessage,
       deferLatestAssistantRichContent: deferLatestAssistantRichContent,
-      completedHistoryFinalResponseOnly: finalResponseOnly,
+      completedHistoryFinalResponseOnly: shouldShowFinalResponseOnly,
       showCompletedHistoryThinkingBlocks: showCompletedHistoryThinkingBlocks,
     );
   }
@@ -655,6 +661,16 @@ ChatMessage? _nextAssistantMessageInSameTurn(
     }
   }
   return null;
+}
+
+bool _messageHasCompletedWork(ChatMessage message) {
+  if (message.role != MessageRole.assistant) {
+    return false;
+  }
+  return message.tools.isNotEmpty ||
+      message.workforce != null ||
+      message.turnSummary != null ||
+      message.asks.isNotEmpty;
 }
 
 bool _isStatusOnlyRunningAssistantBlock(ChatMessage message) {

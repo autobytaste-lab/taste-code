@@ -336,7 +336,7 @@ class ChatMessage {
     String value, {
     DateTime? startedAt,
     DateTime? receivedAt,
-    int maxPreviewChars = 12000,
+    int maxPreviewChars = 24000,
   }) {
     appendText(value, startedAt: startedAt, receivedAt: receivedAt);
     if (turnDone || text.length <= maxPreviewChars) {

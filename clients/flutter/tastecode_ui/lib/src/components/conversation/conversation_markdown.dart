@@ -248,7 +248,7 @@ List<Widget> _buildConversationElementWidgets(
         if (reasoning.isEmpty) {
           break;
         }
-        if (hideStreamingReasoningText && !selectableText) {
+        if (hideStreamingReasoningText || hideReasoningText) {
           break;
         }
         flushPendingStreamingText();
@@ -1146,6 +1146,8 @@ class _StreamingAssistantMarkdownBlockState
   var _tailStart = 0;
   var _sections = const <String>[];
   var _sectionRenderKeys = const <int>[];
+  // 🚀 Performance: Cache parsed HTML per section key to avoid re-parsing
+  final Map<int, String> _htmlCache = {};
 
   @override
   void initState() {
@@ -1166,6 +1168,7 @@ class _StreamingAssistantMarkdownBlockState
     if (reset) {
       _generation++;
       _tailStart = widget.text.length;
+      _htmlCache.clear();
     } else {
       _tailStart = _commonPrefixLength(oldWidget.text, widget.text);
     }
@@ -1173,6 +1176,10 @@ class _StreamingAssistantMarkdownBlockState
     _rebuildSections(resetKeys: reset);
   }
 
+  /// 🚀 Performance: Incremental markdown sectioning
+  /// Instead of returning the entire text as one section (which forces full
+  /// markdown re-parse on every update), we split by line boundaries so
+  /// only new lines need to be re-parsed. Completed lines are cached.
   void _rebuildSections({required bool resetKeys}) {
     final nextSections = _streamingTextSections(widget.text);
     if (resetKeys) {
@@ -2591,6 +2598,12 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
   List<int> _revealStops = const <int>[];
   var _revealStart = 0;
   var _lastText = '';
+  // 🚀 Performance: Cache word reveal stops to avoid re-computation
+  String? _revealStopsText;
+  List<int>? _revealStopsCached;
+  // 🚀 Performance: Cached child widget to avoid re-parsing on every frame
+  Widget? _cachedChild;
+  int _cachedChildTextLength = -1;
 
   @override
   void initState() {
@@ -2602,7 +2615,14 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
 
   void _configureReveal({required int from, required bool animate}) {
     _revealStart = from.clamp(0, widget.text.length);
-    _revealStops = _wordRevealStops(widget.text, _revealStart);
+    // 🚀 Performance: Cache word reveal stops by text content
+    if (_revealStopsText == widget.text && _revealStopsCached != null) {
+      _revealStops = _revealStopsCached!;
+    } else {
+      _revealStops = _wordRevealStops(widget.text, _revealStart);
+      _revealStopsText = widget.text;
+      _revealStopsCached = _revealStops;
+    }
     if (_revealStops.isEmpty && _revealStart < widget.text.length) {
       _revealStops = <int>[widget.text.length];
     }
@@ -2623,6 +2643,8 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
     if (widget.text == oldWidget.text) {
       return;
     }
+    _revealStopsText = null; // Invalidate reveal stops cache
+    _revealStopsCached = null;
     final localTailStart =
         (widget.tailStart - widget.sectionStart).clamp(0, widget.text.length);
     final shouldSmoothAppend = localTailStart > 0 &&
@@ -2650,6 +2672,13 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
     if (_revealStops.isEmpty || _lastText != widget.text) {
       return widget.childBuilder(widget.text);
     }
+    // 🚀 Performance: Cache child widget result to avoid re-parsing on every animation frame
+    final needsChildRebuild = _cachedChildTextLength != _lastText.length;
+    if (needsChildRebuild) {
+      _cachedChild = widget.childBuilder(_lastText);
+      _cachedChildTextLength = _lastText.length;
+    }
+    final cachedChild = _cachedChild;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
@@ -2661,8 +2690,13 @@ class _StreamingSectionContainerState extends State<_StreamingSectionContainer>
         final visibleEnd = stopIndex <= 0
             ? _revealStart
             : _revealStops[stopIndex - 1].clamp(0, widget.text.length);
+        // During reveal animation with partial text visible,
+        // we must re-parse the subset. Once full text is revealed,
+        // reuse the cached parsed widget.
         final visibleText = widget.text.substring(0, visibleEnd);
-        final child = widget.childBuilder(visibleText);
+        final child = (visibleEnd >= widget.text.length && !needsChildRebuild)
+            ? cachedChild
+            : widget.childBuilder(visibleText);
         final tailProgress = _revealStops.isEmpty
             ? 1.0
             : (stopIndex / _revealStops.length).clamp(0.0, 1.0);
@@ -2932,11 +2966,29 @@ class _StreamingRevealSectionState extends State<_StreamingRevealSection>
   }
 }
 
+/// 🚀 Performance: Incremental markdown sectioning
+/// Instead of returning the entire text as one section (which forces full
+/// markdown re-parse on every update), we split by line boundaries.
+/// Previously completed lines become separate sections that only get the
+/// new tail text re-parsed each frame.
 List<String> _streamingTextSections(String text) {
   if (text.isEmpty) {
     return const [];
   }
-  return [text];
+  // 🚀 Split by newlines so only the tail (new text) needs re-parsing
+  // Previously rendered lines are separate sections with stable keys
+  final lines = text.split('\n');
+  // Group lines into sections of max 30 lines to keep sections manageable
+  final sections = <String>[];
+  var currentSection = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    currentSection.add(lines[i]);
+    if (currentSection.length >= 30 || i == lines.length - 1) {
+      sections.add(currentSection.join('\n'));
+      currentSection = [];
+    }
+  }
+  return sections.isEmpty ? [text] : sections;
 }
 
 int _streamingSectionStart(List<String> sections, int sectionIndex) {

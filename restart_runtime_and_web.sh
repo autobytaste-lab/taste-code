@@ -27,7 +27,7 @@ if [ ! -f .env ]; then
 fi
 
 # Start Go runtime in background with logging
-nohup go run cmd/tastecode/main.go > "../../logs/tastecode-runtime.log" 2>&1 &
+nohup go run cmd/tastecode/main.go > "${SCRIPT_DIR}/logs/tastecode-runtime.log" 2>&1 &
 GO_PID=$!
 echo "Go runtime started with PID: $GO_PID"
 
@@ -46,7 +46,7 @@ if [ ! -d .dart_tool ]; then
 fi
 
 # Start Flutter web in background with logging
-nohup flutter run -d chrome --release > "../../../logs/tastecode-web-ui.log" 2>&1 &
+nohup flutter run -d chrome --release > "${SCRIPT_DIR}/logs/tastecode-web-ui.log" 2>&1 &
 FLUTTER_PID=$!
 echo "Flutter web UI started with PID: $FLUTTER_PID"
 
