@@ -19,8 +19,8 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
             : context.tcPalette.surface.withValues(alpha: 0.42),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: context.tcPalette.line.withValues(alpha: elevated ? 0.46 : 0.40),
-          width: elevated ? 1.0 : 0.8,
+          color: context.tcPalette.line.withValues(alpha: elevated ? 0.24 : 0.20),
+          width: elevated ? 0.5 : 0.4,
         ),
       ),
       child: child,
@@ -158,7 +158,7 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
                   color: context.tcPalette.surface,
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color: context.tcPalette.line.withValues(alpha: 0.58),
+                    color: context.tcPalette.line.withValues(alpha: 0.28),
                   ),
                 ),
                 child: Column(
@@ -396,9 +396,9 @@ extension _ProviderAgentBrainView on _ProviderSettingsPanelState {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: primary == null
-                ? context.tcPalette.line.withValues(alpha: 0.38)
-                : context.tcPalette.selectedBorder.withValues(alpha: 0.45),
-            width: primary != null ? 1.0 : 0.8,
+                ? context.tcPalette.line.withValues(alpha: 0.20)
+                : context.tcPalette.selectedBorder.withValues(alpha: 0.25),
+            width: 0.5,
           ),
         ),
         child: Row(

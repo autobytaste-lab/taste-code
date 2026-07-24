@@ -121,7 +121,10 @@ class _MessageView extends StatelessWidget {
         hasToolActivity &&
         completedFinalOutputElements.isNotEmpty &&
         (turnSummary?.hasChanges ?? false);
-    if (clearOldActivityForFinalOutput) {
+    if (clearOldActivityForFinalOutput ||
+        !isUser &&
+            message.turnDone &&
+            hasLoadedFinalResponseAfterToolActivity) {
       message.collapseInlineText();
     }
     final copyText = isUser ? formatChatMessageCopyText(message) : '';
@@ -304,8 +307,9 @@ class _MessageView extends StatelessWidget {
             turnChangeControls: turnChangeControls,
             allowExpandedDetails: true,
             revealSummary: isLatestAssistant,
-            completedWorkDuration:
-                showCompletedWorkDurationSummary ? message.elapsed(now) : null,
+            completedWorkDuration: showCompletedWorkDurationSummary
+                ? message.turnElapsed(now)
+                : null,
             completedWorkTranscriptElements: showCompletedWorkDurationSummary
                 ? completedWorkTranscriptElements
                 : const <ConversationElement>[],
@@ -338,14 +342,13 @@ class _MessageView extends StatelessWidget {
             : null;
     final workedForSummaryActive =
         finalChangeSummaryWidget != null && showCompletedWorkDurationSummary;
-    final showAssistantTurnStatusLine =
-        !_turnIsAwaitingFirstContent(visibleDisplayElements) ||
+    final showAssistantTurnStatusLine = !workedForSummaryActive &&
+        (!_turnIsAwaitingFirstContent(visibleDisplayElements) ||
             message.tools.isNotEmpty ||
             message.text.trim().isNotEmpty ||
             message.reasoningText.trim().isNotEmpty ||
             message.turnDone ||
-            workedForSummaryActive ||
-            assistantHasCopyableText;
+            assistantHasCopyableText);
     final messageBody = Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 2),

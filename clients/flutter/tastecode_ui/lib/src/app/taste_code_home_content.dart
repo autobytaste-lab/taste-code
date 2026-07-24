@@ -456,27 +456,6 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     if (user != null) {
       children.add(_completedHistoryMessage(user, 0));
     }
-    if (turn.workedItems.isNotEmpty) {
-      children.add(_CompletedHistoryWorkedCard(
-        turn: turn,
-        onAnswerAsk: onAnswerAsk,
-        onStopTurn: onStopTurn,
-        workspacePath: workspacePath,
-        runtimeBaseUrl: runtimeBaseUrl,
-        onShowArtifactInReview: (path) => onRightPanelCommand(
-          RightPanelCommand.openArtifact(path: path),
-        ),
-        onOpenBrowserTarget: (target) => onRightPanelCommand(
-          isHttpUrl(target)
-              ? RightPanelCommand.openUrl(url: target)
-              : RightPanelCommand.openArtifact(
-                  path: target,
-                  preferredSurface: 'browser',
-                ),
-        ),
-        onOpenArtifact: onOpenArtifact,
-      ));
-    }
     for (var index = 0; index < turn.assistantMessages.length; index++) {
       children.add(_completedHistoryMessage(
         turn.assistantMessages[index],

@@ -203,6 +203,10 @@ class ChatMessage {
       final duration = _reasoningEndedAt!.difference(startedAt);
       return duration.isNegative ? Duration.zero : duration;
     }
+    return turnElapsed(now);
+  }
+
+  Duration turnElapsed([DateTime? now]) {
     final end = completedAt ?? now ?? DateTime.now();
     final duration = end.difference(startedAt);
     return duration.isNegative ? Duration.zero : duration;
@@ -574,6 +578,7 @@ class ChatMessage {
       // invocations and must remain separate elements. See upsertTool's
       // fresh-start guard.
       if (nameKeyPrevious != null &&
+          !_runtimeToolIdCompletionIsAmbiguousByName(tools, tool) &&
           !_runtimeToolIsFreshStart(tool) &&
           _runtimeToolCanMergeEquivalent(nameKeyPrevious, tool)) {
         // The tool was previously stored under its name only.  Migrate the
@@ -694,7 +699,7 @@ String? _findSoleRunningRuntimeToolKeyByName(
   Map<String, RuntimeTool> tools,
   RuntimeTool incoming,
 ) {
-  if (incoming.id.trim().isNotEmpty || incoming.running) {
+  if (incoming.running) {
     return null;
   }
   final incomingName = incoming.name.trim();
@@ -712,7 +717,9 @@ String? _findSoleRunningRuntimeToolKeyByName(
     // completions that carry only the tool name + output after a single
     // anonymous start frame; with exactly one in-flight same-name call, updating
     // that row is safer than rendering a duplicate completed row beside a
-    // permanently-running placeholder.
+    // permanently-running placeholder. vLLM-compatible providers may also add
+    // an id only on the completion frame, while the start frame was anonymous;
+    // keep this fallback available for that id-bearing completion shape too.
     if (incoming.input.trim().isNotEmpty &&
         _runtimeToolInputIdentity(existing).isNotEmpty &&
         _runtimeToolInputIdentity(existing) !=
@@ -725,6 +732,15 @@ String? _findSoleRunningRuntimeToolKeyByName(
     match = entry.key;
   }
   return match;
+}
+
+bool _runtimeToolIdCompletionIsAmbiguousByName(
+  Map<String, RuntimeTool> tools,
+  RuntimeTool incoming,
+) {
+  return incoming.id.trim().isNotEmpty &&
+      !incoming.running &&
+      _hasMultipleRunningRuntimeToolsByName(tools, incoming.name);
 }
 
 bool _runtimeToolCanMergeEquivalent(

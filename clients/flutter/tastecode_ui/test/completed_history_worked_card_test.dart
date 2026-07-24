@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
@@ -115,7 +114,7 @@ void main() {
         isError: false,
         running: false,
       );
-      final finalAnswer = 'Final answer: the vLLM worked tab is compact.';
+      const finalAnswer = 'Final answer: the vLLM worked tab is compact.';
       final rawVllmText = [
         '<think>I should inspect the project.</think>',
         'I will inspect the project.',
@@ -161,119 +160,7 @@ void main() {
   );
 
   testWidgets(
-    'completed history replay inserts collapsed Worked card before assistant answer',
-    (tester) async {
-      final tool = RuntimeTool(
-        id: 'tool-1',
-        name: 'bash',
-        input: jsonEncode({'command': 'echo ok'}),
-        output: 'ok',
-        isError: false,
-        running: false,
-      );
-      final assistant = ChatMessage.assistant('final answer')
-        ..tools['tool-1'] = tool;
-
-      await tester.pumpWidget(
-        ConversationSurfaceTestHarness(
-          completedHistoryReplay: true,
-          messages: [
-            ChatMessage.user('make it work'),
-            assistant,
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('make it work'), findsOneWidget);
-      expect(find.text('Worked • 1 tool'), findsOneWidget);
-      expect(find.text('final answer'), findsOneWidget);
-      expect(
-        tester.getTopLeft(find.text('Worked • 1 tool')).dy,
-        lessThan(tester.getTopLeft(find.text('final answer')).dy),
-      );
-      expect(find.textContaining('bash'), findsOneWidget);
-
-      await tester.tap(find.text('Worked • 1 tool'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Worked • 1 tool'), findsOneWidget);
-      expect(find.text('ok'), findsNothing);
-      expect(find.text('draft before tool'), findsNothing);
-      expect(find.text('stale post-tool transcript'), findsNothing);
-    },
-  );
-
-  testWidgets(
-    'expanded completed history worked card shows assistant text and tools chronologically',
-    (tester) async {
-      final firstTool = RuntimeTool(
-        id: 'tool-1',
-        name: 'bash',
-        input: jsonEncode({'command': 'cat pubspec.yaml'}),
-        output: 'pubspec contents',
-        isError: false,
-        running: false,
-      );
-      final secondTool = RuntimeTool(
-        id: 'tool-2',
-        name: 'bash',
-        input: jsonEncode({'command': 'flutter test'}),
-        output: 'all tests passed',
-        isError: false,
-        running: false,
-      );
-      final assistant = ChatMessage.assistant('final answer')
-        ..tools['tool-1'] = firstTool
-        ..tools['tool-2'] = secondTool
-        ..elements.add(ConversationElement.text('I will inspect the project.'))
-        ..elements.add(ConversationElement.tool(firstTool))
-        ..elements.add(ConversationElement.text('Now I will run the tests.'))
-        ..elements.add(ConversationElement.tool(secondTool))
-        ..elements.add(ConversationElement.text('stale final draft'));
-
-      await tester.pumpWidget(
-        ConversationSurfaceTestHarness(
-          completedHistoryReplay: true,
-          messages: [
-            ChatMessage.user('make it work'),
-            assistant,
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('I will inspect the project.'), findsNothing);
-      expect(find.text('Now I will run the tests.'), findsNothing);
-      expect(find.text('Worked • 1 tool • 1 test run'), findsOneWidget);
-      expect(find.text('final answer'), findsOneWidget);
-
-      await tester.tap(find.text('Worked • 1 tool • 1 test run'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('I will inspect the project.'), findsOneWidget);
-      expect(find.text('Now I will run the tests.'), findsOneWidget);
-      expect(find.text('stale final draft'), findsNothing);
-
-      final firstTextTop =
-          tester.getTopLeft(find.text('I will inspect the project.')).dy;
-      final firstToolTop =
-          tester.getTopLeft(find.textContaining('cat pubspec')).dy;
-      final secondTextTop =
-          tester.getTopLeft(find.text('Now I will run the tests.')).dy;
-      final secondToolTop =
-          tester.getTopLeft(find.textContaining('flutter test')).dy;
-      final finalAnswerTop = tester.getTopLeft(find.text('final answer')).dy;
-
-      expect(firstTextTop, lessThan(firstToolTop));
-      expect(firstToolTop, lessThan(secondTextTop));
-      expect(secondTextTop, lessThan(secondToolTop));
-      expect(secondToolTop, lessThan(finalAnswerTop));
-    },
-  );
-
-  testWidgets(
-    'completed history replay prefers canonical final text over stale post-tool transcript',
+    'completed history replay shows final text without redundant worked card',
     (tester) async {
       final tool = RuntimeTool(
         id: 'tool-1',
@@ -301,7 +188,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('make it work'), findsOneWidget);
-      expect(find.text('Worked • 1 tool'), findsOneWidget);
+      expect(find.textContaining('Worked •'), findsNothing);
       expect(find.text('canonical final response'), findsOneWidget);
       expect(find.text('draft before tool'), findsNothing);
       expect(find.text('stale post-tool transcript'), findsNothing);
@@ -309,46 +196,46 @@ void main() {
   );
 
   testWidgets(
-    'active chat compacts completed background turn into Worked card and final answer',
+    'active completed background tool turn shows a single worked-for activity label',
     (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
       final tool = RuntimeTool(
-        id: 'tool-1',
+        id: 'tool-background',
         name: 'bash',
-        input: jsonEncode({'command': 'echo ok'}),
-        output: 'ok',
+        input: jsonEncode({'command': 'sleep 5 && echo done'}),
+        output: 'done',
         isError: false,
         running: false,
       );
-      final assistant = ChatMessage.assistant('final answer')
-        ..elements.add(ConversationElement.text('draft before tool'))
+      final assistant = ChatMessage.assistant(
+        'background task complete',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        ..turnSummary = const TurnToolSummary(
+          changedFiles: [
+            DiffFileSummary(path: 'lib/main.dart', added: 1, removed: 0),
+          ],
+        )
+        ..tools['tool-background'] = tool
+        ..elements.add(ConversationElement.text('Starting background work.'))
         ..elements.add(ConversationElement.tool(tool))
-        ..elements.add(ConversationElement.text('stale post-tool transcript'))
-        ..tools['tool-1'] = tool;
+        ..elements.add(ConversationElement.text('background task complete'));
 
       await tester.pumpWidget(
         ConversationSurfaceTestHarness(
-          // This matches the main active conversation path after a background
-          // turn completes and is brought back into the foreground. It should
-          // compact completed work even though this is not a history replay.
-          compactAssistantHistory: true,
-          completedHistoryReplay: false,
           messages: [
-            ChatMessage.user('make it work'),
+            ChatMessage.user('run background job'),
             assistant,
           ],
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
 
-      expect(find.text('make it work'), findsOneWidget);
-      expect(find.text('Worked • 1 tool'), findsOneWidget);
-      expect(find.text('final answer'), findsOneWidget);
-      expect(find.text('draft before tool'), findsNothing);
-      expect(find.text('stale post-tool transcript'), findsNothing);
-      expect(
-        tester.getTopLeft(find.text('Worked • 1 tool')).dy,
-        lessThan(tester.getTopLeft(find.text('final answer')).dy),
-      );
+      expect(find.textContaining('Worked for'), findsOneWidget);
+      expect(find.text('Worked'), findsNothing);
+      expect(find.text('background task complete'), findsOneWidget);
     },
   );
 
@@ -385,258 +272,6 @@ void main() {
       expect(find.textContaining('Worked for'), findsNothing);
       expect(find.textContaining('Worked •'), findsNothing);
       expect(find.textContaining('sleep 10'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'loaded project chat turn loop coalesces assistant activities into one worked status',
-    (tester) async {
-      final history = ProjectChatConversation.fromJson({
-        'chatId': 'turn-loop-chat.jsonl',
-        'title': 'Turn loop',
-        'messages': [
-          {
-            'role': 'user',
-            'text': 'implement the feature',
-            'seq': 1,
-          },
-          {
-            'role': 'assistant',
-            'text': '',
-            'seq': 2,
-            'elements': [
-              {'kind': 'text', 'text': 'I will inspect the code.'},
-              {
-                'kind': 'tool',
-                'tool': {
-                  'id': 'tool-inspect',
-                  'name': 'bash',
-                  'input': jsonEncode({'command': 'rg feature'}),
-                  'output': 'matches',
-                  'running': false,
-                },
-              },
-            ],
-            'tools': [
-              {
-                'id': 'tool-inspect',
-                'name': 'bash',
-                'input': jsonEncode({'command': 'rg feature'}),
-                'output': 'matches',
-                'running': false,
-              },
-            ],
-          },
-          {
-            'role': 'assistant',
-            'text': '',
-            'seq': 3,
-            'elements': [
-              {'kind': 'text', 'text': 'I will run the tests.'},
-              {
-                'kind': 'tool',
-                'tool': {
-                  'id': 'tool-test',
-                  'name': 'bash',
-                  'input': jsonEncode({'command': 'flutter test'}),
-                  'output': 'passed',
-                  'running': false,
-                },
-              },
-            ],
-            'tools': [
-              {
-                'id': 'tool-test',
-                'name': 'bash',
-                'input': jsonEncode({'command': 'flutter test'}),
-                'output': 'passed',
-                'running': false,
-              },
-            ],
-          },
-          {
-            'role': 'assistant',
-            'text': 'final answer',
-            'seq': 4,
-          },
-        ],
-      });
-      final chat = history.toChatConversation(workspacePath: '/workspace');
-
-      expect(chat.messages.where((m) => m.role == MessageRole.assistant),
-          hasLength(1));
-
-      await tester.pumpWidget(
-        ConversationSurfaceTestHarness(
-          completedHistoryReplay: true,
-          messages: chat.messages,
-          workspacePath: chat.workspacePath,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('implement the feature'), findsOneWidget);
-      expect(find.text('Worked • 1 tool • 1 test run'), findsOneWidget);
-      expect(find.text('Worked • 1 tool'), findsNothing);
-      expect(find.text('final answer'), findsOneWidget);
-      expect(find.text('I will inspect the code.'), findsNothing);
-      expect(find.text('I will run the tests.'), findsNothing);
-
-      await tester.tap(find.text('Worked • 1 tool • 1 test run'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('I will inspect the code.'), findsOneWidget);
-      expect(find.text('I will run the tests.'), findsOneWidget);
-      _expectVerticalOrder(tester, [
-        find.text('implement the feature'),
-        find.text('Worked • 1 tool • 1 test run'),
-        find.text('I will inspect the code.'),
-        find.textContaining('rg feature'),
-        find.text('I will run the tests.'),
-        find.textContaining('flutter test'),
-        find.text('final answer'),
-      ]);
-    },
-  );
-
-  testWidgets(
-    'loaded project chat history displays prompts worked card and canonical answers in order',
-    (tester) async {
-      final history = ProjectChatConversation.fromJson({
-        'chatId': 'history-chat.jsonl',
-        'title': 'Loaded history',
-        'messages': [
-          {
-            'role': 'assistant',
-            'text': 'second final answer',
-            'seq': 4,
-          },
-          {
-            'role': 'user',
-            'text': 'first prompt',
-            'seq': 1,
-          },
-          {
-            'role': 'assistant',
-            'text': 'first final answer',
-            'seq': 2,
-            'elements': [
-              {'kind': 'text', 'text': 'draft before tool'},
-              {
-                'kind': 'tool',
-                'tool': {
-                  'id': 'tool-1',
-                  'name': 'bash',
-                  'input': jsonEncode({'command': 'echo ok'}),
-                  'output': 'ok',
-                  'running': false,
-                },
-              },
-              {'kind': 'text', 'text': 'stale post-tool transcript'},
-            ],
-            'tools': [
-              {
-                'id': 'tool-1',
-                'name': 'bash',
-                'input': jsonEncode({'command': 'echo ok'}),
-                'output': 'ok',
-                'running': false,
-              },
-            ],
-          },
-          {
-            'role': 'user',
-            'text': 'second prompt',
-            'seq': 3,
-          },
-        ],
-      });
-      final chat = history.toChatConversation(workspacePath: '/workspace');
-
-      await tester.pumpWidget(
-        ConversationSurfaceTestHarness(
-          completedHistoryReplay: true,
-          messages: chat.messages,
-          workspacePath: chat.workspacePath,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('first prompt'), findsOneWidget);
-      expect(find.text('first final answer'), findsOneWidget);
-      expect(find.text('second prompt'), findsOneWidget);
-      expect(find.text('second final answer'), findsOneWidget);
-      expect(find.text('Worked • 1 tool'), findsOneWidget);
-      expect(find.text('draft before tool'), findsNothing);
-      expect(find.text('stale post-tool transcript'), findsNothing);
-      expect(
-        tester.getTopLeft(find.text('first prompt')).dy,
-        lessThan(tester.getTopLeft(find.text('Worked • 1 tool')).dy),
-      );
-      expect(
-        tester.getTopLeft(find.text('Worked • 1 tool')).dy,
-        lessThan(tester.getTopLeft(find.text('first final answer')).dy),
-      );
-      expect(
-        tester.getTopLeft(find.text('first final answer')).dy,
-        lessThan(tester.getTopLeft(find.text('second prompt')).dy),
-      );
-      expect(
-        tester.getTopLeft(find.text('second prompt')).dy,
-        lessThan(tester.getTopLeft(find.text('second final answer')).dy),
-      );
-    },
-  );
-
-  testWidgets(
-    'badger-kv chat history API load displays worked card and final answer',
-    (tester) async {
-      final requests = <http.BaseRequest>[];
-      final api = _badgerHistoryApi(requests);
-      addTearDown(api.dispose);
-
-      final history = await api.fetchProjectChatConversation(
-        'badger-chat',
-        cwd: '/repo',
-      );
-      final chat = history.toChatConversation(workspacePath: '/repo');
-
-      await tester.pumpWidget(
-        ConversationSurfaceTestHarness(
-          completedHistoryReplay: true,
-          messages: chat.messages,
-          workspacePath: chat.workspacePath,
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(requests, hasLength(1));
-      expect(find.text('implement the fix'), findsOneWidget);
-      expect(find.text('Worked • 1 tool'), findsOneWidget);
-      expect(
-          find.textContaining(
-              'Final answer: completed history now replays correctly.',
-              findRichText: true),
-          findsOneWidget);
-      expect(find.text('run the follow-up check'), findsOneWidget);
-      expect(find.text('Worked • 1 tool • 1 test run'), findsOneWidget);
-      expect(
-          find.textContaining('Second final answer: follow-up check passed.',
-              findRichText: true),
-          findsOneWidget);
-      expect(find.text('I will inspect the file'), findsNothing);
-      expect(find.text('I found the issue'), findsNothing);
-      _expectVerticalOrder(tester, [
-        find.text('implement the fix'),
-        find.text('Worked • 1 tool'),
-        find.textContaining(
-            'Final answer: completed history now replays correctly.',
-            findRichText: true),
-        find.text('run the follow-up check'),
-        find.text('Worked • 1 tool • 1 test run'),
-        find.textContaining('Second final answer: follow-up check passed.',
-            findRichText: true),
-      ]);
     },
   );
 
@@ -702,50 +337,6 @@ void main() {
         find.textContaining('Second final answer: follow-up check passed.',
             findRichText: true),
       ]);
-    },
-  );
-
-  testWidgets(
-    'expanded completed history Worked card dedupes tool activity and assistant deltas',
-    (tester) async {
-      final tool = RuntimeTool(
-        id: 'tool-duplicate',
-        name: 'bash',
-        input: jsonEncode({'command': 'echo ok'}),
-        output: 'unique deduped tool output',
-        isError: false,
-        running: false,
-      );
-      final assistant = ChatMessage.assistant('final answer')
-        ..tools['tool-duplicate'] = tool
-        ..elements.add(ConversationElement.text('I will inspect the file'))
-        ..elements.add(ConversationElement.tool(tool))
-        ..elements.add(ConversationElement.text('I will inspect the file'))
-        ..elements.add(ConversationElement.tool(tool));
-
-      await tester.pumpWidget(
-        ConversationSurfaceTestHarness(
-          completedHistoryReplay: true,
-          messages: [
-            ChatMessage.user('make it work'),
-            assistant,
-          ],
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Worked • 1 tool'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('I will inspect the file', findRichText: true),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('turn-activity-summary')),
-        findsOneWidget,
-      );
-      expect(find.text('unique deduped tool output'), findsNothing);
     },
   );
 

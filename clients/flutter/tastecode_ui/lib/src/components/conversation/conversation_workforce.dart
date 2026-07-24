@@ -289,11 +289,6 @@ class _WorkforceMonitorView extends StatelessWidget {
       key: const ValueKey('right-panel-workforce-monitor'),
       padding: const EdgeInsets.all(10),
       children: [
-        if (turnWorkSummaries.isNotEmpty) ...[
-          for (final summary in turnWorkSummaries)
-            _TurnWorkSummaryCard(summary: summary),
-          const SizedBox(height: 8),
-        ],
         if (current != null && !current.isEmpty && summary != null) ...[
           _FriendlyWorkforceSummaryCard(
             workforce: current,
@@ -312,104 +307,6 @@ class _WorkforceMonitorView extends StatelessWidget {
       ],
     );
   }
-}
-
-class _TurnWorkSummaryCard extends StatelessWidget {
-  const _TurnWorkSummaryCard({required this.summary});
-
-  final ChatTurnWorkSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final counts = _WorkforceCounts.fromWorkforce(summary.workforce);
-    final label = summary.active
-        ? 'Current turn'
-        : summary.completed
-            ? 'Completed turn'
-            : 'Turn in progress';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: context.tcPalette.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.tcPalette.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                summary.active
-                    ? Icons.play_circle_outline
-                    : Icons.check_circle_outline,
-                size: 14,
-                color: summary.active ? tcBlue : tcGreen,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.tcPalette.text,
-                    fontWeight: tcAppFontWeight,
-                    fontSize: tcRightPanelBaseFontSize,
-                  ),
-                ),
-              ),
-              Text(
-                'Worked for ${_formatTurnWorkDuration(summary.elapsed())}',
-                style: TextStyle(
-                  color: context.tcPalette.muted,
-                  fontSize: tcRightPanelSmallFontSize,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              _WorkforceMonitorStatChip(
-                label: 'Agents',
-                value: counts.total,
-                color: tcBlue,
-              ),
-              _WorkforceMonitorStatChip(
-                label: 'Done',
-                value: counts.done,
-                color: tcGreen,
-              ),
-              _WorkforceMonitorStatChip(
-                label: 'Running',
-                value: counts.running,
-                color: tcYellow,
-              ),
-              _WorkforceMonitorStatChip(
-                label: 'Needs help',
-                value: counts.failed,
-                color: tcRed,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String _formatTurnWorkDuration(Duration duration) {
-  final safe = duration.isNegative ? Duration.zero : duration;
-  final minutes = safe.inMinutes;
-  final seconds = safe.inSeconds.remainder(60);
-  if (minutes <= 0) {
-    return '${seconds}s';
-  }
-  return '${minutes}m ${seconds}s';
 }
 
 class _WorkforceMonitorStats extends StatelessWidget {

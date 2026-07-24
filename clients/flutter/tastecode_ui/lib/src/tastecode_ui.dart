@@ -133,7 +133,6 @@ part 'components/composer/composer_welcome.dart';
 part 'components/conversation/conversation_activity.dart';
 part 'components/conversation/conversation_artifacts.dart';
 part 'components/conversation/conversation_ask.dart';
-part 'components/conversation/conversation_completed_history_worked.dart';
 part 'components/conversation/conversation_header.dart';
 part 'components/conversation/conversation_layout.dart';
 part 'components/conversation/conversation_markdown.dart';

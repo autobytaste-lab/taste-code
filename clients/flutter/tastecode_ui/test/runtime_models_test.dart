@@ -144,6 +144,25 @@ void _chatTurnTimestampTests() {
           DateTime.parse('2026-07-18T12:00:02Z'));
     });
 
+    test('turnElapsed counts background work after reasoning completes', () {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: startedAt,
+        reasoningText: 'Plan.',
+      )..appendReasoning('Plan.');
+
+      message.appendText(
+        'Starting work.',
+        receivedAt: startedAt.add(const Duration(seconds: 1)),
+      );
+      message.markTurnDone(startedAt.add(const Duration(seconds: 5)));
+
+      expect(message.elapsed(), const Duration(seconds: 5));
+      expect(message.turnElapsed(), const Duration(seconds: 5));
+    });
+
     test('stale timeout completion keeps prior output but clears running', () {
       final previous = RuntimeTool(
         id: 'tool-1',
@@ -167,6 +186,83 @@ void _chatTurnTimestampTests() {
       expect(merged.output, '/Users/dev/project');
       expect(merged.isError, isFalse);
       expect(merged.running, isFalse);
+    });
+
+    test('vLLM id-bearing completion retires anonymous running tool row', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"pwd"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: 'call-vllm-1',
+        name: 'Bash',
+        input: '',
+        output: '/Users/dev/project',
+        isError: false,
+        running: false,
+      ));
+
+      expect(message.tools, hasLength(1));
+      expect(message.tools.containsKey('Bash'), isFalse);
+      expect(message.tools['call-vllm-1']?.running, isFalse);
+      expect(message.tools['call-vllm-1']?.output, '/Users/dev/project');
+
+      final toolElements = message.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, hasLength(1));
+      expect(toolElements.single.tool?.running, isFalse);
+      expect(toolElements.single.toolKey, 'call-vllm-1');
+    });
+
+    test('vLLM id-bearing completion does not guess among same-name tools', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"pwd"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"ls"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: 'call-vllm-ambiguous',
+        name: 'Bash',
+        input: '',
+        output: 'done',
+        isError: false,
+        running: false,
+      ));
+
+      expect(
+        message.tools.values
+            .where((tool) => tool.running && tool.name == 'Bash'),
+        hasLength(2),
+      );
+      expect(message.tools['call-vllm-ambiguous']?.running, isFalse);
     });
 
     test('normalizes vLLM chat-completion chunk content to text event', () {
@@ -8300,8 +8396,7 @@ Selected browser element context:
         formatChatMessageCopyText(codexAssistant));
   });
 
-  test(
-      'Project chat hydration uses shared Codex display for legacy text payloads',
+  test('Project chat hydration parses legacy text payloads for vLLM routes',
       () {
     final project = ProjectChatConversation.fromJson({
       'chatId': 'chat-vllm-legacy',
@@ -8321,14 +8416,14 @@ Selected browser element context:
 
     final assistant = project.toChatConversation().messages.single;
 
-    expect(assistant.usesVLLMConversationDisplay, isFalse);
-    expect(assistant.conversationDisplayMode, ConversationDisplayMode.codex);
+    expect(assistant.usesVLLMConversationDisplay, isTrue);
+    expect(assistant.conversationDisplayMode, ConversationDisplayMode.vllm);
     expect(
       assistant.displayElements.map((element) => element.kind).toList(),
-      [ConversationElementKind.text],
+      [ConversationElementKind.reasoning, ConversationElementKind.text],
     );
-    expect(assistant.displayElements.single.text,
-        '<think>plan</think>Final answer.');
+    expect(assistant.displayElements[0].text, 'plan');
+    expect(assistant.displayElements[1].text, 'Final answer.');
   });
 
   test('ConversationStore caches hydrated detail without changing active chat',
