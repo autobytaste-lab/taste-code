@@ -115,6 +115,26 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
+    id: 'openclaw',
+    label: 'OpenClaw',
+    type: 'openclaw',
+    baseUrl: '',
+    openAIAPI: 'acpx',
+    conversationDisplay: 'codex',
+    auth: 'none',
+    apiKey: '',
+    oauthProvider: 'openclaw',
+    oauthTokenEnv: '',
+    oauthTokenPath: '',
+    enabled: false,
+    configured: false,
+    local: true,
+    priority: 66,
+    secretConfigured: false,
+    secretSource: '',
+    usage: _ProviderUsageDraft.empty,
+  ));
+  addTemplate(_ProviderDraft(
     id: 'vmlx',
     label: 'vMLX',
     type: 'vmlx',

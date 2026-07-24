@@ -107,13 +107,54 @@ class TasteCodeStaticHandler(http.server.SimpleHTTPRequestHandler):
         if denied_path(self.path):
             self.send_error(404)
             return
+        if self._serve_spa_fallback_when_missing(head_only=False):
+            return
         super().do_GET()
 
     def do_HEAD(self) -> None:  # noqa: N802 - stdlib handler API
         if denied_path(self.path):
             self.send_error(404)
             return
+        if self._serve_spa_fallback_when_missing(head_only=True):
+            return
         super().do_HEAD()
+
+    def _serve_spa_fallback_when_missing(self, *, head_only: bool) -> bool:
+        """Serve Flutter's index.html for safe client-side app routes.
+
+        The TasteCode web UI is a single-page Flutter app. Users can refresh a
+        conversation URL (for example `/chat/...`) after the browser history has
+        been updated by the client, but the static server has no real file at
+        that path. Without an SPA fallback the refresh returns 404/blank white.
+
+        Keep missing asset/API paths strict: only extensionless navigation-style
+        requests that accept HTML fall back to index.html.
+        """
+        parsed = urllib.parse.urlsplit(self.path)
+        request_path = parsed.path or "/"
+        if request_path in ("/", ""):
+            return False
+        if request_path.startswith("/api/") or request_path.startswith("/assets/"):
+            return False
+        if posixpath.basename(request_path).count(".") > 0:
+            return False
+        accept = self.headers.get("Accept", "")
+        if accept and "text/html" not in accept and "*/*" not in accept:
+            return False
+        candidate = Path(self.translate_path(self.path))
+        if candidate.exists():
+            return False
+        index = Path(self.directory).resolve() / "index.html"  # type: ignore[attr-defined]
+        if not index.is_file():
+            return False
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(index.stat().st_size))
+        self.end_headers()
+        if not head_only:
+            with index.open("rb") as source:
+                self.copyfile(source, self.wfile)
+        return True
 
     def list_directory(self, path: str):  # type: ignore[override]
         self.send_error(404)

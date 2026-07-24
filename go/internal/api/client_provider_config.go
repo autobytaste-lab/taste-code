@@ -51,7 +51,7 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm", "vllm-goai", "vllm_goai", "goai-vllm", "viettelai", "viettel-ai", "viettel_ai":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm", "vllm-goai", "vllm_goai", "goai-vllm", "openclaw", "open-claw", "open_claw", "viettelai", "viettel-ai", "viettel_ai":
 		return config.ProviderOpenAI, true
 	case "xai", "grok":
 		return config.ProviderXAI, true
@@ -340,7 +340,7 @@ func normalizeProviderAlias(value string) string {
 
 func valueLooksLocalOpenAICompatible(value string) bool {
 	switch normalizeProviderAlias(value) {
-	case "local", "lmstudio", "lm-studio", "vllm", "vllm-local", "vmlx", "mlx-studio", "mlxstudio", "local-openai", "openai-compatible", "viettelai", "viettel-ai":
+	case "local", "lmstudio", "lm-studio", "vllm", "vllm-local", "openclaw", "open-claw", "vmlx", "mlx-studio", "mlxstudio", "local-openai", "openai-compatible", "viettelai", "viettel-ai":
 		return true
 	default:
 		return false

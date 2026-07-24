@@ -117,6 +117,26 @@ extension _SettingsDialogCategoryViews on _SettingsDialogState {
     );
   }
 
+  Widget _buildGoogleWorkspaceOAuthSettings() {
+    return ListView(
+      primary: false,
+      children: [
+        _SettingsControlCard(
+          icon: Icons.account_circle_outlined,
+          title: 'Google Workspace OAuth',
+          subtitle:
+              'Connect Google Workspace from provider settings. Runtime OAuth support is available when client credentials are configured.',
+          trailing: FilledButton.icon(
+            onPressed: widget.onOpenProviderSetup,
+            icon: const Icon(Icons.tune, size: 14),
+            label: const Text('Provider setup'),
+            style: _miniButtonStyle(),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildNotificationSettings() {
     return ListView(
       primary: false,

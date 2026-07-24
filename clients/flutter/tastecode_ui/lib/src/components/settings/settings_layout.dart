@@ -135,6 +135,7 @@ extension _SettingsDialogLayout on _SettingsDialogState {
       _SettingsCategory.profile,
       _SettingsCategory.notifications,
       _SettingsCategory.security,
+      _SettingsCategory.googleWorkspace,
       _SettingsCategory.agents,
       _SettingsCategory.audio,
       _SettingsCategory.runtime,
@@ -356,6 +357,19 @@ extension _SettingsDialogLayout on _SettingsDialogState {
             value: tailnet?.enabled == true ? 'Enabled' : 'Disabled',
           ),
         ]);
+      case _SettingsCategory.googleWorkspace:
+        return const _SettingsSummaryGrid(children: [
+          _SettingsSummaryTile(
+            icon: Icons.account_circle_outlined,
+            label: 'OAuth',
+            value: 'Provider setup',
+          ),
+          _SettingsSummaryTile(
+            icon: Icons.key_outlined,
+            label: 'Scopes',
+            value: 'Workspace',
+          ),
+        ]);
       case _SettingsCategory.agents:
         return _SettingsSummaryGrid(children: [
           _SettingsSummaryTile(
@@ -424,6 +438,9 @@ extension _SettingsDialogLayout on _SettingsDialogState {
         break;
       case _SettingsCategory.security:
         body = _buildSecuritySettings();
+        break;
+      case _SettingsCategory.googleWorkspace:
+        body = _buildGoogleWorkspaceOAuthSettings();
         break;
       case _SettingsCategory.agents:
         body = _buildAgentsSettings();
@@ -559,5 +576,365 @@ extension _SettingsDialogLayout on _SettingsDialogState {
     }
     final shortCommit = commit.length > 12 ? commit.substring(0, 12) : commit;
     return 'Manager v$version · $shortCommit';
+  }
+
+  Widget _buildGoogleWorkspaceOAuthSettings() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: GoogleWorkspaceOAuthSettingsPanel(
+        clientId: 'tastecode-gws',
+        clientSecret: '',
+        controllerBuilder: (api) => GoogleWorkspaceOAuthController(
+          api: api,
+          clientId: 'tastecode-gws',
+          clientSecret: '',
+        ),
+        onStatusChanged: (_) {
+          // Self-contained widget, status updates handled internally.
+        },
+      ),
+    );
+  }
+}
+
+/// Widget that manages Google Workspace OAuth connections within the settings dialog.
+class _GoogleWorkspaceOAuthSettingsWidget extends StatefulWidget {
+  const _GoogleWorkspaceOAuthSettingsWidget({
+    required this.apiBaseUrl,
+    required this.onStatusChanged,
+  });
+
+  final String apiBaseUrl;
+  final Function(GoogleOAuthStatusResponse? status) onStatusChanged;
+
+  @override
+  State<_GoogleWorkspaceOAuthSettingsWidget> createState() =>
+      _GoogleWorkspaceOAuthSettingsWidgetState();
+}
+
+class _GoogleWorkspaceOAuthSettingsWidgetState
+    extends State<_GoogleWorkspaceOAuthSettingsWidget> {
+  GoogleWorkspaceOAuthController? _controller;
+  GoogleOAuthStatusResponse? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = GoogleWorkspaceOAuthController(
+      api: TasteCodeApi(baseUrl: widget.apiBaseUrl),
+      clientId: 'tastecode-gws',
+      clientSecret: '',
+    );
+    _controller!.addListener(_onControllerChanged);
+    _loadStatus();
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_onControllerChanged);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {
+      _status = _controller?.status;
+    });
+    widget.onStatusChanged(_status);
+  }
+
+  Future<void> _loadStatus() async {
+    if (_controller != null && !_controller!.loading) {
+      await _controller!.checkStatus();
+      _status = _controller?.status;
+    }
+  }
+
+  Future<void> _handleConnect() async {
+    if (_controller == null || _controller!.loading) return;
+    final palette = context.tcPalette;
+    final authUrl = await _controller!.initiateOAuth();
+    if (authUrl != null && mounted) {
+      await Clipboard.setData(ClipboardData(text: authUrl));
+      _showSnackBar('Authorization URL copied to clipboard.', palette.blue);
+    }
+  }
+
+  Future<void> _handleDisconnect() async {
+    if (_controller == null || _controller!.loading) return;
+    final palette = context.tcPalette;
+    final cleared = await _controller!.clearTokens();
+    if (cleared && mounted) {
+      _showSnackBar('Google Workspace tokens cleared.', palette.green);
+    }
+  }
+
+  void _showSnackBar(String message, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.elevatedSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: palette.lineSubtle.withValues(alpha: 0.72),
+          width: 0.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.account_circle_outlined, size: 18, color: palette.blue),
+              const SizedBox(width: 10),
+              Text(
+                'Google Workspace',
+                style: TextStyle(
+                  color: palette.text,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Connect your Google Workspace account to enable AI-powered access to Gmail, Drive, Calendar, and more.',
+            style: TextStyle(
+              color: palette.muted,
+              fontSize: 12,
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (_status == null || _controller!.loading)
+            Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: palette.blue,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Checking connection status...',
+                  style: TextStyle(color: palette.muted, fontSize: 12),
+                ),
+              ],
+            )
+          else if (_status!.configured) ...[
+            _buildAuthenticatedStatus(),
+          ] else ...[
+            _buildNotConfiguredStatus(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAuthenticatedStatus() {
+    final palette = context.tcPalette;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.check_circle, size: 16, color: palette.green),
+            const SizedBox(width: 8),
+            Text(
+              'Connected',
+              style: TextStyle(
+                color: palette.green,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        if (_status?.userInfo != null) ...[
+          const SizedBox(height: 8),
+          _SettingsOAuthInfoRow(
+            icon: Icons.email_outlined,
+            label: 'Account',
+            value: _status!.userInfo!.email,
+          ),
+        ],
+        if (_status?.scopes != null && _status!.scopes!.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: _status!.scopes!.map((scope) {
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: palette.lineSubtle.withValues(alpha: 0.5),
+                    width: 0.5,
+                  ),
+                ),
+                child: Text(
+                  _getScopeDisplayName(scope),
+                  style: TextStyle(
+                    color: palette.muted,
+                    fontSize: 10,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: _controller!.loading ? null : _handleDisconnect,
+          icon: _controller!.loading
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: palette.muted,
+                  ),
+                )
+              : const Icon(Icons.link_off, size: 14),
+          label: Text(_controller!.loading ? 'Disconnecting...' : 'Disconnect'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: palette.red,
+            side: BorderSide(color: palette.red.withValues(alpha: 0.3)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            minimumSize: const Size(0, 32),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNotConfiguredStatus() {
+    final palette = context.tcPalette;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.link_off, size: 16, color: palette.yellow),
+            const SizedBox(width: 8),
+            Text(
+              'Not Connected',
+              style: TextStyle(
+                color: palette.yellow,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _controller!.loading ? null : _handleConnect,
+          icon: _controller!.loading
+              ? SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: palette.surface,
+                  ),
+                )
+              : const Icon(Icons.login, size: 14),
+          label: Text(_controller!.loading ? 'Connecting...' : 'Connect Google Workspace'),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            minimumSize: const Size(0, 36),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _getScopeDisplayName(String scope) {
+    switch (scope) {
+      case GoogleOAuthScopes.profile:
+        return 'Profile';
+      case GoogleOAuthScopes.email:
+        return 'Email';
+      case GoogleOAuthScopes.driveReadonly:
+        return 'Drive (Read)';
+      case GoogleOAuthScopes.gmailReadonly:
+        return 'Gmail (Read)';
+      case GoogleOAuthScopes.calendarReadonly:
+        return 'Calendar (Read)';
+      case GoogleOAuthScopes.driveFull:
+        return 'Drive (Full)';
+      case GoogleOAuthScopes.gmailFull:
+        return 'Gmail (Full)';
+      case GoogleOAuthScopes.calendarFull:
+        return 'Calendar (Full)';
+      default:
+        return scope;
+    }
+  }
+}
+
+class _SettingsOAuthInfoRow extends StatelessWidget {
+  const _SettingsOAuthInfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(
+          icon,
+          size: 12,
+          color: context.tcPalette.muted,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '$label: ',
+          style: TextStyle(
+            color: context.tcPalette.muted,
+            fontSize: 11,
+          ),
+        ),
+        Flexible(
+          child: Text(
+            value,
+            style: TextStyle(
+              color: context.tcPalette.text,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
   }
 }

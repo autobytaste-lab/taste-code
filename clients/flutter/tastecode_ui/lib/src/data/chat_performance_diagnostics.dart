@@ -137,6 +137,125 @@ class ChatPerformanceSnapshot {
   String toString() => toLogFields().toString();
 }
 
+@immutable
+class TasteCodeUiResourceSnapshot {
+  const TasteCodeUiResourceSnapshot({
+    required this.timestamp,
+    required this.reason,
+    required this.platform,
+    required this.elapsedSeconds,
+    required this.frames,
+    required this.fps,
+    required this.slowFrames16ms,
+    required this.slowFrames33ms,
+    required this.slowFrames100ms,
+    required this.worstFrameMs,
+    required this.worstBuildMs,
+    required this.worstRasterMs,
+    required this.homeBuildsDelta,
+    required this.conversationBuildsDelta,
+    required this.messageBuildsDelta,
+    required this.summaryRevisionsDelta,
+    required this.activeTurnRevisionsDelta,
+    required this.streamFlushesDelta,
+    required this.chatEventsDelta,
+    required this.activeTimers,
+    required this.workforceSubscriptions,
+    required this.workforceReconnectTimers,
+    required this.hydratingChats,
+    required this.pendingAssistantBuffers,
+    required this.chats,
+    required this.memoryRssBytes,
+    required this.snapshot,
+  });
+
+  final DateTime timestamp;
+  final String reason;
+  final String platform;
+  final double elapsedSeconds;
+  final int frames;
+  final double fps;
+  final int slowFrames16ms;
+  final int slowFrames33ms;
+  final int slowFrames100ms;
+  final int worstFrameMs;
+  final int worstBuildMs;
+  final int worstRasterMs;
+  final int homeBuildsDelta;
+  final int conversationBuildsDelta;
+  final int messageBuildsDelta;
+  final int summaryRevisionsDelta;
+  final int activeTurnRevisionsDelta;
+  final int streamFlushesDelta;
+  final int chatEventsDelta;
+  final List<String> activeTimers;
+  final int workforceSubscriptions;
+  final int workforceReconnectTimers;
+  final int hydratingChats;
+  final int pendingAssistantBuffers;
+  final int chats;
+  final int? memoryRssBytes;
+  final ChatPerformanceSnapshot snapshot;
+
+  double get slowFrame16Rate => frames == 0 ? 0 : slowFrames16ms / frames;
+  double get slowFrame33Rate => frames == 0 ? 0 : slowFrames33ms / frames;
+  double get slowFrame100Rate => frames == 0 ? 0 : slowFrames100ms / frames;
+
+  int get memoryRssMiB =>
+      memoryRssBytes == null ? 0 : (memoryRssBytes! / (1024 * 1024)).round();
+
+  bool get cpuPressureHigh =>
+      slowFrame33Rate >= 0.10 ||
+      slowFrames100ms > 0 ||
+      worstFrameMs >= 100 ||
+      messageBuildsDelta >= 500;
+
+  bool get memoryPressureHigh =>
+      memoryRssBytes != null && memoryRssBytes! >= 1024 * 1024 * 1024;
+
+  String get cpuPressureLabel => cpuPressureHigh ? 'high' : 'normal';
+
+  String get activeTimersLabel =>
+      activeTimers.isEmpty ? 'none' : activeTimers.join(', ');
+
+  Map<String, Object> toLogFields() => {
+        'reason': reason,
+        'platform': platform,
+        'elapsedSec': elapsedSeconds.toStringAsFixed(1),
+        'frames': frames,
+        'fps': fps.toStringAsFixed(1),
+        'slowFrames16ms': slowFrames16ms,
+        'slowFrames33ms': slowFrames33ms,
+        'slowFrames100ms': slowFrames100ms,
+        'slowFrame16Rate': slowFrame16Rate.toStringAsFixed(3),
+        'slowFrame33Rate': slowFrame33Rate.toStringAsFixed(3),
+        'worstFrameMs': worstFrameMs,
+        'worstBuildMs': worstBuildMs,
+        'worstRasterMs': worstRasterMs,
+        'homeBuildsDelta': homeBuildsDelta,
+        'conversationBuildsDelta': conversationBuildsDelta,
+        'messageBuildsDelta': messageBuildsDelta,
+        'summaryRevisionsDelta': summaryRevisionsDelta,
+        'activeTurnRevisionsDelta': activeTurnRevisionsDelta,
+        'streamFlushesDelta': streamFlushesDelta,
+        'chatEventsDelta': chatEventsDelta,
+        'activeTimers': activeTimers.isEmpty ? 'none' : activeTimers.join(','),
+        'workforceSubscriptions': workforceSubscriptions,
+        'workforceReconnectTimers': workforceReconnectTimers,
+        'hydratingChats': hydratingChats,
+        'pendingAssistantBuffers': pendingAssistantBuffers,
+        'chats': chats,
+        'memoryRssBytes': memoryRssBytes ?? 'n/a',
+        'memoryRssMiB': memoryRssBytes == null ? 'n/a' : memoryRssMiB,
+        'cpuPressureHigh': cpuPressureHigh,
+        'memoryPressureHigh': memoryPressureHigh,
+        'snapshot': snapshot.toLogFields(),
+      };
+
+  @override
+  String toString() => toLogFields().toString();
+}
+
 const int _chatPerformanceVisibleMessageEstimateLimit = 40;
 
 int _estimateVisibleMessagePressure(ChatConversation chat) {
@@ -246,8 +365,8 @@ class ChatPerformancePolicy {
     this.streamingPendingTextThreshold = 1024,
     this.markdownBlockThreshold = 32,
     this.hydratedConversationThreshold = 4,
-    this.normalStreamFlushDelay = const Duration(milliseconds: 80),
-    this.relaxedStreamFlushDelay = const Duration(milliseconds: 180),
+    this.normalStreamFlushDelay = const Duration(milliseconds: 16),
+    this.relaxedStreamFlushDelay = const Duration(milliseconds: 96),
   });
 
   final int longConversationMessageThreshold;

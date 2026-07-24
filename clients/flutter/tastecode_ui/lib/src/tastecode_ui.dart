@@ -167,6 +167,8 @@ part 'components/provider/provider_agent_brain_actions.dart';
 part 'components/provider/provider_agent_brain_view.dart';
 part 'components/provider/provider_brain_widgets.dart';
 part 'components/provider/provider_drafts.dart';
+part 'components/provider/provider_google_workspace_oauth.dart';
+part 'components/provider/google_workspace_oauth_settings_panel.dart';
 part 'components/provider/provider_model_actions.dart';
 part 'components/provider/provider_models_view.dart';
 part 'components/provider/provider_settings_dialogs.dart';

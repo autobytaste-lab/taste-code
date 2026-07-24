@@ -345,7 +345,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isLatestAssistant = message.role == MessageRole.assistant &&
-        messageIndex == messageCount - 1;
+        identical(message, _lastAssistantMessage(messages));
     final isCompletedHistoryWork = chatMessageHasCompletedHistoryWork(message);
 
     Widget buildRow() {
@@ -1363,4 +1363,14 @@ class _TasteCodeConversationStatus extends StatelessWidget {
       ),
     );
   }
+}
+
+ChatMessage? _lastAssistantMessage(List<ChatMessage> messages) {
+  for (var index = messages.length - 1; index >= 0; index--) {
+    final message = messages[index];
+    if (message.role == MessageRole.assistant) {
+      return message;
+    }
+  }
+  return null;
 }

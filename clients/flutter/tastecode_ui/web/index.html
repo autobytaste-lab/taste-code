@@ -11,6 +11,18 @@
 </head>
 <body>
   <script>
+    // TasteCode owns navigation inside Flutter state instead of browser routes.
+    // If a user refreshes a client-side path like /chat/<id>, serve the app
+    // shell but boot Flutter from / so MaterialApp/engine route initialization
+    // cannot render an unresolved initial route as a blank page.
+    (function () {
+      var path = window.location.pathname || '/';
+      var looksLikeFile = /\/[^/]+\.[^/]+$/.test(path);
+      var isRuntimePath = path.indexOf('/api/') === 0 || path.indexOf('/assets/') === 0;
+      if (path !== '/' && !looksLikeFile && !isRuntimePath) {
+        window.history.replaceState(window.history.state, document.title, '/' + window.location.search + window.location.hash);
+      }
+    })();
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then((registrations) => {
         registrations.forEach((registration) => registration.unregister());

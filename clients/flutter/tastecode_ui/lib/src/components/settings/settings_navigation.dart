@@ -578,6 +578,7 @@ enum _SettingsCategory {
   profile,
   notifications,
   security,
+  googleWorkspace,
   agents,
   audio,
   runtime,
@@ -593,6 +594,8 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Notifications';
       case _SettingsCategory.security:
         return 'Security';
+      case _SettingsCategory.googleWorkspace:
+        return 'Google Workspace';
       case _SettingsCategory.agents:
         return 'Agents';
       case _SettingsCategory.audio:
@@ -612,6 +615,8 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return 'Small interface signals.';
       case _SettingsCategory.security:
         return 'Trust, privacy, and secrets.';
+      case _SettingsCategory.googleWorkspace:
+        return 'Google Workspace integration and OAuth connections.';
       case _SettingsCategory.agents:
         return 'Team agent defaults.';
       case _SettingsCategory.audio:
@@ -631,6 +636,8 @@ extension _SettingsCategoryMetadata on _SettingsCategory {
         return Icons.notifications_none_outlined;
       case _SettingsCategory.security:
         return Icons.verified_user_outlined;
+      case _SettingsCategory.googleWorkspace:
+        return Icons.account_circle_outlined;
       case _SettingsCategory.agents:
         return Icons.groups_2_outlined;
       case _SettingsCategory.audio:
@@ -657,6 +664,7 @@ List<_SettingsCategoryGroup> _settingsCategoryGroups(
     _SettingsCategory.profile,
     _SettingsCategory.notifications,
     _SettingsCategory.security,
+    _SettingsCategory.googleWorkspace,
     _SettingsCategory.agents,
     _SettingsCategory.audio,
   ].where(categories.contains).toList();

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
+	acpxpkg "github.com/autobytaste-lab/tastecode-go/internal/acpx"
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/types"
 )
@@ -40,6 +42,9 @@ func (c *Client) providerAdapter() providerAdapter {
 	}
 	if c.goaiVLLMAPI {
 		return goaiVLLMProviderAdapter{client: c}
+	}
+	if c.usesOpenClawACPXBackend() {
+		return openClawACPXProviderAdapter{client: c}
 	}
 	if c.provider == config.ProviderDeepSeek {
 		return deepSeekProviderAdapter{client: c}
@@ -253,4 +258,102 @@ func (a goaiVLLMProviderAdapter) TextFromResponse(body []byte, opts SendOptions)
 func (a goaiVLLMProviderAdapter) CanFallbackTools() bool { return false }
 func (a goaiVLLMProviderAdapter) StreamMessage(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
 	return a.client.streamGoAIVLLMOrFallback(ctx, messages, opts)
+}
+
+type openClawACPXProviderAdapter struct{ client *Client }
+
+func (a openClawACPXProviderAdapter) Name() string { return "openclaw-acpx" }
+func (a openClawACPXProviderAdapter) BuildRequest(messages []types.ConversationMessage, opts SendOptions, stream bool) ([]byte, error) {
+	return nil, fmt.Errorf("openclaw adapter streams through acpx")
+}
+func (a openClawACPXProviderAdapter) PreflightRequest(messages []types.ConversationMessage, opts SendOptions, model string) *MessageRequest {
+	return defaultPreflightRequest(a.client, messages, opts, model)
+}
+func (a openClawACPXProviderAdapter) DoRequest(ctx context.Context, body []byte) (*http.Response, error) {
+	return nil, fmt.Errorf("openclaw adapter streams through acpx")
+}
+func (a openClawACPXProviderAdapter) StreamResponse(ctx context.Context, events chan<- types.AssistantEvent, body io.ReadCloser) {
+}
+func (a openClawACPXProviderAdapter) TextFromResponse(body []byte, opts SendOptions) (string, error) {
+	return strings.TrimSpace(string(body)), nil
+}
+func (a openClawACPXProviderAdapter) CanFallbackTools() bool { return false }
+func (a openClawACPXProviderAdapter) StreamMessage(ctx context.Context, messages []types.ConversationMessage, opts SendOptions) (<-chan types.AssistantEvent, error) {
+	events := make(chan types.AssistantEvent, 64)
+	go func() {
+		defer close(events)
+		prompt := strings.TrimSpace(openClawPromptFromMessages(messages, opts))
+		if prompt == "" {
+			events <- types.AssistantEvent{Type: "error", TextDelta: "OpenClaw prompt is empty"}
+			return
+		}
+		plan, err := acpxpkg.BuildReplPlan([]string{"openclaw"})
+		if err != nil {
+			events <- types.AssistantEvent{Type: "error", TextDelta: "OpenClaw ACPX setup failed: " + err.Error()}
+			return
+		}
+		cwd, _ := os.Getwd()
+		result, err := acpxpkg.RunCapture(ctx, acpxpkg.CaptureOptions{
+			Args: plan.PromptArgs(prompt),
+			Cwd:  cwd,
+			Stream: func(chunk string) {
+				if chunk != "" {
+					events <- types.AssistantEvent{Type: "text_delta", TextDelta: chunk}
+				}
+			},
+		})
+		if err != nil {
+			detail := strings.TrimSpace(result.Stderr)
+			if detail == "" {
+				detail = err.Error()
+			}
+			events <- types.AssistantEvent{Type: "error", TextDelta: "OpenClaw ACPX error: " + detail}
+			return
+		}
+		if strings.TrimSpace(result.Stdout) != "" {
+			events <- types.AssistantEvent{Type: "text_delta", TextDelta: result.Stdout}
+		}
+	}()
+	return events, nil
+}
+
+func openClawPromptFromMessages(messages []types.ConversationMessage, opts SendOptions) string {
+	var b strings.Builder
+	if strings.TrimSpace(opts.SystemPrompt) != "" {
+		b.WriteString("System:\n")
+		b.WriteString(strings.TrimSpace(opts.SystemPrompt))
+		b.WriteString("\n\n")
+	}
+	for _, msg := range messages {
+		text := strings.TrimSpace(openClawMessageText(msg))
+		if text == "" {
+			continue
+		}
+		role := strings.TrimSpace(string(msg.Role))
+		if role == "" {
+			role = "user"
+		}
+		b.WriteString(strings.Title(role))
+		b.WriteString(":\n")
+		b.WriteString(text)
+		b.WriteString("\n\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func openClawMessageText(msg types.ConversationMessage) string {
+	var parts []string
+	for _, block := range msg.Blocks {
+		switch block.Type {
+		case "text", "reasoning", "steer_prompt":
+			if strings.TrimSpace(block.Text) != "" {
+				parts = append(parts, block.Text)
+			}
+		case "tool_result":
+			if strings.TrimSpace(block.Output) != "" {
+				parts = append(parts, block.Output)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
 }

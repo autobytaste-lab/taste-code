@@ -52,6 +52,53 @@ void main() {
     );
   });
 
+  testWidgets('vLLM streaming reasoning shows only Thinking text, not a block',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      '',
+      turnDone: false,
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+    message.appendReasoning('private chain of thought token stream');
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(thinkingIndicator(), findsOneWidget);
+    expect(find.byKey(const ValueKey('reasoning-block')), findsNothing);
+    expect(
+      find.textContaining('private chain of thought', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets('vLLM completed reasoning stays redacted when tapped',
+      (tester) async {
+    final message = ChatMessage.assistant(
+      'Final answer.',
+      turnDone: true,
+      conversationDisplayMode: ConversationDisplayMode.vllm,
+    );
+    message.appendReasoning('private completed reasoning tokens');
+
+    await tester.pumpWidget(ConversationMessageTestHarness(message: message));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('reasoning-block')), findsOneWidget);
+    expect(
+      find.textContaining('private completed reasoning', findRichText: true),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('reasoning-block')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(
+      find.textContaining('private completed reasoning', findRichText: true),
+      findsNothing,
+    );
+  });
+
   testWidgets('the Thinking indicator disappears once assistant text streams',
       (tester) async {
     final message = ChatMessage.assistant('', turnDone: false);

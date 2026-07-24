@@ -567,10 +567,38 @@ class TasteCodeApi implements RuntimeApiClient {
     final response = await _client
         .get(_uri('/api/vllm/monitor/status'))
         .timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) {
-      throw TasteCodeApiException(response.statusCode, response.body);
+    final body = response.body;
+    final decoded = _tryDecodeJsonMap(body);
+    if (decoded.isNotEmpty) {
+      final metrics = VLLMMonitorMetrics.fromJson(decoded);
+      if (response.statusCode == 200) {
+        return metrics;
+      }
+      // The monitor endpoint intentionally returns a best-effort metrics
+      // snapshot even when SSH/collection fails.  Do not throw away partial
+      // host data (host, port, collectedAt, raw output, warnings, error), or
+      // the right-panel Monitor tab becomes an empty error state for hosts like
+      // 192.168.100.103.  Surface the metrics object and let the panel render
+      // the embedded error/warnings alongside any data that was collected.
+      if (metrics.host.trim().isNotEmpty ||
+          metrics.error.trim().isNotEmpty ||
+          metrics.raw.isNotEmpty ||
+          metrics.warnings.isNotEmpty) {
+        return metrics;
+      }
     }
-    return VLLMMonitorMetrics.fromJson(_jsonMap(jsonDecode(response.body)));
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, body);
+    }
+    return VLLMMonitorMetrics.fromJson(decoded);
+  }
+
+  Map<String, dynamic> _tryDecodeJsonMap(String body) {
+    try {
+      return _jsonMap(jsonDecode(body));
+    } catch (_) {
+      return const <String, dynamic>{};
+    }
   }
 
   Future<RuntimeWorkspaceList> fetchWorkspaces() async {
@@ -2702,6 +2730,96 @@ class TasteCodeApi implements RuntimeApiClient {
   }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
+
+  Future<void> googleOAuthStatus(String clientId) async {
+    final uri = Uri.parse('$baseUrl/api/google-workspace/oauth/status')
+        .replace(queryParameters: {'client_id': clientId});
+    final response = await _client.get(uri);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return; // Status is checked via response body
+  }
+
+  Future<GoogleOAuthStatusResponse> googleOAuthStatusWithResponse(
+      String clientId) async {
+    final uri = Uri.parse('$baseUrl/api/google-workspace/oauth/status')
+        .replace(queryParameters: {'client_id': clientId});
+    final response = await _client.get(uri);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return GoogleOAuthStatusResponse.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
+  Future<GoogleOAuthInitiateResponse> googleOAuthInitiate({
+    required String clientId,
+    required String clientSecret,
+    required List<String> scopes,
+    String? redirectUri,
+    String? state,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/google-workspace/oauth/initiate'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(GoogleOAuthInitiateRequest(
+        clientId: clientId,
+        clientSecret: clientSecret,
+        scopes: scopes,
+        redirectUri: redirectUri,
+        state: state,
+      ).toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return GoogleOAuthInitiateResponse.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<GoogleOAuthExchangeResult> googleOAuthExchange({
+    required String code,
+    required String state,
+    required String codeVerifier,
+    required String redirectUri,
+    required String clientId,
+    required String clientSecret,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/google-workspace/oauth/exchange'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'code': code,
+        'state': state,
+        'code_verifier': codeVerifier,
+        'redirect_uri': redirectUri,
+        'client_id': clientId,
+        'client_secret': clientSecret,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return GoogleOAuthExchangeResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
+
+  Future<GoogleOAuthClearResult> googleOAuthClear({String? tokenPath}) async {
+    final response = await _client.post(
+      _uri('/api/google-workspace/oauth/clear'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(GoogleOAuthClearRequest(tokenPath: tokenPath).toJson()),
+    );
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return GoogleOAuthClearResult.fromJson(
+      _jsonMap(jsonDecode(response.body)),
+    );
+  }
 
   String _withWorkspaceQuery(String path, String? cwd) {
     final workspace = cwd?.trim() ?? '';

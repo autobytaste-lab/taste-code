@@ -157,6 +157,16 @@ func DefaultAudioInferenceSettingsView() AudioInferenceSettingsView {
 
 func DefaultWorkspaceProviders() map[string]any {
 	return map[string]any{
+		"openclaw": map[string]any{
+			"type":                "openclaw",
+			"label":               "OpenClaw",
+			"auth":                "none",
+			"openAIAPI":           "acpx",
+			"oauthProvider":       "openclaw",
+			"conversationDisplay": "codex",
+			"enabled":             false,
+			"local":               true,
+		},
 		"vllm": map[string]any{
 			"type":                "vllm",
 			"label":               "vLLM",

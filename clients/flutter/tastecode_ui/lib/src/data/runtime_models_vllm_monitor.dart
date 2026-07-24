@@ -22,22 +22,60 @@ class VLLMMonitorMetrics {
 
   factory VLLMMonitorMetrics.fromJson(Map<String, dynamic> json) {
     return VLLMMonitorMetrics(
-      host: '${json['host'] ?? ''}',
-      port: _jsonInt(json['port']),
-      collectedAt: DateTime.tryParse('${json['collectedAt'] ?? ''}') ??
+      host: '${_vllmFirst(json, const ['host', 'hostname']) ?? ''}',
+      port: _jsonInt(_vllmFirst(json, const ['port', 'sshPort', 'ssh_port'])),
+      collectedAt: DateTime.tryParse(
+            '${_vllmFirst(json, const [
+                      'collectedAt',
+                      'collected_at',
+                      'timestamp'
+                    ]) ?? ''}',
+          ) ??
           DateTime.fromMillisecondsSinceEpoch(0),
-      reachable: json['reachable'] == true,
-      cpuUsagePercent: _jsonDouble(json['cpuUsagePercent']),
-      loadAverage1: _jsonDouble(json['loadAverage1']),
-      memoryUsedMiB: _jsonDouble(json['memoryUsedMiB']),
-      memoryTotalMiB: _jsonDouble(json['memoryTotalMiB']),
-      systemTempC: _jsonDouble(json['systemTempC']),
-      gpus: _vllmJsonList(json['gpus'])
+      reachable: _vllmFirst(json, const ['reachable', 'online', 'ok']) == true,
+      cpuUsagePercent: _jsonDouble(_vllmFirst(json, const [
+        'cpuUsagePercent',
+        'cpu_usage_percent',
+        'cpuPercent',
+        'cpu_percent',
+        'cpu',
+      ])),
+      loadAverage1: _jsonDouble(_vllmFirst(json, const [
+        'loadAverage1',
+        'load_average_1',
+        'load1',
+        'load_1m',
+      ])),
+      memoryUsedMiB: _jsonDouble(_vllmFirst(json, const [
+        'memoryUsedMiB',
+        'memory_used_mib',
+        'memoryUsedMB',
+        'memory_used_mb',
+      ])),
+      memoryTotalMiB: _jsonDouble(_vllmFirst(json, const [
+        'memoryTotalMiB',
+        'memory_total_mib',
+        'memoryTotalMB',
+        'memory_total_mb',
+      ])),
+      systemTempC: _jsonDouble(_vllmFirst(json, const [
+        'systemTempC',
+        'system_temp_c',
+        'cpuTempC',
+        'cpu_temp_c',
+        'cpuTemperatureC',
+        'cpu_temperature_c',
+        'temperatureC',
+        'temperature_c',
+        'tempC',
+        'temp_c',
+      ])),
+      gpus: _vllmJsonList(_vllmFirst(json, const ['gpus', 'gpu', 'nvidiaGpus']))
           .map((item) => VLLMMonitorGPU.fromJson(_jsonMap(item)))
           .toList(),
       warnings: _vllmJsonList(json['warnings']).map((item) => '$item').toList(),
       raw: _jsonMap(json['raw']).map((key, value) => MapEntry(key, '$value')),
-      error: '${json['error'] ?? ''}'.trim(),
+      error: '${_vllmFirst(json, const ['error', 'message']) ?? ''}'.trim(),
     );
   }
 
@@ -70,14 +108,49 @@ class VLLMMonitorGPU {
 
   factory VLLMMonitorGPU.fromJson(Map<String, dynamic> json) {
     return VLLMMonitorGPU(
-      index: _jsonInt(json['index']),
-      name: '${json['name'] ?? ''}',
-      temperatureC: _jsonDouble(json['temperatureC']),
-      utilizationPercent: _jsonDouble(json['utilizationPercent']),
-      memoryUsedMiB: _jsonDouble(json['memoryUsedMiB']),
-      memoryTotalMiB: _jsonDouble(json['memoryTotalMiB']),
-      powerDrawW: _jsonDouble(json['powerDrawW']),
-      powerLimitW: _jsonDouble(json['powerLimitW']),
+      index: _jsonInt(_vllmFirst(json, const ['index', 'gpu', 'id'])),
+      name: '${_vllmFirst(json, const ['name', 'gpuName', 'gpu_name']) ?? ''}',
+      temperatureC: _jsonDouble(_vllmFirst(json, const [
+        'temperatureC',
+        'temperature_c',
+        'temperature.gpu',
+        'gpuTemperatureC',
+        'gpu_temperature_c',
+        'tempC',
+        'temp_c',
+      ])),
+      utilizationPercent: _jsonDouble(_vllmFirst(json, const [
+        'utilizationPercent',
+        'utilization_percent',
+        'utilization.gpu',
+        'gpuUtilizationPercent',
+        'gpu_utilization_percent',
+        'util',
+      ])),
+      memoryUsedMiB: _jsonDouble(_vllmFirst(json, const [
+        'memoryUsedMiB',
+        'memory_used_mib',
+        'memory.used',
+        'memoryUsedMB',
+        'memory_used_mb',
+      ])),
+      memoryTotalMiB: _jsonDouble(_vllmFirst(json, const [
+        'memoryTotalMiB',
+        'memory_total_mib',
+        'memory.total',
+        'memoryTotalMB',
+        'memory_total_mb',
+      ])),
+      powerDrawW: _jsonDouble(_vllmFirst(json, const [
+        'powerDrawW',
+        'power_draw_w',
+        'power.draw',
+      ])),
+      powerLimitW: _jsonDouble(_vllmFirst(json, const [
+        'powerLimitW',
+        'power_limit_w',
+        'power.limit',
+      ])),
     );
   }
 
@@ -91,6 +164,15 @@ class VLLMMonitorGPU {
   final double? powerLimitW;
 }
 
+Object? _vllmFirst(Map<String, dynamic> json, List<String> keys) {
+  for (final key in keys) {
+    if (json.containsKey(key) && json[key] != null) {
+      return json[key];
+    }
+  }
+  return null;
+}
+
 int _jsonInt(Object? value) {
   if (value is int) return value;
   if (value is num) return value.round();
@@ -100,7 +182,9 @@ int _jsonInt(Object? value) {
 double? _jsonDouble(Object? value) {
   if (value == null) return null;
   if (value is num) return value.toDouble();
-  return double.tryParse('$value');
+  final match = RegExp(r'[-+]?[0-9]*\.?[0-9]+').firstMatch('$value');
+  if (match == null) return null;
+  return double.tryParse(match.group(0) ?? '');
 }
 
 List<Object?> _vllmJsonList(Object? value) {

@@ -41,6 +41,7 @@ class _ReviewPanel extends StatelessWidget {
     required this.runtimeServerStatusDetail,
     required this.runtimeActiveContext,
     required this.runtimePerformanceCounters,
+    required this.runtimeResourceSnapshot,
     required this.gsdTabAvailable,
     required this.gsdTabOpen,
     required this.projectName,
@@ -147,6 +148,7 @@ class _ReviewPanel extends StatelessWidget {
   final String runtimeServerStatusDetail;
   final RuntimeContext? runtimeActiveContext;
   final ChatPerformanceCounters? runtimePerformanceCounters;
+  final TasteCodeUiResourceSnapshot? runtimeResourceSnapshot;
   final bool gsdTabAvailable;
   final bool gsdTabOpen;
   final String projectName;
@@ -1069,6 +1071,8 @@ class _ReviewPanel extends StatelessWidget {
                                                                     runtimeActiveContext,
                                                                 performanceCounters:
                                                                     runtimePerformanceCounters,
+                                                                resourceSnapshot:
+                                                                    runtimeResourceSnapshot,
                                                               ),
                                                             )
                                                           : effectiveMode ==

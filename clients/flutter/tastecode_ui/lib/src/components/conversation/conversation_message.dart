@@ -121,10 +121,7 @@ class _MessageView extends StatelessWidget {
         hasToolActivity &&
         completedFinalOutputElements.isNotEmpty &&
         (turnSummary?.hasChanges ?? false);
-    if (clearOldActivityForFinalOutput ||
-        !isUser &&
-            message.turnDone &&
-            hasLoadedFinalResponseAfterToolActivity) {
+    if (clearOldActivityForFinalOutput) {
       message.collapseInlineText();
     }
     final copyText = isUser ? formatChatMessageCopyText(message) : '';
@@ -236,8 +233,8 @@ class _MessageView extends StatelessWidget {
         ? completedTurnSegments.visibleFinalResponseElements(
             finalText: message.text,
           )
-        : clearOldActivityForFinalOutput ||
-                hasLoadedFinalResponseAfterToolActivity
+        : (clearOldActivityForFinalOutput ||
+                hasLoadedFinalResponseAfterToolActivity)
             ? completedTurnSegments.visibleFinalResponseElements(
                 finalText: message.text,
               )
@@ -293,10 +290,14 @@ class _MessageView extends StatelessWidget {
             hideStreamingReasoningText: isLatestAssistant &&
                 !message.turnDone &&
                 message.usesVLLMConversationDisplay,
+            hideReasoningText: message.usesVLLMConversationDisplay,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final showCompletedWorkDurationSummary =
-        message.turnDone && hasCompletedWorkTranscript && isLatestAssistant;
+        !completedHistoryFinalResponseOnly &&
+            message.turnDone &&
+            hasCompletedWorkTranscript &&
+            isLatestAssistant;
     final finalChangeSummaryWidget = shouldShowFinalChangeSummary
         ? _TurnActivitySummary(
             display: buildTurnActivitySummaryDisplay(
@@ -333,6 +334,13 @@ class _MessageView extends StatelessWidget {
                 turnChangeControls: turnChangeControls,
                 allowExpandedDetails: true,
                 revealSummary: isLatestAssistant,
+                completedWorkDuration: showCompletedWorkDurationSummary
+                    ? message.turnElapsed(now)
+                    : null,
+                completedWorkTranscriptElements:
+                    showCompletedWorkDurationSummary
+                        ? completedWorkTranscriptElements
+                        : const <ConversationElement>[],
                 workspacePath: workspacePath,
                 runtimeBaseUrl: runtimeBaseUrl,
                 onShowArtifactInReview: onShowArtifactInReview,
@@ -340,9 +348,11 @@ class _MessageView extends StatelessWidget {
                 onOpenArtifact: onOpenArtifact,
               )
             : null;
-    final workedForSummaryActive =
-        finalChangeSummaryWidget != null && showCompletedWorkDurationSummary;
+    final workedForSummaryActive = showCompletedWorkDurationSummary &&
+        (finalChangeSummaryWidget != null ||
+            loadedToolActivitySummaryWidget != null);
     final showAssistantTurnStatusLine = !workedForSummaryActive &&
+        (message.turnDone || isLatestAssistant) &&
         (!_turnIsAwaitingFirstContent(visibleDisplayElements) ||
             message.tools.isNotEmpty ||
             message.text.trim().isNotEmpty ||
@@ -362,6 +372,7 @@ class _MessageView extends StatelessWidget {
                   child: _AssistantTurnStatusLine(
                     message: message,
                     now: now,
+                    isLatestAssistant: isLatestAssistant,
                     compactWorkSummaryActive: workedForSummaryActive,
                   ),
                 ),
@@ -380,7 +391,7 @@ class _MessageView extends StatelessWidget {
             ),
           if (workedForSummaryActive) ...[
             const SizedBox(height: 12),
-            finalChangeSummaryWidget,
+            finalChangeSummaryWidget ?? loadedToolActivitySummaryWidget!,
             if (renderedElementWidgets.isNotEmpty) ...[
               const SizedBox(height: 10),
               ...renderedElementWidgets,
@@ -396,7 +407,9 @@ class _MessageView extends StatelessWidget {
               ),
               ...renderedElementWidgets,
             ] else if (!message.turnDone &&
-                _turnIsAwaitingFirstContent(visibleDisplayElements)) ...[
+                (_turnIsAwaitingFirstContent(visibleDisplayElements) ||
+                    (message.usesVLLMConversationDisplay &&
+                        message.reasoningText.trim().isNotEmpty))) ...[
               const SizedBox(height: 12),
               const _AssistantThinkingLine(),
             ],
@@ -1154,19 +1167,26 @@ class _AssistantTurnStatusLine extends StatelessWidget {
   const _AssistantTurnStatusLine({
     required this.message,
     required this.now,
+    required this.isLatestAssistant,
     this.compactWorkSummaryActive = false,
   });
 
   final ChatMessage message;
   final DateTime now;
+  final bool isLatestAssistant;
   final bool compactWorkSummaryActive;
 
   @override
   Widget build(BuildContext context) {
+    final active = isLatestAssistant && !message.turnDone;
     final label = compactWorkSummaryActive
         ? 'Worked'
-        : assistantTurnStatusLabel(message, now);
-    final active = !message.turnDone;
+        : active
+            ? assistantTurnStatusLabel(message, now)
+            : assistantTurnStatusLabel(
+                message,
+                message.completedAt ?? message.startedAt,
+              );
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
       switchInCurve: Curves.easeOutCubic,
@@ -1271,12 +1291,14 @@ class _LMStudioReasoningBlock extends StatefulWidget {
     required this.text,
     required this.streaming,
     this.hideStreamingText = false,
+    this.hideText = false,
     this.duration,
   });
 
   final String text;
   final bool streaming;
   final bool hideStreamingText;
+  final bool hideText;
   final Duration? duration;
 
   @override
@@ -1411,8 +1433,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
         : const Color(0xFF064E3B).withValues(alpha: 0.45);
     const cardBgColor = Colors.transparent;
     const darkCardBgColor = Colors.transparent;
-    final showReasoningText =
-        _expanded || (widget.streaming && !widget.hideStreamingText);
+    final showReasoningText = !widget.hideText &&
+        (_expanded || (widget.streaming && !widget.hideStreamingText));
 
     return Container(
       key: const ValueKey('reasoning-block'),
@@ -1437,13 +1459,15 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
           // Header - clickable to toggle expand/collapse
           InkWell(
             borderRadius: BorderRadius.circular(8),
-            onTap: () {
-              if (!widget.streaming) {
-                setState(() {
-                  _expanded = !_expanded;
-                });
-              }
-            },
+            onTap: widget.hideText
+                ? null
+                : () {
+                    if (!widget.streaming) {
+                      setState(() {
+                        _expanded = !_expanded;
+                      });
+                    }
+                  },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               child: Row(
@@ -1521,7 +1545,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
                   ],
                   const Spacer(),
                   // Toggle chevron (only show when not streaming)
-                  if (!widget.streaming) ...[
+                  if (!widget.streaming && !widget.hideText) ...[
                     const SizedBox(width: 6),
                     Icon(
                       _expanded

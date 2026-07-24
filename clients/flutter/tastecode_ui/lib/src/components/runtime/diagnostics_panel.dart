@@ -19,6 +19,7 @@ class _DiagnosticsPanel extends StatefulWidget {
     required this.serverStatusDetail,
     required this.activeContext,
     required this.performanceCounters,
+    required this.resourceSnapshot,
   });
 
   final DiagnosticsProbe probe;
@@ -27,6 +28,7 @@ class _DiagnosticsPanel extends StatefulWidget {
   final String serverStatusDetail;
   final RuntimeContext? activeContext;
   final ChatPerformanceCounters? performanceCounters;
+  final TasteCodeUiResourceSnapshot? resourceSnapshot;
 
   @override
   State<_DiagnosticsPanel> createState() => _DiagnosticsPanelState();
@@ -146,6 +148,9 @@ class _DiagnosticsPanelState extends State<_DiagnosticsPanel> {
               else
                 for (final entry in events.reversed)
                   _DiagnosticsEventRow(entry: entry),
+              const SizedBox(height: 10),
+              const _DiagnosticsSectionTitle(text: 'UI CPU & memory'),
+              _DiagnosticsResourceBlock(snapshot: widget.resourceSnapshot),
               const SizedBox(height: 10),
               const _DiagnosticsSectionTitle(text: 'Render counters'),
               _DiagnosticsCountersBlock(
@@ -676,6 +681,103 @@ class _DiagnosticsEventRow extends StatelessWidget {
       default:
         return palette.text;
     }
+  }
+}
+
+class _DiagnosticsResourceBlock extends StatelessWidget {
+  const _DiagnosticsResourceBlock({required this.snapshot});
+
+  final TasteCodeUiResourceSnapshot? snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    final data = snapshot;
+    if (data == null) {
+      return _VLLMMonitorNotice(
+        icon: Icons.monitor_heart_outlined,
+        color: palette.muted,
+        text: 'Waiting for the first UI resource heartbeat. Samples are '
+            'logged every 10 seconds as [ui_resource_diag].',
+      );
+    }
+    final memory =
+        data.memoryRssBytes == null ? 'n/a' : '${data.memoryRssMiB} MiB';
+    final last = data.timestamp.toLocal();
+    final timeLabel = '${last.hour.toString().padLeft(2, '0')}:'
+        '${last.minute.toString().padLeft(2, '0')}:'
+        '${last.second.toString().padLeft(2, '0')}';
+    final cpuPressureLabel = data.cpuPressureHigh ? 'high' : 'normal';
+    final activeTimersLabel = data.activeTimers.isEmpty
+        ? 'none'
+        : data.activeTimers.take(6).join(', ');
+    final rows = <MapEntry<String, String>>[
+      MapEntry('last sample', '$timeLabel (${data.reason})'),
+      MapEntry('cpu pressure', cpuPressureLabel),
+      MapEntry('memory RSS', memory),
+      MapEntry('fps', data.fps.toStringAsFixed(1)),
+      MapEntry('slow >16ms',
+          '${data.slowFrames16ms}/${data.frames} (${(data.slowFrame16Rate * 100).toStringAsFixed(1)}%)'),
+      MapEntry('slow >33ms',
+          '${data.slowFrames33ms}/${data.frames} (${(data.slowFrame33Rate * 100).toStringAsFixed(1)}%)'),
+      MapEntry('worst frame', '${data.worstFrameMs} ms'),
+      MapEntry('worst build/raster',
+          '${data.worstBuildMs}/${data.worstRasterMs} ms'),
+      MapEntry('build deltas',
+          'home ${data.homeBuildsDelta}, conv ${data.conversationBuildsDelta}, msg ${data.messageBuildsDelta}'),
+      MapEntry('stream/revision deltas',
+          'flush ${data.streamFlushesDelta}, activeTurn ${data.activeTurnRevisionsDelta}'),
+      MapEntry('buffers/chats',
+          'pending ${data.pendingAssistantBuffers}, hydrating ${data.hydratingChats}, chats ${data.chats}'),
+      MapEntry('timers', activeTimersLabel),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: data.cpuPressureHigh ? tcRed : palette.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 92,
+                    child: Text(
+                      row.key,
+                      style: TextStyle(
+                        color: palette.muted,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: SelectableText(
+                      row.value,
+                      maxLines: 3,
+                      style: TextStyle(
+                        color: row.key == 'cpu pressure' && data.cpuPressureHigh
+                            ? tcRed
+                            : palette.text,
+                        fontSize: 10,
+                        height: 1.25,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

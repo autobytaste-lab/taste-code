@@ -34,6 +34,7 @@ List<Widget> _buildConversationElementWidgets(
   bool deferRichContent = false,
   bool hideStreamingAssistantText = false,
   bool hideStreamingReasoningText = false,
+  bool hideReasoningText = false,
   Set<String> suppressedArtifactPathKeys = const <String>{},
 }) {
   final widgets = <Widget>[];
@@ -247,6 +248,9 @@ List<Widget> _buildConversationElementWidgets(
         if (reasoning.isEmpty) {
           break;
         }
+        if (hideStreamingReasoningText && !selectableText) {
+          break;
+        }
         flushPendingStreamingText();
         // Flush any pending tool group before emitting the reasoning block so
         // it stays below the thinking block that preceded it — mirroring the
@@ -264,6 +268,7 @@ List<Widget> _buildConversationElementWidgets(
                   suppressAssistantText: suppressAssistantText,
                 ),
             hideStreamingText: hideStreamingReasoningText,
+            hideText: hideReasoningText,
             duration: element.completedDuration ?? reasoningDuration,
           ),
           'reasoning',

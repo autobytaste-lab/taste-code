@@ -839,16 +839,22 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       if (assistant.text != view.text) {
         assistant.replaceText(view.text);
       }
-      if (view.finishReason.trim().isNotEmpty) {
+      final viewHasFinishReason = view.finishReason.trim().isNotEmpty;
+      if (viewHasFinishReason) {
         assistant.setFinishReason(view.finishReason);
       }
-      if (chat.busy && !assistant.turnDone) {
+      if (chat.busy && !assistant.turnDone && !viewHasFinishReason) {
         assistant.setActivity('streaming');
         chat.status = 'running';
       } else {
-        // A materialized vLLM view fetch may complete after the terminal event.
-        // Do not resurrect the completed turn's activity/running indicator.
-        assistant.finishRunningTools();
+        // A materialized vLLM view fetch may complete after the terminal event,
+        // or may itself be the first UI-visible terminal signal. Do not
+        // resurrect/keep the turn activity or tool spinners once the view is
+        // terminal.
+        if (viewHasFinishReason) {
+          assistant.markTurnDone();
+        }
+        _finishRunningToolsForChat(chat);
         assistant.setActivity('');
         chat.status =
             isTerminalConversationStatus(chat.status) ? chat.status : 'ready';

@@ -189,6 +189,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       runtimeActiveContext: _activeChat.context,
       runtimePerformanceCounters:
           _chatPerformanceProbe.enabled ? _chatPerformanceProbe.counters : null,
+      runtimeResourceSnapshot: _latestUiResourceSnapshot,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
       projectName: _projectName,

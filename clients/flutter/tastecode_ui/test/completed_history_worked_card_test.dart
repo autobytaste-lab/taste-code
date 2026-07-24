@@ -240,6 +240,81 @@ void main() {
   );
 
   testWidgets(
+    'completed tool work without file changes shows one worked-for label',
+    (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
+      final tool = RuntimeTool(
+        id: 'tool-background-no-changes',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo done'}),
+        output: 'done',
+        isError: false,
+        running: false,
+      );
+      final assistant = ChatMessage.assistant(
+        'background task complete',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        ..tools['tool-background-no-changes'] = tool
+        ..elements.add(ConversationElement.text('Starting background work.'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(ConversationElement.text('background task complete'));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          messages: [
+            ChatMessage.user('run background job'),
+            assistant,
+          ],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('Worked for'), findsOneWidget);
+      expect(find.text('Worked'), findsNothing);
+      expect(find.text('background task complete'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'stale non-latest assistant rows are not shown as still working',
+    (tester) async {
+      final startedAt = DateTime.now().subtract(const Duration(seconds: 30));
+      final firstAssistant = ChatMessage.assistant(
+        'I will inspect the rendering path.',
+        startedAt: startedAt,
+        turnDone: false,
+      );
+      final secondAssistant = ChatMessage.assistant(
+        'I will inspect the status line implementation.',
+        startedAt: startedAt.add(const Duration(seconds: 1)),
+        turnDone: false,
+      );
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          messages: [
+            ChatMessage.user('still duplicate'),
+            firstAssistant,
+            secondAssistant,
+          ],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('Working for'), findsOneWidget);
+      expect(find.textContaining('Worked for'), findsOneWidget);
+      expect(find.text('I will inspect the rendering path.'), findsOneWidget);
+      expect(
+        find.text('I will inspect the status line implementation.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'running vLLM tool turn does not show completed Worked-for status',
     (tester) async {
       final runningTool = RuntimeTool(

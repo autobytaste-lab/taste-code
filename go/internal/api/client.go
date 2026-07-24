@@ -190,6 +190,22 @@ func (c *Client) OAuthTokenEnv() string { return c.oauthTokenEnv }
 // OAuthTokenPath returns the token file path used for OAuth auth.
 func (c *Client) OAuthTokenPath() string { return c.oauthTokenPath }
 
+func (c *Client) usesOpenClawACPXBackend() bool {
+	if c == nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(c.oauthProvider), "openclaw") {
+		return true
+	}
+	if c.cfg != nil && c.cfg.FeatureConfig.DefaultProvider != nil {
+		alias := normalizeProviderAlias(*c.cfg.FeatureConfig.DefaultProvider)
+		if alias == "openclaw" || alias == "open-claw" {
+			return true
+		}
+	}
+	return false
+}
+
 // UsesLocalOpenAIResponsesAPI reports whether the client is targeting a local
 // OpenAI-compatible Responses endpoint, such as LM Studio.
 func (c *Client) UsesLocalOpenAIResponsesAPI() bool {

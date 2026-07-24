@@ -74,3 +74,4 @@ part 'runtime_models_workforce.dart';
 part 'runtime_models_vllm_monitor.dart';
 
 part 'runtime_models_onboarding.dart';
+part 'runtime_models_google_workspace_oauth.dart';

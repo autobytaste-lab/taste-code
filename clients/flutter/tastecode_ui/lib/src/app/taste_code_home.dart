@@ -384,6 +384,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   DateTime? _cpuDiagnosticsLastLogAt;
   ChatPerformanceCounters _cpuDiagnosticsLastCounters =
       const ChatPerformanceCounters();
+  TasteCodeUiResourceSnapshot? _latestUiResourceSnapshot;
 
   @override
   void initState() {
@@ -576,39 +577,45 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
       if (_activeWorkforceUpdateTimer != null) 'activeWorkforceUpdate',
       if (_voiceRecordingTimer != null) 'voiceRecording',
     ];
-    final memory = kIsWeb ? 'n/a' : '${io.ProcessInfo.currentRss}';
-    final logLine = '[cpu_diag] reason=$reason '
-        'platform=${kIsWeb ? 'web' : defaultTargetPlatform.name} '
-        'elapsedSec=${elapsedSeconds.toStringAsFixed(1)} '
-        'frames=$_cpuDiagnosticsFrames '
-        'fps=${(_cpuDiagnosticsFrames / elapsedSeconds).toStringAsFixed(1)} '
-        'slowFrames16ms=$_cpuDiagnosticsSlowFrames16ms '
-        'slowFrames33ms=$_cpuDiagnosticsSlowFrames33ms '
-        'slowFrames100ms=$_cpuDiagnosticsSlowFrames100ms '
-        'worstFrameMs=$_cpuDiagnosticsWorstFrameMs '
-        'worstBuildMs=$_cpuDiagnosticsWorstBuildMs '
-        'worstRasterMs=$_cpuDiagnosticsWorstRasterMs '
-        'homeBuildsDelta=${counters.homeBuilds - previousCounters.homeBuilds} '
-        'conversationBuildsDelta='
-        '${counters.conversationSurfaceBuilds - previousCounters.conversationSurfaceBuilds} '
-        'messageBuildsDelta='
-        '${counters.messageBuilds - previousCounters.messageBuilds} '
-        'summaryRevisionsDelta='
-        '${counters.summaryRevisions - previousCounters.summaryRevisions} '
-        'activeTurnRevisionsDelta='
-        '${counters.activeConversationRevisions - previousCounters.activeConversationRevisions} '
-        'streamFlushesDelta='
-        '${counters.streamTextFlushes - previousCounters.streamTextFlushes} '
-        'chatEventsDelta='
-        '${(counters.activeChatEvents + counters.inactiveChatEvents) - (previousCounters.activeChatEvents + previousCounters.inactiveChatEvents)} '
-        'activeTimers=${activeTimers.isEmpty ? 'none' : activeTimers.join(',')} '
-        'workforceSubscriptions=${_workforceSubscriptions.length} '
-        'workforceReconnectTimers=${_workforceReconnectTimers.length} '
-        'hydratingChats=${_hydratingChatIds.length} '
-        'pendingAssistantBuffers=${_pendingAssistantText.length} '
-        'chats=${_chats.length} '
-        'memoryRssBytes=$memory '
-        'snapshot=${snapshot.toLogFields()}';
+    final resourceSnapshot = TasteCodeUiResourceSnapshot(
+      timestamp: now,
+      reason: reason,
+      platform: kIsWeb ? 'web' : defaultTargetPlatform.name,
+      elapsedSeconds: elapsedSeconds,
+      frames: _cpuDiagnosticsFrames,
+      fps: _cpuDiagnosticsFrames / elapsedSeconds,
+      slowFrames16ms: _cpuDiagnosticsSlowFrames16ms,
+      slowFrames33ms: _cpuDiagnosticsSlowFrames33ms,
+      slowFrames100ms: _cpuDiagnosticsSlowFrames100ms,
+      worstFrameMs: _cpuDiagnosticsWorstFrameMs,
+      worstBuildMs: _cpuDiagnosticsWorstBuildMs,
+      worstRasterMs: _cpuDiagnosticsWorstRasterMs,
+      homeBuildsDelta: counters.homeBuilds - previousCounters.homeBuilds,
+      conversationBuildsDelta: counters.conversationSurfaceBuilds -
+          previousCounters.conversationSurfaceBuilds,
+      messageBuildsDelta:
+          counters.messageBuilds - previousCounters.messageBuilds,
+      summaryRevisionsDelta:
+          counters.summaryRevisions - previousCounters.summaryRevisions,
+      activeTurnRevisionsDelta: counters.activeConversationRevisions -
+          previousCounters.activeConversationRevisions,
+      streamFlushesDelta:
+          counters.streamTextFlushes - previousCounters.streamTextFlushes,
+      chatEventsDelta:
+          (counters.activeChatEvents + counters.inactiveChatEvents) -
+              (previousCounters.activeChatEvents +
+                  previousCounters.inactiveChatEvents),
+      activeTimers: List.unmodifiable(activeTimers),
+      workforceSubscriptions: _workforceSubscriptions.length,
+      workforceReconnectTimers: _workforceReconnectTimers.length,
+      hydratingChats: _hydratingChatIds.length,
+      pendingAssistantBuffers: _pendingAssistantText.length,
+      chats: _chats.length,
+      memoryRssBytes: kIsWeb ? null : io.ProcessInfo.currentRss,
+      snapshot: snapshot,
+    );
+    _latestUiResourceSnapshot = resourceSnapshot;
+    final logLine = '[ui_resource_diag] ${resourceSnapshot.toLogFields()}';
 
     debugPrint(logLine);
     unawaited(_writeUiLog(logLine));

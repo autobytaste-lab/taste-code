@@ -49,6 +49,11 @@ class _TasteCodeAppState extends State<TasteCodeApp> {
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'TasteCode',
+        // Browser refreshes can preserve client-side conversation paths such as
+        // /chat/<id>. This app owns navigation in state rather than Navigator
+        // routes, so always boot the Flutter shell from `/` instead of letting
+        // MaterialApp try to resolve the browser path as an initial route.
+        initialRoute: '/',
         theme: tasteCodeTheme(palette),
         home: widget.authController == null
             ? TasteCodeHome(
