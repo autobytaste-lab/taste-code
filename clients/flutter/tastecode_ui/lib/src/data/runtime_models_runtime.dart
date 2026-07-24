@@ -32,6 +32,10 @@ class RuntimeEvent {
     }
     try {
       final map = _jsonMap(jsonDecode(joinedData));
+      final normalizedOpenAIEvent = _normalizedOpenAICompatibleSseEvent(map);
+      if (normalizedOpenAIEvent != null) {
+        return RuntimeEvent.fromJson(normalizedOpenAIEvent);
+      }
       if (_string(map['type']).isEmpty && eventName.isNotEmpty) {
         map['type'] = eventName;
       }
@@ -48,7 +52,8 @@ class RuntimeEvent {
 
   int get seq => _int(data['seq']);
   String get type => _string(data['type']);
-  String get turnId => _string(data['turnId'] ?? data['turn_id'] ?? data['turnID']);
+  String get turnId =>
+      _string(data['turnId'] ?? data['turn_id'] ?? data['turnID']);
   String get workspaceId => _string(
         data['workspaceId'] ?? data['workspace_id'] ?? data['workspaceID'],
       );
@@ -139,6 +144,83 @@ class RuntimeEvent {
       ? null
       : RuntimeSubmitResult.fromJson(_jsonMap(data['result']));
   TurnToolSummary? get turnSummary => parseTurnSummaryPayload(data);
+}
+
+Map<String, dynamic>? _normalizedOpenAICompatibleSseEvent(
+  Map<String, dynamic> map,
+) {
+  // vLLM streams OpenAI-compatible chat-completion chunks directly when the
+  // UI is pointed at the provider endpoint. Normalize those frames into the
+  // runtime's small `text`/`done` event shape so the conversation renderer sees
+  // assistant markdown instead of raw provider JSON.
+  final object = _string(map['object']);
+  final choices = _list(map['choices']);
+  final looksLikeChatCompletionChunk = choices.isNotEmpty &&
+      (object.contains('chat.completion') ||
+          choices.any((choice) {
+            final choiceMap = _jsonMap(choice);
+            return choiceMap.containsKey('delta') ||
+                choiceMap.containsKey('message') ||
+                choiceMap.containsKey('text');
+          }));
+  if (!looksLikeChatCompletionChunk) {
+    return null;
+  }
+
+  final textBuffer = StringBuffer();
+  var finishReason = '';
+  for (final choice in choices) {
+    final choiceMap = _jsonMap(choice);
+    finishReason = firstNonEmpty([
+      finishReason,
+      _string(choiceMap['finish_reason'] ?? choiceMap['finishReason']),
+    ]);
+    final delta = _jsonMap(choiceMap['delta']);
+    final message = _jsonMap(choiceMap['message']);
+    textBuffer.write(firstNonEmpty([
+      _openAIContentText(delta['content']),
+      _openAIContentText(message['content']),
+      _openAIContentText(choiceMap['text']),
+    ]));
+  }
+
+  final text = textBuffer.toString();
+  if (text.isNotEmpty) {
+    return {
+      'type': 'text',
+      'text': text,
+      if (finishReason.isNotEmpty) 'finishReason': finishReason,
+    };
+  }
+  if (finishReason.isNotEmpty) {
+    return {
+      'type': 'done',
+      'finishReason': finishReason,
+    };
+  }
+  return {'type': 'noop'};
+}
+
+String _openAIContentText(dynamic content) {
+  if (content is String) {
+    return content;
+  }
+  if (content is List) {
+    final buffer = StringBuffer();
+    for (final part in content) {
+      if (part is String) {
+        buffer.write(part);
+        continue;
+      }
+      final partMap = _jsonMap(part);
+      buffer.write(firstNonEmpty([
+        _string(partMap['text']),
+        _string(partMap['content']),
+      ]));
+    }
+    return buffer.toString();
+  }
+  return _string(content);
 }
 
 RuntimeWorkforce? _workforceFromMonitorEvent(Map<String, dynamic> data) {
@@ -500,7 +582,13 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
       previous.output.trim().isNotEmpty) {
     output = previous.output;
     isError = previous.isError;
-    running = previous.running;
+    // Preserve the prior successful output/error classification, but never let
+    // a stale timeout placeholder keep a tool in the running state after the
+    // backend has sent a completed update. vLLM-compatible providers can emit a
+    // late timeout-flavoured fallback payload after the real result is already
+    // displayed; carrying previous.running through that merge leaves the chip
+    // visually done while the conversation still thinks work is active.
+    running = incoming.running;
   } else if (!incoming.isError &&
       incomingOutput.isEmpty &&
       previousStaleTimeout) {

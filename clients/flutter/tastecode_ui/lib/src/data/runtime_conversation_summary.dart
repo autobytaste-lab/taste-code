@@ -149,7 +149,10 @@ class ConversationSummary {
     }
     final separator = preview.isEmpty || preview.endsWith(' ') ? '' : ' ';
     final nextPreview = previewText('$preview$separator$text', max: 140);
-    return copyWith(preview: nextPreview, updatedAt: DateTime.now());
+    // Background/live preview text is a visual state refresh, not a new user
+    // turn. Keep the existing activity timestamp so a sidebar row does not jump
+    // to the top of chat history every time streaming state changes.
+    return copyWith(preview: nextPreview);
   }
 }
 

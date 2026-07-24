@@ -249,6 +249,9 @@ void _appendLoadedAssistantActivity(
 }
 
 ConversationDisplayMode _conversationDisplayModeForRoute(ChatModelRoute route) {
+  if (route.isVllmProviderRoute) {
+    return ConversationDisplayMode.vllm;
+  }
   // Historical/project chat turns are rendered with the same provider-independent
   // conversation contract as live turns. Provider-specific stream normalization
   // happens before elements reach the UI.

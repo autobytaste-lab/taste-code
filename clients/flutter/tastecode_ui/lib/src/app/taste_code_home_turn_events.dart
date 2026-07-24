@@ -320,7 +320,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         if (reasoning.isNotEmpty) {
           if (_shouldRetainInactiveAssistantDetail(chat)) {
             final assistant = _ensureAssistantForChat(chat);
-            if (assistant.usesLMStudioConversationDisplay) {
+            if (assistant.usesMaterializedToolConversationDisplay) {
               _finishRunningToolsForChat(chat);
             }
             assistant.appendReasoning(reasoning);
@@ -586,7 +586,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           return false;
         }
         final assistant = _ensureAssistantForChat(chat);
-        if (assistant.usesLMStudioConversationDisplay) {
+        if (assistant.usesMaterializedToolConversationDisplay) {
           _finishRunningToolsForChat(chat);
         }
         assistant.setActivity('reasoning');
@@ -842,8 +842,17 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       if (view.finishReason.trim().isNotEmpty) {
         assistant.setFinishReason(view.finishReason);
       }
-      assistant.setActivity('streaming');
-      chat.status = chat.busy ? 'running' : chat.status;
+      if (chat.busy && !assistant.turnDone) {
+        assistant.setActivity('streaming');
+        chat.status = 'running';
+      } else {
+        // A materialized vLLM view fetch may complete after the terminal event.
+        // Do not resurrect the completed turn's activity/running indicator.
+        assistant.finishRunningTools();
+        assistant.setActivity('');
+        chat.status =
+            isTerminalConversationStatus(chat.status) ? chat.status : 'ready';
+      }
     });
     _queueNotification('activeTurn', chat: chat);
     if (_chatIsActive(chat)) {
@@ -988,7 +997,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           final reasoning = event.reasoning;
           if (reasoning.isNotEmpty) {
             final assistant = _ensureAssistantForChat(chat);
-            if (assistant.usesLMStudioConversationDisplay) {
+            if (assistant.usesMaterializedToolConversationDisplay) {
               _finishRunningToolsForChat(chat);
             }
             assistant.setActivity('reasoning');

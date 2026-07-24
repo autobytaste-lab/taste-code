@@ -186,9 +186,42 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       _clearSidebarUnreadCompletedChat(chatId);
       debugPrint(
           '[TasteCode ChatHistory] _openProjectHistory fetching backend state: chatId=$chatId, item.title=${item.title}, item.chatId=${item.chatId}');
+      // Select the clicked history row synchronously before kicking off the
+      // async hydration. This prevents a one-frame gap where the shell has left
+      // the landing/previous surface but the selected conversation placeholder
+      // has not painted yet, which showed up as a white empty flash when
+      // opening a running conversation.
+      final alreadyHydrating = _hydratingChatIds.contains(chatId);
+      _setHomeState(() {
+        _pluginsPageVisible = false;
+        _providerManagerPageVisible = false;
+        final selected = _ensureHistoryPlaceholder(item);
+        _activeChatId = chatId;
+        _conversationStore.activate(
+          chatId,
+          preserveHydratedDetail: selected.hasLiveWork ||
+              (item.running && selected.messages.isNotEmpty),
+        );
+        _chatHydrationErrors.remove(chatId);
+        if (!alreadyHydrating) {
+          _hydratingChatIds.add(chatId);
+          _hydrationBufferedEvents.remove(chatId);
+        }
+        if (selected.messages.isEmpty) {
+          selected.status = currentHydrationStatus;
+        }
+        _workspaceTodos = const [];
+      });
+      _queueNotification('conversationSummaries');
+      _queueNotification('activeConversation');
+      _resetConversationScrollForSelectedChat(
+        scrollToBottom: item.running,
+      );
+      final selectionAlreadyPrimed = !alreadyHydrating;
       unawaited(_hydrateProjectChat(
         item,
         followLiveChat: item.running,
+        selectionAlreadyPrimed: selectionAlreadyPrimed,
       ));
       _focusNode.requestFocus();
       return;
@@ -509,6 +542,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     ProjectChatHistoryItem item, {
     bool showLoading = true,
     bool followLiveChat = false,
+    bool selectionAlreadyPrimed = false,
   }) async {
     final chatId = canonicalChatHistoryId(item.chatId);
     debugPrint(
@@ -519,7 +553,8 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
       return;
     }
     final workspacePath = _workspacePath;
-    final alreadyHydrating = _hydratingChatIds.contains(chatId);
+    final alreadyHydrating =
+        _hydratingChatIds.contains(chatId) && !selectionAlreadyPrimed;
     _setHomeState(() {
       _pluginsPageVisible = false;
       _providerManagerPageVisible = false;
@@ -545,7 +580,7 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     _resetConversationScrollForSelectedChat(
       scrollToBottom: followLiveChat && item.running,
     );
-    if (alreadyHydrating) {
+    if (alreadyHydrating && !selectionAlreadyPrimed) {
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat reselected while hydration is in flight: $chatId');
       _focusNode.requestFocus();

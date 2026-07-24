@@ -668,7 +668,19 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
   }
 
   void _finishRunningToolsForChat(ChatConversation chat) {
-    chat.activeAssistant?.finishRunningTools();
+    final activeAssistant = chat.activeAssistant;
+    activeAssistant?.finishRunningTools();
+    // Some provider paths (notably vLLM/materialized assistant views) can clear
+    // activeAssistant as soon as the turn completes while the completed
+    // assistant message remains in chat.messages. Finish any retained running
+    // tool rows there too so a late rebuild cannot keep showing an old spinner.
+    for (final message in chat.messages) {
+      if (!identical(message, activeAssistant) &&
+          message.role == MessageRole.assistant &&
+          message.turnDone) {
+        message.finishRunningTools();
+      }
+    }
     for (var i = 0; i < chat.toolFeed.length; i += 1) {
       final tool = chat.toolFeed[i];
       if (tool.running) {

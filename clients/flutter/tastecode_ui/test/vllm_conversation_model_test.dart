@@ -3,6 +3,25 @@ import 'package:tastecode_ui/main.dart';
 
 void main() {
   group('vLLM chat conversation model regressions', () {
+    test('uses materialized tool cleanup path for vLLM display', () {
+      final vllm = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      final lmStudio = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.lmstudio,
+      );
+      final codex = ChatMessage.assistant(
+        '',
+        conversationDisplayMode: ConversationDisplayMode.codex,
+      );
+
+      expect(vllm.usesMaterializedToolConversationDisplay, isTrue);
+      expect(lmStudio.usesMaterializedToolConversationDisplay, isTrue);
+      expect(codex.usesMaterializedToolConversationDisplay, isFalse);
+    });
+
     test('preserves reasoning, streamed text, tool, and final answer order',
         () {
       final message = ChatMessage.assistant(
@@ -958,6 +977,57 @@ Done.''');
       );
       expect(postTool.first.text, 'checked');
       expect(postTool.last.text, 'World');
+    });
+
+    test('uses vLLM conversation display mode from model route for history',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-vllm-history',
+        'modelRoute': {
+          'providerId': 'vllm',
+          'providerLabel': 'Local vLLM',
+          'model': 'qwen3',
+        },
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'hello from vllm',
+            'createdAt': '2026-07-18T12:00:01Z',
+          },
+        ],
+      });
+
+      final conversation = state.toChatConversation();
+
+      expect(conversation.modelRoute.isVllmProviderRoute, isTrue);
+      expect(conversation.messages.single.conversationDisplayMode,
+          ConversationDisplayMode.vllm);
+    });
+
+    test('uses vLLM conversation display mode from model route for active turn',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-vllm-active',
+        'running': true,
+        'modelRoute': {
+          'providerId': 'vllm',
+          'providerLabel': 'Local vLLM',
+          'model': 'qwen3',
+        },
+        'activeTurn': {
+          'text': 'streaming from vllm',
+          'activity': 'streaming',
+          'closed': false,
+        },
+      });
+
+      final conversation = state.toChatConversation();
+
+      expect(conversation.activeAssistant, isNotNull);
+      expect(conversation.activeAssistant?.conversationDisplayMode,
+          ConversationDisplayMode.vllm);
+      expect(conversation.messages.single.conversationDisplayMode,
+          ConversationDisplayMode.vllm);
     });
   });
 }

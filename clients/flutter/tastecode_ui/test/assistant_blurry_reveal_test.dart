@@ -1,4 +1,5 @@
 import 'dart:io' as io;
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,50 @@ Duration _assistantRevealSettleDuration(int textLength) {
 }
 
 void main() {
+  testWidgets('hydrating empty conversation paints stable background',
+      (tester) async {
+    await tester.pumpWidget(
+      const ConversationSurfaceTestHarness(
+        messages: [],
+        hydrating: true,
+      ),
+    );
+
+    final statusContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Loading conversation details…'),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(statusContainer.color, isNot(equals(const Color(0xffffffff))));
+    expect(find.text('Loading conversation details…'), findsOneWidget);
+  });
+
+  testWidgets('running empty conversation paints stable loading background',
+      (tester) async {
+    await tester.pumpWidget(
+      const ConversationSurfaceTestHarness(
+        messages: [],
+        running: true,
+      ),
+    );
+
+    final statusContainer = tester.widget<Container>(
+      find
+          .ancestor(
+            of: find.text('Loading conversation details…'),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect(statusContainer.color, isNot(equals(const Color(0xffffffff))));
+    expect(find.text('Loading conversation details…'), findsOneWidget);
+    expect(find.text('Start a TasteCode turn or run a slash command.'),
+        findsNothing);
+  });
+
   testWidgets('inspect user message renders compact text without full prompt',
       (tester) async {
     const fullInspectPrompt = '''
@@ -78,6 +123,45 @@ Selected browser element context:
     expect(find.byKey(panelKey), findsNothing);
     expect(find.text('Heading'), findsOneWidget);
     expect(find.text('item one'), findsOneWidget);
+  });
+
+  testWidgets('vLLM chat-completion markdown chunk renders as rich text',
+      (tester) async {
+    final event = RuntimeEvent.fromSseFrame(
+      'data: ${jsonEncode({
+            'id': 'chatcmpl-markdown',
+            'object': 'chat.completion.chunk',
+            'choices': [
+              {
+                'index': 0,
+                'delta': {
+                  'role': 'assistant',
+                  'content': '## vLLM Markdown\n\n- rich item',
+                },
+                'finish_reason': null,
+              },
+            ],
+          })}',
+    );
+
+    expect(event.type, 'text');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.ltr,
+          child: AssistantStreamingTextTestHarness(
+            text: event.text,
+            selectable: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('vLLM Markdown'), findsOneWidget);
+    expect(find.text('rich item'), findsOneWidget);
+    expect(find.textContaining('## vLLM Markdown'), findsNothing);
   });
 
   testWidgets('inline markdown artifact preview uses transparent container',
@@ -277,6 +361,14 @@ Selected browser element context:
 
     expect(find.byType(AssistantBlurryReveal), findsOneWidget);
     expect(find.text('final assistant markdown'), findsOneWidget);
+    expect(tester.widget<Opacity>(find.byType(Opacity)).opacity, 1);
+    expect(
+      find.descendant(
+        of: find.byType(AssistantBlurryReveal),
+        matching: find.byType(ImageFiltered),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('completed assistant reveal does not restart for same reveal key',

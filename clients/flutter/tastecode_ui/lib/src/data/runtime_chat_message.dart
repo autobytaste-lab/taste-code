@@ -141,6 +141,9 @@ class ChatMessage {
   bool get usesVLLMConversationDisplay =>
       conversationDisplayMode == ConversationDisplayMode.vllm;
 
+  bool get usesMaterializedToolConversationDisplay =>
+      usesLMStudioConversationDisplay || usesVLLMConversationDisplay;
+
   set text(String value) {
     _textBuffer = StringBuffer(value);
     _textCache = value;

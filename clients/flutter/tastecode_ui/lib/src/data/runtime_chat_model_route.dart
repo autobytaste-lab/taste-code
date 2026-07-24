@@ -51,6 +51,12 @@ class ChatModelRoute {
 
   bool get isNotEmpty => !isEmpty;
 
+  bool get isVllmProviderRoute {
+    final provider = providerId.trim().toLowerCase();
+    final label = providerLabel.trim().toLowerCase();
+    return provider == 'vllm' || label == 'vllm' || label.contains('vllm');
+  }
+
   String get displayLabel {
     final provider = providerLabel.trim().isNotEmpty
         ? providerLabel.trim()

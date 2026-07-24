@@ -33,17 +33,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         chat.activeInput = '';
         chat.busy = false;
         chat.stopRequested = false;
-        final assistant = chat.activeAssistant;
-        if (assistant != null) {
-          if (assistant.text.trim().isEmpty) {
-            assistant.setText('Stopped.');
-          } else {
-            assistant.appendText('\nStopped.\n');
-          }
-          assistant.setFinishReason('stopped by user');
-          _markTurnDoneForChat(chat);
-        }
-        chat.status = 'stopped';
+        _markChatTurnStopped(chat);
       });
       _syncTurnElapsedTimer();
       return;
@@ -56,6 +46,37 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     if (done != null && !done.isCompleted) {
       done.complete();
     }
+    // Do not wait for the stream runner's finally block to repaint the local
+    // state. The runtime has accepted our stop request (or this is an older
+    // runtime where cancelling the client stream is the only available signal),
+    // so make the sidebar/composer stop treating this chat as live immediately.
+    _flushPendingAssistantText(chat: chat, force: true);
+    _mutateChatAndSummary(chat, () {
+      chat.activeTurnSubscription = null;
+      chat.activeTurnDone = null;
+      chat.activeInput = '';
+      chat.busy = false;
+      _markChatTurnStopped(chat);
+    });
+    _syncTurnElapsedTimer();
+  }
+
+  void _markChatTurnStopped(ChatConversation chat) {
+    final assistant = chat.activeAssistant;
+    if (assistant != null) {
+      final alreadyMarkedStopped =
+          assistant.finishReason.trim().toLowerCase() == 'stopped by user';
+      if (!alreadyMarkedStopped) {
+        if (assistant.text.trim().isEmpty) {
+          assistant.setText('Stopped.');
+        } else {
+          assistant.appendText('\nStopped.\n');
+        }
+        assistant.setFinishReason('stopped by user');
+      }
+      _markTurnDoneForChat(chat);
+    }
+    chat.status = 'stopped';
   }
 
   Future<void> _stopWorkforceTeam(String teamId) async {
@@ -329,11 +350,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     }).toList(growable: false);
   }
 
-  bool _isVllmRoute(ChatModelRoute route) {
-    final provider = route.providerId.trim().toLowerCase();
-    final label = route.providerLabel.trim().toLowerCase();
-    return provider == 'vllm' || label == 'vllm' || label.contains('vllm');
-  }
+  bool _isVllmRoute(ChatModelRoute route) => route.isVllmProviderRoute;
 
   Future<void> _queueInputForActiveChat({
     required String input,
@@ -531,7 +548,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
     QueuedChatInput queued,
   ) async {
     final localId = canonicalChatHistoryId(chat.id);
-    if (!localId.startsWith('local-') || !chat.isReusableEmptyChat) {
+    if (!localId.startsWith('local-') || !chat.isEmptyOutgoingTurnShell) {
       return chat;
     }
 
@@ -752,17 +769,7 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
           chat.stopRequested = false;
           chat.busy = false;
           if (stopped) {
-            final assistant = chat.activeAssistant;
-            if (assistant != null) {
-              if (assistant.text.trim().isEmpty) {
-                assistant.setText('Stopped.');
-              } else {
-                assistant.appendText('\nStopped.\n');
-              }
-              assistant.setFinishReason('stopped by user');
-              _markTurnDoneForChat(chat);
-            }
-            chat.status = 'stopped';
+            _markChatTurnStopped(chat);
           } else if (!receivedTerminalEvent && chat.status != 'error') {
             final assistant = _ensureAssistantForChat(chat);
             const message =
@@ -798,7 +805,18 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
         if (nextQueued != null) {
           unawaited(_runQueuedInputForChat(chat, nextQueued!));
         } else {
-          if (!chat.id.startsWith('local-')) {
+          final completedRoute = queued.modelRoute.isNotEmpty
+              ? queued.modelRoute
+              : chat.modelRoute;
+          // vLLM/OpenAI-compatible provider streams can finish before the
+          // backend display-state projection has caught up. An immediate
+          // opportunistic refresh then replaces the just-streamed conversation
+          // with a stale/loading projection, which looks like the chat
+          // auto-refreshing or reloading. Keep the authoritative streamed state
+          // visible; explicit history opens and background-running restores still
+          // use display-state refreshes.
+          if (!chat.id.startsWith('local-') &&
+              !completedRoute.isVllmProviderRoute) {
             unawaited(_refreshChatDisplayState(chat.id));
           }
           if (_chatIsActive(chat)) {

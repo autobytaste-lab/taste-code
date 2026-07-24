@@ -157,7 +157,25 @@ class ChatDisplayState {
         insertChatMessageInDisplayOrder(conversation.messages, active);
       }
     }
+    if (!running) {
+      _finishRunningToolsInCompletedDisplayState(conversation);
+    }
     return conversation;
+  }
+}
+
+void _finishRunningToolsInCompletedDisplayState(ChatConversation conversation) {
+  conversation.activeAssistant = null;
+  for (final message in conversation.messages) {
+    if (message.role == MessageRole.assistant) {
+      message.markTurnDone();
+    }
+  }
+  for (var i = 0; i < conversation.toolFeed.length; i += 1) {
+    final tool = conversation.toolFeed[i];
+    if (tool.running) {
+      conversation.toolFeed[i] = tool.copyWith(running: false);
+    }
   }
 }
 
@@ -296,7 +314,23 @@ bool _activeTurnProjectionMatchesLatestPersistedAssistant({
           .toSet()
           .intersection(persisted.tools.keys.toSet())
           .isNotEmpty;
-  return textMatches || reasoningMatches || toolMatches;
+  final statusOnlyRunningPlaceholderMatches = !active.turnDone &&
+      !_chatAssistantHasSubstantiveDisplayContent(active) &&
+      !_chatAssistantHasSubstantiveDisplayContent(persisted) &&
+      (active.activity.trim().isNotEmpty || persisted.activity.trim().isEmpty);
+  final statusOnlyActiveMatchesLatestAssistant = !active.turnDone &&
+      !_chatAssistantHasSubstantiveDisplayContent(active) &&
+      active.activity.trim().isNotEmpty &&
+      (persisted.activity.trim().isNotEmpty ||
+          persisted.text.trim().isNotEmpty ||
+          persisted.reasoningText.trim().isNotEmpty ||
+          persisted.tools.isNotEmpty ||
+          persisted.asks.isNotEmpty);
+  return textMatches ||
+      reasoningMatches ||
+      toolMatches ||
+      statusOnlyRunningPlaceholderMatches ||
+      statusOnlyActiveMatchesLatestAssistant;
 }
 
 bool _mergeClosedActiveTurnIntoPersistedAssistant({
@@ -362,6 +396,29 @@ bool _mergeActiveTurnIntoPersistedAssistant({
 }) {
   if (active.turnDone) {
     return false;
+  }
+  final statusOnlyRunningPlaceholderMatches =
+      !_chatAssistantHasSubstantiveDisplayContent(active) &&
+          !_chatAssistantHasSubstantiveDisplayContent(persisted);
+  final statusOnlyActiveMatchesSubstantivePersisted =
+      !_chatAssistantHasSubstantiveDisplayContent(active) &&
+          active.activity.trim().isNotEmpty &&
+          _chatAssistantHasSubstantiveDisplayContent(persisted);
+  if (statusOnlyRunningPlaceholderMatches ||
+      statusOnlyActiveMatchesSubstantivePersisted) {
+    // A background-running chat can be hydrated with a persisted assistant row
+    // and then refreshed with a display-state activeTurn whose only visible
+    // output is its activity/status. Reuse the persisted row instead of
+    // inserting a second assistant message; otherwise the conversation renders
+    // duplicate elapsed "Working for ..." blocks for the same turn.
+    persisted.turnDone = false;
+    persisted.completedAt = null;
+    if (active.activity.trim().isNotEmpty &&
+        !_shouldSuppressDisplayStateActivityStatus(active.activity)) {
+      persisted.setActivity(active.activity);
+    }
+    persisted.workforce ??= active.workforce;
+    return true;
   }
   // Loaded persisted rows default to turnDone even when they are the persisted
   // projection of the still-running active turn. Reopen the matched row so the

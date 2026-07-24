@@ -21,6 +21,37 @@ void _chatTurnTimestampTests() {
       );
     });
 
+    test(
+        'empty outgoing shell survives busy reservation before messages append',
+        () {
+      final chat = ChatConversation(id: 'local-1', title: 'New chat')
+        ..busy = true
+        ..status = 'starting';
+
+      expect(chat.isReusableEmptyChat, isFalse);
+      expect(chat.isEmptyOutgoingTurnShell, isTrue);
+    });
+
+    test('empty outgoing shell allows slash and skill first-turn setup', () {
+      final chat = ChatConversation(id: 'local-2', title: 'New chat')
+        ..busy = true
+        ..status = 'starting'
+        ..AutoByTasteBootstrapped = true
+        ..activeSkills = const [
+          ActiveSkillRef(
+            id: 'skill-1',
+            name: 'Skill',
+            source: 'bundled',
+          ),
+        ];
+
+      expect(chat.isReusableEmptyChat, isFalse);
+      expect(chat.isEmptyOutgoingTurnShell, isTrue);
+
+      chat.messages.add(ChatMessage.user('Hello'));
+      expect(chat.isEmptyOutgoingTurnShell, isFalse);
+    });
+
     test('hydrates message and tool activity createdAt aliases', () {
       final userAt = DateTime.parse('2026-07-18T12:00:00Z');
       final assistantAt = DateTime.parse('2026-07-18T12:00:01Z');
@@ -111,6 +142,87 @@ void _chatTurnTimestampTests() {
       expect(message.elements[1].tool?.output, '/Users/dev/project');
       expect(message.elements[1].startedAt,
           DateTime.parse('2026-07-18T12:00:02Z'));
+    });
+
+    test('stale timeout completion keeps prior output but clears running', () {
+      final previous = RuntimeTool(
+        id: 'tool-1',
+        name: 'Bash',
+        input: '{"command":"pwd"}',
+        output: '/Users/dev/project',
+        isError: false,
+        running: true,
+      );
+      final incomingDone = RuntimeTool(
+        id: 'tool-1',
+        name: 'Bash',
+        input: '{"command":"pwd"}',
+        output: 'command interrupted: timeout',
+        isError: true,
+        running: false,
+      );
+
+      final merged = mergeRuntimeTool(previous, incomingDone);
+
+      expect(merged.output, '/Users/dev/project');
+      expect(merged.isError, isFalse);
+      expect(merged.running, isFalse);
+    });
+
+    test('normalizes vLLM chat-completion chunk content to text event', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'data: ${jsonEncode({
+              'id': 'chatcmpl-1',
+              'object': 'chat.completion.chunk',
+              'choices': [
+                {
+                  'index': 0,
+                  'delta': {
+                    'role': 'assistant',
+                    'content': '## Heading\n\n- one\n- two',
+                  },
+                  'finish_reason': null,
+                },
+              ],
+            })}',
+      );
+
+      expect(event.type, 'text');
+      expect(event.text, '## Heading\n\n- one\n- two');
+    });
+
+    test('normalizes vLLM chat-completion finish chunk to done event', () {
+      final event = RuntimeEvent.fromSseFrame(
+        'data: ${jsonEncode({
+              'id': 'chatcmpl-1',
+              'object': 'chat.completion.chunk',
+              'choices': [
+                {
+                  'index': 0,
+                  'delta': {},
+                  'finish_reason': 'stop',
+                },
+              ],
+            })}',
+      );
+
+      expect(event.type, 'done');
+      expect(event.finishReason, 'stop');
+    });
+
+    test('detects vLLM provider routes for refresh guards', () {
+      expect(
+        const ChatModelRoute(providerId: 'vllm').isVllmProviderRoute,
+        isTrue,
+      );
+      expect(
+        const ChatModelRoute(providerLabel: 'Local vLLM').isVllmProviderRoute,
+        isTrue,
+      );
+      expect(
+        const ChatModelRoute(providerId: 'openai').isVllmProviderRoute,
+        isFalse,
+      );
     });
 
     test('timestamps runtime tool events from event created time', () {
@@ -211,6 +323,153 @@ void _chatTurnTimestampTests() {
         'answer',
       ]);
       expect(conversation.messages[1].tools.values.single.name, 'Bash');
+    });
+
+    test('completed display state clears stale running vLLM tool effects', () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-vllm-done',
+        'status': 'ready',
+        'running': false,
+        'modelRoute': {'providerId': 'vllm'},
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'run pwd',
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'Done.',
+            'created_at': '2026-07-18T12:00:02Z',
+            'conversation_display_mode': 'vllm',
+            'elements': [
+              {
+                'kind': 'tool',
+                'created_at': '2026-07-18T12:00:02Z',
+                'tool': {
+                  'name': 'Bash',
+                  'input': jsonEncode({'command': 'pwd'}),
+                  'running': true,
+                },
+              },
+            ],
+          },
+        ],
+        'activeTurn': {
+          'closed': true,
+          'status': 'ready',
+          'text': 'Done.',
+          'tools': [
+            {
+              'name': 'Bash',
+              'input': jsonEncode({'command': 'pwd'}),
+              'output': '/workspace',
+              'running': true,
+            },
+          ],
+        },
+      });
+
+      final conversation = state.toChatConversation(title: 'vLLM done');
+      final assistant = conversation.messages.last;
+
+      expect(conversation.busy, isFalse);
+      expect(conversation.activeAssistant, isNull);
+      expect(assistant.turnDone, isTrue);
+      expect(assistant.activity, isEmpty);
+      expect(assistant.tools.values, isNotEmpty);
+      expect(assistant.tools.values.any((tool) => tool.running), isFalse);
+      expect(
+        assistant.elements
+            .where((element) => element.kind == ConversationElementKind.tool)
+            .map((element) => element.tool?.running),
+        everyElement(isFalse),
+      );
+    });
+
+    test(
+        'reopening background running chat reuses latest assistant for status-only active turn',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-1',
+        'status': 'running',
+        'running': true,
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'Write code',
+            'seq': 1,
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'I am working on it.',
+            'seq': 2,
+            'created_at': '2026-07-18T12:00:02Z',
+          },
+        ],
+        'activeTurn': {
+          // Some vLLM/materialized-view payloads expose only an event seq and
+          // activity while the persisted assistant row has the message seq.
+          'seq': 99,
+          'status': 'streaming',
+          'closed': false,
+        },
+      });
+
+      final conversation = state.toChatConversation();
+
+      expect(conversation.messages, hasLength(2));
+      final assistant = conversation.messages.last;
+      expect(assistant.role, MessageRole.assistant);
+      expect(assistant.text, 'I am working on it.');
+      expect(assistant.activity, 'streaming');
+      expect(assistant.turnDone, isFalse);
+      expect(conversation.activeAssistant, same(assistant));
+    });
+
+    test(
+        'status-only active turn does not bind to older assistant below newer user prompt',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-1',
+        'status': 'running',
+        'running': true,
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'first prompt',
+            'seq': 1,
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'first answer',
+            'seq': 2,
+            'created_at': '2026-07-18T12:00:02Z',
+          },
+          {
+            'role': 'user',
+            'text': 'second prompt',
+            'seq': 3,
+            'created_at': '2026-07-18T12:00:03Z',
+          },
+        ],
+        'activeTurn': {
+          'seq': 2,
+          'status': 'streaming',
+          'closed': false,
+          'created_at': '2026-07-18T12:00:04Z',
+        },
+      });
+
+      final conversation = state.toChatConversation();
+
+      expect(conversation.messages, hasLength(4));
+      expect(conversation.messages[1].text, 'first answer');
+      expect(conversation.messages[1].turnDone, isTrue);
+      expect(conversation.messages[3].activity, 'streaming');
+      expect(conversation.activeAssistant, same(conversation.messages[3]));
     });
   });
 }
@@ -583,6 +842,157 @@ void _turnWorkSummaryTests() {
       expect(assistants.single.id, 'msg-assistant-1');
       expect(assistants.single.seq, 2);
       expect(assistants.single.turnDone, isFalse);
+    });
+
+    test(
+        'reconcile removes duplicate running assistant when refreshed projection has only status activity',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final liveActive = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      );
+      existing.messages.addAll([
+        ChatMessage.user('background prompt'),
+        liveActive,
+      ]);
+      existing.activeAssistant = liveActive;
+
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final projectedActive = ChatMessage.assistant(
+        '',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..setActivity('running');
+      refreshed.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        projectedActive,
+      ]);
+      refreshed.activeAssistant = projectedActive;
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      final assistants = existing.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.single, same(existing.activeAssistant));
+      expect(assistants.single, same(liveActive));
+      expect(assistants.single.activity, isEmpty);
+      expect(assistants.single.id, anyOf('', 'msg-assistant-1'));
+      expect(assistants.single.seq, anyOf(0, 2));
+    });
+
+    test(
+        'reconcile dedupes status-only running assistants with event seq mismatch',
+        () {
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final liveActive = ChatMessage.assistant(
+        '',
+        seq: 42,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..setActivity('streaming');
+      existing.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        liveActive,
+      ]);
+      existing.activeAssistant = liveActive;
+
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final projectedActive = ChatMessage.assistant(
+        '',
+        seq: 99,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..setActivity('running');
+      refreshed.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        projectedActive,
+      ]);
+      refreshed.activeAssistant = projectedActive;
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      final assistants = existing.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.single, same(existing.activeAssistant));
+      expect(assistants.single, same(liveActive));
+      expect(assistants.single.seq, anyOf(42, 99));
+      expect(assistants.single.turnDone, isFalse);
+      expect(
+        turnWorkSummariesForChat(existing)
+            .where((summary) => summary.active)
+            .toList(),
+        isEmpty,
+      );
+    });
+
+    test(
+        'reconcile dedupes tool-only running assistants for same background turn',
+        () {
+      final tool = RuntimeTool(
+        id: 'tool-running',
+        name: 'bash',
+        input: jsonEncode({'command': 'sleep 30'}),
+        output: '',
+        isError: false,
+        running: true,
+      );
+      final existing = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final liveActive = ChatMessage.assistant(
+        '',
+        seq: 42,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:05Z'),
+      )..upsertTool(tool);
+      existing.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        liveActive,
+      ]);
+      existing.activeAssistant = liveActive;
+
+      final refreshed = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..busy = true
+        ..status = 'running';
+      final projectedActive = ChatMessage.assistant(
+        '',
+        seq: 99,
+        turnDone: false,
+        startedAt: DateTime.parse('2026-07-15T00:00:02Z'),
+      )..upsertTool(tool);
+      refreshed.messages.addAll([
+        ChatMessage.user('background prompt')..seq = 1,
+        projectedActive,
+      ]);
+      refreshed.activeAssistant = projectedActive;
+
+      reconcileRefreshedChatInPlace(existing, refreshed, backendRunning: true);
+
+      final assistants = existing.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.single, same(existing.activeAssistant));
+      expect(assistants.single, same(liveActive));
+      expect(assistants.single.tools.values, hasLength(1));
+      expect(assistants.single.text, isEmpty);
+      expect(assistants.single.reasoningText, isEmpty);
     });
 
     test(
@@ -1076,6 +1486,47 @@ void _terminalConversationStatusTests() {
       expect(store.summaryFor('chat-store-complete')?.running, isFalse);
       expect(store.summaryFor('chat-store-complete')?.status, 'completed');
     });
+
+    test('background preview updates preserve history row order timestamp', () {
+      final olderUpdatedAt = DateTime.utc(2025, 1, 1, 12);
+      final newerUpdatedAt = DateTime.utc(2025, 1, 2, 12);
+      final store = ConversationStore();
+      store.upsertSummary(ConversationSummary(
+        chatId: 'older-running-chat',
+        title: 'Older running chat',
+        preview: 'working',
+        workspacePath: '/workspace',
+        messageCount: 2,
+        running: true,
+        updatedAt: olderUpdatedAt,
+      ));
+      store.upsertSummary(ConversationSummary(
+        chatId: 'newer-chat',
+        title: 'Newer chat',
+        preview: 'already newer',
+        workspacePath: '/workspace',
+        messageCount: 2,
+        updatedAt: newerUpdatedAt,
+      ));
+
+      store.applyBackgroundText(
+        'older-running-chat',
+        ' streamed chunk',
+        running: true,
+      );
+
+      final older = store.summaryFor('older-running-chat')!;
+      expect(older.preview, contains('streamed chunk'));
+      expect(older.updatedAt, olderUpdatedAt);
+
+      final sorted = sortProjectChatHistoryByTimestampDesc(
+        store.summaries.values.map(ProjectChatHistoryItem.fromSummary),
+      );
+      expect(sorted.map((item) => item.chatId), [
+        'newer-chat',
+        'older-running-chat',
+      ]);
+    });
   });
 }
 
@@ -1544,6 +1995,45 @@ void main() {
       expect(conversation.activeAssistant, same(conversation.messages.last));
     });
 
+    test('ChatDisplayState does not duplicate status-only running active turn',
+        () {
+      final startedAt = DateTime.parse('2026-01-01T00:00:02Z');
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(
+            role: 'user',
+            text: 'keep working in background',
+            createdAt: DateTime.parse('2026-01-01T00:00:01Z'),
+            seq: 11,
+          ),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: '',
+            createdAt: startedAt,
+            seq: 12,
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: startedAt,
+          seq: 12,
+          status: 'running',
+        ),
+      ).toChatConversation();
+
+      expect(conversation.messages.map((message) => message.role).toList(), [
+        MessageRole.user,
+        MessageRole.assistant,
+      ]);
+      expect(conversation.assistantCount, 1);
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+      expect(conversation.activeAssistant?.turnDone, isFalse);
+      expect(conversation.activeAssistant?.activity, 'running');
+    });
+
     test(
         'ChatDisplayState prefers fresher active turn over stale persisted active row',
         () {
@@ -1791,6 +2281,39 @@ void main() {
       expect(
         conversation.messages.map((message) => message.text).toList(),
         ['hello', 'done'],
+      );
+    });
+
+    test(
+        'ChatDisplayState does not duplicate identity-less status-only running active turn',
+        () {
+      final startedAt = DateTime.parse('2026-01-01T00:00:02Z');
+
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'running',
+        running: true,
+        messages: [
+          ProjectChatMessage(role: 'user', text: 'hello', seq: 1),
+          ProjectChatMessage(
+            role: 'assistant',
+            text: '',
+            createdAt: startedAt,
+            seq: 2,
+          ),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          startedAt: startedAt,
+          status: 'running',
+        ),
+      ).toChatConversation();
+
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+      expect(conversation.assistantCount, 1);
+      expect(
+        conversation.messages
+            .where((message) => message.role == MessageRole.assistant),
+        hasLength(1),
       );
     });
 

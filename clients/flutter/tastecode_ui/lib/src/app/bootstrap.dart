@@ -11,6 +11,7 @@ Future<void> bootstrapTasteCodeApp() async {
   await runZonedGuarded<Future<void>>(() async {
     flutterZone = Zone.current;
     WidgetsFlutterBinding.ensureInitialized();
+    runApp(const _TasteCodeStartupLoadingApp());
     await _configureMacOSWindow();
     final runtimePairing = await _loadRuntimePairingFromPreferences();
     final pairedUrl = runtimePairing.url;
@@ -101,6 +102,70 @@ Future<({String url, String token})>
       stack: stackTrace.toString(),
     );
     return _emptyRuntimePairing();
+  }
+}
+
+class _TasteCodeStartupLoadingApp extends StatelessWidget {
+  const _TasteCodeStartupLoadingApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'TasteCode',
+      color: tcAppBackground,
+      home: Scaffold(
+        backgroundColor: tcAppBackground,
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [tcAppBackground, tcConversationBackground],
+            ),
+          ),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111827),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFF253244)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 28,
+                    offset: Offset(0, 16),
+                  ),
+                ],
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFF60A5FA),
+                    ),
+                  ),
+                  SizedBox(width: 12),
+                  Text(
+                    'Starting TasteCode…',
+                    style: TextStyle(
+                      color: Color(0xFFE5E7EB),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

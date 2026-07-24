@@ -2402,7 +2402,12 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
     _controller = AnimationController(
       vsync: this,
       duration: assistantRevealProfileForTextLength(widget.textLength).duration,
-    )..forward();
+    );
+    if (widget.isStreaming) {
+      _controller.forward();
+    } else {
+      _controller.value = 1;
+    }
   }
 
   @override
@@ -2410,7 +2415,14 @@ class _AssistantBlurryRevealState extends State<AssistantBlurryReveal>
     super.didUpdateWidget(oldWidget);
     final profile = assistantRevealProfileForTextLength(widget.textLength);
     _controller.duration = profile.duration;
-    if (widget.revealKey != oldWidget.revealKey) {
+    if (!widget.isStreaming) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+      _controller.value = 1;
+      return;
+    }
+    if (!oldWidget.isStreaming || widget.revealKey != oldWidget.revealKey) {
       _controller
         ..reset()
         ..forward();

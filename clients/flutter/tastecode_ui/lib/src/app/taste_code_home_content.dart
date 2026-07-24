@@ -540,12 +540,16 @@ class ConversationSurfaceTestHarness extends StatefulWidget {
     this.compactAssistantHistory = false,
     this.completedHistoryReplay = false,
     this.workspacePath = '',
+    this.hydrating = false,
+    this.running = false,
   });
 
   final List<ChatMessage> messages;
   final bool compactAssistantHistory;
   final bool completedHistoryReplay;
   final String workspacePath;
+  final bool hydrating;
+  final bool running;
 
   @override
   State<ConversationSurfaceTestHarness> createState() =>
@@ -571,7 +575,8 @@ class _ConversationSurfaceTestHarnessState
         body: _TasteCodeConversationSurface(
           chatId: 'test-chat',
           hydrationError: null,
-          hydrating: false,
+          hydrating: widget.hydrating,
+          running: widget.running,
           messages: widget.messages,
           compactAssistantHistory: widget.compactAssistantHistory,
           completedHistoryReplay: widget.completedHistoryReplay,
@@ -696,6 +701,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     required this.chatId,
     required this.hydrationError,
     required this.hydrating,
+    required this.running,
     required this.messages,
     this.compactAssistantHistory = false,
     this.completedHistoryReplay = false,
@@ -721,6 +727,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final String chatId;
   final String? hydrationError;
   final bool hydrating;
+  final bool running;
   final List<ChatMessage> messages;
   final bool compactAssistantHistory;
   final bool completedHistoryReplay;
@@ -773,7 +780,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
         detail: error,
       );
     }
-    if (hydrating && messages.isEmpty) {
+    if ((hydrating || running) && messages.isEmpty) {
       return const _TasteCodeConversationStatus(
         title: 'Loading conversation details…',
         loading: true,
@@ -789,13 +796,13 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     final visibleMessages = _dedupedConversationStatusOnlyAssistantBlocks(
       orderedMessages,
     );
-    final messageIndexes = _messageIndexes(orderedMessages);
+    final messageIndexes = _messageIndexes(visibleMessages);
     final completedHistoryTurns = (completedHistoryReplay ||
             _shouldCompactCompletedAssistantHistory(
               compactAssistantHistory: compactAssistantHistory,
               messages: visibleMessages,
             ))
-        ? completedHistoryTurnsForMessages(orderedMessages)
+        ? completedHistoryTurnsForMessages(visibleMessages)
         : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
     final itemCount = renderCompletedHistoryTurns

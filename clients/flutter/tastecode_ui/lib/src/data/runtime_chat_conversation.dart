@@ -130,13 +130,24 @@ class ChatConversation {
   bool get canStop => busy && activeTurnSubscription != null;
 
   bool get isReusableEmptyChat {
-    return activeSkills.isEmpty &&
-        messages.isEmpty &&
-        toolFeed.isEmpty &&
-        queuedInputs.isEmpty &&
-        activeAssistant == null &&
+    return isEmptyOutgoingTurnShell &&
+        activeSkills.isEmpty &&
         !AutoByTasteBootstrapped &&
         !busy;
+  }
+
+  /// Empty local conversation shell that is allowed to be promoted to a
+  /// backend chat for the first outgoing turn. Unlike [isReusableEmptyChat],
+  /// this remains true after the submit path reserves the chat with
+  /// `busy = true` and after slash/skill setup marks the chat bootstrapped or
+  /// attaches active skills. The first visible user/assistant messages have not
+  /// been appended yet, so callers must avoid rendering an empty conversation
+  /// surface for this transient state.
+  bool get isEmptyOutgoingTurnShell {
+    return messages.isEmpty &&
+        toolFeed.isEmpty &&
+        queuedInputs.isEmpty &&
+        activeAssistant == null;
   }
 
   /// Drops the heavy in-memory message bodies, tool feed and active assistant
@@ -1287,7 +1298,30 @@ bool _chatMessagesRepresentSameRunningStatusBlock(
     return false;
   }
   if (a.seq > 0 && b.seq > 0 && a.seq != b.seq) {
-    return false;
+    final bothContentFree = !_chatAssistantHasSubstantiveDisplayContent(a) &&
+        !_chatAssistantHasSubstantiveDisplayContent(b);
+    final bothNarrativeFree = !_chatAssistantHasNarrativeDisplayContent(a) &&
+        !_chatAssistantHasNarrativeDisplayContent(b);
+    final hasStableIdentity = aId.isNotEmpty || bId.isNotEmpty;
+    final aWorkforce = a.workforce;
+    final bWorkforce = b.workforce;
+    final bothHaveWorkforce = aWorkforce != null &&
+        !aWorkforce.isEmpty &&
+        bWorkforce != null &&
+        !bWorkforce.isEmpty;
+    // Display-state activeTurn seqs can be event seqs rather than persisted
+    // message seqs. When both running assistant rows are only status/activity
+    // placeholders, do not let mismatched id-less seqs prevent deduping: keeping
+    // both rows renders duplicate elapsed "Working for ..." blocks when a
+    // background-running project or standalone chat is reopened/refreshed.
+    final overlappingRunningTools =
+        _chatAssistantRunningToolsOverlapForStatusDedupe(a, b);
+    if (hasStableIdentity ||
+        (!bothContentFree && !bothNarrativeFree) ||
+        (bothHaveWorkforce && !bothNarrativeFree) ||
+        (!bothContentFree && !overlappingRunningTools && !bothHaveWorkforce)) {
+      return false;
+    }
   }
   // Reconnecting a web client can briefly combine the live active assistant
   // placeholder with the refreshed display-state projection for the same turn.
@@ -1296,9 +1330,12 @@ bool _chatMessagesRepresentSameRunningStatusBlock(
   // Only collapse content-free running placeholders here; messages with text,
   // reasoning, tools, asks, or distinct workforce data are handled by the more
   // specific identity/workforce checks above.
-  if (_chatAssistantHasSubstantiveDisplayContent(a) ||
-      _chatAssistantHasSubstantiveDisplayContent(b)) {
+  if (_chatAssistantHasNarrativeDisplayContent(a) ||
+      _chatAssistantHasNarrativeDisplayContent(b)) {
     return false;
+  }
+  if (_chatAssistantRunningToolsOverlapForStatusDedupe(a, b)) {
+    return true;
   }
   final aWorkforce = a.workforce;
   final bWorkforce = b.workforce;
@@ -1309,6 +1346,59 @@ bool _chatMessagesRepresentSameRunningStatusBlock(
     return _workforcesOverlapForActiveSummaryDedupe(aWorkforce, bWorkforce);
   }
   return true;
+}
+
+bool _chatAssistantHasNarrativeDisplayContent(ChatMessage message) {
+  if (message.text.trim().isNotEmpty ||
+      message.reasoningText.trim().isNotEmpty ||
+      message.asks.isNotEmpty) {
+    return true;
+  }
+  return message.elements.any((element) {
+    switch (element.kind) {
+      case ConversationElementKind.text:
+      case ConversationElementKind.reasoning:
+      case ConversationElementKind.steerPrompt:
+        return element.text.trim().isNotEmpty;
+      case ConversationElementKind.ask:
+        return element.ask != null;
+      case ConversationElementKind.tool:
+        return false;
+    }
+  });
+}
+
+bool _chatAssistantRunningToolsOverlapForStatusDedupe(
+  ChatMessage a,
+  ChatMessage b,
+) {
+  if (a.tools.isEmpty || b.tools.isEmpty) {
+    return false;
+  }
+  for (final left in a.tools.values) {
+    if (!left.running) {
+      continue;
+    }
+    for (final right in b.tools.values) {
+      if (!right.running) {
+        continue;
+      }
+      final leftId = left.id.trim();
+      final rightId = right.id.trim();
+      if (leftId.isNotEmpty && leftId == rightId) {
+        return true;
+      }
+      if (left.key.trim().isNotEmpty && left.key == right.key) {
+        return true;
+      }
+      if (left.name.trim().isNotEmpty &&
+          left.name.trim() == right.name.trim() &&
+          left.input.trim() == right.input.trim()) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 bool _chatAssistantHasSubstantiveDisplayContent(ChatMessage message) {

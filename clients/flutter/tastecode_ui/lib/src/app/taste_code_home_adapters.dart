@@ -614,7 +614,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
     return _TasteCodeConversationSurface(
       chatId: canonicalChatHistoryId(activeChat.id),
       hydrationError: _chatHydrationErrors[_activeChatId],
-      hydrating: _hydratingChatIds.contains(_activeChatId),
+      hydrating:
+          _hydratingChatIds.contains(canonicalChatHistoryId(activeChat.id)),
+      running: activeChat.busy || activeChat.hasLiveWork,
       messages: activeChat.messages,
       compactAssistantHistory: true,
       completedHistoryReplay: completedHistoryReplay,
