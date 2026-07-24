@@ -1,0 +1,89 @@
+{
+  "manifestVersion": 2,
+  "name": "google-workspace-cli",
+  "displayName": "Google Workspace CLI",
+  "version": "0.1.0",
+  "description": "Plugin-owned Google Workspace CLI (gws) for Drive, Gmail, Sheets, Calendar, Docs, and Chat workflows.",
+  "homepage": "https://github.com/googleworkspace/cli",
+  "repository": "https://github.com/googleworkspace/cli",
+  "permissions": [
+    "read",
+    "write",
+    "execute"
+  ],
+  "defaultEnabled": false,
+  "mcpServers": {
+    "google-workspace": {
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "gws"
+      ],
+      "stdio_framing": "line",
+      "env": {
+        "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE": {
+          "secret": false,
+          "required": false,
+          "value": "~/.config/gws/client_secret.json",
+          "prompt": "Path to Google OAuth client credentials JSON file."
+        },
+        "GOOGLE_WORKSPACE_CLI_TOKEN": {
+          "secret": true,
+          "required": false,
+          "prompt": "OAuth access token for Google Workspace. Prefer authenticating via gws auth setup which stores tokens securely."
+        }
+      },
+      "smokeTests": [
+        {
+          "name": "auth-status",
+          "tool": "gws_auth_status",
+          "input": {},
+          "expect": {
+            "success": true,
+            "nonEmpty": true
+          }
+        }
+      ],
+      "defaultToolsets": [
+        "drive",
+        "gmail",
+        "sheets",
+        "calendar",
+        "docs",
+        "chat"
+      ],
+      "toolsets": [
+        {
+          "name": "drive",
+          "description": "Google Drive: list files, upload/download, create folders, search, and manage file permissions.",
+          "default": true
+        },
+        {
+          "name": "gmail",
+          "description": "Gmail: list messages, read emails, send emails, search, and manage labels.",
+          "default": true
+        },
+        {
+          "name": "sheets",
+          "description": "Google Sheets: read/write spreadsheets, manage sheets, and perform data operations.",
+          "default": true
+        },
+        {
+          "name": "calendar",
+          "description": "Google Calendar: list events, create/update events, manage calendars, and check availability.",
+          "default": true
+        },
+        {
+          "name": "docs",
+          "description": "Google Docs: read/write documents, manage content, and perform text operations.",
+          "default": true
+        },
+        {
+          "name": "chat",
+          "description": "Google Chat: list spaces, send messages, manage conversations, and interact with Chat bots.",
+          "default": true
+        }
+      ]
+    }
+  }
+}

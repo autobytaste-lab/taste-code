@@ -314,6 +314,21 @@ bool _activeTurnProjectionMatchesLatestPersistedAssistant({
           .toSet()
           .intersection(persisted.tools.keys.toSet())
           .isNotEmpty;
+  final toolInputMatches = active.tools.isNotEmpty &&
+      persisted.tools.isNotEmpty &&
+      active.tools.values.any(
+        (activeTool) => persisted.tools.values.any(
+          (persistedTool) =>
+              activeTool.name.trim().isNotEmpty &&
+              activeTool.name == persistedTool.name &&
+              _toolInputsRepresentSameCall(
+                  activeTool.input, persistedTool.input),
+        ),
+      );
+  final runningActiveOverlapsSubstantiveLatest = !active.turnDone &&
+      _chatAssistantHasSubstantiveDisplayContent(active) &&
+      _chatAssistantHasSubstantiveDisplayContent(persisted) &&
+      (textMatches || reasoningMatches || toolMatches || toolInputMatches);
   final statusOnlyRunningPlaceholderMatches = !active.turnDone &&
       !_chatAssistantHasSubstantiveDisplayContent(active) &&
       !_chatAssistantHasSubstantiveDisplayContent(persisted) &&
@@ -329,8 +344,43 @@ bool _activeTurnProjectionMatchesLatestPersistedAssistant({
   return textMatches ||
       reasoningMatches ||
       toolMatches ||
+      runningActiveOverlapsSubstantiveLatest ||
       statusOnlyRunningPlaceholderMatches ||
       statusOnlyActiveMatchesLatestAssistant;
+}
+
+bool _toolInputsRepresentSameCall(String a, String b) {
+  final normalizedA = _normalizedToolInput(a);
+  final normalizedB = _normalizedToolInput(b);
+  return normalizedA.isNotEmpty && normalizedA == normalizedB;
+}
+
+String _normalizedToolInput(String input) {
+  final trimmed = input.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+  try {
+    return jsonEncode(_canonicalJsonValue(jsonDecode(trimmed)));
+  } catch (_) {
+    return trimmed.replaceAll(RegExp(r'\s+'), ' ');
+  }
+}
+
+dynamic _canonicalJsonValue(dynamic value) {
+  if (value is Map) {
+    final entries = value.entries
+        .map((entry) => MapEntry(entry.key.toString(), entry.value))
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return <String, dynamic>{
+      for (final entry in entries) entry.key: _canonicalJsonValue(entry.value),
+    };
+  }
+  if (value is List) {
+    return value.map(_canonicalJsonValue).toList();
+  }
+  return value;
 }
 
 bool _mergeClosedActiveTurnIntoPersistedAssistant({
@@ -467,6 +517,18 @@ bool _mergeActiveTurnIntoPersistedAssistant({
   }
 
   for (final tool in active.tools.values) {
+    final equivalentExisting = persisted.tools.values.where((existingTool) {
+      return existingTool.name.trim().toLowerCase() ==
+              tool.name.trim().toLowerCase() &&
+          _normalizedToolInput(existingTool.input) ==
+              _normalizedToolInput(tool.input);
+    }).firstOrNull;
+    if (equivalentExisting != null && equivalentExisting.key != tool.key) {
+      final merged = tool.copyWith(id: equivalentExisting.id);
+      persisted.upsertTool(merged);
+      changed = true;
+      continue;
+    }
     final before = persisted.tools.length;
     final existing = persisted.tools[tool.key];
     if (existing == null || existing != tool) {

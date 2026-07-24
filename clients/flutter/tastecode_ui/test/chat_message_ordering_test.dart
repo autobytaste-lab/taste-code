@@ -641,6 +641,75 @@ void main() {
       expect(chat.messages.last.turnDone, isFalse);
     });
 
+    test('10c merges id-less vLLM active turn with latest persisted assistant',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'build it', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'persisted tool transcript',
+            seq: 2,
+            id: 'persisted-assistant',
+            elements: [
+              {
+                'kind': 'tool',
+                'tool': {
+                  'id': 'call-persisted',
+                  'name': 'bash',
+                  'input': '{"command":"git status --short","allowedMounts":["/workspace"]}',
+                  'output': '',
+                  'running': true,
+                },
+              },
+            ],
+            tools: [
+              {
+                'id': 'call-persisted',
+                'name': 'bash',
+                'input': '{"command":"git status --short","allowedMounts":["/workspace"]}',
+                'output': '',
+                'running': true,
+              },
+            ],
+          ),
+        ],
+        activeTurn: {
+          // vLLM display state can omit the persisted message id and carry an
+          // event seq instead of the assistant message seq. The overlapping
+          // tool call identifies this as the same latest running turn, so it
+          // must not render as a second "Working for ..." assistant row.
+          'seq': 42,
+          'text': 'active projection text',
+          'status': 'Working',
+          'tools': [
+            {
+              'id': 'call-active',
+              'name': 'bash',
+              'input': '{\n  "allowedMounts": ["/workspace"],\n  "command" : "git status --short"\n}',
+              'output': '',
+              'running': true,
+            },
+          ],
+        },
+      ));
+
+      expect(chat.messages, hasLength(2));
+      expect(chat.activeAssistant, same(chat.messages.last));
+      expect(chat.messages.last.id, 'persisted-assistant');
+      expect(chat.messages.last.seq, 2);
+      expect(chat.messages.last.turnDone, isFalse);
+      expect(
+        chat.messages.where((message) => message.role == MessageRole.assistant),
+        hasLength(1),
+      );
+      expect(chat.messages.last.activity, 'Working');
+      expect(chat.messages.last.tools, hasLength(1));
+      expect(chat.messages.last.tools.values.single.id, 'call-persisted');
+    });
+
     test('10b worked-only active turn does not create an assistant message',
         () {
       final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
