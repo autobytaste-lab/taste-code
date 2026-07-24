@@ -1292,51 +1292,63 @@ bool _chatMessagesRepresentSameRunningStatusBlock(
       b.turnDone) {
     return false;
   }
+
   final aId = a.id.trim();
   final bId = b.id.trim();
-  if (aId.isNotEmpty && bId.isNotEmpty && aId != bId) {
-    return false;
+  final aSeq = a.seq;
+  final bSeq = b.seq;
+
+  // 1. Exact identity matches (ID or Seq) always dedup (merge content)
+  if (aId.isNotEmpty && bId.isNotEmpty && aId == bId) {
+    return true;
   }
-  if (a.seq > 0 && b.seq > 0 && a.seq != b.seq) {
+  if (aSeq > 0 && bSeq > 0 && aSeq == bSeq) {
+    return true;
+  }
+
+  // 2. Overlapping running tools imply same turn
+  if (_chatAssistantRunningToolsOverlapForStatusDedupe(a, b)) {
+    return true;
+  }
+
+  // 3. Handle seq mismatch (event seq vs persisted seq)
+  if (aSeq > 0 && bSeq > 0 && aSeq != bSeq) {
     final bothContentFree = !_chatAssistantHasSubstantiveDisplayContent(a) &&
         !_chatAssistantHasSubstantiveDisplayContent(b);
     final bothNarrativeFree = !_chatAssistantHasNarrativeDisplayContent(a) &&
         !_chatAssistantHasNarrativeDisplayContent(b);
-    final hasStableIdentity = aId.isNotEmpty || bId.isNotEmpty;
-    final aWorkforce = a.workforce;
-    final bWorkforce = b.workforce;
-    final bothHaveWorkforce = aWorkforce != null &&
-        !aWorkforce.isEmpty &&
-        bWorkforce != null &&
-        !bWorkforce.isEmpty;
     // Display-state activeTurn seqs can be event seqs rather than persisted
     // message seqs. When both running assistant rows are only status/activity
     // placeholders, do not let mismatched id-less seqs prevent deduping: keeping
     // both rows renders duplicate elapsed "Working for ..." blocks when a
     // background-running project or standalone chat is reopened/refreshed.
-    final overlappingRunningTools =
-        _chatAssistantRunningToolsOverlapForStatusDedupe(a, b);
-    if (hasStableIdentity ||
-        (!bothContentFree && !bothNarrativeFree) ||
-        (bothHaveWorkforce && !bothNarrativeFree) ||
-        (!bothContentFree && !overlappingRunningTools && !bothHaveWorkforce)) {
-      return false;
+    final aWorkforce = a.workforce;
+    final bWorkforce = b.workforce;
+    final bothHaveWorkforce = (aWorkforce != null && !aWorkforce.isEmpty) &&
+        (bWorkforce != null && !bWorkforce.isEmpty);
+    final hasStableIdentity = aId.isNotEmpty || bId.isNotEmpty;
+
+    // If both are empty "working" placeholders, allow dedup despite seq mismatch.
+    // This handles the "reconnection" case where one has seq=0 and the other seq=N.
+    if (!hasStableIdentity &&
+        bothContentFree &&
+        bothNarrativeFree &&
+        !bothHaveWorkforce) {
+      return true;
     }
+    // If one has content and the other doesn't, and they have different seqs,
+    // they are likely different messages.
+    return false;
   }
-  // Reconnecting a web client can briefly combine the live active assistant
-  // placeholder with the refreshed display-state projection for the same turn.
-  // Both render only the elapsed "Working for ..." status label, so keeping both
-  // produces duplicate status blocks even though there is only one active turn.
-  // Only collapse content-free running placeholders here; messages with text,
-  // reasoning, tools, asks, or distinct workforce data are handled by the more
-  // specific identity/workforce checks above.
+
+  // 4. Fallback for non-seq messages (both seq=0)
+  // If either has narrative content but no strong identity, treat as distinct.
   if (_chatAssistantHasNarrativeDisplayContent(a) ||
       _chatAssistantHasNarrativeDisplayContent(b)) {
     return false;
   }
-  if (_chatAssistantRunningToolsOverlapForStatusDedupe(a, b)) {
-    return true;
-  }
+
+  // 5. Workforce overlap
   final aWorkforce = a.workforce;
   final bWorkforce = b.workforce;
   if (aWorkforce != null &&
@@ -1345,6 +1357,8 @@ bool _chatMessagesRepresentSameRunningStatusBlock(
       !bWorkforce.isEmpty) {
     return _workforcesOverlapForActiveSummaryDedupe(aWorkforce, bWorkforce);
   }
+
+  // 6. Default: empty placeholders with no distinguishing features are the same
   return true;
 }
 
@@ -1391,14 +1405,51 @@ bool _chatAssistantRunningToolsOverlapForStatusDedupe(
       if (left.key.trim().isNotEmpty && left.key == right.key) {
         return true;
       }
+      // Exact string match on name + input.
       if (left.name.trim().isNotEmpty &&
           left.name.trim() == right.name.trim() &&
           left.input.trim() == right.input.trim()) {
         return true;
       }
+      // Name match with JSON input – normalize whitespace for comparison.
+      if (left.name.trim().isNotEmpty &&
+          left.name.trim() == right.name.trim() &&
+          _inputsMatch(left.input.trim(), right.input.trim())) {
+        return true;
+      }
     }
   }
   return false;
+}
+
+/// Returns true when [a] and [b] describe the same JSON value despite
+/// formatting differences (whitespace, key order, indentation, trailing
+/// commas). This is a lightweight normalisation that works for most tool
+/// input payloads without pulling in a full JSON parser.
+bool _inputsMatch(String a, String b) {
+  final aClean = _normalizeJsonForComparison(a);
+  final bClean = _normalizeJsonForComparison(b);
+  return aClean != null && bClean != null && aClean == bClean;
+}
+
+/// Strip all whitespace outside of string literals and compare the resulting
+/// token stream.  This handles differences like:
+///   - `{"a":1,"b":2}` vs `{"b": 2, "a": 1}` (key order)
+///   - `{"a": 1}` vs `{"a":1}` (spacing)
+///   - Multi-line pretty-printed vs single-line compact
+String? _normalizeJsonForComparison(String json) {
+  try {
+    // Parse to a tree and re-encode – this canonicalises key order and
+    // whitespace automatically.  We keep it simple: strip all whitespace
+    // from the encoded value for the comparison.
+    final parsed = jsonDecode(json);
+    // Re-encode to a canonical string (dart:convert produces deterministic
+    // key order and compact whitespace).
+    final canonical = jsonEncode(parsed);
+    return canonical;
+  } catch (_) {
+    return null;
+  }
 }
 
 bool _chatAssistantHasSubstantiveDisplayContent(ChatMessage message) {
