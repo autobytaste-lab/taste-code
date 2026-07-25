@@ -36,7 +36,7 @@ class _Header extends StatelessWidget {
   final String title;
   final String projectName;
   final String status;
-  final RuntimeAutoByTastetatus? AutoByTaste;
+  final RuntimeAutoByTasteStatus? AutoByTaste;
   final bool serverOnline;
   final String serverStatusDetail;
   final bool darkPanelsMode;
@@ -298,7 +298,7 @@ class _HeaderBrandButton extends StatelessWidget {
 class _AutoByTasteGateBadge extends StatelessWidget {
   const _AutoByTasteGateBadge({required this.status});
 
-  final RuntimeAutoByTastetatus status;
+  final RuntimeAutoByTasteStatus status;
 
   @override
   Widget build(BuildContext context) {

@@ -22,7 +22,7 @@ class AutoByTastePanel extends StatefulWidget {
     required this.onRefresh,
   });
 
-  final ProjectAutoByTastetate state;
+  final ProjectAutoByTasteState state;
   final bool connected;
   final bool busy;
   final Future<void> Function(String requirement) onStart;
@@ -108,7 +108,7 @@ class _AutoByTastePanelState extends State<AutoByTastePanel> {
   }
 
   Widget _headerRow() {
-    final stateLabel = AutoByTastetatusLabel(widget.state.status);
+    final stateLabel = autoByTasteStatusLabel(widget.state.status);
     return Row(
       children: [
         Icon(Icons.bolt, color: context.tcPalette.text, size: 18),
@@ -216,7 +216,7 @@ class _AutoByTastePanelState extends State<AutoByTastePanel> {
         ),
         const SizedBox(height: 5),
         Text(
-          AutoByTastetatusLabel(state.status),
+          autoByTasteStatusLabel(state.status),
           style: TextStyle(
             color: state.status == 'active'
                 ? context.tcPalette.text
@@ -295,7 +295,7 @@ class _AutoByTastePanelState extends State<AutoByTastePanel> {
   Widget _detailsTab() {
     final state = widget.state;
     final details = <String>[
-      AutoByTastetatusLabel(state.status),
+      autoByTasteStatusLabel(state.status),
       if (state.skill.isNotEmpty) 'Skill: ${state.skill}',
       if (state.workflowStage.isNotEmpty) 'Stage: ${state.workflowStage}',
       if (state.isTransformer) 'Mode: transformer',

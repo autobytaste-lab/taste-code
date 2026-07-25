@@ -259,8 +259,8 @@ ReviewPanelMode effectiveReviewPanelMode({
   required bool hasMarkdownTabs,
   bool hasXlsxTabs = false,
   required bool hasBrowserTabs,
-  required bool AutoByTasteTabAvailable,
-  required bool AutoByTasteTabOpen,
+  required bool autoByTasteTabAvailable,
+  required bool autoByTasteTabOpen,
 }) {
   return effectiveRightSidebarMode(
     mode: mode,
@@ -356,8 +356,8 @@ ReviewPanelMode effectiveReviewPanelMode({
         mode: ReviewPanelMode.AutoByTaste,
         label: 'AutoByTaste',
         icon: Icons.bolt,
-        available: AutoByTasteTabAvailable,
-        open: AutoByTasteTabOpen,
+        available: autoByTasteTabAvailable,
+        open: autoByTasteTabOpen,
       ),
       RightSidebarTabDescriptor(
         id: 'plugin',

@@ -72,11 +72,11 @@ class _ReviewPanel extends StatelessWidget {
     required this.onShowThinkingBlocksInFullConversationChanged,
     required this.onInsertGsdPrompt,
     required this.onRunGsdPrompt,
-    required this.AutoByTastetate,
-    required this.AutoByTasteConnected,
-    required this.AutoByTasteBusy,
-    required this.AutoByTasteTabAvailable,
-    required this.AutoByTasteTabOpen,
+    required this.autoByTasteState,
+    required this.autoByTasteConnected,
+    required this.autoByTasteBusy,
+    required this.autoByTasteTabAvailable,
+    required this.autoByTasteTabOpen,
     required this.onModeChanged,
     required this.onReviewDiffScopeChanged,
     required this.onSelectMarkdown,
@@ -184,11 +184,11 @@ class _ReviewPanel extends StatelessWidget {
   final ValueChanged<bool> onShowThinkingBlocksInFullConversationChanged;
   final ValueChanged<String> onInsertGsdPrompt;
   final Future<void> Function(String) onRunGsdPrompt;
-  final ProjectAutoByTastetate AutoByTastetate;
-  final bool AutoByTasteConnected;
-  final bool AutoByTasteBusy;
-  final bool AutoByTasteTabAvailable;
-  final bool AutoByTasteTabOpen;
+  final ProjectAutoByTasteState autoByTasteState;
+  final bool autoByTasteConnected;
+  final bool autoByTasteBusy;
+  final bool autoByTasteTabAvailable;
+  final bool autoByTasteTabOpen;
   final ValueChanged<ReviewPanelMode> onModeChanged;
   final ValueChanged<ReviewDiffScope> onReviewDiffScopeChanged;
   final ValueChanged<String> onSelectMarkdown;
@@ -291,8 +291,8 @@ class _ReviewPanel extends StatelessWidget {
       hasMarkdownTabs: markdownTabs.isNotEmpty,
       hasXlsxTabs: xlsxTabs.isNotEmpty,
       hasBrowserTabs: browserTabs.isNotEmpty || mode == ReviewPanelMode.browser,
-      AutoByTasteTabAvailable: AutoByTasteTabAvailable,
-      AutoByTasteTabOpen: AutoByTasteTabOpen,
+      autoByTasteTabAvailable: autoByTasteTabAvailable,
+      autoByTasteTabOpen: autoByTasteTabOpen,
     );
     final headerTotals = effectiveMode == ReviewPanelMode.review
         ? (reviewDiffScope == ReviewDiffScope.latestTurn
@@ -495,8 +495,8 @@ class _ReviewPanel extends StatelessWidget {
         mode: ReviewPanelMode.AutoByTaste,
         label: 'AutoByTaste',
         icon: Icons.bolt,
-        available: AutoByTasteTabAvailable,
-        open: AutoByTasteTabOpen,
+        available: autoByTasteTabAvailable,
+        open: autoByTasteTabOpen,
         selected: effectiveMode == ReviewPanelMode.AutoByTaste,
         restorable: true,
         group: RightSidebarTabGroup.workflow,
@@ -900,8 +900,8 @@ class _ReviewPanel extends StatelessWidget {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              AutoByTastetate.active
-                                  ? AutoByTastetate.status
+                              autoByTasteState.active
+                                  ? autoByTasteState.status
                                   : 'inactive',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -1146,9 +1146,9 @@ class _ReviewPanel extends StatelessWidget {
                                                                       : effectiveMode ==
                                                                               ReviewPanelMode.AutoByTaste
                                                                           ? AutoByTastePanel(
-                                                                              state: AutoByTastetate,
-                                                                              connected: AutoByTasteConnected,
-                                                                              busy: AutoByTasteBusy,
+                                                                              state: autoByTasteState,
+                                                                              connected: autoByTasteConnected,
+                                                                              busy: autoByTasteBusy,
                                                                               onStart: onStartAutoByTaste,
                                                                               onStartTransformer: onStartTransformerAutoByTaste,
                                                                               onRequestMilestone: onRequestAutoByTasteMilestone,

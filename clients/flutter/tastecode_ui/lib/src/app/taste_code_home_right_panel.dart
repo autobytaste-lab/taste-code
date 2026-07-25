@@ -74,7 +74,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     }
   }
 
-  void _applyProjectAutoByTastetate(ProjectAutoByTastetate state) {
+  void _applyProjectAutoByTasteState(ProjectAutoByTasteState state) {
     _projectAutoByTaste = applyAutoByTasteRestState(_projectAutoByTaste, state);
     if (shouldOpenAutoByTasteTabForState(state)) {
       // Keep the AutoByTaste tab available/open while a workflow is active, but
@@ -84,12 +84,12 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     }
   }
 
-  void _applyRuntimeAutoByTastetatus(RuntimeAutoByTastetatus status) {
+  void _applyRuntimeAutoByTasteStatus(RuntimeAutoByTasteStatus status) {
     if (!status.active) {
       return;
     }
-    _applyProjectAutoByTastetate(
-      projectAutoByTastetateFromRuntimeStatus(
+    _applyProjectAutoByTasteState(
+      projectAutoByTasteStateFromRuntimeStatus(
         status,
         projectId: _selectedGatewayProjectID(),
       ),
@@ -116,8 +116,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasXlsxTabs: _xlsxArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
-      AutoByTasteTabAvailable: _autoByTasteTabAvailable,
-      AutoByTasteTabOpen: _autoByTasteTabOpen,
+      autoByTasteTabAvailable: _autoByTasteTabAvailable,
+      autoByTasteTabOpen: _autoByTasteTabOpen,
     );
     if (_reviewMode == ReviewPanelMode.markdown &&
         _markdownArtifactTabs.isNotEmpty &&

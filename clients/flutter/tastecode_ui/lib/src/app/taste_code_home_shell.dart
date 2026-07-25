@@ -43,7 +43,7 @@ class _TasteCodeHomeShellState {
   final String title;
   final String projectName;
   final String status;
-  final RuntimeAutoByTastetatus? AutoByTaste;
+  final RuntimeAutoByTasteStatus? AutoByTaste;
   final bool serverOnline;
   final String serverStatusDetail;
   final bool darkPanelsMode;

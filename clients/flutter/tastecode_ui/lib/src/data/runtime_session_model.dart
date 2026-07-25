@@ -17,8 +17,8 @@ class RuntimeSession {
     required this.providerError,
     required this.contextUsed,
     required this.contextMax,
-    RuntimeAutoByTastetatus? AutoByTaste,
-  }) : AutoByTaste = AutoByTaste ?? const RuntimeAutoByTastetatus.inactive();
+    RuntimeAutoByTasteStatus? AutoByTaste,
+  }) : AutoByTaste = AutoByTaste ?? const RuntimeAutoByTasteStatus.inactive();
 
   factory RuntimeSession.fromJson(Map<String, dynamic> json) {
     return RuntimeSession(
@@ -37,7 +37,7 @@ class RuntimeSession {
       providerError: _string(json['providerError']),
       contextUsed: _int(json['contextUsed']),
       contextMax: _int(json['contextMax']),
-      AutoByTaste: RuntimeAutoByTastetatus.fromJson(json['AutoByTaste']),
+      AutoByTaste: RuntimeAutoByTasteStatus.fromJson(json['AutoByTaste']),
     );
   }
 
@@ -53,7 +53,7 @@ class RuntimeSession {
   final String providerError;
   final int contextUsed;
   final int contextMax;
-  final RuntimeAutoByTastetatus AutoByTaste;
+  final RuntimeAutoByTasteStatus AutoByTaste;
 
   RuntimeSession copyWith({
     String? model,
@@ -62,7 +62,7 @@ class RuntimeSession {
     String? permissionMode,
     String? sessionBackend,
     String? sessionUri,
-    RuntimeAutoByTastetatus? AutoByTaste,
+    RuntimeAutoByTasteStatus? AutoByTaste,
   }) {
     return RuntimeSession(
       model: model ?? this.model,

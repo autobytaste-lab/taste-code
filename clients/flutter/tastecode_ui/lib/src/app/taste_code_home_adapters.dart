@@ -225,11 +225,11 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           _setShowThinkingBlocksInFullConversation,
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
-      AutoByTastetate: _projectAutoByTaste,
-      AutoByTasteConnected: _autoByTasteConnected,
-      AutoByTasteBusy: _autoByTasteBusy,
-      AutoByTasteTabAvailable: _autoByTasteTabAvailable,
-      AutoByTasteTabOpen: _autoByTasteTabOpen,
+      autoByTasteState: _projectAutoByTaste,
+      autoByTasteConnected: _autoByTasteConnected,
+      autoByTasteBusy: _autoByTasteBusy,
+      autoByTasteTabAvailable: _autoByTasteTabAvailable,
+      autoByTasteTabOpen: _autoByTasteTabOpen,
       onModeChanged: (mode) {
         if (mode == ReviewPanelMode.settings) {
           _openSettingsTab();

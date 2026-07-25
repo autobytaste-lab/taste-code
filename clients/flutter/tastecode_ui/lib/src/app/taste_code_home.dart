@@ -149,9 +149,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   StreamSubscription<RealtimeVoiceEvent>? _realtimeVoiceSubscription;
   final _embeddedTerminals = <EmbeddedTerminalSession>[];
   List<RuntimeLogEntry> _developerLogs = const [];
-  ProjectAutoByTastetate _projectAutoByTaste =
-      const ProjectAutoByTastetate.inactive();
-  StreamSubscription<ProjectAutoByTastetreamEvent>? _autoByTasteSubscription;
+  ProjectAutoByTasteState _projectAutoByTaste =
+      const ProjectAutoByTasteState.inactive();
+  StreamSubscription<ProjectAutoByTasteStreamEvent>? _autoByTasteSubscription;
   bool _autoByTasteConnected = false;
   bool _autoByTasteBusy = false;
   List<RuntimeLogSource> _developerLogSources = const [];

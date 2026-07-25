@@ -2235,7 +2235,7 @@ class TasteCodeApi implements RuntimeApiClient {
     }
   }
 
-  Stream<ProjectAutoByTastetreamEvent> streamProjectAutoByTasteEvents(
+  Stream<ProjectAutoByTasteStreamEvent> streamProjectAutoByTasteEvents(
       String projectId) async* {
     final client = _streamClientFactory();
     final request = http.Request(
@@ -2262,7 +2262,7 @@ class TasteCodeApi implements RuntimeApiClient {
           if (frame.trim().isEmpty) {
             continue;
           }
-          yield ProjectAutoByTastetreamEvent.fromSseFrame(frame);
+          yield ProjectAutoByTasteStreamEvent.fromSseFrame(frame);
         }
       }
     } finally {
@@ -2270,7 +2270,7 @@ class TasteCodeApi implements RuntimeApiClient {
     }
   }
 
-  Stream<ProjectAutoByTastetate> streamProjectAutoByTaste(String projectId) {
+  Stream<ProjectAutoByTasteState> streamProjectAutoByTaste(String projectId) {
     return streamProjectAutoByTasteEvents(projectId)
         .where((event) => event.state != null)
         .map((event) => event.state!);
@@ -2674,7 +2674,7 @@ class TasteCodeApi implements RuntimeApiClient {
     }
   }
 
-  Future<ProjectAutoByTastetate> fetchProjectAutoByTaste(
+  Future<ProjectAutoByTasteState> fetchProjectAutoByTaste(
       String projectId) async {
     final response = await _client.get(_uri(
       '/api/gateway/projects/${Uri.encodeComponent(projectId)}/AutoByTaste',
@@ -2682,10 +2682,10 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTasteState.fromJson(jsonDecode(response.body));
   }
 
-  Future<ProjectAutoByTastetate> startProjectAutoByTaste(
+  Future<ProjectAutoByTasteState> startProjectAutoByTaste(
     String projectId, {
     String skill = 'brainstorming',
     String args = '',
@@ -2705,10 +2705,10 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 201) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTasteState.fromJson(jsonDecode(response.body));
   }
 
-  Future<ProjectAutoByTastetate> requestProjectAutoByTasteMilestone(
+  Future<ProjectAutoByTasteState> requestProjectAutoByTasteMilestone(
     String projectId,
     String milestone, {
     String note = '',
@@ -2730,10 +2730,10 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTasteState.fromJson(jsonDecode(response.body));
   }
 
-  Future<ProjectAutoByTastetate> approveProjectAutoByTaste(
+  Future<ProjectAutoByTasteState> approveProjectAutoByTaste(
     String projectId, {
     String note = 'approved',
   }) async {
@@ -2747,7 +2747,7 @@ class TasteCodeApi implements RuntimeApiClient {
     if (response.statusCode != 200) {
       throw TasteCodeApiException(response.statusCode, response.body);
     }
-    return ProjectAutoByTastetate.fromJson(jsonDecode(response.body));
+    return ProjectAutoByTasteState.fromJson(jsonDecode(response.body));
   }
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');

@@ -118,9 +118,9 @@ class RuntimeEvent {
   RuntimeProvider? get provider => data['provider'] == null
       ? null
       : RuntimeProvider.fromJson(_jsonMap(data['provider']));
-  RuntimeAutoByTastetatus? get autoByTaste => data['AutoByTaste'] == null
+  RuntimeAutoByTasteStatus? get autoByTaste => data['AutoByTaste'] == null
       ? null
-      : RuntimeAutoByTastetatus.fromJson(data['AutoByTaste']);
+      : RuntimeAutoByTasteStatus.fromJson(data['AutoByTaste']);
   RuntimeUIErrorSummary? get uiErrors => data['uiErrors'] == null
       ? null
       : RuntimeUIErrorSummary.fromJson(_jsonMap(data['uiErrors']));

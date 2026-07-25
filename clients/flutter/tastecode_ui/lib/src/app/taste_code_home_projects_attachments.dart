@@ -99,7 +99,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _projectAutoByTaste = const ProjectAutoByTasteState.inactive();
       _autoByTasteTabOpen = false;
       if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
@@ -211,7 +211,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         _resetRightPanelTabsForWorkspace();
         _diff = null;
         _gitStatus = null;
-        _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+        _projectAutoByTaste = const ProjectAutoByTasteState.inactive();
         _autoByTasteTabOpen = false;
         if (_reviewMode == ReviewPanelMode.AutoByTaste) {
           _selectFirstOpenRightPanelTab();
@@ -260,7 +260,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         _resetRightPanelTabsForWorkspace();
         _diff = null;
         _gitStatus = null;
-        _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+        _projectAutoByTaste = const ProjectAutoByTasteState.inactive();
         _autoByTasteTabOpen = false;
         if (_reviewMode == ReviewPanelMode.AutoByTaste) {
           _selectFirstOpenRightPanelTab();
@@ -321,7 +321,7 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _resetRightPanelTabsForWorkspace();
       _diff = null;
       _gitStatus = null;
-      _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
+      _projectAutoByTaste = const ProjectAutoByTasteState.inactive();
       _autoByTasteTabOpen = false;
       if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();

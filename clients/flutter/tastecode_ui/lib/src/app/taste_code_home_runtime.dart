@@ -469,7 +469,7 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
       _serverStatusDetail = detail;
       if (session != null) {
         _session = session;
-        _applyRuntimeAutoByTastetatus(session.AutoByTaste);
+        _applyRuntimeAutoByTasteStatus(session.AutoByTaste);
       }
       if (_status == 'runtime offline' || _status == 'reconnecting') {
         _status = _busy ? 'running' : 'ready';

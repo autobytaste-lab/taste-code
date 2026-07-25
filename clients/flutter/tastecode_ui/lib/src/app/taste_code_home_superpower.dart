@@ -20,7 +20,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      _setHomeState(() => _applyProjectAutoByTastetate(state));
+      _setHomeState(() => _applyProjectAutoByTasteState(state));
       _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
@@ -28,7 +28,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _autoByTasteConnected = false;
-        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+        _projectAutoByTaste = preserveAutoByTasteStateOnFailure(
           _projectAutoByTaste,
           code: 'AutoByTaste_refresh_failed',
           message: 'AutoByTaste refresh failed',
@@ -46,12 +46,12 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
           return;
         }
         _setHomeState(() {
-          if (shouldMarkAutoByTastetreamConnected(event)) {
+          if (shouldMarkAutoByTasteStreamConnected(event)) {
             _autoByTasteConnected = true;
           }
           final state = event.state;
           if (state != null) {
-            _applyProjectAutoByTastetate(state);
+            _applyProjectAutoByTasteState(state);
           }
         });
       },
@@ -89,7 +89,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         _rightPanelVisible = true;
         _autoByTasteTabOpen = true;
         _reviewMode = ReviewPanelMode.AutoByTaste;
-        _applyProjectAutoByTastetate(state);
+        _applyProjectAutoByTasteState(state);
       });
       _subscribeProjectAutoByTaste(projectID);
       unawaited(_submitPrompt(
@@ -105,7 +105,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+        _projectAutoByTaste = preserveAutoByTasteStateOnFailure(
           _projectAutoByTaste,
           code: 'AutoByTaste_start_failed',
           message: 'AutoByTaste start failed',
@@ -139,7 +139,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         _rightPanelVisible = true;
         _autoByTasteTabOpen = true;
         _reviewMode = ReviewPanelMode.AutoByTaste;
-        _applyProjectAutoByTastetate(state);
+        _applyProjectAutoByTasteState(state);
       });
       _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
@@ -147,7 +147,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+        _projectAutoByTaste = preserveAutoByTasteStateOnFailure(
           _projectAutoByTaste,
           code: 'AutoByTaste_transformer_start_failed',
           message: 'Transformer mode start failed',
@@ -172,14 +172,14 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      _setHomeState(() => _applyProjectAutoByTastetate(state));
+      _setHomeState(() => _applyProjectAutoByTasteState(state));
       _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       _setHomeState(() {
-        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+        _projectAutoByTaste = preserveAutoByTasteStateOnFailure(
           _projectAutoByTaste,
           code: 'AutoByTaste_milestone_failed',
           message: 'AutoByTaste milestone update failed',
@@ -203,14 +203,14 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       if (!mounted) {
         return;
       }
-      _setHomeState(() => _applyProjectAutoByTastetate(state));
+      _setHomeState(() => _applyProjectAutoByTasteState(state));
       _subscribeProjectAutoByTaste(projectID);
     } catch (_) {
       if (!mounted) {
         return;
       }
       _setHomeState(() {
-        _projectAutoByTaste = preserveAutoByTastetateOnFailure(
+        _projectAutoByTaste = preserveAutoByTasteStateOnFailure(
           _projectAutoByTaste,
           code: 'AutoByTaste_approval_failed',
           message: 'AutoByTaste approval failed',

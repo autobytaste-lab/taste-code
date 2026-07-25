@@ -1067,7 +1067,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
           final session = _session;
           if (autobytaste != null && session != null) {
             _session = session.copyWith(AutoByTaste: autobytaste);
-            _applyRuntimeAutoByTastetatus(autobytaste);
+            _applyRuntimeAutoByTasteStatus(autobytaste);
             chat.status =
                 autobytaste.active ? autobytaste.label : 'AutoByTaste inactive';
           }

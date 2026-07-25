@@ -3,8 +3,8 @@
 // found in the LICENSE file.
 part of 'runtime_models.dart';
 
-class ProjectAutoByTastetate {
-  const ProjectAutoByTastetate({
+class ProjectAutoByTasteState {
+  const ProjectAutoByTasteState({
     required this.projectId,
     required this.active,
     required this.skill,
@@ -24,7 +24,7 @@ class ProjectAutoByTastetate {
     this.lastError,
   });
 
-  const ProjectAutoByTastetate.inactive()
+  const ProjectAutoByTasteState.inactive()
       : projectId = '',
         active = false,
         skill = '',
@@ -43,10 +43,10 @@ class ProjectAutoByTastetate {
         message = '',
         lastError = null;
 
-  factory ProjectAutoByTastetate.fromJson(Object? json) {
+  factory ProjectAutoByTasteState.fromJson(Object? json) {
     final data = _jsonMap(json);
     final status = _string(data['status']);
-    return ProjectAutoByTastetate(
+    return ProjectAutoByTasteState(
       projectId: _string(data['project_id']),
       active: data['active'] == true,
       skill: _string(data['skill']),
@@ -92,7 +92,7 @@ class ProjectAutoByTastetate {
   final String message;
   final AutoByTasteValidationError? lastError;
 
-  ProjectAutoByTastetate copyWith({
+  ProjectAutoByTasteState copyWith({
     String? projectId,
     bool? active,
     String? skill,
@@ -112,7 +112,7 @@ class ProjectAutoByTastetate {
     AutoByTasteValidationError? lastError,
     bool clearLastError = false,
   }) {
-    return ProjectAutoByTastetate(
+    return ProjectAutoByTasteState(
       projectId: projectId ?? this.projectId,
       active: active ?? this.active,
       skill: skill ?? this.skill,
@@ -135,11 +135,11 @@ class ProjectAutoByTastetate {
 
   bool get isTransformer => mode == 'transformer';
 
-  ProjectAutoByTastetate withError(AutoByTasteValidationError error) {
+  ProjectAutoByTasteState withError(AutoByTasteValidationError error) {
     return copyWith(lastError: error);
   }
 
-  ProjectAutoByTastetate withoutError() {
+  ProjectAutoByTasteState withoutError() {
     return copyWith(clearLastError: true);
   }
 }
@@ -198,15 +198,15 @@ class AutoByTasteValidationError {
   final List<String> missingPrerequisites;
 }
 
-class ProjectAutoByTastetreamEvent {
-  const ProjectAutoByTastetreamEvent({
+class ProjectAutoByTasteStreamEvent {
+  const ProjectAutoByTasteStreamEvent({
     required this.type,
     required this.projectId,
     required this.connected,
     this.state,
   });
 
-  factory ProjectAutoByTastetreamEvent.fromSseFrame(String frame) {
+  factory ProjectAutoByTasteStreamEvent.fromSseFrame(String frame) {
     final eventLine = frame
         .split('\n')
         .firstWhere((line) => line.startsWith('event:'), orElse: () => '');
@@ -218,7 +218,7 @@ class ProjectAutoByTastetreamEvent {
         .map((line) => line.substring(5).trim())
         .join('\n');
     if (dataLines.isEmpty) {
-      return ProjectAutoByTastetreamEvent(
+      return ProjectAutoByTasteStreamEvent(
         type: eventType,
         projectId: '',
         connected: eventType == 'ready',
@@ -226,32 +226,32 @@ class ProjectAutoByTastetreamEvent {
     }
     final decoded = _jsonMap(jsonDecode(dataLines));
     final stateJson = decoded['state'];
-    return ProjectAutoByTastetreamEvent(
+    return ProjectAutoByTasteStreamEvent(
       type: _string(decoded['type']).isEmpty
           ? eventType
           : _string(decoded['type']),
       projectId: _string(decoded['project_id']),
       connected: true,
       state:
-          stateJson == null ? null : ProjectAutoByTastetate.fromJson(stateJson),
+          stateJson == null ? null : ProjectAutoByTasteState.fromJson(stateJson),
     );
   }
 
   final String type;
   final String projectId;
   final bool connected;
-  final ProjectAutoByTastetate? state;
+  final ProjectAutoByTasteState? state;
 }
 
-ProjectAutoByTastetate applyAutoByTasteRestState(
-  ProjectAutoByTastetate previous,
-  ProjectAutoByTastetate next,
+ProjectAutoByTasteState applyAutoByTasteRestState(
+  ProjectAutoByTasteState previous,
+  ProjectAutoByTasteState next,
 ) {
   return next.withoutError();
 }
 
-ProjectAutoByTastetate preserveAutoByTastetateOnFailure(
-  ProjectAutoByTastetate previous, {
+ProjectAutoByTasteState preserveAutoByTasteStateOnFailure(
+  ProjectAutoByTasteState previous, {
   required String code,
   required String message,
 }) {
@@ -261,15 +261,15 @@ ProjectAutoByTastetate preserveAutoByTastetateOnFailure(
   ));
 }
 
-bool shouldMarkAutoByTastetreamConnected(ProjectAutoByTastetreamEvent event) {
+bool shouldMarkAutoByTasteStreamConnected(ProjectAutoByTasteStreamEvent event) {
   return event.connected || event.state != null || event.type.trim().isNotEmpty;
 }
 
-bool shouldOpenAutoByTasteTabForState(ProjectAutoByTastetate state) {
+bool shouldOpenAutoByTasteTabForState(ProjectAutoByTasteState state) {
   return state.active;
 }
 
-String AutoByTastetatusLabel(String status) {
+String autoByTasteStatusLabel(String status) {
   switch (status) {
     case 'active':
       return 'Active';
@@ -283,7 +283,7 @@ String AutoByTastetatusLabel(String status) {
 }
 
 bool canRequestAutoByTasteMilestone(
-  ProjectAutoByTastetate state,
+  ProjectAutoByTasteState state,
   String milestone,
 ) {
   return state.nextRequired == milestone &&
@@ -291,14 +291,14 @@ bool canRequestAutoByTasteMilestone(
           state.milestones[milestone] == false);
 }
 
-ProjectAutoByTastetate projectAutoByTastetateFromRuntimeStatus(
-  RuntimeAutoByTastetatus status, {
+ProjectAutoByTasteState projectAutoByTasteStateFromRuntimeStatus(
+  RuntimeAutoByTasteStatus status, {
   required String projectId,
 }) {
   if (!status.active) {
-    return const ProjectAutoByTastetate.inactive();
+    return const ProjectAutoByTasteState.inactive();
   }
-  return ProjectAutoByTastetate(
+  return ProjectAutoByTasteState(
     projectId: projectId.trim(),
     active: status.active,
     skill: status.skill,
@@ -318,8 +318,8 @@ ProjectAutoByTastetate projectAutoByTastetateFromRuntimeStatus(
   );
 }
 
-class RuntimeAutoByTastetatus {
-  const RuntimeAutoByTastetatus({
+class RuntimeAutoByTasteStatus {
+  const RuntimeAutoByTasteStatus({
     required this.active,
     required this.skill,
     required this.mode,
@@ -337,7 +337,7 @@ class RuntimeAutoByTastetatus {
     this.selectedSkills = const [],
   });
 
-  const RuntimeAutoByTastetatus.inactive()
+  const RuntimeAutoByTasteStatus.inactive()
       : active = false,
         skill = '',
         mode = '',
@@ -354,11 +354,11 @@ class RuntimeAutoByTastetatus {
         milestones = const {},
         selectedSkills = const [];
 
-  factory RuntimeAutoByTastetatus.fromJson(Object? json) {
+  factory RuntimeAutoByTasteStatus.fromJson(Object? json) {
     if (json is! Map) {
-      return const RuntimeAutoByTastetatus.inactive();
+      return const RuntimeAutoByTasteStatus.inactive();
     }
-    return RuntimeAutoByTastetatus(
+    return RuntimeAutoByTasteStatus(
       active: json['active'] == true,
       skill: _string(json['skill']),
       mode: _string(json['mode']),
