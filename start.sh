@@ -3,6 +3,9 @@ set -euo pipefail
 
 # Start the TasteCode runtime server and Flutter client together.
 # Optionally start Grafana + Prometheus for runtime monitoring.
+# Auto-activates dev license mode (TASTECODE_LICENSE_DISABLED=1) when no
+# TASTECODE_LICENSE_SERVER_URL is set, so developers get in without needing a
+# real license key.
 #
 # Usage:
 #   ./start.sh [--host HOST] [--port PORT] [--client macos|web] [--tunnel|--no-tunnel] [--grafana|--no-grafana] [--] [extra client args]
@@ -50,6 +53,8 @@ LOG_TAIL_PID=""
 SERVER_OWNED=0
 CLEANUP_DONE=0
 USED_KILL_PORT=0
+AUTO_DEV_LICENSE=0
+NO_LICENSE_FLAG=0
 
 usage() {
   cat >&2 <<'EOF'
@@ -72,6 +77,7 @@ Options:
   --no-grafana         Skip Grafana + Prometheus. Default.
   --reuse-server       Reuse an already-running API instead of rebuilding.
   --rebuild-server     Stop a managed running API and rebuild it. Default.
+  --no-license         Do not auto-enable dev mode; keep any license gate active.
   -h, --help           Show this help.
 
 Environment:
@@ -86,6 +92,9 @@ Environment:
   TASTECODE_GRAFANA_PORT        Grafana bind port. Default: 3000
   TASTECODE_PROMETHEUS_HOST     Prometheus bind host. Default: 127.0.0.1
   TASTECODE_PROMETHEUS_PORT     Prometheus bind port. Default: 9090
+  TASTECODE_LICENSE_DISABLED    Set to "1" to skip license enforcement entirely.
+                                Auto-enabled by start.sh when no license server is
+                                configured (unless --no-license is passed).
 
 Any arguments after -- are forwarded to the selected client script.
 EOF
@@ -167,6 +176,10 @@ while [[ $# -gt 0 ]]; do
       SHOW_LOG="no"
       shift
       ;;
+    --no-license)
+      NO_LICENSE_FLAG=1
+      shift
+      ;;
     --help|-h)
       usage
       exit 0
@@ -245,6 +258,20 @@ if [[ "$HOST_EXPLICIT" == "1" || "$PORT_EXPLICIT" == "1" ]]; then
   API_BASE="http://${API_HOST}:${PORT}"
 else
   API_BASE="${TASTECODE_API_BASE:-http://${API_HOST}:${PORT}}"
+fi
+
+# Auto-dev-license: when no production license server is configured and the
+# developer hasn't explicitly disabled it with --no-license, enable dev mode
+# (TASTECODE_LICENSE_DISABLED=1) so the app starts without an activation gate.
+if [[ "$NO_LICENSE_FLAG" == "0" ]] && [[ -z "${TASTECODE_LICENSE_SERVER_URL:-}" ]]; then
+  if [[ -z "${TASTECODE_LICENSE_DISABLED:-}" ]]; then
+    export TASTECODE_LICENSE_DISABLED=1
+    AUTO_DEV_LICENSE=1
+  fi
+fi
+
+if [[ "$AUTO_DEV_LICENSE" == "1" ]]; then
+  echo "Auto-dev license: TASTECODE_LICENSE_DISABLED=1 (no license gate)"
 fi
 
 stop_runtime_pid() {
