@@ -1029,5 +1029,102 @@ Done.''');
       expect(conversation.messages.single.conversationDisplayMode,
           ConversationDisplayMode.vllm);
     });
+
+    test('vLLM extracted_xml id reuse across iterations does not leave tool running',
+        () {
+      // Regression: vLLM/Qwen3XML emits tool calls with synthetic ids like
+      // "extracted_xml_0". The id index resets per assistant message, so a
+      // later iteration reuses "extracted_xml_0" for a different invocation.
+      // The stream sends: placeholder(running:true) -> result(running:false)
+      // for iteration 1, then placeholder(running:true) -> result(running:false)
+      // for iteration 2, all keyed by "extracted_xml_0". After the turn ends,
+      // no tool should remain in the running state.
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      // Iteration 1: placeholder then result, both id "extracted_xml_0".
+      message.upsertTool(RuntimeTool(
+        id: 'extracted_xml_0',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: 'extracted_xml_0',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '/repo',
+        isError: false,
+        running: false,
+      ));
+      // Iteration 2: same id reused for a different invocation.
+      message.upsertTool(RuntimeTool(
+        id: 'extracted_xml_0',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: 'extracted_xml_0',
+        name: 'bash',
+        input: '{"command":"ls"}',
+        output: 'README.md',
+        isError: false,
+        running: false,
+      ));
+      message.markTurnDone();
+
+      final running = message.tools.values.where((t) => t.running).toList();
+      expect(
+        running,
+        isEmpty,
+        reason: 'No tool should remain running after markTurnDone',
+      );
+    });
+
+    test(
+        'markTurnDone retires a running tool placeholder that has no matching result',
+        () {
+      // Regression for the vLLM "tool call stuck running" bug. When the
+      // backend dedupes a tool use after its running placeholder was already
+      // streamed (same name + canonical input), or when a slow/proxied
+      // transport holds the connection open after the terminal frame, the
+      // per-tool result event may never arrive to retire the placeholder. The
+      // materialized-view retirement path relies on markTurnDone /
+      // finishRunningTools to clear the spinner in that case. This test pins
+      // that invariant: a running placeholder with no result must be retired
+      // by markTurnDone.
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      message.upsertTool(RuntimeTool(
+        id: 'extracted_xml_0',
+        name: 'bash',
+        input: '{"command":"pwd"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      // No result event retires the placeholder; only markTurnDone runs.
+      message.markTurnDone();
+
+      final running = message.tools.values.where((t) => t.running).toList();
+      expect(
+        running,
+        isEmpty,
+        reason:
+            'A running placeholder with no result must be retired by markTurnDone',
+      );
+      expect(message.turnDone, isTrue);
+    });
   });
 }

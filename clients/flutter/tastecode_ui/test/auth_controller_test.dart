@@ -1,5 +1,9 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:tastecode_ui/main.dart';
+import 'package:tastecode_ui/src/auth/google_oauth_client.dart';
 
 void main() {
   group('TasteCodeAuthController', () {
@@ -10,6 +14,9 @@ void main() {
       final controller = TasteCodeAuthController(
         clerk: clerk,
         tokenStore: store,
+        googleOAuthClient: _FakeGoogleOAuthClient(),
+        googleTokenStore: _FakeGoogleOAuthTokenStore(),
+        googleSignIn: _FakeGoogleSignIn(),
         apiFactory: (_) => api,
       );
 
@@ -30,6 +37,9 @@ void main() {
       final controller = TasteCodeAuthController(
         clerk: clerk,
         tokenStore: store,
+        googleOAuthClient: _FakeGoogleOAuthClient(),
+        googleTokenStore: _FakeGoogleOAuthTokenStore(),
+        googleSignIn: _FakeGoogleSignIn(),
         apiFactory: (_) => api,
       );
 
@@ -51,6 +61,9 @@ void main() {
       final controller = TasteCodeAuthController(
         clerk: clerk,
         tokenStore: store,
+        googleOAuthClient: _FakeGoogleOAuthClient(),
+        googleTokenStore: _FakeGoogleOAuthTokenStore(),
+        googleSignIn: _FakeGoogleSignIn(),
         apiFactory: (_) => api,
       );
 
@@ -69,6 +82,9 @@ void main() {
       final controller = TasteCodeAuthController(
         clerk: clerk,
         tokenStore: store,
+        googleOAuthClient: _FakeGoogleOAuthClient(),
+        googleTokenStore: _FakeGoogleOAuthTokenStore(),
+        googleSignIn: _FakeGoogleSignIn(),
         apiFactory: (_) => api,
       );
 
@@ -90,6 +106,9 @@ void main() {
       final controller = TasteCodeAuthController(
         clerk: clerk,
         tokenStore: store,
+        googleOAuthClient: _FakeGoogleOAuthClient(),
+        googleTokenStore: _FakeGoogleOAuthTokenStore(),
+        googleSignIn: _FakeGoogleSignIn(),
         apiFactory: (_) => api,
       );
 
@@ -208,6 +227,38 @@ class _FakeRuntimeAuthApi implements RuntimeAuthApi {
   }
 
   @override
+  Future<RuntimeAuthExchangeResult> exchangeGoogleToken({
+    required String idToken,
+    required String accessToken,
+  }) async {
+    final now = DateTime.utc(2026, 5, 12, 12).toIso8601String();
+    return RuntimeAuthExchangeResult.fromJson({
+      'token': 'tcsess_google',
+      'session': {
+        'id': 'sess_2',
+        'user_id': 'user_2',
+        'identity_id': 'ident_2',
+        'provider': 'google',
+        'expires_at': now,
+      },
+      'user': {
+        'id': 'user_2',
+        'primary_email': 'google_user@example.com',
+        'display_name': 'Google User',
+      },
+      'identity': {
+        'id': 'ident_2',
+        'user_id': 'user_2',
+        'provider': 'google',
+        'provider_subject': 'google_user_2',
+        'email': 'google_user@example.com',
+        'email_verified': true,
+        'display_name': 'Google User',
+      },
+    });
+  }
+
+  @override
   Future<RuntimeAuthState> fetchAuthState() async {
     fetchAuthStateCount += 1;
     return RuntimeAuthState(authenticated: authMeReturnsAuthenticated);
@@ -220,4 +271,53 @@ class _FakeRuntimeAuthApi implements RuntimeAuthApi {
 
   @override
   void dispose() {}
+}
+
+class _FakeGoogleOAuthClient extends GoogleOAuthClient {
+  _FakeGoogleOAuthClient() : super(
+    clientId: 'fake_client_id',
+    clientSecret: 'fake_client_secret',
+    apiBaseUrl: 'http://localhost:9876',
+  );
+
+  @override
+  Future<bool> initiateOAuth({List<String>? scopes}) async => false;
+
+  @override
+  Future<bool> exchangeCode(String code) async => false;
+
+  @override
+  Future<bool> refreshToken() async => false;
+
+  @override
+  Future<bool> clearTokens() async => false;
+
+  @override
+  Future<void> checkStatus() async {}
+}
+
+class _FakeGoogleOAuthTokenStore implements GoogleOAuthTokenStore {
+  _FakeGoogleOAuthTokenStore();
+
+  @override
+  FlutterSecureStorage get storage => const FlutterSecureStorage();
+
+  @override
+  GoogleOAuthToken? get token => null;
+
+  @override
+  bool get hasValidToken => false;
+
+  @override
+  Future<void> store(GoogleOAuthToken token) async {}
+
+  @override
+  Future<void> clear() async {}
+}
+
+class _FakeGoogleSignIn implements GoogleSignIn {
+  _FakeGoogleSignIn();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }

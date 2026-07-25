@@ -8,11 +8,17 @@ class TasteCodeApp extends StatefulWidget {
     super.key,
     required this.api,
     this.authController,
+    this.licenseController,
     this.deepLinkBridge,
   });
 
   final TasteCodeApi api;
   final TasteCodeAuthController? authController;
+
+  /// Optional license controller. When non-null, the app is gated behind a
+  /// [LicenseGate] that shows the activation screen until a valid license is
+  /// present. When null, licensing is treated as off (development builds).
+  final LicenseController? licenseController;
   final TasteCodeDeepLinkBridge? deepLinkBridge;
 
   @override
@@ -41,6 +47,15 @@ class _TasteCodeAppState extends State<TasteCodeApp> {
     });
   }
 
+  Widget _gate(Widget home) {
+    // Wrap the (possibly authed) home in a license gate. If no controller is
+    // wired, LicenseGate shows the child directly — so this is a no-op for
+    // development builds.
+    final license = widget.licenseController;
+    if (license == null) return home;
+    return LicenseGate(controller: license, child: home);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = _palette;
@@ -56,17 +71,18 @@ class _TasteCodeAppState extends State<TasteCodeApp> {
         initialRoute: '/',
         theme: tasteCodeTheme(palette),
         home: widget.authController == null
-            ? TasteCodeHome(
+            ? _gate(TasteCodeHome(
                 api: widget.api,
                 deepLinkBridge: widget.deepLinkBridge,
                 darkPanelsMode: _darkPanelsMode,
                 onTogglePaletteMode: _togglePaletteMode,
-              )
+              ))
             : AuthGate(
                 controller: widget.authController!,
                 child: _AuthenticatedTasteCodeHome(
                   baseApi: widget.api,
-                  controller: widget.authController!,
+                  authController: widget.authController!,
+                  licenseController: widget.licenseController,
                   deepLinkBridge: widget.deepLinkBridge,
                   darkPanelsMode: _darkPanelsMode,
                   onTogglePaletteMode: _togglePaletteMode,
@@ -80,14 +96,16 @@ class _TasteCodeAppState extends State<TasteCodeApp> {
 class _AuthenticatedTasteCodeHome extends StatefulWidget {
   const _AuthenticatedTasteCodeHome({
     required this.baseApi,
-    required this.controller,
+    required this.authController,
+    this.licenseController,
     required this.deepLinkBridge,
     required this.darkPanelsMode,
     required this.onTogglePaletteMode,
   });
 
   final TasteCodeApi baseApi;
-  final TasteCodeAuthController controller;
+  final TasteCodeAuthController authController;
+  final LicenseController? licenseController;
   final TasteCodeDeepLinkBridge? deepLinkBridge;
   final bool darkPanelsMode;
   final VoidCallback onTogglePaletteMode;
@@ -103,7 +121,7 @@ class _AuthenticatedTasteCodeHomeState
   String? _cachedToken;
 
   TasteCodeApi _resolveApi() {
-    final runtimeToken = widget.controller.state.runtimeToken.trim();
+    final runtimeToken = widget.authController.state.runtimeToken.trim();
     if (_cachedApi != null && _cachedToken == runtimeToken) {
       return _cachedApi!;
     }
@@ -111,6 +129,9 @@ class _AuthenticatedTasteCodeHomeState
     _cachedApi = runtimeToken.isEmpty
         ? widget.baseApi
         : widget.baseApi.withRuntimeAuthToken(runtimeToken);
+    // Keep the license controller bound to the same authenticated API so its
+    // requests carry the runtime auth token. Cheap to call repeatedly.
+    widget.licenseController?.rebindApi(_cachedApi!);
     return _cachedApi!;
   }
 
@@ -124,17 +145,25 @@ class _AuthenticatedTasteCodeHomeState
     }
   }
 
+  // Stable key so TasteCodeHome persists across auth state changes (e.g.
+  // checkingAuth → authenticated).  Without this, the home widget is fully
+  // recreated whenever the auth token changes, which causes a brief white/blank
+  // flash as the old and new widgets cross-fade.
+  final _homeKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
-    final runtimeToken = widget.controller.state.runtimeToken.trim();
     final home = TasteCodeHome(
-      key: ValueKey('tc_home_$runtimeToken'),
+      key: _homeKey,
       api: _resolveApi(),
       deepLinkBridge: widget.deepLinkBridge,
       darkPanelsMode: widget.darkPanelsMode,
       onTogglePaletteMode: widget.onTogglePaletteMode,
-      onSignOut: widget.controller.logout,
+      onSignOut: widget.authController.logout,
     );
-    return home;
+    // Gate the home behind the license check when a controller is present.
+    final license = widget.licenseController;
+    if (license == null) return home;
+    return LicenseGate(controller: license, child: home);
   }
 }

@@ -66,6 +66,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       saving: _providerManagerSaving,
       onSave: _saveProviderManagerSettings,
       onFetchModels: _brainConfigApi.fetchProviderModelsForConfig,
+      probe: _providerUsageProbe,
+      api: _api,
     );
   }
 

@@ -20,6 +20,7 @@ class RuntimeProviderChoice {
     required this.active,
     required this.detail,
     this.toolCallParser = '',
+    this.usage = RuntimeProviderUsage.empty,
   });
 
   factory RuntimeProviderChoice.fromJson(Map<String, dynamic> json) {
@@ -48,6 +49,7 @@ class RuntimeProviderChoice {
       detail: _string(json['detail']),
       toolCallParser:
           _string(json['toolCallParser'] ?? json['tool_call_parser']),
+      usage: RuntimeProviderUsage.fromJson(json['usage']),
     );
   }
 
@@ -66,6 +68,7 @@ class RuntimeProviderChoice {
   final bool active;
   final String detail;
   final String toolCallParser;
+  final RuntimeProviderUsage usage;
 
   String get displayName => firstNonEmpty([label, id, provider, 'provider']);
 
@@ -108,8 +111,79 @@ class RuntimeProviderChoice {
       active: active ?? this.active,
       detail: detail,
       toolCallParser: toolCallParser,
+      usage: usage,
     );
   }
+}
+
+/// Aggregated LLM token usage for a single provider, mirrored from the Go
+/// `ProviderUsageSummary`. Populated from the `/api/providers` response when
+/// the monitor store has data; stays empty (`.empty`) otherwise so the
+/// dashboard renders its "ready" placeholder.
+class RuntimeProviderUsage {
+  const RuntimeProviderUsage({
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.totalTokens = 0,
+    this.requests = 0,
+    this.costMicros = 0,
+    this.models = 0,
+    this.updatedAt = '',
+  });
+
+  static const empty = RuntimeProviderUsage();
+
+  factory RuntimeProviderUsage.fromJson(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return const RuntimeProviderUsage();
+    }
+    final source = raw.containsKey('usage') && raw['usage'] is Map
+        ? Map<String, dynamic>.from(raw['usage'] as Map)
+        : raw;
+    int firstInt(List<String> keys) {
+      for (final key in keys) {
+        final value = source[key];
+        if (value is num && value.toInt() > 0) {
+          return value.toInt();
+        }
+      }
+      return 0;
+    }
+
+    String firstString(List<String> keys) {
+      for (final key in keys) {
+        final value = source[key];
+        if (value is String && value.trim().isNotEmpty) {
+          return value.trim();
+        }
+      }
+      return '';
+    }
+
+    return RuntimeProviderUsage(
+      inputTokens: firstInt(const ['inputTokens', 'input_tokens']),
+      outputTokens: firstInt(const ['outputTokens', 'output_tokens']),
+      totalTokens: firstInt(const ['totalTokens', 'total_tokens']),
+      requests: firstInt(const ['requests', 'requestCount', 'request_count']),
+      costMicros: firstInt(const ['costMicros', 'cost_micros']),
+      models: firstInt(const ['models', 'modelCount']),
+      updatedAt: firstString(const ['updatedAt', 'updated_at']),
+    );
+  }
+
+  final int inputTokens;
+  final int outputTokens;
+  final int totalTokens;
+  final int requests;
+  final int costMicros;
+  final int models;
+  final String updatedAt;
+
+  bool get hasReportedUsage =>
+      inputTokens > 0 || outputTokens > 0 || totalTokens > 0 || requests > 0;
+
+  int get displayTotalTokens =>
+      totalTokens > 0 ? totalTokens : inputTokens + outputTokens;
 }
 
 class RuntimeProviderAuthResult {

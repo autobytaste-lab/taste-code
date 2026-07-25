@@ -850,8 +850,15 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
         // A materialized vLLM view fetch may complete after the terminal event,
         // or may itself be the first UI-visible terminal signal. Do not
         // resurrect/keep the turn activity or tool spinners once the view is
-        // terminal.
-        if (viewHasFinishReason) {
+        // terminal. The view is terminal when it carries a finish reason OR the
+        // turn is no longer actively streaming (chat not busy / already done) —
+        // the latter covers vLLM transports that hold the connection open after
+        // the terminal frame and backends that have not yet persisted a finish
+        // reason. Without this, tool chips can stay "running" after the tool
+        // result has already been streamed.
+        final viewIsTerminal =
+            viewHasFinishReason || !chat.busy || assistant.turnDone;
+        if (viewIsTerminal && !assistant.turnDone) {
           assistant.markTurnDone();
         }
         _finishRunningToolsForChat(chat);

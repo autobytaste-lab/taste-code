@@ -52,3 +52,49 @@ func TestDecodeAssistantDeltaPayload(t *testing.T) {
 		t.Fatalf("Text = %q, want hello", got.Text)
 	}
 }
+
+func TestMaterializerSetsAssistantFinishReasonOnMessageDone(t *testing.T) {
+	delta := testEvent("event-001", 1, "Hello")
+	done := Event{
+		SchemaVersion:      SchemaVersion,
+		Codec:              CodecJSON,
+		EventID:            "event-002",
+		WorkspaceID:        "workspace",
+		SessionID:          "chat-a",
+		TurnID:             "turn-1",
+		ProducerID:         "model-a",
+		ProducerType:       ProducerModelStream,
+		ProducerSeq:        2,
+		EventType:          EventAssistantMessageDone,
+		CreatedAt:          "2026-07-21T00:00:01Z",
+		AssistantMessageID: "assistant-1",
+		Payload:            []byte(`{"finishReason":"tool_use"}`),
+	}
+	views, invalidations, err := MaterializeTurn([]Event{delta, done}, MaterializeOptions{AuthorizedModelProducerID: "model-a"})
+	if err != nil {
+		t.Fatalf("MaterializeTurn() error = %v", err)
+	}
+	assistant := views.Assistants["assistant-1"]
+	if assistant.Text != "Hello" {
+		t.Fatalf("assistant.Text = %q, want Hello", assistant.Text)
+	}
+	if assistant.FinishReason != "tool_use" {
+		t.Fatalf("assistant.FinishReason = %q, want tool_use", assistant.FinishReason)
+	}
+	// delta + done each produce a turn.state invalidation and an assistant
+	// invalidation.
+	if len(invalidations) != 4 {
+		t.Fatalf("len(invalidations) = %d, want 4", len(invalidations))
+	}
+}
+
+func TestDecodeAssistantDonePayload(t *testing.T) {
+	payload, _ := json.Marshal(AssistantDonePayload{FinishReason: "end_turn"})
+	got, err := DecodeAssistantDonePayload(payload)
+	if err != nil {
+		t.Fatalf("DecodeAssistantDonePayload() error = %v", err)
+	}
+	if got.FinishReason != "end_turn" {
+		t.Fatalf("FinishReason = %q, want end_turn", got.FinishReason)
+	}
+}

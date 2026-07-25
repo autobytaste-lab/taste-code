@@ -1,0 +1,12 @@
+# Trusted TasteCode license-signing public keys.
+#
+# Format: one "kid=hex(ed25519_public_key)" per line. Blank lines and lines
+# starting with '#' are ignored. The file is embedded into the binary at build
+# time via go:embed (see embedded_pubkeys.go).
+#
+# !!! DEVELOPMENT KEY ONLY !!!
+# The key below is a throwaway generated for local development and testing.
+# It MUST be replaced with a real, privately-held release key before any
+# production build is shipped. Anyone with this dev private key (committed in
+# testdata/) can mint licenses that this keyring will accept.
+v1=1cc405746c0e4b2a6f05706d6a8558934b68036cdc1e9ae68a5872000c30a920

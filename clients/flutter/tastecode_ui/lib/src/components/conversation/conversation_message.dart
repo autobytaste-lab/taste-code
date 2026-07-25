@@ -287,10 +287,8 @@ class _MessageView extends StatelessWidget {
                 deferLatestAssistantRichContent,
             hideStreamingAssistantText:
                 isLatestAssistant && !message.turnDone && !hasLiveToolActivity,
-            hideStreamingReasoningText: isLatestAssistant &&
-                !message.turnDone &&
-                message.usesVLLMConversationDisplay,
-            hideReasoningText: message.usesVLLMConversationDisplay,
+            hideStreamingReasoningText: false,
+            hideReasoningText: false,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final showCompletedWorkDurationSummary =
@@ -1389,9 +1387,8 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
       _stopThoughtTimer();
       _expanded = false;
     } else if (!oldWidget.streaming && widget.streaming) {
-      // A new thought started streaming — restart from zero and expand.
+      // A new thought started streaming — restart from zero.
       _startThoughtTimer();
-      _expanded = true;
     }
   }
 
@@ -1433,8 +1430,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
         : const Color(0xFF064E3B).withValues(alpha: 0.45);
     const cardBgColor = Colors.transparent;
     const darkCardBgColor = Colors.transparent;
-    final showReasoningText = !widget.hideText &&
-        (_expanded || (widget.streaming && !widget.hideStreamingText));
+    final showReasoningText = !widget.hideText && _expanded;
 
     return Container(
       key: const ValueKey('reasoning-block'),
@@ -1443,14 +1439,7 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
       decoration: BoxDecoration(
         color: isDark ? darkCardBgColor : cardBgColor,
         borderRadius: BorderRadius.circular(8),
-        border: widget.streaming
-            ? Border.all(
-                color: isDark
-                    ? const Color(0xFF3A3F47).withAlpha(128)
-                    : const Color(0xFFE5E7EB).withAlpha(128),
-                width: 0.5,
-              )
-            : null,
+        border: null,
         boxShadow: const [],
       ),
       child: Column(
@@ -1462,11 +1451,9 @@ class _LMStudioReasoningBlockState extends State<_LMStudioReasoningBlock>
             onTap: widget.hideText
                 ? null
                 : () {
-                    if (!widget.streaming) {
-                      setState(() {
-                        _expanded = !_expanded;
-                      });
-                    }
+                    setState(() {
+                      _expanded = !_expanded;
+                    });
                   },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),

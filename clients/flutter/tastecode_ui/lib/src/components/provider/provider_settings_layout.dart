@@ -413,7 +413,16 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
               children: [
                 _buildProviderForm(provider, providerSecret, models),
                 const SizedBox(height: 18),
-                _buildProviderUsageDashboard(provider, models),
+                // Wrap in a ListenableBuilder so usage polls rebuild only this
+                // card, not the whole provider detail view. Falls back to a
+                // direct build when no probe is wired (e.g. tests).
+                widget.probe != null
+                    ? ListenableBuilder(
+                        listenable: widget.probe!,
+                        builder: (context, _) =>
+                            _buildProviderUsageDashboard(provider, models),
+                      )
+                    : _buildProviderUsageDashboard(provider, models),
                 const SizedBox(height: 26),
                 _buildModelHeader(models.length),
                 const SizedBox(height: 10),

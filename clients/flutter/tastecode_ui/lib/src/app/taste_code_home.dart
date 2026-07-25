@@ -102,6 +102,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final ChatPerformanceGovernor _chatPerformanceGovernor =
       const ChatPerformanceGovernor();
   late final DiagnosticsProbe _diagnosticsProbe;
+  late final ProviderUsageProbe _providerUsageProbe;
   int _workspacePanelsLoadGeneration = 0;
   final _projectHistoryLoadGeneration = <String, int>{};
   int _workspaceRegistryLoadGeneration = 0;
@@ -411,6 +412,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     );
     _chatPerformanceProbe = ChatPerformanceProbe();
     _diagnosticsProbe = DiagnosticsProbe();
+    _providerUsageProbe = ProviderUsageProbe();
     _startCpuDiagnosticsLogging();
     _scrollController.addListener(_handleConversationScroll);
     _ensureLocalChat(activate: true);
@@ -769,6 +771,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _api.dispose();
     _stopCpuDiagnosticsLogging();
     _diagnosticsProbe.dispose();
+    _providerUsageProbe.dispose();
     _notificationDebounceTimer?.cancel();
     _streamingEventFlushTimer?.cancel();
     super.dispose();

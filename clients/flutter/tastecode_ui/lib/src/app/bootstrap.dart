@@ -60,8 +60,25 @@ Future<void> bootstrapTasteCodeApp() async {
     if (authController != null) {
       unawaited(authController.start());
     }
+
+    // Construct the license controller only on builds where the gate is
+    // enabled. It rebinds to the authenticated API inside _AuthenticatedTasteCodeHome
+    // once the runtime token is known; here we seed it with the base API so the
+    // initial /api/license/status fetch can happen in parallel with auth.
+    LicenseController? licenseController;
+    if (tasteCodeLicenseEnabled) {
+      licenseController = LicenseController(api: api);
+      // The status fetch is best-effort: a transient runtime error just
+      // leaves the controller in the "unknown" loading state.
+      unawaited(licenseController.start());
+    }
+
     appStarted = true;
-    runApp(TasteCodeApp(api: api, authController: authController));
+    runApp(TasteCodeApp(
+      api: api,
+      authController: authController,
+      licenseController: licenseController,
+    ));
   }, (error, stackTrace) {
     _reportTasteCodeUIError(
       kind: 'zone',
@@ -312,6 +329,20 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
       return TasteCodeAuthController(
         clerk: const UnconfiguredClerkAuthClient(),
         tokenStore: SecureRuntimeTokenStore(),
+        googleOAuthClient: GoogleOAuthClient(
+          clientId: '',
+          clientSecret: '',
+          apiBaseUrl: baseUrl,
+        ),
+        googleTokenStore: GoogleOAuthTokenStore(
+          storage: const FlutterSecureStorage(),
+        ),
+        googleSignIn: GoogleSignIn(
+          scopes: [
+            'email',
+            'profile',
+          ],
+        ),
         apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
           TasteCodeApi(
             baseUrl: baseUrl,
@@ -323,6 +354,41 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
         ),
         authMode: AuthMode.password,
         baseApi: api,
+      );
+    }
+
+    // Check for Google OAuth provider
+    final googleProvider = providers.cast<RuntimeAuthProvider?>().firstWhere(
+          (p) => p?.id == 'google-sign-in' && p!.enabled,
+          orElse: () => null,
+        );
+    if (googleProvider != null) {
+      return TasteCodeAuthController(
+        clerk: const UnconfiguredClerkAuthClient(),
+        tokenStore: SecureRuntimeTokenStore(),
+        googleOAuthClient: GoogleOAuthClient(
+          clientId: '',
+          clientSecret: '',
+          apiBaseUrl: baseUrl,
+        ),
+        googleTokenStore: GoogleOAuthTokenStore(
+          storage: const FlutterSecureStorage(),
+        ),
+        googleSignIn: GoogleSignIn(
+          scopes: [
+            'email',
+            'profile',
+          ],
+        ),
+        apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
+          TasteCodeApi(
+            baseUrl: baseUrl,
+            pairingToken: pairingToken.trim().isEmpty ? null : pairingToken,
+            runtimeAuthToken:
+                runtimeToken?.trim().isEmpty == true ? null : runtimeToken?.trim(),
+          ),
+        ),
+        authMode: AuthMode.google,
       );
     }
 
@@ -341,6 +407,20 @@ Future<TasteCodeAuthController?> _buildAuthControllerIfRequired({
   return TasteCodeAuthController(
     clerk: const UnconfiguredClerkAuthClient(),
     tokenStore: SecureRuntimeTokenStore(),
+    googleOAuthClient: GoogleOAuthClient(
+      clientId: '',
+      clientSecret: '',
+      apiBaseUrl: baseUrl,
+    ),
+    googleTokenStore: GoogleOAuthTokenStore(
+      storage: const FlutterSecureStorage(),
+    ),
+    googleSignIn: GoogleSignIn(
+      scopes: [
+        'email',
+        'profile',
+      ],
+    ),
     apiFactory: (runtimeToken) => TasteCodeRuntimeAuthApi(
       TasteCodeApi(
         baseUrl: baseUrl,

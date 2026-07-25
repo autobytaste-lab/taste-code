@@ -264,36 +264,3 @@ class GoogleOAuthClearResult {
   final String? tokenPath;
   final String? error;
 }
-
-/// Google OAuth scopes for common Google Workspace features.
-class GoogleOAuthScopes {
-  static const String driveReadonly = 'https://www.googleapis.com/auth/drive.readonly';
-  static const String gmailReadonly = 'https://www.googleapis.com/auth/gmail.readonly';
-  static const String calendarReadonly = 'https://www.googleapis.com/auth/calendar.readonly';
-  static const String driveFull = 'https://www.googleapis.com/auth/drive';
-  static const String gmailFull = 'https://www.googleapis.com/auth/gmail.modify';
-  static const String calendarFull = 'https://www.googleapis.com/auth/calendar';
-  static const String profile = 'https://www.googleapis.com/auth/userinfo.profile';
-  static const String email = 'https://www.googleapis.com/auth/userinfo.email';
-
-  static const List<String> readOnly = [
-    driveReadonly,
-    gmailReadonly,
-    calendarReadonly,
-    profile,
-    email,
-  ];
-
-  static const List<String> fullAccess = [
-    driveFull,
-    gmailFull,
-    calendarFull,
-    profile,
-    email,
-  ];
-
-  static const List<String> minimal = [
-    profile,
-    email,
-  ];
-}

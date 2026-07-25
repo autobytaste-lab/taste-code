@@ -2,9 +2,12 @@
 // Use of this source code is governed by the TasteCode Commercial License
 // found in the LICENSE file.
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../data/runtime_models.dart';
 import 'clerk_auth_client.dart';
+import 'google_oauth_client.dart' as google_oauth;
+import 'google_oauth_token_store.dart';
 import 'runtime_token_store.dart';
 
 enum AuthStateKind {
@@ -32,6 +35,10 @@ class TasteCodeAuthState {
 abstract class RuntimeAuthApi {
   Future<RuntimeAuthState> fetchAuthState();
   Future<RuntimeAuthExchangeResult> exchangeClerkToken(String token);
+  Future<RuntimeAuthExchangeResult> exchangeGoogleToken({
+    required String idToken,
+    required String accessToken,
+  });
   Future<void> logoutRuntimeAuth();
 
   /// Releases any underlying HTTP resources. Implementations that own an
@@ -53,6 +60,13 @@ class TasteCodeRuntimeAuthApi implements RuntimeAuthApi {
       _api.exchangeClerkToken(token);
 
   @override
+  Future<RuntimeAuthExchangeResult> exchangeGoogleToken({
+    required String idToken,
+    required String accessToken,
+  }) =>
+      _api.exchangeGoogleToken(idToken: idToken, accessToken: accessToken);
+
+  @override
   Future<void> logoutRuntimeAuth() => _api.logoutRuntimeAuth();
 
   /// Releases the underlying [http.Client]. The factory creates a fresh
@@ -62,7 +76,7 @@ class TasteCodeRuntimeAuthApi implements RuntimeAuthApi {
   void dispose() => _api.dispose();
 }
 
-enum AuthMode { clerk, password }
+enum AuthMode { clerk, password, google }
 
 typedef RuntimeAuthApiFactory = RuntimeAuthApi Function(String? runtimeToken);
 
@@ -79,6 +93,9 @@ class TasteCodeAuthController extends ChangeNotifier
     required this.clerk,
     required this.apiFactory,
     required this.tokenStore,
+    required this.googleOAuthClient,
+    required this.googleTokenStore,
+    required this.googleSignIn,
     this.authMode = AuthMode.clerk,
     this.baseApi,
   });
@@ -86,6 +103,9 @@ class TasteCodeAuthController extends ChangeNotifier
   final ClerkAuthClient clerk;
   final RuntimeAuthApiFactory apiFactory;
   final RuntimeTokenStore tokenStore;
+  final google_oauth.GoogleOAuthClient googleOAuthClient;
+  final GoogleOAuthTokenStore googleTokenStore;
+  final GoogleSignIn googleSignIn;
   final AuthMode authMode;
   final TasteCodeApi? baseApi;
 
@@ -100,6 +120,12 @@ class TasteCodeAuthController extends ChangeNotifier
     // Password auth mode: check for stored token.
     if (authMode == AuthMode.password) {
       await _startPassword();
+      return;
+    }
+
+    // Google OAuth mode: check for stored Google token.
+    if (authMode == AuthMode.google) {
+      await _startGoogle();
       return;
     }
 
@@ -134,6 +160,62 @@ class TasteCodeAuthController extends ChangeNotifier
     }
 
     await _exchangeCurrentClerkToken();
+  }
+
+  Future<void> _startGoogle() async {
+    try {
+      final googleToken = googleTokenStore.token;
+      if (googleToken != null &&
+          !googleToken.isExpired &&
+          googleToken.accessToken.isNotEmpty) {
+        // We have a valid Google token, try to use it
+        final exchangeApi = apiFactory(null);
+        try {
+          final result = await exchangeApi.exchangeGoogleToken(
+            idToken: googleToken.accessToken,
+            accessToken: googleToken.accessToken,
+          );
+
+          if (result.token.isNotEmpty) {
+            await tokenStore.write(result.token);
+
+            // Try to get user info from Google
+            final googleUser = googleSignIn.currentUser;
+            String displayName = 'User';
+            String email = '';
+            String avatarUrl = '';
+            
+            if (googleUser != null) {
+              displayName = googleUser.displayName ?? 
+                  googleUser.email.split('@').first;
+              email = googleUser.email;
+              avatarUrl = googleUser.photoUrl ?? '';
+            }
+
+            _set(TasteCodeAuthState(
+              AuthStateKind.authenticated,
+              account: ClerkAccount(
+                id: googleUser?.id ?? '',
+                displayName: displayName,
+                email: email,
+                avatarUrl: avatarUrl,
+              ),
+              runtimeToken: result.token,
+            ));
+            return;
+          }
+        } catch (_) {
+          // Stale token — clear and show sign-in
+        } finally {
+          exchangeApi.dispose();
+        }
+      }
+      await _safeClearToken();
+      _set(const TasteCodeAuthState(AuthStateKind.signedOut));
+    } catch (_) {
+      await _safeClearToken();
+      _set(const TasteCodeAuthState(AuthStateKind.signedOut));
+    }
   }
 
   Future<void> _startPassword() async {
@@ -183,12 +265,24 @@ class TasteCodeAuthController extends ChangeNotifier
     } catch (_) {
       // Best-effort clear; don't block the UI.
     }
+    // Also clear Google OAuth tokens
+    try {
+      await googleTokenStore.clear();
+    } catch (_) {}
+    // Sign out from Google Sign-In if available
+    try {
+      await googleSignIn.signOut();
+    } catch (_) {}
   }
 
   @override
   Future<void> signIn(String provider) async {
     if (authMode == AuthMode.password) {
       // Password auth uses signInWithPassword instead.
+      return;
+    }
+    if (authMode == AuthMode.google && provider.toLowerCase() == 'google') {
+      await signInWithGoogle();
       return;
     }
     try {
@@ -258,9 +352,104 @@ class TasteCodeAuthController extends ChangeNotifier
     }
   }
 
+  /// Sign in with Google OAuth using the native Google Sign-In flow.
+  Future<void> signInWithGoogle() async {
+    if (authMode != AuthMode.google) {
+      _set(const TasteCodeAuthState(
+        AuthStateKind.authError,
+        message: 'Google OAuth auth mode is not enabled.',
+      ));
+      return;
+    }
+
+    _set(const TasteCodeAuthState(AuthStateKind.exchangingToken));
+
+    try {
+      // Trigger the Google Sign-In flow
+      final GoogleSignInAccount? googleUser = await googleSignIn.signIn();
+      
+      if (googleUser == null) {
+        // User cancelled the sign-in
+        _set(const TasteCodeAuthState(AuthStateKind.signedOut));
+        return;
+      }
+
+      // Obtain the auth details from the request
+      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      
+      if (googleAuth.idToken == null || googleAuth.accessToken == null) {
+        _set(const TasteCodeAuthState(
+          AuthStateKind.authError,
+          message: 'Google authentication tokens not available.',
+        ));
+        return;
+      }
+
+      // Exchange the Google token for a runtime token
+      final exchangeApi = apiFactory(null);
+      try {
+        final result = await exchangeApi.exchangeGoogleToken(
+          idToken: googleAuth.idToken!,
+          accessToken: googleAuth.accessToken!,
+        );
+
+        if (result.token.isEmpty) {
+          _set(const TasteCodeAuthState(
+            AuthStateKind.authError,
+            message: 'The runtime returned an empty token.',
+          ));
+          return;
+        }
+
+        // Store the Google token for future refresh
+        final googleToken = google_oauth.GoogleOAuthToken(
+          accessToken: googleAuth.accessToken!,
+          refreshToken: '',
+          expiresAt: DateTime.now().add(const Duration(hours: 1)),
+          scopes: google_oauth.GoogleOAuthScopes.minimal,
+        );
+        await googleTokenStore.store(googleToken);
+
+        // Store the runtime token
+        await tokenStore.write(result.token);
+
+        // Build the account info from Google user data
+        _set(TasteCodeAuthState(
+          AuthStateKind.authenticated,
+          account: ClerkAccount(
+            id: googleUser.id,
+            displayName: googleUser.displayName ?? googleUser.email.split('@').first,
+            email: googleUser.email,
+            avatarUrl: googleUser.photoUrl ?? '',
+          ),
+          runtimeToken: result.token,
+        ));
+      } finally {
+        exchangeApi.dispose();
+      }
+    } on TasteCodeApiException catch (e) {
+      await _safeClearToken();
+      final message = e.statusCode == 401
+          ? 'Google authentication failed. Please try again.'
+          : 'Sign-in failed (${e.statusCode}).';
+      _set(TasteCodeAuthState(AuthStateKind.authError, message: message));
+    } catch (e) {
+      await _safeClearToken();
+      final detail = e.toString();
+      final message = detail.contains('TasteCodeApiException') ||
+              detail.contains('SocketException') ||
+              detail.contains('Connection refused') ||
+              detail.contains('Failed host lookup') ||
+              detail.contains('TimeoutException')
+          ? 'Could not sign in. Please check your connection and retry.'
+          : 'Sign-in error: $detail';
+      _set(TasteCodeAuthState(AuthStateKind.authError, message: message));
+    }
+  }
+
   @override
   Future<void> retryExchange() async {
-    if (authMode == AuthMode.password) {
+    if (authMode == AuthMode.password || authMode == AuthMode.google) {
       _set(const TasteCodeAuthState(AuthStateKind.signedOut));
       return;
     }

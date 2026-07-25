@@ -16,6 +16,7 @@ import (
 
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	gatewaypkg "github.com/autobytaste-lab/tastecode-go/internal/gateway"
+	"github.com/autobytaste-lab/tastecode-go/internal/license"
 	"github.com/autobytaste-lab/tastecode-go/internal/logger"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
@@ -107,6 +108,7 @@ type Config struct {
 	PluginManager           *pluginpkg.PluginManager
 	FlutterWebBuildDir      string
 	ProviderChoices         func() []ProviderChoice
+	ProviderUsage           func() []ProviderUsageSummary
 	ProviderModels          func(context.Context) ([]string, error)
 	SwitchProvider          func(ProviderSwitchRequest) (ProviderSwitchResult, error)
 	CodexOAuthLogin         func(context.Context) (ProviderAuthResult, error)
@@ -117,6 +119,11 @@ type Config struct {
 	RuntimeConfig           config.RuntimeConfig
 	GatewayRepository       gatewaypkg.Repository
 	GatewayAuth             *gatewaypkg.AuthService
+	// LicenseManager, when non-nil, enables license enforcement. The webui
+	// package does not construct it; tastecodeapp owns the lifetime and passes
+	// the constructed *license.Manager in here. When nil, licensing is treated
+	// as disabled (all routes allowed, gate is a no-op).
+	LicenseManager *license.Manager
 	TailnetStatus           func() tailnetpkg.Status
 	TailnetListen           func(context.Context) (net.Listener, error)
 	TailnetAdmin            tailnetpkg.AdminReader
@@ -329,8 +336,10 @@ func NewHandler(cfg Config) http.Handler {
 	// 2. HTTPS redirect (if configured)
 	// 3. CORS (applied to /api/ paths)
 	// 4. Pairing auth (applied to /api/ paths requiring auth)
-	// 5. Request body size limit
-	handler := server.withPairingAuth(server.routes())
+	// 5. License gate (blocks premium routes when unlicensed; no-op if disabled)
+	// 6. Request body size limit
+	handler := server.withLicenseGate(server.routes())
+	handler = server.withPairingAuth(handler)
 	handler = withRuntimeAPICORS(handler)
 	handler = withSecurityHeaders(defaultSecurityConfigFromEnv())(handler)
 	handler = withRequestBodyLimit(0)(handler)

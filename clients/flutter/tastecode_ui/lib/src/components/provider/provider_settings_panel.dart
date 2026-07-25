@@ -11,6 +11,8 @@ class _ProviderManagerPage extends StatelessWidget {
     required this.saving,
     required this.onSave,
     required this.onFetchModels,
+    this.probe,
+    this.api,
   });
 
   final WorkspaceSettingsBody settings;
@@ -25,6 +27,8 @@ class _ProviderManagerPage extends StatelessWidget {
   ) onSave;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)
       onFetchModels;
+  final ProviderUsageProbe? probe;
+  final RuntimeApiClient? api;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +62,8 @@ class _ProviderManagerPage extends StatelessWidget {
               showAgentBrainSettings: true,
               onSave: onSave,
               onFetchModels: onFetchModels,
+              probe: probe,
+              api: api,
             ),
           ),
         ],
@@ -77,6 +83,8 @@ class _ProviderSettingsPanel extends StatefulWidget {
     this.providerListWidth = 238,
     this.showAgentBrainSettings = false,
     this.onFetchModels,
+    this.probe,
+    this.api,
   });
 
   final WorkspaceSettingsBody settings;
@@ -94,6 +102,8 @@ class _ProviderSettingsPanel extends StatefulWidget {
   ) onSave;
   final Future<List<String>> Function(RuntimeProviderModelFetchRequest request)?
       onFetchModels;
+  final ProviderUsageProbe? probe;
+  final RuntimeApiClient? api;
 
   @override
   State<_ProviderSettingsPanel> createState() => _ProviderSettingsPanelState();
@@ -131,6 +141,15 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     _reloadDrafts(selectPreferred: true);
     _baseUrlController.addListener(_scheduleAutoFetchModels);
     _apiKeyController.addListener(_scheduleAutoFetchModels);
+    widget.probe?.addListener(_handleProviderUsageChanged);
+    // The panel's lifecycle mirrors the page's visibility: when the page is
+    // hidden the panel is disposed, so starting polling here and stopping in
+    // dispose keeps requests scoped to "panel open" without instrumenting
+    // every navigation action.
+    final api = widget.api;
+    if (widget.probe != null && api != null) {
+      widget.probe!.startPolling(api);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scheduleAutoFetchModels();
@@ -144,6 +163,11 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
     if (!identical(oldWidget.settings, widget.settings) && !_dirty) {
       _reloadDrafts(selectPreferred: true);
     }
+    if (!identical(oldWidget.probe, widget.probe)) {
+      oldWidget.probe?.removeListener(_handleProviderUsageChanged);
+      widget.probe?.addListener(_handleProviderUsageChanged);
+      _overlayProviderUsage();
+    }
     if (oldWidget.showAgentBrainSettings != widget.showAgentBrainSettings &&
         !widget.showAgentBrainSettings &&
         _selectedBrainTab == 'agent_brains') {
@@ -153,6 +177,8 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
 
   @override
   void dispose() {
+    widget.probe?.removeListener(_handleProviderUsageChanged);
+    widget.probe?.stopPolling();
     _modelFetchDebounce?.cancel();
     _baseUrlController.removeListener(_scheduleAutoFetchModels);
     _apiKeyController.removeListener(_scheduleAutoFetchModels);

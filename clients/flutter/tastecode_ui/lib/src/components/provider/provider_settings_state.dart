@@ -12,6 +12,7 @@ extension _ProviderSettingsState on _ProviderSettingsPanelState {
       widget.settings.agentModelRouting,
       models: _models,
     );
+    _overlayProviderUsage();
     if (selectPreferred || _selectedProviderId.isEmpty) {
       _selectedProviderId = _providers
           .firstWhere(
@@ -26,6 +27,37 @@ extension _ProviderSettingsState on _ProviderSettingsPanelState {
     _loadSelectedProviderIntoFields();
     _dirty = false;
     _localError = null;
+  }
+
+  /// Overlays the latest aggregated token usage from [widget.probe] onto each
+  /// provider draft. Called whenever drafts are rebuilt and whenever the probe
+  /// notifies (see [_handleProviderUsageChanged]). When the probe has no data
+  /// for a provider the draft keeps its existing usage (typically the empty
+  /// default), so the dashboard renders its "ready" placeholder.
+  void _overlayProviderUsage() {
+    final probe = widget.probe;
+    if (probe == null) return;
+    for (final provider in _providers) {
+      final usage = probe.usageFor(provider.id, type: provider.type);
+      if (usage != null) {
+        provider.usage = _ProviderUsageDraft(
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          totalTokens: usage.totalTokens,
+          requests: usage.requests,
+          costMicros: usage.costMicros,
+          window: '',
+          updatedAt: usage.updatedAt,
+        );
+      }
+    }
+  }
+
+  /// Re-applies the usage overlay and rebuilds the dashboard when the probe
+  /// emits a new snapshot. Attached in initState, detached in dispose.
+  void _handleProviderUsageChanged() {
+    _overlayProviderUsage();
+    _setProviderState(() {});
   }
 
   _ProviderDraft? get _selectedProvider {

@@ -18,6 +18,7 @@ import (
 	"github.com/autobytaste-lab/tastecode-go/internal/config"
 	"github.com/autobytaste-lab/tastecode-go/internal/gateway"
 	mcppkg "github.com/autobytaste-lab/tastecode-go/internal/mcp"
+	monitorpkg "github.com/autobytaste-lab/tastecode-go/internal/monitor"
 	pluginpkg "github.com/autobytaste-lab/tastecode-go/internal/plugin"
 	runtimepkg "github.com/autobytaste-lab/tastecode-go/internal/runtime"
 	"github.com/autobytaste-lab/tastecode-go/internal/runtimestore"
@@ -47,6 +48,7 @@ type replWebUIOptions struct {
 	AutoByTastetatus      func() runtimepkg.AutoByTastePublicStatus
 	SetAutoByTaste        func(runtimepkg.AutoByTastetate)
 	ProviderChoices       func() []webui.ProviderChoice
+	MonitorStore          *monitorpkg.Store
 	ProviderModels        func(context.Context) ([]string, error)
 	CodexOAuthLogin       func(context.Context) (webui.ProviderAuthResult, error)
 	SwitchProvider        func(webui.ProviderSwitchRequest) (webui.ProviderSwitchResult, error)
@@ -84,6 +86,18 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 	}
 	publicBaseURL := strings.TrimRight(strings.TrimSpace(options.WebOptions.PublicURL), "/")
 	startPublicTunnel := replPublicTunnelStarter(options.WebOptions, options.StartCloudflareTunnel)
+
+	// Build the license manager before constructing the webui config so it is
+	// available to every handler. A nil result means enforcement is disabled
+	// (development builds, or TASTECODE_LICENSE_DISABLED=1).
+	licenseManager, licenseErr := buildLicenseManager(ctx, options.UIConfig.CWD)
+	if licenseErr != nil {
+		// License init failures are logged but non-fatal: we proceed with
+		// enforcement disabled rather than bricking the runtime on a
+		// keychain glitch.
+		fmt.Fprintf(os.Stderr, "tastecode: license manager init failed (enforcement disabled): %v\n", licenseErr)
+		licenseManager = nil
+	}
 	tailnetPolicyPreview := tailnetpkg.DefaultPolicyPreviewOptions(
 		cfg.FeatureConfig.Tailscale.Tags,
 		cfg.FeatureConfig.Tailscale.ListenPort,
@@ -137,6 +151,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		RuntimeConfig:     *cfg,
 		GatewayRepository: options.GatewayRepository,
 		GatewayAuth:       options.GatewayAuth,
+		LicenseManager:    licenseManager,
 		TailnetStatus: func() tailnetpkg.Status {
 			if options.TailnetNode == nil {
 				return tailnetpkg.DisabledStatus()
@@ -149,6 +164,7 @@ func runWebUI(ctx context.Context, options replWebUIOptions) error {
 		TailnetPolicyPreview: tailnetPolicyPreview,
 
 		ProviderChoices:    options.ProviderChoices,
+		ProviderUsage:      providerUsageCallback(options.MonitorStore, nil),
 		ProviderModels:     options.ProviderModels,
 		CodexOAuthLogin:    options.CodexOAuthLogin,
 		SwitchProvider:     options.SwitchProvider,

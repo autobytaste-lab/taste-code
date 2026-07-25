@@ -515,6 +515,27 @@ class TasteCodeApi implements RuntimeApiClient {
         _jsonMap(jsonDecode(response.body)));
   }
 
+  Future<RuntimeAuthExchangeResult> exchangeGoogleToken({
+    required String idToken,
+    required String accessToken,
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/api/auth/google/exchange'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'id_token': idToken.trim(),
+            'access_token': accessToken.trim(),
+          }),
+        )
+        .timeout(_serverRequestTimeout);
+    if (response.statusCode != 200) {
+      throw TasteCodeApiException(response.statusCode, response.body);
+    }
+    return RuntimeAuthExchangeResult.fromJson(
+        _jsonMap(jsonDecode(response.body)));
+  }
+
   @override
   Future<RuntimeSpeechAudio> synthesizeSpeech(
     String text, {

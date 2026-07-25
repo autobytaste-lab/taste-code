@@ -22,6 +22,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -43,6 +45,7 @@ import 'data/diagnostics_probe.dart';
 import 'data/diff_models.dart';
 import 'data/file_entry.dart';
 import 'data/mobile_runtime_models.dart';
+import 'data/provider_usage_probe.dart';
 import 'data/runtime_models.dart';
 import 'data/realtime_voice_models.dart';
 import 'data/realtime_voice_client.dart';
@@ -60,11 +63,18 @@ import 'domain/presentation_helpers.dart';
 import 'domain/right_panel_protocol.dart';
 import 'domain/workflow_modes.dart';
 
+// Import Google OAuth files directly so they're available in the library
+import 'auth/google_oauth_client.dart';
+import 'auth/google_oauth_token_store.dart';
+import 'license/license.dart';
+
 export 'app/app_config.dart';
 export 'app/toast.dart';
 export 'auth/auth_controller.dart';
 export 'auth/auth_shell.dart';
 export 'auth/clerk_auth_client.dart';
+export 'auth/google_oauth_client.dart' show GoogleOAuthClient, GoogleOAuthToken, GoogleOAuthStatus, OAuthUserInfo;
+export 'auth/google_oauth_token_store.dart';
 export 'auth/runtime_token_store.dart';
 export 'data/chat_thinking_mode.dart';
 export 'data/chat_performance_diagnostics.dart';
@@ -75,6 +85,7 @@ export 'data/diff_models.dart';
 export 'data/file_entry.dart';
 export 'data/ios_push_bridge.dart';
 export 'data/mobile_runtime_models.dart';
+export 'data/provider_usage_probe.dart';
 export 'data/runtime_models.dart';
 export 'data/realtime_voice_models.dart';
 export 'data/realtime_voice_client.dart';
@@ -162,6 +173,12 @@ part 'components/plugin/plugin_marketplace_widgets.dart';
 part 'components/plugin/plugin_sidebar_panel.dart';
 part 'components/plugin/tiktok_mcp_dialogs.dart';
 
+// services/ — Google Workspace OAuth integration.
+// Note: google_workspace_oauth_service.dart and google_oauth_callback_handler.dart
+// are standalone files imported directly where needed.
+// part 'services/google_workspace_oauth_service.dart';
+// part 'services/google_oauth_callback_handler.dart';
+
 // provider/ — LLM provider, model, and agent-brain configuration.
 part 'components/provider/provider_agent_brain_actions.dart';
 part 'components/provider/provider_agent_brain_view.dart';
@@ -169,6 +186,8 @@ part 'components/provider/provider_brain_widgets.dart';
 part 'components/provider/provider_drafts.dart';
 part 'components/provider/provider_google_workspace_oauth.dart';
 part 'components/provider/google_workspace_oauth_settings_panel.dart';
+// Note: google_workspace_oauth_config_dialog.dart is a standalone file.
+// part 'components/provider/google_workspace_oauth_config_dialog.dart';
 part 'components/provider/provider_model_actions.dart';
 part 'components/provider/provider_models_view.dart';
 part 'components/provider/provider_settings_dialogs.dart';

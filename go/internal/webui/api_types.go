@@ -216,20 +216,35 @@ type sessionPersistenceActionResponse struct {
 
 // ProviderChoice describes one selectable LLM provider profile for web clients.
 type ProviderChoice struct {
-	ID                  string `json:"id"`
-	Label               string `json:"label"`
-	Type                string `json:"type,omitempty"`
-	Provider            string `json:"provider,omitempty"`
-	Model               string `json:"model,omitempty"`
-	BaseURL             string `json:"baseUrl,omitempty"`
-	OpenAIAPI           string `json:"openAIAPI,omitempty"`
-	Auth                string `json:"auth,omitempty"`
-	Local               bool   `json:"local,omitempty"`
-	ConversationDisplay string `json:"conversationDisplay,omitempty"`
-	Enabled             bool   `json:"enabled"`
-	Available           bool   `json:"available"`
-	Active              bool   `json:"active"`
-	Detail              string `json:"detail,omitempty"`
+	ID                  string                `json:"id"`
+	Label               string                `json:"label"`
+	Type                string                `json:"type,omitempty"`
+	Provider            string                `json:"provider,omitempty"`
+	Model               string                `json:"model,omitempty"`
+	BaseURL             string                `json:"baseUrl,omitempty"`
+	OpenAIAPI           string                `json:"openAIAPI,omitempty"`
+	Auth                string                `json:"auth,omitempty"`
+	Local               bool                  `json:"local,omitempty"`
+	ConversationDisplay string                `json:"conversationDisplay,omitempty"`
+	Enabled             bool                  `json:"enabled"`
+	Available           bool                  `json:"available"`
+	Active              bool                  `json:"active"`
+	Detail              string                `json:"detail,omitempty"`
+	Usage               *ProviderUsageSummary `json:"usage,omitempty"`
+}
+
+// ProviderUsageSummary is the aggregated LLM token usage for one provider,
+// sourced from the monitor store. All token counts are cumulative across the
+// recorded session history; CostMicros is an estimated USD value (micros).
+type ProviderUsageSummary struct {
+	Provider    string `json:"provider"`
+	InputTokens uint64 `json:"inputTokens"`
+	OutputTokens uint64 `json:"outputTokens"`
+	TotalTokens uint64 `json:"totalTokens"`
+	Requests    uint64 `json:"requests"`
+	CostMicros  int64  `json:"costMicros"`
+	Models      uint64 `json:"models"`
+	UpdatedAt   string `json:"updatedAt,omitempty"`
 }
 
 // ProviderSwitchRequest asks the runtime to switch the active LLM provider.

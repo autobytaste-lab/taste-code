@@ -27,7 +27,7 @@ if [ ! -f .env ]; then
 fi
 
 # Start Go runtime in background with logging
-nohup go run cmd/tastecode/main.go > "${SCRIPT_DIR}/logs/tastecode-runtime.log" 2>&1 &
+nohup go run cmd/tastecode/main.go web --port 8765 --no-tunnel > "${SCRIPT_DIR}/logs/tastecode-runtime.log" 2>&1 &
 GO_PID=$!
 echo "Go runtime started with PID: $GO_PID"
 

@@ -717,6 +717,7 @@ func (s *Server) providersResponse() providersResponse {
 	}
 	choices = s.providerChoicesWithWorkspaceSettings(choices)
 	choices = s.providerChoicesWithActiveRuntimeSettings(choices)
+	s.attachProviderUsage(choices)
 	active := s.currentProviderResult(choices)
 	if len(choices) == 0 && (active.Model != "" || active.Provider != "") {
 		choices = append(choices, ProviderChoice{

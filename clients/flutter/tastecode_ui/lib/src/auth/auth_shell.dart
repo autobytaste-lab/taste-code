@@ -28,6 +28,13 @@ class AuthGate extends StatelessWidget {
           case AuthStateKind.signedOut:
             if (controller is TasteCodeAuthController &&
                 (controller as TasteCodeAuthController).authMode ==
+                    AuthMode.google) {
+              return GoogleSignInView(
+                onSignIn: (controller as TasteCodeAuthController).signInWithGoogle,
+              );
+            }
+            if (controller is TasteCodeAuthController &&
+                (controller as TasteCodeAuthController).authMode ==
                     AuthMode.password) {
               final ctrl = controller as TasteCodeAuthController;
               return PasswordSignInView(
@@ -169,6 +176,54 @@ class _SignInView extends StatelessWidget {
                     label: 'Continue with GitHub',
                     provider: 'github',
                     onSignIn: onSignIn,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A sign-in view that shows only the Google OAuth sign-in button.
+///
+/// This view is shown when the auth mode is configured for Google OAuth only.
+class GoogleSignInView extends StatelessWidget {
+  const GoogleSignInView({super.key, required this.onSignIn});
+
+  final Future<void> Function() onSignIn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Sign in with Google',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Use your Google account to connect to this local runtime.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: () => onSignIn(),
+                    icon: const Icon(Icons.login, size: 18),
+                    label: const Text('Sign in with Google'),
                   ),
                 ],
               ),

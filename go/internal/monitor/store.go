@@ -114,6 +114,27 @@ func OpenStore(path string) (*Store, error) {
 	return store, nil
 }
 
+// OpenStoreReadOnly opens the monitor SQLite database for read-only access.
+// Unlike OpenStore it does not create the file or apply schema, so it is safe
+// to point at a database owned by another process (the standalone
+// `tastecode monitor` coordinator). The connection uses SQLite's read-only
+// mode plus a busy_timeout so brief reads never collide with the coordinator's
+// writes. Returns an error if the file does not exist or cannot be opened.
+func OpenStoreReadOnly(path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("monitor sqlite path is required")
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	dsn := fmt.Sprintf("file:%s?mode=ro&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)", path)
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
 // Store.Close closes resources used by close for the Store receiver.
 func (s *Store) Close() error {
 	if s == nil || s.db == nil {

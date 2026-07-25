@@ -1,0 +1,13 @@
+# !!! DEVELOPMENT SIGNING KEY — DO NOT SHIP !!!
+#
+# This is the Ed25519 private key matching the dev "v1" public key in
+# trusted_pubkeys.hex. It exists solely so the licensegen dev tool and tests
+# can mint licenses accepted by the embedded dev keyring.
+#
+# This key is committed on purpose so that developers and CI can exercise the
+# full sign/verify cycle locally. It MUST be replaced (and this file removed
+# or substituted) for any production release build. Production builds embed a
+# release-only public key and never carry the matching private key.
+#
+# Format: hex(ed25519_private_key) — the 64-byte form (seed || public key).
+5364007edcda059f6803bb17ba15ff2ce35b64dbef587c594969579ea1581d871cc405746c0e4b2a6f05706d6a8558934b68036cdc1e9ae68a5872000c30a920

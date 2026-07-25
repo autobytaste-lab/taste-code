@@ -138,6 +138,37 @@ func (s *persistentTurnEventSink) materializeEventLocked(event turnstream.Event)
 			UpdatedAt:             event.CreatedAt,
 		})
 	}
+	if event.EventType == turnstream.EventAssistantMessageDone {
+		payload, err := turnstream.DecodeAssistantDonePayload(event.Payload)
+		if err != nil {
+			s.views.Errors = append(s.views.Errors, turnstream.ProjectionError{EventID: event.EventID, Type: "decode_failed", Message: err.Error()})
+			return s.views, invalidations, nil
+		}
+		assistantID := event.AssistantMessageID
+		if assistantID == "" {
+			assistantID = "assistant"
+		}
+		assistant := s.views.Assistants[assistantID]
+		assistant.AssistantMessageID = assistantID
+		if strings.TrimSpace(payload.FinishReason) != "" {
+			assistant.FinishReason = payload.FinishReason
+		}
+		assistant.ViewVersion++
+		assistant.DerivedThroughEventID = event.EventID
+		assistant.UpdatedAt = event.CreatedAt
+		s.views.Assistants[assistantID] = assistant
+		invalidations = append(invalidations, turnstream.ViewInvalidation{
+			Type:                  "view.invalidated",
+			WorkspaceID:           event.WorkspaceID,
+			SessionID:             event.SessionID,
+			TurnID:                event.TurnID,
+			View:                  "assistant",
+			AssistantMessageID:    assistantID,
+			Version:               assistant.ViewVersion,
+			DerivedThroughEventID: event.EventID,
+			UpdatedAt:             event.CreatedAt,
+		})
+	}
 	return s.views, invalidations, nil
 }
 
@@ -181,6 +212,15 @@ func (s *persistentTurnEventSink) canonicalEvent(event streamEvent) (turnstream.
 		eventType = turnstream.EventAssistantContentDelta
 		assistantID = "assistant"
 		payload = map[string]any{"text": event.Text}
+	case "finish":
+		s.modelSeq++
+		seq = s.modelSeq
+		producerID = s.scope.AuthorizedModelProducerID
+		producerType = turnstream.ProducerModelStream
+		producerPriority = 20
+		eventType = turnstream.EventAssistantMessageDone
+		assistantID = "assistant"
+		payload = map[string]any{"finishReason": event.FinishReason}
 	default:
 		return turnstream.Event{}, false
 	}

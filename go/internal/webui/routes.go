@@ -19,6 +19,7 @@ func (s *Server) routes() http.Handler {
 	s.registerCoreRoutes(mux)
 	s.registerOpenClawRoutes(mux)
 	s.registerAuthRoutes(mux)
+	s.registerLicenseRoutes(mux)
 	s.registerSettingsRoutes(mux)
 	s.registerTailnetRoutes(mux)
 	s.registerWorkspaceRoutes(mux)

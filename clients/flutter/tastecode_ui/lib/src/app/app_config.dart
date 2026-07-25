@@ -16,6 +16,21 @@ const tasteCodeAppCommit = String.fromEnvironment(
   defaultValue: '',
 );
 
+/// Whether the license gate is enabled on this build.
+///
+/// When true, the app constructs a [LicenseController] and wraps the home
+/// screen in a [LicenseGate], requiring a valid license before premium
+/// features unlock. When false (the default), licensing is off and the app
+/// behaves as it did before licensing was introduced.
+///
+/// This is a compile-time switch so the gate cannot be toggled by an
+/// attacker at runtime. Production builds pass
+/// `--dart-define=TASTECODE_LICENSE_ENABLED=true`.
+const tasteCodeLicenseEnabled = bool.fromEnvironment(
+  'TASTECODE_LICENSE_ENABLED',
+  defaultValue: false,
+);
+
 const pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
 const sidebarProjectsKey = 'tastecode.sidebarProjects.v1';
