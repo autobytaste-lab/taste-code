@@ -348,7 +348,7 @@ func TestBubbleREPLHidesArtifactTurnSummaryAfterCompletedTurn(t *testing.T) {
 	model.turnSummaryIndex = 1
 
 	view := stripANSI(model.View())
-	for _, want := range []string{"I wrote the guide.", "Done:"} {
+	for _, want := range []string{"I wrote the guide.", "Done ·"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should contain %q:\n%s", want, view)
 		}
@@ -382,13 +382,13 @@ func TestBubbleREPLEmptyBackgroundTurnWithChangedFilesRendersAssistantSummary(t 
 	model = next.(bubbleREPLModel)
 
 	view := stripANSI(model.View())
-	for _, want := range []string{"Turn completed with 1 changed file.", "file changed:", "bubble_repl.go", "+3", "-1"} {
+	for _, want := range []string{"Turn completed with 1 changed file.", "Files changed:", "bubble_repl.go", "+3", "-1"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("view should contain %q after empty changed-file turn:\n%s", want, view)
 		}
 	}
-	if got := strings.Count(view, "file changed:"); got != 1 {
-		t.Fatalf("file changed summary should render once, got %d:\n%s", got, view)
+	if got := strings.Count(view, "Files changed:"); got != 1 {
+		t.Fatalf("Files changed summary should render once, got %d:\n%s", got, view)
 	}
 	if strings.Contains(view, "Thinking") {
 		t.Fatalf("completed empty turn should not keep thinking placeholder:\n%s", view)

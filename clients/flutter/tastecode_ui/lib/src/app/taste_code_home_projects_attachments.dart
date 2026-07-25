@@ -100,11 +100,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _diff = null;
       _gitStatus = null;
       _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
-      _AutoByTasteTabOpen = false;
+      _autoByTasteTabOpen = false;
       if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _AutoByTasteConnected = false;
+      _autoByTasteConnected = false;
       _status = 'project opened';
       _ensureLocalChat(activate: true);
     });
@@ -212,11 +212,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         _diff = null;
         _gitStatus = null;
         _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
-        _AutoByTasteTabOpen = false;
+        _autoByTasteTabOpen = false;
         if (_reviewMode == ReviewPanelMode.AutoByTaste) {
           _selectFirstOpenRightPanelTab();
         }
-        _AutoByTasteConnected = false;
+        _autoByTasteConnected = false;
         _status = 'project opened';
         _ensureLocalChat(activate: true);
       });
@@ -261,11 +261,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
         _diff = null;
         _gitStatus = null;
         _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
-        _AutoByTasteTabOpen = false;
+        _autoByTasteTabOpen = false;
         if (_reviewMode == ReviewPanelMode.AutoByTaste) {
           _selectFirstOpenRightPanelTab();
         }
-        _AutoByTasteConnected = false;
+        _autoByTasteConnected = false;
         _ensureLocalChat(activate: true);
       }
       _status = closingActive ? 'project closed' : 'project removed';
@@ -322,11 +322,11 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
       _diff = null;
       _gitStatus = null;
       _projectAutoByTaste = const ProjectAutoByTastetate.inactive();
-      _AutoByTasteTabOpen = false;
+      _autoByTasteTabOpen = false;
       if (_reviewMode == ReviewPanelMode.AutoByTaste) {
         _selectFirstOpenRightPanelTab();
       }
-      _AutoByTasteConnected = false;
+      _autoByTasteConnected = false;
       _status = 'workspace selected';
       _ensureLocalChat(activate: true);
     });

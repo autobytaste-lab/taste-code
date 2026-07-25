@@ -77,7 +77,12 @@ func TestChatMessageDTOSeqSortOrder(t *testing.T) {
 	}
 }
 
-func TestChatMessageDTOCreatedAtChronologicalOrderBeatsSeq(t *testing.T) {
+func TestChatMessageDTOSeqChronologicalOrderBeatsCreatedAt(t *testing.T) {
+	// Seq is the primary sort when all messages have non-zero seq values. This
+	// matches the Flutter UI so the TUI and Flutter chat display the same
+	// chronological order regardless of timestamp quirks (e.g. race conditions
+	// where a user prompt's row timestamp is written after the assistant
+	// response). Seq reflects the authoritative turn order.
 	user := types.NewUserText("first prompt")
 	user.Seq = 200
 	user.CreatedAt = 1730000000000
@@ -89,7 +94,7 @@ func TestChatMessageDTOCreatedAtChronologicalOrderBeatsSeq(t *testing.T) {
 	followup.CreatedAt = 1730000002000
 
 	sess := sessionpkg.New().WithWorkspaceRoot(t.TempDir())
-	sess.SessionID = "created-at-order-test"
+	sess.SessionID = "seq-order-test"
 	sess.Messages = []types.ConversationMessage{assistant, followup, user}
 
 	dtos := chatMessagesFromSessionWithBounds(sess, 0, 0)
@@ -97,7 +102,8 @@ func TestChatMessageDTOCreatedAtChronologicalOrderBeatsSeq(t *testing.T) {
 		t.Fatalf("dto count = %d, want 3", len(dtos))
 	}
 	gotTexts := []string{dtos[0].Text, dtos[1].Text, dtos[2].Text}
-	wantTexts := []string{"first prompt", "first answer", "second prompt"}
+	// Seq order: 100 (assistant) → 200 (user) → 300 (followup)
+	wantTexts := []string{"first answer", "first prompt", "second prompt"}
 	for i := range wantTexts {
 		if gotTexts[i] != wantTexts[i] {
 			t.Fatalf("dto[%d] text = %q, want %q (createdAt: %q %q %q, seq: %d %d %d)", i, gotTexts[i], wantTexts[i], dtos[0].CreatedAt, dtos[1].CreatedAt, dtos[2].CreatedAt, dtos[0].Seq, dtos[1].Seq, dtos[2].Seq)

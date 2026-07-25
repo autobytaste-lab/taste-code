@@ -314,6 +314,7 @@ type bubbleQueuedInput struct {
 type bubbleEntry struct {
 	Role          string
 	Content       string
+	Reasoning     string
 	ToolUseID     string
 	ToolName      string
 	ToolInput     string
@@ -335,6 +336,8 @@ type bubbleEntry struct {
 	ChangedFiles  []string
 	ChangedStats  []changedFileSummary
 	PreviewImages []string
+	ToolCount     int
+	ToolNames     []string
 	RevealStart   int
 	RevealEnd     int
 	RevealFrame   int
@@ -1929,45 +1932,51 @@ func tailRuneExcerpt(s string, maxRunes int) string {
 	return string(runes[start:])
 }
 
-// bubbleREPLModel.renderHistoryLines renders the full conversation transcript.
+// bubbleREPLModel.renderHistoryLines renders the full conversation transcript
+// using a Flutter-like structure: user bubbles (right-aligned), assistant blocks
+// with status lines, reasoning blocks, tool activity, and turn summaries.
 func (m bubbleREPLModel) renderHistoryLines() []string {
+	contentWidth := max(20, m.width-4)
 	var lines []string
-	for i := 0; i < len(m.history); i++ {
+	i := 0
+	for i < len(m.history) {
 		entry := m.history[i]
-		entryStart := i
 		switch entry.Role {
 		case "user":
-			lines = append(lines, renderUserBlock(entry, max(20, m.width-4), m.width)...)
+			lines = append(lines, renderUserBlock(entry, contentWidth, m.width)...)
+			i++
 		case "assistant":
-			block := renderAssistantBlockWithFrame(entry, max(20, m.width-4), m.frame)
-			if i+1 < len(m.history) && m.history[i+1].Role == "tool" {
-				block = trimTrailingBlankLines(block)
-			}
+			// Group assistant + its trailing tools + summary into one block
+			block := renderAssistantBlockAsFlutter(entry, i, m, contentWidth, m.frame)
 			lines = append(lines, block...)
+			// Skip past assistant and its tool loop
+			i++
+			for i < len(m.history) && m.history[i].Role == "tool" {
+				i++
+			}
 		case "tool":
+			// Standalone tools (before any assistant) — render inline
 			j := i + 1
 			for j < len(m.history) && m.history[j].Role == "tool" && sameToolLoop(m.history[i], m.history[j]) {
 				j++
 			}
-			block := renderToolSectionWithFrame(m.history[i:j], max(20, m.width), m.showToolOutput, m.frame)
-			if j < len(m.history) && m.history[j].Role == "assistant" {
-				block = trimTrailingBlankLines(block)
-			}
+			block := renderToolSectionWithFrame(m.history[i:j], m.width, m.showToolOutput, m.frame)
 			lines = append(lines, block...)
-			i = j - 1
+			i = j
 		case "error":
-			lines = append(lines, renderErrorBlock(entry, max(20, m.width-4))...)
+			lines = append(lines, renderErrorBlock(entry, contentWidth)...)
+			i++
 		case "system":
-			for _, line := range wrapText(entry.Content, max(20, m.width-4)) {
+			for _, line := range wrapText(entry.Content, contentWidth) {
 				lines = append(lines, mutedStyle.Render(line))
 			}
 			lines = append(lines, "")
+			i++
 		case "workforce":
-			lines = append(lines, renderWorkforceBlock(entry.Content, max(20, m.width-4))...)
-		}
-		if summary := m.turnSummaryAfterHistoryEntry(entryStart, i); summary != "" {
-			lines = append(lines, strings.Split(strings.TrimRight(summary, "\n"), "\n")...)
-			lines = append(lines, "")
+			lines = append(lines, renderWorkforceBlock(entry.Content, contentWidth)...)
+			i++
+		default:
+			i++
 		}
 	}
 	if len(lines) == 0 {

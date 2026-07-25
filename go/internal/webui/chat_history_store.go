@@ -1186,14 +1186,26 @@ func chatMessagesFromSessionWithBounds(sess *sessionpkg.Session, createdAtMS uin
 }
 
 func chatMessageDTOLess(left chatMessageDTO, right chatMessageDTO) bool {
+	// Prefer seq as the primary ordering key when both messages have non-zero
+	// seq values. This matches the Flutter UI's ordering so the TUI and Flutter
+	// chat display the same chronological order regardless of timestamp quirks
+	// (e.g. race conditions where a user prompt's row timestamp is written after
+	// the assistant response). Seq reflects the authoritative turn order.
+	if left.Seq > 0 && right.Seq > 0 && left.Seq != right.Seq {
+		return left.Seq < right.Seq
+	}
+
+	// When seq is unavailable or identical, fall back to the authoritative
+	// CreatedAt timestamp. This handles legacy rows without seq and provides a
+	// deterministic tie-breaker when seq collisions occur.
 	leftTime, leftHasTime := parseChatMessageDTOCreatedAt(left.CreatedAt)
 	rightTime, rightHasTime := parseChatMessageDTOCreatedAt(right.CreatedAt)
 	if leftHasTime && rightHasTime && !leftTime.Equal(rightTime) {
 		return leftTime.Before(rightTime)
 	}
-	if left.Seq > 0 && right.Seq > 0 && left.Seq != right.Seq {
-		return left.Seq < right.Seq
-	}
+
+	// Final fallback: prefer rows that have a timestamp over rows that don't,
+	// then preserve insertion order by returning false (stable sort).
 	if leftHasTime != rightHasTime {
 		return leftHasTime
 	}

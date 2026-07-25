@@ -556,12 +556,22 @@ class ChatPerformanceGovernor {
     final policyDecision = policy.evaluate(safeSnapshot);
     final terminal = _eventFlushesImmediately(eventKind);
     final progress = _eventIsProgress(eventKind);
-    final highPressureProgress =
-        chatActive && progress && policyDecision.relaxStreamFlushCadence;
-    final useActiveTurnScope = chatActive &&
-        highPressureProgress &&
+    // For active streaming progress events, always use activeTurn scope to avoid
+    // rebuilding the entire conversation list. This is the primary fix for lag
+    // in long-term conversations with high turn loops. Previously, the scope was
+    // only activeTurn under high pressure, causing full conversation rebuilds on
+    // every 16ms stream event for all conversations.
+    final streamingProgressEvent = chatActive &&
+        progress &&
         !terminal &&
         _eventCanUseActiveTurnScope(eventKind);
+
+    final useActiveTurnScope = streamingProgressEvent;
+
+    // High pressure still applies to stream cadence and content deferral.
+    final highPressureProgress = chatActive &&
+        progress &&
+        policyDecision.relaxStreamFlushCadence;
     final conversationUpdateScope = useActiveTurnScope
         ? ChatPerformanceConversationUpdateScope.activeTurn
         : ChatPerformanceConversationUpdateScope.full;

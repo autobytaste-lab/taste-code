@@ -151,9 +151,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   List<RuntimeLogEntry> _developerLogs = const [];
   ProjectAutoByTastetate _projectAutoByTaste =
       const ProjectAutoByTastetate.inactive();
-  StreamSubscription<ProjectAutoByTastetreamEvent>? _AutoByTasteubscription;
-  bool _AutoByTasteConnected = false;
-  bool _AutoByTasteBusy = false;
+  StreamSubscription<ProjectAutoByTastetreamEvent>? _autoByTasteSubscription;
+  bool _autoByTasteConnected = false;
+  bool _autoByTasteBusy = false;
   List<RuntimeLogSource> _developerLogSources = const [];
   RuntimeLogScope _developerLogScope = RuntimeLogScope.empty();
   final _archivedChatHistoryIds = <String, Set<String>>{};
@@ -346,7 +346,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _transcriberTabOpen = true;
   bool _gsdTabOpen = false;
   bool _sessionsTabOpen = false;
-  bool _AutoByTasteTabOpen = false;
+  bool _autoByTasteTabOpen = false;
   final _openPluginTabIds = <String>{};
   final _knownPluginTabIds = <String>{};
   final _markdownArtifactTabs = <_MarkdownArtifactTab>[];
@@ -740,7 +740,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _serverStatusTimer?.cancel();
     _workforceSnapshotTimer?.cancel();
     _activeWorkforceUpdateTimer?.cancel();
-    _AutoByTasteubscription?.cancel();
+    _autoByTasteSubscription?.cancel();
     unawaited(_deepLinkSubscription?.cancel());
     if (widget.deepLinkBridge == null) {
       _deepLinkBridge?.dispose();

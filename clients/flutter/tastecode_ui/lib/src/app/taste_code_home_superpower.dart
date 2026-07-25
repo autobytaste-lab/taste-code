@@ -27,7 +27,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         return;
       }
       _setHomeState(() {
-        _AutoByTasteConnected = false;
+        _autoByTasteConnected = false;
         _projectAutoByTaste = preserveAutoByTastetateOnFailure(
           _projectAutoByTaste,
           code: 'AutoByTaste_refresh_failed',
@@ -38,8 +38,8 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
   }
 
   void _subscribeProjectAutoByTaste(String projectID) {
-    unawaited(_AutoByTasteubscription?.cancel());
-    _AutoByTasteubscription =
+    unawaited(_autoByTasteSubscription?.cancel());
+    _autoByTasteSubscription =
         _api.streamProjectAutoByTasteEvents(projectID).listen(
       (event) {
         if (!mounted) {
@@ -47,7 +47,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         }
         _setHomeState(() {
           if (shouldMarkAutoByTastetreamConnected(event)) {
-            _AutoByTasteConnected = true;
+            _autoByTasteConnected = true;
           }
           final state = event.state;
           if (state != null) {
@@ -59,13 +59,13 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
         if (!mounted) {
           return;
         }
-        _setHomeState(() => _AutoByTasteConnected = false);
+        _setHomeState(() => _autoByTasteConnected = false);
       },
       onDone: () {
         if (!mounted) {
           return;
         }
-        _setHomeState(() => _AutoByTasteConnected = false);
+        _setHomeState(() => _autoByTasteConnected = false);
       },
     );
   }
@@ -76,7 +76,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
     if (projectID.isEmpty) {
       return;
     }
-    _setHomeState(() => _AutoByTasteBusy = true);
+    _setHomeState(() => _autoByTasteBusy = true);
     try {
       final state = await _api.startProjectAutoByTaste(
         projectID,
@@ -87,7 +87,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _rightPanelVisible = true;
-        _AutoByTasteTabOpen = true;
+        _autoByTasteTabOpen = true;
         _reviewMode = ReviewPanelMode.AutoByTaste;
         _applyProjectAutoByTastetate(state);
       });
@@ -113,7 +113,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _AutoByTasteBusy = false);
+        _setHomeState(() => _autoByTasteBusy = false);
       }
     }
   }
@@ -124,7 +124,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
     if (projectID.isEmpty || trimmedRequirement.isEmpty) {
       return;
     }
-    _setHomeState(() => _AutoByTasteBusy = true);
+    _setHomeState(() => _autoByTasteBusy = true);
     try {
       final state = await _api.startProjectAutoByTaste(
         projectID,
@@ -137,7 +137,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       }
       _setHomeState(() {
         _rightPanelVisible = true;
-        _AutoByTasteTabOpen = true;
+        _autoByTasteTabOpen = true;
         _reviewMode = ReviewPanelMode.AutoByTaste;
         _applyProjectAutoByTastetate(state);
       });
@@ -155,7 +155,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _AutoByTasteBusy = false);
+        _setHomeState(() => _autoByTasteBusy = false);
       }
     }
   }
@@ -165,7 +165,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
     if (projectID.isEmpty) {
       return;
     }
-    _setHomeState(() => _AutoByTasteBusy = true);
+    _setHomeState(() => _autoByTasteBusy = true);
     try {
       final state =
           await _api.requestProjectAutoByTasteMilestone(projectID, milestone);
@@ -187,7 +187,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _AutoByTasteBusy = false);
+        _setHomeState(() => _autoByTasteBusy = false);
       }
     }
   }
@@ -197,7 +197,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
     if (projectID.isEmpty) {
       return;
     }
-    _setHomeState(() => _AutoByTasteBusy = true);
+    _setHomeState(() => _autoByTasteBusy = true);
     try {
       final state = await _api.approveProjectAutoByTaste(projectID);
       if (!mounted) {
@@ -218,7 +218,7 @@ extension _TasteCodeHomeAutoByTaste on _TasteCodeHomeState {
       });
     } finally {
       if (mounted) {
-        _setHomeState(() => _AutoByTasteBusy = false);
+        _setHomeState(() => _autoByTasteBusy = false);
       }
     }
   }

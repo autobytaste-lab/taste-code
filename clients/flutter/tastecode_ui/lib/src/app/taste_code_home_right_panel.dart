@@ -30,13 +30,13 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _transcriberTabOpen = true;
     _gsdTabOpen = false;
     _sessionsTabOpen = false;
-    _AutoByTasteTabOpen = false;
+    _autoByTasteTabOpen = false;
     _reviewMode = ReviewPanelMode.todos;
   }
 
   bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
 
-  bool get _AutoByTasteTabAvailable =>
+  bool get _autoByTasteTabAvailable =>
       _uiMode == TasteCodeUIMode.AutoByTaste ||
       _uiMode == TasteCodeUIMode.featureManager ||
       _uiMode == TasteCodeUIMode.pluginMcp ||
@@ -63,7 +63,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           mode == TasteCodeUIMode.featureManager ||
           mode == TasteCodeUIMode.pluginMcp) {
         _rightPanelVisible = true;
-        _AutoByTasteTabOpen = true;
+        _autoByTasteTabOpen = true;
         _reviewMode = ReviewPanelMode.AutoByTaste;
       }
     });
@@ -80,7 +80,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       // Keep the AutoByTaste tab available/open while a workflow is active, but
       // do not force it to become the selected tab on every status refresh.
       // Explicit AutoByTaste starts still select the tab at the call site.
-      _AutoByTasteTabOpen = true;
+      _autoByTasteTabOpen = true;
     }
   }
 
@@ -116,8 +116,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasXlsxTabs: _xlsxArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
-      AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
-      AutoByTasteTabOpen: _AutoByTasteTabOpen,
+      AutoByTasteTabAvailable: _autoByTasteTabAvailable,
+      AutoByTasteTabOpen: _autoByTasteTabOpen,
     );
     if (_reviewMode == ReviewPanelMode.markdown &&
         _markdownArtifactTabs.isNotEmpty &&
@@ -329,8 +329,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _gsdTabOpen = false;
           break;
         case 'AutoByTaste':
-          closed = _AutoByTasteTabOpen;
-          _AutoByTasteTabOpen = false;
+          closed = _autoByTasteTabOpen;
+          _autoByTasteTabOpen = false;
           break;
         case 'sessions':
           closed = _sessionsTabOpen;
@@ -443,7 +443,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _gsdTabOpen = true;
           break;
         case ReviewPanelMode.AutoByTaste:
-          _AutoByTasteTabOpen = true;
+          _autoByTasteTabOpen = true;
           break;
         case ReviewPanelMode.plugin:
           if (_selectedPluginTabId.isNotEmpty) {
@@ -514,7 +514,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           _reviewMode = ReviewPanelMode.gsd;
           break;
         case 'AutoByTaste':
-          _AutoByTasteTabOpen = true;
+          _autoByTasteTabOpen = true;
           _reviewMode = ReviewPanelMode.AutoByTaste;
           break;
         case 'browser':

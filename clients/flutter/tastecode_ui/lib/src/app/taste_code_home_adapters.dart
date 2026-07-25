@@ -226,10 +226,10 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onInsertGsdPrompt: _insertPrompt,
       onRunGsdPrompt: _submitPrompt,
       AutoByTastetate: _projectAutoByTaste,
-      AutoByTasteConnected: _AutoByTasteConnected,
-      AutoByTasteBusy: _AutoByTasteBusy,
-      AutoByTasteTabAvailable: _AutoByTasteTabAvailable,
-      AutoByTasteTabOpen: _AutoByTasteTabOpen,
+      AutoByTasteConnected: _autoByTasteConnected,
+      AutoByTasteBusy: _autoByTasteBusy,
+      AutoByTasteTabAvailable: _autoByTasteTabAvailable,
+      AutoByTasteTabOpen: _autoByTasteTabOpen,
       onModeChanged: (mode) {
         if (mode == ReviewPanelMode.settings) {
           _openSettingsTab();
@@ -260,7 +260,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
           } else if (mode == ReviewPanelMode.gsd) {
             _gsdTabOpen = true;
           } else if (mode == ReviewPanelMode.AutoByTaste) {
-            _AutoByTasteTabOpen = true;
+            _autoByTasteTabOpen = true;
           }
         });
       },
