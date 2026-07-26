@@ -244,6 +244,13 @@ class _MessageView extends StatelessWidget {
         element.text.trim().isNotEmpty);
     final showReasoningBlocks = !completedHistoryFinalResponseOnly ||
         showCompletedHistoryThinkingBlocks;
+    final vllmReasoningCameFromThinkTag =
+        message.usesVLLMConversationDisplay &&
+            RegExp(r'<\s*think\b', caseSensitive: false)
+                .hasMatch(message.text);
+    final shouldRenderReasoningBlocks = showReasoningBlocks &&
+        (message.reasoningText.trim().isNotEmpty || hasVisibleReasoning) &&
+        (!message.usesVLLMConversationDisplay || vllmReasoningCameFromThinkTag);
     final shouldShowFinalChangeSummary = !isUser &&
         message.turnDone &&
         (turnSummary?.hasChanges ?? false) &&
@@ -274,9 +281,7 @@ class _MessageView extends StatelessWidget {
             turnChangeControls: turnChangeControls,
             dedupeRepeatedText: message.usesLMStudioConversationDisplay,
             suppressAssistantText: false,
-            renderReasoningBlocks: showReasoningBlocks &&
-                (message.reasoningText.trim().isNotEmpty ||
-                    hasVisibleReasoning),
+            renderReasoningBlocks: shouldRenderReasoningBlocks,
             reasoningDuration: message.elapsed(now),
             showAssistantTextInTurnSummary: false,
             allowExpandedToolDetails:

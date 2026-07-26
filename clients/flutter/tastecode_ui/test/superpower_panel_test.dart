@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
-ProjectAutoByTastetate activeAutoByTastetate({
+ProjectAutoByTasteState activeAutoByTasteState({
   String nextRequired = 'context_explored',
   Map<String, bool>? milestones,
   AutoByTasteValidationError? error,
 }) {
-  var state = ProjectAutoByTastetate.fromJson({
+  var state = ProjectAutoByTasteState.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -29,7 +29,7 @@ ProjectAutoByTastetate activeAutoByTastetate({
 
 Future<void> pumpAutoByTastePanel(
   WidgetTester tester, {
-  required ProjectAutoByTastetate state,
+  required ProjectAutoByTasteState state,
   bool connected = true,
   bool busy = false,
   Future<void> Function(String requirement)? onStart,
@@ -64,7 +64,7 @@ Future<void> pumpAutoByTastePanel(
 void main() {
   testWidgets('AutoByTaste panel renders status, milestone, and action',
       (tester) async {
-    final state = ProjectAutoByTastetate.fromJson({
+    final state = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -99,7 +99,7 @@ void main() {
 
   testWidgets('AutoByTaste panel renders transformer mode and stage',
       (tester) async {
-    final state = ProjectAutoByTastetate.fromJson({
+    final state = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -134,7 +134,7 @@ void main() {
 
   testWidgets('AutoByTaste panel invokes start callback from start button',
       (tester) async {
-    const state = ProjectAutoByTastetate.inactive();
+    const state = ProjectAutoByTasteState.inactive();
     var startedRequirement = '';
 
     await pumpAutoByTastePanel(
@@ -153,7 +153,7 @@ void main() {
 
   testWidgets('AutoByTaste panel passes requirement to brainstorming start',
       (tester) async {
-    const state = ProjectAutoByTastetate.inactive();
+    const state = ProjectAutoByTasteState.inactive();
     var startedRequirement = '';
 
     await pumpAutoByTastePanel(
@@ -177,7 +177,7 @@ void main() {
 
   testWidgets('AutoByTaste panel starts transformer mode with requirement',
       (tester) async {
-    const state = ProjectAutoByTastetate.inactive();
+    const state = ProjectAutoByTasteState.inactive();
     var startedRequirement = '';
 
     await pumpAutoByTastePanel(
@@ -203,7 +203,7 @@ void main() {
 
   testWidgets('AutoByTaste panel shows current milestone before full checklist',
       (tester) async {
-    final state = activeAutoByTastetate(
+    final state = activeAutoByTasteState(
       nextRequired: 'visual_companion_decided',
       milestones: {
         'context_explored': true,
@@ -234,7 +234,7 @@ void main() {
       (tester) async {
     await pumpAutoByTastePanel(
       tester,
-      state: activeAutoByTastetate(),
+      state: activeAutoByTasteState(),
       connected: true,
     );
 
@@ -248,7 +248,7 @@ void main() {
       (tester) async {
     await pumpAutoByTastePanel(
       tester,
-      state: activeAutoByTastetate(),
+      state: activeAutoByTasteState(),
       connected: false,
     );
 
@@ -262,7 +262,7 @@ void main() {
       (tester) async {
     await pumpAutoByTastePanel(
       tester,
-      state: activeAutoByTastetate(
+      state: activeAutoByTasteState(
         error: const AutoByTasteValidationError(
           code: 'AutoByTaste_refresh_failed',
           message: 'AutoByTaste refresh failed',
@@ -280,7 +280,7 @@ void main() {
 
     await pumpAutoByTastePanel(
       tester,
-      state: activeAutoByTastetate(),
+      state: activeAutoByTasteState(),
       onStart: (requirement) async {
         startedRequirement = requirement;
       },
@@ -302,7 +302,7 @@ void main() {
       (tester) async {
     await pumpAutoByTastePanel(
       tester,
-      state: const ProjectAutoByTastetate.inactive(),
+      state: const ProjectAutoByTasteState.inactive(),
       busy: true,
     );
 

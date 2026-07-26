@@ -8841,9 +8841,9 @@ Selected browser element context:
   });
 
   test(
-      'ProjectAutoByTastetate parses status, milestones, actions, and validation',
+      'ProjectAutoByTasteState parses status, milestones, actions, and validation',
       () {
-    final state = ProjectAutoByTastetate.fromJson({
+    final state = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -8873,8 +8873,8 @@ Selected browser element context:
     expect(state.lastError!.missingPrerequisites, ['context_explored']);
   });
 
-  test('ProjectAutoByTastetate.withError preserves active workflow fields', () {
-    final active = ProjectAutoByTastetate.fromJson({
+  test('ProjectAutoByTasteState.withError preserves active workflow fields', () {
+    final active = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -8908,8 +8908,8 @@ Selected browser element context:
     expect(failed.lastError?.message, 'AutoByTaste refresh failed');
   });
 
-  test('ProjectAutoByTastetate.withoutError clears stale errors', () {
-    const errored = ProjectAutoByTastetate(
+  test('ProjectAutoByTasteState.withoutError clears stale errors', () {
+    const errored = ProjectAutoByTasteState(
       projectId: 'proj-1',
       active: true,
       skill: 'brainstorming',
@@ -8931,9 +8931,9 @@ Selected browser element context:
     expect(cleared.lastError, isNull);
   });
 
-  test('ProjectAutoByTastetate helpers expose badges and enabled milestones',
+  test('ProjectAutoByTasteState helpers expose badges and enabled milestones',
       () {
-    final state = ProjectAutoByTastetate.fromJson({
+    final state = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -8947,14 +8947,14 @@ Selected browser element context:
       }
     });
 
-    expect(AutoByTastetatusLabel(state.status), 'Awaiting review');
+    expect(autoByTasteStatusLabel(state.status), 'Awaiting review');
     expect(
         canRequestAutoByTasteMilestone(state, 'user_review_approved'), isTrue);
     expect(canRequestAutoByTasteMilestone(state, 'design_approved'), isFalse);
   });
 
-  test('ProjectAutoByTastetreamEvent parses ready frames without state', () {
-    final event = ProjectAutoByTastetreamEvent.fromSseFrame(
+  test('ProjectAutoByTasteStreamEvent parses ready frames without state', () {
+    final event = ProjectAutoByTasteStreamEvent.fromSseFrame(
       'event: ready\n'
       'data: {"project_id":"proj-1"}',
     );
@@ -8965,8 +8965,8 @@ Selected browser element context:
     expect(event.connected, isTrue);
   });
 
-  test('ProjectAutoByTastetreamEvent parses state frames', () {
-    final event = ProjectAutoByTastetreamEvent.fromSseFrame(
+  test('ProjectAutoByTasteStreamEvent parses state frames', () {
+    final event = ProjectAutoByTasteStreamEvent.fromSseFrame(
       'event: AutoByTaste_state_changed\n'
       'data: {"type":"AutoByTaste_state_changed","project_id":"proj-1","state":{"project_id":"proj-1","active":true,"skill":"brainstorming","status":"active","blocked":true,"next_required":"context_explored","milestones":{"context_explored":false}}}',
     );
@@ -8980,24 +8980,24 @@ Selected browser element context:
 
   test('AutoByTaste stream connection helper treats state events as connected',
       () {
-    final stateEvent = ProjectAutoByTastetreamEvent.fromSseFrame(
+    final stateEvent = ProjectAutoByTasteStreamEvent.fromSseFrame(
       'event: AutoByTaste_state_changed\n'
       'data: {"state":{"project_id":"proj-1","active":true,"status":"active"}}',
     );
-    const namedEvent = ProjectAutoByTastetreamEvent(
+    const namedEvent = ProjectAutoByTasteStreamEvent(
       type: 'heartbeat',
       projectId: 'proj-1',
       connected: false,
     );
-    const emptyEvent = ProjectAutoByTastetreamEvent(
+    const emptyEvent = ProjectAutoByTasteStreamEvent(
       type: '',
       projectId: '',
       connected: false,
     );
 
-    expect(shouldMarkAutoByTastetreamConnected(stateEvent), isTrue);
-    expect(shouldMarkAutoByTastetreamConnected(namedEvent), isTrue);
-    expect(shouldMarkAutoByTastetreamConnected(emptyEvent), isFalse);
+    expect(shouldMarkAutoByTasteStreamConnected(stateEvent), isTrue);
+    expect(shouldMarkAutoByTasteStreamConnected(namedEvent), isTrue);
+    expect(shouldMarkAutoByTasteStreamConnected(emptyEvent), isFalse);
   });
 
   test('TasteCodeApi sends AutoByTaste milestone requests to project endpoint',
@@ -9294,8 +9294,8 @@ Selected browser element context:
     expect(notice, contains('continuing'));
   });
 
-  test('RuntimeAutoByTastetatus parses active gate status', () {
-    final status = RuntimeAutoByTastetatus.fromJson({
+  test('RuntimeAutoByTasteStatus parses active gate status', () {
+    final status = RuntimeAutoByTasteStatus.fromJson({
       'active': true,
       'skill': 'brainstorming',
       'gate': 'brainstorming_hard_gate',
@@ -9311,8 +9311,8 @@ Selected browser element context:
     expect(status.label, 'brainstorming · gate active');
   });
 
-  test('RuntimeAutoByTastetatus handles missing object as inactive', () {
-    final status = RuntimeAutoByTastetatus.fromJson(null);
+  test('RuntimeAutoByTasteStatus handles missing object as inactive', () {
+    final status = RuntimeAutoByTasteStatus.fromJson(null);
     expect(status.active, isFalse);
     expect(status.label, 'AutoByTaste inactive');
   });
@@ -13441,8 +13441,8 @@ diff --git a/README.md b/README.md
     );
   });
 
-  test('ProjectAutoByTastetate parses transformer metadata', () {
-    final state = ProjectAutoByTastetate.fromJson({
+  test('ProjectAutoByTasteState parses transformer metadata', () {
+    final state = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
       'skill': 'brainstorming',
@@ -13466,7 +13466,7 @@ diff --git a/README.md b/README.md
   });
 
   test('Runtime AutoByTaste status converts to active project panel state', () {
-    final status = RuntimeAutoByTastetatus.fromJson({
+    final status = RuntimeAutoByTasteStatus.fromJson({
       'active': true,
       'skill': 'systematic-debugging',
       'mode': 'guided',
@@ -13484,7 +13484,7 @@ diff --git a/README.md b/README.md
       'selected_skills': ['systematic-debugging'],
     });
 
-    final state = projectAutoByTastetateFromRuntimeStatus(
+    final state = projectAutoByTasteStateFromRuntimeStatus(
       status,
       projectId: 'proj-1',
     );
@@ -13503,8 +13503,8 @@ diff --git a/README.md b/README.md
     expect(state.selectedSkills, ['systematic-debugging']);
   });
 
-  test('RuntimeAutoByTastetatus parses transformer metadata', () {
-    final status = RuntimeAutoByTastetatus.fromJson({
+  test('RuntimeAutoByTasteStatus parses transformer metadata', () {
+    final status = RuntimeAutoByTasteStatus.fromJson({
       'active': true,
       'skill': 'brainstorming',
       'mode': 'transformer',

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tastecode_ui/main.dart';
 
-ProjectAutoByTastetate activeBrainstormingState() {
-  return ProjectAutoByTastetate.fromJson({
+ProjectAutoByTasteState activeBrainstormingState() {
+  return ProjectAutoByTasteState.fromJson({
     'project_id': 'proj-1',
     'active': true,
     'skill': 'brainstorming',
@@ -29,11 +29,11 @@ void main() {
     expect(next.lastError, isNull);
   });
 
-  test('preserveAutoByTastetateOnFailure keeps active state and attaches error',
+  test('preserveAutoByTasteStateOnFailure keeps active state and attaches error',
       () {
     final previous = activeBrainstormingState();
 
-    final next = preserveAutoByTastetateOnFailure(
+    final next = preserveAutoByTasteStateOnFailure(
       previous,
       code: 'AutoByTaste_refresh_failed',
       message: 'AutoByTaste refresh failed',
@@ -47,7 +47,7 @@ void main() {
   test('AutoByTaste tab should open for active REST state', () {
     expect(shouldOpenAutoByTasteTabForState(activeBrainstormingState()), isTrue);
     expect(
-      shouldOpenAutoByTasteTabForState(const ProjectAutoByTastetate.inactive()),
+      shouldOpenAutoByTasteTabForState(const ProjectAutoByTasteState.inactive()),
       isFalse,
     );
   });
