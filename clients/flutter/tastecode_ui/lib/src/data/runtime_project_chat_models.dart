@@ -394,7 +394,7 @@ class ProjectChatMessage {
         attachments = List<ChatAttachment>.unmodifiable(attachments);
 
   factory ProjectChatMessage.fromJson(Map<String, dynamic> json) {
-    final mode = autoFixConversationDisplayMode(
+    final mode = normalizeConversationDisplayMode(
       _string(json['conversationDisplayMode'] ??
           json['conversation_display_mode'] ??
           json['displayMode'] ??
@@ -486,6 +486,9 @@ class ProjectChatMessage {
       for (final tool in tools) {
         assistant.upsertTool(tool);
       }
+      if (assistant.turnDone) {
+        assistant.markTurnDone();
+      }
       return assistant;
     }
     final assistant = ChatMessage.assistant(
@@ -551,6 +554,9 @@ class ProjectChatMessage {
         continue;
       }
       assistant.upsertTool(tool);
+    }
+    if (assistant.turnDone) {
+      assistant.markTurnDone();
     }
     return assistant;
   }

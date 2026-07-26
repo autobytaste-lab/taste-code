@@ -377,6 +377,24 @@ void preserveLiveRuntimeStateForRefreshedChat(
 
     final activeAssistant = source.activeAssistant;
     if (activeAssistant != null) {
+      final refreshedActiveAssistant = target.activeAssistant;
+      if (refreshedActiveAssistant != null &&
+          activeAssistant.role == MessageRole.assistant &&
+          refreshedActiveAssistant.role == MessageRole.assistant &&
+          (_chatMessagesRepresentSameBackendMessage(
+                activeAssistant,
+                refreshedActiveAssistant,
+              ) ||
+              _chatMessagesRepresentSameOptimisticTurnMessage(
+                activeAssistant,
+                refreshedActiveAssistant,
+              ))) {
+        _adoptBackendMessageIdentity(activeAssistant, refreshedActiveAssistant);
+        _mergeRefreshedActiveAssistantPreservingLiveOrder(
+          live: activeAssistant,
+          refreshed: refreshedActiveAssistant,
+        );
+      }
       replaceRefreshedActiveAssistantMessage(target, activeAssistant);
     }
     return;
@@ -513,38 +531,42 @@ ChatConversation reconcileRefreshedChatInPlace(
         refreshed.activeAssistant ?? refreshedActiveAssistant,
     backendRunning: backendRunning || preserveOptimisticLiveTurn,
   );
-  // Capture local-only user messages before the wipe below. A user prompt is
-  // added to chat.messages the moment a turn starts streaming, but the backend
-  // only assigns it a seq/id once it has persisted the turn. Switching chats
-  // (or a turn ending) triggers a display-state refresh whose projection may
-  // not contain that prompt yet. Without this, the un-acked prompt disappears
-  // from the conversation until the next full hydration — which is the
-  // "switching chats loses the user prompt" bug. We mirror the existing
-  // assistant-message preservation done by replaceRefreshedActiveAssistantMessage.
-  //
-  // Display-state refreshes can also include the same active prompt before it
-  // receives a backend id/seq (for example when reselecting a running chat from
-  // the sidebar). In that case the refreshed copy usually has the backend turn
-  // timestamp while the local optimistic copy has the client timestamp; blindly
-  // preserving both makes the older/newer optimistic prompt render again at the
-  // bottom of the active conversation. Only preserve a local prompt when the
-  // refreshed projection does not already contain that prompt text.
-  final localOnlyUserMessages = <ChatMessage>[];
+  // Capture existing user prompts before the wipe below. A user prompt is added
+  // to chat.messages the moment a turn starts streaming, but some refresh
+  // projections can lag persistence or return an assistant-heavy bounded window.
+  // Replacing the active chat with that projection makes the main conversation
+  // look like it "lost" the user request even though the prior in-memory/hydrated
+  // conversation still has it. Preserve any existing user row that is not already
+  // represented by the refreshed projection whenever the refresh would reduce
+  // the visible user-message count.
+  final preserveMissingExistingUsers = _refreshedChatWouldDropUserMessages(
+    existing,
+    refreshed,
+  );
+  final userMessagesToPreserve = <ChatMessage>[];
   for (final message in existing.messages) {
-    if (message.role == MessageRole.user &&
-        message.id.isEmpty &&
-        message.seq == 0 &&
-        message.text.trim().isNotEmpty &&
-        !refreshed.messages.any(
-          (item) => _chatUserMessagesHaveSameDisplayPrompt(item, message),
-        )) {
-      localOnlyUserMessages.add(message);
+    if (message.role != MessageRole.user || message.text.trim().isEmpty) {
+      continue;
+    }
+    if (refreshed.messages.any(
+      (item) => _chatMessagesRepresentSameBackendMessage(item, message),
+    )) {
+      continue;
+    }
+    if (refreshed.messages.any(
+      (item) => _chatUserMessagesHaveSameDisplayPrompt(item, message),
+    )) {
+      continue;
+    }
+    final localOnly = message.id.isEmpty && message.seq == 0;
+    if (localOnly || preserveMissingExistingUsers) {
+      userMessagesToPreserve.add(message);
     }
   }
   existing.messages
     ..clear()
     ..addAll(refreshed.messages);
-  for (final message in localOnlyUserMessages) {
+  for (final message in userMessagesToPreserve) {
     if (existing.messages.any((item) => identical(item, message))) {
       continue;
     }
@@ -683,8 +705,7 @@ bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
   required ChatMessage refreshed,
 }) {
   if (live.role != MessageRole.assistant ||
-      refreshed.role != MessageRole.assistant ||
-      live.elements.isEmpty) {
+      refreshed.role != MessageRole.assistant) {
     return false;
   }
 
@@ -720,6 +741,14 @@ bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
         refreshedText.startsWith(liveTextWithoutTurnBreaks)) {
       live.appendText(
           refreshedText.substring(liveTextWithoutTurnBreaks.length));
+      merged = true;
+    } else if (refreshedText.trim().isNotEmpty &&
+        liveText.trim().isNotEmpty &&
+        refreshedText != liveText &&
+        live.elements.isEmpty &&
+        refreshed.elements.isEmpty &&
+        refreshedText.length >= liveText.length) {
+      live.text = refreshedText;
       merged = true;
     } else if (refreshedText.trim().isNotEmpty &&
         liveText.trim().isEmpty &&
@@ -1025,6 +1054,39 @@ bool _chatMessagesRepresentSameBackendMessage(ChatMessage a, ChatMessage b) {
       a.text.trim() == b.text.trim() &&
       a.reasoningText.trim() == b.reasoningText.trim() &&
       a.startedAt == b.startedAt;
+}
+
+bool _refreshedChatWouldDropUserMessages(
+  ChatConversation existing,
+  ChatConversation refreshed,
+) {
+  final existingUsers = existing.messages
+      .where((message) =>
+          message.role == MessageRole.user && message.text.trim().isNotEmpty)
+      .toList();
+  if (existingUsers.isEmpty) {
+    return false;
+  }
+  final refreshedUsers = refreshed.messages
+      .where((message) =>
+          message.role == MessageRole.user && message.text.trim().isNotEmpty)
+      .toList();
+  if (refreshedUsers.length >= existingUsers.length) {
+    return false;
+  }
+  // A bounded/truncated display-state response can legitimately contain only
+  // the newest assistant/tool activity while the prompt that caused it sits just
+  // outside the retained tail. Treat that as a lossy projection and keep the
+  // prompt rows already visible in the active/hydrated chat.
+  if (refreshed.hasMoreBefore ||
+      (refreshed.totalBackendMessages > 0 &&
+          refreshed.messages.length < refreshed.totalBackendMessages)) {
+    return true;
+  }
+  // Running refreshes can arrive before the backend has persisted/emitted the
+  // prompt row, especially while switching chats. Assistant-only refreshed state
+  // should not erase known user context from the main conversation surface.
+  return refreshed.busy || refreshed.activeAssistant != null;
 }
 
 bool _chatHasUnpersistedUserPrompt(ChatConversation chat) {

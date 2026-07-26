@@ -983,11 +983,9 @@ Done.''');
         () {
       final state = ChatDisplayState.fromJson({
         'chatId': 'chat-vllm-history',
-        'modelRoute': {
-          'providerId': 'vllm',
-          'providerLabel': 'Local vLLM',
-          'model': 'qwen3',
-        },
+        'providerId': 'vllm',
+        'providerLabel': 'Local vLLM',
+        'model': 'qwen3',
         'messages': [
           {
             'role': 'assistant',
@@ -1009,11 +1007,9 @@ Done.''');
       final state = ChatDisplayState.fromJson({
         'chatId': 'chat-vllm-active',
         'running': true,
-        'modelRoute': {
-          'providerId': 'vllm',
-          'providerLabel': 'Local vLLM',
-          'model': 'qwen3',
-        },
+        'providerId': 'vllm',
+        'providerLabel': 'Local vLLM',
+        'model': 'qwen3',
         'activeTurn': {
           'text': 'streaming from vllm',
           'activity': 'streaming',
@@ -1030,7 +1026,8 @@ Done.''');
           ConversationDisplayMode.vllm);
     });
 
-    test('vLLM extracted_xml id reuse across iterations does not leave tool running',
+    test(
+        'vLLM extracted_xml id reuse across iterations does not leave tool running',
         () {
       // Regression: vLLM/Qwen3XML emits tool calls with synthetic ids like
       // "extracted_xml_0". The id index resets per assistant message, so a
@@ -1087,6 +1084,38 @@ Done.''');
         isEmpty,
         reason: 'No tool should remain running after markTurnDone',
       );
+    });
+
+    test('loaded completed vLLM history retires persisted running tool rows',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-vllm-history-running-tool',
+        'providerId': 'vllm',
+        'providerLabel': 'Local vLLM',
+        'model': 'qwen3',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'Done.',
+            'conversationDisplayMode': 'vllm',
+            'tools': [
+              {
+                'id': 'extracted_xml_0',
+                'name': 'bash',
+                'input': '{"command":"pwd"}',
+                'output': '',
+                'running': true,
+              },
+            ],
+          },
+        ],
+      }).toChatConversation();
+
+      final assistant = conversation.messages.single;
+      expect(assistant.turnDone, isTrue);
+      expect(assistant.conversationDisplayMode, ConversationDisplayMode.vllm);
+      expect(assistant.tools.values.single.running, isFalse);
+      expect(assistant.displayElements.single.tool?.running, isFalse);
     });
 
     test(

@@ -403,9 +403,22 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     bool followLiveChat = false,
   }) async {
     final id = canonicalChatHistoryId(chatId);
-    if (id.isEmpty || _hydratingChatIds.contains(id)) {
+    if (id.isEmpty ||
+        _hydratingChatIds.contains(id) ||
+        !_refreshingChatDisplayStateIds.add(id)) {
       return;
     }
+    try {
+      await _refreshChatDisplayStateOnce(id, followLiveChat: followLiveChat);
+    } finally {
+      _refreshingChatDisplayStateIds.remove(id);
+    }
+  }
+
+  Future<void> _refreshChatDisplayStateOnce(
+    String id, {
+    required bool followLiveChat,
+  }) async {
     final requestedChat = _chatByIdAnyScope(id);
     final workspacePath = requestedChat?.workspacePath.trim().isNotEmpty == true
         ? requestedChat!.workspacePath

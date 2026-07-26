@@ -197,7 +197,12 @@ ChatMessage? _matchingPersistedActiveAssistant(
       // assistant row. Do not bind the current live projection to that older row;
       // otherwise reopening a background-running chat can put a previous
       // assistant/tool transcript below or mixed with the current live turn.
-      if (active.id.trim().isEmpty && sawNewerMessage) {
+      if (active.id.trim().isEmpty &&
+          (sawNewerMessage ||
+              _statusOnlyActiveTurnWouldReopenSubstantiveAssistant(
+                active: active,
+                persisted: message,
+              ))) {
         inspectedLatestAssistant = true;
         sawNewerMessage = true;
         continue;
@@ -286,6 +291,20 @@ void _normalizeUnmatchedActiveTurnSeqForDisplay(
   }
 }
 
+bool _statusOnlyActiveTurnWouldReopenSubstantiveAssistant({
+  required ChatMessage active,
+  required ChatMessage persisted,
+}) {
+  return !active.turnDone &&
+      active.id.trim().isEmpty &&
+      active.text.trim().isEmpty &&
+      active.reasoningText.trim().isEmpty &&
+      active.tools.isEmpty &&
+      active.asks.isEmpty &&
+      active.activity.trim().isNotEmpty &&
+      _chatAssistantHasSubstantiveDisplayContent(persisted);
+}
+
 bool _activeTurnProjectionMatchesLatestPersistedAssistant({
   required ChatMessage active,
   required ChatMessage persisted,
@@ -317,14 +336,14 @@ bool _activeTurnProjectionMatchesLatestPersistedAssistant({
   final toolInputMatches = active.tools.isNotEmpty &&
       persisted.tools.isNotEmpty &&
       active.tools.values.toList().any(
-        (activeTool) => persisted.tools.values.toList().any(
-          (persistedTool) =>
-              activeTool.name.trim().isNotEmpty &&
-              activeTool.name == persistedTool.name &&
-              _toolInputsRepresentSameCall(
-                  activeTool.input, persistedTool.input),
-        ),
-      );
+            (activeTool) => persisted.tools.values.toList().any(
+                  (persistedTool) =>
+                      activeTool.name.trim().isNotEmpty &&
+                      activeTool.name == persistedTool.name &&
+                      _toolInputsRepresentSameCall(
+                          activeTool.input, persistedTool.input),
+                ),
+          );
   final runningActiveOverlapsSubstantiveLatest = !active.turnDone &&
       _chatAssistantHasSubstantiveDisplayContent(active) &&
       _chatAssistantHasSubstantiveDisplayContent(persisted) &&
@@ -517,7 +536,8 @@ bool _mergeActiveTurnIntoPersistedAssistant({
   }
 
   for (final tool in active.tools.values.toList()) {
-    final equivalentExisting = persisted.tools.values.toList().where((existingTool) {
+    final equivalentExisting =
+        persisted.tools.values.toList().where((existingTool) {
       return existingTool.name.trim().toLowerCase() ==
               tool.name.trim().toLowerCase() &&
           _normalizedToolInput(existingTool.input) ==

@@ -44,6 +44,17 @@ class _AttachmentChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = context.tcPalette.text;
+    final isImage = attachment.isImage &&
+        attachment.previewPath.isNotEmpty &&
+        !attachment.isPlugin;
+
+    if (isImage) {
+      return _ImageAttachmentChip(
+        attachment: attachment,
+        onRemove: onRemove,
+      );
+    }
+
     return Container(
       width: 190,
       margin: const EdgeInsets.only(right: 8),
@@ -87,6 +98,124 @@ class _AttachmentChip extends StatelessWidget {
             tooltip: 'Remove attachment',
             onPressed: onRemove,
             icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ImageAttachmentChip extends StatelessWidget {
+  const _ImageAttachmentChip({
+    required this.attachment,
+    required this.onRemove,
+  });
+
+  final ChatAttachment attachment;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Container(
+      width: 190,
+      margin: const EdgeInsets.only(right: 8),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.selectedBorder),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: palette.darkPanels ? 0.2 : 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 140,
+              width: 190,
+              color: palette.darkPanels ? const Color(0xff11151f) : const Color(0xffe7ebf0),
+              child: Image.file(
+                io.File(attachment.previewPath),
+                width: 190,
+                height: 140,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stack) {
+                  return Icon(Icons.broken_image,
+                      color: palette.muted.withValues(alpha: 0.5), size: 32);
+                },
+              ),
+            ),
+          ),
+          // Gradient overlay at bottom for text readability
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              height: 44,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.transparent,
+                    palette.darkPanels ? const Color(0x000000b3) : const Color(0x80000000),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // File name overlay
+          Positioned(
+            bottom: 6,
+            left: 8,
+            right: 32,
+            child: Text(
+              attachment.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: tcAppFontWeight,
+                shadows: [
+                  Shadow(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    blurRadius: 4,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Remove button
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: onRemove,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close,
+                    color: Colors.white,
+                    size: 14,
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),

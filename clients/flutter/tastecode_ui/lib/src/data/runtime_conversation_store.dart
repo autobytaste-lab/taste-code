@@ -74,8 +74,14 @@ class ConversationStore {
         ? chat.toolFeed.length
         : latestMessage?.tools.length ?? previous.toolCount;
     final hasRunningTool = chat.toolFeed.any((tool) => tool.running) ||
-        (latestMessage?.tools.values.toList().any((tool) => tool.running) ?? false);
+        (latestMessage?.tools.values.toList().any((tool) => tool.running) ??
+            false);
     final terminalStatus = isTerminalConversationStatus(chat.status);
+    final nextUpdatedAt = _nextIncrementalSummaryUpdatedAt(
+      previous: previous,
+      chat: chat,
+      latestPreviewSource: latestPreviewSource,
+    );
     summaries[chatId] = previous.copyWith(
       chatId: chatId,
       title: conversationSummaryTitleAfterChatUpdate(previous, chat),
@@ -89,8 +95,38 @@ class ConversationStore {
       status: chat.status,
       modelRoute: chat.modelRoute,
       hydrated: hydrated,
-      updatedAt: chat.updatedAt,
+      updatedAt: nextUpdatedAt,
     );
+  }
+
+  DateTime _nextIncrementalSummaryUpdatedAt({
+    required ConversationSummary previous,
+    required ChatConversation chat,
+    required String latestPreviewSource,
+  }) {
+    // Status, running/waiting flags, tool progress, hydration state, and live
+    // assistant preview text are visual refreshes. They should not make an
+    // existing row jump to the top of the timestamp-sorted sidebar on every
+    // polling/SSE update. Advance the activity timestamp only when the user has
+    // actually added another turn/message to the conversation.
+    if (chat.messages.length <= previous.messageCount) {
+      return previous.updatedAt;
+    }
+
+    final latestMessage = chat.messages.isEmpty ? null : chat.messages.last;
+    if (latestMessage == null || latestMessage.role != MessageRole.user) {
+      return previous.updatedAt;
+    }
+
+    if (latestPreviewSource.isEmpty) {
+      return previous.updatedAt;
+    }
+
+    final chatUpdatedAt = chat.updatedAt;
+    if (chatUpdatedAt.isBefore(previous.updatedAt)) {
+      return previous.updatedAt;
+    }
+    return chatUpdatedAt;
   }
 
   ConversationSummary _summaryForHydratedChat(

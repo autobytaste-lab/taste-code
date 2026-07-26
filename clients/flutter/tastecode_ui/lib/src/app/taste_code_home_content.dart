@@ -320,6 +320,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     required this.animateEntrance,
     this.completedHistoryFinalResponseOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
+    this.suppressCompletedAssistantStatusLine = false,
   });
 
   final ValueListenable<int> activeTurnRevision;
@@ -343,6 +344,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
   final bool animateEntrance;
   final bool completedHistoryFinalResponseOnly;
   final bool showCompletedHistoryThinkingBlocks;
+  final bool suppressCompletedAssistantStatusLine;
 
   @override
   Widget build(BuildContext context) {
@@ -392,6 +394,8 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
                       completedHistoryFinalResponseOnly,
                   showCompletedHistoryThinkingBlocks:
                       showCompletedHistoryThinkingBlocks,
+                  suppressCompletedAssistantStatusLine:
+                      suppressCompletedAssistantStatusLine,
                 ),
               ],
             ),
@@ -459,9 +463,10 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     if (user != null) {
       children.add(_completedHistoryMessage(user, 0));
     }
-    for (var index = 0; index < turn.assistantMessages.length; index++) {
+    final assistantMessages = turn.assistantMessages;
+    for (var index = 0; index < assistantMessages.length; index++) {
       children.add(_completedHistoryMessage(
-        turn.assistantMessages[index],
+        assistantMessages[index],
         index + 1,
         finalResponseOnly: true,
       ));
@@ -517,6 +522,8 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       animateEntrance: false,
       completedHistoryFinalResponseOnly: shouldShowFinalResponseOnly,
       showCompletedHistoryThinkingBlocks: showCompletedHistoryThinkingBlocks,
+      suppressCompletedAssistantStatusLine:
+          finalResponseOnly && chatMessageHasCompletedHistoryWork(message),
     );
   }
 }

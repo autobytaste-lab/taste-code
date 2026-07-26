@@ -119,6 +119,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   final _autoFollowedRunningChatIds = <String>{};
   final _chatHistoryLoadingWorkspaces = <String>{};
   final _hydratingChatIds = <String>{};
+  final _refreshingChatDisplayStateIds = <String>{};
   final _loadingEarlierMessageIds = <String>{};
   final _hydrationBufferedEvents = <String, List<RuntimeEvent>>{};
   final RuntimeTurnViewCache _turnViewCache = RuntimeTurnViewCache();

@@ -57,6 +57,7 @@ class _MessageView extends StatelessWidget {
     this.deferLatestAssistantRichContent = false,
     this.completedHistoryFinalResponseOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
+    this.suppressCompletedAssistantStatusLine = false,
   });
 
   final ChatMessage message;
@@ -75,6 +76,7 @@ class _MessageView extends StatelessWidget {
   final bool deferLatestAssistantRichContent;
   final bool completedHistoryFinalResponseOnly;
   final bool showCompletedHistoryThinkingBlocks;
+  final bool suppressCompletedAssistantStatusLine;
 
   @override
   Widget build(BuildContext context) {
@@ -391,7 +393,8 @@ class _MessageView extends StatelessWidget {
             visibleDisplayElements.any((element) =>
                 element.kind == ConversationElementKind.text &&
                 element.text.trim().isNotEmpty));
-    final showAssistantTurnStatusLine = !workedForSummaryActive &&
+    final showAssistantTurnStatusLine = !suppressCompletedAssistantStatusLine &&
+        !workedForSummaryActive &&
         (message.turnDone ||
             isLatestAssistant ||
             showStaleAssistantCompletionStatus) &&

@@ -240,6 +240,52 @@ void main() {
   );
 
   testWidgets(
+    'completed history split work and final rows show no duplicate worked label',
+    (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
+      final tool = RuntimeTool(
+        id: 'tool-split-work-final',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo done'}),
+        output: 'done',
+        isError: false,
+        running: false,
+      );
+      final workAssistant = ChatMessage.assistant(
+        'Starting background work.\nbackground task complete',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        ..tools['tool-split-work-final'] = tool
+        ..elements.add(ConversationElement.text('Starting background work.'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(ConversationElement.text('background task complete'));
+      final finalAssistant = ChatMessage.assistant(
+        'background task complete',
+        startedAt: completedAt.add(const Duration(milliseconds: 1)),
+      )..completedAt = completedAt.add(const Duration(milliseconds: 1));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          completedHistoryReplay: true,
+          messages: [
+            ChatMessage.user('run background job', startedAt: startedAt),
+            workAssistant,
+            finalAssistant,
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('run background job'), findsOneWidget);
+      expect(find.textContaining('Worked for'), findsNothing);
+      expect(find.text('background task complete'), findsOneWidget);
+      expect(find.text('Starting background work.'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'completed tool work without file changes shows one worked-for label',
     (tester) async {
       final startedAt = DateTime.parse('2026-07-18T12:00:00Z');

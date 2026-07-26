@@ -358,6 +358,102 @@ void main() {
       expect(live.activeAssistant!.turnDone, isFalse);
     });
 
+    test(
+        'preserves hydrated user prompt when assistant-only refresh window replaces chat',
+        () {
+      final hydrated = ChatConversation(id: 'chat-user-drop', title: 'Chat');
+      hydrated.messages.add(ChatMessage.user(
+        'Please implement the dashboard filters',
+        id: 'msg-user-1',
+        seq: 1,
+        startedAt: DateTime.utc(2024, 5, 1),
+      ));
+      hydrated.messages.add(ChatMessage.assistant(
+        'Working on the dashboard filters',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.utc(2024, 5, 1, 0, 0, 1),
+      ));
+
+      final refreshed = ChatConversation(
+        id: 'chat-user-drop',
+        title: 'Chat',
+        hasMoreBefore: true,
+        totalBackendMessages: 2,
+      )..busy = true;
+      final refreshedActive = ChatMessage.assistant(
+        'Working on the dashboard filters with live progress',
+        id: 'msg-assistant-1',
+        seq: 2,
+        turnDone: false,
+        startedAt: DateTime.utc(2024, 5, 1, 0, 0, 1),
+      );
+      refreshed.messages.add(refreshedActive);
+      refreshed.activeAssistant = refreshedActive;
+
+      reconcileRefreshedChatInPlace(hydrated, refreshed, backendRunning: true);
+
+      expect(hydrated.messages.map((message) => message.text), [
+        'Please implement the dashboard filters',
+        'Working on the dashboard filters with live progress',
+      ]);
+      expect(hydrated.messages.first.role, MessageRole.user);
+      expect(hydrated.messages.first.id, 'msg-user-1');
+      expect(hydrated.activeAssistant, same(hydrated.messages.last));
+    });
+
+    test('repeated running display refresh does not duplicate active turn', () {
+      final live = ChatConversation(id: 'chat-repeat-refresh', title: 'Chat')
+        ..busy = true;
+      live.messages.add(ChatMessage.user('current prompt', seq: 1));
+      final active = ChatMessage.assistant(
+        'partial answer',
+        id: 'assistant-live',
+        seq: 2,
+        turnDone: false,
+      );
+      live.messages.add(active);
+      live.activeAssistant = active;
+
+      ChatConversation refreshed(String text) {
+        final chat = ChatConversation(id: 'chat-repeat-refresh', title: 'Chat')
+          ..busy = true;
+        chat.messages.add(ChatMessage.user('current prompt', seq: 1));
+        final refreshedActive = ChatMessage.assistant(
+          text,
+          id: 'assistant-live',
+          seq: 2,
+          turnDone: false,
+        );
+        chat.messages.add(refreshedActive);
+        chat.activeAssistant = refreshedActive;
+        return chat;
+      }
+
+      reconcileRefreshedChatInPlace(
+        live,
+        refreshed('partial answer plus more'),
+        backendRunning: true,
+      );
+      reconcileRefreshedChatInPlace(
+        live,
+        refreshed('partial answer plus more again'),
+        backendRunning: true,
+      );
+
+      final assistantRows = live.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(assistantRows, hasLength(1));
+      expect(live.activeAssistant, same(assistantRows.single));
+      expect(live.messages.map((message) => message.text), [
+        'current prompt',
+        'partial answer plus more again',
+      ]);
+      expect(live.activeAssistant!.turnDone, isFalse);
+    });
+
     test('replaces optimistic turn pair with persisted backend messages', () {
       final live = ChatConversation(id: 'chat-3', title: 'Chat')..busy = true;
       final optimisticUser = ChatMessage.user(
@@ -659,7 +755,8 @@ void main() {
                 'tool': {
                   'id': 'call-persisted',
                   'name': 'bash',
-                  'input': '{"command":"git status --short","allowedMounts":["/workspace"]}',
+                  'input':
+                      '{"command":"git status --short","allowedMounts":["/workspace"]}',
                   'output': '',
                   'running': true,
                 },
@@ -669,7 +766,8 @@ void main() {
               {
                 'id': 'call-persisted',
                 'name': 'bash',
-                'input': '{"command":"git status --short","allowedMounts":["/workspace"]}',
+                'input':
+                    '{"command":"git status --short","allowedMounts":["/workspace"]}',
                 'output': '',
                 'running': true,
               },
@@ -688,7 +786,8 @@ void main() {
             {
               'id': 'call-active',
               'name': 'bash',
-              'input': '{\n  "allowedMounts": ["/workspace"],\n  "command" : "git status --short"\n}',
+              'input':
+                  '{\n  "allowedMounts": ["/workspace"],\n  "command" : "git status --short"\n}',
               'output': '',
               'running': true,
             },
@@ -924,6 +1023,47 @@ void main() {
       expect(chat.activeAssistant!.id, isEmpty);
       expect(chat.activeAssistant!.turnDone, isFalse);
       expect(chat.messages[1].turnDone, isTrue);
+    });
+    test(
+        '14b status-only id-less active turn does not reveal older assistant row',
+        () {
+      final chat = hydrateMainChatFromBadgerJson(badgerDisplayState(
+        running: true,
+        status: 'running',
+        messages: [
+          badgerMessage(role: 'user', text: 'first prompt', seq: 1),
+          badgerMessage(
+            role: 'assistant',
+            text: 'old completed answer',
+            seq: 2,
+            id: 'older-assistant',
+          ),
+          badgerMessage(role: 'user', text: 'current prompt', seq: 3),
+        ],
+        activeTurn: {
+          // The backend can report only live activity/status before the current
+          // assistant has emitted text. Its seq may be an event seq colliding
+          // with an older persisted assistant. Reopening/switching to this
+          // running chat must not mark the old answer as the active assistant,
+          // because that triggers the UI's latest-assistant reveal effects on
+          // the wrong row.
+          'seq': 2,
+          'status': 'running',
+        },
+      ));
+
+      expect(chat.messages, hasLength(4));
+      expect(chat.messages.map((m) => m.text), [
+        'first prompt',
+        'old completed answer',
+        'current prompt',
+        '',
+      ]);
+      expect(chat.messages.map((m) => m.seq), [1, 2, 3, 0]);
+      expect(chat.messages[1].turnDone, isTrue);
+      expect(chat.activeAssistant, same(chat.messages.last));
+      expect(chat.activeAssistant!.activity, 'running');
+      expect(chat.activeAssistant!.turnDone, isFalse);
     });
   });
 }
