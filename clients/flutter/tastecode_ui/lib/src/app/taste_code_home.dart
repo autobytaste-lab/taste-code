@@ -824,15 +824,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     final showStandalonePage = showPluginsPage || showProviderManagerPage;
     final activeChat = _activeChat;
     final activeChatId = canonicalChatHistoryId(activeChat.id);
-    final awaitingOptimisticOutgoingTurn =
-        activeChat.isEmptyOutgoingTurnShell &&
-            activeChat.busy &&
-            activeChat.activeInput.trim().isEmpty &&
-            activeChat.status == 'starting';
-    final showNewChatLanding = !showStandalonePage &&
-        activeChat.messages.isEmpty &&
-        (activeChat.isReusableEmptyChat || awaitingOptimisticOutgoingTurn) &&
-        !_hydratingChatIds.contains(activeChatId);
+    final showNewChatLanding = shouldShowNewChatLandingForChat(
+      chat: activeChat,
+      summary: _conversationStore.summaryFor(activeChatId),
+      showStandalonePage: showStandalonePage,
+      hydrating: _hydratingChatIds.contains(activeChatId),
+    );
     final mobileLayout = isMobileLayout(context);
     return _TasteCodeHomeShell(
       state: _TasteCodeHomeShellState(

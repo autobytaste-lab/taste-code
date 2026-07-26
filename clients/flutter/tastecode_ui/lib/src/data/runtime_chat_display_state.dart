@@ -316,8 +316,8 @@ bool _activeTurnProjectionMatchesLatestPersistedAssistant({
           .isNotEmpty;
   final toolInputMatches = active.tools.isNotEmpty &&
       persisted.tools.isNotEmpty &&
-      active.tools.values.any(
-        (activeTool) => persisted.tools.values.any(
+      active.tools.values.toList().any(
+        (activeTool) => persisted.tools.values.toList().any(
           (persistedTool) =>
               activeTool.name.trim().isNotEmpty &&
               activeTool.name == persistedTool.name &&
@@ -410,7 +410,7 @@ bool _mergeClosedActiveTurnIntoPersistedAssistant({
     persisted.appendReasoning(active.reasoningText);
     changed = true;
   }
-  for (final tool in active.tools.values) {
+  for (final tool in active.tools.values.toList()) {
     final existing = persisted.tools[tool.key];
     if (existing == null || existing != tool) {
       persisted.upsertTool(tool);
@@ -516,8 +516,8 @@ bool _mergeActiveTurnIntoPersistedAssistant({
     }
   }
 
-  for (final tool in active.tools.values) {
-    final equivalentExisting = persisted.tools.values.where((existingTool) {
+  for (final tool in active.tools.values.toList()) {
+    final equivalentExisting = persisted.tools.values.toList().where((existingTool) {
       return existingTool.name.trim().toLowerCase() ==
               tool.name.trim().toLowerCase() &&
           _normalizedToolInput(existingTool.input) ==
@@ -755,7 +755,7 @@ class ChatDisplayTurnState {
       tools.isNotEmpty ||
       asks.isNotEmpty ||
       workforce != null ||
-      status.trim().isNotEmpty ||
+      displayActivityStatus.isNotEmpty ||
       error.trim().isNotEmpty;
 }
 

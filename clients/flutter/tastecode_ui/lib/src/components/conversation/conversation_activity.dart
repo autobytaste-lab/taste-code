@@ -423,8 +423,13 @@ class _TurnActivitySummaryState extends State<_TurnActivitySummary> {
     final effectiveHasExpandedDetails = completedWorkMode
         ? _hasRenderableWorkTranscript(completedWorkTranscriptElements)
         : hasExpandedDetails;
+    final completedWorkToolCount = display.tools.length;
+    final completedWorkToolCountLabel = completedWorkToolCount <= 0
+        ? ''
+        : ' · $completedWorkToolCount ${completedWorkToolCount == 1 ? 'tool' : 'tools'}';
     final effectiveCollapsedLabel = completedWorkMode
         ? 'Worked for ${_formatWorkedForDuration(completedWorkDuration)}'
+            '$completedWorkToolCountLabel'
         : collapsedLabel;
     final assistantPreview =
         completedWorkMode ? '' : widget.assistantPreviewText.trim();

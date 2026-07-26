@@ -315,6 +315,61 @@ void main() {
   );
 
   testWidgets(
+    'overlapping active assistant projection replaces older streamed row',
+    (tester) async {
+      final startedAt = DateTime.now().subtract(const Duration(seconds: 95));
+      final tool = RuntimeTool(
+        id: 'tool-overlap-old',
+        name: 'bash',
+        input: jsonEncode({'command': 'rg Thinking lib'}),
+        output: '',
+        isError: false,
+        running: true,
+      );
+      final olderProjection = ChatMessage.assistant(
+        'I will inspect the message renderer.',
+        startedAt: startedAt,
+        turnDone: false,
+      )
+        ..elements.add(
+          ConversationElement.text('I will inspect the message renderer.'),
+        )
+        ..tools['tool-overlap-old'] = tool
+        ..elements.add(ConversationElement.tool(tool));
+      final activeProjection = ChatMessage.assistant(
+        'I will inspect the message renderer.',
+        startedAt: startedAt.add(const Duration(milliseconds: 200)),
+        turnDone: false,
+      )
+        ..elements.add(
+          ConversationElement.text('I will inspect the message renderer.'),
+        )
+        ..tools['tool-overlap-active'] = tool.copyWith(
+          id: 'tool-overlap-active',
+        )
+        ..elements.add(
+          ConversationElement.tool(
+            tool.copyWith(id: 'tool-overlap-active'),
+          ),
+        );
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          messages: [
+            ChatMessage.user('fix duplicate display'),
+            olderProjection,
+            activeProjection,
+          ],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('Working for'), findsOneWidget);
+      expect(find.text('I will inspect the message renderer.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'running vLLM tool turn does not show completed Worked-for status',
     (tester) async {
       final runningTool = RuntimeTool(
@@ -362,7 +417,6 @@ void main() {
         cwd: '/repo',
       );
       final chat = history.toChatConversation(workspacePath: '/repo');
-
       await tester.pumpWidget(
         ConversationSurfaceTestHarness(
           // This is intentionally the active-chat path used when a persisted
@@ -412,6 +466,50 @@ void main() {
         find.textContaining('Second final answer: follow-up check passed.',
             findRichText: true),
       ]);
+    },
+  );
+
+  testWidgets(
+    'running hydrated history with previous work keeps live assistant visible',
+    (tester) async {
+      final completedTool = RuntimeTool(
+        id: 'tool-completed-before-live',
+        name: 'read_file',
+        input: jsonEncode({'path': 'lib/main.dart'}),
+        output: 'contents',
+        isError: false,
+        running: false,
+      );
+      final completedAssistant = ChatMessage.assistant(
+        'Previous final answer.',
+        turnDone: true,
+      )
+        ..tools['tool-completed-before-live'] = completedTool
+        ..elements.add(ConversationElement.tool(completedTool))
+        ..elements.add(ConversationElement.text('Previous final answer.'));
+      final liveAssistant = ChatMessage.assistant(
+        'Streaming live response.',
+        turnDone: false,
+      )..elements.add(ConversationElement.text('Streaming live response.'));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          compactAssistantHistory: true,
+          running: true,
+          messages: [
+            ChatMessage.user('previous task'),
+            completedAssistant,
+            ChatMessage.user('new task'),
+            liveAssistant,
+          ],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('previous task'), findsOneWidget);
+      expect(find.text('Previous final answer.'), findsOneWidget);
+      expect(find.text('new task'), findsOneWidget);
+      expect(find.text('Streaming live response.'), findsOneWidget);
     },
   );
 

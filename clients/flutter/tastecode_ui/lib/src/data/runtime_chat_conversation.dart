@@ -731,7 +731,7 @@ bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
     }
   }
 
-  for (final tool in refreshed.tools.values) {
+  for (final tool in refreshed.tools.values.toList()) {
     final before = live.tools[tool.key];
     live.upsertTool(tool);
     merged = merged || before != live.tools[tool.key];
@@ -1209,7 +1209,7 @@ void _mergeAssistantMessageDetails({
   if (sourceText.trim().isNotEmpty && target.text.trim().isEmpty) {
     target.appendText(sourceText);
   }
-  for (final tool in source.tools.values) {
+  for (final tool in source.tools.values.toList()) {
     target.upsertTool(tool);
   }
   for (final ask in source.asks) {
@@ -1389,11 +1389,11 @@ bool _chatAssistantRunningToolsOverlapForStatusDedupe(
   if (a.tools.isEmpty || b.tools.isEmpty) {
     return false;
   }
-  for (final left in a.tools.values) {
+  for (final left in a.tools.values.toList()) {
     if (!left.running) {
       continue;
     }
-    for (final right in b.tools.values) {
+    for (final right in b.tools.values.toList()) {
       if (!right.running) {
         continue;
       }

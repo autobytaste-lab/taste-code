@@ -225,9 +225,9 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
             ),
           ),
           _ProviderIconButton(
-            tooltip: 'Add provider',
+            tooltip: widget.canEditProviders ? 'Add provider' : 'No permission to add providers',
             icon: Icons.add,
-            onPressed: widget.disabled || widget.saving
+            onPressed: (widget.disabled || !widget.canEditProviders || widget.saving)
                 ? null
                 : _showAddProviderDialog,
           ),
@@ -309,7 +309,7 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
               const SizedBox(width: 6),
               _ProviderCompactSwitch(
                 value: provider.enabled,
-                onChanged: widget.disabled || widget.saving
+                onChanged: (widget.disabled || !widget.canEditProviders || widget.saving)
                     ? null
                     : (value) {
                         _setProviderState(() {
@@ -498,7 +498,7 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
             values: _providerConversationDisplayOptions,
             selected: _selectedConversationDisplay,
             labelFor: _providerConversationDisplayLabel,
-            onSelected: widget.disabled || widget.saving
+            onSelected: (widget.disabled || !widget.canEditProviders || widget.saving)
                 ? null
                 : (value) {
                     _setProviderState(() {
@@ -804,7 +804,7 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
   }) {
     return TextField(
       controller: controller,
-      enabled: !widget.disabled && !widget.saving,
+      enabled: !widget.disabled && !widget.canEditProviders && !widget.saving,
       obscureText: obscureText,
       enableSuggestions: !obscureText,
       autocorrect: !obscureText,

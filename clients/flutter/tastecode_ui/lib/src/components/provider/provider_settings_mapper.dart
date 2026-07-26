@@ -54,8 +54,8 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     usage: _ProviderUsageDraft.empty,
   ));
   addTemplate(_ProviderDraft(
-    id: 'codex',
-    label: 'Codex OAuth',
+    id: 'openai-gpt',
+    label: 'OpenAI GPT',
     type: 'openai',
     baseUrl: 'https://chatgpt.com/backend-api/codex',
     openAIAPI: 'responses',

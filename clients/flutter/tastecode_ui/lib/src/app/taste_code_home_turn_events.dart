@@ -202,7 +202,9 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     String output,
   ) {
     if (assistant.liveTextPreviewCompacted) {
-      assistant.restoreFullTextAfterLivePreviewCompaction();
+      assistant.restoreFullTextAfterLivePreviewCompaction(
+        boundedForDisplay: true,
+      );
     }
     if (chat.inactiveStreamTextCompacted && output.trim().isNotEmpty) {
       assistant.setText(output.trim());

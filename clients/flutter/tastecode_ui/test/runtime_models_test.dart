@@ -30,6 +30,15 @@ void _chatTurnTimestampTests() {
 
       expect(chat.isReusableEmptyChat, isFalse);
       expect(chat.isEmptyOutgoingTurnShell, isTrue);
+      expect(
+        shouldShowNewChatLandingForChat(
+          chat: chat,
+          summary: null,
+          showStandalonePage: false,
+          hydrating: false,
+        ),
+        isTrue,
+      );
     });
 
     test('empty outgoing shell allows slash and skill first-turn setup', () {
@@ -566,6 +575,234 @@ void _chatTurnTimestampTests() {
       expect(conversation.messages[1].turnDone, isTrue);
       expect(conversation.messages[3].activity, 'streaming');
       expect(conversation.activeAssistant, same(conversation.messages[3]));
+    });
+
+    test('bounded live preview stays compacted after final restore for display',
+        () {
+      final message = ChatMessage.assistant('', turnDone: false);
+      final longText =
+          List.generate(60000, (index) => 'line-$index').join('\n');
+
+      message.appendLiveTextPreviewBounded(longText);
+
+      expect(message.text, longText);
+      expect(message.liveTextPreviewCompacted, isTrue);
+      expect(message.displayElements.single.text.length,
+          lessThan(kChatLiveTextPreviewMaxChars + 240));
+      expect(
+          message.displayElements.single.text, contains('Large live output'));
+
+      message.restoreFullTextAfterLivePreviewCompaction(
+        boundedForDisplay: true,
+      );
+
+      expect(message.text, longText);
+      expect(message.liveTextPreviewCompacted, isTrue);
+      expect(message.displayElements.single.text.length,
+          lessThan(kChatCompletedTextPreviewMaxChars + 240));
+      expect(
+        message.displayElements.single.text,
+        contains('Large final response'),
+      );
+      expect(message.copyText, longText);
+    });
+
+    test('full live preview restore is still available for history paths', () {
+      final message = ChatMessage.assistant('', turnDone: false);
+      final longText =
+          List.generate(30000, (index) => 'line-$index').join('\n');
+
+      message.appendLiveTextPreviewBounded(longText);
+      expect(message.liveTextPreviewCompacted, isTrue);
+
+      message.restoreFullTextAfterLivePreviewCompaction();
+
+      expect(message.liveTextPreviewCompacted, isFalse);
+      expect(message.displayElements.single.text, longText);
+    });
+
+    test('large final response compact helper preserves tail and copy guidance',
+        () {
+      final text = List.generate(50000, (index) => 'row-$index').join('\n');
+
+      final compacted = compactChatTextForDisplay(
+        text,
+        maxChars: 12000,
+        label: 'final response',
+      );
+
+      expect(compacted.length, lessThan(12240));
+      expect(compacted, startsWith('[Large final response compacted:'));
+      expect(compacted, contains('Use Copy response for the full text.'));
+      expect(compacted, contains('row-49999'));
+      expect(compacted, isNot(contains('row-0\n')));
+    });
+
+    test(
+        'vLLM high-context 100-turn loop keeps display bounded and governor adaptive',
+        () {
+      final chat = ChatConversation(
+        id: 'vllm-heavy-context-loop',
+        title: 'vLLM heavy context loop',
+        modelRoute: const ChatModelRoute(
+          providerId: 'vllm',
+          providerLabel: 'vLLM',
+          model: 'qwen2.5-coder-262k',
+        ),
+      )..busy = true;
+      const turnCount = 100;
+      const promptCharsPerTurn = 1600;
+      const outputCharsPerTurn = 3000;
+      final promptChunk = 'P' * promptCharsPerTurn;
+      final outputChunk = 'O' * outputCharsPerTurn;
+
+      for (var turn = 0; turn < turnCount; turn += 1) {
+        chat.messages.add(ChatMessage.user(
+          'turn-$turn high-context prompt $promptChunk',
+          startedAt: DateTime.utc(2026, 1, 1, 0, 0, turn),
+        ));
+        final assistant = ChatMessage.assistant(
+          '',
+          turnDone: false,
+          startedAt: DateTime.utc(2026, 1, 1, 0, 0, turn + 1),
+          conversationDisplayMode: ConversationDisplayMode.vllm,
+        );
+        chat.messages.add(assistant);
+        chat.activeAssistant = assistant;
+
+        for (var chunk = 0; chunk < 2; chunk += 1) {
+          assistant.appendLiveTextPreviewBounded(
+            'turn-$turn chunk-$chunk $outputChunk\n',
+          );
+        }
+        assistant.restoreFullTextAfterLivePreviewCompaction(
+          boundedForDisplay: true,
+        );
+        assistant.markTurnDone(DateTime.utc(2026, 1, 1, 0, 1, turn));
+      }
+
+      final latest = chat.activeAssistant!;
+      final latestDisplayText = latest.displayElements
+          .where((element) => element.kind == ConversationElementKind.text)
+          .map((element) => element.text)
+          .join('\n');
+      expect(chat.messages, hasLength(turnCount * 2));
+      expect(latest.text.length, greaterThan(outputCharsPerTurn * 2));
+      expect(latest.copyText, latest.text.trim());
+      expect(latest.liveTextPreviewCompacted, isFalse);
+      expect(latestDisplayText, latest.text.trim());
+
+      final hugeStreamingAssistant = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+      chat.messages.add(ChatMessage.user('final huge vLLM request'));
+      chat.messages.add(hugeStreamingAssistant);
+      chat.activeAssistant = hugeStreamingAssistant;
+      final hugeOutput = List.generate(
+        262000,
+        (index) => 'vllm-token-$index',
+      ).join(' ');
+      for (var offset = 0; offset < hugeOutput.length; offset += 4000) {
+        final end = (offset + 4000).clamp(0, hugeOutput.length);
+        hugeStreamingAssistant.appendLiveTextPreviewBounded(
+          hugeOutput.substring(offset, end),
+        );
+      }
+      expect(hugeStreamingAssistant.text, hugeOutput);
+      expect(hugeStreamingAssistant.liveTextPreviewCompacted, isTrue);
+      expect(
+        hugeStreamingAssistant.displayElements.single.text.length,
+        lessThan(kChatLiveTextPreviewMaxChars + 260),
+      );
+
+      hugeStreamingAssistant.restoreFullTextAfterLivePreviewCompaction(
+        boundedForDisplay: true,
+      );
+      hugeStreamingAssistant.markTurnDone();
+      expect(hugeStreamingAssistant.copyText, hugeOutput);
+      expect(
+        hugeStreamingAssistant.displayElements.single.text.length,
+        lessThan(kChatCompletedTextPreviewMaxChars + 260),
+      );
+      expect(
+        hugeStreamingAssistant.displayElements.single.text,
+        contains('Large final response compacted'),
+      );
+      expect(
+        hugeStreamingAssistant.displayElements.single.text,
+        contains('vllm-token-261999'),
+      );
+
+      final snapshot = ChatPerformanceSnapshot.fromChat(
+        chat,
+        pendingStreamTextChars: kChatLiveTextPreviewMaxChars,
+        hydratedConversationCount: 1,
+        cachedSummaryCount: 1,
+        visibleMessageCountEstimate: chat.messages.length,
+        markdownBlockCountEstimate: chat.messages.length ~/ 2,
+      );
+      final decision = const ChatPerformanceGovernor().evaluate(
+        snapshot,
+        eventKind: ChatPerformanceEventKind.text,
+        chatActive: true,
+        userNearBottom: true,
+      );
+
+      expect(snapshot.messageCount, greaterThanOrEqualTo(202));
+      expect(snapshot.totalRetainedTextChars, greaterThan(150000));
+      expect(decision.conversationUpdateScope,
+          ChatPerformanceConversationUpdateScope.activeTurn);
+      expect(decision.notifyActiveTurn, isTrue);
+      expect(decision.notifyActiveConversation, isFalse);
+      expect(decision.streamFlushDelay.inMilliseconds, greaterThan(80));
+      expect(decision.scrollAction, ChatPerformanceScrollAction.coalesce);
+      expect(decision.policy.deferLatestAssistantRichContent, isTrue);
+    });
+  });
+}
+
+void _chatLivePreviewPerformanceTests() {
+  group('chat live preview performance', () {
+    test('compacted live preview keeps raw text but skips small render updates',
+        () {
+      final message = ChatMessage.assistant('', turnDone: false);
+      message.appendLiveTextPreviewBounded(
+        'a' * (kChatLiveTextPreviewMaxChars + 1),
+      );
+
+      expect(message.liveTextPreviewCompacted, isTrue);
+      expect(message.text.length, kChatLiveTextPreviewMaxChars + 1);
+      final revisionAfterCompaction = message.renderRevision;
+      final visibleAfterCompaction = message.displayElements.single.text;
+
+      message.appendLiveTextPreviewBounded('small streamed chunk');
+
+      expect(message.text.endsWith('small streamed chunk'), isTrue);
+      expect(message.renderRevision, revisionAfterCompaction);
+      expect(message.displayElements.single.text, visibleAfterCompaction);
+    });
+
+    test('compacted live preview refreshes after enough new text or force', () {
+      final message = ChatMessage.assistant('', turnDone: false);
+      message.appendLiveTextPreviewBounded(
+        'a' * (kChatLiveTextPreviewMaxChars + 1),
+      );
+      final revisionAfterCompaction = message.renderRevision;
+
+      message.appendLiveTextPreviewBounded(
+        'b' * kChatLiveTextPreviewRefreshChars,
+      );
+
+      expect(message.renderRevision, greaterThan(revisionAfterCompaction));
+      expect(message.displayElements.single.text, contains('bbbb'));
+
+      final revisionAfterRefresh = message.renderRevision;
+      message.appendLiveTextPreviewBounded('tail', forcePreviewRefresh: true);
+
+      expect(message.renderRevision, greaterThan(revisionAfterRefresh));
+      expect(message.displayElements.single.text, contains('tail'));
     });
   });
 }
@@ -1583,6 +1820,48 @@ void _terminalConversationStatusTests() {
       expect(store.summaryFor('chat-store-complete')?.status, 'completed');
     });
 
+    test('dedupe prefers terminal completion over stale running mirror', () {
+      final startedAt = DateTime.utc(2025, 1, 1, 12);
+      final staleRunning = ProjectChatHistoryItem(
+        chatId: 'chat-terminal-mirror.r1',
+        sessionGroupId: 'chat-terminal-mirror',
+        title: 'Background task',
+        preview: 'Still running',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 0,
+        messageCount: 1,
+        active: false,
+        running: true,
+        status: 'running',
+        createdAt: startedAt,
+        updatedAt: startedAt.add(const Duration(minutes: 1)),
+      );
+      final completed = ProjectChatHistoryItem(
+        chatId: 'chat-terminal-mirror.jsonl',
+        sessionGroupId: 'chat-terminal-mirror',
+        title: 'Background task',
+        preview: 'All done',
+        turnCount: 1,
+        userCount: 1,
+        assistantCount: 1,
+        messageCount: 2,
+        active: false,
+        running: false,
+        status: 'completed',
+        createdAt: startedAt,
+        updatedAt: startedAt,
+      );
+
+      final deduped = dedupeProjectChatHistory([staleRunning, completed]);
+
+      expect(deduped, hasLength(1));
+      expect(deduped.single.chatId, 'chat-terminal-mirror');
+      expect(deduped.single.running, isFalse);
+      expect(deduped.single.status, 'completed');
+      expect(deduped.single.preview, 'All done');
+    });
+
     test('background preview updates preserve history row order timestamp', () {
       final olderUpdatedAt = DateTime.utc(2025, 1, 1, 12);
       final newerUpdatedAt = DateTime.utc(2025, 1, 2, 12);
@@ -1628,6 +1907,7 @@ void _terminalConversationStatusTests() {
 
 void main() {
   _chatTurnTimestampTests();
+  _chatLivePreviewPerformanceTests();
   _queuedInputDisplayTests();
   _toolParserDisplayAdapterTests();
   _runningChatReselectionReconciliationTests();
@@ -2367,6 +2647,32 @@ void main() {
           ProjectChatMessage(role: 'assistant', text: 'done', seq: 2),
         ],
         activeTurn: ChatDisplayTurnState(
+          seq: 3,
+          status: 'Worked for 2m 10s',
+        ),
+      ).toChatConversation();
+
+      expect(conversation.activeAssistant, isNull);
+      expect(conversation.assistantCount, 1);
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        ['hello', 'done'],
+      );
+    });
+
+    test(
+        'ChatDisplayState suppresses closed worked-status-only active turn projection',
+        () {
+      final conversation = ChatDisplayState(
+        chatId: 'chat-1',
+        status: 'ready',
+        running: false,
+        messages: [
+          ProjectChatMessage(role: 'user', text: 'hello', seq: 1),
+          ProjectChatMessage(role: 'assistant', text: 'done', seq: 2),
+        ],
+        activeTurn: ChatDisplayTurnState(
+          closed: true,
           seq: 3,
           status: 'Worked for 2m 10s',
         ),
@@ -8873,7 +9179,8 @@ Selected browser element context:
     expect(state.lastError!.missingPrerequisites, ['context_explored']);
   });
 
-  test('ProjectAutoByTasteState.withError preserves active workflow fields', () {
+  test('ProjectAutoByTasteState.withError preserves active workflow fields',
+      () {
     final active = ProjectAutoByTasteState.fromJson({
       'project_id': 'proj-1',
       'active': true,
@@ -10993,6 +11300,70 @@ Selected browser element context:
     expect(chatVisibleInProjectHistory(empty), isFalse);
     expect(chatVisibleInProjectHistory(used), isTrue);
     expect(chatVisibleInProjectHistory(running), isTrue);
+  });
+
+  test('new chat landing is suppressed for loading history placeholders', () {
+    final fresh = ChatConversation(id: 'local-empty', title: 'New chat');
+    expect(
+      shouldShowNewChatLandingForChat(
+        chat: fresh,
+        summary: ConversationSummary.fromChat(fresh, active: true),
+        showStandalonePage: false,
+        hydrating: false,
+      ),
+      isTrue,
+    );
+
+    final loadingHistory = ChatConversation(
+      id: 'chat-history-1',
+      title: 'Build dashboard',
+      status: 'loading chat',
+    );
+    expect(
+      shouldShowNewChatLandingForChat(
+        chat: loadingHistory,
+        summary: ConversationSummary(
+          chatId: 'chat-history-1',
+          title: 'Build dashboard',
+          preview: 'Add charts and metrics.',
+          userCount: 1,
+          assistantCount: 1,
+          messageCount: 2,
+          active: true,
+          hydrated: false,
+        ),
+        showStandalonePage: false,
+        hydrating: false,
+      ),
+      isFalse,
+    );
+
+    final titledPlaceholder = ChatConversation(
+      id: 'chat-history-2',
+      title: 'Fix auth flow',
+    );
+    expect(
+      shouldShowNewChatLandingForChat(
+        chat: titledPlaceholder,
+        summary: null,
+        showStandalonePage: false,
+        hydrating: false,
+      ),
+      isFalse,
+    );
+
+    final optimistic = ChatConversation(id: 'local-starting', title: 'New chat')
+      ..busy = true
+      ..status = 'starting';
+    expect(
+      shouldShowNewChatLandingForChat(
+        chat: optimistic,
+        summary: ConversationSummary.fromChat(optimistic, active: true),
+        showStandalonePage: false,
+        hydrating: false,
+      ),
+      isTrue,
+    );
   });
 
   test('archived project chat ids are filtered from stale history reloads', () {

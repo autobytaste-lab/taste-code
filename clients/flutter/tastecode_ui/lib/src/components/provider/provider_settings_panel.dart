@@ -13,6 +13,7 @@ class _ProviderManagerPage extends StatelessWidget {
     required this.onFetchModels,
     this.probe,
     this.api,
+    this.canEditProviders = true,
   });
 
   final WorkspaceSettingsBody settings;
@@ -29,6 +30,7 @@ class _ProviderManagerPage extends StatelessWidget {
       onFetchModels;
   final ProviderUsageProbe? probe;
   final RuntimeApiClient? api;
+  final bool canEditProviders;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +66,7 @@ class _ProviderManagerPage extends StatelessWidget {
               onFetchModels: onFetchModels,
               probe: probe,
               api: api,
+              canEditProviders: canEditProviders,
             ),
           ),
         ],
@@ -85,6 +88,7 @@ class _ProviderSettingsPanel extends StatefulWidget {
     this.onFetchModels,
     this.probe,
     this.api,
+    this.canEditProviders = true,
   });
 
   final WorkspaceSettingsBody settings;
@@ -104,6 +108,7 @@ class _ProviderSettingsPanel extends StatefulWidget {
       onFetchModels;
   final ProviderUsageProbe? probe;
   final RuntimeApiClient? api;
+  final bool canEditProviders;
 
   @override
   State<_ProviderSettingsPanel> createState() => _ProviderSettingsPanelState();
@@ -278,12 +283,12 @@ class _ProviderSettingsPanelState extends State<_ProviderSettingsPanel> {
                       borderRadius: BorderRadius.circular(phone ? 0 : 14),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: context.tcPalette.surface
-                              .withValues(alpha: 0.58),
+                          color:
+                              context.tcPalette.surface.withValues(alpha: 0.58),
                           borderRadius: BorderRadius.circular(phone ? 0 : 14),
                           border: Border.all(
-                            color: context.tcPalette.line
-                                .withValues(alpha: 0.46),
+                            color:
+                                context.tcPalette.line.withValues(alpha: 0.46),
                           ),
                         ),
                         child: selectedWorkspace,
@@ -416,8 +421,8 @@ String _providerDisplayFamily(_ProviderDraft provider) {
       return 'Claude';
     case 'openai':
       return 'ChatGPT';
-    case 'codex':
-      return 'Codex';
+    case 'openai-gpt':
+      return 'OpenAI';
     case 'xai':
       return 'Grok';
     case 'dashscope':
@@ -453,7 +458,7 @@ Color _providerBrandColor(String providerId) {
       return const Color(0xff2563eb);
     case 'zai':
       return const Color(0xff7c3aed);
-    case 'codex':
+    case 'openai-gpt':
       return const Color(0xff10a37f);
     default:
       return const Color(0xff5267f5);

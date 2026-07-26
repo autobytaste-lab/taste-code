@@ -234,7 +234,7 @@ void _appendLoadedAssistantActivity(
       .map((tool) => tool.key)
       .where((key) => key.trim().isNotEmpty)
       .toSet();
-  for (final tool in activity.tools.values) {
+  for (final tool in activity.tools.values.toList()) {
     if (!elementToolKeys.contains(tool.key)) {
       target.upsertTool(tool);
     }

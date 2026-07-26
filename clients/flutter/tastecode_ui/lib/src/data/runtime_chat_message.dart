@@ -13,6 +13,35 @@ class ChatTurnMessageTimestamps {
   final DateTime assistantStartedAt;
 }
 
+/// Long assistant turns can stream hundreds of KB/MB of text while agent/tool
+/// loops run. Keep the on-screen representation bounded; the raw [ChatMessage]
+/// text buffer still retains the full response for copy/history/back-end sync.
+const int kChatLiveTextPreviewMaxChars = 24000;
+const int kChatCompletedTextPreviewMaxChars = 36000;
+const int kChatRichMarkdownMaxChars = 48000;
+
+/// Once a live response has crossed [kChatLiveTextPreviewMaxChars], keep the
+/// visible tail bounded and avoid rebuilding Markdown for every streamed token
+/// batch. The full raw text is still retained in [ChatMessage.text] for copy,
+/// final-output de-dupe, and history sync.
+const int kChatLiveTextPreviewRefreshChars = 6000;
+const Duration kChatLiveTextPreviewRefreshInterval = Duration(seconds: 2);
+
+String compactChatTextForDisplay(
+  String text, {
+  required int maxChars,
+  String label = 'output',
+}) {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  final tail = _tailPreservingLineBoundary(text, maxChars);
+  return '[Large $label compacted: showing latest '
+      '${tail.length} of ${text.length} characters to keep the UI responsive. '
+      'Use Copy response for the full text.]\n\n'
+      '$tail';
+}
+
 ChatTurnMessageTimestamps timestampsForOutgoingTurn({DateTime? now}) {
   final userStartedAt = now ?? DateTime.now();
   return ChatTurnMessageTimestamps(
@@ -104,6 +133,8 @@ class ChatMessage {
   /// inline preview bounded while preserving the full raw text in the message
   /// buffer for final-output de-dupe and history sync.
   bool _liveTextPreviewCompacted = false;
+  int _liveTextPreviewLastRefreshTextLength = 0;
+  DateTime? _liveTextPreviewLastRefreshedAt;
 
   bool get liveTextPreviewCompacted => _liveTextPreviewCompacted;
 
@@ -165,6 +196,9 @@ class ChatMessage {
     }
     final seenLMStudioText = <String>[];
     final segments = <String>[];
+    if (_liveTextPreviewCompacted && !usesLMStudioConversationDisplay) {
+      return _copyTextCache = text.trim();
+    }
     final elementsForCopy = displayElements;
     for (var index = 0; index < elementsForCopy.length; index++) {
       final element = elementsForCopy[index];
@@ -336,32 +370,107 @@ class ChatMessage {
     String value, {
     DateTime? startedAt,
     DateTime? receivedAt,
-    int maxPreviewChars = 24000,
+    int maxPreviewChars = kChatLiveTextPreviewMaxChars,
+    bool forcePreviewRefresh = false,
   }) {
-    appendText(value, startedAt: startedAt, receivedAt: receivedAt);
+    if (_liveTextPreviewCompacted && !turnDone) {
+      _appendRawStreamingTextOnly(value,
+          startedAt: startedAt, receivedAt: receivedAt);
+    } else {
+      appendText(value, startedAt: startedAt, receivedAt: receivedAt);
+    }
     if (turnDone || text.length <= maxPreviewChars) {
       return;
     }
-    final fullText = text;
-    final tail = _tailPreservingLineBoundary(fullText, maxPreviewChars);
-    final omitted = fullText.length - tail.length;
-    if (omitted <= 0) {
-      return;
-    }
-    final preview = '[Live output compacted: showing latest '
-        '${tail.length} of ${fullText.length} characters to keep the UI responsive.]\n\n'
-        '$tail';
-    _replaceVisibleTextElementsWithPreview(preview);
-    _liveTextPreviewCompacted = true;
+    _refreshLiveTextPreviewIfNeeded(
+      maxPreviewChars: maxPreviewChars,
+      force: forcePreviewRefresh,
+    );
   }
 
-  void restoreFullTextAfterLivePreviewCompaction() {
+  void _appendRawStreamingTextOnly(
+    String value, {
+    DateTime? startedAt,
+    DateTime? receivedAt,
+  }) {
+    if (value.isEmpty) {
+      return;
+    }
+    _finishActiveReasoning(startedAt ?? receivedAt);
+    _textBuffer.write(value);
+    _textCache = null;
+    _copyTextCache = null;
+  }
+
+  void refreshLiveTextPreview({
+    int maxPreviewChars = kChatLiveTextPreviewMaxChars,
+    bool force = true,
+  }) {
+    if (!_liveTextPreviewCompacted || text.length <= maxPreviewChars) {
+      return;
+    }
+    _refreshLiveTextPreviewIfNeeded(
+      maxPreviewChars: maxPreviewChars,
+      force: force,
+    );
+  }
+
+  void _refreshLiveTextPreviewIfNeeded({
+    required int maxPreviewChars,
+    bool force = false,
+    DateTime? now,
+  }) {
+    final fullText = text;
+    if (fullText.length <= maxPreviewChars) {
+      return;
+    }
+    final currentTime = now ?? DateTime.now();
+    if (_liveTextPreviewCompacted && !force) {
+      final charsSinceRefresh =
+          fullText.length - _liveTextPreviewLastRefreshTextLength;
+      final refreshedAt = _liveTextPreviewLastRefreshedAt;
+      final elapsed = refreshedAt == null
+          ? kChatLiveTextPreviewRefreshInterval
+          : currentTime.difference(refreshedAt);
+      if (charsSinceRefresh < kChatLiveTextPreviewRefreshChars &&
+          elapsed < kChatLiveTextPreviewRefreshInterval) {
+        // Preserve the full raw text above, but leave the visible preview and
+        // render revision untouched. This avoids reparsing/rebuilding large
+        // Markdown on every streamed chunk during long tool/agent loops.
+        _copyTextCache = null;
+        return;
+      }
+    }
+    final preview = compactChatTextForDisplay(
+      fullText,
+      maxChars: maxPreviewChars,
+      label: 'live output',
+    );
+    _replaceVisibleTextElementsWithPreview(preview);
+    _liveTextPreviewCompacted = true;
+    _liveTextPreviewLastRefreshTextLength = fullText.length;
+    _liveTextPreviewLastRefreshedAt = currentTime;
+  }
+
+  void restoreFullTextAfterLivePreviewCompaction({
+    bool boundedForDisplay = false,
+    int maxPreviewChars = kChatCompletedTextPreviewMaxChars,
+  }) {
     if (!_liveTextPreviewCompacted) {
       return;
     }
     final fullText = text;
-    _replaceVisibleTextElementsWithPreview(fullText);
-    _liveTextPreviewCompacted = false;
+    final displayText = boundedForDisplay
+        ? compactChatTextForDisplay(
+            fullText,
+            maxChars: maxPreviewChars,
+            label: 'final response',
+          )
+        : fullText;
+    _replaceVisibleTextElementsWithPreview(displayText);
+    _liveTextPreviewCompacted = boundedForDisplay;
+    _liveTextPreviewLastRefreshTextLength = fullText.length;
+    _liveTextPreviewLastRefreshedAt = DateTime.now();
   }
 
   void _replaceVisibleTextElementsWithPreview(String preview) {
@@ -970,7 +1079,7 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
       ...textElements,
-      for (final tool in message.tools.values)
+      for (final tool in message.tools.values.toList())
         if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
       for (final ask in message.asks) ConversationElement.ask(ask),
     ]);
@@ -994,7 +1103,7 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
                 .map((element) => element.normalisedAssistantTextForDisplay)
                 .join(),
       ),
-    for (final tool in message.tools.values)
+    for (final tool in message.tools.values.toList())
       if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
     for (final ask in message.asks) ConversationElement.ask(ask),
   ]);

@@ -214,7 +214,7 @@ List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(
 ) {
   final items = <CompletedHistoryWorkedItem>[];
 
-  for (final tool in message.tools.values) {
+  for (final tool in message.tools.values.toList()) {
     final title =
         tool.displayName.trim().isEmpty ? tool.name : tool.displayName;
     items.add(CompletedHistoryWorkedItem(

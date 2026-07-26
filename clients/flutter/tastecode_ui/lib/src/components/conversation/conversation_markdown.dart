@@ -32,6 +32,7 @@ List<Widget> _buildConversationElementWidgets(
   bool showCollapsedRowWhenExpanded = true,
   bool compactAssistantText = false,
   bool deferRichContent = false,
+  bool animateBlocks = false,
   bool hideStreamingAssistantText = false,
   bool hideStreamingReasoningText = false,
   bool hideReasoningText = false,
@@ -55,8 +56,10 @@ List<Widget> _buildConversationElementWidgets(
   var deferredStreamingPlaceholder = false;
   final pendingStreamingText = StringBuffer();
   var pendingStreamingTextBlockIndex = -1;
-  final coalesceLiveAssistantText =
-      !selectableText && !suppressAssistantText && !hideStreamingAssistantText;
+  final coalesceLiveAssistantText = isLatestAssistant &&
+      !selectableText &&
+      !suppressAssistantText &&
+      !hideStreamingAssistantText;
   var lastContentBlockKind = '';
 
   void addGap({double height = 12}) {
@@ -68,6 +71,8 @@ List<Widget> _buildConversationElementWidgets(
   void addAnimatedBlock(Widget child, String keySuffix) {
     widgets.add(_ConversationEntrance(
       key: ValueKey('conversation-block-${blockIndex++}-$keySuffix'),
+      animate: animateBlocks,
+      animateSize: animateBlocks,
       child: child,
     ));
     lastContentBlockKind = keySuffix;
@@ -429,7 +434,6 @@ class _AssistantStreamingPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     return const _RunningToolRevealText(
       'Thinking',
-      showPulsingStar: true,
       style: TextStyle(
         fontWeight: tcConversationFontWeight,
         height: 1.55,
@@ -562,16 +566,35 @@ class _AssistantTextBlock extends StatelessWidget {
         .toList(growable: false);
     Widget body;
     final useCheapStreamingText = !selectable && showIncompleteStreamingText;
-    if (deferRichContent || useCheapStreamingText) {
+    final useCheapLargeCompletedText = selectable &&
+        renderText.length > kChatRichMarkdownMaxChars &&
+        artifactLinks.isEmpty;
+    if (useCheapStreamingText) {
       body = _SmoothWordRevealText(
         renderText,
-        key: ValueKey(
-          deferRichContent
-              ? 'cheap-streaming-assistant-text'
-              : 'live-streaming-plain-assistant-text',
-        ),
+        key: const ValueKey('cheap-streaming-assistant-text'),
         revealKey: revealKey,
         style: style,
+      );
+    } else if (deferRichContent) {
+      body = Text(
+        renderText,
+        key: const ValueKey('deferred-static-assistant-text'),
+        style: style,
+      );
+    } else if (useCheapLargeCompletedText) {
+      body = SelectableText(
+        renderText,
+        key: const ValueKey('large-completed-assistant-plain-text'),
+        style: style,
+      );
+    } else if (selectable && _assistantTextCanUsePlainText(renderText)) {
+      body = SelectionArea(
+        child: Text(
+          renderText,
+          key: const ValueKey('completed-assistant-plain-text'),
+          style: style,
+        ),
       );
     } else if (selectable) {
       body = _AssistantMarkdownBlock(
@@ -593,17 +616,17 @@ class _AssistantTextBlock extends StatelessWidget {
         onOpenArtifact: onOpenArtifact,
       );
     }
-    final shouldBlurReveal = deferRichContent;
+    final shouldBlurReveal = deferRichContent && useCheapStreamingText;
     final revealedBody = shouldBlurReveal
         ? AssistantBlurryReveal(
             revealKey: revealKey,
             textLength: renderText.length,
-            isStreaming: !selectable,
+            isStreaming: true,
             child: body,
           )
         : body;
     final reveal = _StreamingAnswerRevealFrame(
-      isStreaming: !selectable,
+      isStreaming: useCheapStreamingText,
       child: revealedBody,
     );
     if (artifactLinks.isEmpty) {
@@ -645,6 +668,13 @@ class _AssistantTextBlock extends StatelessWidget {
 
 String _trimLeadingBlankDisplayLines(String text) {
   return text.replaceFirst(RegExp(r'^(?:[ \t]*\r?\n)+'), '');
+}
+
+bool _assistantTextCanUsePlainText(String text) {
+  if (text.contains('\n')) {
+    return false;
+  }
+  return !RegExp(r'[`*_\[\]#>\-|]').hasMatch(text);
 }
 
 bool _artifactLinkMatchesSuppressedSummaryPath(
@@ -751,6 +781,7 @@ class ConversationElementWidgetsTestHarness extends StatelessWidget {
               allowExpandedToolDetails: allowExpandedToolDetails,
               deferRichContent: deferRichContent,
               hideStreamingAssistantText: hideStreamingAssistantText,
+              animateBlocks: !selectableText,
               suppressedArtifactPathKeys: suppressedArtifactPathKeys,
             ),
           ),

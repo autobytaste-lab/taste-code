@@ -218,6 +218,7 @@ func (s *Server) registerProviderRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/providers", s.handleProviders)
 	mux.HandleFunc("/api/providers/models", s.handleProviderModels)
 	mux.HandleFunc("/api/providers/switch", s.handleProviderSwitch)
+	mux.HandleFunc("/api/providers/openai-gpt/oauth/login", s.handleCodexOAuthLogin)
 	mux.HandleFunc("/api/providers/codex/oauth/login", s.handleCodexOAuthLogin)
 }
 

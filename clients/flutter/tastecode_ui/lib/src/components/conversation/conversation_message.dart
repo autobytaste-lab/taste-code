@@ -33,6 +33,7 @@ class ConversationMessageTestHarness extends StatelessWidget {
           onOpenArtifact: (_, __) async {},
           turnChangeControls: turnChangeControls,
           isLatestAssistant: true,
+          deferLatestAssistantRichContent: true,
         ),
       ),
     );
@@ -116,6 +117,16 @@ class _MessageView extends StatelessWidget {
         hasToolActivity &&
         completedFinalOutputElements.isNotEmpty &&
         message.text.trim().isNotEmpty;
+    final hasLoadedToolActivityWithCanonicalFinalText = !isUser &&
+        message.turnDone &&
+        message.tools.isNotEmpty &&
+        message.text.trim().isNotEmpty;
+    final loadedToolRowHasCanonicalFinalOutput =
+        hasLoadedFinalResponseAfterToolActivity &&
+            _completedOutputMatchesCanonicalFinalText(
+              completedFinalOutputElements,
+              message.text,
+            );
     final clearOldActivityForFinalOutput = !isUser &&
         message.turnDone &&
         hasToolActivity &&
@@ -233,21 +244,30 @@ class _MessageView extends StatelessWidget {
         ? completedTurnSegments.visibleFinalResponseElements(
             finalText: message.text,
           )
-        : (clearOldActivityForFinalOutput ||
-                hasLoadedFinalResponseAfterToolActivity)
+        : clearOldActivityForFinalOutput
             ? completedTurnSegments.visibleFinalResponseElements(
                 finalText: message.text,
               )
-            : displayElements;
-    final hasVisibleReasoning = visibleDisplayElements.any((element) =>
+            : hasLoadedFinalResponseAfterToolActivity &&
+                    !loadedToolRowHasCanonicalFinalOutput
+                ? completedTurnSegments.visibleFinalResponseElements(
+                    finalText: message.text,
+                  )
+                : displayElements;
+    final effectiveVisibleDisplayElements = !isUser &&
+            visibleDisplayElements.isEmpty &&
+            message.text.trim().isNotEmpty &&
+            (message.turnDone || !hasToolActivity) &&
+            !hasLoadedFinalResponseAfterToolActivity
+        ? <ConversationElement>[ConversationElement.text(message.text.trim())]
+        : visibleDisplayElements;
+    final hasVisibleReasoning = effectiveVisibleDisplayElements.any((element) =>
         element.kind == ConversationElementKind.reasoning &&
         element.text.trim().isNotEmpty);
     final showReasoningBlocks = !completedHistoryFinalResponseOnly ||
         showCompletedHistoryThinkingBlocks;
-    final vllmReasoningCameFromThinkTag =
-        message.usesVLLMConversationDisplay &&
-            RegExp(r'<\s*think\b', caseSensitive: false)
-                .hasMatch(message.text);
+    final vllmReasoningCameFromThinkTag = message.usesVLLMConversationDisplay &&
+        RegExp(r'<\s*think\b', caseSensitive: false).hasMatch(message.text);
     final shouldRenderReasoningBlocks = showReasoningBlocks &&
         (message.reasoningText.trim().isNotEmpty || hasVisibleReasoning) &&
         (!message.usesVLLMConversationDisplay || vllmReasoningCameFromThinkTag);
@@ -258,10 +278,10 @@ class _MessageView extends StatelessWidget {
     final suppressedFinalSummaryArtifactPathKeys = shouldShowFinalChangeSummary
         ? _turnSummaryArtifactPathKeys(turnSummary, workspacePath)
         : const <String>{};
-    final renderedElementWidgets = visibleDisplayElements.isEmpty
+    final renderedElementWidgets = effectiveVisibleDisplayElements.isEmpty
         ? <Widget>[]
         : _buildConversationElementWidgets(
-            visibleDisplayElements,
+            effectiveVisibleDisplayElements,
             messageRevealKey: message,
             onAnswerAsk: onAnswerAsk,
             onStopTurn: onStopTurn,
@@ -290,10 +310,13 @@ class _MessageView extends StatelessWidget {
             deferRichContent: isLatestAssistant &&
                 !message.turnDone &&
                 deferLatestAssistantRichContent,
-            hideStreamingAssistantText:
-                isLatestAssistant && !message.turnDone && !hasLiveToolActivity,
+            hideStreamingAssistantText: isLatestAssistant &&
+                !message.turnDone &&
+                !hasLiveToolActivity &&
+                _streamingTextLooksLikeRichMarkdown(message.text),
             hideStreamingReasoningText: false,
             hideReasoningText: false,
+            animateBlocks: isLatestAssistant && !message.turnDone,
             suppressedArtifactPathKeys: suppressedFinalSummaryArtifactPathKeys,
           );
     final showCompletedWorkDurationSummary =
@@ -324,19 +347,26 @@ class _MessageView extends StatelessWidget {
             onOpenArtifact: onOpenArtifact,
           )
         : null;
+    final loadedToolActivityTools = message.tools.isNotEmpty
+        ? message.tools.values.toList()
+        : completedWorkTranscriptElements
+            .where((element) => element.kind == ConversationElementKind.tool)
+            .map((element) => element.tool)
+            .whereType<RuntimeTool>()
+            .toList();
     final loadedToolActivitySummaryWidget =
         !completedHistoryFinalResponseOnly &&
-                hasLoadedFinalResponseAfterToolActivity &&
+                hasLoadedToolActivityWithCanonicalFinalText &&
                 finalChangeSummaryWidget == null
             ? _TurnActivitySummary(
                 display: buildTurnActivitySummaryDisplay(
-                  tools: message.tools.values.toList(),
+                  tools: loadedToolActivityTools,
                   summary: turnSummary,
                   workspacePath: workspacePath,
                 ),
                 turnChangeControls: turnChangeControls,
                 allowExpandedDetails: true,
-                revealSummary: isLatestAssistant,
+                revealSummary: false,
                 completedWorkDuration: showCompletedWorkDurationSummary
                     ? message.turnElapsed(now)
                     : null,
@@ -354,8 +384,17 @@ class _MessageView extends StatelessWidget {
     final workedForSummaryActive = showCompletedWorkDurationSummary &&
         (finalChangeSummaryWidget != null ||
             loadedToolActivitySummaryWidget != null);
+    final showStaleAssistantCompletionStatus = !message.turnDone &&
+        !isLatestAssistant &&
+        (message.text.trim().isNotEmpty ||
+            message.reasoningText.trim().isNotEmpty ||
+            visibleDisplayElements.any((element) =>
+                element.kind == ConversationElementKind.text &&
+                element.text.trim().isNotEmpty));
     final showAssistantTurnStatusLine = !workedForSummaryActive &&
-        (message.turnDone || isLatestAssistant) &&
+        (message.turnDone ||
+            isLatestAssistant ||
+            showStaleAssistantCompletionStatus) &&
         (!_turnIsAwaitingFirstContent(visibleDisplayElements) ||
             message.tools.isNotEmpty ||
             message.text.trim().isNotEmpty ||
@@ -453,6 +492,31 @@ class _MessageView extends StatelessWidget {
 /// The animated "Thinking" line stays on screen while this is true: it covers
 /// the empty-element case (turn just started) as well as the placeholder case
 /// where an element exists but its text is still empty/whitespace.
+bool _completedOutputMatchesCanonicalFinalText(
+  List<ConversationElement> elements,
+  String finalText,
+) {
+  final outputText = elements
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => element.text.trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n\n')
+      .trim();
+  final canonical = finalText.trim();
+  return outputText.isNotEmpty && canonical == outputText;
+}
+
+bool _streamingTextLooksLikeRichMarkdown(String text) {
+  final trimmed = text.trimLeft();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  return RegExp(
+    r'^(#{1,6}\s|[-*+]\s|\d+[.)]\s|```|>|\|)',
+    multiLine: true,
+  ).hasMatch(trimmed);
+}
+
 bool _turnIsAwaitingFirstContent(List<ConversationElement> elements) {
   if (elements.isEmpty) {
     return true;
@@ -1186,9 +1250,9 @@ class _AssistantTurnStatusLine extends StatelessWidget {
         ? 'Worked'
         : active
             ? assistantTurnStatusLabel(message, now)
-            : assistantTurnStatusLabel(
+            : _completedAssistantTurnStatusLabel(
                 message,
-                message.completedAt ?? message.startedAt,
+                message.completedAt ?? now,
               );
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
@@ -1231,6 +1295,16 @@ class _AssistantTurnStatusLine extends StatelessWidget {
       ),
     );
   }
+}
+
+String _completedAssistantTurnStatusLabel(
+    ChatMessage message, DateTime fallbackNow) {
+  final completedAt = message.completedAt ?? fallbackNow;
+  final elapsed = completedAt.difference(message.startedAt);
+  if (elapsed <= Duration.zero) {
+    return 'Worked';
+  }
+  return 'Worked for ${formatTurnDuration(elapsed)}';
 }
 
 class _AssistantThinkingLine extends StatelessWidget {

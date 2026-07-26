@@ -375,4 +375,28 @@ void main() {
     expect(find.text('Upgrade Heading'), findsOneWidget);
     expect(find.text('rendered after done'), findsOneWidget);
   });
+
+  testWidgets('large completed assistant response uses cheap selectable text',
+      (tester) async {
+    final text = List.generate(
+      52000,
+      (index) => index == 0 ? '## Huge Completed Heading' : 'line-$index',
+    ).join('\n');
+
+    await tester.pumpWidget(
+      ConversationElementWidgetsTestHarness(
+        elements: [ConversationElement.text(text)],
+        assistantText: text,
+        selectableText: true,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('large-completed-assistant-plain-text')),
+      findsOneWidget,
+    );
+    expect(find.text(text), findsOneWidget);
+    expect(find.text('Huge Completed Heading'), findsNothing);
+  });
 }

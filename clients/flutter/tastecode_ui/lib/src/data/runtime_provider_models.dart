@@ -91,7 +91,9 @@ class RuntimeProviderChoice {
     return keys.contains('codex') ||
         keys.contains('chatgpt') ||
         keys.contains('openai-codex') ||
-        keys.contains('openai_codex');
+        keys.contains('openai_codex') ||
+        keys.contains('openai-gpt') ||
+        keys.contains('openai_gpt');
   }
 
   RuntimeProviderChoice copyWith({bool? active}) {

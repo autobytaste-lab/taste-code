@@ -67,6 +67,9 @@ class _ConversationEntranceState extends State<_ConversationEntrance>
             child: widget.child,
           )
         : widget.child;
+    if (!widget.animate) {
+      return content;
+    }
     return FadeTransition(
       opacity: _opacity,
       child: SlideTransition(

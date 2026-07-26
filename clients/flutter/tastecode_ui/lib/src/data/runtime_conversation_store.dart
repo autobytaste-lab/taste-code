@@ -74,7 +74,7 @@ class ConversationStore {
         ? chat.toolFeed.length
         : latestMessage?.tools.length ?? previous.toolCount;
     final hasRunningTool = chat.toolFeed.any((tool) => tool.running) ||
-        (latestMessage?.tools.values.any((tool) => tool.running) ?? false);
+        (latestMessage?.tools.values.toList().any((tool) => tool.running) ?? false);
     final terminalStatus = isTerminalConversationStatus(chat.status);
     summaries[chatId] = previous.copyWith(
       chatId: chatId,

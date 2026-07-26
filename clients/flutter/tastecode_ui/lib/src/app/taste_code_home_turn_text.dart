@@ -206,12 +206,14 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
     if (activeEntries.isNotEmpty) {
       ChatPerformanceGovernorDecision? lastDecision;
       for (final entry in activeEntries) {
-        _ensureAssistantForChat(
+        final assistant = _ensureAssistantForChat(
           entry.chat,
           startedAt: entry.receivedAt,
-        ).appendLiveTextPreviewBounded(
+        );
+        assistant.appendLiveTextPreviewBounded(
           entry.text,
           receivedAt: entry.receivedAt,
+          forcePreviewRefresh: force,
         );
         _recordConversationOrderTrace(
           chat: entry.chat,

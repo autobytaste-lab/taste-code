@@ -58,7 +58,7 @@ class ConversationSummary {
         toolCount += message.tools.length;
       }
       if (!hasRunningTool) {
-        if (message.tools.values.any((tool) => tool.running)) {
+        if (message.tools.values.toList().any((tool) => tool.running)) {
           hasRunningTool = true;
         }
       }

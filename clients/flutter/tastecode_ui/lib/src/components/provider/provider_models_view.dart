@@ -61,15 +61,15 @@ extension _ProviderModelsView on _ProviderSettingsPanelState {
               tooltip: _fetchingModels ? 'Fetching models' : 'Fetch models',
               icon: _fetchingModels ? Icons.hourglass_empty : Icons.sync,
               label: compact ? '' : 'Fetch models',
-              onPressed: widget.disabled || widget.saving || _fetchingModels
+              onPressed: (widget.disabled || !widget.canEditProviders || widget.saving || _fetchingModels)
                   ? null
                   : () => unawaited(_fetchProviderModels()),
             ),
             _ProviderActionButton(
-              tooltip: 'Add model',
+              tooltip: widget.canEditProviders ? 'Add model' : 'No permission to add models',
               icon: Icons.add,
               onPressed:
-                  widget.disabled || widget.saving ? null : _showAddModelDialog,
+                  (widget.disabled || !widget.canEditProviders || widget.saving) ? null : _showAddModelDialog,
             ),
             const _ProviderActionButton(
               tooltip: 'More model actions',
@@ -143,13 +143,15 @@ extension _ProviderModelsView on _ProviderSettingsPanelState {
   }
 
   Widget _buildModelRow(_ProviderModelDraft model) {
-    final canEdit = !widget.disabled && !widget.saving;
+    final canEdit = !widget.disabled && widget.canEditProviders && !widget.saving;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Tooltip(
         message: canEdit
             ? 'Open model config'
-            : 'Model config unavailable while settings are disabled',
+            : !widget.canEditProviders
+                ? 'Model config requires provider edit permissions'
+                : 'Model config unavailable while settings are disabled',
         child: InkWell(
           key: ValueKey('provider-model-row-${model.id}'),
           borderRadius: BorderRadius.circular(10),

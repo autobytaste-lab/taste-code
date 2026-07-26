@@ -440,11 +440,24 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
             displayState,
             refreshed,
           )) {
+        final wasActive = refreshedChatMayUpdateActiveConversation(
+          refreshedChatId: id,
+          activeChatIdAtApplyTime: _activeChatId,
+        );
+        if (!wasActive) {
+          if (displayState.running) {
+            existingDetail.chat
+              ..busy = true
+              ..status = displayState.status;
+          } else {
+            markConversationRuntimeIdle(existingDetail.chat);
+          }
+          _chatHydrationErrors.remove(id);
+          _upsertSummaryForChat(existingDetail.chat);
+          _queueNotification('conversationSummaries');
+          return;
+        }
         _setHomeState(() {
-          final wasActive = refreshedChatMayUpdateActiveConversation(
-            refreshedChatId: id,
-            activeChatIdAtApplyTime: _activeChatId,
-          );
           if (displayState.running) {
             existingDetail.chat
               ..busy = true
@@ -480,11 +493,26 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         hydratedThroughSeq: displayState.loadedThroughSeq,
         originalMessageCount: displayState.metrics.messageCount,
       );
-      _setHomeState(() {
-        final wasActive = refreshedChatMayUpdateActiveConversation(
-          refreshedChatId: id,
-          activeChatIdAtApplyTime: _activeChatId,
+      final wasActive = refreshedChatMayUpdateActiveConversation(
+        refreshedChatId: id,
+        activeChatIdAtApplyTime: _activeChatId,
+      );
+      if (!wasActive) {
+        final existingIndex = _chats.indexWhere(
+          (chat) => canonicalChatHistoryId(chat.id) == id,
         );
+        if (existingIndex >= 0) {
+          _chats[existingIndex] = resolved;
+        } else {
+          _chats.add(resolved);
+        }
+        _evictOldestInactiveChat();
+        _conversationStore.cacheHydratedDetail(detail);
+        _chatHydrationErrors.remove(id);
+        _queueNotification('conversationSummaries');
+        return;
+      }
+      _setHomeState(() {
         final existingIndex = _chats.indexWhere(
           (chat) => canonicalChatHistoryId(chat.id) == id,
         );
@@ -1308,10 +1336,10 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
 
   List<TodoListItem> get _currentTurnTodos {
     final tools = _toolFeed.isNotEmpty
-        ? _toolFeed
-        : (_activeAssistant?.tools.values ??
+        ? _toolFeed.toList()
+        : (_activeAssistant?.tools.values.toList() ??
             (_messages.isNotEmpty
-                ? _messages.last.tools.values
+                ? _messages.last.tools.values.toList()
                 : <RuntimeTool>[]));
     return extractTodoListItems(tools);
   }

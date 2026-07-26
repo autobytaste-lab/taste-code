@@ -550,7 +550,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
   }) async {
     if (!choice.available) {
       if (model == null && choice.canReauthorizeOAuth) {
-        await _reauthorizeCodexProvider(choice);
+        await _reauthorizeOpenAIGPTProvider(choice);
         return;
       }
       _setHomeState(() {
@@ -839,7 +839,8 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
     await _setActiveChatModelRoute(choice, model: model);
   }
 
-  Future<void> _reauthorizeCodexProvider(RuntimeProviderChoice choice) async {
+  Future<void> _reauthorizeOpenAIGPTProvider(
+      RuntimeProviderChoice choice) async {
     _setHomeState(() {
       _providerLoading = true;
       _modelLoading = true;
@@ -848,7 +849,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
       _status = 'waiting for OAuth';
     });
     try {
-      await _api.reauthorizeCodexOAuth();
+      await _api.reauthorizeOpenAIGPTOAuth();
       if (!mounted) {
         return;
       }
@@ -881,7 +882,7 @@ extension _TasteCodeHomeSettings on _TasteCodeHomeState {
         _providerError = error.toString();
         _status = 'OAuth failed';
         _messages.add(
-          ChatMessage.assistant('Codex OAuth failed: $error'),
+          ChatMessage.assistant('OpenAI GPT OAuth failed: $error'),
         );
       });
     }

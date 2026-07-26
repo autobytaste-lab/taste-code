@@ -1277,7 +1277,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
   }) async {
     if (!choice.available) {
       if (model == null && choice.canReauthorizeOAuth) {
-        await _reauthorizeCodexProvider(choice);
+        await _reauthorizeOpenAIGPTProvider(choice);
         return;
       }
       setState(() {
@@ -1340,7 +1340,8 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
     }
   }
 
-  Future<void> _reauthorizeCodexProvider(RuntimeProviderChoice choice) async {
+  Future<void> _reauthorizeOpenAIGPTProvider(
+      RuntimeProviderChoice choice) async {
     setState(() {
       _providerLoading = true;
       _modelLoading = true;
@@ -1349,7 +1350,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
       _status = 'waiting for OAuth';
     });
     try {
-      await _api.reauthorizeCodexOAuth();
+      await _api.reauthorizeOpenAIGPTOAuth();
       if (!mounted) {
         return;
       }
@@ -1382,7 +1383,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome> {
         _providerError = error.toString();
         _status = 'OAuth failed';
         _messages.add(
-          ChatMessage.assistant('Codex OAuth failed: $error'),
+          ChatMessage.assistant('OpenAI GPT OAuth failed: $error'),
         );
       });
     }

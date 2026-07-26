@@ -602,7 +602,7 @@ func isCodexProviderModelRequest(req providerModelsRequest) bool {
 	}
 	for _, value := range values {
 		switch strings.ToLower(strings.TrimSpace(value)) {
-		case "codex", "chatgpt", "openai-codex", "openai_codex":
+		case "codex", "chatgpt", "openai-codex", "openai_codex", "openai-gpt", "openai_gpt":
 			return true
 		}
 	}

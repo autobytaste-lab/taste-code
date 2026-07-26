@@ -886,9 +886,9 @@ class TasteCodeApi implements RuntimeApiClient {
     return RuntimeProviderState.fromJson(_jsonMap(jsonDecode(response.body)));
   }
 
-  Future<RuntimeProviderAuthResult> reauthorizeCodexOAuth() async {
+  Future<RuntimeProviderAuthResult> reauthorizeOpenAIGPTOAuth() async {
     final response = await _client.post(
-      _uri('/api/providers/codex/oauth/login'),
+      _uri('/api/providers/openai-gpt/oauth/login'),
       headers: {'Content-Type': 'application/json'},
     );
     if (response.statusCode != 200) {

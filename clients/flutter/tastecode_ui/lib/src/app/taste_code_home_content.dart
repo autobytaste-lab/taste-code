@@ -317,6 +317,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     required this.onOpenArtifact,
     required this.turnChangeControlsForMessage,
     required this.deferLatestAssistantRichContent,
+    required this.animateEntrance,
     this.completedHistoryFinalResponseOnly = false,
     this.showCompletedHistoryThinkingBlocks = true,
   });
@@ -339,6 +340,7 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
   final TurnChangeSummaryControls? Function(ChatMessage message)
       turnChangeControlsForMessage;
   final bool deferLatestAssistantRichContent;
+  final bool animateEntrance;
   final bool completedHistoryFinalResponseOnly;
   final bool showCompletedHistoryThinkingBlocks;
 
@@ -351,8 +353,9 @@ class _StreamRevisionAwareMessage extends StatelessWidget {
     Widget buildRow() {
       return _ConversationEntrance(
         key: key,
-        animate: !isCompletedHistoryWork,
-        animateSize: isLatestAssistant && message.turnDone,
+        animate:
+            animateEntrance && isLatestStreaming && !isCompletedHistoryWork,
+        animateSize: isLatestStreaming,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 850),
@@ -465,7 +468,8 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     }
 
     return _ConversationEntrance(
-      animateSize: true,
+      animate: false,
+      animateSize: false,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 850),
@@ -487,8 +491,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     // the full activity transcript including tool calls and reasoning. Only
     // hide work for pure-text assistant messages that only have a final
     // response.
-    final shouldShowFinalResponseOnly = finalResponseOnly &&
-        !_messageHasCompletedWork(message);
+    final shouldShowFinalResponseOnly = finalResponseOnly;
     final globalIndex = messages.indexOf(message);
     final messageIndex = globalIndex >= 0 ? globalIndex : localIndex;
     return _StreamRevisionAwareMessage(
@@ -511,6 +514,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       onOpenArtifact: onOpenArtifact,
       turnChangeControlsForMessage: turnChangeControlsForMessage,
       deferLatestAssistantRichContent: deferLatestAssistantRichContent,
+      animateEntrance: false,
       completedHistoryFinalResponseOnly: shouldShowFinalResponseOnly,
       showCompletedHistoryThinkingBlocks: showCompletedHistoryThinkingBlocks,
     );
@@ -623,6 +627,19 @@ List<ChatMessage> _dedupedConversationStatusOnlyAssistantBlocks(
       hidden.add(message);
     }
   }
+  for (var index = 0; index < messages.length; index++) {
+    final message = messages[index];
+    if (hidden.contains(message) || message.role != MessageRole.assistant) {
+      continue;
+    }
+    final laterAssistant = _nextAssistantMessageInSameTurn(messages, index + 1);
+    if (laterAssistant == null || hidden.contains(laterAssistant)) {
+      continue;
+    }
+    if (_assistantMessageDuplicatesLaterRunningTurn(message, laterAssistant)) {
+      hidden.add(message);
+    }
+  }
   if (hidden.isEmpty) {
     return messages;
   }
@@ -663,16 +680,6 @@ ChatMessage? _nextAssistantMessageInSameTurn(
   return null;
 }
 
-bool _messageHasCompletedWork(ChatMessage message) {
-  if (message.role != MessageRole.assistant) {
-    return false;
-  }
-  return message.tools.isNotEmpty ||
-      message.workforce != null ||
-      message.turnSummary != null ||
-      message.asks.isNotEmpty;
-}
-
 bool _isStatusOnlyRunningAssistantBlock(ChatMessage message) {
   if (message.role != MessageRole.assistant || message.turnDone) {
     return false;
@@ -689,6 +696,58 @@ bool _isStatusOnlyRunningAssistantBlock(ChatMessage message) {
     return true;
   }
   return _turnIsAwaitingFirstContent(message.displayElements);
+}
+
+bool _assistantMessageDuplicatesLaterRunningTurn(
+  ChatMessage message,
+  ChatMessage later,
+) {
+  if (message.role != MessageRole.assistant ||
+      later.role != MessageRole.assistant ||
+      later.turnDone) {
+    return false;
+  }
+  final laterLooksActive = later.activity.trim().isNotEmpty ||
+      later.tools.values.toList().any((tool) => tool.running);
+  if (!laterLooksActive) {
+    return false;
+  }
+  final textMatches = _assistantDisplayTextOverlaps(message, later);
+  if (!textMatches) {
+    return false;
+  }
+  final reasoningMatches = _assistantReasoningOverlaps(message, later);
+  return reasoningMatches ||
+      message.reasoningText.trim().isEmpty ||
+      later.reasoningText.trim().isEmpty;
+}
+
+bool _assistantDisplayTextOverlaps(ChatMessage a, ChatMessage b) {
+  final aText = _assistantRenderableText(a);
+  final bText = _assistantRenderableText(b);
+  return aText.isNotEmpty &&
+      bText.isNotEmpty &&
+      (aText == bText || aText.startsWith(bText) || bText.startsWith(aText));
+}
+
+bool _assistantReasoningOverlaps(ChatMessage a, ChatMessage b) {
+  final aReasoning = a.reasoningText.trim();
+  final bReasoning = b.reasoningText.trim();
+  return aReasoning.isNotEmpty &&
+      bReasoning.isNotEmpty &&
+      (aReasoning == bReasoning ||
+          aReasoning.startsWith(bReasoning) ||
+          bReasoning.startsWith(aReasoning));
+}
+
+String _assistantRenderableText(ChatMessage message) {
+  final text = message.displayElements
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => element.text.trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n')
+      .trim();
+  return text.isNotEmpty ? text : message.text.trim();
 }
 
 class _TasteCodeConversationSurface extends StatelessWidget {
@@ -793,10 +852,12 @@ class _TasteCodeConversationSurface extends StatelessWidget {
     );
     final messageIndexes = _messageIndexes(visibleMessages);
     final completedHistoryTurns = (completedHistoryReplay ||
-            _shouldCompactCompletedAssistantHistory(
-              compactAssistantHistory: compactAssistantHistory,
-              messages: visibleMessages,
-            ))
+            (!running &&
+                compactAssistantHistory &&
+                _shouldCompactCompletedAssistantHistory(
+                  compactAssistantHistory: compactAssistantHistory,
+                  messages: visibleMessages,
+                )))
         ? completedHistoryTurnsForMessages(visibleMessages)
         : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
@@ -811,13 +872,14 @@ class _TasteCodeConversationSurface extends StatelessWidget {
             children: [
               Expanded(
                 child: _SmoothHistoryReveal(
+                  enabled: hydrating && messages.isEmpty,
                   revealKey: ValueKey(
                     'conversation-list-$chatId-${messages.length}-${hydrating ? 'loading' : 'ready'}',
                   ),
                   child: ListView.builder(
                     key: ValueKey('conversation-list-$chatId'),
                     controller: scrollController,
-                    cacheExtent: deferLatestAssistantRichContent ? 300 : 800,
+                    cacheExtent: deferLatestAssistantRichContent ? 300 : 2000,
                     addAutomaticKeepAlives: false,
                     addRepaintBoundaries: true,
                     addSemanticIndexes: false,
@@ -877,7 +939,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                           message.role == MessageRole.assistant &&
                               index == visibleMessages.length - 1;
                       final messageKey = ValueKey(
-                        'chat-message-$chatId-${message.role.name}-${message.startedAt.microsecondsSinceEpoch}-${identityHashCode(message)}',
+                        'chat-message-$chatId-${_chatMessageStableWidgetKey(message)}',
                       );
                       return _StreamRevisionAwareMessage(
                         key: messageKey,
@@ -900,6 +962,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                             turnChangeControlsForMessage,
                         deferLatestAssistantRichContent:
                             deferLatestAssistantRichContent,
+                        animateEntrance: false,
                         showCompletedHistoryThinkingBlocks:
                             showCompletedHistoryThinkingBlocks,
                       );
@@ -1103,13 +1166,21 @@ class _SmoothHistoryReveal extends StatelessWidget {
   const _SmoothHistoryReveal({
     required this.revealKey,
     required this.child,
+    this.enabled = false,
   });
 
   final Key revealKey;
   final Widget child;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
+    if (!enabled) {
+      return KeyedSubtree(
+        key: revealKey,
+        child: child,
+      );
+    }
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),
       switchInCurve: Curves.easeOutCubic,

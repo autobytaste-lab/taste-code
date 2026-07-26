@@ -7,6 +7,52 @@ bool chatVisibleInProjectHistory(ChatConversation chat) {
   return !chat.isReusableEmptyChat;
 }
 
+bool shouldShowNewChatLandingForChat({
+  required ChatConversation chat,
+  ConversationSummary? summary,
+  required bool showStandalonePage,
+  required bool hydrating,
+}) {
+  if (showStandalonePage || hydrating || chat.messages.isNotEmpty) {
+    return false;
+  }
+  final awaitingOptimisticOutgoingTurn = chat.isEmptyOutgoingTurnShell &&
+      chat.busy &&
+      chat.activeInput.trim().isEmpty &&
+      chat.status == 'starting';
+  if (awaitingOptimisticOutgoingTurn) {
+    return true;
+  }
+  if (!chat.isReusableEmptyChat) {
+    return false;
+  }
+  if (chat.isReusableEmptyChat &&
+      !conversationSummaryTitleIsPlaceholder(chat.title)) {
+    return false;
+  }
+  if (_chatIsLoadingHistoryDetail(chat, summary)) {
+    return false;
+  }
+  return true;
+}
+
+bool _chatIsLoadingHistoryDetail(
+  ChatConversation chat,
+  ConversationSummary? summary,
+) {
+  if (chat.status.trim().toLowerCase() == 'loading chat') {
+    return true;
+  }
+  if (summary == null || summary.hydrated) {
+    return false;
+  }
+  return summary.messageCount > 0 ||
+      summary.userCount > 0 ||
+      summary.assistantCount > 0 ||
+      summary.preview.trim().isNotEmpty ||
+      !conversationSummaryTitleIsPlaceholder(summary.title);
+}
+
 bool isTerminalConversationStatus(String status) {
   switch (status.trim().toLowerCase()) {
     case 'ready':
@@ -200,6 +246,12 @@ bool _projectHistoryItemIsBetter(
   ProjectChatHistoryItem existing,
 ) {
   if (candidate.running != existing.running) {
+    if (isTerminalConversationStatus(candidate.status)) {
+      return true;
+    }
+    if (isTerminalConversationStatus(existing.status)) {
+      return false;
+    }
     return candidate.running;
   }
   if (candidate.active != existing.active) {

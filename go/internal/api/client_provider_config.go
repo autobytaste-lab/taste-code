@@ -51,7 +51,7 @@ func providerFromEndpointType(value string) (config.Provider, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "anthropic", "claude":
 		return config.ProviderAnthropic, true
-	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "vllm", "vllm-goai", "vllm_goai", "goai-vllm", "openclaw", "open-claw", "open_claw", "viettelai", "viettel-ai", "viettel_ai":
+	case "openai", "openai-compatible", "openai_compatible", "local", "lmstudio", "lm-studio", "lm_studio", "vmlx", "mlx-studio", "mlx_studio", "mlxstudio", "local-openai", "local_openai", "chatgpt", "codex", "openai-gpt", "openai_gpt", "vllm", "vllm-goai", "vllm_goai", "goai-vllm", "openclaw", "open-claw", "open_claw", "viettelai", "viettel-ai", "viettel_ai":
 		return config.ProviderOpenAI, true
 	case "xai", "grok":
 		return config.ProviderXAI, true
@@ -301,7 +301,7 @@ func (s *clientAuthSettings) normalizeForProvider(provider config.Provider) {
 
 func (s *clientAuthSettings) inferOAuthFromAlias(value string) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "chatgpt", "codex":
+	case "chatgpt", "codex", "openai-gpt", "openai_gpt":
 		if strings.TrimSpace(s.authMode) == "" {
 			s.authMode = "oauth"
 		}
