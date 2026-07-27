@@ -311,6 +311,72 @@ class ConversationStore {
     _inactiveStreamTextCharsRetained += retainedChars < 0 ? 0 : retainedChars;
   }
 
+  void reduceInactiveEvent({
+    required String chatId,
+    required RuntimeEvent event,
+  }) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical.isEmpty) {
+      return;
+    }
+    final current = summaries[canonical] ??
+        ConversationSummary(chatId: canonical, title: 'Chat history');
+    final eventType = event.type.trim().toLowerCase();
+    final isError = eventType == 'error' || event.error.trim().isNotEmpty;
+    final isDone = eventType == 'done' ||
+        eventType == 'completed' ||
+        eventType == 'complete' ||
+        isTerminalConversationStatus(event.status);
+    final textChars = event.text.length;
+    final reasoningChars = _string(event.data['reasoning']).length;
+    final streamedChars = textChars + reasoningChars;
+    final hasStreamedText = streamedChars > 0;
+
+    if (hasStreamedText) {
+      recordInactiveStreamTextRetention(
+        receivedChars: streamedChars,
+        retainedChars: 0,
+      );
+    }
+
+    final eventStatus = event.status.trim();
+    final nextStatus = isError
+        ? 'failed'
+        : isDone
+            ? (eventStatus.isEmpty ? 'completed' : eventStatus)
+            : eventStatus.isEmpty
+                ? (hasStreamedText
+                    ? 'running'
+                    : (current.status.trim().isEmpty ? 'running' : current.status))
+                : eventStatus;
+
+    summaries[canonical] = current.copyWith(
+      chatId: canonical,
+      status: nextStatus,
+      running: isError || isDone ? false : true,
+      waiting: nextStatus == 'waiting',
+      hasUnread: true,
+      hasError: current.hasError || isError,
+      active: false,
+      hydrated: _details.containsKey(canonical),
+    );
+  }
+
+  void markOpened(String chatId) {
+    final canonical = canonicalChatHistoryId(chatId);
+    if (canonical.isEmpty) {
+      return;
+    }
+    activeChatId = canonical;
+    for (final entry in summaries.entries.toList()) {
+      final isActive = entry.key == canonical;
+      summaries[entry.key] = entry.value.copyWith(
+        active: isActive,
+        hasUnread: isActive ? false : entry.value.hasUnread,
+      );
+    }
+  }
+
   void compact(String chatId) {
     final canonical = canonicalChatHistoryId(chatId);
     if (canonical == canonicalChatHistoryId(activeChatId) ||
