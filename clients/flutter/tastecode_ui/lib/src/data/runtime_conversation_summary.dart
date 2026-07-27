@@ -18,6 +18,8 @@ class ConversationSummary {
     this.running = false,
     this.waiting = false,
     this.status = '',
+    this.hasUnread = false,
+    this.hasError = false,
     this.modelRoute = ChatModelRoute.empty,
     this.hydrated = false,
     DateTime? createdAt,
@@ -78,6 +80,8 @@ class ConversationSummary {
       running: !terminalStatus && (chat.hasLiveWork || hasRunningTool),
       waiting: chat.status == 'waiting',
       status: chat.status,
+      hasUnread: false,
+      hasError: _conversationStatusIsError(chat.status),
       modelRoute: chat.modelRoute,
       hydrated: active,
       createdAt: chat.createdAt,
@@ -98,6 +102,8 @@ class ConversationSummary {
   final bool running;
   final bool waiting;
   final String status;
+  final bool hasUnread;
+  final bool hasError;
   final ChatModelRoute modelRoute;
   final bool hydrated;
   final DateTime createdAt;
@@ -117,6 +123,8 @@ class ConversationSummary {
     bool? running,
     bool? waiting,
     String? status,
+    bool? hasUnread,
+    bool? hasError,
     ChatModelRoute? modelRoute,
     bool? hydrated,
     DateTime? createdAt,
@@ -136,6 +144,8 @@ class ConversationSummary {
       running: running ?? this.running,
       waiting: waiting ?? this.waiting,
       status: status ?? this.status,
+      hasUnread: hasUnread ?? this.hasUnread,
+      hasError: hasError ?? this.hasError,
       modelRoute: modelRoute ?? this.modelRoute,
       hydrated: hydrated ?? this.hydrated,
       createdAt: createdAt ?? this.createdAt,
@@ -194,7 +204,32 @@ bool conversationSummaryVisibleFieldsChanged(
       before.waiting != after.waiting ||
       before.active != after.active ||
       before.hydrated != after.hydrated ||
-      before.toolCount != after.toolCount;
+      before.toolCount != after.toolCount ||
+      before.hasUnread != after.hasUnread ||
+      before.hasError != after.hasError;
+}
+
+bool conversationSummaryCompactFieldsChanged(
+  ConversationSummary before,
+  ConversationSummary after,
+) {
+  return before.title != after.title ||
+      before.status != after.status ||
+      before.running != after.running ||
+      before.waiting != after.waiting ||
+      before.active != after.active ||
+      before.hydrated != after.hydrated ||
+      before.hasUnread != after.hasUnread ||
+      before.hasError != after.hasError;
+}
+
+bool _conversationStatusIsError(String status) {
+  final normalized = status.trim().toLowerCase();
+  return normalized == 'error' ||
+      normalized == 'failed' ||
+      normalized == 'failure' ||
+      normalized.contains('error') ||
+      normalized.contains('failed');
 }
 
 bool refreshedConversationWouldDowngradeHydratedDetail(
