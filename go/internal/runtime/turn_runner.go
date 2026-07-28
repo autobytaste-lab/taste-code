@@ -35,6 +35,7 @@ type RunConfig struct {
 	TurnScopeInstructions            string
 	StreamCallback                   func(types.AssistantEvent)
 	ProviderNoContentRecoveryHandler ProviderNoContentRecoveryHandler
+	UserContentBlocks                []types.ContentBlock
 }
 
 // applyRunOptions implements the apply run options operation.
@@ -59,6 +60,16 @@ func WithTurnScopeInstructions(instructions string) RunOption {
 // WithStreamCallback observes assistant stream events as they arrive.
 func WithStreamCallback(callback func(types.AssistantEvent)) RunOption {
 	return func(c *RunConfig) { c.StreamCallback = callback }
+}
+
+// WithUserContentBlocks provides already-structured blocks for the user turn.
+// The userInput string is still used for telemetry, compaction heuristics, and
+// text-only fallbacks; when blocks are present they become the persisted/provider
+// user message content.
+func WithUserContentBlocks(blocks []types.ContentBlock) RunOption {
+	return func(c *RunConfig) {
+		c.UserContentBlocks = append([]types.ContentBlock(nil), blocks...)
+	}
 }
 
 // WithProviderNoContentRecoveryHandler lets a caller prompt the user before
@@ -127,7 +138,11 @@ func (r *ConversationRuntime) RunTurn(ctx context.Context, userInput string, opt
 
 	if !sessionHasPendingWork {
 		r.InferAutoByTasteFromUserText(userInput)
-		if err := r.pushSessionMessage(ctx, types.NewUserText(userInput)); err != nil {
+		userMessage := types.NewUserText(userInput)
+		if len(runOpts.UserContentBlocks) > 0 {
+			userMessage = types.NewUserBlocks(runOpts.UserContentBlocks)
+		}
+		if err := r.pushSessionMessage(ctx, userMessage); err != nil {
 			return nil, fmt.Errorf("push user text: %w", err)
 		}
 	}

@@ -40,6 +40,58 @@ func TestCanonicalChatHistoryIDStripsRotatedSuffixes(t *testing.T) {
 	}
 }
 
+func TestChatConversationDisplayWindowKeepsPromptBeforeLongAssistantTail(t *testing.T) {
+	messages := make([]chatMessageDTO, 0, defaultChatConversationDisplayWindowMessages+2)
+	messages = append(messages, chatMessageDTO{Role: "user", Text: "first prompt should stay visible", Seq: 1})
+	for i := 0; i < defaultChatConversationDisplayWindowMessages; i++ {
+		messages = append(messages, chatMessageDTO{Role: "assistant", Text: fmt.Sprintf("assistant work %d", i), Seq: int64(i + 2)})
+	}
+
+	window, from, to, hasMoreBefore := chatConversationDisplayWindow(
+		messages,
+		defaultChatConversationDisplayWindowMessages,
+	)
+	if len(window) != defaultChatConversationDisplayWindowMessages+1 {
+		t.Fatalf("window len = %d, want %d", len(window), defaultChatConversationDisplayWindowMessages+1)
+	}
+	if from != 0 || to != len(messages) || hasMoreBefore {
+		t.Fatalf("bounds = from %d to %d hasMoreBefore %v, want 0/%d/false", from, to, hasMoreBefore, len(messages))
+	}
+	if window[0].Role != "user" || window[0].Text != "first prompt should stay visible" {
+		t.Fatalf("first window message = %+v, want original user prompt", window[0])
+	}
+	for i, message := range window[1:] {
+		if message.Role != "assistant" {
+			t.Fatalf("window[%d].Role = %q, want assistant", i+1, message.Role)
+		}
+	}
+}
+
+func TestChatConversationDisplayWindowKeepsNearestPromptWithEarlierHistory(t *testing.T) {
+	messages := []chatMessageDTO{
+		{Role: "user", Text: "older prompt", Seq: 1},
+		{Role: "assistant", Text: "older answer", Seq: 2},
+		{Role: "user", Text: "nearest prompt", Seq: 3},
+	}
+	for i := 0; i < defaultChatConversationDisplayWindowMessages; i++ {
+		messages = append(messages, chatMessageDTO{Role: "assistant", Text: fmt.Sprintf("assistant work %d", i), Seq: int64(i + 4)})
+	}
+
+	window, from, to, hasMoreBefore := chatConversationDisplayWindow(
+		messages,
+		defaultChatConversationDisplayWindowMessages,
+	)
+	if len(window) != defaultChatConversationDisplayWindowMessages+1 {
+		t.Fatalf("window len = %d, want %d", len(window), defaultChatConversationDisplayWindowMessages+1)
+	}
+	if from != 2 || to != len(messages) || !hasMoreBefore {
+		t.Fatalf("bounds = from %d to %d hasMoreBefore %v, want 2/%d/true", from, to, hasMoreBefore, len(messages))
+	}
+	if window[0].Role != "user" || window[0].Text != "nearest prompt" {
+		t.Fatalf("first window message = %+v, want nearest user prompt", window[0])
+	}
+}
+
 func TestChatHistoryDTOFromSummaryRejectsEmptyAndAssistantOnlySummaries(t *testing.T) {
 	cases := []persist.SessionSummary{
 		{

@@ -19,6 +19,7 @@ import (
 type replAssistantTurnOptions struct {
 	SystemPrompt          func() string
 	TurnScopeInstructions string
+	UserContentBlocks     []types.ContentBlock
 	Model                 func() string
 	ActivateEmit          func(tui.BubbleREPLEmit) func()
 	AgentDefaultRoute     func() runtimepkg.AgentDefaultRoute
@@ -252,87 +253,91 @@ func runAssistantTurnFor(ctx context.Context, input string, emit tui.BubbleREPLE
 			resolved == "yes" ||
 			resolved == "y", nil
 	}
-	summary, err := turnRT.RunTurn(ctx, input,
+	runOptions := []runtimepkg.RunOption{
 		runtimepkg.WithSystemPrompt(sysPrompt),
 		runtimepkg.WithTurnScopeInstructions(options.TurnScopeInstructions),
 		runtimepkg.WithProviderNoContentRecoveryHandler(promptProviderNoContentRecovery),
-		runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
-			now := time.Now()
-			if event.Type == types.EventMessageStart {
-				flushStreamedAssistantText()
-				resetLLMMetrics(now)
-				emit(tui.BubbleREPLStreamEvent{Status: "waiting for model"})
+	}
+	if len(options.UserContentBlocks) > 0 {
+		runOptions = append(runOptions, runtimepkg.WithUserContentBlocks(options.UserContentBlocks))
+	}
+	runOptions = append(runOptions, runtimepkg.WithStreamCallback(func(event types.AssistantEvent) {
+		now := time.Now()
+		if event.Type == types.EventMessageStart {
+			flushStreamedAssistantText()
+			resetLLMMetrics(now)
+			emit(tui.BubbleREPLStreamEvent{Status: "waiting for model"})
+		}
+		if event.Type == types.EventPromptProcessing {
+			emit(tui.BubbleREPLStreamEvent{Status: "provider processing prompt"})
+			markPromptProcessing(now)
+		}
+		if event.Type == types.EventPromptProcessingDone {
+			emit(tui.BubbleREPLStreamEvent{Status: "reading provider response"})
+			markPromptProcessingDone(now)
+		}
+		if event.IsText() && event.TextDelta != "" {
+			streamedAssistantText.WriteString(event.TextDelta)
+			addLiveGeneratedChars(len(event.TextDelta))
+			markDecodeProgress(len(event.TextDelta))
+			emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
+			emitContextWindow(liveContextUsed(), false)
+		}
+		if event.Type == types.EventReasoningDelta && event.TextDelta != "" {
+			addLiveGeneratedChars(len(event.TextDelta))
+			markDecodeProgress(len(event.TextDelta))
+			emit(tui.BubbleREPLStreamEvent{Reasoning: event.TextDelta})
+			emitContextWindow(liveContextUsed(), false)
+		}
+		if event.Type == types.EventToolUse {
+			addLiveGeneratedChars(len(event.ToolInput))
+			markDecodeProgress(len(event.ToolName) + len(event.ToolInput))
+			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+				ToolUseID: event.ToolUseID,
+				Name:      event.ToolName,
+				Input:     event.ToolInput,
+				Running:   true,
+			}})
+			emitContextWindow(liveContextUsed(), true)
+		}
+		if event.Type == types.EventToolResult {
+			streamedToolResults = true
+			addLiveGeneratedChars(len(event.ToolOutput))
+			emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
+				ToolUseID:  event.ToolUseID,
+				Name:       event.ToolName,
+				Output:     event.ToolOutput,
+				ImagePaths: append([]string(nil), event.ImagePaths...),
+				IsError:    event.IsError,
+			}})
+			if workforce, ok := tui.WorkforceEventFromToolResult(event.ToolName, event.ToolOutput); ok {
+				emit(tui.BubbleREPLStreamEvent{Workforce: workforce})
 			}
-			if event.Type == types.EventPromptProcessing {
-				emit(tui.BubbleREPLStreamEvent{Status: "provider processing prompt"})
-				markPromptProcessing(now)
+			emitContextWindow(liveContextUsed(), true)
+		}
+		if event.Type == types.EventUsage && event.Usage != nil {
+			if event.Usage.OutputTokens > 0 {
+				llmTaskOutputTokens = event.Usage.OutputTokens
+				emitLLMMetrics(true)
 			}
-			if event.Type == types.EventPromptProcessingDone {
-				emit(tui.BubbleREPLStreamEvent{Status: "reading provider response"})
-				markPromptProcessingDone(now)
+			usageUsed := event.Usage.TotalTokens
+			if usageUsed == 0 {
+				usageUsed = event.Usage.InputTokens + event.Usage.OutputTokens + event.Usage.CacheCreation + event.Usage.CacheReadInput
 			}
-			if event.IsText() && event.TextDelta != "" {
-				streamedAssistantText.WriteString(event.TextDelta)
-				addLiveGeneratedChars(len(event.TextDelta))
-				markDecodeProgress(len(event.TextDelta))
-				emit(tui.BubbleREPLStreamEvent{Text: event.TextDelta})
-				emitContextWindow(liveContextUsed(), false)
-			}
-			if event.Type == types.EventReasoningDelta && event.TextDelta != "" {
-				addLiveGeneratedChars(len(event.TextDelta))
-				markDecodeProgress(len(event.TextDelta))
-				emit(tui.BubbleREPLStreamEvent{Reasoning: event.TextDelta})
-				emitContextWindow(liveContextUsed(), false)
-			}
-			if event.Type == types.EventToolUse {
-				addLiveGeneratedChars(len(event.ToolInput))
-				markDecodeProgress(len(event.ToolName) + len(event.ToolInput))
-				emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
-					ToolUseID: event.ToolUseID,
-					Name:      event.ToolName,
-					Input:     event.ToolInput,
-					Running:   true,
-				}})
-				emitContextWindow(liveContextUsed(), true)
-			}
-			if event.Type == types.EventToolResult {
-				streamedToolResults = true
-				addLiveGeneratedChars(len(event.ToolOutput))
-				emit(tui.BubbleREPLStreamEvent{Tool: &tui.BubbleREPLToolBlock{
-					ToolUseID:  event.ToolUseID,
-					Name:       event.ToolName,
-					Output:     event.ToolOutput,
-					ImagePaths: append([]string(nil), event.ImagePaths...),
-					IsError:    event.IsError,
-				}})
-				if workforce, ok := tui.WorkforceEventFromToolResult(event.ToolName, event.ToolOutput); ok {
-					emit(tui.BubbleREPLStreamEvent{Workforce: workforce})
-				}
-				emitContextWindow(liveContextUsed(), true)
-			}
-			if event.Type == types.EventUsage && event.Usage != nil {
-				if event.Usage.OutputTokens > 0 {
-					llmTaskOutputTokens = event.Usage.OutputTokens
-					emitLLMMetrics(true)
-				}
-				usageUsed := event.Usage.TotalTokens
-				if usageUsed == 0 {
-					usageUsed = event.Usage.InputTokens + event.Usage.OutputTokens + event.Usage.CacheCreation + event.Usage.CacheReadInput
-				}
-				emitContextWindow(maxUint32(liveContextUsed(), usageUsed), true)
-			}
-			if event.Type == types.EventMessageStop {
-				flushStreamedAssistantText()
-				finalizeDecode(now)
-			}
-			if event.Type == types.EventMessageDelta && event.StopReason != "" {
-				emit(tui.BubbleREPLStreamEvent{FinishReason: event.StopReason})
-			}
-			if event.Type == types.EventAutoCompaction && event.AutoCompaction != nil {
-				emitAutoCompactionEvent(event.AutoCompaction)
-			}
-		}),
-	)
+			emitContextWindow(maxUint32(liveContextUsed(), usageUsed), true)
+		}
+		if event.Type == types.EventMessageStop {
+			flushStreamedAssistantText()
+			finalizeDecode(now)
+		}
+		if event.Type == types.EventMessageDelta && event.StopReason != "" {
+			emit(tui.BubbleREPLStreamEvent{FinishReason: event.StopReason})
+		}
+		if event.Type == types.EventAutoCompaction && event.AutoCompaction != nil {
+			emitAutoCompactionEvent(event.AutoCompaction)
+		}
+	}))
+	summary, err := turnRT.RunTurn(ctx, input, runOptions...)
 	if err != nil {
 		emitAutoCompaction(summary)
 		turnMonitor.Error("repl.turn_failed", err, "session_id", turnSession.SessionID)

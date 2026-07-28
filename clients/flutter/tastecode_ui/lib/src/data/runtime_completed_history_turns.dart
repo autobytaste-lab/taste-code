@@ -86,6 +86,20 @@ class CompletedHistoryTurn {
   final CompletedHistoryWorkedCounts counts;
 }
 
+class CompletedHistoryMessageSnapshot {
+  const CompletedHistoryMessageSnapshot({
+    required this.renderRevision,
+    required this.hasWorkedTranscript,
+    required this.hasFinalResponse,
+    required this.workedItems,
+  });
+
+  final int renderRevision;
+  final bool hasWorkedTranscript;
+  final bool hasFinalResponse;
+  final List<CompletedHistoryWorkedItem> workedItems;
+}
+
 List<CompletedHistoryTurn> completedHistoryTurnsForMessages(
   List<ChatMessage> messages,
 ) {
@@ -122,28 +136,34 @@ class _CompletedHistoryTurnBuilder {
 
   final ChatMessage? userMessage;
   final _assistantMessages = <ChatMessage>[];
+  final _snapshots =
+      Map<ChatMessage, CompletedHistoryMessageSnapshot>.identity();
 
   void addAssistant(ChatMessage message) {
     _assistantMessages.add(message);
+    _snapshots[message] = completedHistorySnapshotForMessage(message);
   }
 
   CompletedHistoryTurn build() {
     final workedMessages = _assistantMessages
-        .where(_assistantMessageHasWorkedTranscript)
+        .where((message) => _snapshots[message]?.hasWorkedTranscript ?? false)
         .toList(growable: false);
     final finalMessages = _assistantMessages
         .where((message) =>
-            !_assistantMessageHasWorkedTranscript(message) &&
-            _assistantMessageHasFinalResponse(message))
+            !(_snapshots[message]?.hasWorkedTranscript ?? false) &&
+            (_snapshots[message]?.hasFinalResponse ?? false))
         .toList(growable: false);
     final assistantMessages = finalMessages.isNotEmpty
         ? finalMessages
-        : _assistantMessages.where(_assistantMessageHasFinalResponse).toList(
-              growable: false,
-            );
+        : _assistantMessages
+            .where((message) => _snapshots[message]?.hasFinalResponse ?? false)
+            .toList(growable: false);
     final items = <CompletedHistoryWorkedItem>[];
     for (final message in _assistantMessages) {
-      items.addAll(_workedItemsForAssistantMessage(message));
+      items.addAll(
+        _snapshots[message]?.workedItems ??
+            const <CompletedHistoryWorkedItem>[],
+      );
     }
     final ordered = items.toList(growable: false)
       ..sort((a, b) {
@@ -164,8 +184,25 @@ class _CompletedHistoryTurnBuilder {
   }
 }
 
+CompletedHistoryMessageSnapshot completedHistorySnapshotForMessage(
+  ChatMessage message,
+) {
+  final cached = message._completedHistorySnapshotCache;
+  if (cached != null && cached.renderRevision == message.renderRevision) {
+    return cached;
+  }
+  final snapshot = CompletedHistoryMessageSnapshot(
+    renderRevision: message.renderRevision,
+    hasWorkedTranscript: _assistantMessageHasWorkedTranscript(message),
+    hasFinalResponse: _assistantMessageHasFinalResponse(message),
+    workedItems: List.unmodifiable(_workedItemsForAssistantMessage(message)),
+  );
+  message._completedHistorySnapshotCache = snapshot;
+  return snapshot;
+}
+
 bool chatMessageHasCompletedHistoryWork(ChatMessage message) {
-  return _assistantMessageHasWorkedTranscript(message);
+  return completedHistorySnapshotForMessage(message).hasWorkedTranscript;
 }
 
 bool _assistantMessageHasFinalResponse(ChatMessage message) {
@@ -188,12 +225,7 @@ bool _assistantMessageHasWorkedTranscript(ChatMessage message) {
   if (message.role != MessageRole.assistant) {
     return false;
   }
-  final elements = message.displayElements;
-  final hasToolElement = elements.any(
-    (element) =>
-        element.kind == ConversationElementKind.tool && element.tool != null,
-  );
-  if (hasToolElement || message.tools.isNotEmpty) {
+  if (message.tools.isNotEmpty) {
     return true;
   }
   if (message.workforce != null && !message.workforce!.isEmpty) {
@@ -206,7 +238,22 @@ bool _assistantMessageHasWorkedTranscript(ChatMessage message) {
   if (summary != null && summary.hasChanges) {
     return true;
   }
-  return false;
+  // Avoid normalising/scanning displayElements for the common case. If explicit
+  // elements are present, a direct scan finds persisted tool activity without
+  // allocating a derived display list.
+  if (message.elements.any(
+    (element) =>
+        element.kind == ConversationElementKind.tool && element.tool != null,
+  )) {
+    return true;
+  }
+  if (message.elements.isEmpty) {
+    return false;
+  }
+  return message.displayElements.any(
+    (element) =>
+        element.kind == ConversationElementKind.tool && element.tool != null,
+  );
 }
 
 List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(
@@ -263,11 +310,10 @@ List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(
     }
   }
 
-  final activity = message.activity.trim();
-  if (activity.isNotEmpty) {
+  if (message.activity.trim().isNotEmpty) {
     items.add(CompletedHistoryWorkedItem(
       kind: CompletedHistoryWorkedItemKind.status,
-      title: activity,
+      title: message.activity.trim(),
       timestamp: message.startedAt,
     ));
   }
@@ -276,7 +322,9 @@ List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(
   if (summary != null && summary.hasChanges) {
     items.add(CompletedHistoryWorkedItem(
       kind: CompletedHistoryWorkedItemKind.summary,
-      title: 'Changed ${summary.changedFiles.length} files',
+      title: summary.changedFiles.length == 1
+          ? 'Changed 1 file'
+          : 'Changed ${summary.changedFiles.length} files',
       detail: summary.changedFiles.map((file) => file.path).take(3).join(', '),
       timestamp: message.completedAt ?? message.startedAt,
     ));
@@ -286,10 +334,13 @@ List<CompletedHistoryWorkedItem> _workedItemsForAssistantMessage(
 }
 
 CompletedHistoryWorkedItemKind _toolKind(RuntimeTool tool) {
-  final haystack = '${tool.name} ${tool.input}'.toLowerCase();
-  if (haystack.contains('test') ||
-      haystack.contains('pytest') ||
-      haystack.contains('flutter test')) {
+  final name = tool.name.toLowerCase();
+  if (name.contains('agent') || name.contains('team')) {
+    return CompletedHistoryWorkedItemKind.agent;
+  }
+  if (name.contains('test') ||
+      name.contains('flutter') ||
+      name.contains('dart')) {
     return CompletedHistoryWorkedItemKind.testRun;
   }
   return CompletedHistoryWorkedItemKind.tool;
@@ -304,22 +355,24 @@ CompletedHistoryWorkedCounts _countsForWorkedItems(
   var statuses = 0;
   var summaries = 0;
   var other = 0;
+
   for (final item in items) {
     switch (item.kind) {
       case CompletedHistoryWorkedItemKind.tool:
-        tools++;
+        tools += 1;
       case CompletedHistoryWorkedItemKind.agent:
-        agents++;
+        agents += 1;
       case CompletedHistoryWorkedItemKind.testRun:
-        testRuns++;
+        testRuns += 1;
       case CompletedHistoryWorkedItemKind.status:
-        statuses++;
+        statuses += 1;
       case CompletedHistoryWorkedItemKind.summary:
-        summaries++;
+        summaries += 1;
       case CompletedHistoryWorkedItemKind.other:
-        other++;
+        other += 1;
     }
   }
+
   return CompletedHistoryWorkedCounts(
     tools: tools,
     agents: agents,

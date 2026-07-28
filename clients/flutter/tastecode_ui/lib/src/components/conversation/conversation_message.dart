@@ -104,11 +104,16 @@ class _MessageView extends StatelessWidget {
         message.turnSummary = turnSummary;
       }
     }
-    final completedTurnSegments =
-        CompletedConversationTurnSegments.fromElements(
-      displayElements,
-      finalText: message.text,
-    );
+    final completedTurnSegments = message.turnDone
+        ? CompletedConversationTurnSegments.fromElements(
+            displayElements,
+            finalText: message.text,
+          )
+        : const CompletedConversationTurnSegments(
+            finalOutputElements: <ConversationElement>[],
+            workTranscriptElements: <ConversationElement>[],
+            hasWorkTranscript: false,
+          );
     final completedFinalOutputElements =
         completedTurnSegments.finalOutputElements;
     final completedWorkTranscriptElements =
@@ -118,11 +123,11 @@ class _MessageView extends StatelessWidget {
         message.turnDone &&
         hasToolActivity &&
         completedFinalOutputElements.isNotEmpty &&
-        message.text.trim().isNotEmpty;
+        message.hasNonWhitespaceText;
     final hasLoadedToolActivityWithCanonicalFinalText = !isUser &&
         message.turnDone &&
         message.tools.isNotEmpty &&
-        message.text.trim().isNotEmpty;
+        message.hasNonWhitespaceText;
     final loadedToolRowHasCanonicalFinalOutput =
         hasLoadedFinalResponseAfterToolActivity &&
             _completedOutputMatchesCanonicalFinalText(
@@ -138,7 +143,7 @@ class _MessageView extends StatelessWidget {
       message.collapseInlineText();
     }
     final copyText = isUser ? formatChatMessageCopyText(message) : '';
-    final assistantHasCopyableText = !isUser && message.text.trim().isNotEmpty;
+    final assistantHasCopyableText = !isUser && message.hasNonWhitespaceText;
     if (isUser) {
       final userDisplayText = chatEndUserDisplayText(message.text);
       final isAutoByTasteWorkflowPrompt =
@@ -149,6 +154,12 @@ class _MessageView extends StatelessWidget {
               .where(_artifactLinkIsImage)
               .toList(growable: false)
           : const <ArtifactFileLink>[];
+      if (userDisplayText.trim().isEmpty &&
+          attachedContextChips.isEmpty &&
+          message.attachments.isEmpty &&
+          userTextImageLinks.isEmpty) {
+        return const SizedBox.shrink();
+      }
       return _MessageTimestampOnHover(
         message: message,
         alignment: CrossAxisAlignment.end,
@@ -246,19 +257,17 @@ class _MessageView extends StatelessWidget {
         ? completedTurnSegments.visibleFinalResponseElements(
             finalText: message.text,
           )
-        : clearOldActivityForFinalOutput
+        : clearOldActivityForFinalOutput ||
+                hasLoadedToolActivityWithCanonicalFinalText ||
+                (hasLoadedFinalResponseAfterToolActivity &&
+                    !loadedToolRowHasCanonicalFinalOutput)
             ? completedTurnSegments.visibleFinalResponseElements(
                 finalText: message.text,
               )
-            : hasLoadedFinalResponseAfterToolActivity &&
-                    !loadedToolRowHasCanonicalFinalOutput
-                ? completedTurnSegments.visibleFinalResponseElements(
-                    finalText: message.text,
-                  )
-                : displayElements;
+            : displayElements;
     final effectiveVisibleDisplayElements = !isUser &&
             visibleDisplayElements.isEmpty &&
-            message.text.trim().isNotEmpty &&
+            message.hasNonWhitespaceText &&
             (message.turnDone || !hasToolActivity) &&
             !hasLoadedFinalResponseAfterToolActivity
         ? <ConversationElement>[ConversationElement.text(message.text.trim())]
@@ -271,7 +280,7 @@ class _MessageView extends StatelessWidget {
     final vllmReasoningCameFromThinkTag = message.usesVLLMConversationDisplay &&
         RegExp(r'<\s*think\b', caseSensitive: false).hasMatch(message.text);
     final shouldRenderReasoningBlocks = showReasoningBlocks &&
-        (message.reasoningText.trim().isNotEmpty || hasVisibleReasoning) &&
+        (message.hasNonWhitespaceReasoning || hasVisibleReasoning) &&
         (!message.usesVLLMConversationDisplay || vllmReasoningCameFromThinkTag);
     final shouldShowFinalChangeSummary = !isUser &&
         message.turnDone &&
@@ -388,8 +397,8 @@ class _MessageView extends StatelessWidget {
             loadedToolActivitySummaryWidget != null);
     final showStaleAssistantCompletionStatus = !message.turnDone &&
         !isLatestAssistant &&
-        (message.text.trim().isNotEmpty ||
-            message.reasoningText.trim().isNotEmpty ||
+        (message.hasNonWhitespaceText ||
+            message.hasNonWhitespaceReasoning ||
             visibleDisplayElements.any((element) =>
                 element.kind == ConversationElementKind.text &&
                 element.text.trim().isNotEmpty));
@@ -400,8 +409,8 @@ class _MessageView extends StatelessWidget {
             showStaleAssistantCompletionStatus) &&
         (!_turnIsAwaitingFirstContent(visibleDisplayElements) ||
             message.tools.isNotEmpty ||
-            message.text.trim().isNotEmpty ||
-            message.reasoningText.trim().isNotEmpty ||
+            message.hasNonWhitespaceText ||
+            message.hasNonWhitespaceReasoning ||
             message.turnDone ||
             assistantHasCopyableText);
     final messageBody = Container(
@@ -454,7 +463,7 @@ class _MessageView extends StatelessWidget {
             ] else if (!message.turnDone &&
                 (_turnIsAwaitingFirstContent(visibleDisplayElements) ||
                     (message.usesVLLMConversationDisplay &&
-                        message.reasoningText.trim().isNotEmpty))) ...[
+                        message.hasNonWhitespaceReasoning))) ...[
               const SizedBox(height: 12),
               const _AssistantThinkingLine(),
             ],
@@ -1926,7 +1935,7 @@ class _CompactWorkerCardState extends State<_CompactWorkerCard> {
 
               // Assistant text output
               if (textElements.isNotEmpty ||
-                  widget.message.text.trim().isNotEmpty) ...[
+                  widget.message.hasNonWhitespaceText) ...[
                 if (hasReasoning && widget.message.turnDone)
                   const SizedBox(height: 6),
                 _CompactAssistantTextBlock(

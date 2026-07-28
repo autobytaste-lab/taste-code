@@ -423,6 +423,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
     super.key,
     required this.turn,
     required this.turnIndex,
+    required this.isLatestTurn,
     required this.activeTurnRevision,
     required this.messages,
     required this.compactAssistantHistory,
@@ -440,6 +441,7 @@ class _CompletedHistoryTurnView extends StatelessWidget {
 
   final CompletedHistoryTurn turn;
   final int turnIndex;
+  final bool isLatestTurn;
   final ValueListenable<int> activeTurnRevision;
   final List<ChatMessage> messages;
   final bool compactAssistantHistory;
@@ -521,7 +523,8 @@ class _CompletedHistoryTurnView extends StatelessWidget {
       deferLatestAssistantRichContent: deferLatestAssistantRichContent,
       animateEntrance: false,
       completedHistoryFinalResponseOnly: shouldShowFinalResponseOnly,
-      showCompletedHistoryThinkingBlocks: showCompletedHistoryThinkingBlocks,
+      showCompletedHistoryThinkingBlocks:
+          isLatestTurn && showCompletedHistoryThinkingBlocks,
       suppressCompletedAssistantStatusLine:
           finalResponseOnly && chatMessageHasCompletedHistoryWork(message),
     );
@@ -599,10 +602,11 @@ List<ChatMessage> _conversationMessagesInDisplayOrder(
   if (messages.length < 2) {
     return messages;
   }
-  final ordered = <ChatMessage>[];
-  for (final message in messages) {
-    insertChatMessageInDisplayOrder(ordered, message);
+  if (chatMessageOrderSummary(messages).inDisplayOrder) {
+    return messages;
   }
+  final ordered = messages.toList(growable: false);
+  ordered.sort(compareChatMessagesForDisplayOrder);
   return ordered;
 }
 
@@ -921,6 +925,8 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                               'completed-history-turn-$chatId-$turnKey'),
                           turn: turn,
                           turnIndex: turnIndex,
+                          isLatestTurn:
+                              turnIndex == completedHistoryTurns.length - 1,
                           activeTurnRevision: activeTurnRevision,
                           messages: messages,
                           compactAssistantHistory: compactAssistantHistory,

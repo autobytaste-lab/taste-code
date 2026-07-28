@@ -163,13 +163,52 @@ class RuntimeProviderUsage {
     }
 
     return RuntimeProviderUsage(
-      inputTokens: firstInt(const ['inputTokens', 'input_tokens']),
-      outputTokens: firstInt(const ['outputTokens', 'output_tokens']),
-      totalTokens: firstInt(const ['totalTokens', 'total_tokens']),
-      requests: firstInt(const ['requests', 'requestCount', 'request_count']),
-      costMicros: firstInt(const ['costMicros', 'cost_micros']),
-      models: firstInt(const ['models', 'modelCount']),
-      updatedAt: firstString(const ['updatedAt', 'updated_at']),
+      inputTokens: firstInt(const [
+        'inputTokens',
+        'input_tokens',
+        'promptTokens',
+        'prompt_tokens',
+        'promptTokenCount',
+        'prompt_token_count',
+        'inputTokenCount',
+        'input_token_count',
+      ]),
+      outputTokens: firstInt(const [
+        'outputTokens',
+        'output_tokens',
+        'completionTokens',
+        'completion_tokens',
+        'completionTokenCount',
+        'completion_token_count',
+        'outputTokenCount',
+        'output_token_count',
+      ]),
+      totalTokens: firstInt(const [
+        'totalTokens',
+        'total_tokens',
+        'totalTokenCount',
+        'total_token_count',
+        'tokens',
+      ]),
+      requests: firstInt(const [
+        'requests',
+        'requestCount',
+        'request_count',
+        'calls',
+      ]),
+      costMicros: firstInt(const [
+        'costMicros',
+        'cost_micros',
+        'estimatedCostMicros',
+        'estimated_cost_micros',
+      ]),
+      models: firstInt(const ['models', 'modelCount', 'model_count']),
+      updatedAt: firstString(const [
+        'updatedAt',
+        'updated_at',
+        'lastUpdated',
+        'last_updated',
+      ]),
     );
   }
 

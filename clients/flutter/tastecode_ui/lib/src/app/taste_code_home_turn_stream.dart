@@ -700,6 +700,23 @@ extension _TasteCodeHomeTurnStream on _TasteCodeHomeState {
             chat = _adoptBackendChatIdFromTurnEvent(chat, event);
           }
           _applyEventToChat(chat, event);
+          if (terminal) {
+            // Protocol completion is authoritative. Some HTTP proxies and gRPC
+            // transports keep the response open after the terminal frame, so
+            // update the visible chat state now instead of waiting for the
+            // stream runner's finally block. The local subscription is still
+            // canceled from finally; clearing the model state here only stops
+            // the sidebar/composer/timer from treating this completed turn as
+            // live while transport teardown catches up.
+            _mutateChatAndSummary(chat, () {
+              chat.activeTurnSubscription = null;
+              chat.activeTurnDone = null;
+              chat.activeInput = '';
+              chat.stopRequested = false;
+              chat.busy = false;
+            });
+            _syncTurnElapsedTimer();
+          }
           // Protocol completion is authoritative. Some HTTP proxies and gRPC
           // transports keep the response open after the terminal frame, so do
           // not leave the conversation busy while waiting for transport EOF.

@@ -577,6 +577,9 @@ RuntimeTool mergeRuntimeTool(RuntimeTool? previous, RuntimeTool incoming) {
   var output = incomingOutput.isNotEmpty ? incoming.output : previous.output;
   var isError = incoming.isError;
   var running = incoming.running;
+  if (!incoming.running) {
+    running = false;
+  }
   if (incomingStaleTimeout &&
       !previousStaleTimeout &&
       previous.output.trim().isNotEmpty) {

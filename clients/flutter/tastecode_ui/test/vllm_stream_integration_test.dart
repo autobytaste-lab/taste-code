@@ -29,8 +29,7 @@ String _testUrl() =>
 
 /// Reads the model name from environment or falls back to the default.
 String _testModel() =>
-    Platform.environment['VLLM_INTEGRATION_MODEL'] ??
-    'Ornith-1.0-35B';
+    Platform.environment['VLLM_INTEGRATION_MODEL'] ?? 'Ornith-1.0-35B';
 
 /// Sends a streaming chat completions request to the vLLM server and yields
 /// raw SSE frames (including the data: line and [DONE] marker when present).
@@ -195,6 +194,19 @@ void _applyTurnLoopEvent(ChatConversation chat, RuntimeEvent event) {
 
 void main() {
   group('vLLM SSE stream [DONE] marker integration', () {
+    test('OpenAI finish_reason chunk waits for terminal DONE marker', () {
+      const finishChunk =
+          '''data: {"object":"chat.completion.chunk","choices":[{"delta":{},"finish_reason":"stop"}]}''';
+      const doneMarker = 'data: [DONE]';
+
+      final finishEvent = RuntimeEvent.fromSseFrame(finishChunk);
+      final doneEvent = RuntimeEvent.fromSseFrame(doneMarker);
+
+      expect(finishEvent.type, 'noop');
+      expect(finishEvent.finishReason, 'stop');
+      expect(doneEvent.type, 'done');
+    });
+
     test('parses a real vLLM streaming response without spurious [DONE] text',
         () async {
       final baseUrl = _testUrl();
@@ -403,6 +415,133 @@ void main() {
       print('  Text payload events: $textPayloadCount');
       print('  XML block occurrences: $xmlBlockCount');
     });
+    test('vLLM live turn-loop completed tool call is not displayed running',
+        () async {
+      if (Platform.environment['VLLM_TURN_LOOP_INTEGRATION'] != 'true') {
+        markTestSkipped(
+          'Set VLLM_TURN_LOOP_INTEGRATION=true to run live runtime turn-loop test',
+        );
+        return;
+      }
+
+      final vllmBaseUrl = _testUrl();
+      final runtimeUrl = _runtimeUrl();
+      if (!await _skipUnlessReachable('vLLM', '$vllmBaseUrl/v1/models')) {
+        return;
+      }
+      if (!await _skipUnlessReachable(
+          'TasteCode runtime', '$runtimeUrl/api/health')) {
+        return;
+      }
+      final model = _testModel();
+      final runtimeApi = TasteCodeApi(
+        baseUrl: runtimeUrl,
+        pairingToken: _runtimeToken(),
+      );
+      final turnApi = runtimeTurnApiClientFor(
+        runtimeApi,
+        transport: _turnLoopTransport(),
+        grpcEndpoint: _turnLoopGrpcEndpoint(runtimeUrl),
+      );
+      addTearDown(() async {
+        runtimeApi.dispose();
+        if (turnApi is TasteCodeGrpcApi) {
+          await turnApi.dispose();
+        }
+      });
+
+      final chat = ChatConversation(
+        id: 'vllm-tool-status-${DateTime.now().microsecondsSinceEpoch}',
+        title: 'vLLM tool status integration',
+        modelRoute: _vllmRoute(vllmBaseUrl, model),
+      );
+      chat.messages.add(ChatMessage.user(
+        'Use bash to run: printf "tool status fixed". '
+        'Then answer with exactly: tool status fixed',
+      ));
+      chat.busy = true;
+      chat.status = 'running';
+
+      final eventTypes = <String>[];
+      var doneEvents = 0;
+      await for (final event in turnApi.streamTurn(
+        'Use bash to run: printf "tool status fixed". '
+        'Then answer with exactly: tool status fixed',
+        chatId: chat.id,
+        workspaceRoot: _workspaceRoot(),
+        modelRoute: chat.modelRoute,
+      )) {
+        eventTypes.add(event.type);
+        _applyTurnLoopEvent(chat, event);
+        if (event.type == 'done') {
+          doneEvents += 1;
+          break;
+        }
+      }
+
+      final assistant = chat.activeAssistant;
+      expect(assistant, isNotNull,
+          reason: 'turn loop should create an assistant response');
+      expect(doneEvents, 1,
+          reason: 'runtime streamTurn must reach the terminal done event');
+      expect(eventTypes, contains('tool'),
+          reason: 'this regression must exercise a real runtime tool event');
+
+      final toolElements = assistant!.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .toList();
+      expect(toolElements, isNotEmpty,
+          reason:
+              'chat conversation display should contain the completed tool');
+      expect(
+        toolElements.where((element) => element.tool?.running ?? false),
+        isEmpty,
+        reason:
+            'completed vLLM tool rows must not remain in running status after done',
+      );
+      expect(
+        assistant.tools.values.where((tool) => tool.running),
+        isEmpty,
+        reason: 'backend tool model state must also be completed',
+      );
+
+      final providers = await runtimeApi.fetchProviders();
+      final vllmProvider = providers.where((provider) {
+        final keys = [
+          provider.id,
+          provider.type,
+          provider.provider,
+          provider.label
+        ].map((value) => value.trim().toLowerCase()).toSet();
+        return keys.contains('vllm') || provider.baseUrl.contains(vllmBaseUrl);
+      }).firstOrNull;
+      expect(vllmProvider, isNotNull,
+          reason:
+              'runtime provider list should include the vLLM route/provider');
+      expect(vllmProvider!.usage.inputTokens, greaterThan(0),
+          reason:
+              'provider usage view must receive input token usage after live vLLM turn');
+      expect(vllmProvider.usage.outputTokens, greaterThan(0),
+          reason:
+              'provider usage view must receive output token usage after live vLLM turn');
+      expect(
+          vllmProvider.usage.displayTotalTokens,
+          greaterThanOrEqualTo(
+              vllmProvider.usage.inputTokens + vllmProvider.usage.outputTokens),
+          reason:
+              'total usage should be reported or derived from input+output');
+
+      print('  Provider usage: '
+          'input=${vllmProvider.usage.inputTokens} '
+          'output=${vllmProvider.usage.outputTokens} '
+          'total=${vllmProvider.usage.displayTotalTokens}');
+      print('  Runtime URL: $runtimeUrl');
+      print('  vLLM URL: $vllmBaseUrl');
+      print('  Turn-loop events: ${eventTypes.join(', ')}');
+      print(
+          '  Tool rows: ${toolElements.map((e) => '${e.tool?.name}:${e.tool?.running}:${e.tool?.output.trim()}').join(' | ')}');
+    });
+
     test('Dart turn loop with vLLM route does not duplicate final output',
         () async {
       if (Platform.environment['VLLM_TURN_LOOP_INTEGRATION'] != 'true') {

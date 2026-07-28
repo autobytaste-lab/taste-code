@@ -256,3 +256,9 @@ part 'components/workforce/workforce_agent_surface.dart';
 part 'components/workforce/workforce_friendly_details.dart';
 part 'components/workforce/workforce_friendly_summary.dart';
 part 'components/workforce/workforce_monitor_table.dart';
+
+// Compile-time build flags from dart-define.
+const bool kRealtimeVoiceEnabled = const bool.fromEnvironment(
+  'TASTECODE_REALTIME_VOICE_ENABLED',
+  defaultValue: false,
+);

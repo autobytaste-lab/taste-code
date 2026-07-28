@@ -1,0 +1,58 @@
+diff --git a/clients/flutter/tastecode_ui/test/runtime_models_test.dart b/clients/flutter/tastecode_ui/test/runtime_models_test.dart
+--- a/clients/flutter/tastecode_ui/test/runtime_models_test.dart
++++ b/clients/flutter/tastecode_ui/test/runtime_models_test.dart
+@@ -1862,6 +1862,54 @@ void _terminalConversationStatusTests() {
+       expect(deduped.single.preview, 'All done');
+     });
+ 
++    group('conversation compact summary badges', () {
++      test('copyWith preserves and updates unread and error badges', () {
++        final original = ConversationSummary(
++          chatId: 'chat-1',
++          title: 'Background work',
++          status: 'running',
++          hasUnread: true,
++          hasError: false,
++        );
++
++        final changed = original.copyWith(hasError: true, status: 'failed');
++
++        expect(changed.chatId, 'chat-1');
++        expect(changed.title, 'Background work');
++        expect(changed.hasUnread, isTrue);
++        expect(changed.hasError, isTrue);
++        expect(changed.status, 'failed');
++      });
++
++      test('visible compact fields ignore inactive preview text changes', () {
++        final before = ConversationSummary(
++          chatId: 'chat-2',
++          title: 'Build app',
++          preview: 'old streamed text',
++          status: 'running',
++          hasUnread: true,
++          hasError: false,
++        );
++        final after = before.copyWith(preview: 'new streamed text');
++
++        expect(conversationSummaryCompactFieldsChanged(before, after), isFalse);
++        expect(conversationSummaryVisibleFieldsChanged(before, after), isTrue);
++      });
++
++      test('error badge changes are compact visible changes', () {
++        final before = ConversationSummary(
++          chatId: 'chat-3',
++          title: 'Fix bug',
++          status: 'running',
++          hasUnread: false,
++          hasError: false,
++        );
++        final after = before.copyWith(status: 'failed', hasError: true);
++
++        expect(conversationSummaryCompactFieldsChanged(before, after), isTrue);
++      });
++    });
++
+     test('background preview updates preserve history row order timestamp', () {
+       final olderUpdatedAt = DateTime.utc(2025, 1, 1, 12);
+       final newerUpdatedAt = DateTime.utc(2025, 1, 2, 12);

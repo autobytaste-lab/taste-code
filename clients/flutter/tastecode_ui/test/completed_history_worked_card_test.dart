@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
@@ -282,6 +283,50 @@ void main() {
       expect(find.textContaining('Worked for'), findsNothing);
       expect(find.text('background task complete'), findsOneWidget);
       expect(find.text('Starting background work.'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'refreshed completed tool message shows final answer without duplicated activity blocks',
+    (tester) async {
+      final startedAt = DateTime.parse('2026-07-18T12:00:00Z');
+      final completedAt = DateTime.parse('2026-07-18T12:00:05Z');
+      final tool = RuntimeTool(
+        id: 'tool-refresh-duplicate',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo done'}),
+        output: 'done',
+        isError: false,
+        running: false,
+      );
+      final assistant = ChatMessage.assistant(
+        'Final answer after refresh',
+        startedAt: startedAt,
+      )
+        ..completedAt = completedAt
+        ..tools['tool-refresh-duplicate'] = tool
+        ..elements.add(ConversationElement.text('I will run the command.'))
+        ..elements.add(ConversationElement.tool(tool))
+        ..elements.add(ConversationElement.text('Final answer after refresh'));
+
+      await tester.pumpWidget(
+        ConversationSurfaceTestHarness(
+          messages: [
+            ChatMessage.user('refresh duplicate repro', startedAt: startedAt),
+            assistant,
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('refresh duplicate repro'), findsOneWidget);
+      expect(
+        find.textContaining('Final answer after refresh', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Worked for'), findsOneWidget);
+      expect(find.text('I will run the command.'), findsNothing);
+      expect(find.byKey(const ValueKey('tool-row')), findsNothing);
     },
   );
 

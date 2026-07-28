@@ -219,6 +219,9 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   DateTime? _lastWorkforceSseEventAt;
   final _pendingAssistantText = <String, StringBuffer>{};
   final _pendingAssistantTextFirstWriteAt = <String, DateTime>{};
+  final _pendingInactiveAssistantText = <String, StringBuffer>{};
+  final _pendingInactiveAssistantTextFirstWriteAt = <String, DateTime>{};
+  Timer? _inactiveAssistantTextFlushTimer;
   static const _heldTextForceFlushTimeout = Duration(milliseconds: 500);
 
   /// Maximum in-memory conversations to retain. When exceeded the oldest
@@ -238,8 +241,15 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   /// Queue a notification type for debounced dispatch. Multiple calls for the
   /// same type within the debounce window coalesce into a single dispatch.
   void _queueNotification(String type, {ChatConversation? chat}) {
-    _pendingNotifications.add(type);
-    if (type == 'activeTurn' && chat != null) {
+    final normalizedType = switch (type) {
+      'summaries' => 'conversationSummaries',
+      'active' => 'activeConversation',
+      'activeTurn' => 'activeTurn',
+      _ when type.startsWith('turn:') => 'activeTurn',
+      _ => type,
+    };
+    _pendingNotifications.add(normalizedType);
+    if (normalizedType == 'activeTurn' && chat != null) {
       _pendingActiveTurnChat = chat;
     }
     if (_notificationDrainScheduled) return;
@@ -303,7 +313,10 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     }
   }
 
-  /// Drain all pending notifications in a single setState batch.
+  /// Drain all pending notifications without rebuilding the entire home shell.
+  /// The affected subtrees listen to these revision notifiers directly; wrapping
+  /// them in setState caused full-screen rebuilds for every stream tick when
+  /// several chats were active.
   void _drainNotifications() {
     if (_pendingNotifications.isEmpty && _pendingActiveTurnChat == null) return;
     final types = Set<String>.from(_pendingNotifications);
@@ -311,25 +324,26 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     final chat = _pendingActiveTurnChat;
     _pendingActiveTurnChat = null;
     if (!mounted) return;
-    setState(() {
-      for (final type in types) {
-        switch (type) {
-          case 'conversationSummaries':
-            _notifyConversationSummariesChanged();
-            break;
-          case 'activeConversation':
-            _notifyActiveConversationChanged();
-            break;
-          case 'activeTurn':
-            // activeTurn requires a chat reference; applied below.
-            break;
-        }
+    for (final type in types) {
+      switch (type) {
+        case 'conversationSummaries':
+          _chatPerformanceProbe.recordSummaryRevision(
+            reason: 'conversationSummary (batched)',
+          );
+          _conversationSummariesRevision.value += 1;
+          break;
+        case 'activeConversation':
+          _chatPerformanceProbe.recordActiveConversationRevision();
+          _activeConversationRevision.value += 1;
+          break;
+        case 'activeTurn':
+          // activeTurn requires a chat reference; applied below.
+          break;
       }
-      // Apply active turn notification if queued.
-      if (chat != null) {
-        _notifyActiveTurnChanged(chat);
-      }
-    });
+    }
+    if (chat != null && _chatIsActive(chat)) {
+      _activeTurnRevision.value += 1;
+    }
   }
 
   io.Directory? _uploadRoot;
@@ -370,7 +384,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   Timer? _voiceRecordingTimer;
   String _voiceComposerStatus = '';
   RealtimeVoiceSnapshot _realtimeVoiceSnapshot = const RealtimeVoiceSnapshot(
-    enabled: bool.fromEnvironment('TASTECODE_REALTIME_VOICE_ENABLED'),
+    enabled: kRealtimeVoiceEnabled,
   );
   String _pendingPronunciationMcpPrompt = '';
   final AudioPlayer _turnSummaryAudioPlayer = AudioPlayer();
@@ -710,6 +724,12 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
         _flushPendingAssistantText(chat: chat, force: true);
       }
     }
+    for (final chatId in _pendingInactiveAssistantText.keys.toList()) {
+      final chat = _chatByIdAnyScope(chatId);
+      if (chat != null) {
+        _flushInactiveAssistantText(chat: chat, force: true);
+      }
+    }
     _inputController.dispose();
     _steerPromptController.dispose();
     _sidebarSearchController.dispose();
@@ -775,6 +795,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
     _providerUsageProbe.dispose();
     _notificationDebounceTimer?.cancel();
     _streamingEventFlushTimer?.cancel();
+    _inactiveAssistantTextFlushTimer?.cancel();
     super.dispose();
   }
 

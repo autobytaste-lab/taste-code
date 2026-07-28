@@ -54,57 +54,6 @@ extension _TasteCodeHomeConversationState on _TasteCodeHomeState {
 
   RuntimeContext? get _context => _activeChat.context;
 
-  void _notifyConversationSummariesChanged() {
-    _queueNotification('summaries');
-  }
-
-  void _notifyActiveConversationChanged() {
-    _queueNotification('active');
-  }
-
-  void _notifyActiveTurnChanged(ChatConversation chat) {
-    if (!mounted || !_chatIsActive(chat)) {
-      return;
-    }
-    _queueNotification('turn:${chat.id}');
-  }
-
-  /// Delegates to [_TasteCodeHomeState] for debounced notification handling.
-  /// Extension methods can access the target's instance fields via `this`.
-  void _queueNotification(String key, {ChatConversation? chat}) {
-    final normalizedKey = switch (key) {
-      'conversationSummaries' => 'summaries',
-      'activeConversation' => 'active',
-      'activeTurn' => chat == null ? '' : 'turn:${chat.id}',
-      _ => key,
-    };
-    if (normalizedKey.isEmpty) {
-      return;
-    }
-    _pendingNotifications.add(normalizedKey);
-    if (_notificationDrainScheduled) return;
-    _notificationDrainScheduled = true;
-    _notificationDebounceTimer?.cancel();
-    _notificationDebounceTimer = Timer(const Duration(milliseconds: 50), () {
-      _notificationDrainScheduled = false;
-      final keys = Set<String>.from(_pendingNotifications);
-      _pendingNotifications.clear();
-      for (final key in keys) {
-        if (!mounted) return;
-        if (key == 'summaries') {
-          _chatPerformanceProbe.recordSummaryRevision(
-              reason: 'conversationSummary (batched)');
-          _conversationSummariesRevision.value += 1;
-        } else if (key == 'active') {
-          _chatPerformanceProbe.recordActiveConversationRevision();
-          _activeConversationRevision.value += 1;
-        } else if (key.startsWith('turn:')) {
-          _activeTurnRevision.value += 1;
-        }
-      }
-    });
-  }
-
   ChatConversation _ensureLocalChat({required bool activate}) {
     final workspacePath = _workspacePath;
     final reusable = findReusableEmptyChatForWorkspace(_chats, workspacePath);

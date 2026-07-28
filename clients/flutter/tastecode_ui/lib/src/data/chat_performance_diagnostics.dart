@@ -61,7 +61,7 @@ class ChatPerformanceSnapshot {
         messageCount > sampleLimit ? messageCount - sampleLimit : 0;
     for (var i = sampleStart; i < messageCount; i += 1) {
       final message = chat.messages[i];
-      sampledTextChars += message.text.length;
+      sampledTextChars += message.textLength;
       switch (message.role) {
         case MessageRole.user:
           userMessages += 1;
@@ -90,7 +90,7 @@ class ChatPerformanceSnapshot {
       userMessageCount: userMessages,
       assistantMessageCount: assistantMessages,
       totalRetainedTextChars: sampledTextChars,
-      activeAssistantTextChars: chat.activeAssistant?.text.length ?? 0,
+      activeAssistantTextChars: chat.activeAssistant?.textLength ?? 0,
       queuedInputCount: chat.queuedInputs.length,
       busy: chat.busy,
       pendingStreamTextChars: pendingStreamTextChars,
@@ -569,9 +569,8 @@ class ChatPerformanceGovernor {
     final useActiveTurnScope = streamingProgressEvent;
 
     // High pressure still applies to stream cadence and content deferral.
-    final highPressureProgress = chatActive &&
-        progress &&
-        policyDecision.relaxStreamFlushCadence;
+    final highPressureProgress =
+        chatActive && progress && policyDecision.relaxStreamFlushCadence;
     final conversationUpdateScope = useActiveTurnScope
         ? ChatPerformanceConversationUpdateScope.activeTurn
         : ChatPerformanceConversationUpdateScope.full;

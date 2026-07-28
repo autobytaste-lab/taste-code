@@ -238,10 +238,12 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
 
   void _mutateChatAndSummary(ChatConversation chat, VoidCallback mutate) {
     if (_chatIsActive(chat)) {
-      _bufferStreamEventState(mutate);
-      _upsertSummaryForChat(chat);
-      _queueNotification('conversationSummaries');
-      _queueNotification('activeConversation');
+      _bufferStreamEventState(() {
+        mutate();
+        _upsertSummaryForChat(chat);
+        _queueNotification('conversationSummaries');
+        _queueNotification('activeConversation');
+      });
       return;
     }
     mutate();
@@ -505,6 +507,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     ChatConversation chat,
     RuntimeEvent event,
   ) {
+    _flushInactiveAssistantText(chat: chat, force: true);
     final assistant = _ensureAssistantForChat(chat);
     assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
     final result = event.result;
@@ -542,6 +545,7 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
     ChatConversation chat,
     RuntimeEvent event,
   ) {
+    _flushInactiveAssistantText(chat: chat, force: true);
     final assistant = _ensureAssistantForChat(chat);
     final result = event.result;
     final resultOutput = result?.output ?? '';
@@ -993,213 +997,92 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
       unawaited(_executeRightPanelCommandForChat(chat, command));
       return;
     }
-    _bufferStreamEventState(() {
-      switch (event.type) {
-        case 'status':
-          final status = event.status.trim();
-          if (status.isNotEmpty) {
-            chat.status = status;
-            _ensureAssistantForChat(chat).setActivity(status);
-          }
-          break;
-        case 'queued':
-          chat.status = 'queued behind active turn';
-          break;
-        case 'start':
-          chat.status = 'running';
-          break;
-        case 'reasoning':
-          final reasoning = event.reasoning;
-          if (reasoning.isNotEmpty) {
-            final assistant = _ensureAssistantForChat(chat);
-            if (assistant.usesMaterializedToolConversationDisplay) {
-              _finishRunningToolsForChat(chat);
+    final terminalEvent = event.type == 'done' || event.type == 'error';
+    _bufferStreamEventState(
+      () {
+        switch (event.type) {
+          case 'status':
+            final status = event.status.trim();
+            if (status.isNotEmpty) {
+              chat.status = status;
+              _ensureAssistantForChat(chat).setActivity(status);
             }
-            assistant.setActivity('reasoning');
-            assistant.appendReasoning(reasoning);
-            chat.status = 'reasoning';
-          }
-          break;
-        case 'tool':
-          final tool = event.tool;
-          if (tool != null) {
-            _recordRawToolEventTrace(
-              chat,
-              tool,
-              event,
-              phase: 'event:active',
-            );
-            _upsertAssistantToolWithDiagnostics(
-              chat,
-              tool,
-              event: event,
-              phase: 'assistant:active',
-            );
-            _upsertToolFeedForChat(chat, tool);
-            if (chat.toolFeed.any((item) => item.running)) {
-              chat.status = 'using tools';
-              _ensureAssistantForChat(chat).setActivity('using tools');
-            } else if (chat.status == 'using tools') {
-              chat.status = 'tool complete';
-              _ensureAssistantForChat(chat).setActivity('tool complete');
-            }
-          }
-          break;
-        case 'ask':
-          final ask = event.ask;
-          if (ask != null) {
-            _pluginsPageVisible = false;
-            _providerManagerPageVisible = false;
-            chat.status = 'waiting';
-            _ensureAssistantForChat(chat).appendAsk(ask);
-          }
-          break;
-        case 'context':
-          final context = event.context;
-          if (context != null) {
-            chat.context = context;
-            final notice = _appendContextOverLimitNoticeToChat(chat, context);
-            if (notice.isNotEmpty) {
-              chat.status = 'context window over limit';
-            }
-          }
-          break;
-        case 'AutoByTaste_state_changed':
-          final autobytaste = event.autoByTaste;
-          final session = _session;
-          if (autobytaste != null && session != null) {
-            _session = session.copyWith(AutoByTaste: autobytaste);
-            _applyRuntimeAutoByTasteStatus(autobytaste);
-            chat.status =
-                autobytaste.active ? autobytaste.label : 'AutoByTaste inactive';
-          }
-          break;
-        case 'provider':
-          final provider = event.provider;
-          final session = _session;
-          if (provider != null && session != null) {
-            _session = session.copyWith(
-              model: provider.model.isEmpty ? null : provider.model,
-              provider: provider.provider.isEmpty ? null : provider.provider,
-              contextMax: provider.contextMax == 0 ? null : provider.contextMax,
-            );
-            if (provider.provider.trim().isNotEmpty) {
-              _providerChoices =
-                  markActiveProviderChoice(_providerChoices, provider.provider);
-            }
-            if (provider.contextMax > 0 && chat.context != null) {
-              chat.context = RuntimeContext(
-                  used: chat.context!.used, max: provider.contextMax);
-            }
-          }
-          break;
-        case 'token_speed':
-          final speed = event.tokenSpeed;
-          if (speed != null) {
-            // Store performance metrics on the active assistant message for hover display.
-            final assistant = chat.activeAssistant;
-            if (assistant != null && assistant.role == MessageRole.assistant) {
-              if (speed.timeToFirstTokenMs > 0) {
-                assistant.ttftMs = speed.timeToFirstTokenMs;
-              }
-              if (speed.tokensPerSecond > 0) {
-                assistant.tokensPerSecond = speed.tokensPerSecond;
-              }
-            }
-            final parts = <String>[];
-            if (speed.promptProcessingMs > 0) {
-              parts.add('prompt ${speed.promptProcessingMs}ms');
-            }
-            if (speed.outputTokens > 0) {
-              parts.add('${speed.outputTokens} out');
-            }
-            if (parts.isNotEmpty) {
-              chat.status = parts.join(' / ');
-            }
-          }
-          break;
-        case 'finish':
-          final finishReason = event.finishReason;
-          if (finishReason.isNotEmpty) {
-            _ensureAssistantForChat(chat).setFinishReason(finishReason);
-          }
-          break;
-        case 'compaction':
-          chat.status = 'compacting context; continuing';
-          break;
-        case 'workforce':
-          final workforce = event.workforce;
-          if (workforce != null) {
-            final scopedWorkforce = scopedWorkforceForChatUpdate(
-              chat: chat,
-              workforce: workforce,
-            );
-            if (!shouldApplyStreamedWorkforceToChat(
-              chat: chat,
-              workforce: scopedWorkforce,
-            )) {
-              break;
-            }
-            final assistant = _ensureAssistantForChat(chat);
-            assistant.workforce = scopedWorkforce;
-            _appendWorkforceCompletionReportIfReady(
-                chat, assistant, scopedWorkforce);
-            _showWorkforceInRightPanel();
-            _syncWorkforceSubscriptions();
-            _updateChatWorkforceStatus(chat, scopedWorkforce);
-          }
-          break;
-        case 'heartbeat':
-          final status = chat.status.trim();
-          if (status.isEmpty || status.startsWith('reconnecting')) {
+            break;
+          case 'queued':
+            chat.status = 'queued behind active turn';
+            break;
+          case 'start':
             chat.status = 'running';
-          }
-          break;
-        case 'ui_error_summary':
-          if (event.uiErrors != null) {
-            chat.status = 'ui errors captured';
-          }
-          break;
-        case 'error':
-          final assistant = _ensureAssistantForChat(chat);
-          final resultOutput = event.result?.output ?? '';
-          _applyFinalAssistantOutput(chat, assistant, resultOutput);
-          assistant.appendText('\nError: ${event.error}');
-          _markTurnDoneForChat(chat);
-          assistant.turnSummary = event.result?.turnSummary ??
-              event.turnSummary ??
-              assistant.turnSummary;
-          if (event.result?.context != null) {
-            chat.context = event.result!.context;
-            _appendContextOverLimitNoticeToChat(chat, event.result!.context);
-          }
-          chat.status = 'error';
-          break;
-        case 'done':
-          final assistant = _ensureAssistantForChat(chat);
-          assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
-          final result = event.result;
-          if (result != null) {
-            final output = isUnknownAutoByTasteCommandOutput(
-              activeInput: chat.activeInput,
-              output: result.output,
-            )
-                ? AutoByTasteBackendCompatibilityMessage()
-                : result.output;
-            _applyFinalAssistantOutput(chat, assistant, output);
-            for (final tool in result.tools) {
+            break;
+          case 'reasoning':
+            final reasoning = event.reasoning;
+            if (reasoning.isNotEmpty) {
+              final assistant = _ensureAssistantForChat(chat);
+              if (assistant.usesMaterializedToolConversationDisplay) {
+                _finishRunningToolsForChat(chat);
+              }
+              assistant.setActivity('reasoning');
+              assistant.appendReasoning(reasoning);
+              chat.status = 'reasoning';
+            }
+            break;
+          case 'tool':
+            final tool = event.tool;
+            if (tool != null) {
+              _recordRawToolEventTrace(
+                chat,
+                tool,
+                event,
+                phase: 'event:active',
+              );
               _upsertAssistantToolWithDiagnostics(
                 chat,
                 tool,
                 event: event,
-                phase: 'assistant:done',
+                phase: 'assistant:active',
               );
               _upsertToolFeedForChat(chat, tool);
+              if (chat.toolFeed.any((item) => item.running)) {
+                chat.status = 'using tools';
+                _ensureAssistantForChat(chat).setActivity('using tools');
+              } else if (chat.status == 'using tools') {
+                chat.status = 'tool complete';
+                _ensureAssistantForChat(chat).setActivity('tool complete');
+              }
             }
-            assistant.turnSummary = result.turnSummary ?? assistant.turnSummary;
-            chat.context = result.context;
-            _appendContextOverLimitNoticeToChat(chat, result.context);
-            final provider = result.provider;
+            break;
+          case 'ask':
+            final ask = event.ask;
+            if (ask != null) {
+              _pluginsPageVisible = false;
+              _providerManagerPageVisible = false;
+              chat.status = 'waiting';
+              _ensureAssistantForChat(chat).appendAsk(ask);
+            }
+            break;
+          case 'context':
+            final context = event.context;
+            if (context != null) {
+              chat.context = context;
+              final notice = _appendContextOverLimitNoticeToChat(chat, context);
+              if (notice.isNotEmpty) {
+                chat.status = 'context window over limit';
+              }
+            }
+            break;
+          case 'AutoByTaste_state_changed':
+            final autobytaste = event.autoByTaste;
+            final session = _session;
+            if (autobytaste != null && session != null) {
+              _session = session.copyWith(AutoByTaste: autobytaste);
+              _applyRuntimeAutoByTasteStatus(autobytaste);
+              chat.status = autobytaste.active
+                  ? autobytaste.label
+                  : 'AutoByTaste inactive';
+            }
+            break;
+          case 'provider':
+            final provider = event.provider;
             final session = _session;
             if (provider != null && session != null) {
               _session = session.copyWith(
@@ -1212,14 +1095,144 @@ extension _TasteCodeHomeTurnEvents on _TasteCodeHomeState {
                 _providerChoices = markActiveProviderChoice(
                     _providerChoices, provider.provider);
               }
+              if (provider.contextMax > 0 && chat.context != null) {
+                chat.context = RuntimeContext(
+                    used: chat.context!.used, max: provider.contextMax);
+              }
             }
-          }
-          _markTurnDoneForChat(chat);
-          chat.status = 'ready';
-          unawaited(_speakTurnActivitySummaryIfEnabled(chat, assistant));
-          break;
-      }
-    });
+            break;
+          case 'token_speed':
+            final speed = event.tokenSpeed;
+            if (speed != null) {
+              // Store performance metrics on the active assistant message for hover display.
+              final assistant = chat.activeAssistant;
+              if (assistant != null &&
+                  assistant.role == MessageRole.assistant) {
+                if (speed.timeToFirstTokenMs > 0) {
+                  assistant.ttftMs = speed.timeToFirstTokenMs;
+                }
+                if (speed.tokensPerSecond > 0) {
+                  assistant.tokensPerSecond = speed.tokensPerSecond;
+                }
+              }
+              final parts = <String>[];
+              if (speed.promptProcessingMs > 0) {
+                parts.add('prompt ${speed.promptProcessingMs}ms');
+              }
+              if (speed.outputTokens > 0) {
+                parts.add('${speed.outputTokens} out');
+              }
+              if (parts.isNotEmpty) {
+                chat.status = parts.join(' / ');
+              }
+            }
+            break;
+          case 'finish':
+            final finishReason = event.finishReason;
+            if (finishReason.isNotEmpty) {
+              _ensureAssistantForChat(chat).setFinishReason(finishReason);
+            }
+            break;
+          case 'compaction':
+            chat.status = 'compacting context; continuing';
+            break;
+          case 'workforce':
+            final workforce = event.workforce;
+            if (workforce != null) {
+              final scopedWorkforce = scopedWorkforceForChatUpdate(
+                chat: chat,
+                workforce: workforce,
+              );
+              if (!shouldApplyStreamedWorkforceToChat(
+                chat: chat,
+                workforce: scopedWorkforce,
+              )) {
+                break;
+              }
+              final assistant = _ensureAssistantForChat(chat);
+              assistant.workforce = scopedWorkforce;
+              _appendWorkforceCompletionReportIfReady(
+                  chat, assistant, scopedWorkforce);
+              _showWorkforceInRightPanel();
+              _syncWorkforceSubscriptions();
+              _updateChatWorkforceStatus(chat, scopedWorkforce);
+            }
+            break;
+          case 'heartbeat':
+            final status = chat.status.trim();
+            if (status.isEmpty || status.startsWith('reconnecting')) {
+              chat.status = 'running';
+            }
+            break;
+          case 'ui_error_summary':
+            if (event.uiErrors != null) {
+              chat.status = 'ui errors captured';
+            }
+            break;
+          case 'error':
+            final assistant = _ensureAssistantForChat(chat);
+            final resultOutput = event.result?.output ?? '';
+            _applyFinalAssistantOutput(chat, assistant, resultOutput);
+            assistant.appendText('\nError: ${event.error}');
+            _markTurnDoneForChat(chat);
+            assistant.turnSummary = event.result?.turnSummary ??
+                event.turnSummary ??
+                assistant.turnSummary;
+            if (event.result?.context != null) {
+              chat.context = event.result!.context;
+              _appendContextOverLimitNoticeToChat(chat, event.result!.context);
+            }
+            chat.status = 'error';
+            break;
+          case 'done':
+            final assistant = _ensureAssistantForChat(chat);
+            assistant.turnSummary = event.turnSummary ?? assistant.turnSummary;
+            final result = event.result;
+            if (result != null) {
+              final output = isUnknownAutoByTasteCommandOutput(
+                activeInput: chat.activeInput,
+                output: result.output,
+              )
+                  ? AutoByTasteBackendCompatibilityMessage()
+                  : result.output;
+              _applyFinalAssistantOutput(chat, assistant, output);
+              for (final tool in result.tools) {
+                _upsertAssistantToolWithDiagnostics(
+                  chat,
+                  tool,
+                  event: event,
+                  phase: 'assistant:done',
+                );
+                _upsertToolFeedForChat(chat, tool);
+              }
+              assistant.turnSummary =
+                  result.turnSummary ?? assistant.turnSummary;
+              chat.context = result.context;
+              _appendContextOverLimitNoticeToChat(chat, result.context);
+              final provider = result.provider;
+              final session = _session;
+              if (provider != null && session != null) {
+                _session = session.copyWith(
+                  model: provider.model.isEmpty ? null : provider.model,
+                  provider:
+                      provider.provider.isEmpty ? null : provider.provider,
+                  contextMax:
+                      provider.contextMax == 0 ? null : provider.contextMax,
+                );
+                if (provider.provider.trim().isNotEmpty) {
+                  _providerChoices = markActiveProviderChoice(
+                      _providerChoices, provider.provider);
+                }
+              }
+            }
+            _markTurnDoneForChat(chat);
+            chat.status = 'ready';
+            unawaited(_speakTurnActivitySummaryIfEnabled(chat, assistant));
+            break;
+        }
+      },
+      forceFlush: terminalEvent,
+    );
     _recordConversationOrderTrace(
       chat: chat,
       phase: 'active-running-event-applied',

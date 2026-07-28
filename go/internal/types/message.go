@@ -154,11 +154,25 @@ func NewUserText(text string) ConversationMessage {
 	if len(blocks) == 0 {
 		blocks = []ContentBlock{{Type: "text", Text: text}}
 	}
+	return NewUserBlocks(blocks)
+}
+
+// NewUserBlocks creates a user message from already-structured content blocks.
+// It is used by UI callers that upload attachments out-of-band and should not
+// need to smuggle attachment paths through prompt text.
+func NewUserBlocks(blocks []ContentBlock) ConversationMessage {
+	cloned := make([]ContentBlock, 0, len(blocks))
+	for _, block := range blocks {
+		cloned = append(cloned, block)
+	}
+	if len(cloned) == 0 {
+		cloned = []ContentBlock{{Type: "text"}}
+	}
 	return ConversationMessage{
 		ID:        NewMessageID(),
 		CreatedAt: nowMillis(),
 		Role:      MessageRoleUser,
-		Blocks:    blocks,
+		Blocks:    cloned,
 	}
 }
 

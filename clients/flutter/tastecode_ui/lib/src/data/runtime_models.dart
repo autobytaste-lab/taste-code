@@ -13,7 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:fixnum/fixnum.dart' as fixnum;
 import 'package:grpc/grpc.dart' as grpc;
 import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
 import 'package:xterm/xterm.dart';
 
 import '../design/tokens.dart';
@@ -21,6 +20,7 @@ import '../domain/right_panel_protocol.dart';
 import '../domain/workflow_modes.dart';
 import 'file_entry.dart';
 import 'chat_thinking_mode.dart';
+import 'client_signature.dart' as client_signature;
 import 'mobile_runtime_models.dart';
 import 'runtime_pairing.dart';
 import 'todo_models.dart';

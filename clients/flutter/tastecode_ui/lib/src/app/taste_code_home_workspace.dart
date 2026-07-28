@@ -83,6 +83,7 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         _chatHistoryLoadingWorkspaces.remove(workspace);
         _status = 'workspace panel error';
       });
+      unawaited(_loadProjectChatHistoryForWorkspace(workspace));
     }
   }
 

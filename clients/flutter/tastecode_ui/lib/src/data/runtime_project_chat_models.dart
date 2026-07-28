@@ -348,6 +348,30 @@ DateTime? _projectChatMessageCreatedAt(Map<String, dynamic> json) {
   return _jsonCreatedAt(json) ?? _projectMessageActivityStartedAt(json);
 }
 
+String _projectChatMessageText(Map<String, dynamic> json) {
+  final explicitText = _string(json['text']);
+  if (explicitText.isNotEmpty) {
+    return explicitText;
+  }
+
+  final role =
+      _string(json['role'], fallback: 'assistant').trim().toLowerCase();
+  final value = role == 'user'
+      ? json['content'] ??
+          json['prompt'] ??
+          json['userPrompt'] ??
+          json['user_prompt'] ??
+          json['message'] ??
+          json['input']
+      : json['content'] ??
+          json['message'] ??
+          json['assistantText'] ??
+          json['assistant_text'] ??
+          json['response'] ??
+          json['output'];
+  return _string(value);
+}
+
 DateTime? _projectMessageActivityStartedAt(Map<String, dynamic> json) {
   DateTime? earliest;
   void remember(DateTime? value) {
@@ -402,7 +426,7 @@ class ProjectChatMessage {
     );
     return ProjectChatMessage(
       role: _string(json['role'], fallback: 'assistant'),
-      text: _string(json['text']),
+      text: _projectChatMessageText(json),
       reasoningText: _string(json['reasoning'] ?? json['reasoningText']),
       elements: _list(json['elements'])
           .map((item) => _projectConversationElementFromJson(_jsonMap(item)))
@@ -464,14 +488,22 @@ class ProjectChatMessage {
         } else if (element.kind == ConversationElementKind.text &&
             element.text.trim().isNotEmpty &&
             user.text.trim().isEmpty) {
-          user.appendText(element.text, startedAt: element.startedAt);
+          final displayText = chatEndUserDisplayText(element.text);
+          if (displayText.trim().isNotEmpty) {
+            user.appendText(displayText, startedAt: element.startedAt);
+          }
         }
       }
       return user;
     }
-    final displayMode = conversationDisplayMode == ConversationDisplayMode.auto
-        ? fallbackDisplayMode
-        : conversationDisplayMode;
+    final rawDisplayMode =
+        conversationDisplayMode == ConversationDisplayMode.auto
+            ? fallbackDisplayMode
+            : conversationDisplayMode;
+    final displayMode =
+        rawDisplayMode == ConversationDisplayMode.vllm && elements.isNotEmpty
+            ? ConversationDisplayMode.codex
+            : rawDisplayMode;
     final displayText =
         _shouldSuppressLoadedAssistantToolPayloadText(this) ? '' : text;
     if (elements.isEmpty) {
@@ -528,14 +560,21 @@ class ProjectChatMessage {
       }
     }
     if (displayText.trim().isNotEmpty) {
-      // Loaded history carries `text` as the backend's canonical final
-      // assistant response, while `elements` may contain the streamed work
-      // transcript around tool calls. Preserve both: keep elements for the
-      // Worked card/transcript, but keep message.text as the final answer used
-      // by completed-history replay and copy/title logic.
-      assistant.text = displayText;
+      // Loaded history can carry the same assistant text twice: once as the
+      // canonical aggregate `text` and again as one or more text elements from
+      // the persisted stream transcript. After a web reconnect that made the UI
+      // render duplicate answer content (aggregate text plus identical element
+      // text). Keep the ordered element transcript as the visible display source
+      // when it already represents the aggregate text exactly; otherwise keep
+      // `message.text` as the final/copy/title value for tool-interleaved turns.
+      if (!_loadedAssistantElementsTextEquals(
+          displayText, assistant.elements)) {
+        assistant.text = displayText;
+      }
     }
-    if (assistant.text.trim().isEmpty && displayText.trim().isNotEmpty) {
+    if (assistant.text.trim().isEmpty &&
+        displayText.trim().isNotEmpty &&
+        !_loadedAssistantElementsTextEquals(displayText, assistant.elements)) {
       assistant.insertTextBeforeToolsWhenEmpty(displayText);
     }
     if (assistant.reasoningText.trim().isEmpty &&
@@ -642,6 +681,26 @@ void _appendLoadedReasoningElement(
       startedAt: element.startedAt,
     )..completedAt = last.completedAt;
   }
+}
+
+bool _loadedAssistantElementsTextEquals(
+  String text,
+  List<ConversationElement> elements,
+) {
+  final normalizedText = _normalizedLoadedAssistantText(text);
+  if (normalizedText.isEmpty) {
+    return false;
+  }
+  final elementText = elements
+      .where((element) => element.kind == ConversationElementKind.text)
+      .map((element) => element.text.trim())
+      .where((value) => value.isNotEmpty)
+      .join('\n');
+  return _normalizedLoadedAssistantText(elementText) == normalizedText;
+}
+
+String _normalizedLoadedAssistantText(String text) {
+  return text.trim().replaceAll(RegExp(r'\s+'), ' ');
 }
 
 bool _shouldSuppressLoadedAssistantToolPayloadText(ProjectChatMessage message) {

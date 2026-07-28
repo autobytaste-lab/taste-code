@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../data/client_signature.dart' as client_sig;
 import '../data/runtime_models.dart';
 import 'license_models.dart';
 
@@ -38,6 +39,18 @@ class LicenseApiClient {
     };
     if (token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
+    }
+    // Attach Flutter client signature headers on every request.
+    final config = client_sig.flutterClientConfig();
+    if (config.configured) {
+      // Extract the path (without query string) for signing.
+      final path = _uri('' ).path;
+      final sig = client_sig.ClientSignature(
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        path: path,
+      );
+      headers.addAll(sig.toHeaders());
     }
     return headers;
   }

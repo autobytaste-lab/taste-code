@@ -490,16 +490,26 @@ _ProviderUsageDraft _providerUsageFromJson(Map<String, dynamic> raw) {
     'input_tokens',
     'promptTokens',
     'prompt_tokens',
+    'promptTokenCount',
+    'prompt_token_count',
+    'inputTokenCount',
+    'input_token_count',
   ]);
   final outputTokens = _providerFirstInt(source, const [
     'outputTokens',
     'output_tokens',
     'completionTokens',
     'completion_tokens',
+    'completionTokenCount',
+    'completion_token_count',
+    'outputTokenCount',
+    'output_token_count',
   ]);
   final totalTokens = _providerFirstInt(source, const [
     'totalTokens',
     'total_tokens',
+    'totalTokenCount',
+    'total_token_count',
     'tokens',
   ]);
   final requests = _providerFirstInt(source, const [

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -126,6 +127,19 @@ func (s *runtimeGRPCServer) ListChatHistory(ctx context.Context, req *uiv1.ListC
 	for _, item := range view.History {
 		rows = append(rows, chatHistoryDTOToProto(item))
 	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		leftCreated := parseChatHistoryProtoTimestamp(rows[i].GetCreatedAt())
+		rightCreated := parseChatHistoryProtoTimestamp(rows[j].GetCreatedAt())
+		if !leftCreated.Equal(rightCreated) {
+			return leftCreated.After(rightCreated)
+		}
+		leftUpdated := parseChatHistoryProtoTimestamp(rows[i].GetUpdated())
+		rightUpdated := parseChatHistoryProtoTimestamp(rows[j].GetUpdated())
+		if !leftUpdated.Equal(rightUpdated) {
+			return leftUpdated.After(rightUpdated)
+		}
+		return rows[i].GetChatId() > rows[j].GetChatId()
+	})
 	return &uiv1.ListChatHistoryResponse{History: rows}, nil
 }
 
@@ -322,6 +336,20 @@ func (s *Server) grpcChatHistoryWorkspaceRoot(root string) (string, bool) {
 		return filepath.Clean(root), true
 	}
 	return strings.TrimSpace(s.cfg.CWD), false
+}
+
+func parseChatHistoryProtoTimestamp(value string) time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return parsed
+	}
+	if parsed, err := time.Parse(time.RFC3339, value); err == nil {
+		return parsed
+	}
+	return time.Time{}
 }
 
 func chatHistoryDTOToProto(item chatHistoryDTO) *uiv1.ChatHistoryRow {

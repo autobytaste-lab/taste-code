@@ -173,9 +173,29 @@ func chatConversationDisplayWindow(messages []chatMessageDTO, limit int) ([]chat
 		out := append([]chatMessageDTO(nil), messages...)
 		return out, 0, total, false
 	}
-	from := total - limit
-	out := append([]chatMessageDTO(nil), messages[from:]...)
-	return out, from, total, true
+	tailStart := total - limit
+	for _, message := range messages[tailStart:] {
+		if strings.EqualFold(strings.TrimSpace(message.Role), "user") {
+			out := append([]chatMessageDTO(nil), messages[tailStart:]...)
+			return out, tailStart, total, true
+		}
+	}
+	// Keep the prompt that led to the visible tail. A long assistant/tool-heavy
+	// turn can push the preceding user row just outside the default detail
+	// window, making a reopened chat history conversation appear to start with
+	// assistant work and "lose" the user's request. Include the nearest earlier
+	// user message plus the normal tail; callers still see HasMoreBefore when
+	// older messages exist before that prompt.
+	for i := tailStart - 1; i >= 0; i-- {
+		if strings.EqualFold(strings.TrimSpace(messages[i].Role), "user") {
+			out := make([]chatMessageDTO, 0, limit+1)
+			out = append(out, messages[i])
+			out = append(out, messages[tailStart:]...)
+			return out, i, total, i > 0
+		}
+	}
+	out := append([]chatMessageDTO(nil), messages[tailStart:]...)
+	return out, tailStart, total, true
 }
 
 // chatModelRouteFromSession implements the chat model route from session operation.
@@ -1379,7 +1399,7 @@ func chatHistoryVisibleMessages(messages []types.ConversationMessage) []types.Co
 			canSupersedeLast = false
 			continue
 		}
-		if !persist.IsUserVisibleSummaryMessage(message) {
+		if !persist.IsUserVisibleSummaryMessage(message) && !chatHistoryMessageHasToolUse(message) {
 			canSupersedeLast = false
 			continue
 		}
@@ -1391,6 +1411,15 @@ func chatHistoryVisibleMessages(messages []types.ConversationMessage) []types.Co
 		canSupersedeLast = true
 	}
 	return out
+}
+
+func chatHistoryMessageHasToolUse(message types.ConversationMessage) bool {
+	for _, block := range message.Blocks {
+		if block.Type == "tool_use" {
+			return true
+		}
+	}
+	return false
 }
 
 func chatHistoryAttachToolResults(messages []types.ConversationMessage, toolMessage types.ConversationMessage) {

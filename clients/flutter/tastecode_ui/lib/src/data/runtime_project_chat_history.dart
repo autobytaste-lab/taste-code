@@ -16,6 +16,8 @@ class ProjectChatHistoryItem {
     required this.active,
     required this.running,
     required this.status,
+    this.hasUnread = false,
+    this.hasError = false,
     this.modelRoute = ChatModelRoute.empty,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -55,6 +57,8 @@ class ProjectChatHistoryItem {
       active: _bool(json['active']),
       running: _bool(json['running']) && !isTerminalConversationStatus(status),
       status: status,
+      hasUnread: _bool(json['hasUnread'] ?? json['has_unread']),
+      hasError: _bool(json['hasError'] ?? json['has_error']),
       modelRoute: ChatModelRoute.fromJson(json),
       createdAt: _dateTime(
         json['createdAt'] ?? json['created'] ?? json['updated'],
@@ -90,6 +94,9 @@ class ProjectChatHistoryItem {
       active: active,
       running: chat.hasLiveWork && !isTerminalConversationStatus(chat.status),
       status: chat.status,
+      hasUnread: false,
+      hasError: chat.status.trim().toLowerCase().contains('error') ||
+          chat.status.trim().toLowerCase().contains('failed'),
       modelRoute: chat.modelRoute,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
@@ -114,6 +121,8 @@ class ProjectChatHistoryItem {
       active: summary.active,
       running: summary.running && !isTerminalConversationStatus(summary.status),
       status: summary.status,
+      hasUnread: summary.hasUnread,
+      hasError: summary.hasError,
       modelRoute: summary.modelRoute,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
@@ -131,6 +140,8 @@ class ProjectChatHistoryItem {
   final bool active;
   final bool running;
   final String status;
+  final bool hasUnread;
+  final bool hasError;
   final ChatModelRoute modelRoute;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -152,6 +163,8 @@ class ProjectChatHistoryItem {
     bool? active,
     bool? running,
     String? status,
+    bool? hasUnread,
+    bool? hasError,
     ChatModelRoute? modelRoute,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -168,6 +181,8 @@ class ProjectChatHistoryItem {
       active: active ?? this.active,
       running: running ?? this.running,
       status: status ?? this.status,
+      hasUnread: hasUnread ?? this.hasUnread,
+      hasError: hasError ?? this.hasError,
       modelRoute: modelRoute ?? this.modelRoute,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,

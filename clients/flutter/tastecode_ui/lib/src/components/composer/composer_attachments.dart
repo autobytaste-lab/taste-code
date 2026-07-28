@@ -56,18 +56,18 @@ class _AttachmentChip extends StatelessWidget {
     }
 
     return Container(
-      width: 190,
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      width: 154,
+      margin: const EdgeInsets.only(right: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
       decoration: BoxDecoration(
         color: context.tcPalette.selectedFill,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: context.tcPalette.selectedBorder),
       ),
       child: Row(
         children: [
           _AttachmentIcon(attachment: attachment),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -79,7 +79,7 @@ class _AttachmentChip extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: color,
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: tcAppFontWeight,
                   ),
                 ),
@@ -87,17 +87,22 @@ class _AttachmentChip extends StatelessWidget {
                   attachment.kind,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(color: context.tcPalette.muted, fontSize: 10),
+                  style: TextStyle(color: context.tcPalette.muted, fontSize: 9),
                 ),
               ],
             ),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: 'Remove attachment',
-            onPressed: onRemove,
-            icon: Icon(Icons.close, color: context.tcPalette.muted, size: 15),
+          SizedBox(
+            width: 22,
+            height: 22,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Remove attachment',
+              onPressed: onRemove,
+              icon: Icon(Icons.close, color: context.tcPalette.muted, size: 14),
+            ),
           ),
         ],
       ),
@@ -118,32 +123,35 @@ class _ImageAttachmentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.tcPalette;
     return Container(
-      width: 190,
-      margin: const EdgeInsets.only(right: 8),
+      width: 112,
+      margin: const EdgeInsets.only(right: 5),
       decoration: BoxDecoration(
         color: palette.surface,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         border: Border.all(color: palette.selectedBorder),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: palette.darkPanels ? 0.2 : 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: Colors.black
+                .withValues(alpha: palette.darkPanels ? 0.16 : 0.06),
+            blurRadius: 5,
+            offset: const Offset(0, 1),
           ),
         ],
       ),
       child: Stack(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
             child: Container(
-              height: 140,
-              width: 190,
-              color: palette.darkPanels ? const Color(0xff11151f) : const Color(0xffe7ebf0),
+              height: 58,
+              width: 112,
+              color: palette.darkPanels
+                  ? const Color(0xff11151f)
+                  : const Color(0xffe7ebf0),
               child: Image.file(
                 io.File(attachment.previewPath),
-                width: 190,
-                height: 140,
+                width: 112,
+                height: 58,
                 fit: BoxFit.cover,
                 errorBuilder: (context, error, stack) {
                   return Icon(Icons.broken_image,
@@ -158,14 +166,16 @@ class _ImageAttachmentChip extends StatelessWidget {
             left: 0,
             right: 0,
             child: Container(
-              height: 44,
+              height: 26,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
                     Colors.transparent,
-                    palette.darkPanels ? const Color(0x000000b3) : const Color(0x80000000),
+                    palette.darkPanels
+                        ? const Color(0x000000b3)
+                        : const Color(0x80000000),
                   ],
                 ),
               ),
@@ -173,16 +183,16 @@ class _ImageAttachmentChip extends StatelessWidget {
           ),
           // File name overlay
           Positioned(
-            bottom: 6,
-            left: 8,
-            right: 32,
+            bottom: 4,
+            left: 6,
+            right: 24,
             child: Text(
               attachment.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 11,
+                fontSize: 9.5,
                 fontWeight: tcAppFontWeight,
                 shadows: [
                   Shadow(
@@ -195,15 +205,15 @@ class _ImageAttachmentChip extends StatelessWidget {
           ),
           // Remove button
           Positioned(
-            top: 4,
-            right: 4,
+            top: 3,
+            right: 3,
             child: Material(
               color: Colors.transparent,
               child: InkWell(
                 borderRadius: BorderRadius.circular(999),
                 onTap: onRemove,
                 child: Container(
-                  padding: const EdgeInsets.all(2),
+                  padding: const EdgeInsets.all(1.5),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.5),
                     shape: BoxShape.circle,
@@ -211,7 +221,7 @@ class _ImageAttachmentChip extends StatelessWidget {
                   child: const Icon(
                     Icons.close,
                     color: Colors.white,
-                    size: 14,
+                    size: 12,
                   ),
                 ),
               ),

@@ -20,12 +20,7 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       eventType: 'text',
     );
     if (!active) {
-      _appendInactiveAssistantText(chat, text, receivedAt: receivedAt);
-      _chatPerformanceProbe.recordStreamTextFlush(
-        _chatPerformanceSnapshotFor(chat),
-        active: false,
-        chatId: chat.id,
-      );
+      _queueInactiveAssistantText(chat, text, receivedAt: receivedAt);
       return;
     }
     final chatId = canonicalChatHistoryId(chat.id);
@@ -85,6 +80,110 @@ extension _TasteCodeHomeTurnText on _TasteCodeHomeState {
       _assistantTextFlushDelay(),
       _flushPendingAssistantText,
     );
+  }
+
+  void _queueInactiveAssistantText(
+    ChatConversation chat,
+    String text, {
+    DateTime? receivedAt,
+  }) {
+    final chatId = canonicalChatHistoryId(chat.id);
+    if (chatId.isEmpty) {
+      return;
+    }
+    final buffer = _pendingInactiveAssistantText.putIfAbsent(
+      chatId,
+      () => StringBuffer(),
+    );
+    if (buffer.isEmpty) {
+      _pendingInactiveAssistantTextFirstWriteAt[chatId] =
+          receivedAt ?? DateTime.now();
+    }
+    buffer.write(text);
+    _scheduleInactiveAssistantTextFlush();
+  }
+
+  void _scheduleInactiveAssistantTextFlush() {
+    _inactiveAssistantTextFlushTimer ??= Timer(
+      const Duration(milliseconds: 350),
+      () {
+        _inactiveAssistantTextFlushTimer = null;
+        _flushInactiveAssistantText();
+      },
+    );
+  }
+
+  void _flushInactiveAssistantText(
+      {ChatConversation? chat, bool force = false}) {
+    if (_pendingInactiveAssistantText.isEmpty) {
+      _inactiveAssistantTextFlushTimer?.cancel();
+      _inactiveAssistantTextFlushTimer = null;
+      return;
+    }
+    final targetChatId = chat == null ? null : canonicalChatHistoryId(chat.id);
+    final entries = <_PendingAssistantTextFlush>[];
+    var skippedNonTarget = false;
+    for (final entry in _pendingInactiveAssistantText.entries.toList()) {
+      if (targetChatId != null && entry.key != targetChatId) {
+        skippedNonTarget = true;
+        continue;
+      }
+      final text = entry.value.toString();
+      if (text.isEmpty) {
+        _pendingInactiveAssistantText.remove(entry.key);
+        _pendingInactiveAssistantTextFirstWriteAt.remove(entry.key);
+        continue;
+      }
+      final split = assistantStreamingTextBufferSplit(text, force: force);
+      var releasable = split.releasableText;
+      if (releasable.isEmpty) {
+        final firstWriteAt =
+            _pendingInactiveAssistantTextFirstWriteAt[entry.key];
+        final heldDuration = firstWriteAt != null
+            ? DateTime.now().difference(firstWriteAt)
+            : Duration.zero;
+        if (heldDuration > const Duration(milliseconds: 900)) {
+          final forced = assistantStreamingTextBufferSplit(text, force: true);
+          releasable = forced.releasableText;
+        } else {
+          continue;
+        }
+      }
+      final firstWriteAt = _pendingInactiveAssistantTextFirstWriteAt[entry.key];
+      entries.add(_PendingAssistantTextFlush(
+        chatId: entry.key,
+        text: releasable,
+        receivedAt: firstWriteAt,
+      ));
+      if (split.heldText.isEmpty || force || releasable.length >= text.length) {
+        _pendingInactiveAssistantText.remove(entry.key);
+        _pendingInactiveAssistantTextFirstWriteAt.remove(entry.key);
+      } else {
+        _pendingInactiveAssistantText[entry.key] = StringBuffer()
+          ..write(split.heldText);
+      }
+    }
+    for (final entry in entries) {
+      final target = _chatByIdAnyScope(entry.chatId);
+      if (target == null || _chatIsActive(target)) {
+        continue;
+      }
+      _appendInactiveAssistantText(
+        target,
+        entry.text,
+        receivedAt: entry.receivedAt,
+      );
+      _chatPerformanceProbe.recordStreamTextFlush(
+        _chatPerformanceSnapshotFor(target),
+        active: false,
+        chatId: target.id,
+      );
+    }
+    final hasHeldText =
+        _pendingInactiveAssistantText.values.any((buf) => buf.isNotEmpty);
+    if (skippedNonTarget || hasHeldText) {
+      _scheduleInactiveAssistantTextFlush();
+    }
   }
 
   ChatConversation? get _activeStreamingChatForPerformance {

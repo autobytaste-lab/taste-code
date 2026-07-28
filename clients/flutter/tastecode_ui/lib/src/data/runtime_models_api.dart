@@ -2899,6 +2899,15 @@ bool isTasteCodeConnectionError(Object error) {
       text.contains('timed out');
 }
 
+/// Global Flutter client config (lazily initialized).
+client_signature.FlutterClientConfig? _flutterClientConfig;
+
+/// Returns the global Flutter client config, initializing it on first call.
+client_signature.FlutterClientConfig get flutterClientConfig {
+  _flutterClientConfig ??= client_signature.flutterClientConfig();
+  return _flutterClientConfig!;
+}
+
 class _TasteCodeAuthClient extends http.BaseClient {
   _TasteCodeAuthClient(
     this._inner, {
@@ -2917,6 +2926,18 @@ class _TasteCodeAuthClient extends http.BaseClient {
         _runtimeAuthToken.isNotEmpty ? _runtimeAuthToken : _pairingToken;
     if (token.isNotEmpty && !request.headers.containsKey('Authorization')) {
       request.headers['Authorization'] = 'Bearer $token';
+    }
+    // Attach Flutter client signature headers on every request.
+    final config = flutterClientConfig;
+    if (config.configured) {
+      // Extract the path (without query string) for signing.
+      final path = Uri.parse(request.url.toString()).path;
+      final sig = client_signature.ClientSignature(
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        path: path,
+      );
+      request.headers.addAll(sig.toHeaders());
     }
     return _inner.send(request);
   }

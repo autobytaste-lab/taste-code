@@ -1,0 +1,80 @@
+diff --git a/clients/flutter/tastecode_ui/test/runtime_models_test.dart b/clients/flutter/tastecode_ui/test/runtime_models_test.dart
+--- a/clients/flutter/tastecode_ui/test/runtime_models_test.dart
++++ b/clients/flutter/tastecode_ui/test/runtime_models_test.dart
+@@ -1910,6 +1910,76 @@ void _terminalConversationStatusTests() {
+       });
+     });
+ 
++    group('conversation store inactive event reduction', () {
++      test('inactive assistant text updates unread and running without retaining text', () {
++        final store = ConversationStore();
++        store.upsertSummary(ConversationSummary(
++          chatId: 'chat-bg',
++          title: 'Background chat',
++          status: 'ready',
++          preview: 'stable preview',
++        ));
++
++        store.reduceInactiveEvent(
++          chatId: 'chat-bg',
++          event: RuntimeEvent({'type': 'text', 'text': List.filled(1000, 'x').join()}),
++        );
++
++        final summary = store.summaryFor('chat-bg')!;
++        expect(summary.title, 'Background chat');
++        expect(summary.preview, 'stable preview');
++        expect(summary.status, 'running');
++        expect(summary.running, isTrue);
++        expect(summary.hasUnread, isTrue);
++        expect(summary.hasError, isFalse);
++        expect(store.inactiveStreamTextCharsReceived, 1000);
++        expect(store.inactiveStreamTextCharsRetained, 0);
++      });
++
++      test('inactive error sets error badge without storing error payload', () {
++        final store = ConversationStore();
++        store.upsertSummary(ConversationSummary(
++          chatId: 'chat-error',
++          title: 'Background chat',
++          status: 'running',
++          preview: 'stable preview',
++        ));
++
++        store.reduceInactiveEvent(
++          chatId: 'chat-error',
++          event: RuntimeEvent({
++            'type': 'error',
++            'error': 'Stack trace and context payload that must not appear in preview',
++          }),
++        );
++
++        final summary = store.summaryFor('chat-error')!;
++        expect(summary.status, 'failed');
++        expect(summary.running, isFalse);
++        expect(summary.hasUnread, isTrue);
++        expect(summary.hasError, isTrue);
++        expect(summary.preview, 'stable preview');
++      });
++
++      test('opening chat clears unread but preserves error badge', () {
++        final store = ConversationStore();
++        store.upsertSummary(ConversationSummary(
++          chatId: 'chat-open',
++          title: 'Open me',
++          status: 'failed',
++          hasUnread: true,
++          hasError: true,
++        ));
++
++        store.markOpened('chat-open');
++
++        final summary = store.summaryFor('chat-open')!;
++        expect(summary.hasUnread, isFalse);
++        expect(summary.hasError, isTrue);
++        expect(summary.active, isTrue);
++      });
++    });
++
+     test('background preview updates preserve history row order timestamp', () {
+       final olderUpdatedAt = DateTime.utc(2025, 1, 1, 12);
+       final newerUpdatedAt = DateTime.utc(2025, 1, 2, 12);

@@ -458,6 +458,7 @@ func (m *webChatManager) Submit(ctx context.Context, chatID string, workspaceRoo
 	}
 	assistantOptions := m.AssistantTurnOptions
 	assistantOptions.TurnScopeInstructions = strings.TrimSpace(steerPrompt)
+	assistantOptions.UserContentBlocks = webChatUserContentBlocks(input, attachments)
 	if isPlanTurnMode(turnMode) {
 		assistantOptions = assistantOptions.withAdditionalSystemPrompt(planTurnModeSystemPrompt)
 	}
@@ -501,6 +502,34 @@ func (options replAssistantTurnOptions) withAdditionalSystemPrompt(extra string)
 		return base + "\n\n" + extra
 	}
 	return options
+}
+
+func webChatUserContentBlocks(input string, attachments []webui.ChatAttachment) []types.ContentBlock {
+	blocks := []types.ContentBlock{types.NewTextBlock(input)}
+	for _, attachment := range attachments {
+		if strings.TrimSpace(attachment.Type) == "plugin" {
+			continue
+		}
+		path := strings.TrimSpace(attachment.Path)
+		if path == "" {
+			continue
+		}
+		fileName := strings.TrimSpace(attachment.Name)
+		if fileName == "" {
+			fileName = filepath.Base(path)
+		}
+		blockType := "file"
+		attachmentType := strings.ToLower(strings.TrimSpace(attachment.Type))
+		if attachment.IsImage || attachmentType == "image" {
+			blockType = "image"
+		}
+		blocks = append(blocks, types.ContentBlock{
+			Type:     blockType,
+			Path:     path,
+			FileName: fileName,
+		})
+	}
+	return blocks
 }
 
 func persistDisplayMetadataOnLatestUserMessage(sess *session.Session, attachments []webui.ChatAttachment, steerPrompt string) bool {

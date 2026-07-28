@@ -136,6 +136,15 @@ func (s *Server) withPairingAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// Accept Flutter client signature as an auth method.
+		// When enforcement is enabled, this is handled by withClientSignature
+		// middleware (outermost). When not enforced, this allows the Flutter
+		// client signature to serve as an alternative auth method alongside
+		// pairing tokens, runtime auth, and admin credentials.
+		if s.validClientSignatureAuth(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !s.validPairingToken(bearerToken(r)) && !s.validRuntimeAuthToken(r) && !s.validAdminCredentials(r) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "runtime pairing token or signed-in session required"})
 			return

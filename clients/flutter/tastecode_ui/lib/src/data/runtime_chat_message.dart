@@ -20,6 +20,12 @@ const int kChatLiveTextPreviewMaxChars = 24000;
 const int kChatCompletedTextPreviewMaxChars = 36000;
 const int kChatRichMarkdownMaxChars = 48000;
 
+/// Rendering a full completed history turn with hundreds of tool/activity
+/// elements is expensive and not useful while browsing old conversation
+/// context. Keep old turn transcripts summarized by default; the latest
+/// completed assistant turn can still show the full work transcript.
+const int kChatCompletedHistoryWorkTranscriptMaxElements = 48;
+
 /// Once a live response has crossed [kChatLiveTextPreviewMaxChars], keep the
 /// visible tail bounded and avoid rebuilding Markdown for every streamed token
 /// batch. The full raw text is still retained in [ChatMessage.text] for copy,
@@ -66,8 +72,12 @@ class ChatMessage {
         toolCallParser = '',
         _textBuffer = StringBuffer(text),
         _textCache = text,
+        _textLength = text.length,
+        _hasNonWhitespaceText = text.trim().isNotEmpty,
         _reasoningBuffer = StringBuffer(),
         _reasoningCache = '',
+        _reasoningLength = 0,
+        _hasNonWhitespaceReasoning = false,
         turnDone = true,
         startedAt = startedAt ?? DateTime.now() {
     completedAt = this.startedAt;
@@ -86,8 +96,12 @@ class ChatMessage {
         attachments = const [],
         _textBuffer = StringBuffer(text),
         _textCache = text,
+        _textLength = text.length,
+        _hasNonWhitespaceText = text.trim().isNotEmpty,
         _reasoningBuffer = StringBuffer(reasoningText),
         _reasoningCache = reasoningText,
+        _reasoningLength = reasoningText.length,
+        _hasNonWhitespaceReasoning = reasoningText.trim().isNotEmpty,
         thinkingMode = ChatThinkingMode.general,
         hasExplicitThinkingMode = false,
         startedAt = startedAt ?? DateTime.now() {
@@ -116,10 +130,15 @@ class ChatMessage {
   int seq;
   StringBuffer _textBuffer;
   String? _textCache;
+  int _textLength;
+  bool _hasNonWhitespaceText;
   final StringBuffer _reasoningBuffer;
   String? _reasoningCache;
+  int _reasoningLength;
+  bool _hasNonWhitespaceReasoning;
   int _renderRevision = 0;
   List<ConversationElement>? _displayElementsCache;
+  CompletedHistoryMessageSnapshot? _completedHistorySnapshotCache;
   String? _copyTextCache;
   bool turnDone;
 
@@ -164,7 +183,15 @@ class ChatMessage {
 
   String get text => _textCache ??= _textBuffer.toString();
 
+  int get textLength => _textLength;
+
+  bool get hasNonWhitespaceText => _hasNonWhitespaceText;
+
   String get reasoningText => _reasoningCache ??= _reasoningBuffer.toString();
+
+  int get reasoningTextLength => _reasoningLength;
+
+  bool get hasNonWhitespaceReasoning => _hasNonWhitespaceReasoning;
 
   bool get usesLMStudioConversationDisplay =>
       conversationDisplayMode == ConversationDisplayMode.lmstudio;
@@ -178,6 +205,8 @@ class ChatMessage {
   set text(String value) {
     _textBuffer = StringBuffer(value);
     _textCache = value;
+    _textLength = value.length;
+    _hasNonWhitespaceText = value.trim().isNotEmpty;
     _markRenderDirty();
   }
 
@@ -233,7 +262,7 @@ class ChatMessage {
   }
 
   Duration elapsed([DateTime? now]) {
-    if (_reasoningEndedAt != null && reasoningText.trim().isNotEmpty) {
+    if (_reasoningEndedAt != null && hasNonWhitespaceReasoning) {
       final duration = _reasoningEndedAt!.difference(startedAt);
       return duration.isNegative ? Duration.zero : duration;
     }
@@ -250,7 +279,7 @@ class ChatMessage {
     turnDone = true;
     completedAt ??= at ?? DateTime.now();
     _finishActiveReasoning(completedAt);
-    if (_reasoningEndedAt == null && reasoningText.trim().isNotEmpty) {
+    if (_reasoningEndedAt == null && hasNonWhitespaceReasoning) {
       _reasoningEndedAt = completedAt;
     }
     activity = '';
@@ -276,11 +305,35 @@ class ChatMessage {
       final finished = tool.copyWith(running: false);
       tools[entry.key] = finished;
       for (final element in elements) {
-        if (element.kind == ConversationElementKind.tool &&
-            element.toolKey == entry.key) {
+        if (element.kind != ConversationElementKind.tool) {
+          continue;
+        }
+        final elementTool = element.tool;
+        if (element.toolKey == entry.key ||
+            elementTool?.key == entry.key ||
+            elementTool?.id == tool.id && tool.id.trim().isNotEmpty ||
+            elementTool?.name == tool.name &&
+                _runtimeToolInputIdentity(elementTool!) ==
+                    _runtimeToolInputIdentity(tool)) {
           element.tool = finished;
         }
       }
+      changed = true;
+    }
+    // vLLM/tool-parser display parsing can materialize tool elements from raw
+    // assistant text using synthetic keys that are not present in [tools]. Once
+    // the assistant turn is marked done, those parsed rows are completed too;
+    // clear any leftover per-element running flag so the conversation view does
+    // not keep showing a spinner after the backend tool run has finished.
+    for (final element in elements) {
+      if (element.kind != ConversationElementKind.tool) {
+        continue;
+      }
+      final tool = element.tool;
+      if (tool == null || !tool.running) {
+        continue;
+      }
+      element.tool = tool.copyWith(running: false);
       changed = true;
     }
     if (changed) {
@@ -347,11 +400,13 @@ class ChatMessage {
     final target = elements.isEmpty ? null : elements.last;
     final needsTurnBreak = target != null &&
         target.kind != ConversationElementKind.text &&
-        text.trim().isNotEmpty &&
+        hasNonWhitespaceText &&
         !text.endsWith('\n') &&
         !value.startsWith('\n');
     final bufferValue = needsTurnBreak ? '\n$value' : value;
     _textBuffer.write(bufferValue);
+    _textLength += bufferValue.length;
+    _hasNonWhitespaceText = _hasNonWhitespaceText || value.trim().isNotEmpty;
     _textCache = null;
     if (target != null && target.kind == ConversationElementKind.text) {
       var textToAppend = value;
@@ -379,7 +434,7 @@ class ChatMessage {
     } else {
       appendText(value, startedAt: startedAt, receivedAt: receivedAt);
     }
-    if (turnDone || text.length <= maxPreviewChars) {
+    if (turnDone || textLength <= maxPreviewChars) {
       return;
     }
     _refreshLiveTextPreviewIfNeeded(
@@ -398,6 +453,8 @@ class ChatMessage {
     }
     _finishActiveReasoning(startedAt ?? receivedAt);
     _textBuffer.write(value);
+    _textLength += value.length;
+    _hasNonWhitespaceText = _hasNonWhitespaceText || value.trim().isNotEmpty;
     _textCache = null;
     _copyTextCache = null;
   }
@@ -406,7 +463,7 @@ class ChatMessage {
     int maxPreviewChars = kChatLiveTextPreviewMaxChars,
     bool force = true,
   }) {
-    if (!_liveTextPreviewCompacted || text.length <= maxPreviewChars) {
+    if (!_liveTextPreviewCompacted || textLength <= maxPreviewChars) {
       return;
     }
     _refreshLiveTextPreviewIfNeeded(
@@ -420,14 +477,13 @@ class ChatMessage {
     bool force = false,
     DateTime? now,
   }) {
-    final fullText = text;
-    if (fullText.length <= maxPreviewChars) {
+    if (textLength <= maxPreviewChars) {
       return;
     }
     final currentTime = now ?? DateTime.now();
     if (_liveTextPreviewCompacted && !force) {
       final charsSinceRefresh =
-          fullText.length - _liveTextPreviewLastRefreshTextLength;
+          textLength - _liveTextPreviewLastRefreshTextLength;
       final refreshedAt = _liveTextPreviewLastRefreshedAt;
       final elapsed = refreshedAt == null
           ? kChatLiveTextPreviewRefreshInterval
@@ -441,6 +497,7 @@ class ChatMessage {
         return;
       }
     }
+    final fullText = text;
     final preview = compactChatTextForDisplay(
       fullText,
       maxChars: maxPreviewChars,
@@ -448,7 +505,7 @@ class ChatMessage {
     );
     _replaceVisibleTextElementsWithPreview(preview);
     _liveTextPreviewCompacted = true;
-    _liveTextPreviewLastRefreshTextLength = fullText.length;
+    _liveTextPreviewLastRefreshTextLength = textLength;
     _liveTextPreviewLastRefreshedAt = currentTime;
   }
 
@@ -469,7 +526,7 @@ class ChatMessage {
         : fullText;
     _replaceVisibleTextElementsWithPreview(displayText);
     _liveTextPreviewCompacted = boundedForDisplay;
-    _liveTextPreviewLastRefreshTextLength = fullText.length;
+    _liveTextPreviewLastRefreshTextLength = textLength;
     _liveTextPreviewLastRefreshedAt = DateTime.now();
   }
 
@@ -493,6 +550,8 @@ class ChatMessage {
       return;
     }
     _reasoningBuffer.write(value);
+    _reasoningLength += value.length;
+    _hasNonWhitespaceReasoning = true;
     _reasoningCache = null;
     final last = elements.isEmpty ? null : elements.last;
     if (last != null && last.kind == ConversationElementKind.reasoning) {
@@ -600,11 +659,20 @@ class ChatMessage {
         previous.id.trim().isEmpty &&
         !previous.running &&
         !_runtimeToolIsFreshStart(tool)) {
-      final syntheticKey = '${tool.name}#${_nextSyntheticToolInvocationId()}';
-      tool = tool.copyWith(id: syntheticKey);
-      previousKey = tool.key;
-      previous = null;
-      forkedFreshInvocation = true;
+      final equivalentKey = _findEquivalentRuntimeToolKey(tools, tool);
+      if (equivalentKey != null) {
+        previousKey = equivalentKey;
+        previous = tools[equivalentKey];
+        if (previous != null && previous.id.trim().isNotEmpty) {
+          tool = tool.copyWith(id: previous.id);
+        }
+      } else {
+        final syntheticKey = '${tool.name}#${_nextSyntheticToolInvocationId()}';
+        tool = tool.copyWith(id: syntheticKey);
+        previousKey = tool.key;
+        previous = null;
+        forkedFreshInvocation = true;
+      }
     }
     if (previous != null &&
         tool.id.trim().isEmpty &&
@@ -715,11 +783,13 @@ class ChatMessage {
     for (var i = 0; i < elements.length; i += 1) {
       final element = elements[i];
       if (element.kind == ConversationElementKind.tool &&
-          (element.toolKey == newKey ||
-              element.toolKey == previousKey ||
-              (previous != null &&
-                  newKey != merged.name &&
-                  element.toolKey == merged.name))) {
+          _runtimeToolElementMatchesInvocation(
+            element,
+            merged,
+            newKey: newKey,
+            previousKey: previousKey,
+            allowPlainNameFallback: previous != null && newKey != merged.name,
+          )) {
         final replacement = ConversationElement.tool(
           merged,
           startedAt: element.startedAt,
@@ -752,6 +822,33 @@ class ChatMessage {
     elements.add(ConversationElement.ask(ask));
     _markRenderDirty();
   }
+}
+
+bool _runtimeToolElementMatchesInvocation(
+  ConversationElement element,
+  RuntimeTool incoming, {
+  required String newKey,
+  required String previousKey,
+  required bool allowPlainNameFallback,
+}) {
+  if (element.toolKey == newKey || element.toolKey == previousKey) {
+    return true;
+  }
+  if (!allowPlainNameFallback || element.toolKey != incoming.name) {
+    return false;
+  }
+  final elementTool = element.tool;
+  if (elementTool == null) {
+    return false;
+  }
+  if (elementTool.id.trim().isNotEmpty &&
+      incoming.id.trim().isNotEmpty &&
+      elementTool.id.trim() == incoming.id.trim()) {
+    return true;
+  }
+  final elementIdentity = _runtimeToolInputIdentity(elementTool);
+  final incomingIdentity = _runtimeToolInputIdentity(incoming);
+  return elementIdentity.isNotEmpty && elementIdentity == incomingIdentity;
 }
 
 String? _findEquivalentRuntimeToolKey(

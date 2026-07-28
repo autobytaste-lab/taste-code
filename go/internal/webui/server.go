@@ -335,10 +335,12 @@ func NewHandler(cfg Config) http.Handler {
 	// 1. Security headers (outermost - applied to all requests)
 	// 2. HTTPS redirect (if configured)
 	// 3. CORS (applied to /api/ paths)
-	// 4. Pairing auth (applied to /api/ paths requiring auth)
-	// 5. License gate (blocks premium routes when unlicensed; no-op if disabled)
-	// 6. Request body size limit
+	// 4. Client signature (validates Flutter client identity; blocks non-Flutter when enforced)
+	// 5. Pairing auth (applied to /api/ paths requiring auth)
+	// 6. License gate (blocks premium routes when unlicensed; no-op if disabled)
+	// 7. Request body size limit
 	handler := server.withLicenseGate(server.routes())
+	handler = server.withClientSignature(handler)
 	handler = server.withPairingAuth(handler)
 	handler = withRuntimeAPICORS(handler)
 	handler = withSecurityHeaders(defaultSecurityConfigFromEnv())(handler)
