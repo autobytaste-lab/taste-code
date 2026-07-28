@@ -40,7 +40,10 @@ class ChatConversation {
   bool contextOverLimitNoticeShown = false;
   String activeInput = '';
   String status;
+  String hydrationError = '';
   final compactionNoticeKeys = <String>{};
+
+  bool get hasRetryableHydrationError => hydrationError.trim().isNotEmpty;
 
   /// Snapshot of [resolvedTitle] captured before this chat's message bodies
   /// were compacted out of memory. Lets the sidebar keep showing a stable title
@@ -326,6 +329,19 @@ void insertChatMessageInDisplayOrder(
   messages.insert(insertAt, message);
 }
 
+int compareChatMessagesForDisplayOrder(ChatMessage a, ChatMessage b) {
+  if (identical(a, b)) {
+    return 0;
+  }
+  if (_chatMessageShouldComeBefore(a, b)) {
+    return -1;
+  }
+  if (_chatMessageShouldComeBefore(b, a)) {
+    return 1;
+  }
+  return 0;
+}
+
 /// Returns true when [a] should be displayed at or before [b] (i.e. [b] is not strictly
 /// greater than [a]). Uses seq when both are non-zero, else falls back to startedAt.
 bool _chatMessageShouldComeBefore(ChatMessage a, ChatMessage b) {
@@ -485,7 +501,24 @@ ChatConversation reconcileRefreshedChatInPlace(
       activeAssistant: existing.activeAssistant,
     );
     final previousActiveAssistant = existing.activeAssistant;
-    _rebindRefreshedActiveAssistant(existing, refreshed.activeAssistant);
+    final refreshedActiveAssistant = refreshed.activeAssistant;
+    final canAdoptRefreshedActiveAssistant = previousActiveAssistant != null &&
+        refreshedActiveAssistant != null &&
+        _chatMessagesRepresentSameBackendMessage(
+          previousActiveAssistant,
+          refreshedActiveAssistant,
+        ) &&
+        !_refreshedMessageWouldDowngradeLiveMessage(
+          previousActiveAssistant,
+          refreshedActiveAssistant,
+          previousActiveAssistant,
+        );
+    _rebindRefreshedActiveAssistant(existing, refreshedActiveAssistant);
+    if (canAdoptRefreshedActiveAssistant) {
+      replaceRefreshedActiveAssistantMessage(
+          existing, refreshedActiveAssistant);
+      existing.activeAssistant = refreshedActiveAssistant;
+    }
     if (backendRunning &&
         previousActiveAssistant != null &&
         !previousActiveAssistant.turnDone &&
@@ -721,7 +754,10 @@ bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
       liveReasoning.trim().isEmpty &&
       !live.elements.any((element) =>
           element.kind == ConversationElementKind.reasoning &&
-          element.text.trim() == refreshedReasoning.trim())) {
+          _chatTextBlocksRepresentSameContent(
+            element.text,
+            refreshedReasoning,
+          ))) {
     live.appendReasoning(refreshedReasoning);
     merged = true;
   }
@@ -752,16 +788,17 @@ bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
       merged = true;
     } else if (refreshedText.trim().isNotEmpty &&
         liveText.trim().isEmpty &&
-        !live.elements.any((element) =>
-            element.kind == ConversationElementKind.text &&
-            element.text.trim() == refreshedText.trim())) {
+        !_assistantMessageAlreadyHasTextBlock(live, refreshedText)) {
       live.appendText(refreshedText);
       merged = true;
     }
   }
 
   for (final tool in refreshed.tools.values.toList()) {
-    final before = live.tools[tool.key];
+    final beforeKey = _findEquivalentRuntimeToolKey(live.tools, tool) ??
+        _findSoleRunningRuntimeToolKeyByName(live.tools, tool) ??
+        tool.key;
+    final before = live.tools[beforeKey];
     live.upsertTool(tool);
     merged = merged || before != live.tools[tool.key];
   }
@@ -1104,6 +1141,41 @@ bool _chatUserMessagesHaveSameDisplayPrompt(ChatMessage a, ChatMessage b) {
   final aText = a.text.trim();
   final bText = b.text.trim();
   return aText.isNotEmpty && aText == bText;
+}
+
+bool _chatTextBlocksRepresentSameContent(String a, String b) {
+  final aKey = _chatTextBlockContentKey(a);
+  final bKey = _chatTextBlockContentKey(b);
+  if (aKey.isEmpty || bKey.isEmpty) {
+    return false;
+  }
+  return aKey == bKey;
+}
+
+String _chatTextBlockContentKey(String text) {
+  return _normaliseAssistantTextForDisplay(text)
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .toLowerCase();
+}
+
+bool _assistantMessageAlreadyHasTextBlock(
+  ChatMessage message,
+  String text,
+) {
+  final textKey = _chatTextBlockContentKey(text);
+  if (textKey.isEmpty) {
+    return false;
+  }
+  final messageTextKey = _chatTextBlockContentKey(message.text);
+  if (messageTextKey == textKey) {
+    return true;
+  }
+  return message.elements.any(
+    (element) =>
+        element.kind == ConversationElementKind.text &&
+        _chatTextBlockContentKey(element.text) == textKey,
+  );
 }
 
 void _dedupeLocalOnlyUserPromptMessages(List<ChatMessage> messages) {
@@ -1537,18 +1609,10 @@ bool _chatAssistantHasSubstantiveDisplayContent(ChatMessage message) {
 }
 
 void applyChatHydrationFailureState(ChatConversation chat, String error) {
-  if (chat.hasLiveWork && chat.messages.isNotEmpty) {
-    if (chat.status.trim().isEmpty || chat.status == 'loading chat') {
-      chat.status = 'running';
-    }
-    return;
-  }
-  chat.status = 'chat load failed';
-  chat.busy = false;
-  chat.activeAssistant = null;
-  if (chat.messages.isEmpty) {
-    chat.messages.add(ChatMessage.assistant('chat load failed: $error'));
-  }
+  final message = error.trim();
+  chat.hydrationError =
+      message.isEmpty ? 'Unable to load chat history.' : message;
+  chat.status = chatHydrationFailedStatus;
 }
 
 void markConversationRuntimeIdle(

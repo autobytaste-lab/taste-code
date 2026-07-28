@@ -61,6 +61,159 @@ void _chatTurnTimestampTests() {
       expect(chat.isEmptyOutgoingTurnShell, isFalse);
     });
 
+    test('hides leaked system prompt text from user display', () {
+      const leaked = '''Knowledge cutoff: 2024-06
+Current date: 2026-07-27
+
+You are an AI assistant accessed via an API.
+
+__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__''';
+
+      expect(chatTextLooksLikeSystemPromptLeak(leaked), isTrue);
+      expect(chatEndUserDisplayText(leaked), isEmpty);
+      expect(formatChatMessageCopyText(ChatMessage.user(leaked)), isEmpty);
+    });
+
+    test('hydrates leaked system prompt user history as hidden text', () {
+      const leaked = '''__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__
+Knowledge cutoff: 2024-06
+Current date: 2026-07-27
+
+You are an AI assistant accessed via an API.''';
+
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'title': leaked,
+        'messages': [
+          {
+            'role': 'user',
+            'text': leaked,
+            'createdAt': '2026-07-27T12:00:00Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'visible answer',
+            'createdAt': '2026-07-27T12:00:01Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.title, 'Chat history');
+      expect(conversation.messages.first.role, MessageRole.user);
+      expect(conversation.messages.first.text, isEmpty);
+      expect(conversation.preview, 'visible answer');
+    });
+
+    test('does not restore leaked system prompt from user history elements',
+        () {
+      const leaked = '''__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__
+Knowledge cutoff: 2024-06
+Current date: 2026-07-27
+
+You are an AI assistant accessed via an API.''';
+
+      final message = ProjectChatMessage(
+        role: 'user',
+        text: leaked,
+        elements: [ConversationElement.text(leaked)],
+      ).toChatMessage();
+
+      expect(message.text, isEmpty);
+    });
+
+    test('compacts attached AutoByTaste workflow history element text', () {
+      const raw = '''/AutoByTaste run brainstorming "Build a recipe app"
+
+Attached files:
+- uploaded image "mock.png": /tmp/mock.png
+
+Use only these temporary uploaded file paths for this request. Do not access or infer the original source file paths. Inspect uploaded image paths when visual context is needed.''';
+
+      final message = ProjectChatMessage(
+        role: 'user',
+        text: raw,
+        elements: [ConversationElement.text(raw)],
+      ).toChatMessage();
+
+      expect(message.text, autoByTasteWorkflowDisplayLabel);
+      expect(message.text, isNot(contains('Attached files:')));
+      expect(message.text, isNot(contains('/tmp/mock.png')));
+    });
+
+    test('hydrates user history text from content and prompt aliases', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'title': 'Chat history',
+        'messages': [
+          {
+            'id': 'msg-1',
+            'seq': 1,
+            'role': 'user',
+            'content': 'First user request from content',
+            'createdAt': '2026-07-27T12:00:00Z',
+          },
+          {
+            'id': 'msg-2',
+            'seq': 2,
+            'role': 'assistant',
+            'content': 'Assistant answer from content',
+            'createdAt': '2026-07-27T12:00:01Z',
+          },
+          {
+            'id': 'msg-3',
+            'seq': 3,
+            'role': 'user',
+            'prompt': 'Second user request from prompt',
+            'createdAt': '2026-07-27T12:00:02Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(
+        conversation.messages.map((message) => message.text).toList(),
+        [
+          'First user request from content',
+          'Assistant answer from content',
+          'Second user request from prompt',
+        ],
+      );
+      expect(conversation.userCount, 2);
+      expect(conversation.assistantCount, 1);
+      expect(conversation.resolvedTitle, 'First user request from content');
+    });
+
+    test('markTurnDone clears vLLM parsed tool elements with synthetic keys',
+        () {
+      final backendTool = RuntimeTool(
+        id: 'call-backend',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo ok'}),
+        output: 'ok',
+        isError: false,
+        running: true,
+      );
+      final parsedDisplayTool = RuntimeTool(
+        id: 'display_vllm_tool_0',
+        name: 'bash',
+        input: jsonEncode({'command': 'echo ok'}),
+        output: '',
+        isError: false,
+        running: true,
+      );
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      )
+        ..tools[backendTool.key] = backendTool
+        ..elements.add(ConversationElement.tool(parsedDisplayTool));
+
+      message.markTurnDone(DateTime.parse('2026-07-18T12:00:05Z'));
+
+      expect(message.tools.values.single.running, isFalse);
+      expect(message.elements.single.tool?.running, isFalse);
+    });
+
     test('hydrates message and tool activity createdAt aliases', () {
       final userAt = DateTime.parse('2026-07-18T12:00:00Z');
       final assistantAt = DateTime.parse('2026-07-18T12:00:01Z');
@@ -274,6 +427,72 @@ void _chatTurnTimestampTests() {
       expect(message.tools['call-vllm-ambiguous']?.running, isFalse);
     });
 
+    test('vLLM same-name second completion retires synthetic running row', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"pwd"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"ls"}',
+        output: '',
+        isError: false,
+        running: true,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"pwd"}',
+        output: '/Users/dev/project',
+        isError: false,
+        running: false,
+      ));
+      message.upsertTool(RuntimeTool(
+        id: '',
+        name: 'Bash',
+        input: '{"cmd":"ls"}',
+        output: 'README.md',
+        isError: false,
+        running: false,
+      ));
+
+      final rawTools = message.tools.values.toList();
+      expect(rawTools, hasLength(2));
+      expect(rawTools.where((tool) => tool.running), isEmpty);
+
+      final rawElementTools = message.elements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .map((element) => element.tool)
+          .whereType<RuntimeTool>()
+          .toList();
+      expect(rawElementTools, hasLength(2));
+      expect(rawElementTools.where((tool) => tool.running), isEmpty);
+
+      final tools = message.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .map((element) => element.tool)
+          .whereType<RuntimeTool>()
+          .toList();
+
+      expect(tools, hasLength(2));
+      expect(tools.where((tool) => tool.running), isEmpty);
+      expect(tools.map((tool) => tool.output).toList(), [
+        '/Users/dev/project',
+        'README.md',
+      ]);
+    });
+
     test('normalizes vLLM chat-completion chunk content to text event', () {
       final event = RuntimeEvent.fromSseFrame(
         'data: ${jsonEncode({
@@ -426,6 +645,93 @@ void _chatTurnTimestampTests() {
       expect(conversation.messages.map((message) => message.text).toList(), [
         'question',
         'answer',
+      ]);
+      expect(conversation.messages[1].tools.values.single.name, 'Bash');
+    });
+
+    test('deduplicates reconnected assistant text mirrored in elements', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'question',
+            'seq': 1,
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'answer line 1\nanswer line 2',
+            'seq': 2,
+            'created_at': '2026-07-18T12:00:02Z',
+            'elements': [
+              {
+                'kind': 'text',
+                'text': 'answer line 1',
+                'created_at': '2026-07-18T12:00:02Z',
+              },
+              {
+                'kind': 'text',
+                'text': 'answer line 2',
+                'created_at': '2026-07-18T12:00:02.001Z',
+              },
+            ],
+          },
+        ],
+      }).toChatConversation();
+
+      final assistant = conversation.messages.last;
+      expect(assistant.text, 'answer line 1\nanswer line 2');
+      expect(
+        assistant.displayElements
+            .where((element) => element.kind == ConversationElementKind.text)
+            .map((element) => element.text)
+            .toList(),
+        ['answer line 1answer line 2'],
+      );
+    });
+
+    test('does not coalesce separate assistant answers after reconnect', () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-1',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'question',
+            'seq': 1,
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'text': '',
+            'seq': 2,
+            'created_at': '2026-07-18T12:00:02Z',
+            'elements': [
+              {
+                'kind': 'tool',
+                'tool': {'name': 'Bash', 'input': 'pwd', 'running': false},
+              },
+            ],
+          },
+          {
+            'role': 'assistant',
+            'text': 'first answer',
+            'seq': 3,
+            'created_at': '2026-07-18T12:00:03Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'second answer',
+            'seq': 4,
+            'created_at': '2026-07-18T12:00:04Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'question',
+        'first answer',
+        'second answer',
       ]);
       expect(conversation.messages[1].tools.values.single.name, 'Bash');
     });
@@ -607,6 +913,24 @@ void _chatTurnTimestampTests() {
       expect(message.copyText, longText);
     });
 
+    test('compacted live preview appends raw chunks without render churn', () {
+      final message = ChatMessage.assistant('', turnDone: false);
+      final longText =
+          List.generate(60000, (index) => 'line-$index').join('\n');
+
+      message.appendLiveTextPreviewBounded(longText);
+      final compactedRevision = message.renderRevision;
+      final compactedDisplay = message.displayElements.single.text;
+
+      message.appendLiveTextPreviewBounded('small streamed chunk');
+
+      expect(
+          message.textLength, longText.length + 'small streamed chunk'.length);
+      expect(message.text, '${longText}small streamed chunk');
+      expect(message.renderRevision, compactedRevision);
+      expect(message.displayElements.single.text, compactedDisplay);
+    });
+
     test('full live preview restore is still available for history paths', () {
       final message = ChatMessage.assistant('', turnDone: false);
       final longText =
@@ -641,6 +965,7 @@ void _chatTurnTimestampTests() {
     test(
         'vLLM high-context 100-turn loop keeps display bounded and governor adaptive',
         () {
+      const maxContextWindow = 262000;
       final chat = ChatConversation(
         id: 'vllm-heavy-context-loop',
         title: 'vLLM heavy context loop',
@@ -649,6 +974,7 @@ void _chatTurnTimestampTests() {
           providerLabel: 'vLLM',
           model: 'qwen2.5-coder-262k',
         ),
+        context: RuntimeContext(used: 0, max: maxContextWindow),
       )..busy = true;
       const turnCount = 100;
       const promptCharsPerTurn = 1600;
@@ -1911,7 +2237,9 @@ void _terminalConversationStatusTests() {
     });
 
     group('conversation store inactive event reduction', () {
-      test('inactive assistant text updates unread and running without retaining text', () {
+      test(
+          'inactive assistant text updates unread and running without retaining text',
+          () {
         final store = ConversationStore();
         store.upsertSummary(ConversationSummary(
           chatId: 'chat-bg',
@@ -1922,7 +2250,8 @@ void _terminalConversationStatusTests() {
 
         store.reduceInactiveEvent(
           chatId: 'chat-bg',
-          event: RuntimeEvent({'type': 'text', 'text': List.filled(1000, 'x').join()}),
+          event: RuntimeEvent(
+              {'type': 'text', 'text': List.filled(1000, 'x').join()}),
         );
 
         final summary = store.summaryFor('chat-bg')!;
@@ -1949,7 +2278,8 @@ void _terminalConversationStatusTests() {
           chatId: 'chat-error',
           event: RuntimeEvent({
             'type': 'error',
-            'error': 'Stack trace and context payload that must not appear in preview',
+            'error':
+                'Stack trace and context payload that must not appear in preview',
           }),
         );
 
@@ -1978,6 +2308,26 @@ void _terminalConversationStatusTests() {
         expect(summary.hasError, isTrue);
         expect(summary.active, isTrue);
       });
+    });
+
+    test('project chat history item carries unread and error compact badges',
+        () {
+      final summary = ConversationSummary(
+        chatId: 'hist-1',
+        title: 'History chat',
+        status: 'failed',
+        hasUnread: true,
+        hasError: true,
+        updatedAt: DateTime.utc(2026, 7, 27, 12),
+      );
+
+      final item = ProjectChatHistoryItem.fromSummary(summary);
+
+      expect(item.chatId, 'hist-1');
+      expect(item.title, 'History chat');
+      expect(item.status, 'failed');
+      expect(item.hasUnread, isTrue);
+      expect(item.hasError, isTrue);
     });
 
     test('background preview updates preserve history row order timestamp', () {
@@ -2023,7 +2373,55 @@ void _terminalConversationStatusTests() {
   });
 }
 
+void _backgroundChatResumeStateTests() {
+  group('background chat resume state', () {
+    test('loading status does not hide partial transcript', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.user('keep this prompt'))
+        ..status = 'running'
+        ..busy = true;
+
+      markChatHydrationLoading(chat);
+
+      expect(chat.messages.map((m) => m.text), ['keep this prompt']);
+      expect(chat.status, 'loading recent activity');
+      expect(chat.busy, isTrue);
+    });
+
+    test('failure state is retryable and preserves partial transcript', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.assistant('partial answer'))
+        ..busy = true
+        ..status = 'reasoning';
+
+      applyChatHydrationFailureState(chat, 'network down');
+
+      expect(chat.messages.map((m) => m.text), ['partial answer']);
+      expect(chat.status, 'chat load failed');
+      expect(chat.hydrationError, 'network down');
+      expect(chat.hasRetryableHydrationError, isTrue);
+      expect(chat.busy, isTrue);
+    });
+
+    test('clearing failure leaves transcript and running state intact', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(ChatMessage.assistant('partial answer'))
+        ..busy = true;
+      applyChatHydrationFailureState(chat, 'timeout');
+
+      clearChatHydrationFailureState(chat, resumedStatus: 'running');
+
+      expect(chat.messages.map((m) => m.text), ['partial answer']);
+      expect(chat.hydrationError, isEmpty);
+      expect(chat.hasRetryableHydrationError, isFalse);
+      expect(chat.status, 'running');
+      expect(chat.busy, isTrue);
+    });
+  });
+}
+
 void main() {
+  _backgroundChatResumeStateTests();
   _chatTurnTimestampTests();
   _chatLivePreviewPerformanceTests();
   _queuedInputDisplayTests();
@@ -2035,6 +2433,64 @@ void main() {
   _turnWorkSummaryTests();
   _completedHistoryTurnTests();
   _inactiveAssistantDetailRetentionTests();
+
+  group('provider token usage', () {
+    test('parses Codex/OpenAI and vLLM input output usage aliases', () {
+      final codex = RuntimeProviderChoice.fromJson({
+        'id': 'codex',
+        'label': 'Codex',
+        'type': 'codex',
+        'provider': 'openai',
+        'usage': {
+          'prompt_tokens': 1234,
+          'completion_tokens': 56,
+          'total_tokens': 1290,
+          'request_count': 3,
+          'last_updated': '2026-07-27T12:00:00Z',
+        },
+      });
+      final vllm = RuntimeProviderChoice.fromJson({
+        'id': 'local-vllm',
+        'label': 'vLLM',
+        'type': 'vllm',
+        'provider': 'vllm',
+        'usage': {
+          'inputTokenCount': 4000,
+          'outputTokenCount': 250,
+          'totalTokenCount': 4250,
+          'calls': 2,
+        },
+      });
+
+      expect(codex.usage.inputTokens, 1234);
+      expect(codex.usage.outputTokens, 56);
+      expect(codex.usage.displayTotalTokens, 1290);
+      expect(codex.usage.requests, 3);
+      expect(codex.usage.updatedAt, '2026-07-27T12:00:00Z');
+      expect(codex.usage.hasReportedUsage, isTrue);
+
+      expect(vllm.usage.inputTokens, 4000);
+      expect(vllm.usage.outputTokens, 250);
+      expect(vllm.usage.displayTotalTokens, 4250);
+      expect(vllm.usage.requests, 2);
+      expect(vllm.usage.hasReportedUsage, isTrue);
+    });
+
+    test(
+        'derives total provider usage from input and output when total is absent',
+        () {
+      final usage = RuntimeProviderUsage.fromJson({
+        'usage': {
+          'input_tokens': 100,
+          'output_tokens': 25,
+        },
+      });
+
+      expect(usage.totalTokens, 0);
+      expect(usage.displayTotalTokens, 125);
+      expect(usage.hasReportedUsage, isTrue);
+    });
+  });
 
   group('turn view DTOs', () {
     test('RuntimeViewInvalidation parses view invalidated event', () {
@@ -9755,7 +10211,7 @@ Selected browser element context:
       'providerHealth': 'connected',
       'providerError': '',
       'contextUsed': 0,
-      'contextMax': 256000,
+      'contextMax': 262000,
       'AutoByTaste': {
         'active': true,
         'skill': 'brainstorming',
@@ -9798,14 +10254,14 @@ Selected browser element context:
       providerHealth: 'connected',
       providerError: '',
       contextUsed: 182000,
-      contextMax: 256000,
+      contextMax: 262000,
     );
 
     final context = freshChatRuntimeContext(session);
 
     expect(context, isNotNull);
     expect(context!.used, 0);
-    expect(context.max, 256000);
+    expect(context.max, 262000);
   });
 
   test('newLocalChatId includes timestamp to avoid backend session collisions',

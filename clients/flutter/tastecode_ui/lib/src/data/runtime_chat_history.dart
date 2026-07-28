@@ -53,6 +53,23 @@ bool _chatIsLoadingHistoryDetail(
       !conversationSummaryTitleIsPlaceholder(summary.title);
 }
 
+const String chatHydrationLoadingStatus = 'loading recent activity';
+const String chatHydrationFailedStatus = 'chat load failed';
+
+void markChatHydrationLoading(ChatConversation chat) {
+  chat.hydrationError = '';
+  chat.status = chatHydrationLoadingStatus;
+}
+
+void clearChatHydrationFailureState(
+  ChatConversation chat, {
+  String resumedStatus = 'ready',
+}) {
+  chat.hydrationError = '';
+  final status = resumedStatus.trim();
+  chat.status = status.isEmpty ? 'ready' : status;
+}
+
 bool isTerminalConversationStatus(String status) {
   switch (status.trim().toLowerCase()) {
     case 'ready':
@@ -631,8 +648,34 @@ String _quotedAutoByTasteWorkflowDisplayText(String text) {
   return match?.group(1)?.trim() ?? '';
 }
 
+bool chatTextLooksLikeSystemPromptLeak(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  final lower = trimmed.toLowerCase();
+  if (lower.contains('__system_prompt_dynamic_boundary__') ||
+      lower.contains('system prompt dynamic boundary')) {
+    return true;
+  }
+  if (lower.startsWith('knowledge cutoff:') &&
+      (lower.contains('current date:') ||
+          lower.contains('you are an ai assistant'))) {
+    return true;
+  }
+  if (lower.startsWith('you are an ai assistant') &&
+      (lower.contains('knowledge cutoff:') ||
+          lower.contains('current date:'))) {
+    return true;
+  }
+  return false;
+}
+
 String chatEndUserDisplayText(String text, {String fallback = ''}) {
   final trimmed = text.trim();
+  if (chatTextLooksLikeSystemPromptLeak(trimmed)) {
+    return '';
+  }
   final quotedAutoByTasteText = _quotedAutoByTasteWorkflowDisplayText(trimmed);
   if (quotedAutoByTasteText.isNotEmpty) {
     return autoByTasteWorkflowDisplayLabel;
