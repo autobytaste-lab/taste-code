@@ -839,6 +839,70 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
     }
   }
 
+  ChatMessage? _messageWithOlderActivity(ChatConversation chat) {
+    for (final message in chat.messages.reversed) {
+      final activity = message.pagedActivity;
+      if (activity != null && activity.hasOlderActivity) {
+        return message;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _loadOlderActivityForActiveChat() async {
+    final chatId = canonicalChatHistoryId(_activeChatId);
+    if (chatId.isEmpty || _loadingOlderActivityIds.contains(chatId)) {
+      return;
+    }
+    final currentChat = _chatByIdAnyScope(chatId);
+    final target =
+        currentChat == null ? null : _messageWithOlderActivity(currentChat);
+    final activity = target?.pagedActivity;
+    final cursor = activity?.olderActivityCursor.trim() ?? '';
+    if (currentChat == null ||
+        target == null ||
+        activity == null ||
+        cursor.isEmpty) {
+      return;
+    }
+    _setHomeState(() {
+      _loadingOlderActivityIds.add(chatId);
+      activity.loadingOlderActivity = true;
+      activity.olderActivityError = '';
+      _chatHydrationErrors.remove(chatId);
+      _status = 'loading older activity';
+    });
+    try {
+      final page = await _chatApi.fetchOlderChatActivity(
+        chatId,
+        cursor: cursor,
+        cwd: _workspacePath,
+      );
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        target.prependOlderPagedActivity(page);
+        _loadingOlderActivityIds.remove(chatId);
+        if (canonicalChatHistoryId(_activeChatId) == chatId) {
+          _status = currentChat.busy ? currentChat.status : 'ready';
+        }
+      });
+      _queueNotification('activeConversation');
+      _queueNotification('activeTurn', chat: currentChat);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _loadingOlderActivityIds.remove(chatId);
+        activity.loadingOlderActivity = false;
+        activity.olderActivityError = error.toString();
+        _status = 'load older activity failed';
+      });
+    }
+  }
+
   Future<void> _loadEarlierMessagesForActiveChat() async {
     final chatId = canonicalChatHistoryId(_activeChatId);
     if (chatId.isEmpty ||

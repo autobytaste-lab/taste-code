@@ -2845,10 +2845,130 @@ void _backgroundChatResumeMergeTests() {
   });
 }
 
+void _pagedRunningActivityTests() {
+  group('paged running activity', () {
+    test('hydrates active turn activity window and paging metadata', () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-paged-activity',
+        'running': true,
+        'messages': [
+          {
+            'id': 'msg-user-1',
+            'seq': 1,
+            'role': 'user',
+            'text': 'Do a long task',
+            'createdAt': '2026-07-28T12:00:00Z',
+          },
+        ],
+        'activeTurn': {
+          'seq': 2,
+          'status': 'working',
+          'activity': [
+            {
+              'id': 'activity-10',
+              'seq': 10,
+              'role': 'assistant',
+              'text': 'Checked repository status',
+              'createdAt': '2026-07-28T12:00:01Z',
+            },
+            {
+              'id': 'activity-11',
+              'seq': 11,
+              'role': 'assistant',
+              'text': 'Edited runtime models',
+              'createdAt': '2026-07-28T12:00:02Z',
+            },
+          ],
+          'activity_paging': {
+            'has_older_activity': true,
+            'older_activity_cursor': 'cursor-before-10',
+            'activity_page_size': 8,
+          },
+        },
+      });
+
+      final conversation = state.toChatConversation(title: 'Paged chat');
+      final active = conversation.activeAssistant;
+
+      expect(active, isNotNull);
+      expect(active!.activity, 'working');
+      expect(active.pagedActivity, isNotNull);
+      expect(active.pagedActivity!.hasOlderActivity, isTrue);
+      expect(active.pagedActivity!.olderActivityCursor, 'cursor-before-10');
+      expect(active.pagedActivity!.activityPageSize, 8);
+      expect(active.pagedActivity!.itemIds,
+          containsAll(['activity-10', 'activity-11']));
+      expect(
+        active.pagedActivity!.items.map((element) => element.text).toList(),
+        ['Checked repository status', 'Edited runtime models'],
+      );
+    });
+
+    test('parses older activity pages with camelCase aliases', () {
+      final page = PagedActivityPage.fromJson({
+        'items': [
+          {
+            'id': 'activity-1',
+            'seq': 1,
+            'role': 'assistant',
+            'text': 'Started worker lane',
+          },
+        ],
+        'hasOlderActivity': false,
+        'olderActivityCursor': 'oldest',
+        'activityPageSize': 16,
+      });
+
+      expect(page.items, hasLength(1));
+      expect(page.items.single.id, 'activity-1');
+      expect(page.items.single.text, 'Started worker lane');
+      expect(page.hasOlderActivity, isFalse);
+      expect(page.olderActivityCursor, 'oldest');
+      expect(page.activityPageSize, 16);
+    });
+
+    test('prepends older activity without duplicating retained items', () {
+      final message = ChatMessage.assistant('', turnDone: false)
+        ..setPagedActivity(PagedActivityState(
+          items: [ConversationElement.text('Newest activity')],
+          itemIds: {'activity-2'},
+          hasOlderActivity: true,
+          olderActivityCursor: 'cursor-before-2',
+          activityPageSize: 8,
+        ));
+
+      message.prependPagedActivity(
+        ids: ['activity-1', 'activity-2', ''],
+        elements: [
+          ConversationElement.text('Oldest activity'),
+          ConversationElement.text('Newest activity duplicate'),
+          ConversationElement.text('Unidentified activity'),
+        ],
+        hasOlderActivity: false,
+        olderActivityCursor: 'start',
+        activityPageSize: 4,
+      );
+
+      expect(
+        message.pagedActivity!.items.map((element) => element.text).toList(),
+        ['Oldest activity', 'Unidentified activity', 'Newest activity'],
+      );
+      expect(message.pagedActivity!.itemIds,
+          containsAll(['activity-1', 'activity-2']));
+      expect(message.pagedActivity!.hasOlderActivity, isFalse);
+      expect(message.pagedActivity!.olderActivityCursor, 'start');
+      expect(message.pagedActivity!.activityPageSize, 4);
+      expect(message.pagedActivity!.loadingOlderActivity, isFalse);
+      expect(message.pagedActivity!.olderActivityError, isEmpty);
+    });
+  });
+}
+
 void main() {
   _backgroundChatResumeMergeTests();
   _backgroundChatResumeStateTests();
   _chatTurnTimestampTests();
+  _pagedRunningActivityTests();
   _chatLivePreviewPerformanceTests();
   _queuedInputDisplayTests();
   _toolParserDisplayAdapterTests();

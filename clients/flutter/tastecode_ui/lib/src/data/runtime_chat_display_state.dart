@@ -656,6 +656,63 @@ bool _shouldSuppressDisplayStateActivityStatus(String status) {
   return RegExp(r'^worked\b', caseSensitive: false).hasMatch(normalized);
 }
 
+class PagedActivityPaging {
+  const PagedActivityPaging({
+    required this.hasOlderActivity,
+    required this.olderActivityCursor,
+    required this.activityPageSize,
+  });
+
+  factory PagedActivityPaging.fromJson(Map<String, dynamic> json) =>
+      PagedActivityPaging(
+        hasOlderActivity:
+            _bool(json['hasOlderActivity'] ?? json['has_older_activity']),
+        olderActivityCursor: _string(
+            json['olderActivityCursor'] ?? json['older_activity_cursor']),
+        activityPageSize: _int(
+          json['activityPageSize'] ?? json['activity_page_size'],
+          fallback: 8,
+        ),
+      );
+
+  final bool hasOlderActivity;
+  final String olderActivityCursor;
+  final int activityPageSize;
+}
+
+class PagedActivityPage {
+  const PagedActivityPage({
+    required this.items,
+    required this.hasOlderActivity,
+    required this.olderActivityCursor,
+    required this.activityPageSize,
+    this.error = '',
+  });
+
+  factory PagedActivityPage.fromJson(Map<String, dynamic> json) =>
+      PagedActivityPage(
+        items: _list(json['items'])
+            .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+            .where((message) => message.hasDisplayContent)
+            .toList(),
+        hasOlderActivity:
+            _bool(json['hasOlderActivity'] ?? json['has_older_activity']),
+        olderActivityCursor: _string(
+            json['olderActivityCursor'] ?? json['older_activity_cursor']),
+        activityPageSize: _int(
+          json['activityPageSize'] ?? json['activity_page_size'],
+          fallback: 8,
+        ),
+        error: _string(json['error']),
+      );
+
+  final List<ProjectChatMessage> items;
+  final bool hasOlderActivity;
+  final String olderActivityCursor;
+  final int activityPageSize;
+  final String error;
+}
+
 class ChatDisplayTurnState {
   ChatDisplayTurnState({
     this.turnId = 0,
@@ -677,13 +734,18 @@ class ChatDisplayTurnState {
     this.tokenSpeed,
     this.workforce,
     this.outputTruncated = false,
+    List<ProjectChatMessage> activity = const [],
+    this.activityPaging,
   })  : tools = List<RuntimeTool>.unmodifiable(tools),
-        asks = List<RuntimeAsk>.unmodifiable(asks);
+        asks = List<RuntimeAsk>.unmodifiable(asks),
+        activity = List<ProjectChatMessage>.unmodifiable(activity);
 
   factory ChatDisplayTurnState.fromJson(Map<String, dynamic> json) {
     final contextJson = _jsonMap(json['context']);
     final providerJson = _jsonMap(json['provider']);
     final tokenSpeedJson = _jsonMap(json['tokenSpeed'] ?? json['token_speed']);
+    final activityPagingJson =
+        _jsonMap(json['activityPaging'] ?? json['activity_paging']);
     return ChatDisplayTurnState(
       turnId: _int(json['turnId'] ?? json['turn_id']),
       id: _string(json['id'] ?? json['messageId'] ?? json['message_id']),
@@ -716,6 +778,13 @@ class ChatDisplayTurnState {
           : RuntimeWorkforce.fromJson(_jsonMap(json['workforce'])),
       outputTruncated:
           _bool(json['outputTruncated'] ?? json['output_truncated']),
+      activity: _list(json['activity'])
+          .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
+          .where((message) => message.hasDisplayContent)
+          .toList(),
+      activityPaging: activityPagingJson.isEmpty
+          ? null
+          : PagedActivityPaging.fromJson(activityPagingJson),
     );
   }
 
@@ -738,6 +807,8 @@ class ChatDisplayTurnState {
   final RuntimeTokenSpeed? tokenSpeed;
   final RuntimeWorkforce? workforce;
   final bool outputTruncated;
+  final List<ProjectChatMessage> activity;
+  final PagedActivityPaging? activityPaging;
 
   String get displayText =>
       outputTruncated && textPreview.trim().isNotEmpty ? textPreview : text;
@@ -796,6 +867,12 @@ class ChatDisplayTurnState {
       message.tokensPerSecond = speed.tokensPerSecond;
     }
     message.workforce = workforce;
+    _attachPagedActivityToChatMessage(
+      message,
+      activity: activity,
+      paging: activityPaging,
+      fallbackDisplayMode: fallbackDisplayMode,
+    );
     return message;
   }
 
@@ -805,8 +882,49 @@ class ChatDisplayTurnState {
       tools.isNotEmpty ||
       asks.isNotEmpty ||
       workforce != null ||
+      activity.isNotEmpty ||
+      activityPaging != null ||
       displayActivityStatus.isNotEmpty ||
       error.trim().isNotEmpty;
+}
+
+void _attachPagedActivityToChatMessage(
+  ChatMessage message, {
+  required List<ProjectChatMessage> activity,
+  required PagedActivityPaging? paging,
+  required ConversationDisplayMode fallbackDisplayMode,
+}) {
+  if (paging == null) {
+    return;
+  }
+  final itemIds = <String>{};
+  final elements = <ConversationElement>[];
+  for (final projectMessage in activity) {
+    final stableId = projectMessage.id.trim().isNotEmpty
+        ? projectMessage.id.trim()
+        : projectMessage.seq > 0
+            ? 'activity-${projectMessage.seq}'
+            : '';
+    if (stableId.isNotEmpty) {
+      itemIds.add(stableId);
+    }
+    final chatActivity = projectMessage.toChatMessage(
+      fallbackDisplayMode: fallbackDisplayMode,
+    );
+    final displayElements = chatActivity.displayElements;
+    if (displayElements.isNotEmpty) {
+      elements.addAll(displayElements);
+    } else if (chatActivity.text.trim().isNotEmpty) {
+      elements.add(ConversationElement.text(chatActivity.text));
+    }
+  }
+  message.setPagedActivity(PagedActivityState(
+    items: elements,
+    itemIds: itemIds,
+    hasOlderActivity: paging.hasOlderActivity,
+    olderActivityCursor: paging.olderActivityCursor,
+    activityPageSize: paging.activityPageSize,
+  ));
 }
 
 class ChatDisplayStateMetrics {

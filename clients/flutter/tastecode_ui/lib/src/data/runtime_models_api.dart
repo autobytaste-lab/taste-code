@@ -1090,6 +1090,39 @@ class TasteCodeApi implements RuntimeApiClient {
   }
 
   @override
+  Future<PagedActivityPage> fetchOlderChatActivity(
+    String chatId, {
+    required String cursor,
+    String? cwd,
+  }) async {
+    final trimmedChatId = chatId.trim();
+    final trimmedCursor = cursor.trim();
+    if (trimmedChatId.isEmpty) {
+      throw TasteCodeApiException(400, 'chat id is required');
+    }
+    if (trimmedCursor.isEmpty) {
+      throw TasteCodeApiException(400, 'activity cursor is required');
+    }
+    var requestPath =
+        '/api/chat-state/${Uri.encodeComponent(trimmedChatId)}/activity'
+        '?cursor=${Uri.encodeQueryComponent(trimmedCursor)}';
+    if (cwd?.trim().isNotEmpty ?? false) {
+      requestPath = '$requestPath&cwd=${Uri.encodeQueryComponent(cwd!.trim())}';
+    }
+    final response =
+        await _client.get(_uri(requestPath)).timeout(_serverRequestTimeout);
+    if (response.statusCode != 200) {
+      final body = _jsonMap(jsonDecode(response.body));
+      final error = _string(body['error']).trim();
+      throw TasteCodeApiException(
+        response.statusCode,
+        error.isEmpty ? response.body : error,
+      );
+    }
+    return PagedActivityPage.fromJson(_jsonMap(jsonDecode(response.body)));
+  }
+
+  @override
   Future<ChatHistoryMutationResult> archiveProjectChatHistory(
     String chatId, {
     String? cwd,

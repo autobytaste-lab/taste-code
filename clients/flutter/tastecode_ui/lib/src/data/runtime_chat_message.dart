@@ -56,6 +56,45 @@ ChatTurnMessageTimestamps timestampsForOutgoingTurn({DateTime? now}) {
   );
 }
 
+class PagedActivityState {
+  PagedActivityState({
+    List<ConversationElement> items = const [],
+    Set<String> itemIds = const {},
+    this.hasOlderActivity = false,
+    this.olderActivityCursor = '',
+    this.activityPageSize = 8,
+    this.loadingOlderActivity = false,
+    this.olderActivityError = '',
+  })  : items = List<ConversationElement>.of(items),
+        itemIds = Set<String>.of(itemIds);
+
+  final List<ConversationElement> items;
+  final Set<String> itemIds;
+  bool hasOlderActivity;
+  String olderActivityCursor;
+  int activityPageSize;
+  bool loadingOlderActivity;
+  String olderActivityError;
+}
+
+ConversationElement? _conversationElementFromPagedActivityMessage(
+  ProjectChatMessage message,
+) {
+  if (message.elements.isNotEmpty) {
+    return message.elements.first;
+  }
+  if (message.tools.isNotEmpty) {
+    return ConversationElement.tool(message.tools.first);
+  }
+  if (message.reasoningText.trim().isNotEmpty) {
+    return ConversationElement.reasoning(message.reasoningText);
+  }
+  if (message.text.trim().isNotEmpty) {
+    return ConversationElement.text(message.text);
+  }
+  return null;
+}
+
 class ChatMessage {
   ChatMessage.user(
     String text, {
@@ -181,6 +220,9 @@ class ChatMessage {
   int ttftMs = 0;
   double tokensPerSecond = 0.0;
 
+  /// Cursor-paged retained activity attached to a running assistant turn.
+  PagedActivityState? pagedActivity;
+
   String get text => _textCache ??= _textBuffer.toString();
 
   int get textLength => _textLength;
@@ -292,6 +334,71 @@ class ChatMessage {
       return;
     }
     activity = compact;
+    _markRenderDirty();
+  }
+
+  void setPagedActivity(PagedActivityState state) {
+    pagedActivity = state;
+    _markRenderDirty();
+  }
+
+  void prependOlderPagedActivity(PagedActivityPage page) {
+    final state = pagedActivity ?? PagedActivityState();
+    final newItems = <ConversationElement>[];
+    final newIds = <String>{};
+    for (final item in page.items) {
+      final element = _conversationElementFromPagedActivityMessage(item);
+      if (element == null) {
+        continue;
+      }
+      final stableId = item.id.trim().isNotEmpty
+          ? item.id.trim()
+          : 'seq:${item.seq}:${item.role}:${item.text.hashCode}';
+      if (state.itemIds.contains(stableId) || !newIds.add(stableId)) {
+        continue;
+      }
+      newItems.add(element);
+    }
+    state.items.insertAll(0, newItems);
+    state.itemIds.addAll(newIds);
+    state.hasOlderActivity = page.hasOlderActivity;
+    state.olderActivityCursor = page.olderActivityCursor;
+    state.activityPageSize = page.activityPageSize;
+    state.loadingOlderActivity = false;
+    state.olderActivityError = page.error;
+    pagedActivity = state;
+    _markRenderDirty();
+  }
+
+  void prependPagedActivity({
+    required List<String> ids,
+    required List<ConversationElement> elements,
+    required bool hasOlderActivity,
+    required String olderActivityCursor,
+    int? activityPageSize,
+  }) {
+    final state = pagedActivity ??= PagedActivityState();
+    final additions = <ConversationElement>[];
+    for (var i = 0; i < elements.length; i += 1) {
+      final id = i < ids.length ? ids[i].trim() : '';
+      if (id.isNotEmpty && state.itemIds.contains(id)) {
+        continue;
+      }
+      additions.add(elements[i]);
+      if (id.isNotEmpty) {
+        state.itemIds.add(id);
+      }
+    }
+    if (additions.isNotEmpty) {
+      state.items.insertAll(0, additions);
+    }
+    state.hasOlderActivity = hasOlderActivity;
+    state.olderActivityCursor = olderActivityCursor.trim();
+    if (activityPageSize != null && activityPageSize > 0) {
+      state.activityPageSize = activityPageSize;
+    }
+    state.loadingOlderActivity = false;
+    state.olderActivityError = '';
     _markRenderDirty();
   }
 

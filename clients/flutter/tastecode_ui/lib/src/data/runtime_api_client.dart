@@ -180,6 +180,12 @@ abstract interface class RuntimeChatApiClient {
     String? cwd,
   });
 
+  Future<PagedActivityPage> fetchOlderChatActivity(
+    String chatId, {
+    required String cursor,
+    String? cwd,
+  });
+
   Future<ChatHistoryMutationResult> archiveProjectChatHistory(
     String chatId, {
     String? cwd,
@@ -330,6 +336,28 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
         cwd: cwd,
         title: title,
         modelRoute: modelRoute,
+      );
+    } finally {
+      httpApi.dispose();
+    }
+  }
+
+  @override
+  Future<PagedActivityPage> fetchOlderChatActivity(
+    String chatId, {
+    required String cursor,
+    String? cwd,
+  }) async {
+    final httpApi = TasteCodeApi(
+      baseUrl: httpBaseUrl,
+      pairingToken: pairingToken,
+      runtimeAuthToken: runtimeAuthToken,
+    );
+    try {
+      return await httpApi.fetchOlderChatActivity(
+        chatId,
+        cursor: cursor,
+        cwd: cwd,
       );
     } finally {
       httpApi.dispose();

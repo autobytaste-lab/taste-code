@@ -660,6 +660,9 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       loadingEarlierMessages: _loadingEarlierMessageIds
           .contains(canonicalChatHistoryId(_activeChatId)),
       onLoadEarlierMessages: _loadEarlierMessagesForActiveChat,
+      loadingOlderActivity: _loadingOlderActivityIds
+          .contains(canonicalChatHistoryId(_activeChatId)),
+      onLoadOlderActivity: _loadOlderActivityForActiveChat,
     );
   }
 

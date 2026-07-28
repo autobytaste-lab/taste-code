@@ -791,6 +791,8 @@ class _TasteCodeConversationSurface extends StatefulWidget {
     this.hasMoreBefore = false,
     this.loadingEarlierMessages = false,
     this.onLoadEarlierMessages,
+    this.loadingOlderActivity = false,
+    this.onLoadOlderActivity,
   });
 
   final String chatId;
@@ -819,6 +821,8 @@ class _TasteCodeConversationSurface extends StatefulWidget {
   final bool hasMoreBefore;
   final bool loadingEarlierMessages;
   final VoidCallback? onLoadEarlierMessages;
+  final bool loadingOlderActivity;
+  final VoidCallback? onLoadOlderActivity;
 
   @override
   State<_TasteCodeConversationSurface> createState() =>
@@ -961,8 +965,13 @@ class _TasteCodeConversationSurfaceState
         : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
     final showRevealEarlierRendered = skippedMessageCount > 0;
-    final leadingControlSlots =
-        (widget.hasMoreBefore ? 1 : 0) + (showRevealEarlierRendered ? 1 : 0);
+    final hasOlderActivity = widget.messages.any((message) {
+      final activity = message.pagedActivity;
+      return activity != null && activity.hasOlderActivity;
+    });
+    final leadingControlSlots = (widget.hasMoreBefore ? 1 : 0) +
+        (hasOlderActivity ? 1 : 0) +
+        (showRevealEarlierRendered ? 1 : 0);
     final itemCount = (renderCompletedHistoryTurns
             ? completedHistoryTurns.length
             : visibleMessages.length) +
@@ -1001,6 +1010,17 @@ class _TasteCodeConversationSurfaceState
                           return _LoadEarlierMessagesBanner(
                             loading: widget.loadingEarlierMessages,
                             onLoad: widget.onLoadEarlierMessages ?? () {},
+                          );
+                        }
+                        controlIndex -= 1;
+                      }
+                      if (hasOlderActivity) {
+                        if (controlIndex == 0) {
+                          return _LoadEarlierMessagesBanner(
+                            label: 'Load older running activity',
+                            loadingLabel: 'Loading older activity…',
+                            loading: widget.loadingOlderActivity,
+                            onLoad: widget.onLoadOlderActivity ?? () {},
                           );
                         }
                         controlIndex -= 1;
@@ -1222,10 +1242,14 @@ class _LoadEarlierMessagesBanner extends StatelessWidget {
   const _LoadEarlierMessagesBanner({
     required this.loading,
     required this.onLoad,
+    this.label = 'Load earlier messages',
+    this.loadingLabel = 'Loading earlier…',
   });
 
   final bool loading;
   final VoidCallback onLoad;
+  final String label;
+  final String loadingLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1264,7 +1288,7 @@ class _LoadEarlierMessagesBanner extends StatelessWidget {
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               child: Text(
-                loading ? 'Loading earlier…' : 'Load earlier messages',
+                loading ? loadingLabel : label,
                 key: ValueKey(loading),
                 style: TextStyle(
                   color: palette.neutralActive,
