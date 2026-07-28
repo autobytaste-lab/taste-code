@@ -89,6 +89,23 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _loadSkills() async {
+    if (!tasteCodeSkillsEnabled) {
+      if (!mounted) {
+        return;
+      }
+      _setHomeState(() {
+        _skills = const [];
+        _selectedSkill = null;
+        _skillsLoading = false;
+        _skillsSaving = false;
+        _skillsError = '';
+        _inputController.skills = const [];
+        for (final chat in _chats) {
+          chat.activeSkills = const [];
+        }
+      });
+      return;
+    }
     _setHomeState(() {
       _skillsLoading = true;
       _skillsError = '';
@@ -119,6 +136,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _selectSkill(SkillCatalogEntry skill) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _skillsLoading = true;
       _skillsError = '';
@@ -144,6 +164,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _createSkill(String name, String markdown) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _skillsSaving = true;
       _skillsError = '';
@@ -168,6 +191,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _saveSkill(String id, String markdown) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _skillsSaving = true;
       _skillsError = '';
@@ -194,6 +220,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _deleteSkill(String id) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _skillsSaving = true;
       _skillsError = '';
@@ -216,6 +245,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _copySkill(String id, String name) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _skillsSaving = true;
       _skillsError = '';
@@ -245,6 +277,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _runSkillInNewChat(SkillCatalogEntry skill) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     final ref = skill.toActiveRef(primary: true);
     final chat = ChatConversation(
       id: newLocalChatId(_nextChatId++),
@@ -270,6 +305,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<void> _addSkillToCurrentChat(SkillCatalogEntry skill) async {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     final chat = _activeChat;
     if (chat.activeSkills.any((existing) => existing.id == skill.id)) {
       _setHomeState(() {
@@ -291,6 +329,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   void _removeActiveSkillFromChat(ActiveSkillRef skill) {
+    if (!tasteCodeSkillsEnabled) {
+      return;
+    }
     final chat = _activeChat;
     _setHomeState(() {
       chat.activeSkills.removeWhere((item) => item.id == skill.id);
@@ -309,6 +350,12 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<List<PluginSummaryItem>> _loadPlugins() async {
+    if (!tasteCodePluginsEnabled) {
+      if (mounted) {
+        _setHomeState(() => _applyPluginSummaries(const []));
+      }
+      return const <PluginSummaryItem>[];
+    }
     final plugins = await _api.fetchPlugins();
     if (!mounted) {
       return plugins;
@@ -321,6 +368,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     String id,
     bool enabled,
   ) async {
+    if (!tasteCodePluginsEnabled) {
+      return const <PluginSummaryItem>[];
+    }
     final plugins = await _api.setPluginEnabled(id, enabled);
     if (!mounted) {
       return plugins;
@@ -332,6 +382,15 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   Future<PluginMcpGuideResult> _createPluginMcpGuide(
     PluginMcpGuideRequest request,
   ) async {
+    if (!tasteCodePluginsEnabled) {
+      return PluginMcpGuideResult(
+        pluginId: '',
+        manifestPath: '',
+        sourceKind: '',
+        serverName: '',
+        plugins: const [],
+      );
+    }
     final result = await _api.createPluginMcpGuide(request);
     if (!mounted) {
       return result;
@@ -341,6 +400,11 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<McpProvidersResponse> _loadMcpProviders() {
+    if (!tasteCodePluginsEnabled) {
+      return Future.value(
+        const McpProvidersResponse(providers: [], failures: []),
+      );
+    }
     return _api.fetchMcpProviders();
   }
 
@@ -356,6 +420,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     String id,
     bool enabled,
   ) async {
+    if (!tasteCodePluginsEnabled) {
+      return const McpProvidersResponse(providers: [], failures: []);
+    }
     final response = await _api.setMcpProviderEnabled(id, enabled);
     await _loadPlugins();
     return response;
@@ -365,6 +432,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     String id,
     String approvalPolicy,
   ) async {
+    if (!tasteCodePluginsEnabled) {
+      return const McpProvidersResponse(providers: [], failures: []);
+    }
     final response = await _api.setMcpProviderApprovalPolicy(
       id,
       approvalPolicy,
@@ -378,6 +448,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
     required String key,
     required String value,
   }) async {
+    if (!tasteCodePluginsEnabled) {
+      return const McpProvidersResponse(providers: [], failures: []);
+    }
     final response = await _api.setMcpProviderSecret(
       id: id,
       key: key,
@@ -388,6 +461,9 @@ extension _TasteCodeHomeRuntime on _TasteCodeHomeState {
   }
 
   Future<McpProvidersResponse> _retryMcpProvider(String id) async {
+    if (!tasteCodePluginsEnabled) {
+      return const McpProvidersResponse(providers: [], failures: []);
+    }
     final response = await _api.retryMcpProvider(id);
     await _loadPlugins();
     return response;

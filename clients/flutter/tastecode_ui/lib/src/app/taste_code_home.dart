@@ -357,6 +357,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   bool _tailscaleTabOpen = false;
   bool _monitorTabOpen = true;
   bool _diagnosticsTabOpen = false;
+  bool _providerUsageTabOpen = true;
   bool _trellisTabOpen = true;
   bool _transcriberTabOpen = true;
   bool _gsdTabOpen = false;
@@ -494,7 +495,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
 
   void _handleDeepLink(String link) {
     final normalized = link.trim();
-    if (normalized.isEmpty || !mounted) {
+    if (normalized.isEmpty || !mounted || !tasteCodePluginsEnabled) {
       return;
     }
     _setHomeState(() {
@@ -841,7 +842,7 @@ class _TasteCodeHomeState extends State<TasteCodeHome>
   @override
   Widget build(BuildContext context) {
     _chatPerformanceProbe.recordHomeBuild();
-    final showPluginsPage = _pluginsPageVisible;
+    final showPluginsPage = tasteCodePluginsEnabled && _pluginsPageVisible;
     final showProviderManagerPage = _providerManagerPageVisible;
     final showStandalonePage = showPluginsPage || showProviderManagerPage;
     final activeChat = _activeChat;

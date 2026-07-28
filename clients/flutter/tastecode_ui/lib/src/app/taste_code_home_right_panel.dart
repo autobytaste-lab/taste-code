@@ -26,6 +26,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     _tailscaleTabOpen = false;
     _monitorTabOpen = true;
     _diagnosticsTabOpen = false;
+    _providerUsageTabOpen = true;
     _trellisTabOpen = true;
     _transcriberTabOpen = true;
     _gsdTabOpen = false;
@@ -37,10 +38,11 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   bool get _gsdTabAvailable => _uiMode == TasteCodeUIMode.gsd;
 
   bool get _autoByTasteTabAvailable =>
-      _uiMode == TasteCodeUIMode.AutoByTaste ||
-      _uiMode == TasteCodeUIMode.featureManager ||
-      _uiMode == TasteCodeUIMode.pluginMcp ||
-      _projectAutoByTaste.active;
+      tasteCodePluginRightPanelEnabled &&
+      (_uiMode == TasteCodeUIMode.AutoByTaste ||
+          _uiMode == TasteCodeUIMode.featureManager ||
+          _uiMode == TasteCodeUIMode.pluginMcp ||
+          _projectAutoByTaste.active);
 
   void _setUIMode(TasteCodeUIMode mode) {
     _setHomeState(() {
@@ -107,12 +109,15 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
       diagnosticsTabOpen: _diagnosticsTabOpen,
+      providerUsageTabOpen: _providerUsageTabOpen,
       trellisTabOpen: _trellisTabOpen,
       transcriberTabOpen: _transcriberTabOpen,
       sessionsTabOpen: _sessionsTabOpen,
       gsdTabAvailable: _gsdTabAvailable,
       gsdTabOpen: _gsdTabOpen,
-      hasPluginTabs: _openPluginTabIds.isNotEmpty,
+      hasPluginTabs: tasteCodePluginsEnabled &&
+          tasteCodePluginRightPanelEnabled &&
+          _openPluginTabIds.isNotEmpty,
       hasMarkdownTabs: _markdownArtifactTabs.isNotEmpty,
       hasXlsxTabs: _xlsxArtifactTabs.isNotEmpty,
       hasBrowserTabs: _browserTabs.isNotEmpty,
@@ -134,7 +139,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         _selectedBrowserTabId.isEmpty) {
       _selectedBrowserTabId = _browserTabs.last.id;
     }
-    if (_reviewMode == ReviewPanelMode.plugin &&
+    if (tasteCodePluginsEnabled &&
+        tasteCodePluginRightPanelEnabled &&
+        _reviewMode == ReviewPanelMode.plugin &&
         _openPluginTabIds.isNotEmpty &&
         !_openPluginTabIds.contains(_selectedPluginTabId)) {
       _selectedPluginTabId = _openPluginTabIds.first;
@@ -340,6 +347,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
           closed = _diagnosticsTabOpen;
           _diagnosticsTabOpen = false;
           break;
+        case 'provider-usage':
+          closed = _providerUsageTabOpen;
+          _providerUsageTabOpen = false;
+          break;
         case 'trellis':
           closed = _trellisTabOpen;
           _trellisTabOpen = false;
@@ -433,6 +444,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case ReviewPanelMode.diagnostics:
           _diagnosticsTabOpen = true;
           break;
+        case ReviewPanelMode.providerUsage:
+          _providerUsageTabOpen = true;
+          break;
         case ReviewPanelMode.trellis:
           _trellisTabOpen = true;
           break;
@@ -464,6 +478,11 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
 
   bool _openRightPanelCapability(String capabilityId, {String tabId = ''}) {
     final id = capabilityId.trim();
+    if ((id == 'plugin' &&
+            (!tasteCodePluginsEnabled || !tasteCodePluginRightPanelEnabled)) ||
+        (id == 'AutoByTaste' && !tasteCodePluginRightPanelEnabled)) {
+      return false;
+    }
     if (id.isEmpty) {
       return false;
     }
@@ -500,6 +519,10 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         case 'diagnostics':
           _diagnosticsTabOpen = true;
           _reviewMode = ReviewPanelMode.diagnostics;
+          break;
+        case 'provider-usage':
+          _providerUsageTabOpen = true;
+          _reviewMode = ReviewPanelMode.providerUsage;
           break;
         case 'trellis':
           _trellisTabOpen = true;
@@ -565,6 +588,7 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         id == 'tailscale' ||
         id == 'monitor' ||
         id == 'diagnostics' ||
+        id == 'provider-usage' ||
         id == 'trellis' ||
         id == 'transcriber' ||
         id == 'gsd' ||
@@ -597,6 +621,8 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
         return 'monitor';
       case ReviewPanelMode.diagnostics:
         return 'diagnostics';
+      case ReviewPanelMode.providerUsage:
+        return 'provider-usage';
       case ReviewPanelMode.trellis:
         return 'trellis';
       case ReviewPanelMode.transcriber:
@@ -622,6 +648,12 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
     String commandId,
     RightPanelCommand command,
   ) async {
+    if (!tasteCodePluginsEnabled || !tasteCodePluginRightPanelEnabled) {
+      return RightPanelCommandResult.failed(
+        commandId: commandId,
+        message: 'Plugin right-panel actions are disabled for this build',
+      );
+    }
     final pluginId = command.payloadString('pluginId');
     final tabId = command.payloadString('tabId');
     final actionId = command.payloadString('actionId');
@@ -657,6 +689,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   }
 
   void _selectPluginSidebarTab(String key) {
+    if (!tasteCodePluginsEnabled || !tasteCodePluginRightPanelEnabled) {
+      return;
+    }
     if (key.trim().isEmpty) {
       return;
     }
@@ -683,6 +718,9 @@ extension _TasteCodeHomeRightPanel on _TasteCodeHomeState {
   }
 
   void _restorePluginSidebarTab(String key) {
+    if (!tasteCodePluginsEnabled || !tasteCodePluginRightPanelEnabled) {
+      return;
+    }
     if (key.trim().isEmpty) {
       return;
     }

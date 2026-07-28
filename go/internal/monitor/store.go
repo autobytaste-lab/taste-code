@@ -78,6 +78,7 @@ type TokenUsageTotal struct {
 	CacheCreationTokens float64
 	CacheReadTokens     float64
 	TotalTokens         float64
+	Requests            uint64
 }
 
 type EventFilter struct {
@@ -433,6 +434,7 @@ func (s *Store) SumLLMTokenUsage() ([]TokenUsageTotal, error) {
 		total.CacheCreationTokens += cacheCreationTokens
 		total.CacheReadTokens += cacheReadTokens
 		total.TotalTokens += totalTokens
+		total.Requests++
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

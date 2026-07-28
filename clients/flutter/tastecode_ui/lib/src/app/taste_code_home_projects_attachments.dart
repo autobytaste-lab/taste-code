@@ -389,6 +389,9 @@ extension _TasteCodeHomeProjectsAttachments on _TasteCodeHomeState {
   }
 
   Future<void> _openPluginsPage() async {
+    if (!tasteCodePluginsEnabled) {
+      return;
+    }
     _setHomeState(() {
       _pluginsPageVisible = true;
       _providerManagerPageVisible = false;

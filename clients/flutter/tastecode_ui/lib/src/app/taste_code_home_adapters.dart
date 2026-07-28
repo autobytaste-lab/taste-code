@@ -49,7 +49,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onArchiveAllHistory: _archiveAllProjectChatHistory,
       onOpenSettings: _openSettingsTab,
       onOpenProviderManager: _openProviderManagerPage,
-      onOpenPlugins: _openPluginsPage,
+      onOpenPlugins: tasteCodePluginsEnabled ? _openPluginsPage : () async {},
       onRefresh: _loadWorkspacePanels,
       settings: _settings,
       performanceProbe: _chatPerformanceProbe,
@@ -73,10 +73,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
 
   Widget _buildPluginsPage() {
     return _PluginMarketplacePage(
-      plugins: List.unmodifiable(_plugins),
-      skills: List.unmodifiable(_skills),
+      plugins: tasteCodePluginsEnabled && tasteCodePluginRightPanelEnabled
+          ? List.unmodifiable(_plugins)
+          : const [],
+      skills: tasteCodeSkillsEnabled ? List.unmodifiable(_skills) : const [],
       selectedSkill: _selectedSkill,
-      skillsLoading: _skillsLoading,
+      skillsLoading: tasteCodeSkillsEnabled && _skillsLoading,
       skillsSaving: _skillsSaving,
       skillsError: _skillsError,
       runtimeBaseUrl: _api.baseUrl,
@@ -111,7 +113,7 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onBeginMcpProviderOAuth: _api.beginMcpProviderOAuth,
       mcpInstallDeepLink: _pendingMcpInstallDeepLink,
       onConsumeMcpInstallDeepLink: _consumeMcpInstallDeepLink,
-      onRefreshSkills: _loadSkills,
+      onRefreshSkills: tasteCodeSkillsEnabled ? _loadSkills : () async {},
       onFetchSkillMarketplaceCatalog: ({
         required repository,
         ref = '',
@@ -167,8 +169,14 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       browserTabs: List.unmodifiable(_browserTabs),
       selectedBrowserTabId: _selectedBrowserTabId,
       plugins: List.unmodifiable(_plugins),
-      openPluginTabIds: Set.unmodifiable(_openPluginTabIds),
-      selectedPluginTabId: _selectedPluginTabId,
+      openPluginTabIds:
+          tasteCodePluginsEnabled && tasteCodePluginRightPanelEnabled
+              ? Set.unmodifiable(_openPluginTabIds)
+              : const <String>{},
+      selectedPluginTabId:
+          tasteCodePluginsEnabled && tasteCodePluginRightPanelEnabled
+              ? _selectedPluginTabId
+              : '',
       mode: _reviewMode,
       reviewDiffScope: _reviewDiffScope,
       todosTabOpen: _todosTabOpen,
@@ -182,6 +190,12 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       tailscaleTabOpen: _tailscaleTabOpen,
       monitorTabOpen: _monitorTabOpen,
       diagnosticsTabOpen: _diagnosticsTabOpen,
+      providerUsageTabOpen: _providerUsageTabOpen,
+      providerUsageProbe: _providerUsageProbe,
+      providerUsageActiveModelRoute: _activeChat.modelRoute,
+      providerUsageProviderChoices: _providerChoices,
+      providerUsageModelChoices: _modelChoices,
+      onRefreshProviderUsage: () => _providerUsageProbe.refresh(_api),
       trellisTabOpen: _trellisTabOpen,
       transcriberTabOpen: _transcriberTabOpen,
       diagnosticsProbe: _diagnosticsProbe,
@@ -251,6 +265,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
             _monitorTabOpen = true;
           } else if (mode == ReviewPanelMode.diagnostics) {
             _diagnosticsTabOpen = true;
+          } else if (mode == ReviewPanelMode.providerUsage) {
+            _providerUsageTabOpen = true;
           } else if (mode == ReviewPanelMode.trellis) {
             _trellisTabOpen = true;
           } else if (mode == ReviewPanelMode.transcriber) {
@@ -550,9 +566,11 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       pendingAskAssistantText: _activePendingQuizAskAssistantText,
       attachments: _pendingAttachments,
       queuedInputs: _queuedInputs,
-      skills: List.unmodifiable(_skills),
-      activeSkills: List.unmodifiable(_activeChat.activeSkills),
-      skillsLoading: _skillsLoading,
+      skills: tasteCodeSkillsEnabled ? List.unmodifiable(_skills) : const [],
+      activeSkills: tasteCodeSkillsEnabled
+          ? List.unmodifiable(_activeChat.activeSkills)
+          : const [],
+      skillsLoading: tasteCodeSkillsEnabled && _skillsLoading,
       dropActive: !mobileLayout && _attachmentDropActive,
       voiceRecording: _voiceRecording,
       voiceTranscribing: _voiceTranscribing,
@@ -564,8 +582,8 @@ extension _TasteCodeHomeAdapters on _TasteCodeHomeState {
       onInsertQuickPrompt: _insertPrompt,
       onPickAttachments: _pickAttachments,
       onPickVoiceAudio: _toggleVoiceRecording,
-      onOpenPlugins: _openPluginsPage,
-      onRefreshSkills: _loadSkills,
+      onOpenPlugins: tasteCodePluginsEnabled ? _openPluginsPage : () async {},
+      onRefreshSkills: tasteCodeSkillsEnabled ? _loadSkills : () async {},
       onAddSkillToChat: (skill) => unawaited(_addSkillToCurrentChat(skill)),
       onFilesDropped: (files) => unawaited(_addAttachmentFiles(files)),
       onPasteImage: _pasteClipboardImage,

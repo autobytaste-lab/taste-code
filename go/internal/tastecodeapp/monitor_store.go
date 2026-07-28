@@ -70,8 +70,15 @@ func fromMonitorRows(rows []monitorpkg.TokenUsageTotal) []webui.ProviderUsageRow
 			InputTokens:  uint64(row.InputTokens),
 			OutputTokens: uint64(row.OutputTokens),
 			TotalTokens:  uint64(row.TotalTokens),
-			Requests:     1,
+			Requests:     monitorUsageRequestCount(row),
 		})
 	}
 	return out
+}
+
+func monitorUsageRequestCount(row monitorpkg.TokenUsageTotal) uint64 {
+	if row.Requests == 0 {
+		return 1
+	}
+	return row.Requests
 }

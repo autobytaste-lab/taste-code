@@ -72,14 +72,42 @@ void main() {
       expect(ordered.map((m) => m.text), ['a', 'b', 'c']);
     });
 
-    test('preserves backend order when any seq is zero (legacy)', () {
+    test('sorts mixed seq history by real chronology timestamps', () {
+      final base = DateTime.utc(2024, 1, 1);
+      final messages = [
+        ProjectChatMessage(
+          role: 'assistant',
+          text: 'second',
+          seq: 5,
+          createdAt: base.add(const Duration(seconds: 2)),
+        ),
+        ProjectChatMessage(
+          role: 'user',
+          text: 'first',
+          seq: 0,
+          createdAt: base.add(const Duration(seconds: 1)),
+        ),
+        ProjectChatMessage(
+          role: 'user',
+          text: 'third',
+          seq: 0,
+          createdAt: base.add(const Duration(seconds: 3)),
+        ),
+      ];
+      final ordered = orderProjectChatMessagesForDisplay(messages);
+      expect(ordered.map((m) => m.text), ['first', 'second', 'third']);
+    });
+
+    test('preserves backend order when mixed seq rows have no real timestamps',
+        () {
       final messages = [
         ProjectChatMessage(role: 'user', text: 'first', seq: 0),
         ProjectChatMessage(role: 'assistant', text: 'second', seq: 5),
         ProjectChatMessage(role: 'user', text: 'third', seq: 0),
       ];
       final ordered = orderProjectChatMessagesForDisplay(messages);
-      // No sort applied because not all seqs are non-zero; original order kept.
+      // No timestamp sort is applied because these createdAt values are local
+      // constructor fallbacks, not persisted chronology metadata.
       expect(ordered.map((m) => m.text), ['first', 'second', 'third']);
     });
 
@@ -106,7 +134,63 @@ void main() {
       expect(msg.createdAt.toUtc(), DateTime.utc(2024, 2, 1));
     });
 
-    test('prompt date-time alias drives legacy chronological insertion', () {
+    test(
+        'ProjectChatMessage.fromJson parses alternate user prompt text aliases',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-aliases',
+        'messages': [
+          {
+            'role': 'user',
+            'displayText': 'prompt from displayText',
+            'createdAt': '2024-02-01T00:00:03.000Z',
+          },
+          {
+            'role': 'assistant',
+            'response': 'answer from response',
+            'createdAt': '2024-02-01T00:00:04.000Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'prompt from displayText',
+        'answer from response',
+      ]);
+      expect(conversation.userCount, 1);
+    });
+
+    test(
+        'generic user row createdAt does not override backend transcript order',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-row-timestamp',
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'actual prompt',
+            // Some stores write the user row after the assistant row, so this is
+            // not safe chronology metadata unless a prompt-specific timestamp
+            // alias is present.
+            'createdAt': '2024-02-01T00:00:03.000Z',
+          },
+          {
+            'role': 'assistant',
+            'text': 'assistant reply',
+            'createdAt': '2024-02-01T00:00:02.000Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'actual prompt',
+        'assistant reply',
+      ]);
+    });
+
+    test(
+        'prompt-specific timestamp still repairs legacy assistant-before-user rows',
+        () {
       final messages = <ChatMessage>[
         ChatMessage.assistant(
           'assistant reply',

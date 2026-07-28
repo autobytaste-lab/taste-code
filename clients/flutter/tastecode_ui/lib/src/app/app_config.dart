@@ -31,6 +31,29 @@ const tasteCodeLicenseEnabled = bool.fromEnvironment(
   defaultValue: false,
 );
 
+/// Product-release feature gates for admin-only/optional TasteCode surfaces.
+///
+/// Flutter reads these from compile-time environment values, typically provided
+/// from a release `.env` via `--dart-define-from-file=.env` or explicit
+/// `--dart-define` flags.
+///
+/// Set these to `false` in product builds when TasteCode should not load or
+/// display plugins, plugin right-panel tabs, or skill catalog/mentions.
+const tasteCodePluginsEnabled = bool.fromEnvironment(
+  'TASTECODE_PLUGINS_ENABLED',
+  defaultValue: true,
+);
+
+const tasteCodePluginRightPanelEnabled = bool.fromEnvironment(
+  'TASTECODE_PLUGIN_RIGHT_PANEL_ENABLED',
+  defaultValue: true,
+);
+
+const tasteCodeSkillsEnabled = bool.fromEnvironment(
+  'TASTECODE_SKILLS_ENABLED',
+  defaultValue: true,
+);
+
 const pairedRuntimeUrlKey = 'tastecode.pairedRuntimeUrl';
 const pairedRuntimeTokenKey = 'tastecode.pairedRuntimeToken';
 const sidebarProjectsKey = 'tastecode.sidebarProjects.v1';

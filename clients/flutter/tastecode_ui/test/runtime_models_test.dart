@@ -215,6 +215,52 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       expect(message.elements.single.tool?.running, isFalse);
     });
 
+    test('vLLM display overlay completes duplicate same-input inline tool rows',
+        () {
+      final input = jsonEncode({'command': 'pwd'});
+      final firstBackendTool = RuntimeTool(
+        id: 'call-1',
+        name: 'bash',
+        input: input,
+        output: '/tmp/one',
+        isError: false,
+        running: false,
+      );
+      final secondBackendTool = RuntimeTool(
+        id: 'call-2',
+        name: 'bash',
+        input: input,
+        output: '/tmp/two',
+        isError: false,
+        running: false,
+      );
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      )
+        ..tools[firstBackendTool.key] = firstBackendTool
+        ..tools[secondBackendTool.key] = secondBackendTool
+        ..elements.add(ConversationElement.text('''
+<tool_call>
+{"name":"bash","arguments":{"command":"pwd"}}
+</tool_call>
+<tool_call>
+{"name":"bash","arguments":{"command":"pwd"}}
+</tool_call>
+'''));
+
+      final displayTools = message.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .map((element) => element.tool)
+          .toList();
+
+      expect(displayTools, hasLength(2));
+      expect(displayTools.map((tool) => tool?.running), [isFalse, isFalse]);
+      expect(
+          displayTools.map((tool) => tool?.output), ['/tmp/one', '/tmp/two']);
+    });
+
     test('hydrates message and tool activity createdAt aliases', () {
       final userAt = DateTime.parse('2026-07-18T12:00:00Z');
       final assistantAt = DateTime.parse('2026-07-18T12:00:01Z');

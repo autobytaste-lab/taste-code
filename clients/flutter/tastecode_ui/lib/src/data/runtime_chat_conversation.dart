@@ -314,6 +314,43 @@ String _chatMessageOrderDebugLabel(ChatMessage message) {
 ///    covers transient UI messages and live messages before the first backend event arrives.
 ///
 /// The walk is back-to-front so the common append case (newest message) is O(1).
+/// Sorts an already-materialized chat transcript into stable display order.
+///
+/// Full history hydration can arrive with mixed sequencing metadata. User rows
+/// are especially vulnerable because legacy stores sometimes lack seq or carry
+/// row-write timestamps that are later than the assistant response. The parser
+/// preserves backend array order when metadata is incomplete; this normalizer is
+/// an extra safety pass for complete ChatMessage lists after assistant activity
+/// coalescing/reconciliation.
+void normalizeChatMessagesForStableDisplay(List<ChatMessage> messages) {
+  if (messages.length < 2) {
+    return;
+  }
+  final indexed = messages
+      .asMap()
+      .entries
+      .map((entry) => (index: entry.key, message: entry.value))
+      .toList();
+  final allSequenced = indexed.every((entry) => entry.message.seq > 0);
+  indexed.sort((a, b) {
+    final left = a.message;
+    final right = b.message;
+    if (allSequenced || (left.seq > 0 && right.seq > 0)) {
+      final bySeq = left.seq.compareTo(right.seq);
+      if (bySeq != 0) {
+        return bySeq;
+      }
+      if (left.role != right.role) {
+        return left.role == MessageRole.user ? -1 : 1;
+      }
+    }
+    return a.index.compareTo(b.index);
+  });
+  messages
+    ..clear()
+    ..addAll(indexed.map((entry) => entry.message));
+}
+
 void insertChatMessageInDisplayOrder(
   List<ChatMessage> messages,
   ChatMessage message,
@@ -653,6 +690,11 @@ ChatConversation reconcileRefreshedChatInPlace(
   if (backendRunning) {
     _moveRunningUserPromptBeforeActiveAssistant(existing);
   }
+  // Final normalization ensures that after all merge/insert/dedupe operations,
+  // the message list is in a stable, backend-order-preserving state. This is
+  // the authoritative ordering pass that prevents user prompts from being
+  // misplaced after assistant replies, even when seq/metadata is incomplete.
+  normalizeChatMessagesForStableDisplay(existing.messages);
   return existing;
 }
 

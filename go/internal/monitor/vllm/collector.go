@@ -124,11 +124,24 @@ set +e
 printf 'LOAD_AVG '
 awk '{print $1}' /proc/loadavg 2>/dev/null
 printf 'CPU_USAGE '
-if command -v top >/dev/null 2>&1; then
-  top -bn1 | awk '/Cpu\(s\)|%Cpu/ { line=$0; gsub(/,/, "", line); if (match(line, /[0-9.]+[[:space:]]*id/)) { idle=substr(line, RSTART, RLENGTH); gsub(/[^0-9.]/, "", idle); printf "%.2f
-", 100-idle; found=1; exit } } END { if (!found) print "" }'
+# Use /proc/stat for reliable CPU usage (average since last boot).
+# This is far more reliable than ` + "`top`" + `, which varies across Linux distributions and versions.
+if [ -r /proc/stat ]; then
+  awk 'NR==1 {
+    split($0, a, " ");
+    # Fields: user(2) nice(3) system(4) idle(5) iowait(6) irq(7) softirq(8) steal(9)
+    idle = a[5] + a[6];      # idle + iowait
+    total = 0;
+    for (i = 2; i <= 9; i++) total += a[i];
+    if (total > 0)
+      printf "%.1f\n", 100 * (1 - idle / total)
+    else
+      print "0"
+  }' /proc/stat
+elif command -v top >/dev/null 2>&1; then
+  top -bn1 2>/dev/null | awk '/Cpu\(s\)|%Cpu/ { gsub(/,/, " "); for (i=1; i<=NF; i++) if (tolower($i) == "id") { gsub(/[^0-9.]/, "", $(i-1)); printf "%.1f\n", 100 - $(i-1); exit } }'
 else
-  print ""
+  echo ""
 fi
 printf 'MEMORY '
 free -m 2>/dev/null | awk '/^Mem:/ {print $3 " " $2}'
@@ -136,16 +149,18 @@ printf 'SYSTEM_TEMP '
 if command -v sensors >/dev/null 2>&1; then
   sensors 2>/dev/null | awk '/Package id 0|Tctl|Tdie|CPU/ { if (match($0, /\+[0-9.]+°C/)) { v=substr($0,RSTART+1,RLENGTH-3); print v; exit } }'
 else
-  for f in /sys/class/thermal/thermal_zone*/temp; do [ -r "$f" ] && awk '{printf "%.2f
-", $1/1000}' "$f" && break; done
+  for f in /sys/class/thermal/thermal_zone*/temp; do
+    if [ -r "$f" ]; then
+      awk '{printf "%.2f\n", $1/1000}' "$f"
+      break
+    fi
+  done
 fi
-printf 'NVIDIA_SMI_BEGIN
-'
+printf 'NVIDIA_SMI_BEGIN\n'
 if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=index,name,temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,power.limit --format=csv,noheader,nounits 2>/dev/null
 fi
-printf 'NVIDIA_SMI_END
-'
+printf 'NVIDIA_SMI_END\n'
 `
 }
 

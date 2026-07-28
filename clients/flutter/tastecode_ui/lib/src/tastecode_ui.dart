@@ -73,7 +73,8 @@ export 'app/toast.dart';
 export 'auth/auth_controller.dart';
 export 'auth/auth_shell.dart';
 export 'auth/clerk_auth_client.dart';
-export 'auth/google_oauth_client.dart' show GoogleOAuthClient, GoogleOAuthToken, GoogleOAuthStatus, OAuthUserInfo;
+export 'auth/google_oauth_client.dart'
+    show GoogleOAuthClient, GoogleOAuthToken, GoogleOAuthStatus, OAuthUserInfo;
 export 'auth/google_oauth_token_store.dart';
 export 'auth/runtime_token_store.dart';
 export 'data/chat_thinking_mode.dart';
@@ -215,6 +216,7 @@ part 'components/right_sidebar/right_sidebar.dart';
 
 // runtime/ — server-control, diagnostics, and vLLM monitor panels.
 part 'components/runtime/diagnostics_panel.dart';
+part 'components/runtime/provider_token_usage_panel.dart';
 part 'components/runtime/server_control.dart';
 part 'components/runtime/vllm_monitor_panel.dart';
 

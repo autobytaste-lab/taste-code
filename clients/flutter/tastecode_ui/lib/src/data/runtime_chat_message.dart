@@ -1001,16 +1001,16 @@ String _runtimeToolInputIdentity(RuntimeTool tool) {
 
 ConversationElement _displayElementWithRuntimeToolState(
   ConversationElement element,
-  Map<String, RuntimeTool> runtimeTools,
+  _RuntimeToolDisplayMatcher runtimeToolMatcher,
 ) {
   if (element.kind != ConversationElementKind.tool) {
     return element;
   }
   final displayTool = element.tool;
-  if (displayTool == null || runtimeTools.isEmpty) {
+  if (displayTool == null) {
     return element;
   }
-  final runtimeTool = _findDisplayRuntimeToolMatch(displayTool, runtimeTools);
+  final runtimeTool = runtimeToolMatcher.match(displayTool);
   if (runtimeTool == null) {
     return element;
   }
@@ -1033,36 +1033,71 @@ ConversationElement _displayElementWithRuntimeToolState(
   return replacement;
 }
 
-RuntimeTool? _findDisplayRuntimeToolMatch(
-  RuntimeTool displayTool,
-  Map<String, RuntimeTool> runtimeTools,
-) {
-  final byKey = runtimeTools[displayTool.key];
-  if (byKey != null) {
-    return byKey;
+class _RuntimeToolDisplayMatcher {
+  _RuntimeToolDisplayMatcher(Map<String, RuntimeTool> runtimeTools)
+      : _runtimeTools = runtimeTools;
+
+  final Map<String, RuntimeTool> _runtimeTools;
+  final Set<String> _consumedKeys = <String>{};
+
+  Iterable<RuntimeTool> get unconsumedTools sync* {
+    for (final entry in _runtimeTools.entries) {
+      if (!_consumedKeys.contains(entry.key)) {
+        yield entry.value;
+      }
+    }
   }
-  final displayIdentity = _runtimeToolInputIdentity(displayTool);
-  RuntimeTool? match;
-  for (final runtimeTool in runtimeTools.values) {
-    if (runtimeTool.name.trim() != displayTool.name.trim()) {
-      continue;
-    }
-    if (displayTool.id.trim().isNotEmpty &&
-        runtimeTool.id.trim().isNotEmpty &&
-        displayTool.id.trim() == runtimeTool.id.trim()) {
-      return runtimeTool;
-    }
-    if (displayIdentity.isEmpty ||
-        _runtimeToolInputIdentity(runtimeTool) != displayIdentity) {
-      continue;
-    }
-    if (match != null) {
-      // Ambiguous repeated same-name/same-input calls cannot be paired safely.
+
+  RuntimeTool? match(RuntimeTool displayTool) {
+    if (_runtimeTools.isEmpty) {
       return null;
     }
-    match = runtimeTool;
+    final byKey = _runtimeTools[displayTool.key];
+    if (byKey != null) {
+      _consumedKeys.add(displayTool.key);
+      return byKey;
+    }
+    final displayIdentity = _runtimeToolInputIdentity(displayTool);
+    final exactId = displayTool.id.trim();
+    if (exactId.isNotEmpty) {
+      for (final entry in _runtimeTools.entries) {
+        if (_consumedKeys.contains(entry.key)) {
+          continue;
+        }
+        final runtimeTool = entry.value;
+        if (runtimeTool.id.trim() == exactId &&
+            runtimeTool.name.trim() == displayTool.name.trim()) {
+          _consumedKeys.add(entry.key);
+          return runtimeTool;
+        }
+      }
+    }
+    String? fallbackKey;
+    RuntimeTool? fallback;
+    for (final entry in _runtimeTools.entries) {
+      if (_consumedKeys.contains(entry.key)) {
+        continue;
+      }
+      final runtimeTool = entry.value;
+      if (runtimeTool.name.trim() != displayTool.name.trim()) {
+        continue;
+      }
+      if (displayIdentity.isNotEmpty &&
+          _runtimeToolInputIdentity(runtimeTool) != displayIdentity) {
+        continue;
+      }
+      if (displayIdentity.isEmpty && displayTool.input.trim().isNotEmpty) {
+        continue;
+      }
+      fallbackKey = entry.key;
+      fallback = runtimeTool;
+      break;
+    }
+    if (fallbackKey != null) {
+      _consumedKeys.add(fallbackKey);
+    }
+    return fallback;
   }
-  return match;
 }
 
 List<ConversationElement> _normalisedConversationElementsForDisplay(
@@ -1074,11 +1109,12 @@ List<ConversationElement> _normalisedConversationElementsForDisplay(
   var changed = false;
   final out = <ConversationElement>[];
   final textRun = StringBuffer();
+  final runtimeToolMatcher = _RuntimeToolDisplayMatcher(runtimeTools);
 
   void addDisplayElement(ConversationElement element) {
     final displayElement = _displayElementWithRuntimeToolState(
       element,
-      runtimeTools,
+      runtimeToolMatcher,
     );
     if (!identical(displayElement, element)) {
       changed = true;
@@ -1246,9 +1282,10 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
     final textElements = toolParserParsed.changed
         ? toolParserParsed.elements
         : _vLLMConversationElementsForText(message.text);
+    final runtimeToolMatcher = _RuntimeToolDisplayMatcher(message.tools);
     final reconciledTextElements = textElements
         .map((element) =>
-            _displayElementWithRuntimeToolState(element, message.tools))
+            _displayElementWithRuntimeToolState(element, runtimeToolMatcher))
         .toList(growable: false);
     return List<ConversationElement>.unmodifiable([
       if (message.reasoningText.trim().isNotEmpty && !textContainsThinkTag)
@@ -1256,7 +1293,7 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
       ...reconciledTextElements,
-      for (final tool in message.tools.values.toList())
+      for (final tool in runtimeToolMatcher.unconsumedTools)
         if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
       for (final ask in message.asks) ConversationElement.ask(ask),
     ]);

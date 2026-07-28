@@ -86,6 +86,21 @@ class ProviderUsageProbe extends ChangeNotifier {
       _byProviderId.values.any((usage) => usage.hasReportedUsage) ||
       _lifetimeByProviderId.values.any((usage) => usage.hasReportedUsage);
 
+  /// Read-only latest runtime usage snapshots keyed by provider id.
+  Map<String, RuntimeProviderUsage> get latestUsageByProviderId =>
+      Map.unmodifiable(_byProviderId);
+
+  /// Read-only locally persisted all-time token history keyed by provider id.
+  Map<String, RuntimeProviderUsage> get lifetimeUsageByProviderId =>
+      Map.unmodifiable(_lifetimeByProviderId);
+
+  /// Aggregate of the latest runtime counters currently reported by providers.
+  RuntimeProviderUsage get latestTotalUsage => _sumUsage(_byProviderId.values);
+
+  /// Aggregate of the locally persisted token history across providers.
+  RuntimeProviderUsage get lifetimeTotalUsage =>
+      _sumUsage(_lifetimeByProviderId.values);
+
   /// Starts polling [api] every [pollInterval]. Also fires one refresh
   /// immediately so the dashboard populates without waiting for the first tick.
   /// Safe to call repeatedly — calling again while already polling is a no-op.
@@ -187,6 +202,36 @@ class ProviderUsageProbe extends ChangeNotifier {
     }
     _lastSnapshotByProviderId[key] = snapshot;
     return changed;
+  }
+
+  RuntimeProviderUsage _sumUsage(Iterable<RuntimeProviderUsage> values) {
+    var input = 0;
+    var output = 0;
+    var total = 0;
+    var requests = 0;
+    var cost = 0;
+    var models = 0;
+    var updatedAt = '';
+    for (final usage in values) {
+      input += usage.inputTokens;
+      output += usage.outputTokens;
+      total += usage.displayTotalTokens;
+      requests += usage.requests;
+      cost += usage.costMicros;
+      models += usage.models;
+      if (usage.updatedAt.trim().isNotEmpty) {
+        updatedAt = usage.updatedAt;
+      }
+    }
+    return RuntimeProviderUsage(
+      inputTokens: input,
+      outputTokens: output,
+      totalTokens: total,
+      requests: requests,
+      costMicros: cost,
+      models: models,
+      updatedAt: updatedAt,
+    );
   }
 
   int _positiveDelta(int current, int previous) {

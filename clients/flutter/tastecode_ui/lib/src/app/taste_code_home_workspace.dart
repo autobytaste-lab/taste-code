@@ -66,7 +66,11 @@ extension _TasteCodeHomeWorkspace on _TasteCodeHomeState {
         return;
       }
       unawaited(_loadProjectAutoByTaste());
-      unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
+      if (tasteCodePluginsEnabled) {
+        unawaited(_loadPlugins().catchError((_) => <PluginSummaryItem>[]));
+      } else {
+        _applyPluginSummaries(const []);
+      }
       _setHomeState(() {
         _projectRoot = files;
         _setSavedChatHistoryForWorkspace(workspacePath, chatHistory);

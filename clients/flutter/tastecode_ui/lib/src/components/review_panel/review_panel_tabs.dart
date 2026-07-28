@@ -12,6 +12,7 @@ enum ReviewPanelMode {
   tailscale,
   monitor,
   diagnostics,
+  providerUsage,
   trellis,
   transcriber,
   gsd,
@@ -179,6 +180,9 @@ bool isDedicatedBuiltinPluginTab(
 List<PluginRightSidebarTabBinding> pluginRightSidebarTabs(
   List<PluginSummaryItem> plugins,
 ) {
+  if (!tasteCodePluginsEnabled || !tasteCodePluginRightPanelEnabled) {
+    return const [];
+  }
   final items = <PluginRightSidebarTabBinding>[];
   for (final plugin in plugins) {
     if (!plugin.enabled) {
@@ -250,6 +254,7 @@ ReviewPanelMode effectiveReviewPanelMode({
   bool tailscaleTabOpen = false,
   bool monitorTabOpen = false,
   bool diagnosticsTabOpen = false,
+  bool providerUsageTabOpen = false,
   bool trellisTabOpen = false,
   bool transcriberTabOpen = false,
   bool sessionsTabOpen = false,
@@ -321,6 +326,13 @@ ReviewPanelMode effectiveReviewPanelMode({
         label: 'Diagnostics',
         icon: Icons.bug_report_outlined,
         open: diagnosticsTabOpen,
+      ),
+      RightSidebarTabDescriptor(
+        id: 'provider-usage',
+        mode: ReviewPanelMode.providerUsage,
+        label: 'Token Usage',
+        icon: Icons.query_stats_outlined,
+        open: providerUsageTabOpen,
       ),
       RightSidebarTabDescriptor(
         id: 'trellis',

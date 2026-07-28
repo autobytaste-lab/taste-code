@@ -434,11 +434,21 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
 
   @override
   Future<List<RuntimeProviderChoice>> fetchProviders() async {
-    final response = await _brainConfigClient.getBrainConfig(
-      brainpb.GetBrainConfigRequest(),
-      options: _callOptions(),
+    // Provider token usage is currently attached by the HTTP `/api/providers`
+    // response. The BrainConfig gRPC ProviderChoice proto does not yet expose
+    // the usage summary fields, so reading providers through gRPC silently
+    // drops token counters and the right-panel dashboard renders zeros. Use the
+    // HTTP endpoint for this call until the proto/schema is extended.
+    final httpApi = TasteCodeApi(
+      baseUrl: httpBaseUrl,
+      pairingToken: pairingToken,
+      runtimeAuthToken: runtimeAuthToken,
     );
-    return response.config.providers.map(_providerChoiceFromProto).toList();
+    try {
+      return await httpApi.fetchProviders();
+    } finally {
+      httpApi.dispose();
+    }
   }
 
   @override
@@ -892,27 +902,6 @@ class TasteCodeGrpcApi implements RuntimeApiClient {
       'warnings': config.warnings.toList(),
     };
     return RuntimeSettings.fromJson(body);
-  }
-
-  static RuntimeProviderChoice _providerChoiceFromProto(
-    brainpb.ProviderChoice choice,
-  ) {
-    return RuntimeProviderChoice(
-      id: choice.id,
-      label: choice.label,
-      type: choice.type,
-      provider: choice.provider,
-      model: choice.model,
-      baseUrl: choice.baseUrl,
-      openAIAPI: choice.openaiApi,
-      auth: choice.auth,
-      local: choice.local,
-      conversationDisplay: choice.conversationDisplay,
-      enabled: choice.enabled,
-      available: choice.available,
-      active: choice.active,
-      detail: choice.detail,
-    );
   }
 
   static RuntimeProviderState _providerStateFromProto(

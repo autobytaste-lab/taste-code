@@ -36,7 +36,9 @@ class ProjectChatConversation {
     );
     final messages = _list(json['messages'])
         .map((item) => ProjectChatMessage.fromJson(_jsonMap(item)))
-        .where((message) => message.hasDisplayContent)
+        .where((message) =>
+            message.hasDisplayContent ||
+            _projectMessageHasStructuredToolActivity(message))
         .toList();
     final rawTitle = _string(json['title'], fallback: 'Chat history');
     final fallbackTitle = messages
@@ -132,6 +134,7 @@ class ProjectChatConversation {
       }
       index++;
     }
+    normalizeChatMessagesForStableDisplay(chat.messages);
     assert(() {
       final summary = chatMessageOrderSummary(chat.messages);
       if (!summary.inDisplayOrder) {
@@ -300,13 +303,18 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
       }
     }
     // Prefer the message/activity creation time as the visible chronology for
-    // legacy or partially sequenced history. Some OpenAI-compatible/vLLM rows
-    // can have seq values from persistence or merge order rather than the
-    // actual turn timeline; createdAt is the value the UI shows on hover and is
-    // authoritative for replay order unless every row has a backend sequence.
-    final byCreatedAt = left.createdAt.compareTo(right.createdAt);
-    if (byCreatedAt != 0) {
-      return byCreatedAt;
+    // legacy or partially sequenced history only when both rows carry real
+    // backend chronology timestamps. Rows parsed without timestamps use a local
+    // DateTime.now() fallback; sorting by those synthetic values makes display
+    // order depend on parse timing instead of the saved transcript order.
+    final canSortByCreatedAt =
+        left.hasChronologyTimestamp && right.hasChronologyTimestamp ||
+            _canRepairLegacyAssistantBeforeUserTimestampOrder(a, b);
+    if (canSortByCreatedAt) {
+      final byCreatedAt = left.createdAt.compareTo(right.createdAt);
+      if (byCreatedAt != 0) {
+        return byCreatedAt;
+      }
     }
     if (left.seq > 0 && right.seq > 0) {
       final bySeq = left.seq.compareTo(right.seq);
@@ -321,6 +329,25 @@ List<ProjectChatMessage> orderProjectChatMessagesForDisplay(
   );
 }
 
+bool _canRepairLegacyAssistantBeforeUserTimestampOrder(
+  ({int index, ProjectChatMessage message}) a,
+  ({int index, ProjectChatMessage message}) b,
+) {
+  final leftRole = a.message.role.trim().toLowerCase();
+  final rightRole = b.message.role.trim().toLowerCase();
+  if (leftRole == rightRole) {
+    return false;
+  }
+  final assistant = leftRole == 'assistant' ? a : b;
+  final user = leftRole == 'user' ? a : b;
+  // Generic user row timestamps can be row-write times, so don't let them
+  // reorder already user-first transcripts. They are still useful to repair
+  // legacy rows persisted assistant/activity first and user second.
+  return assistant.index < user.index &&
+      assistant.message.hasChronologyTimestamp &&
+      user.message.createdAt.isBefore(assistant.message.createdAt);
+}
+
 DateTime? _projectChatMessageCreatedAt(Map<String, dynamic> json) {
   final role =
       _string(json['role'], fallback: 'assistant').trim().toLowerCase();
@@ -331,21 +358,44 @@ DateTime? _projectChatMessageCreatedAt(Map<String, dynamic> json) {
   // aliases for user messages; keep generic createdAt handling for assistant
   // rows and legacy payloads without prompt metadata.
   if (role == 'user') {
-    final promptCreatedAt = _nullableDateTime(
-      json['promptCreatedAt'] ??
-          json['prompt_created_at'] ??
-          json['promptCreatedAtMs'] ??
-          json['prompt_created_at_ms'] ??
-          json['userPromptCreatedAt'] ??
-          json['user_prompt_created_at'] ??
-          json['userPromptCreatedAtMs'] ??
-          json['user_prompt_created_at_ms'],
-    );
+    final promptCreatedAt = _projectChatUserPromptCreatedAt(json);
     if (promptCreatedAt != null) {
       return promptCreatedAt;
     }
   }
   return _jsonCreatedAt(json) ?? _projectMessageActivityStartedAt(json);
+}
+
+DateTime? _projectChatUserPromptCreatedAt(Map<String, dynamic> json) {
+  return _nullableDateTime(
+    json['promptCreatedAt'] ??
+        json['prompt_created_at'] ??
+        json['promptCreatedAtMs'] ??
+        json['prompt_created_at_ms'] ??
+        json['userPromptCreatedAt'] ??
+        json['user_prompt_created_at'] ??
+        json['userPromptCreatedAtMs'] ??
+        json['user_prompt_created_at_ms'],
+  );
+}
+
+bool _projectChatMessageHasAuthoritativeChronologyTimestamp(
+  Map<String, dynamic> json,
+  DateTime? createdAt,
+) {
+  if (createdAt == null) {
+    return false;
+  }
+  final role =
+      _string(json['role'], fallback: 'assistant').trim().toLowerCase();
+  if (role == 'user') {
+    // For user rows, generic createdAt/timestamp may be the persistence row write
+    // time, not the actual prompt time. Only prompt-specific aliases or ordered
+    // user elements are safe to use as chronology metadata.
+    return _projectChatUserPromptCreatedAt(json) != null ||
+        _projectMessageActivityStartedAt(json) != null;
+  }
+  return true;
 }
 
 String _projectChatMessageText(Map<String, dynamic> json) {
@@ -361,12 +411,22 @@ String _projectChatMessageText(Map<String, dynamic> json) {
           json['prompt'] ??
           json['userPrompt'] ??
           json['user_prompt'] ??
+          json['displayText'] ??
+          json['display_text'] ??
+          json['displayPrompt'] ??
+          json['display_prompt'] ??
+          json['inputText'] ??
+          json['input_text'] ??
+          json['request'] ??
+          json['query'] ??
           json['message'] ??
           json['input']
       : json['content'] ??
           json['message'] ??
           json['assistantText'] ??
           json['assistant_text'] ??
+          json['displayText'] ??
+          json['display_text'] ??
           json['response'] ??
           json['output'];
   return _string(value);
@@ -410,10 +470,12 @@ class ProjectChatMessage {
     this.conversationDisplayMode = ConversationDisplayMode.auto,
     this.turnSummary,
     DateTime? createdAt,
+    bool? hasChronologyTimestamp,
     List<ChatAttachment> attachments = const [],
     this.id = '',
     this.seq = 0,
   })  : createdAt = createdAt ?? DateTime.now(),
+        hasChronologyTimestamp = hasChronologyTimestamp ?? createdAt != null,
         elements = List<ConversationElement>.unmodifiable(elements),
         tools = List<RuntimeTool>.unmodifiable(tools),
         attachments = List<ChatAttachment>.unmodifiable(attachments);
@@ -425,6 +487,7 @@ class ProjectChatMessage {
           json['displayMode'] ??
           json['display_mode']),
     );
+    final createdAt = _projectChatMessageCreatedAt(json);
     return ProjectChatMessage(
       role: _string(json['role'], fallback: 'assistant'),
       text: _projectChatMessageText(json),
@@ -438,7 +501,12 @@ class ProjectChatMessage {
           .toList(),
       conversationDisplayMode: mode,
       turnSummary: parseTurnSummaryPayload(json),
-      createdAt: _projectChatMessageCreatedAt(json),
+      createdAt: createdAt,
+      hasChronologyTimestamp:
+          _projectChatMessageHasAuthoritativeChronologyTimestamp(
+        json,
+        createdAt,
+      ),
       attachments: _list(json['attachments'])
           .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
           .where((attachment) =>
@@ -457,6 +525,14 @@ class ProjectChatMessage {
   final ConversationDisplayMode conversationDisplayMode;
   final TurnToolSummary? turnSummary;
   final DateTime createdAt;
+
+  /// True when [createdAt] came from backend chronology data (message timestamp,
+  /// prompt timestamp, element/tool timestamp, etc.). False when it is only the
+  /// constructor's local fallback. Synthetic fallback times must not drive
+  /// history sorting because they depend on parse timing and can make the same
+  /// saved chat render in a different order across hydrations.
+  final bool hasChronologyTimestamp;
+
   final List<ChatAttachment> attachments;
 
   /// Stable backend-assigned message id (e.g. "msg-..."). Empty for legacy
