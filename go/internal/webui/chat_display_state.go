@@ -4,8 +4,11 @@
 package webui
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 const (
 	backendChatDisplayTailMessageCount = 80
 	backendChatDisplayPreviewChars     = 12000
+	defaultActiveTurnActivityPageSize  = 8
 )
 
 type chatDisplayStateResponse struct {
@@ -34,23 +38,25 @@ type chatDisplayStateResponse struct {
 }
 
 type chatDisplayTurnState struct {
-	TurnID           uint64         `json:"turnId,omitempty"`
-	StartedAt        string         `json:"startedAt,omitempty"`
-	Closed           bool           `json:"closed"`
-	Seq              int64          `json:"seq"`
-	Text             string         `json:"text,omitempty"`
-	TextPreview      string         `json:"textPreview,omitempty"`
-	Reasoning        string         `json:"reasoning,omitempty"`
-	ReasoningPreview string         `json:"reasoningPreview,omitempty"`
-	Status           string         `json:"status"`
-	FinishReason     string         `json:"finishReason,omitempty"`
-	Error            string         `json:"error,omitempty"`
-	Tools            []toolDTO      `json:"tools,omitempty"`
-	Asks             []askDTO       `json:"asks,omitempty"`
-	Context          *contextDTO    `json:"context,omitempty"`
-	Provider         *providerDTO   `json:"provider,omitempty"`
-	TokenSpeed       *tokenSpeedDTO `json:"tokenSpeed,omitempty"`
-	OutputTruncated  bool           `json:"outputTruncated,omitempty"`
+	TurnID           uint64                 `json:"turnId,omitempty"`
+	StartedAt        string                 `json:"startedAt,omitempty"`
+	Closed           bool                   `json:"closed"`
+	Seq              int64                  `json:"seq"`
+	Text             string                 `json:"text,omitempty"`
+	TextPreview      string                 `json:"textPreview,omitempty"`
+	Reasoning        string                 `json:"reasoning,omitempty"`
+	ReasoningPreview string                 `json:"reasoningPreview,omitempty"`
+	Status           string                 `json:"status"`
+	FinishReason     string                 `json:"finishReason,omitempty"`
+	Error            string                 `json:"error,omitempty"`
+	Tools            []toolDTO              `json:"tools,omitempty"`
+	Asks             []askDTO               `json:"asks,omitempty"`
+	Context          *contextDTO            `json:"context,omitempty"`
+	Provider         *providerDTO           `json:"provider,omitempty"`
+	TokenSpeed       *tokenSpeedDTO         `json:"tokenSpeed,omitempty"`
+	Activity         []chatMessageDTO       `json:"activity,omitempty"`
+	ActivityPaging   *chatActivityPagingDTO `json:"activityPaging,omitempty"`
+	OutputTruncated  bool                   `json:"outputTruncated,omitempty"`
 }
 
 type chatDisplayStateMetrics struct {
@@ -114,7 +120,17 @@ func (s *Server) chatDisplayState(chatID string, workspaceRoot string) chatDispl
 		response.Status = "chat load failed"
 	}
 	if turn, ok := s.activeChatTurn(chatID, workspaceRoot); ok && turn.Hub != nil {
-		state := chatDisplayTurnStateFromEvents(turn, turn.Hub.Snapshot())
+		snapshot := turn.Hub.Snapshot()
+		state := chatDisplayTurnStateFromEvents(turn, snapshot)
+		activityWindow := activeTurnActivityWindow(snapshot, defaultActiveTurnActivityPageSize)
+		activityWindow.ChatID = response.ChatID
+		activityWindow.TurnID = turn.ID
+		state.Activity = activityWindow.Items
+		state.ActivityPaging = &chatActivityPagingDTO{
+			HasOlderActivity:    activityWindow.HasOlderActivity,
+			OlderActivityCursor: activityWindow.OlderActivityCursor,
+			ActivityPageSize:    activityWindow.ActivityPageSize,
+		}
 		response.ActiveTurn = &state
 		response.Running = !state.Closed
 		response.Status = state.Status
@@ -183,6 +199,105 @@ func boundedChatDisplayMessages(messages []chatMessageDTO) []chatMessageDTO {
 	out := make([]chatMessageDTO, backendChatDisplayTailMessageCount)
 	copy(out, messages[tailStart:])
 	return out
+}
+
+func activeTurnActivityWindow(events []streamEvent, limit int) chatActivityPageResponse {
+	activity := chatActivityMessagesFromEvents(events)
+	return activityPageBeforeSeq(activity, 0, limit)
+}
+
+func activeTurnOlderActivityPage(events []streamEvent, cursor string, limit int) (chatActivityPageResponse, error) {
+	beforeSeq, err := parseActivityCursor(cursor)
+	if err != nil {
+		return chatActivityPageResponse{Items: []chatMessageDTO{}, ActivityPageSize: normalizeActivityPageSize(limit)}, err
+	}
+	activity := chatActivityMessagesFromEvents(events)
+	return activityPageBeforeSeq(activity, beforeSeq, limit), nil
+}
+
+func normalizeActivityPageSize(limit int) int {
+	if limit <= 0 {
+		return defaultActiveTurnActivityPageSize
+	}
+	return limit
+}
+
+func parseActivityCursor(cursor string) (int64, error) {
+	trimmed := strings.TrimSpace(cursor)
+	if !strings.HasPrefix(trimmed, "before:") {
+		return 0, fmt.Errorf("invalid activity cursor")
+	}
+	seq, err := strconv.ParseInt(strings.TrimPrefix(trimmed, "before:"), 10, 64)
+	if err != nil || seq <= 0 {
+		return 0, fmt.Errorf("invalid activity cursor")
+	}
+	return seq, nil
+}
+
+func activityCursorBefore(seq int64) string {
+	if seq <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("before:%d", seq)
+}
+
+func activityPageBeforeSeq(activity []chatMessageDTO, beforeSeq int64, limit int) chatActivityPageResponse {
+	limit = normalizeActivityPageSize(limit)
+	end := len(activity)
+	if beforeSeq > 0 {
+		end = 0
+		for i, item := range activity {
+			if item.Seq >= beforeSeq {
+				end = i
+				break
+			}
+			end = i + 1
+		}
+	}
+	if end < 0 {
+		end = 0
+	}
+	start := end - limit
+	if start < 0 {
+		start = 0
+	}
+	items := append([]chatMessageDTO(nil), activity[start:end]...)
+	cursor := ""
+	hasOlder := start > 0
+	if hasOlder && len(items) > 0 {
+		cursor = activityCursorBefore(items[0].Seq)
+	}
+	return chatActivityPageResponse{
+		Items:               items,
+		HasOlderActivity:    hasOlder,
+		OlderActivityCursor: cursor,
+		ActivityPageSize:    limit,
+	}
+}
+
+func chatActivityMessagesFromEvents(events []streamEvent) []chatMessageDTO {
+	items := make([]chatMessageDTO, 0, len(events))
+	for _, event := range events {
+		if event.Seq <= 0 {
+			continue
+		}
+		text := strings.TrimSpace(firstNonEmpty(event.Status, event.Text, event.Reasoning, event.FinishReason, event.Error))
+		if text == "" && event.Tool == nil && event.Ask == nil {
+			continue
+		}
+		item := chatMessageDTO{
+			ID:   fmt.Sprintf("activity-%d", event.Seq),
+			Seq:  event.Seq,
+			Role: "assistant",
+			Text: text,
+		}
+		if event.Tool != nil {
+			item.Tools = []toolDTO{*event.Tool}
+		}
+		items = append(items, item)
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Seq < items[j].Seq })
+	return items
 }
 
 func chatDisplayTurnStateFromEvents(turn activeTurn, events []streamEvent) chatDisplayTurnState {

@@ -237,14 +237,14 @@ type ProviderChoice struct {
 // sourced from the monitor store. All token counts are cumulative across the
 // recorded session history; CostMicros is an estimated USD value (micros).
 type ProviderUsageSummary struct {
-	Provider    string `json:"provider"`
-	InputTokens uint64 `json:"inputTokens"`
+	Provider     string `json:"provider"`
+	InputTokens  uint64 `json:"inputTokens"`
 	OutputTokens uint64 `json:"outputTokens"`
-	TotalTokens uint64 `json:"totalTokens"`
-	Requests    uint64 `json:"requests"`
-	CostMicros  int64  `json:"costMicros"`
-	Models      uint64 `json:"models"`
-	UpdatedAt   string `json:"updatedAt,omitempty"`
+	TotalTokens  uint64 `json:"totalTokens"`
+	Requests     uint64 `json:"requests"`
+	CostMicros   int64  `json:"costMicros"`
+	Models       uint64 `json:"models"`
+	UpdatedAt    string `json:"updatedAt,omitempty"`
 }
 
 // ProviderSwitchRequest asks the runtime to switch the active LLM provider.
@@ -699,6 +699,22 @@ type chatConversationResponse struct {
 	TotalMessages     int              `json:"totalMessages,omitempty"`
 	HasMoreBefore     bool             `json:"hasMoreBefore,omitempty"`
 	Error             string           `json:"error,omitempty"`
+}
+
+type chatActivityPagingDTO struct {
+	HasOlderActivity    bool   `json:"hasOlderActivity"`
+	OlderActivityCursor string `json:"olderActivityCursor,omitempty"`
+	ActivityPageSize    int    `json:"activityPageSize"`
+}
+
+type chatActivityPageResponse struct {
+	ChatID              string           `json:"chatId"`
+	TurnID              uint64           `json:"turnId,omitempty"`
+	Items               []chatMessageDTO `json:"items"`
+	HasOlderActivity    bool             `json:"hasOlderActivity"`
+	OlderActivityCursor string           `json:"olderActivityCursor,omitempty"`
+	ActivityPageSize    int              `json:"activityPageSize"`
+	Error               string           `json:"error,omitempty"`
 }
 
 type chatMessageDTO struct {

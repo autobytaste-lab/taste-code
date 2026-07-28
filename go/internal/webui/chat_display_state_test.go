@@ -5,6 +5,7 @@ package webui
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -174,5 +175,75 @@ func TestChatHistoryTurnStateSeparatesActiveFromRunning(t *testing.T) {
 	}
 	if hub.Closed() {
 		t.Fatal("test precondition failed: terminal hub should still be retained and open")
+	}
+}
+
+func TestActiveTurnActivityWindowNewestEightOldestToNewest(t *testing.T) {
+	events := make([]streamEvent, 0, 12)
+	for i := 1; i <= 12; i++ {
+		events = append(events, streamEvent{
+			Seq:    int64(i),
+			Type:   "status",
+			Status: fmt.Sprintf("step-%02d", i),
+		})
+	}
+
+	window := activeTurnActivityWindow(events, defaultActiveTurnActivityPageSize)
+
+	if len(window.Items) != 8 {
+		t.Fatalf("len(window.Items) = %d, want 8", len(window.Items))
+	}
+	if window.Items[0].Seq != 5 || window.Items[7].Seq != 12 {
+		t.Fatalf("seqs = %d..%d, want 5..12", window.Items[0].Seq, window.Items[7].Seq)
+	}
+	if !window.HasOlderActivity {
+		t.Fatal("HasOlderActivity = false, want true")
+	}
+	if window.OlderActivityCursor != "before:5" {
+		t.Fatalf("OlderActivityCursor = %q, want before:5", window.OlderActivityCursor)
+	}
+}
+
+func TestActiveTurnOlderActivityPageReturnsPreviousEight(t *testing.T) {
+	events := make([]streamEvent, 0, 20)
+	for i := 1; i <= 20; i++ {
+		events = append(events, streamEvent{Seq: int64(i), Type: "status", Status: fmt.Sprintf("step-%02d", i)})
+	}
+
+	page, err := activeTurnOlderActivityPage(events, "before:13", defaultActiveTurnActivityPageSize)
+	if err != nil {
+		t.Fatalf("activeTurnOlderActivityPage returned error: %v", err)
+	}
+
+	if len(page.Items) != 8 {
+		t.Fatalf("len(page.Items) = %d, want 8", len(page.Items))
+	}
+	if page.Items[0].Seq != 5 || page.Items[7].Seq != 12 {
+		t.Fatalf("seqs = %d..%d, want 5..12", page.Items[0].Seq, page.Items[7].Seq)
+	}
+	if !page.HasOlderActivity || page.OlderActivityCursor != "before:5" {
+		t.Fatalf("metadata = hasOlder:%v cursor:%q, want true before:5", page.HasOlderActivity, page.OlderActivityCursor)
+	}
+}
+
+func TestActiveTurnOlderActivityPageExhaustsCursor(t *testing.T) {
+	events := make([]streamEvent, 0, 6)
+	for i := 1; i <= 6; i++ {
+		events = append(events, streamEvent{Seq: int64(i), Type: "status", Status: fmt.Sprintf("step-%02d", i)})
+	}
+
+	page, err := activeTurnOlderActivityPage(events, "before:6", defaultActiveTurnActivityPageSize)
+	if err != nil {
+		t.Fatalf("activeTurnOlderActivityPage returned error: %v", err)
+	}
+
+	if len(page.Items) != 5 {
+		t.Fatalf("len(page.Items) = %d, want 5", len(page.Items))
+	}
+	if page.Items[0].Seq != 1 || page.Items[4].Seq != 5 {
+		t.Fatalf("seqs = %d..%d, want 1..5", page.Items[0].Seq, page.Items[4].Seq)
+	}
+	if page.HasOlderActivity || page.OlderActivityCursor != "" {
+		t.Fatalf("metadata = hasOlder:%v cursor:%q, want false empty", page.HasOlderActivity, page.OlderActivityCursor)
 	}
 }
