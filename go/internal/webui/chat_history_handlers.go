@@ -256,6 +256,58 @@ func parseChatHistoryMutationAction(r *http.Request) (string, error) {
 	return strings.ToLower(strings.TrimSpace(req.Action)), nil
 }
 
+// Server.handleChatActivityPage returns one older cursor page of retained active-turn activity.
+func (s *Server) handleChatActivityPage(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/api/chat-state/")
+	path = strings.TrimSuffix(path, "/activity")
+	if strings.TrimSpace(path) == "" || strings.Contains(path, "/") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "chat id is required"})
+		return
+	}
+	chatID, err := url.PathUnescape(path)
+	if err != nil || strings.TrimSpace(chatID) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid chat id"})
+		return
+	}
+	cursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	if cursor == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "cursor is required"})
+		return
+	}
+	workspaceRoot, workspaceOK := s.requestChatHistoryWorkspaceRoot(r)
+	if !workspaceOK {
+		workspaceRoot = firstNonEmpty(s.requestWorkspaceRoot(r), strings.TrimSpace(s.cfg.CWD))
+	}
+	turn, ok := s.activeChatTurn(chatID, workspaceRoot)
+	if !ok || turn.Hub == nil {
+		writeJSON(w, http.StatusNotFound, chatActivityPageResponse{
+			ChatID:           canonicalChatHistoryID(chatID),
+			Items:            []chatMessageDTO{},
+			ActivityPageSize: defaultActiveTurnActivityPageSize,
+			Error:            "active turn not found",
+		})
+		return
+	}
+	page, err := activeTurnOlderActivityPage(turn.Hub.Snapshot(), cursor, defaultActiveTurnActivityPageSize)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, chatActivityPageResponse{
+			ChatID:           canonicalChatHistoryID(chatID),
+			TurnID:           turn.ID,
+			Items:            []chatMessageDTO{},
+			ActivityPageSize: defaultActiveTurnActivityPageSize,
+			Error:            err.Error(),
+		})
+		return
+	}
+	page.ChatID = canonicalChatHistoryID(chatID)
+	page.TurnID = turn.ID
+	writeJSON(w, http.StatusOK, page)
+}
+
 // Server.handleSessions implements the handle sessions operation for the Server receiver.
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {

@@ -63,7 +63,7 @@ Flutter files:
 - Modify: `go/internal/webui/chat_display_state.go`
 - Test: `go/internal/webui/chat_display_state_test.go`
 
-- [ ] **Step 1: Write failing backend tests for active-turn paging helpers**
+- [x] **Step 1: Write failing backend tests for active-turn paging helpers**
 
 Add these tests to `go/internal/webui/chat_display_state_test.go`:
 
@@ -141,7 +141,7 @@ func TestActiveTurnOlderActivityPageExhaustsCursor(t *testing.T) {
 
 If `fmt` is not imported in that test file, add it to the import block.
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run:
 
@@ -151,7 +151,7 @@ go test ./go/internal/webui -run 'TestActiveTurn(ActivityWindow|OlderActivityPag
 
 Expected: FAIL with undefined symbols such as `activeTurnActivityWindow`, `defaultActiveTurnActivityPageSize`, or missing DTO fields.
 
-- [ ] **Step 3: Add DTOs and helper implementation**
+- [x] **Step 3: Add DTOs and helper implementation**
 
 In `go/internal/webui/api_types.go`, add these DTOs near `chatMessageDTO`:
 
@@ -294,7 +294,7 @@ Add imports to `chat_display_state.go` if missing:
 	"strconv"
 ```
 
-- [ ] **Step 4: Attach initial newest activity window to active turn**
+- [x] **Step 4: Attach initial newest activity window to active turn**
 
 In `chatDisplayState`, after `state := chatDisplayTurnStateFromEvents(turn, turn.Hub.Snapshot())`, compute and attach the window:
 
@@ -314,7 +314,7 @@ In `chatDisplayState`, after `state := chatDisplayTurnStateFromEvents(turn, turn
 
 Replace the existing single `turn.Hub.Snapshot()` call in that block so the same snapshot is used for the active projection and paging metadata.
 
-- [ ] **Step 5: Run backend tests**
+- [x] **Step 5: Run backend tests**
 
 Run:
 
@@ -324,7 +324,7 @@ go test ./go/internal/webui -run 'TestActiveTurn(ActivityWindow|OlderActivityPag
 
 Expected: PASS.
 
-- [ ] **Step 6: Commit backend helper work**
+- [x] **Step 6: Commit backend helper work**
 
 ```bash
 git add go/internal/webui/api_types.go go/internal/webui/chat_display_state.go go/internal/webui/chat_display_state_test.go
@@ -340,7 +340,7 @@ git commit -m "feat: add active turn activity paging helpers"
 - Modify: `go/internal/webui/routes.go`
 - Test: `go/internal/webui/chat_activity_paging_handlers_test.go`
 
-- [ ] **Step 1: Write failing handler tests**
+- [x] **Step 1: Write failing handler tests**
 
 Create `go/internal/webui/chat_activity_paging_handlers_test.go` with:
 
@@ -402,7 +402,7 @@ func TestHandleChatActivityPageReturnsNotFoundWhenNoActiveTurn(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run:
 
@@ -412,7 +412,7 @@ go test ./go/internal/webui -run 'TestHandleChatActivityPage' -count=1
 
 Expected: FAIL because `handleChatActivityPage` is undefined or endpoint parsing is missing.
 
-- [ ] **Step 3: Implement the handler**
+- [x] **Step 3: Implement the handler**
 
 In `go/internal/webui/chat_history_handlers.go`, add:
 
@@ -469,7 +469,7 @@ func (s *Server) handleChatActivityPage(w http.ResponseWriter, r *http.Request) 
 }
 ```
 
-- [ ] **Step 4: Register the route**
+- [x] **Step 4: Register the route**
 
 In `go/internal/webui/routes.go`, ensure `/api/chat-state/` dispatches activity pages before the existing display-state handler. If `registerChatHistoryRoutes` or similar route registration is defined lower in `routes.go`, update the chat-state registration to:
 
@@ -485,7 +485,7 @@ In `go/internal/webui/routes.go`, ensure `/api/chat-state/` dispatches activity 
 
 Keep all other existing chat-history registrations unchanged.
 
-- [ ] **Step 5: Run handler tests**
+- [x] **Step 5: Run handler tests**
 
 Run:
 
@@ -495,7 +495,7 @@ go test ./go/internal/webui -run 'TestHandleChatActivityPage' -count=1
 
 Expected: PASS.
 
-- [ ] **Step 6: Run focused backend package tests**
+- [x] **Step 6: Run focused backend package tests**
 
 Run:
 
