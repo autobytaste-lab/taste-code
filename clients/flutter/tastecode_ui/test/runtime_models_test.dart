@@ -5,6 +5,7 @@ import 'dart:io' as io;
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tastecode_ui/main.dart';
 
 void _chatTurnTimestampTests() {
@@ -251,6 +252,34 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       expect(message.elements.single.tool?.createdAt, toolAt);
     });
 
+    test('hydrates persisted turn summary for loaded chat history', () {
+      final message = ProjectChatMessage.fromJson({
+        'role': 'assistant',
+        'createdAt': '2026-07-18T12:00:01Z',
+        'turnSummary': {
+          'changedFiles': [
+            {
+              'path': 'lib/main.dart',
+              'addedLines': 12,
+              'removedLines': 3,
+            },
+          ],
+        },
+      });
+
+      expect(message.hasDisplayContent, isTrue);
+      expect(message.turnSummary?.hasChanges, isTrue);
+      expect(message.turnSummary?.changedFiles.single.path, 'lib/main.dart');
+
+      final chatMessage = message.toChatMessage();
+
+      expect(chatMessage.turnSummary?.hasChanges, isTrue);
+      expect(
+          chatMessage.turnSummary?.changedFiles.single.path, 'lib/main.dart');
+      expect(chatMessage.turnSummary?.totalAdded, 12);
+      expect(chatMessage.turnSummary?.totalRemoved, 3);
+    });
+
     test(
         'hydrates loaded assistant tool elements with rich top-level tool data',
         () {
@@ -490,6 +519,47 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       expect(tools.map((tool) => tool.output).toList(), [
         '/Users/dev/project',
         'README.md',
+      ]);
+    });
+
+    test('vLLM display overlay completes all matching inline tool rows', () {
+      final message = ChatMessage.assistant(
+        '',
+        turnDone: false,
+        conversationDisplayMode: ConversationDisplayMode.vllm,
+      );
+
+      for (var i = 0; i < 10; i += 1) {
+        final input = jsonEncode({'cmd': 'command $i'});
+        final completed = RuntimeTool(
+          id: i < 3 ? 'display_vllm_tool_$i' : 'call-backend-$i',
+          name: 'Bash',
+          input: input,
+          output: 'output $i',
+          isError: false,
+          running: false,
+        );
+        message.tools[completed.key] = completed;
+        message.elements.add(ConversationElement.tool(RuntimeTool(
+          id: 'display_vllm_tool_$i',
+          name: 'Bash',
+          input: input,
+          output: '',
+          isError: false,
+          running: true,
+        )));
+      }
+
+      final tools = message.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .map((element) => element.tool)
+          .whereType<RuntimeTool>()
+          .toList();
+
+      expect(tools, hasLength(10));
+      expect(tools.where((tool) => tool.running), isEmpty);
+      expect(tools.map((tool) => tool.output).toList(), [
+        for (var i = 0; i < 10; i += 1) 'output $i',
       ]);
     });
 
@@ -736,6 +806,167 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       expect(conversation.messages[1].tools.values.single.name, 'Bash');
     });
 
+    test(
+        'running display state merges active turn into persisted assistant row',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-display-merge-active',
+        'status': 'running',
+        'running': true,
+        'messages': [
+          {
+            'id': 'msg-user-1',
+            'role': 'user',
+            'text': 'Explain duplicate display bugs',
+            'seq': 1,
+            'createdAt': '2026-07-28T01:00:00Z',
+          },
+          {
+            'id': 'msg-assistant-1',
+            'role': 'assistant',
+            'text': 'The issue starts when history and live state overlap.',
+            'seq': 2,
+            'createdAt': '2026-07-28T01:00:01Z',
+          },
+        ],
+        'activeTurn': {
+          'id': 'msg-assistant-1',
+          'role': 'assistant',
+          'text':
+              'The issue starts when history and live state overlap. Use one row.',
+          'seq': 2,
+          'closed': false,
+          'createdAt': '2026-07-28T01:00:01Z',
+        },
+      });
+
+      final conversation = state.toChatConversation(title: 'Chat history');
+
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'Explain duplicate display bugs',
+        'The issue starts when history and live state overlap. Use one row.',
+      ]);
+      expect(
+          conversation.messages.where(
+            (message) => message.role == MessageRole.assistant,
+          ),
+          hasLength(1));
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+      expect(conversation.activeAssistant!.turnDone, isFalse);
+    });
+
+    test(
+        'running display state keeps id-less event-seq active turn after latest user prompt',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-display-event-seq',
+        'status': 'running',
+        'running': true,
+        'messages': [
+          {
+            'id': 'msg-user-1',
+            'role': 'user',
+            'text': 'old prompt',
+            'seq': 1,
+            'createdAt': '2026-07-28T01:00:00Z',
+          },
+          {
+            'id': 'msg-assistant-old',
+            'role': 'assistant',
+            'text': 'old answer with same seq as event',
+            'seq': 2,
+            'createdAt': '2026-07-28T01:00:01Z',
+            'tools': [
+              {
+                'id': 'old-tool',
+                'name': 'Bash',
+                'input': 'pwd',
+                'output': '/tmp/project',
+                'running': false,
+              }
+            ],
+          },
+          {
+            'id': 'msg-user-2',
+            'role': 'user',
+            'text': 'new prompt',
+            'seq': 3,
+            'createdAt': '2026-07-28T01:00:02Z',
+          },
+        ],
+        'activeTurn': {
+          // Backends can report an event seq here instead of a persisted
+          // assistant message seq. It collides with the old assistant row but
+          // belongs after the latest user prompt.
+          'text': 'new answer streaming now',
+          'seq': 2,
+          'closed': false,
+          'createdAt': '2026-07-28T01:00:03Z',
+        },
+      });
+
+      final conversation = state.toChatConversation(title: 'Chat history');
+
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'old prompt',
+        'old answer with same seq as event',
+        'new prompt',
+        'new answer streaming now',
+      ]);
+      expect(conversation.messages[1].id, 'msg-assistant-old');
+      expect(conversation.messages[1].turnDone, isTrue);
+      expect(conversation.activeAssistant, same(conversation.messages.last));
+      expect(conversation.activeAssistant!.seq, 0);
+      expect(conversation.activeAssistant!.turnDone, isFalse);
+    });
+
+    test(
+        'closed display active turn does not create duplicate completed assistant row',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-display-closed-active',
+        'status': 'ready',
+        'running': false,
+        'messages': [
+          {
+            'id': 'msg-user-1',
+            'role': 'user',
+            'text': 'Summarize display state',
+            'seq': 1,
+            'createdAt': '2026-07-28T01:00:00Z',
+          },
+          {
+            'id': 'msg-assistant-1',
+            'role': 'assistant',
+            'text': 'Display state should hydrate one assistant message.',
+            'seq': 2,
+            'createdAt': '2026-07-28T01:00:01Z',
+          },
+        ],
+        'activeTurn': {
+          'id': 'msg-assistant-1',
+          'text': 'Display state should hydrate one assistant message.',
+          'seq': 2,
+          'closed': true,
+          'createdAt': '2026-07-28T01:00:01Z',
+        },
+      });
+
+      final conversation = state.toChatConversation(title: 'Chat history');
+
+      expect(conversation.busy, isFalse);
+      expect(conversation.activeAssistant, isNull);
+      expect(conversation.messages.map((message) => message.text).toList(), [
+        'Summarize display state',
+        'Display state should hydrate one assistant message.',
+      ]);
+      expect(
+          conversation.messages.where(
+            (message) => message.role == MessageRole.assistant,
+          ),
+          hasLength(1));
+    });
+
     test('completed display state clears stale running vLLM tool effects', () {
       final state = ChatDisplayState.fromJson({
         'chatId': 'chat-vllm-done',
@@ -834,6 +1065,91 @@ Use only these temporary uploaded file paths for this request. Do not access or 
       final assistant = conversation.messages.last;
       expect(assistant.role, MessageRole.assistant);
       expect(assistant.text, 'I am working on it.');
+      expect(assistant.activity, 'streaming');
+      expect(assistant.turnDone, isFalse);
+      expect(conversation.activeAssistant, same(assistant));
+    });
+
+    test(
+        'refresh merge does not duplicate active aggregate transcript already in elements',
+        () {
+      final state = ChatDisplayState.fromJson({
+        'chatId': 'chat-refresh-dup',
+        'status': 'running',
+        'running': true,
+        'messages': [
+          {
+            'role': 'user',
+            'text': 'Implement the change',
+            'seq': 1,
+            'created_at': '2026-07-18T12:00:01Z',
+          },
+          {
+            'role': 'assistant',
+            'seq': 2,
+            'created_at': '2026-07-18T12:00:02Z',
+            'elements': [
+              {
+                'kind': 'text',
+                'text': 'Working for 2m 10s...',
+                'created_at': '2026-07-18T12:00:02Z',
+              },
+              {
+                'kind': 'tool',
+                'created_at': '2026-07-18T12:00:03Z',
+                'tool': {
+                  'id': 'call-1',
+                  'name': 'Bash',
+                  'input': jsonEncode({'command': 'dart test'}),
+                  'output': 'All tests passed',
+                  'running': false,
+                },
+              },
+              {
+                'kind': 'text',
+                'text': 'I updated the runtime chat display.',
+                'created_at': '2026-07-18T12:00:04Z',
+              },
+            ],
+          },
+        ],
+        'activeTurn': {
+          // The refreshed backend active-turn projection can contain an
+          // aggregate text bucket for the same ordered transcript that is
+          // already persisted above as elements. It should reopen/enrich the
+          // existing row, not append the aggregate text again.
+          'seq': 2,
+          'closed': false,
+          'status': 'streaming',
+          'text': 'Working for 2m 10s...\nI updated the runtime chat display.',
+          'tools': [
+            {
+              'id': 'call-1',
+              'name': 'Bash',
+              'input': jsonEncode({'command': 'dart test'}),
+              'output': 'All tests passed',
+              'running': false,
+            },
+          ],
+        },
+      });
+
+      final conversation = state.toChatConversation();
+      final assistant = conversation.messages.last;
+      final textElements = assistant.displayElements
+          .where((element) => element.kind == ConversationElementKind.text)
+          .map((element) => element.text)
+          .toList();
+      final toolElements = assistant.displayElements
+          .where((element) => element.kind == ConversationElementKind.tool)
+          .toList();
+
+      expect(conversation.messages, hasLength(2));
+      expect(textElements, [
+        'Working for 2m 10s...',
+        'I updated the runtime chat display.',
+      ]);
+      expect(toolElements, hasLength(1));
       expect(assistant.activity, 'streaming');
       expect(assistant.turnDone, isFalse);
       expect(conversation.activeAssistant, same(assistant));
@@ -2540,6 +2856,70 @@ void main() {
       expect(vllm.usage.hasReportedUsage, isTrue);
     });
 
+    test('parses provider-specific input output token metrics', () {
+      final anthropic = RuntimeProviderUsage.fromJson({
+        'usage': {
+          'input_tokens': 100,
+          'cache_creation_input_tokens': 20,
+          'cache_read_input_tokens': 30,
+          'output_tokens': 40,
+        },
+      });
+      final gemini = RuntimeProviderUsage.fromJson({
+        'usageMetadata': {
+          'promptTokenCount': 300,
+          'candidatesTokenCount': 25,
+          'totalTokenCount': 325,
+        },
+      });
+      final ollama = RuntimeProviderUsage.fromJson({
+        'metrics': {
+          'prompt_eval_count': 55,
+          'eval_count': 12,
+        },
+      });
+      final commaSeparated = RuntimeProviderUsage.fromJson({
+        'token_usage': {
+          'input_token_usage': '1,234',
+          'generated_tokens': '56.0',
+        },
+      });
+
+      expect(anthropic.inputTokens, 150);
+      expect(anthropic.outputTokens, 40);
+      expect(anthropic.displayTotalTokens, 190);
+
+      expect(gemini.inputTokens, 300);
+      expect(gemini.outputTokens, 25);
+      expect(gemini.displayTotalTokens, 325);
+
+      expect(ollama.inputTokens, 55);
+      expect(ollama.outputTokens, 12);
+      expect(ollama.displayTotalTokens, 67);
+
+      expect(commaSeparated.inputTokens, 1234);
+      expect(commaSeparated.outputTokens, 56);
+      expect(commaSeparated.displayTotalTokens, 1290);
+    });
+
+    test('parses string numeric provider usage values', () {
+      final usage = RuntimeProviderUsage.fromJson({
+        'usage': {
+          'input_tokens': '123',
+          'output_tokens': '45',
+          'total_tokens': '168',
+          'request_count': '2',
+        },
+      });
+
+      expect(usage.inputTokens, 123);
+      expect(usage.outputTokens, 45);
+      expect(usage.totalTokens, 168);
+      expect(usage.displayTotalTokens, 168);
+      expect(usage.requests, 2);
+      expect(usage.hasReportedUsage, isTrue);
+    });
+
     test(
         'derives total provider usage from input and output when total is absent',
         () {
@@ -2553,6 +2933,77 @@ void main() {
       expect(usage.totalTokens, 0);
       expect(usage.displayTotalTokens, 125);
       expect(usage.hasReportedUsage, isTrue);
+    });
+
+    test('stores all-time provider token usage deltas locally', () async {
+      SharedPreferences.setMockInitialValues({});
+      final probe = ProviderUsageProbe();
+
+      await probe.recordSnapshotForTesting(
+        'codex',
+        const RuntimeProviderUsage(
+          inputTokens: 100,
+          outputTokens: 25,
+          totalTokens: 125,
+          requests: 1,
+        ),
+      );
+      await probe.recordSnapshotForTesting(
+        'codex',
+        const RuntimeProviderUsage(
+          inputTokens: 160,
+          outputTokens: 40,
+          totalTokens: 200,
+          requests: 2,
+        ),
+      );
+      await probe.recordSnapshotForTesting(
+        'codex',
+        const RuntimeProviderUsage(
+          inputTokens: 160,
+          outputTokens: 40,
+          totalTokens: 200,
+          requests: 2,
+        ),
+      );
+
+      final lifetime = probe.lifetimeUsageFor('codex');
+      expect(lifetime, isNotNull);
+      expect(lifetime!.inputTokens, 160);
+      expect(lifetime.outputTokens, 40);
+      expect(lifetime.displayTotalTokens, 200);
+      expect(lifetime.requests, 2);
+      probe.dispose();
+    });
+
+    test('loads persisted all-time provider token usage', () async {
+      SharedPreferences.setMockInitialValues({
+        'tastecode.providerUsageHistory.v1': jsonEncode({
+          'version': 1,
+          'providers': {
+            'codex': {
+              'inputTokens': 321,
+              'outputTokens': 45,
+              'totalTokens': 366,
+              'requests': 3,
+            },
+          },
+        }),
+      });
+
+      final probe = ProviderUsageProbe();
+      await probe.recordSnapshotForTesting(
+        'other',
+        const RuntimeProviderUsage(inputTokens: 1, outputTokens: 1),
+      );
+
+      final lifetime = probe.lifetimeUsageFor('codex');
+      expect(lifetime, isNotNull);
+      expect(lifetime!.inputTokens, 321);
+      expect(lifetime.outputTokens, 45);
+      expect(lifetime.displayTotalTokens, 366);
+      expect(lifetime.requests, 3);
+      probe.dispose();
     });
   });
 
@@ -16429,6 +16880,65 @@ void _runningChatReselectionReconciliationTests() {
       expect(existing.activeAssistant, same(existing.messages.last));
       expect(existing.messages.last.text, contains('backend caught up'));
       expect(existing.hasLiveWork, isTrue);
+    });
+
+    test(
+        'partial refresh merges backend-completed assistant into optimistic local completion',
+        () {
+      final existing = ChatConversation(
+        id: 'chat-completed-refresh',
+        title: 'Completed chat',
+        workspacePath: '/workspace',
+      );
+      existing.messages.addAll([
+        ChatMessage.user('Please update the history view', seq: 1),
+        ChatMessage.assistant(
+          'I updated the history view and verified the file summary.',
+          seq: 2,
+        )..upsertTool(RuntimeTool(
+            id: 'tool-local',
+            name: 'Bash',
+            input: 'flutter test',
+            output: 'passing',
+            isError: false,
+            running: false,
+          )),
+      ]);
+
+      final refreshedAssistant = ChatMessage.assistant(
+        'I updated the history view and verified the file summary.',
+        id: 'msg-backend-2',
+        seq: 2,
+      );
+      final refreshed = ChatConversation(
+        id: 'chat-completed-refresh',
+        title: 'Completed chat',
+        workspacePath: '/workspace',
+        hasMoreBefore: true,
+        totalBackendMessages: 2,
+      );
+      refreshed.messages.addAll([
+        ChatMessage.user('Please update the history view',
+            id: 'msg-backend-1', seq: 1),
+        refreshedAssistant,
+      ]);
+
+      reconcileRefreshedChatInPlace(
+        existing,
+        refreshed,
+        backendRunning: false,
+      );
+
+      final assistants = existing.messages
+          .where((message) => message.role == MessageRole.assistant)
+          .toList();
+      expect(existing.messages, hasLength(2));
+      expect(assistants, hasLength(1));
+      expect(assistants.single.id, 'msg-backend-2');
+      expect(assistants.single.text,
+          'I updated the history view and verified the file summary.');
+      expect(assistants.single.tools.values.single.output, 'passing');
+      expect(assistants.single.turnDone, isTrue);
     });
 
     test(

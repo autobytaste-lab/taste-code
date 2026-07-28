@@ -4,6 +4,10 @@
 // Extracted from taste_code_home.dart to keep home state focused on state flow.
 part of '../tastecode_ui.dart';
 
+const int _kInitialConversationRenderMessageWindow = 40;
+const int _kConversationRenderMessageWindowIncrement = 40;
+const int _kConversationRenderWindowThreshold = 80;
+
 class _TasteCodeNewChatLanding extends StatelessWidget {
   const _TasteCodeNewChatLanding({
     required this.projectName,
@@ -761,7 +765,7 @@ String _assistantRenderableText(ChatMessage message) {
   return text.isNotEmpty ? text : message.text.trim();
 }
 
-class _TasteCodeConversationSurface extends StatelessWidget {
+class _TasteCodeConversationSurface extends StatefulWidget {
   const _TasteCodeConversationSurface({
     required this.chatId,
     required this.hydrationError,
@@ -816,65 +820,153 @@ class _TasteCodeConversationSurface extends StatelessWidget {
   final bool loadingEarlierMessages;
   final VoidCallback? onLoadEarlierMessages;
 
-  List<ChatMessage> get _orderedMessages =>
-      _conversationMessagesInDisplayOrder(messages);
+  @override
+  State<_TasteCodeConversationSurface> createState() =>
+      _TasteCodeConversationSurfaceState();
+}
 
-  /// Returns the message index for a given list item index, accounting for
-  /// the optional "Load earlier messages" leading slot at index 0.
-  int _messageIndex(int listIndex) => hasMoreBefore ? listIndex - 1 : listIndex;
+class _TasteCodeConversationSurfaceState
+    extends State<_TasteCodeConversationSurface> {
+  int _renderWindow = _kInitialConversationRenderMessageWindow;
+
+  List<ChatMessage> get _orderedMessages =>
+      _conversationMessagesInDisplayOrder(widget.messages);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_maybeRevealEarlierRenderedMessages);
+  }
+
+  @override
+  void didUpdateWidget(covariant _TasteCodeConversationSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.scrollController, widget.scrollController)) {
+      oldWidget.scrollController
+          .removeListener(_maybeRevealEarlierRenderedMessages);
+      widget.scrollController.addListener(_maybeRevealEarlierRenderedMessages);
+    }
+    if (oldWidget.chatId != widget.chatId) {
+      _renderWindow = _kInitialConversationRenderMessageWindow;
+      return;
+    }
+    if (widget.messages.length < oldWidget.messages.length &&
+        _renderWindow > _kInitialConversationRenderMessageWindow) {
+      _renderWindow = _kInitialConversationRenderMessageWindow;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scrollController.removeListener(_maybeRevealEarlierRenderedMessages);
+    super.dispose();
+  }
+
+  /// Returns the message index for a given list item index, accounting for any
+  /// leading lazy-render and backend "Load earlier messages" slots.
+  int _messageIndex({
+    required int listIndex,
+    required int leadingControlSlots,
+    required int skippedMessageCount,
+  }) =>
+      listIndex - leadingControlSlots + skippedMessageCount;
+
+  void _maybeRevealEarlierRenderedMessages() {
+    if (!widget.scrollController.hasClients || !mounted) {
+      return;
+    }
+    final position = widget.scrollController.position;
+    if (position.pixels > position.minScrollExtent + 360) {
+      return;
+    }
+    _revealEarlierRenderedMessages();
+  }
+
+  void _revealEarlierRenderedMessages() {
+    final visibleCount = _dedupedConversationStatusOnlyAssistantBlocks(
+      _orderedMessages,
+    ).length;
+    if (visibleCount <= _renderWindow) {
+      return;
+    }
+    setState(() {
+      _renderWindow = math.min(
+        visibleCount,
+        _renderWindow + _kConversationRenderMessageWindowIncrement,
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    performanceProbe?.recordConversationSurfaceBuild(
-      messageCount: messages.length,
+    widget.performanceProbe?.recordConversationSurfaceBuild(
+      messageCount: widget.messages.length,
     );
     assert(() {
-      final summary = chatMessageOrderSummary(messages);
+      final summary = chatMessageOrderSummary(widget.messages);
       if (!summary.inDisplayOrder) {
         debugPrint(
-          '[TasteCode ChatOrder] ConversationSurface.render chat=$chatId '
-          '$summary trace=${chatMessageOrderTrace(messages)}',
+          '[TasteCode ChatOrder] ConversationSurface.render chat=${widget.chatId} '
+          '$summary trace=${chatMessageOrderTrace(widget.messages)}',
         );
       }
       return true;
     }());
-    final error = hydrationError;
+    final error = widget.hydrationError;
     if (error != null) {
       return _TasteCodeConversationStatus(
         title: 'Couldn’t load conversation details.',
         detail: error,
       );
     }
-    if ((hydrating || running) && messages.isEmpty) {
+    if ((widget.hydrating || widget.running) && widget.messages.isEmpty) {
       return const _TasteCodeConversationStatus(
         title: 'Loading conversation details…',
         loading: true,
       );
     }
-    if (messages.isEmpty) {
+    if (widget.messages.isEmpty) {
       return const _TasteCodeConversationStatus(
         title: 'Start a TasteCode turn or run a slash command.',
       );
     }
     final palette = context.tcPalette;
     final orderedMessages = _orderedMessages;
-    final visibleMessages = _dedupedConversationStatusOnlyAssistantBlocks(
+    final allVisibleMessages = _dedupedConversationStatusOnlyAssistantBlocks(
       orderedMessages,
     );
-    final messageIndexes = _messageIndexes(visibleMessages);
-    final completedHistoryTurns = (completedHistoryReplay ||
-            (!running &&
-                compactAssistantHistory &&
-                _shouldCompactCompletedAssistantHistory(
-                  compactAssistantHistory: compactAssistantHistory,
-                  messages: visibleMessages,
-                )))
+    final windowedMessageCount =
+        allVisibleMessages.length > _kConversationRenderWindowThreshold
+            ? math.min(_renderWindow, allVisibleMessages.length)
+            : allVisibleMessages.length;
+    final skippedMessageCount =
+        allVisibleMessages.length - windowedMessageCount;
+    final visibleMessages = skippedMessageCount > 0
+        ? allVisibleMessages.sublist(skippedMessageCount)
+        : allVisibleMessages;
+    final messageIndexes = _messageIndexes(allVisibleMessages);
+    // Do not eagerly group a very large running background chat into completed
+    // history turns. The latest live turn needs to become visible immediately;
+    // older turns can be rendered incrementally by the window above.
+    final allowCompletedHistoryTurns = skippedMessageCount == 0;
+    final completedHistoryTurns = allowCompletedHistoryTurns &&
+            (widget.completedHistoryReplay ||
+                (!widget.running &&
+                    widget.compactAssistantHistory &&
+                    _shouldCompactCompletedAssistantHistory(
+                      compactAssistantHistory: widget.compactAssistantHistory,
+                      messages: visibleMessages,
+                    )))
         ? completedHistoryTurnsForMessages(visibleMessages)
         : const <CompletedHistoryTurn>[];
     final renderCompletedHistoryTurns = completedHistoryTurns.isNotEmpty;
-    final itemCount = renderCompletedHistoryTurns
-        ? completedHistoryTurns.length + (hasMoreBefore ? 1 : 0)
-        : visibleMessages.length + (hasMoreBefore ? 1 : 0);
+    final showRevealEarlierRendered = skippedMessageCount > 0;
+    final leadingControlSlots =
+        (widget.hasMoreBefore ? 1 : 0) + (showRevealEarlierRendered ? 1 : 0);
+    final itemCount = (renderCompletedHistoryTurns
+            ? completedHistoryTurns.length
+            : visibleMessages.length) +
+        leadingControlSlots;
     return Container(
       color: palette.conversationBackground,
       child: Stack(
@@ -883,14 +975,15 @@ class _TasteCodeConversationSurface extends StatelessWidget {
             children: [
               Expanded(
                 child: _SmoothHistoryReveal(
-                  enabled: hydrating && messages.isEmpty,
+                  enabled: widget.hydrating && widget.messages.isEmpty,
                   revealKey: ValueKey(
-                    'conversation-list-$chatId-${messages.length}-${hydrating ? 'loading' : 'ready'}',
+                    'conversation-list-${widget.chatId}-${widget.messages.length}-${widget.hydrating ? 'loading' : 'ready'}',
                   ),
                   child: ListView.builder(
-                    key: ValueKey('conversation-list-$chatId'),
-                    controller: scrollController,
-                    cacheExtent: deferLatestAssistantRichContent ? 300 : 2000,
+                    key: ValueKey('conversation-list-${widget.chatId}'),
+                    controller: widget.scrollController,
+                    cacheExtent:
+                        widget.deferLatestAssistantRichContent ? 300 : 1200,
                     addAutomaticKeepAlives: false,
                     addRepaintBoundaries: true,
                     addSemanticIndexes: false,
@@ -902,16 +995,27 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                     ),
                     itemCount: itemCount,
                     itemBuilder: (context, listIndex) {
-                      // Leading "Load earlier messages" slot when windowed.
-                      if (hasMoreBefore && listIndex == 0) {
-                        return _LoadEarlierMessagesBanner(
-                          loading: loadingEarlierMessages,
-                          onLoad: onLoadEarlierMessages ?? () {},
-                        );
+                      var controlIndex = listIndex;
+                      if (widget.hasMoreBefore) {
+                        if (controlIndex == 0) {
+                          return _LoadEarlierMessagesBanner(
+                            loading: widget.loadingEarlierMessages,
+                            onLoad: widget.onLoadEarlierMessages ?? () {},
+                          );
+                        }
+                        controlIndex -= 1;
+                      }
+                      if (showRevealEarlierRendered) {
+                        if (controlIndex == 0) {
+                          return _RevealEarlierRenderedMessagesBanner(
+                            hiddenCount: skippedMessageCount,
+                            onReveal: _revealEarlierRenderedMessages,
+                          );
+                        }
+                        controlIndex -= 1;
                       }
                       if (renderCompletedHistoryTurns) {
-                        final turnIndex =
-                            hasMoreBefore ? listIndex - 1 : listIndex;
+                        final turnIndex = controlIndex;
                         final turn = completedHistoryTurns[turnIndex];
                         final turnMessage = turn.userMessage ??
                             (turn.assistantMessages.isNotEmpty
@@ -922,62 +1026,67 @@ class _TasteCodeConversationSurface extends StatelessWidget {
                             : _chatMessageStableWidgetKey(turnMessage);
                         return _CompletedHistoryTurnView(
                           key: ValueKey(
-                              'completed-history-turn-$chatId-$turnKey'),
+                              'completed-history-turn-${widget.chatId}-$turnKey'),
                           turn: turn,
                           turnIndex: turnIndex,
                           isLatestTurn:
                               turnIndex == completedHistoryTurns.length - 1,
-                          activeTurnRevision: activeTurnRevision,
-                          messages: messages,
-                          compactAssistantHistory: compactAssistantHistory,
-                          performanceProbe: performanceProbe,
-                          onAnswerAsk: onAnswerAsk,
-                          onStopTurn: onStopTurn,
-                          workspacePath: workspacePath,
-                          runtimeBaseUrl: runtimeBaseUrl,
-                          onRightPanelCommand: onRightPanelCommand,
-                          onOpenArtifact: onOpenArtifact,
+                          activeTurnRevision: widget.activeTurnRevision,
+                          messages: widget.messages,
+                          compactAssistantHistory:
+                              widget.compactAssistantHistory,
+                          performanceProbe: widget.performanceProbe,
+                          onAnswerAsk: widget.onAnswerAsk,
+                          onStopTurn: widget.onStopTurn,
+                          workspacePath: widget.workspacePath,
+                          runtimeBaseUrl: widget.runtimeBaseUrl,
+                          onRightPanelCommand: widget.onRightPanelCommand,
+                          onOpenArtifact: widget.onOpenArtifact,
                           turnChangeControlsForMessage:
-                              turnChangeControlsForMessage,
+                              widget.turnChangeControlsForMessage,
                           deferLatestAssistantRichContent:
-                              deferLatestAssistantRichContent,
+                              widget.deferLatestAssistantRichContent,
                           showCompletedHistoryThinkingBlocks:
-                              showCompletedHistoryThinkingBlocks,
+                              widget.showCompletedHistoryThinkingBlocks,
                         );
                       }
-                      final index = _messageIndex(listIndex);
-                      final message = visibleMessages[index];
+                      final index = _messageIndex(
+                        listIndex: listIndex,
+                        leadingControlSlots: leadingControlSlots,
+                        skippedMessageCount: skippedMessageCount,
+                      );
+                      final message = allVisibleMessages[index];
                       final messageIndex = messageIndexes[message] ?? index;
                       final isLatestAssistant =
                           message.role == MessageRole.assistant &&
-                              index == visibleMessages.length - 1;
+                              index == allVisibleMessages.length - 1;
                       final messageKey = ValueKey(
-                        'chat-message-$chatId-${_chatMessageStableWidgetKey(message)}',
+                        'chat-message-${widget.chatId}-${_chatMessageStableWidgetKey(message)}',
                       );
                       return _StreamRevisionAwareMessage(
                         key: messageKey,
-                        activeTurnRevision: activeTurnRevision,
+                        activeTurnRevision: widget.activeTurnRevision,
                         isLatestStreaming:
                             isLatestAssistant && !message.turnDone,
                         message: message,
-                        messages: messages,
+                        messages: widget.messages,
                         messageIndex: messageIndex,
-                        messageCount: messages.length,
-                        compactAssistantHistory: compactAssistantHistory,
-                        performanceProbe: performanceProbe,
-                        onAnswerAsk: onAnswerAsk,
-                        onStopTurn: onStopTurn,
-                        workspacePath: workspacePath,
-                        runtimeBaseUrl: runtimeBaseUrl,
-                        onRightPanelCommand: onRightPanelCommand,
-                        onOpenArtifact: onOpenArtifact,
+                        messageCount: widget.messages.length,
+                        compactAssistantHistory: widget.compactAssistantHistory,
+                        performanceProbe: widget.performanceProbe,
+                        onAnswerAsk: widget.onAnswerAsk,
+                        onStopTurn: widget.onStopTurn,
+                        workspacePath: widget.workspacePath,
+                        runtimeBaseUrl: widget.runtimeBaseUrl,
+                        onRightPanelCommand: widget.onRightPanelCommand,
+                        onOpenArtifact: widget.onOpenArtifact,
                         turnChangeControlsForMessage:
-                            turnChangeControlsForMessage,
+                            widget.turnChangeControlsForMessage,
                         deferLatestAssistantRichContent:
-                            deferLatestAssistantRichContent,
+                            widget.deferLatestAssistantRichContent,
                         animateEntrance: false,
                         showCompletedHistoryThinkingBlocks:
-                            showCompletedHistoryThinkingBlocks,
+                            widget.showCompletedHistoryThinkingBlocks,
                       );
                     },
                   ),
@@ -985,7 +1094,7 @@ class _TasteCodeConversationSurface extends StatelessWidget {
               ),
             ],
           ),
-          if (hydrating)
+          if (widget.hydrating)
             Positioned(
               left: 0,
               right: 0,
@@ -1004,23 +1113,25 @@ class _TasteCodeConversationSurface extends StatelessWidget {
             right: 0,
             bottom: isMobileLayout(context) ? 14 : 18,
             child: IgnorePointer(
-              ignoring: !showScrollToBottomButton,
+              ignoring: !widget.showScrollToBottomButton,
               child: AnimatedSlide(
-                offset: showScrollToBottomButton
+                offset: widget.showScrollToBottomButton
                     ? Offset.zero
                     : const Offset(0, 0.34),
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
                 child: AnimatedScale(
-                  scale: showScrollToBottomButton ? 1 : 0.96,
+                  scale: widget.showScrollToBottomButton ? 1 : 0.96,
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   child: AnimatedOpacity(
-                    opacity: showScrollToBottomButton ? 1 : 0,
+                    opacity: widget.showScrollToBottomButton ? 1 : 0,
                     duration: const Duration(milliseconds: 150),
                     curve: Curves.easeOutCubic,
                     child: Center(
-                      child: _ScrollToBottomButton(onPressed: onScrollToBottom),
+                      child: _ScrollToBottomButton(
+                        onPressed: widget.onScrollToBottom,
+                      ),
                     ),
                   ),
                 ),
@@ -1054,6 +1165,55 @@ bool _shouldCompactCompletedAssistantHistory({
       message.role == MessageRole.assistant &&
       message.turnDone &&
       chatMessageHasCompletedHistoryWork(message));
+}
+
+/// A banner shown above locally windowed messages. This reveals messages that
+/// are already in memory without forcing the whole conversation to build at
+/// once, which keeps reopened/background chats with huge turn loops responsive.
+class _RevealEarlierRenderedMessagesBanner extends StatelessWidget {
+  const _RevealEarlierRenderedMessagesBanner({
+    required this.hiddenCount,
+    required this.onReveal,
+  });
+
+  final int hiddenCount;
+  final VoidCallback onReveal;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.tcPalette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Center(
+        child: SizedBox(
+          width: 220,
+          child: OutlinedButton.icon(
+            onPressed: onReveal,
+            icon: Icon(
+              Icons.unfold_more_rounded,
+              size: 16,
+              color: palette.neutralActive,
+            ),
+            label: Text(
+              'Show earlier rendered ($hiddenCount)',
+              style: TextStyle(
+                color: palette.neutralActive,
+                fontSize: 12,
+                fontWeight: tcAppStrongFontWeight,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(color: palette.line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A banner shown at the top of a windowed conversation list when there are

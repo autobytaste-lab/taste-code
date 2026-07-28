@@ -245,7 +245,13 @@ _ProviderSettingsDrafts _providerDraftsFromSettings(
     final secret = secrets['providers.$id.apiKey'];
     providers[id] = _ProviderDraft(
       id: id,
-      label: existing?.label ?? _titleFromProviderId(id),
+      label: _providerString(
+        raw['label'] ??
+            raw['name'] ??
+            raw['displayName'] ??
+            raw['display_name'],
+        fallback: existing?.label ?? _titleFromProviderId(id),
+      ),
       type: _providerString(
         raw['type'],
         fallback: existing?.type ?? 'openai-compatible',

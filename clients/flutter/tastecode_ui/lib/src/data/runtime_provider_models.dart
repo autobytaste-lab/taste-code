@@ -136,65 +136,138 @@ class RuntimeProviderUsage {
   static const empty = RuntimeProviderUsage();
 
   factory RuntimeProviderUsage.fromJson(Object? raw) {
-    if (raw is! Map<String, dynamic>) {
+    if (raw is! Map) {
       return const RuntimeProviderUsage();
     }
-    final source = raw.containsKey('usage') && raw['usage'] is Map
-        ? Map<String, dynamic>.from(raw['usage'] as Map)
-        : raw;
-    int firstInt(List<String> keys) {
-      for (final key in keys) {
-        final value = source[key];
-        if (value is num && value.toInt() > 0) {
-          return value.toInt();
+    final root = Map<String, dynamic>.from(raw);
+    final sources = <Map<String, dynamic>>[
+      root,
+      for (final key in const [
+        'usage',
+        'usageMetadata',
+        'usage_metadata',
+        'tokenUsage',
+        'token_usage',
+        'token_counts',
+        'tokenCounts',
+        'metrics',
+      ])
+        if (root[key] is Map) Map<String, dynamic>.from(root[key] as Map),
+    ];
+
+    int parseInt(Object? value) {
+      if (value is num && value.toInt() > 0) {
+        return value.toInt();
+      }
+      if (value is String) {
+        final normalized = value.trim().replaceAll(',', '');
+        final parsed =
+            int.tryParse(normalized) ?? double.tryParse(normalized)?.round();
+        if (parsed != null && parsed > 0) {
+          return parsed;
         }
       }
       return 0;
     }
 
+    int firstInt(List<String> keys) {
+      for (final source in sources) {
+        for (final key in keys) {
+          final parsed = parseInt(source[key]);
+          if (parsed > 0) return parsed;
+        }
+      }
+      return 0;
+    }
+
+    int sumInts(List<String> keys) {
+      var total = 0;
+      for (final source in sources) {
+        for (final key in keys) {
+          total += parseInt(source[key]);
+        }
+      }
+      return total;
+    }
+
     String firstString(List<String> keys) {
-      for (final key in keys) {
-        final value = source[key];
-        if (value is String && value.trim().isNotEmpty) {
-          return value.trim();
+      for (final source in sources) {
+        for (final key in keys) {
+          final value = source[key];
+          if (value is String && value.trim().isNotEmpty) {
+            return value.trim();
+          }
         }
       }
       return '';
     }
 
+    final inputTokens = firstInt(const [
+      'inputTokens',
+      'input_tokens',
+      'promptTokens',
+      'prompt_tokens',
+      'promptTokenCount',
+      'prompt_token_count',
+      'inputTokenCount',
+      'input_token_count',
+      'inputTokenUsage',
+      'input_token_usage',
+      'promptEvalCount',
+      'prompt_eval_count',
+      'promptTokensDetails',
+      'prompt_tokens_details',
+    ]);
+    final cacheInputTokens = sumInts(const [
+      // Anthropic cache counters are input-side usage but can be emitted
+      // separately from `input_tokens` by some SDKs/proxies.
+      'cacheCreationInputTokens',
+      'cache_creation_input_tokens',
+      'cacheReadInputTokens',
+      'cache_read_input_tokens',
+      'cachedInputTokens',
+      'cached_input_tokens',
+    ]);
+    final outputTokens = firstInt(const [
+      'outputTokens',
+      'output_tokens',
+      'completionTokens',
+      'completion_tokens',
+      'completionTokenCount',
+      'completion_token_count',
+      'outputTokenCount',
+      'output_token_count',
+      'candidatesTokenCount',
+      'candidates_token_count',
+      'generatedTokens',
+      'generated_tokens',
+      'generationTokens',
+      'generation_tokens',
+      'generationTokenCount',
+      'generation_token_count',
+      'evalCount',
+      'eval_count',
+    ]);
+
     return RuntimeProviderUsage(
-      inputTokens: firstInt(const [
-        'inputTokens',
-        'input_tokens',
-        'promptTokens',
-        'prompt_tokens',
-        'promptTokenCount',
-        'prompt_token_count',
-        'inputTokenCount',
-        'input_token_count',
-      ]),
-      outputTokens: firstInt(const [
-        'outputTokens',
-        'output_tokens',
-        'completionTokens',
-        'completion_tokens',
-        'completionTokenCount',
-        'completion_token_count',
-        'outputTokenCount',
-        'output_token_count',
-      ]),
+      inputTokens: inputTokens + cacheInputTokens,
+      outputTokens: outputTokens,
       totalTokens: firstInt(const [
         'totalTokens',
         'total_tokens',
         'totalTokenCount',
         'total_token_count',
         'tokens',
+        'tokenCount',
+        'token_count',
       ]),
       requests: firstInt(const [
         'requests',
         'requestCount',
         'request_count',
         'calls',
+        'callCount',
+        'call_count',
       ]),
       costMicros: firstInt(const [
         'costMicros',
@@ -225,6 +298,38 @@ class RuntimeProviderUsage {
 
   int get displayTotalTokens =>
       totalTokens > 0 ? totalTokens : inputTokens + outputTokens;
+
+  RuntimeProviderUsage copyWith({
+    int? inputTokens,
+    int? outputTokens,
+    int? totalTokens,
+    int? requests,
+    int? costMicros,
+    int? models,
+    String? updatedAt,
+  }) {
+    return RuntimeProviderUsage(
+      inputTokens: inputTokens ?? this.inputTokens,
+      outputTokens: outputTokens ?? this.outputTokens,
+      totalTokens: totalTokens ?? this.totalTokens,
+      requests: requests ?? this.requests,
+      costMicros: costMicros ?? this.costMicros,
+      models: models ?? this.models,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'inputTokens': inputTokens,
+      'outputTokens': outputTokens,
+      'totalTokens': totalTokens,
+      'requests': requests,
+      'costMicros': costMicros,
+      'models': models,
+      if (updatedAt.trim().isNotEmpty) 'updatedAt': updatedAt,
+    };
+  }
 }
 
 class RuntimeProviderAuthResult {

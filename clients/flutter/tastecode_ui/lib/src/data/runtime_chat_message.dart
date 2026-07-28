@@ -386,6 +386,7 @@ class ChatMessage {
             elements,
             conversationDisplayMode,
             toolCallParser,
+            tools,
           )
         : _fallbackConversationElementsForDisplay(this);
     return _displayElementsCache = value;
@@ -998,16 +999,91 @@ String _runtimeToolInputIdentity(RuntimeTool tool) {
   }
 }
 
+ConversationElement _displayElementWithRuntimeToolState(
+  ConversationElement element,
+  Map<String, RuntimeTool> runtimeTools,
+) {
+  if (element.kind != ConversationElementKind.tool) {
+    return element;
+  }
+  final displayTool = element.tool;
+  if (displayTool == null || runtimeTools.isEmpty) {
+    return element;
+  }
+  final runtimeTool = _findDisplayRuntimeToolMatch(displayTool, runtimeTools);
+  if (runtimeTool == null) {
+    return element;
+  }
+  final merged = mergeRuntimeTool(displayTool, runtimeTool);
+  if (merged.id == displayTool.id &&
+      merged.name == displayTool.name &&
+      merged.input == displayTool.input &&
+      merged.output == displayTool.output &&
+      merged.running == displayTool.running &&
+      merged.isError == displayTool.isError &&
+      merged.imagePaths == displayTool.imagePaths &&
+      merged.imageUrls == displayTool.imageUrls &&
+      merged.displayMetadata == displayTool.displayMetadata) {
+    return element;
+  }
+  final replacement = ConversationElement.tool(
+    merged,
+    startedAt: element.startedAt,
+  )..completedAt = element.completedAt;
+  return replacement;
+}
+
+RuntimeTool? _findDisplayRuntimeToolMatch(
+  RuntimeTool displayTool,
+  Map<String, RuntimeTool> runtimeTools,
+) {
+  final byKey = runtimeTools[displayTool.key];
+  if (byKey != null) {
+    return byKey;
+  }
+  final displayIdentity = _runtimeToolInputIdentity(displayTool);
+  RuntimeTool? match;
+  for (final runtimeTool in runtimeTools.values) {
+    if (runtimeTool.name.trim() != displayTool.name.trim()) {
+      continue;
+    }
+    if (displayTool.id.trim().isNotEmpty &&
+        runtimeTool.id.trim().isNotEmpty &&
+        displayTool.id.trim() == runtimeTool.id.trim()) {
+      return runtimeTool;
+    }
+    if (displayIdentity.isEmpty ||
+        _runtimeToolInputIdentity(runtimeTool) != displayIdentity) {
+      continue;
+    }
+    if (match != null) {
+      // Ambiguous repeated same-name/same-input calls cannot be paired safely.
+      return null;
+    }
+    match = runtimeTool;
+  }
+  return match;
+}
+
 List<ConversationElement> _normalisedConversationElementsForDisplay(
   List<ConversationElement> source,
   ConversationDisplayMode displayMode,
   String toolCallParser,
+  Map<String, RuntimeTool> runtimeTools,
 ) {
   var changed = false;
   final out = <ConversationElement>[];
   final textRun = StringBuffer();
 
   void addDisplayElement(ConversationElement element) {
+    final displayElement = _displayElementWithRuntimeToolState(
+      element,
+      runtimeTools,
+    );
+    if (!identical(displayElement, element)) {
+      changed = true;
+    }
+    element = displayElement;
     if (element.kind == ConversationElementKind.tool &&
         !_runtimeToolHasDisplayData(element.tool)) {
       changed = true;
@@ -1170,12 +1246,16 @@ List<ConversationElement> _fallbackConversationElementsForDisplay(
     final textElements = toolParserParsed.changed
         ? toolParserParsed.elements
         : _vLLMConversationElementsForText(message.text);
+    final reconciledTextElements = textElements
+        .map((element) =>
+            _displayElementWithRuntimeToolState(element, message.tools))
+        .toList(growable: false);
     return List<ConversationElement>.unmodifiable([
       if (message.reasoningText.trim().isNotEmpty && !textContainsThinkTag)
         ConversationElement.reasoning(
           _normaliseVLLMDisplaySegment(message.reasoningText),
         ),
-      ...textElements,
+      ...reconciledTextElements,
       for (final tool in message.tools.values.toList())
         if (_runtimeToolHasDisplayData(tool)) ConversationElement.tool(tool),
       for (final ask in message.asks) ConversationElement.ask(ask),

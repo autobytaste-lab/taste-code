@@ -225,11 +225,14 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
             ),
           ),
           _ProviderIconButton(
-            tooltip: widget.canEditProviders ? 'Add provider' : 'No permission to add providers',
+            tooltip: widget.canEditProviders
+                ? 'Add provider'
+                : 'No permission to add providers',
             icon: Icons.add,
-            onPressed: (widget.disabled || !widget.canEditProviders || widget.saving)
-                ? null
-                : _showAddProviderDialog,
+            onPressed:
+                (widget.disabled || !widget.canEditProviders || widget.saving)
+                    ? null
+                    : _showAddProviderDialog,
           ),
         ],
       ),
@@ -309,7 +312,9 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
               const SizedBox(width: 6),
               _ProviderCompactSwitch(
                 value: provider.enabled,
-                onChanged: (widget.disabled || !widget.canEditProviders || widget.saving)
+                onChanged: (widget.disabled ||
+                        !widget.canEditProviders ||
+                        widget.saving)
                     ? null
                     : (value) {
                         _setProviderState(() {
@@ -402,6 +407,22 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
                 ),
                 const SizedBox(width: 8),
                 const _ProviderHelpDot(),
+                const Spacer(),
+                _ProviderActionButton(
+                  tooltip: _defaultProviderTemplateIds.contains(provider.id)
+                      ? 'Built-in providers cannot be removed'
+                      : (widget.canEditProviders
+                          ? 'Remove provider'
+                          : 'No permission to remove providers'),
+                  icon: Icons.delete_outline_rounded,
+                  label: 'Remove',
+                  onPressed: (widget.disabled ||
+                          !widget.canEditProviders ||
+                          widget.saving ||
+                          _defaultProviderTemplateIds.contains(provider.id))
+                      ? null
+                      : () => unawaited(_showRemoveProviderDialog(provider)),
+                ),
               ],
             ),
           ),
@@ -498,16 +519,17 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
             values: _providerConversationDisplayOptions,
             selected: _selectedConversationDisplay,
             labelFor: _providerConversationDisplayLabel,
-            onSelected: (widget.disabled || !widget.canEditProviders || widget.saving)
-                ? null
-                : (value) {
-                    _setProviderState(() {
-                      _selectedConversationDisplay =
-                          _normalizeProviderConversationDisplay(value);
-                      _applySelectedFieldChanges();
-                      _dirty = true;
-                    });
-                  },
+            onSelected:
+                (widget.disabled || !widget.canEditProviders || widget.saving)
+                    ? null
+                    : (value) {
+                        _setProviderState(() {
+                          _selectedConversationDisplay =
+                              _normalizeProviderConversationDisplay(value);
+                          _applySelectedFieldChanges();
+                          _dirty = true;
+                        });
+                      },
           ),
         ),
         const SizedBox(height: 16),
@@ -614,12 +636,14 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
   ) {
     final usage = provider.usage;
     final enabledModelCount = models.where((model) => model.enabled).length;
-    final title = usage.hasReportedUsage
+    final title = usage.hasReportedUsage || usage.hasLifetimeUsage
         ? 'Provider token usage'
         : 'Provider token usage ready';
-    final subtitle = usage.hasReportedUsage
-        ? 'Latest usage reported by the runtime${usage.window.trim().isEmpty ? '' : ' · ${usage.window.trim()}'}'
-        : 'Run a turn with this provider to populate token usage in the dashboard.';
+    final subtitle = usage.hasLifetimeUsage
+        ? 'All-time usage is stored locally on this app; latest runtime counters update while you use providers.'
+        : usage.hasReportedUsage
+            ? 'Latest usage reported by the runtime${usage.window.trim().isEmpty ? '' : ' · ${usage.window.trim()}'}'
+            : 'Run a turn with this provider to populate token usage in the dashboard.';
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -681,23 +705,32 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
               final compact = constraints.maxWidth < 620;
               final cards = [
                 _ProviderUsageMetricCard(
-                  label: 'Total tokens',
+                  label: 'All-time tokens',
+                  value: _formatProviderTokenCount(
+                    usage.displayLifetimeTotalTokens,
+                  ),
+                  icon: Icons.history_rounded,
+                ),
+                _ProviderUsageMetricCard(
+                  label: 'Latest tokens',
                   value: _formatProviderTokenCount(usage.displayTotalTokens),
                   icon: Icons.token_rounded,
                 ),
                 _ProviderUsageMetricCard(
-                  label: 'Input',
-                  value: _formatProviderTokenCount(usage.inputTokens),
+                  label: 'All-time input',
+                  value: _formatProviderTokenCount(usage.lifetimeInputTokens),
                   icon: Icons.call_received_rounded,
                 ),
                 _ProviderUsageMetricCard(
-                  label: 'Output',
-                  value: _formatProviderTokenCount(usage.outputTokens),
+                  label: 'All-time output',
+                  value: _formatProviderTokenCount(usage.lifetimeOutputTokens),
                   icon: Icons.call_made_rounded,
                 ),
                 _ProviderUsageMetricCard(
-                  label: 'Requests',
-                  value: usage.requests > 0 ? usage.requests.toString() : '—',
+                  label: 'All-time requests',
+                  value: usage.lifetimeRequests > 0
+                      ? usage.lifetimeRequests.toString()
+                      : '0',
                   icon: Icons.bolt_rounded,
                 ),
                 _ProviderUsageMetricCard(
@@ -804,7 +837,7 @@ extension _ProviderSettingsLayout on _ProviderSettingsPanelState {
   }) {
     return TextField(
       controller: controller,
-      enabled: !widget.disabled && !widget.canEditProviders && !widget.saving,
+      enabled: !widget.disabled && widget.canEditProviders && !widget.saving,
       obscureText: obscureText,
       enableSuggestions: !obscureText,
       autocorrect: !obscureText,

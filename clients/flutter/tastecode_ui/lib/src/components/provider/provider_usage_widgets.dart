@@ -64,7 +64,7 @@ class _ProviderUsageMetricCard extends StatelessWidget {
 
 String _formatProviderTokenCount(int value) {
   if (value <= 0) {
-    return '—';
+    return '0';
   }
   if (value >= 1000000) {
     return '${(value / 1000000).toStringAsFixed(value >= 10000000 ? 0 : 1)}M';

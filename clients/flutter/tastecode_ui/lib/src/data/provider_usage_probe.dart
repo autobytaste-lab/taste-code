@@ -2,13 +2,16 @@
 // Use of this source code is governed by the TasteCode Commercial License
 // found in the LICENSE file.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'runtime_models.dart';
 
 /// Polls the runtime for aggregated LLM token usage per provider and exposes
-/// the latest snapshot to listeners (the provider settings panel).
+/// the latest snapshot plus locally persisted lifetime totals to listeners (the
+/// provider settings panel).
 ///
 /// Mirrors [DiagnosticsProbe]: a plain [ChangeNotifier] that callers drive via
 /// [startPolling]/[stopPolling]. While the provider panel is open the probe
@@ -18,19 +21,34 @@ import 'runtime_models.dart';
 /// the dashboard.
 class ProviderUsageProbe extends ChangeNotifier {
   ProviderUsageProbe({Duration pollInterval = defaultPollInterval})
-      : _pollInterval = pollInterval;
+      : _pollInterval = pollInterval {
+    unawaited(_loadLifetimeUsage());
+  }
 
   /// Default refresh cadence for the provider usage dashboard.
   static const Duration defaultPollInterval = Duration(seconds: 5);
+  static const String _historyStorageKey = 'tastecode.providerUsageHistory.v1';
 
   final Duration _pollInterval;
   Timer? _timer;
   bool _loading = false;
+  bool _historyLoaded = false;
+  Future<void>? _saveLifetimeUsageFuture;
   DateTime? _updatedAt;
 
   /// Latest usage keyed by normalized provider id (lowercased, trimmed). Lookups
   /// should also try the provider `type` as a fallback key.
   final Map<String, RuntimeProviderUsage> _byProviderId = {};
+
+  /// Last runtime snapshot seen for each provider. Used to add only positive
+  /// deltas to [_lifetimeByProviderId], avoiding double-counting polling repeats
+  /// while still handling provider counters that reset after runtime restarts.
+  final Map<String, RuntimeProviderUsage> _lastSnapshotByProviderId = {};
+
+  /// Locally persisted all-time usage keyed by normalized provider id. This is
+  /// app-local history for monitoring user usage across runtime restarts and
+  /// provider panel sessions.
+  final Map<String, RuntimeProviderUsage> _lifetimeByProviderId = {};
 
   /// Whether a refresh is currently in flight. Polled rebuilds can use this to
   /// show a subtle loading affordance without flickering the existing values.
@@ -50,10 +68,23 @@ class ProviderUsageProbe extends ChangeNotifier {
     return null;
   }
 
+  /// Returns locally stored all-time usage for [providerId] (or its [type]
+  /// fallback), or null when no cumulative history has been recorded yet.
+  RuntimeProviderUsage? lifetimeUsageFor(String providerId,
+      {String type = ''}) {
+    final byId = _lifetimeByProviderId[_normalizeKey(providerId)];
+    if (byId != null) return byId;
+    if (type.trim().isNotEmpty) {
+      return _lifetimeByProviderId[_normalizeKey(type)];
+    }
+    return null;
+  }
+
   /// Whether any provider has reported usage. Used to flip the dashboard title
   /// from "ready" to live numbers at the aggregate level.
   bool get hasAnyReportedUsage =>
-      _byProviderId.values.any((usage) => usage.hasReportedUsage);
+      _byProviderId.values.any((usage) => usage.hasReportedUsage) ||
+      _lifetimeByProviderId.values.any((usage) => usage.hasReportedUsage);
 
   /// Starts polling [api] every [pollInterval]. Also fires one refresh
   /// immediately so the dashboard populates without waiting for the first tick.
@@ -80,18 +111,25 @@ class ProviderUsageProbe extends ChangeNotifier {
     if (_loading) return;
     _loading = true;
     try {
+      await _loadLifetimeUsage();
       final providers = await api.fetchProviders();
       final next = <String, RuntimeProviderUsage>{};
+      var lifetimeChanged = false;
       for (final provider in providers) {
         if (!provider.usage.hasReportedUsage) continue;
         final key = _normalizeKey(provider.id);
         if (key.isEmpty) continue;
         next[key] = provider.usage;
+        lifetimeChanged =
+            _mergeLifetimeUsage(key, provider.usage) || lifetimeChanged;
       }
       _byProviderId
         ..clear()
         ..addAll(next);
       _updatedAt = DateTime.now();
+      if (lifetimeChanged) {
+        unawaited(_saveLifetimeUsage());
+      }
       notifyListeners();
     } catch (_) {
       // Swallow: keep the previous snapshot. The dashboard will retry on the
@@ -101,12 +139,125 @@ class ProviderUsageProbe extends ChangeNotifier {
     }
   }
 
+  /// Testing hook for exercising the local cumulative history logic without
+  /// standing up a runtime API client.
+  @visibleForTesting
+  Future<void> recordSnapshotForTesting(
+    String providerId,
+    RuntimeProviderUsage usage,
+  ) async {
+    await _loadLifetimeUsage();
+    final key = _normalizeKey(providerId);
+    if (key.isEmpty || !usage.hasReportedUsage) return;
+    if (_mergeLifetimeUsage(key, usage)) {
+      await _saveLifetimeUsage();
+    }
+    notifyListeners();
+  }
+
+  bool _mergeLifetimeUsage(String key, RuntimeProviderUsage snapshot) {
+    final previous =
+        _lastSnapshotByProviderId[key] ?? RuntimeProviderUsage.empty;
+    final existing = _lifetimeByProviderId[key] ?? RuntimeProviderUsage.empty;
+    final deltaInput =
+        _positiveDelta(snapshot.inputTokens, previous.inputTokens);
+    final deltaOutput =
+        _positiveDelta(snapshot.outputTokens, previous.outputTokens);
+    final deltaTotal = _positiveDelta(
+      snapshot.displayTotalTokens,
+      previous.displayTotalTokens,
+    );
+    final deltaRequests = _positiveDelta(snapshot.requests, previous.requests);
+    final deltaCost = _positiveDelta(snapshot.costMicros, previous.costMicros);
+    final changed = deltaInput > 0 ||
+        deltaOutput > 0 ||
+        deltaTotal > 0 ||
+        deltaRequests > 0 ||
+        deltaCost > 0;
+    if (changed) {
+      _lifetimeByProviderId[key] = RuntimeProviderUsage(
+        inputTokens: existing.inputTokens + deltaInput,
+        outputTokens: existing.outputTokens + deltaOutput,
+        totalTokens: existing.displayTotalTokens + deltaTotal,
+        requests: existing.requests + deltaRequests,
+        costMicros: existing.costMicros + deltaCost,
+        models: mathMax(existing.models, snapshot.models),
+        updatedAt: snapshot.updatedAt,
+      );
+    }
+    _lastSnapshotByProviderId[key] = snapshot;
+    return changed;
+  }
+
+  int _positiveDelta(int current, int previous) {
+    if (current <= 0) return 0;
+    if (previous <= 0) return current;
+    if (current < previous) return current;
+    return current > previous ? current - previous : 0;
+  }
+
+  Future<void> _loadLifetimeUsage() async {
+    if (_historyLoaded) return;
+    try {
+      final preferences = await SharedPreferences.getInstance()
+          .timeout(const Duration(seconds: 2));
+      final raw = preferences.getString(_historyStorageKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          final providers = decoded['providers'];
+          if (providers is Map) {
+            for (final entry in providers.entries) {
+              final key = _normalizeKey(entry.key.toString());
+              if (key.isEmpty) continue;
+              final usage = RuntimeProviderUsage.fromJson(entry.value);
+              if (usage.hasReportedUsage) {
+                _lifetimeByProviderId[key] = usage;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Corrupt or unavailable preferences should not break the live dashboard.
+    } finally {
+      _historyLoaded = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _saveLifetimeUsage() {
+    final existingSave = _saveLifetimeUsageFuture;
+    if (existingSave != null) return existingSave;
+    final future = () async {
+      try {
+        final preferences = await SharedPreferences.getInstance()
+            .timeout(const Duration(seconds: 2));
+        final payload = jsonEncode({
+          'version': 1,
+          'providers': {
+            for (final entry in _lifetimeByProviderId.entries)
+              if (entry.value.hasReportedUsage) entry.key: entry.value.toJson(),
+          },
+        });
+        await preferences.setString(_historyStorageKey, payload);
+      } catch (_) {
+        // Best effort: a future refresh will try to persist again.
+      }
+    }();
+    _saveLifetimeUsageFuture = future.whenComplete(() {
+      _saveLifetimeUsageFuture = null;
+    });
+    return _saveLifetimeUsageFuture!;
+  }
+
   @override
   void dispose() {
     stopPolling();
     super.dispose();
   }
 
-  String _normalizeKey(String value) =>
-      value.trim().toLowerCase();
+  String _normalizeKey(String value) => value.trim().toLowerCase();
 }
+
+int mathMax(int a, int b) => a > b ? a : b;

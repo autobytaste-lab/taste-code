@@ -128,6 +128,43 @@ extension _ProviderSettingsDialogs on _ProviderSettingsPanelState {
     });
   }
 
+  Future<void> _showRemoveProviderDialog(_ProviderDraft provider) async {
+    final modelCount =
+        _models.where((model) => model.providerId == provider.id).length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => _SettingsDialogStyle(
+        child: _SettingsModalScaffold(
+          title: 'Remove provider',
+          subtitle: 'Remove ${provider.label} from this workspace.',
+          icon: Icons.delete_outline_rounded,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              style: tcMiniTextButtonStyle(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: tcMiniFilledButtonStyle(context),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Remove'),
+            ),
+          ],
+          child: Text(
+            modelCount == 0
+                ? 'This provider will be removed from the provider list after you save changes.'
+                : 'This will also remove $modelCount configured model${modelCount == 1 ? '' : 's'} and clear matching Agent Brain assignments. Save changes to persist the removal.',
+            style: TextStyle(color: context.tcPalette.muted, height: 1.35),
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    _removeProvider(provider);
+  }
+
   Future<void> _showAddModelDialog() async {
     final provider = _selectedProvider;
     if (provider == null) {

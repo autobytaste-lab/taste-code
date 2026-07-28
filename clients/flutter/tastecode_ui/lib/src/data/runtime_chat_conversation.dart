@@ -832,6 +832,12 @@ bool _mergeRefreshedActiveAssistantPreservingLiveOrder({
   return merged || live.elements.isNotEmpty;
 }
 
+bool _chatMessageIsOptimisticCompletedAssistant(ChatMessage message) {
+  return message.role == MessageRole.assistant &&
+      message.turnDone &&
+      message.id.trim().isEmpty;
+}
+
 void _mergeRefreshedMessagesIntoExistingWindow(
   ChatConversation existing,
   List<ChatMessage> refreshedMessages,
@@ -845,6 +851,17 @@ void _mergeRefreshedMessagesIntoExistingWindow(
     );
     if (matchIndex >= 0) {
       final existingMessage = existing.messages[matchIndex];
+      if (_chatMessageIsOptimisticCompletedAssistant(existingMessage) &&
+          _chatMessagesRepresentSameCompletedAssistantTurn(
+            existingMessage,
+            refreshed,
+          )) {
+        existing.messages[matchIndex] = _mergeCompletedAssistantMessages(
+          earlier: existingMessage,
+          later: refreshed,
+        );
+        continue;
+      }
       if (identical(existingMessage, existing.activeAssistant) &&
           _mergeRefreshedActiveAssistantPreservingLiveOrder(
             live: existingMessage,
@@ -860,6 +877,22 @@ void _mergeRefreshedMessagesIntoExistingWindow(
         continue;
       }
       existing.messages[matchIndex] = refreshed;
+      continue;
+    }
+    final optimisticCompletedMatchIndex = existing.messages.indexWhere(
+      (candidate) =>
+          _chatMessageIsOptimisticCompletedAssistant(candidate) &&
+          _chatMessagesRepresentSameCompletedAssistantTurn(
+            candidate,
+            refreshed,
+          ),
+    );
+    if (optimisticCompletedMatchIndex >= 0) {
+      existing.messages[optimisticCompletedMatchIndex] =
+          _mergeCompletedAssistantMessages(
+        earlier: existing.messages[optimisticCompletedMatchIndex],
+        later: refreshed,
+      );
       continue;
     }
     insertChatMessageInDisplayOrder(existing.messages, refreshed);
@@ -1610,9 +1643,44 @@ bool _chatAssistantHasSubstantiveDisplayContent(ChatMessage message) {
 
 void applyChatHydrationFailureState(ChatConversation chat, String error) {
   final message = error.trim();
-  chat.hydrationError =
+  final failureMessage =
       message.isEmpty ? 'Unable to load chat history.' : message;
-  chat.status = chatHydrationFailedStatus;
+  chat.hydrationError = failureMessage;
+
+  final hasTranscript = chat.messages.any((message) {
+    if (message.text.trim().isNotEmpty ||
+        message.reasoningText.trim().isNotEmpty ||
+        message.tools.isNotEmpty ||
+        message.asks.isNotEmpty) {
+      return true;
+    }
+    return message.elements.any((element) {
+      switch (element.kind) {
+        case ConversationElementKind.text:
+        case ConversationElementKind.reasoning:
+        case ConversationElementKind.steerPrompt:
+          return element.text.trim().isNotEmpty;
+        case ConversationElementKind.tool:
+          return element.tool != null;
+        case ConversationElementKind.ask:
+          return element.ask != null;
+      }
+    });
+  });
+  if (hasTranscript) {
+    if (chat.activeAssistant == null) {
+      chat.status = chatHydrationFailedStatus;
+    }
+    return;
+  }
+
+  chat
+    ..busy = false
+    ..status = chatHydrationFailedStatus
+    ..activeAssistant = null;
+  chat.messages
+    ..clear()
+    ..add(ChatMessage.assistant('chat load failed: $failureMessage'));
 }
 
 void markConversationRuntimeIdle(

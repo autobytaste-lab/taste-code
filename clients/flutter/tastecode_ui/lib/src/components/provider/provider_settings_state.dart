@@ -39,15 +39,29 @@ extension _ProviderSettingsState on _ProviderSettingsPanelState {
     if (probe == null) return;
     for (final provider in _providers) {
       final usage = probe.usageFor(provider.id, type: provider.type);
-      if (usage != null) {
+      final lifetimeUsage =
+          probe.lifetimeUsageFor(provider.id, type: provider.type);
+      if (usage != null || lifetimeUsage != null) {
         provider.usage = _ProviderUsageDraft(
-          inputTokens: usage.inputTokens,
-          outputTokens: usage.outputTokens,
-          totalTokens: usage.totalTokens,
-          requests: usage.requests,
-          costMicros: usage.costMicros,
+          inputTokens: usage?.inputTokens ?? provider.usage.inputTokens,
+          outputTokens: usage?.outputTokens ?? provider.usage.outputTokens,
+          totalTokens: usage?.totalTokens ?? provider.usage.totalTokens,
+          requests: usage?.requests ?? provider.usage.requests,
+          costMicros: usage?.costMicros ?? provider.usage.costMicros,
+          lifetimeInputTokens:
+              lifetimeUsage?.inputTokens ?? provider.usage.lifetimeInputTokens,
+          lifetimeOutputTokens: lifetimeUsage?.outputTokens ??
+              provider.usage.lifetimeOutputTokens,
+          lifetimeTotalTokens: lifetimeUsage?.displayTotalTokens ??
+              provider.usage.lifetimeTotalTokens,
+          lifetimeRequests:
+              lifetimeUsage?.requests ?? provider.usage.lifetimeRequests,
+          lifetimeCostMicros:
+              lifetimeUsage?.costMicros ?? provider.usage.lifetimeCostMicros,
           window: '',
-          updatedAt: usage.updatedAt,
+          updatedAt: usage?.updatedAt ??
+              lifetimeUsage?.updatedAt ??
+              provider.usage.updatedAt,
         );
       }
     }
@@ -174,6 +188,29 @@ extension _ProviderSettingsState on _ProviderSettingsPanelState {
     _setProviderState(() {
       _dirty = false;
       _apiKeyController.clear();
+    });
+  }
+
+  void _removeProvider(_ProviderDraft provider) {
+    final removedProviderId = provider.id;
+    final removedModelIds = _models
+        .where((model) => model.providerId == removedProviderId)
+        .map((model) => model.id)
+        .toSet();
+    _setProviderState(() {
+      _providers.removeWhere((entry) => entry.id == removedProviderId);
+      _models.removeWhere((model) => model.providerId == removedProviderId);
+      if (removedModelIds.isNotEmpty) {
+        for (final role in _roleDrafts) {
+          role.modelEntryIds.removeWhere(removedModelIds.contains);
+        }
+      }
+      if (_selectedProviderId == removedProviderId) {
+        _selectedProviderId = _providers.isEmpty ? '' : _providers.first.id;
+        _loadSelectedProviderIntoFields();
+      }
+      _dirty = true;
+      _localError = null;
     });
   }
 

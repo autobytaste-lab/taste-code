@@ -44,6 +44,11 @@ class _ProviderUsageDraft {
     this.totalTokens = 0,
     this.requests = 0,
     this.costMicros = 0,
+    this.lifetimeInputTokens = 0,
+    this.lifetimeOutputTokens = 0,
+    this.lifetimeTotalTokens = 0,
+    this.lifetimeRequests = 0,
+    this.lifetimeCostMicros = 0,
     this.window = '',
     this.updatedAt = '',
   });
@@ -53,6 +58,11 @@ class _ProviderUsageDraft {
   final int totalTokens;
   final int requests;
   final int costMicros;
+  final int lifetimeInputTokens;
+  final int lifetimeOutputTokens;
+  final int lifetimeTotalTokens;
+  final int lifetimeRequests;
+  final int lifetimeCostMicros;
   final String window;
   final String updatedAt;
 
@@ -61,8 +71,18 @@ class _ProviderUsageDraft {
   bool get hasReportedUsage =>
       inputTokens > 0 || outputTokens > 0 || totalTokens > 0 || requests > 0;
 
+  bool get hasLifetimeUsage =>
+      lifetimeInputTokens > 0 ||
+      lifetimeOutputTokens > 0 ||
+      lifetimeTotalTokens > 0 ||
+      lifetimeRequests > 0;
+
   int get displayTotalTokens =>
       totalTokens > 0 ? totalTokens : inputTokens + outputTokens;
+
+  int get displayLifetimeTotalTokens => lifetimeTotalTokens > 0
+      ? lifetimeTotalTokens
+      : lifetimeInputTokens + lifetimeOutputTokens;
 }
 
 class _ProviderDraft {
@@ -123,6 +143,7 @@ class _ProviderDraft {
 
   Map<String, dynamic> toJson() {
     final out = <String, dynamic>{
+      'label': label.trim().isEmpty ? id : label.trim(),
       'type': type,
       'enabled': enabled,
     };

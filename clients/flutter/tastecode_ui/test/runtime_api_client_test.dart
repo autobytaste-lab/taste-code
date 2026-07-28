@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:tastecode_ui/main.dart';
 
 void main() {
@@ -91,6 +93,62 @@ void main() {
       unawaited((turnApi as TasteCodeGrpcApi).dispose());
     });
 
+    test('streamTurn sends image attachments with model route for vision providers',
+        () async {
+      final streamClient = _CapturingStreamClient();
+      final api = TasteCodeApi(
+        baseUrl: 'http://127.0.0.1:8765',
+        streamClientFactory: () => streamClient,
+      );
+
+      final events = await api.streamTurn(
+        'Describe this image',
+        chatId: 'chat-vision',
+        workspaceRoot: '/workspace/project',
+        modelRoute: const ChatModelRoute(
+          providerId: 'openai',
+          providerLabel: 'OpenAI',
+          model: 'gpt-4o',
+        ),
+        attachments: [
+          ChatAttachment(
+            path: '/runtime/uploads/cat.png',
+            name: 'cat.png',
+            isImage: true,
+            temporary: true,
+            previewPath: '/tmp/tastecode/cat.png',
+          ),
+        ],
+      ).toList();
+
+      expect(events.map((event) => event.type), contains('done'));
+      expect(streamClient.requests, hasLength(1));
+      final request = streamClient.requests.single;
+      expect(request.url.path, '/api/turn');
+      expect(request.headers['Content-Type'], 'application/json');
+
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['input'], 'Describe this image');
+      expect(body['chatId'], 'chat-vision');
+      expect(body['workspaceRoot'], '/workspace/project');
+      expect(body['modelRoute'], {
+        'providerId': 'openai',
+        'providerLabel': 'OpenAI',
+        'model': 'gpt-4o',
+      });
+      expect(body['attachments'], [
+        {
+          'type': 'image',
+          'path': '/runtime/uploads/cat.png',
+          'name': 'cat.png',
+          'isImage': true,
+          'temporary': true,
+        },
+      ]);
+
+      api.dispose();
+    });
+
     test('bundle shares one gRPC client across runtime domains', () {
       final api = TasteCodeApi(baseUrl: 'http://127.0.0.1:8765');
       final clients = runtimeApiClientsFor(
@@ -107,4 +165,27 @@ void main() {
       unawaited(clients.disposeTransports());
     });
   });
+}
+
+class _CapturingStreamClient extends http.BaseClient {
+  final requests = <http.Request>[];
+  var closed = false;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request is! http.Request) {
+      throw StateError('Expected http.Request');
+    }
+    requests.add(request);
+    final stream = Stream<List<int>>.fromIterable([
+      utf8.encode('{"type":"done"}\n'),
+    ]);
+    return http.StreamedResponse(stream, 200);
+  }
+
+  @override
+  void close() {
+    closed = true;
+    super.close();
+  }
 }

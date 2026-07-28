@@ -408,6 +408,7 @@ class ProjectChatMessage {
     List<ConversationElement> elements = const [],
     List<RuntimeTool> tools = const [],
     this.conversationDisplayMode = ConversationDisplayMode.auto,
+    this.turnSummary,
     DateTime? createdAt,
     List<ChatAttachment> attachments = const [],
     this.id = '',
@@ -436,6 +437,7 @@ class ProjectChatMessage {
           .map((item) => RuntimeTool.fromJson(_jsonMap(item)))
           .toList(),
       conversationDisplayMode: mode,
+      turnSummary: parseTurnSummaryPayload(json),
       createdAt: _projectChatMessageCreatedAt(json),
       attachments: _list(json['attachments'])
           .map((item) => ChatAttachment.fromJson(_jsonMap(item)))
@@ -453,6 +455,7 @@ class ProjectChatMessage {
   final List<ConversationElement> elements;
   final List<RuntimeTool> tools;
   final ConversationDisplayMode conversationDisplayMode;
+  final TurnToolSummary? turnSummary;
   final DateTime createdAt;
   final List<ChatAttachment> attachments;
 
@@ -469,6 +472,7 @@ class ProjectChatMessage {
       reasoningText.trim().isNotEmpty ||
       elements.isNotEmpty ||
       tools.isNotEmpty ||
+      turnSummary?.hasChanges == true ||
       attachments.isNotEmpty;
 
   ChatMessage toChatMessage({
@@ -518,6 +522,7 @@ class ProjectChatMessage {
       for (final tool in tools) {
         assistant.upsertTool(tool);
       }
+      assistant.turnSummary = turnSummary;
       if (assistant.turnDone) {
         assistant.markTurnDone();
       }
@@ -594,6 +599,7 @@ class ProjectChatMessage {
       }
       assistant.upsertTool(tool);
     }
+    assistant.turnSummary = turnSummary;
     if (assistant.turnDone) {
       assistant.markTurnDone();
     }

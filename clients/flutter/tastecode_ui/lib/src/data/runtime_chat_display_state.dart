@@ -520,7 +520,17 @@ bool _mergeActiveTurnIntoPersistedAssistant({
   final activeText = active.text.trim();
   final persistedText = persisted.text.trim();
   if (activeText.isNotEmpty && activeText != persistedText) {
-    if (persistedText.isEmpty) {
+    final activeTextAlreadyRenderedByPersistedElements =
+        _loadedAssistantElementsTextEquals(activeText, persisted.elements);
+    if (activeTextAlreadyRenderedByPersistedElements) {
+      // Display-state activeTurn can carry an aggregate transcript after a web
+      // refresh while the persisted assistant row already has the ordered
+      // element transcript (working/status text, tool blocks, assistant text).
+      // Appending/replacing with that aggregate makes the refreshed
+      // conversation display the same work transcript twice. Preserve the
+      // persisted element chronology and treat the active text as already
+      // visible.
+    } else if (persistedText.isEmpty) {
       if (!persisted.elements.any((element) =>
           element.kind == ConversationElementKind.text &&
           element.text.trim() == activeText)) {
@@ -549,8 +559,28 @@ bool _mergeActiveTurnIntoPersistedAssistant({
       changed = true;
       continue;
     }
-    final before = persisted.tools.length;
     final existing = persisted.tools[tool.key];
+    if (existing != null &&
+        existing.id.trim().isNotEmpty &&
+        existing.id.trim() == tool.id.trim() &&
+        !existing.running &&
+        !tool.running) {
+      final merged = mergeRuntimeTool(existing, tool);
+      persisted.tools[tool.key] = merged;
+      for (var i = 0; i < persisted.elements.length; i += 1) {
+        final element = persisted.elements[i];
+        if (element.kind == ConversationElementKind.tool &&
+            (element.toolKey == tool.key || element.tool?.id == tool.id)) {
+          persisted.elements[i] = ConversationElement.tool(
+            merged,
+            startedAt: element.startedAt,
+          )..completedAt = element.completedAt;
+        }
+      }
+      changed = changed || existing != merged;
+      continue;
+    }
+    final before = persisted.tools.length;
     if (existing == null || existing != tool) {
       persisted.upsertTool(tool);
       changed = changed || persisted.tools.length != before || existing != tool;
