@@ -2420,7 +2420,71 @@ void _backgroundChatResumeStateTests() {
   });
 }
 
+void _backgroundChatResumeMergeTests() {
+  group('background chat resume merge', () {
+    ChatMessage user(String text, int seq, {String id = ''}) =>
+        ChatMessage.user(text, seq: seq, id: id.isEmpty ? 'u-$seq' : id);
+
+    ChatMessage assistant(String text, int seq, {String id = ''}) =>
+        ChatMessage.assistant(text, seq: seq, id: id.isEmpty ? 'a-$seq' : id);
+
+    test(
+        'hydrated detail merges with partial live transcript without duplicates',
+        () {
+      final partial = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.addAll([
+          user('build it', 1, id: 'prompt'),
+          assistant('partial live', 2, id: 'assistant'),
+        ])
+        ..busy = true
+        ..status = 'running';
+
+      final hydrated = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.addAll([
+          user('build it', 1, id: 'prompt'),
+          assistant('partial live from disk', 2, id: 'assistant'),
+        ])
+        ..busy = true
+        ..status = 'running';
+
+      final merged = mergeHydratedResumeDetail(
+        existing: partial,
+        hydrated: ConversationDetail(chat: hydrated, hydratedThroughSeq: 2),
+      );
+
+      expect(merged.chat.messages.map((m) => m.id), ['prompt', 'assistant']);
+      expect(merged.chat.messages.last.text, 'partial live');
+      expect(merged.hydratedThroughSeq, 2);
+      expect(merged.chat.busy, isTrue);
+    });
+
+    test('hydrated detail appends missing persisted messages in seq order', () {
+      final partial = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.add(user('first prompt', 1, id: 'u1'));
+      final hydrated = ChatConversation(id: 'chat-1', title: 'Chat')
+        ..messages.addAll([
+          user('first prompt', 1, id: 'u1'),
+          assistant('first answer', 2, id: 'a2'),
+          user('second prompt', 3, id: 'u3'),
+        ]);
+
+      final merged = mergeHydratedResumeDetail(
+        existing: partial,
+        hydrated: ConversationDetail(chat: hydrated, hydratedThroughSeq: 3),
+      );
+
+      expect(merged.chat.messages.map((m) => m.text), [
+        'first prompt',
+        'first answer',
+        'second prompt',
+      ]);
+      expect(merged.chat.messages.map((m) => m.seq), [1, 2, 3]);
+    });
+  });
+}
+
 void main() {
+  _backgroundChatResumeMergeTests();
   _backgroundChatResumeStateTests();
   _chatTurnTimestampTests();
   _chatLivePreviewPerformanceTests();

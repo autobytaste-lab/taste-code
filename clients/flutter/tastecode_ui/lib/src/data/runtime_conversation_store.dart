@@ -347,7 +347,9 @@ class ConversationStore {
             : eventStatus.isEmpty
                 ? (hasStreamedText
                     ? 'running'
-                    : (current.status.trim().isEmpty ? 'running' : current.status))
+                    : (current.status.trim().isEmpty
+                        ? 'running'
+                        : current.status))
                 : eventStatus;
 
     summaries[canonical] = current.copyWith(
@@ -496,4 +498,77 @@ class ConversationStore {
         normalized == 'waiting for permission' ||
         normalized.contains('waiting');
   }
+}
+
+ConversationDetail mergeHydratedResumeDetail({
+  required ChatConversation existing,
+  required ConversationDetail hydrated,
+}) {
+  final merged = hydrated.chat;
+  final byKey = <String, ChatMessage>{};
+
+  String keyFor(ChatMessage message) {
+    final id = message.id.trim();
+    if (id.isNotEmpty) return 'id:$id';
+    if (message.seq > 0) return 'seq:${message.seq}:${message.role.name}';
+    final created = message.startedAt.toIso8601String();
+    return 'hash:${message.role.name}:$created:${message.text.hashCode}';
+  }
+
+  for (final message in merged.messages) {
+    byKey[keyFor(message)] = message;
+  }
+  for (final message in existing.messages) {
+    final key = keyFor(message);
+    final hydratedMessage = byKey[key];
+    if (hydratedMessage == null) {
+      byKey[key] = message;
+      continue;
+    }
+    if (message.text.length >= hydratedMessage.text.length ||
+        message.tools.isNotEmpty ||
+        !message.turnDone ||
+        existing.hasLiveWork ||
+        existing.busy) {
+      byKey[key] = message;
+    }
+  }
+
+  final messages = byKey.values.toList();
+  messages.sort(compareChatMessagesForDisplayOrder);
+
+  merged.messages
+    ..clear()
+    ..addAll(messages);
+  merged
+    ..activeSkills = existing.activeSkills
+    ..queuedInputs = existing.queuedInputs
+    ..activeTurnSubscription = existing.activeTurnSubscription
+    ..activeTurnDone = existing.activeTurnDone
+    ..stopRequested = existing.stopRequested
+    ..activeInput = existing.activeInput
+    ..AutoByTasteBootstrapped =
+        existing.AutoByTasteBootstrapped || merged.AutoByTasteBootstrapped;
+
+  if (existing.hasLiveWork || existing.busy) {
+    merged
+      ..busy = true
+      ..status =
+          existing.status.trim().isEmpty ? merged.status : existing.status
+      ..activeAssistant = existing.activeAssistant ?? merged.activeAssistant;
+  }
+
+  clearChatHydrationFailureState(
+    merged,
+    resumedStatus: merged.busy ? merged.status : 'ready',
+  );
+
+  return ConversationDetail(
+    chat: merged,
+    hydratedThrough: hydrated.hydratedThrough,
+    hydratedThroughSeq: hydrated.hydratedThroughSeq,
+    originalMessageCount: hydrated.originalMessageCount,
+    isFullyLoaded: hydrated.isFullyLoaded,
+    lastAccessedAt: hydrated.lastAccessedAt,
+  );
 }
