@@ -37,6 +37,7 @@ part 'runtime_chat_model_route.dart';
 part 'runtime_chat_conversation.dart';
 part 'runtime_chat_history.dart';
 part 'runtime_conversation_element.dart';
+part 'runtime_conversation_feed.dart';
 part 'runtime_chat_message.dart';
 part 'runtime_conversation_tool_parser.dart';
 part 'runtime_assistant_text_dedupe.dart';

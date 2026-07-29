@@ -1,0 +1,249 @@
+// Copyright 2025 TasteCode - AutoByTaste Corporation. All rights reserved.
+// Use of this source code is governed by the TasteCode Commercial License
+// found in the LICENSE file.
+part of 'runtime_models.dart';
+
+enum ConversationFeedItemKind {
+  userMessage,
+  assistantMessage,
+  status,
+  error,
+}
+
+class ConversationFeedItem {
+  ConversationFeedItem.message({
+    required this.conversationId,
+    required ChatMessage message,
+  })  : id = stableConversationFeedMessageId(message),
+        kind = message.role == MessageRole.user
+            ? ConversationFeedItemKind.userMessage
+            : ConversationFeedItemKind.assistantMessage,
+        orderSeq = message.seq,
+        orderTime = message.startedAt,
+        message = message,
+        statusText = '',
+        errorText = '';
+
+  const ConversationFeedItem.status({
+    required this.id,
+    required this.conversationId,
+    required this.orderTime,
+    required this.statusText,
+    this.orderSeq = 0,
+  })  : kind = ConversationFeedItemKind.status,
+        message = null,
+        errorText = '';
+
+  const ConversationFeedItem.error({
+    required this.id,
+    required this.conversationId,
+    required this.orderTime,
+    required this.errorText,
+    this.orderSeq = 0,
+  })  : kind = ConversationFeedItemKind.error,
+        message = null,
+        statusText = '';
+
+  final String id;
+  final String conversationId;
+  final ConversationFeedItemKind kind;
+  final int orderSeq;
+  final DateTime orderTime;
+  final ChatMessage? message;
+  final String statusText;
+  final String errorText;
+
+  ConversationFeedItem replacingMessage(ChatMessage next) {
+    return ConversationFeedItem.message(
+      conversationId: conversationId,
+      message: next,
+    );
+  }
+}
+
+class ConversationFeedPage {
+  const ConversationFeedPage({
+    required this.conversationId,
+    required this.items,
+    this.olderCursor = '',
+    this.hasOlder = false,
+  });
+
+  factory ConversationFeedPage.messages({
+    required String conversationId,
+    required List<ChatMessage> messages,
+    String olderCursor = '',
+    bool hasOlder = false,
+  }) {
+    return ConversationFeedPage(
+      conversationId: conversationId,
+      items: messages
+          .map((message) => ConversationFeedItem.message(
+                conversationId: conversationId,
+                message: message,
+              ))
+          .toList(growable: false),
+      olderCursor: olderCursor,
+      hasOlder: hasOlder,
+    );
+  }
+
+  final String conversationId;
+  final List<ConversationFeedItem> items;
+  final String olderCursor;
+  final bool hasOlder;
+}
+
+class ConversationFeedState {
+  ConversationFeedState({
+    List<ConversationFeedItem> items = const [],
+    this.hasOlder = false,
+    this.olderCursor = '',
+    this.loadingNewest = false,
+    this.loadingOlder = false,
+    this.newestError = '',
+    this.olderError = '',
+    this.liveConnected = false,
+    this.reconnecting = false,
+  }) : items = List<ConversationFeedItem>.of(items);
+
+  final List<ConversationFeedItem> items;
+  bool hasOlder;
+  String olderCursor;
+  bool loadingNewest;
+  bool loadingOlder;
+  String newestError;
+  String olderError;
+  bool liveConnected;
+  bool reconnecting;
+}
+
+class ConversationFeedController {
+  ConversationFeedController({required this.conversationId});
+
+  final String conversationId;
+  final ConversationFeedState state = ConversationFeedState();
+  final Map<String, ConversationFeedItem> _byId =
+      <String, ConversationFeedItem>{};
+
+  List<ChatMessage> get visibleMessages => state.items
+      .map((item) => item.message)
+      .whereType<ChatMessage>()
+      .toList(growable: false);
+
+  void clear() {
+    state.items.clear();
+    _byId.clear();
+    state.hasOlder = false;
+    state.olderCursor = '';
+    state.loadingNewest = false;
+    state.loadingOlder = false;
+    state.newestError = '';
+    state.olderError = '';
+    state.liveConnected = false;
+    state.reconnecting = false;
+  }
+
+  void mergeNewestPage(ConversationFeedPage page) {
+    _mergeItems(page.items);
+    state.hasOlder = page.hasOlder;
+    state.olderCursor = page.olderCursor;
+    state.newestError = '';
+  }
+
+  void mergeOlderPage(ConversationFeedPage page) {
+    _mergeItems(page.items);
+    state.hasOlder = page.hasOlder;
+    state.olderCursor = page.olderCursor;
+    state.olderError = '';
+  }
+
+  void mergeLiveMessage(ChatMessage message) {
+    _mergeItems(<ConversationFeedItem>[
+      ConversationFeedItem.message(
+        conversationId: conversationId,
+        message: message,
+      ),
+    ]);
+  }
+
+  void mergeFinalizedMessage(
+    ChatMessage message, {
+    String replacesId = '',
+  }) {
+    final replacement = ConversationFeedItem.message(
+      conversationId: conversationId,
+      message: message,
+    );
+    final oldId = replacesId.trim().isEmpty
+        ? stableConversationFeedMessageId(message)
+        : 'message:${message.role.name}:${replacesId.trim()}';
+    if (_byId.containsKey(oldId)) {
+      _byId.remove(oldId);
+      state.items.removeWhere((item) => item.id == oldId);
+    }
+    _mergeItems(<ConversationFeedItem>[replacement]);
+  }
+
+  void _mergeItems(List<ConversationFeedItem> incoming) {
+    for (final item in incoming) {
+      final existing = _byId[item.id];
+      if (existing == null) {
+        _byId[item.id] = item;
+        state.items.add(item);
+        continue;
+      }
+      final index =
+          state.items.indexWhere((candidate) => candidate.id == item.id);
+      _byId[item.id] = item;
+      if (index >= 0) {
+        state.items[index] = item;
+      }
+    }
+    state.items.sort(compareConversationFeedItems);
+  }
+}
+
+String stableConversationFeedMessageId(ChatMessage message) {
+  final id = message.id.trim();
+  if (id.isNotEmpty) {
+    return 'message:${message.role.name}:$id';
+  }
+  final seq = message.seq;
+  if (seq > 0) {
+    return 'message:${message.role.name}:seq:$seq';
+  }
+  return 'message:local:${message.role.name}:${message.startedAt.microsecondsSinceEpoch}:${identityHashCode(message)}';
+}
+
+int compareConversationFeedItems(
+  ConversationFeedItem a,
+  ConversationFeedItem b,
+) {
+  if (a.orderSeq > 0 && b.orderSeq > 0 && a.orderSeq != b.orderSeq) {
+    return a.orderSeq.compareTo(b.orderSeq);
+  }
+  final time = a.orderTime.compareTo(b.orderTime);
+  if (time != 0) {
+    return time;
+  }
+  final kind = _conversationFeedKindPriority(a.kind)
+      .compareTo(_conversationFeedKindPriority(b.kind));
+  if (kind != 0) {
+    return kind;
+  }
+  return a.id.compareTo(b.id);
+}
+
+int _conversationFeedKindPriority(ConversationFeedItemKind kind) {
+  switch (kind) {
+    case ConversationFeedItemKind.userMessage:
+      return 0;
+    case ConversationFeedItemKind.assistantMessage:
+      return 1;
+    case ConversationFeedItemKind.status:
+      return 2;
+    case ConversationFeedItemKind.error:
+      return 3;
+  }
+}

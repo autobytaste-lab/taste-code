@@ -1,0 +1,151 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tastecode_ui/main.dart';
+
+void main() {
+  group('ConversationFeedController', () {
+    ChatMessage user(
+      String id,
+      int seq,
+      String text, {
+      DateTime? startedAt,
+    }) {
+      return ChatMessage.user(
+        text,
+        id: id,
+        seq: seq,
+        startedAt: startedAt ?? DateTime.utc(2026, 1, 1, 0, 0, seq),
+      );
+    }
+
+    ChatMessage assistant(
+      String id,
+      int seq,
+      String text, {
+      bool turnDone = true,
+      DateTime? startedAt,
+    }) {
+      return ChatMessage.assistant(
+        text,
+        id: id,
+        seq: seq,
+        turnDone: turnDone,
+        startedAt: startedAt ?? DateTime.utc(2026, 1, 1, 0, 0, seq),
+      );
+    }
+
+    test('newest page loads into an empty chronological feed', () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          assistant('msg-4', 4, 'latest'),
+          user('msg-3', 3, 'previous'),
+        ],
+        olderCursor: 'before-3',
+        hasOlder: true,
+      ));
+
+      expect(controller.state.items.map((item) => item.id), [
+        'message:user:msg-3',
+        'message:assistant:msg-4',
+      ]);
+      expect(controller.state.hasOlder, isTrue);
+      expect(controller.state.olderCursor, 'before-3');
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'previous',
+        'latest',
+      ]);
+    });
+
+    test('older page prepends and keeps deterministic chronological order', () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [user('msg-3', 3, 'three'), assistant('msg-4', 4, 'four')],
+        olderCursor: 'before-3',
+        hasOlder: true,
+      ));
+
+      controller.mergeOlderPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [assistant('msg-2', 2, 'two'), user('msg-1', 1, 'one')],
+        olderCursor: '',
+        hasOlder: false,
+      ));
+
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'one',
+        'two',
+        'three',
+        'four',
+      ]);
+      expect(controller.state.hasOlder, isFalse);
+      expect(controller.state.olderCursor, '');
+    });
+
+    test('live replay with the same stable id updates instead of duplicating',
+        () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [assistant('msg-2', 2, 'partial', turnDone: false)],
+      ));
+
+      controller.mergeLiveMessage(
+        assistant('msg-2', 2, 'partial plus more', turnDone: false),
+      );
+      controller.mergeLiveMessage(
+        assistant('msg-2', 2, 'partial plus more', turnDone: false),
+      );
+
+      expect(controller.visibleMessages, hasLength(1));
+      expect(controller.visibleMessages.single.text, 'partial plus more');
+      expect(controller.visibleMessages.single.turnDone, isFalse);
+    });
+
+    test('final assistant message replaces matching running assistant item',
+        () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      controller.mergeLiveMessage(
+        assistant('live-assistant-turn-7', 7, 'streaming answer',
+            turnDone: false),
+      );
+
+      controller.mergeFinalizedMessage(
+        assistant('msg-final-7', 7, 'final answer', turnDone: true),
+        replacesId: 'live-assistant-turn-7',
+      );
+
+      expect(controller.visibleMessages, hasLength(1));
+      expect(controller.visibleMessages.single.id, 'msg-final-7');
+      expect(controller.visibleMessages.single.text, 'final answer');
+      expect(controller.visibleMessages.single.turnDone, isTrue);
+    });
+
+    test('same timestamp and sequence ties sort by kind then stable id', () {
+      final controller = ConversationFeedController(conversationId: 'chat-1');
+      final at = DateTime.utc(2026, 1, 1, 12);
+
+      controller.mergeNewestPage(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [
+          assistant('b', 0, 'assistant b', startedAt: at),
+          user('a', 0, 'user a', startedAt: at),
+          assistant('a', 0, 'assistant a', startedAt: at),
+        ],
+      ));
+
+      expect(controller.state.items.map((item) => item.id), [
+        'message:user:a',
+        'message:assistant:a',
+        'message:assistant:b',
+      ]);
+      expect(controller.visibleMessages.map((message) => message.text), [
+        'user a',
+        'assistant a',
+        'assistant b',
+      ]);
+    });
+  });
+}
