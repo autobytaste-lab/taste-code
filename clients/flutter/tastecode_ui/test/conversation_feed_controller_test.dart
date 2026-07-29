@@ -210,4 +210,21 @@ void main() {
       expect(chat.messages.single.turnDone, isFalse);
     });
   });
+
+  test('ConversationFeedPage.messages mirrors backend window metadata', () {
+    final page = ConversationFeedPage.messages(
+      conversationId: 'chat-1',
+      messages: [
+        ChatMessage.user('hello', id: 'msg-1', seq: 1),
+        ChatMessage.assistant('hi', id: 'msg-2', seq: 2),
+      ],
+      olderCursor: 'before-1',
+      hasOlder: true,
+    );
+
+    expect(page.conversationId, 'chat-1');
+    expect(page.items, hasLength(2));
+    expect(page.olderCursor, 'before-1');
+    expect(page.hasOlder, isTrue);
+  });
 }

@@ -667,6 +667,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
           lastAccessedAt: detail.lastAccessedAt,
         );
       }
+      detail.chat.replaceMessagesFromFeed(ConversationFeedPage.messages(
+        conversationId: chatId,
+        messages: detail.chat.messages,
+        olderCursor: conversation.displayWindowFrom.toString(),
+        hasOlder: detail.chat.hasMoreBefore,
+      ));
       debugPrint(
           '[TasteCode ChatHistory] _hydrateProjectChat ConversationDetail created: hydratedThroughSeq=${detail.hydratedThroughSeq}, messageCount=${detail.chat.messages.length}');
       // Structured trace of the hydrated message seq range for display-order diagnostics.
@@ -946,6 +952,12 @@ extension _TasteCodeHomeChatHistory on _TasteCodeHomeState {
         ..activeAssistant = currentChat.activeAssistant
         ..AutoByTasteBootstrapped = currentChat.AutoByTasteBootstrapped ||
             detail.chat.AutoByTasteBootstrapped;
+      detail.chat.replaceMessagesFromFeed(ConversationFeedPage.messages(
+        conversationId: chatId,
+        messages: detail.chat.messages,
+        olderCursor: conversation.displayWindowFrom.toString(),
+        hasOlder: detail.chat.hasMoreBefore,
+      ));
       final retainedTextChars = detail.chat.messages.fold<int>(
         0,
         (total, message) => total + message.text.length,
