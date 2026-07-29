@@ -334,7 +334,13 @@ kill_old_tastecode_runtime() {
   # Kill any existing tastecode-web processes (especially on the target port) before starting a new one.
   local port="$1"
   local pids
-  pids="$(pgrep -f '[t]astecode-web' 2>/dev/null || true)"
+  pids=""
+  if command -v lsof >/dev/null 2>&1; then
+    pids="$(lsof -nP -iTCP:"${port}" -sTCP:LISTEN -t 2>/dev/null || true)"
+  fi
+  if [[ -z "$pids" ]]; then
+    pids="$(pgrep -f '[t]astecode-web' 2>/dev/null || true)"
+  fi
   if [[ -z "$pids" ]]; then
     return 0
   fi
@@ -343,6 +349,7 @@ kill_old_tastecode_runtime() {
     if kill -0 "$pid" >/dev/null 2>&1; then
       local cmd
       cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+      [[ "$cmd" == *"tastecode-web"* ]] || continue
       # Only kill if this process is listening on the specified port
       local is_target_port=0
       case "$cmd" in
@@ -353,7 +360,7 @@ kill_old_tastecode_runtime() {
       # If no port match found in command args, check with lsof/fuser as fallback
       if [[ "$is_target_port" == "0" ]]; then
         if command -v lsof >/dev/null 2>&1; then
-          if lsof -i ":${port}" -sTCP:LISTEN -t 2>/dev/null | grep -qw "$pid"; then
+          if lsof -nP -iTCP:"${port}" -sTCP:LISTEN -t 2>/dev/null | grep -qw "$pid"; then
             is_target_port=1
           fi
         elif command -v fuser >/dev/null 2>&1; then
@@ -388,17 +395,36 @@ kill_old_tastecode_runtime() {
 find_tastecode_web_pid() {
   local pid
   local command
-  while IFS= read -r pid; do
+  local pids
+  pids=""
+
+  # Prefer the process actually listening on the configured port. On macOS,
+  # pgrep -f can miss the full command line for binaries under paths with
+  # spaces (for example, "Application Support"), even though ps/lsof can see it.
+  if command -v lsof >/dev/null 2>&1; then
+    pids="$(lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null || true)"
+  fi
+
+  if [[ -z "$pids" ]]; then
+    pids="$(pgrep -f '[t]astecode-web' 2>/dev/null || true)"
+  fi
+
+  if [[ -z "$pids" ]]; then
+    pids="$(ps ax -o pid= -o command= 2>/dev/null | awk '/[t]astecode-web/ { print $1 }' || true)"
+  fi
+
+  for pid in $pids; do
     [[ -n "$pid" ]] || continue
     command="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-    [[ "$command" == *"tastecode-web web"* ]] || continue
+    [[ "$command" == *"tastecode-web"* ]] || continue
+    [[ "$command" == *" web "* || "$command" == *" web" ]] || continue
     case "$command" in
       *"--port $PORT"*|*"--port=$PORT"*)
         printf '%s\n' "$pid"
         return 0
         ;;
     esac
-  done < <(pgrep -f '[t]astecode-web web' 2>/dev/null || true)
+  done
 }
 
 wait_for_api() {

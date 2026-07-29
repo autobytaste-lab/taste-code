@@ -6,7 +6,6 @@ part of '../../tastecode_ui.dart';
 class _ProviderTokenUsagePanel extends StatefulWidget {
   const _ProviderTokenUsagePanel({
     required this.probe,
-    required this.session,
     required this.activeModelRoute,
     required this.providerChoices,
     required this.modelChoices,
@@ -14,7 +13,6 @@ class _ProviderTokenUsagePanel extends StatefulWidget {
   });
 
   final ProviderUsageProbe probe;
-  final RuntimeSession? session;
   final ChatModelRoute activeModelRoute;
   final List<RuntimeProviderChoice> providerChoices;
   final List<String> modelChoices;
@@ -153,22 +151,6 @@ class _ProviderTokenUsagePanelState extends State<_ProviderTokenUsagePanel> {
                 _DiagnosticsKvEntry(
                   label: 'requests',
                   value: _compactNumber(total.requests),
-                ),
-              ]),
-              const SizedBox(height: 10),
-              const _DiagnosticsSectionTitle(text: 'Runtime session route'),
-              _DiagnosticsKvBlock(entries: [
-                _DiagnosticsKvEntry(
-                  label: 'provider',
-                  value: widget.session?.provider.trim().isNotEmpty == true
-                      ? widget.session!.provider
-                      : 'not selected',
-                ),
-                _DiagnosticsKvEntry(
-                  label: 'model',
-                  value: widget.session?.model.trim().isNotEmpty == true
-                      ? widget.session!.model
-                      : 'not selected',
                 ),
               ]),
             ],

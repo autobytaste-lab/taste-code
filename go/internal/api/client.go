@@ -1141,7 +1141,7 @@ func (c *Client) buildRequestWithStream(messages []types.ConversationMessage, op
 				reqBody["presence_penalty"] = *opts.PresencePenalty
 			}
 		}
-		if stream && c.provider == config.ProviderOpenAI && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
+		if shouldRequestOpenAICompatibleStreamUsage(c, stream) {
 			reqBody["stream_options"] = map[string]interface{}{"include_usage": true}
 		}
 		if c.provider == config.ProviderOpenAI && !c.usesOpenAICodexBackend() && !c.localOpenAICompatible && !isLocalOpenAICompatibleBaseURL(c.baseURL) {
@@ -1180,6 +1180,22 @@ func cloneStringKeyedMap(in map[string]interface{}) map[string]interface{} {
 		out[k] = v
 	}
 	return out
+}
+
+func shouldRequestOpenAICompatibleStreamUsage(c *Client, stream bool) bool {
+	if !stream || c == nil || c.provider != config.ProviderOpenAI || !c.usesOpenAIChatCompletionsAPI() || c.usesOpenAICodexBackend() {
+		return false
+	}
+	// Skip local OpenAI-compatible endpoints (for example vLLM/LM Studio). They
+	// can reject OpenAI-only request extensions even when they otherwise implement
+	// chat-completions streaming.
+	if c.UsesLocalOpenAICompatibleAPI() {
+		return false
+	}
+	// Hosted OpenAI-compatible chat streams only include token usage in the
+	// terminal streaming chunk when explicitly requested. Responses/Codex streams
+	// are excluded above because they use a different streaming protocol.
+	return true
 }
 
 func shouldSendOpenAICompatibleToolChoice(c *Client) bool {

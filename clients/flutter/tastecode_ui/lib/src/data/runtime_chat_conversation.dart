@@ -326,16 +326,11 @@ void normalizeChatMessagesForStableDisplay(List<ChatMessage> messages) {
   if (messages.length < 2) {
     return;
   }
-  final indexed = messages
-      .asMap()
-      .entries
-      .map((entry) => (index: entry.key, message: entry.value))
-      .toList();
-  final allSequenced = indexed.every((entry) => entry.message.seq > 0);
-  indexed.sort((a, b) {
-    final left = a.message;
-    final right = b.message;
-    if (allSequenced || (left.seq > 0 && right.seq > 0)) {
+
+  // If every materialized message has a backend seq, seq is authoritative.
+  // Sorting here repairs rotated/paged windows without consulting row timestamps.
+  if (messages.every((message) => message.seq > 0)) {
+    messages.sort((left, right) {
       final bySeq = left.seq.compareTo(right.seq);
       if (bySeq != 0) {
         return bySeq;
@@ -343,12 +338,75 @@ void normalizeChatMessagesForStableDisplay(List<ChatMessage> messages) {
       if (left.role != right.role) {
         return left.role == MessageRole.user ? -1 : 1;
       }
+      return 0;
+    });
+    return;
+  }
+
+  // Mixed/legacy history must mostly preserve backend transcript order. The one
+  // exception we can safely repair is the shape produced by older Badger rows:
+  // an assistant reply immediately followed by its user prompt because the user
+  // row was written after the assistant row or because only the assistant row
+  // has seq. Move only that adjacent pair; do not globally sort mixed metadata.
+  for (var index = 0; index < messages.length - 1; index++) {
+    final assistant = messages[index];
+    final user = messages[index + 1];
+    final previous = index == 0 ? null : messages[index - 1];
+    if (_chatMessagesAreRepairableAssistantUserInversion(
+      assistant,
+      user,
+      previous: previous,
+    )) {
+      messages[index] = user;
+      messages[index + 1] = assistant;
+      if (index > 0) {
+        index -= 2;
+      }
     }
-    return a.index.compareTo(b.index);
-  });
-  messages
-    ..clear()
-    ..addAll(indexed.map((entry) => entry.message));
+  }
+}
+
+bool _chatMessagesAreRepairableAssistantUserInversion(
+  ChatMessage assistant,
+  ChatMessage user, {
+  ChatMessage? previous,
+}) {
+  if (assistant.role != MessageRole.assistant ||
+      user.role != MessageRole.user) {
+    return false;
+  }
+  if (user.text.trim().isEmpty) {
+    return false;
+  }
+
+  // If both messages have authoritative seq and they disagree with this swap,
+  // the all-sequenced branch above handles ordering. This mixed branch should
+  // only repair legacy/incomplete rows.
+  if (assistant.seq > 0 && user.seq > 0) {
+    return user.seq <= assistant.seq;
+  }
+
+  // A prompt-specific timestamp is actual user chronology and is safe to trust;
+  // row timestamps on user messages are not. If no seq is present on either
+  // side, require the prompt to be no later than the assistant.
+  if (assistant.seq == 0 && user.seq == 0) {
+    return !user.startedAt.isAfter(assistant.startedAt);
+  }
+
+  // The most common broken mixed case: a persisted assistant has backend seq but
+  // the user prompt row is legacy/id-less/seq-less and appears immediately after
+  // it. Treat the adjacent assistant/user pair as one turn and display prompt
+  // first.
+  if (assistant.seq > 0 && user.seq == 0) {
+    if (previous?.role == MessageRole.user) {
+      return false;
+    }
+    return true;
+  }
+
+  // If only the user has seq, only repair when its seq says it belongs before
+  // the assistant row.
+  return user.seq > 0 && assistant.seq == 0;
 }
 
 void insertChatMessageInDisplayOrder(

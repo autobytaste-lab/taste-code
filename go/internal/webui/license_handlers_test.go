@@ -36,6 +36,9 @@ type testSignerStub struct {
 
 func newLicenseTestEnv(t *testing.T) licenseTestEnv {
 	t.Helper()
+	// Ensure the license gate is actually exercised in tests by clearing
+	// any CI/development override that would skip enforcement.
+	t.Setenv("TASTECODE_LICENSE_DISABLED", "0")
 	signer := newTestSignerStub(t, "v1")
 	dir := t.TempDir()
 	store := license.NewMemorySecretStore()

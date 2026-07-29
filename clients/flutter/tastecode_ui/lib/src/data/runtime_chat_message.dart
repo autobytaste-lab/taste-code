@@ -326,6 +326,9 @@ class ChatMessage {
     }
     activity = '';
     finishRunningTools();
+    // Clear paged activity state when turn completes so stale cursors cannot
+    // be reused after backing events are flushed.
+    pagedActivity = null;
   }
 
   void setActivity(String value) {

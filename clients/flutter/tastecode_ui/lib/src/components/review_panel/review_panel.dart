@@ -1124,8 +1124,6 @@ class _ReviewPanel extends StatelessWidget {
                                                                   _ProviderTokenUsagePanel(
                                                                 probe:
                                                                     providerUsageProbe,
-                                                                session:
-                                                                    runtimeSession,
                                                                 activeModelRoute:
                                                                     providerUsageActiveModelRoute,
                                                                 providerChoices:

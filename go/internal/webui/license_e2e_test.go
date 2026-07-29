@@ -22,6 +22,9 @@ import (
 // with a real license.Manager, then drives the HTTP routes a client would:
 // status → activate → status → blocked premium route → now allowed.
 func TestLicenseGate_FullHTTPChain(t *testing.T) {
+	// Clear any dev override so the gate is exercised.
+	t.Setenv("TASTECODE_LICENSE_DISABLED", "0")
+
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	dir := t.TempDir()
 	mgr, err := license.NewManager(license.ManagerConfig{
@@ -58,13 +61,13 @@ func TestLicenseGate_FullHTTPChain(t *testing.T) {
 		Issuer: license.Issuer, Audience: license.Audience, Subject: "acc_e2e",
 		LicenseID: "lic_e2e", SeatID: "seat_e2e", DeviceID: "dev_e2e",
 		DevicePubkeyThumbprint: thumb,
-		Plan: "team_5", SeatCount: 5,
-		Features: []license.FeatureFlag{license.FeatureAgents},
-		Status: "active",
-		IssuedAt: time.Now().Add(-time.Hour).Unix(),
-		ExpiresAt: time.Now().Add(24 * time.Hour).Unix(),
+		Plan:                   "team_5", SeatCount: 5,
+		Features:          []license.FeatureFlag{license.FeatureAgents},
+		Status:            "active",
+		IssuedAt:          time.Now().Add(-time.Hour).Unix(),
+		ExpiresAt:         time.Now().Add(24 * time.Hour).Unix(),
 		OfflineGraceUntil: time.Now().Add(14 * 24 * time.Hour).Unix(),
-		Nonce: "e2e-nonce",
+		Nonce:             "e2e-nonce",
 	}
 	tok, _ := license.Sign(claims, "v1", priv)
 

@@ -234,6 +234,33 @@ void main() {
       ]);
     });
 
+    test('mixed seq legacy assistant-before-user pair displays prompt first',
+        () {
+      final conversation = ProjectChatConversation.fromJson({
+        'chatId': 'chat-mixed-legacy-inversion',
+        'messages': [
+          {
+            'role': 'assistant',
+            'text': 'assistant reply',
+            'seq': 42,
+            'createdAt': '2024-02-01T00:00:02.000Z',
+          },
+          {
+            'role': 'user',
+            'text': 'user prompt',
+            // Legacy user row has no seq and only a row-write timestamp, which
+            // can be later than the assistant reply.
+            'createdAt': '2024-02-01T00:00:03.000Z',
+          },
+        ],
+      }).toChatConversation();
+
+      expect(conversation.messages.map((m) => m.text), [
+        'user prompt',
+        'assistant reply',
+      ]);
+    });
+
     test('ProjectChatMessage.toChatMessage propagates id and seq', () {
       final msg =
           ProjectChatMessage(role: 'user', text: 'hi', id: 'msg-xyz', seq: 7);

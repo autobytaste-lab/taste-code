@@ -284,11 +284,11 @@ func (s *Server) handleChatActivityPage(w http.ResponseWriter, r *http.Request) 
 	}
 	turn, ok := s.activeChatTurn(chatID, workspaceRoot)
 	if !ok || turn.Hub == nil {
-		writeJSON(w, http.StatusNotFound, chatActivityPageResponse{
+		writeJSON(w, http.StatusOK, chatActivityPageResponse{
 			ChatID:           canonicalChatHistoryID(chatID),
 			Items:            []chatMessageDTO{},
 			ActivityPageSize: defaultActiveTurnActivityPageSize,
-			Error:            "active turn not found",
+			Error:            "", // graceful when turn gone or no activity
 		})
 		return
 	}

@@ -259,6 +259,33 @@ func TestDoOpenAICompatibleRequestNormalizesLateSystemBeforeHTTP(t *testing.T) {
 	}
 }
 
+func TestClientBuildHostedOpenAICompatibleChatStreamRequestsUsage(t *testing.T) {
+	client := newTestClientWithModel(t, config.ProviderOpenAI, "https://api.openai.com/v1", "gpt-4o")
+
+	body, err := client.buildRequestWithStream([]types.ConversationMessage{
+		types.NewUserText("count this"),
+	}, SendOptions{SystemPrompt: "base system", MaxTokens: 32}, true)
+	if err != nil {
+		t.Fatalf("buildRequestWithStream returned error: %v", err)
+	}
+
+	var payload struct {
+		Stream        bool `json:"stream"`
+		StreamOptions struct {
+			IncludeUsage bool `json:"include_usage"`
+		} `json:"stream_options"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode request body: %v\n%s", err, string(body))
+	}
+	if !payload.Stream {
+		t.Fatalf("stream = false, want true; body=%s", string(body))
+	}
+	if !payload.StreamOptions.IncludeUsage {
+		t.Fatalf("stream_options.include_usage = false, want true; body=%s", string(body))
+	}
+}
+
 func TestClientBuildLocalResponsesRequestAddsNonEmptyUserQuery(t *testing.T) {
 	client := newTestClientWithModel(t, config.ProviderOpenAI, "http://127.0.0.1:8000/v1", "local-model")
 	client.openAIAPI = "responses"
