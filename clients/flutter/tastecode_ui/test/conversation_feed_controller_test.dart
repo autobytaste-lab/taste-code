@@ -148,4 +148,66 @@ void main() {
       ]);
     });
   });
+
+  group('ChatConversation canonical feed integration', () {
+    test('replaceMessagesFromFeed sorts and dedupes conversation messages', () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat');
+      final first = ChatMessage.user(
+        'first',
+        id: 'msg-1',
+        seq: 1,
+        startedAt: DateTime.utc(2026, 1, 1, 0, 0, 1),
+      );
+      final second = ChatMessage.assistant(
+        'second',
+        id: 'msg-2',
+        seq: 2,
+        startedAt: DateTime.utc(2026, 1, 1, 0, 0, 2),
+      );
+      final secondReplay = ChatMessage.assistant(
+        'second replay',
+        id: 'msg-2',
+        seq: 2,
+        startedAt: DateTime.utc(2026, 1, 1, 0, 0, 2),
+      );
+
+      chat.replaceMessagesFromFeed(ConversationFeedPage.messages(
+        conversationId: 'chat-1',
+        messages: [second, first, secondReplay],
+        olderCursor: 'before-1',
+        hasOlder: true,
+      ));
+
+      expect(chat.messages.map((message) => message.text), [
+        'first',
+        'second replay',
+      ]);
+      expect(chat.hasMoreBefore, isTrue);
+      expect(chat.feedController.state.olderCursor, 'before-1');
+    });
+
+    test('mergeLiveMessageIntoFeed updates chat.messages without duplicates',
+        () {
+      final chat = ChatConversation(id: 'chat-1', title: 'Chat');
+      final live = ChatMessage.assistant(
+        'working',
+        id: 'msg-2',
+        seq: 2,
+        turnDone: false,
+      );
+      final replay = ChatMessage.assistant(
+        'working more',
+        id: 'msg-2',
+        seq: 2,
+        turnDone: false,
+      );
+
+      chat.mergeLiveMessageIntoFeed(live);
+      chat.mergeLiveMessageIntoFeed(replay);
+
+      expect(chat.messages, hasLength(1));
+      expect(chat.messages.single.text, 'working more');
+      expect(chat.messages.single.turnDone, isFalse);
+    });
+  });
 }

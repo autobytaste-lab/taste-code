@@ -24,6 +24,8 @@ class ChatConversation {
   final DateTime createdAt;
   final messages = <ChatMessage>[];
   final toolFeed = <RuntimeTool>[];
+  late final ConversationFeedController feedController =
+      ConversationFeedController(conversationId: canonicalChatHistoryId(id));
   List<ActiveSkillRef> activeSkills;
   List<QueuedChatInput> queuedInputs = const [];
   StreamSubscription<RuntimeEvent>? activeTurnSubscription;
@@ -153,6 +155,41 @@ class ChatConversation {
         activeAssistant == null;
   }
 
+  void replaceMessagesFromFeed(ConversationFeedPage page) {
+    feedController.clear();
+    feedController.mergeNewestPage(page);
+    messages
+      ..clear()
+      ..addAll(feedController.visibleMessages);
+    hasMoreBefore = feedController.state.hasOlder;
+    markBodyHydrated();
+  }
+
+  void mergeOlderMessagesFromFeed(ConversationFeedPage page) {
+    feedController.mergeOlderPage(page);
+    messages
+      ..clear()
+      ..addAll(feedController.visibleMessages);
+    hasMoreBefore = feedController.state.hasOlder;
+  }
+
+  void mergeLiveMessageIntoFeed(ChatMessage message) {
+    feedController.mergeLiveMessage(message);
+    messages
+      ..clear()
+      ..addAll(feedController.visibleMessages);
+  }
+
+  void mergeFinalizedMessageIntoFeed(
+    ChatMessage message, {
+    String replacesId = '',
+  }) {
+    feedController.mergeFinalizedMessage(message, replacesId: replacesId);
+    messages
+      ..clear()
+      ..addAll(feedController.visibleMessages);
+  }
+
   /// Drops the heavy in-memory message bodies, tool feed and active assistant
   /// to reclaim memory for an inactive chat. Captures a title/preview snapshot
   /// first so the sidebar continues to show this chat until it is reopened,
@@ -168,6 +205,7 @@ class ChatConversation {
     compactedTitle = resolvedTitle;
     compactedPreview = preview;
     messages.clear();
+    feedController.clear();
     toolFeed.clear();
     activeAssistant = null;
     _bodyCompacted = true;
